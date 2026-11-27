@@ -351,13 +351,35 @@ static QString s_negateUnitFactorExponent(QString factor)
     return factor + QLatin1String("^-1");
 }
 
+// Splits unit text at each '/' outside parentheses and unit brackets. A '/'
+// inside a group, as in (2 [km/h]), belongs to that group.
+static QStringList s_splitTopLevelUnitDivisions(const QString& unitText)
+{
+    QStringList parts;
+    int depth = 0;
+    qsizetype start = 0;
+    for (qsizetype i = 0; i < unitText.size(); ++i) {
+        const QChar ch = unitText.at(i);
+        if (ch == MathDsl::GroupStart || ch == MathDsl::UnitStart) {
+            ++depth;
+        } else if ((ch == MathDsl::GroupEnd || ch == MathDsl::UnitEnd) && depth > 0) {
+            --depth;
+        } else if (ch == MathDsl::DivOp && depth == 0) {
+            parts.append(unitText.mid(start, i - start));
+            start = i + 1;
+        }
+    }
+    parts.append(unitText.mid(start));
+    return parts;
+}
+
 static QString s_applySuperscriptStyleToExplicitUnitText(QString unitText)
 {
     if (!unitText.contains(MathDsl::DivOp))
         return s_renderUnitExponentsAsSuperscripts(unitText);
 
-    QStringList parts = unitText.split(MathDsl::DivOp);
-    if (parts.isEmpty())
+    QStringList parts = s_splitTopLevelUnitDivisions(unitText);
+    if (parts.size() < 2)
         return s_renderUnitExponentsAsSuperscripts(unitText);
 
     QString normalized = parts.takeFirst().trimmed();

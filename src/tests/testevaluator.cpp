@@ -1946,6 +1946,63 @@ void test_units_conversion_parentheses()
     CHECK_EVAL_FAIL("12[g] in [3]");
 }
 
+void test_units_conversion_target_expressions()
+{
+    // A conversion target with unit brackets of its own shows without any
+    // unit brackets, and a '/' inside the target stays a division.
+    Settings* settings = Settings::instance();
+    const QScopedValueRollback<char> resultFormat(settings->resultFormat, 'g');
+    const QScopedValueRollback<int> resultPrecision(settings->resultPrecision, -1);
+    const QScopedValueRollback<bool> multipleLines(settings->multipleResultLinesEnabled, false);
+    const char oldStyle = settings->unitNegativeExponentStyle;
+    settings->unitNegativeExponentStyle = Settings::UnitNegativeExponentSuperscript;
+    setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentSuperscript);
+
+    const std::pair<const char*, const char*> examples[] = {
+        {"10[m] in (1[yd] + 2[ft])", "≈6.56167979002624671916(1yd+2ft)"},
+        {"1[h] in (90[min])", "≈0.66666666666666666667(90min)"},
+        {"3[m^2] in (2[m])^2", "=0.75(2m)²"},
+        {"10[m] in [m]/2", "=20(m/2)"},
+        {"1[m/s] in (2[km/h])", "=1.8(2km/h)"},
+        {"1[m/s] in (2[km]/[h])", "=1.8(2km/h)"},
+        {"1[m/s] in [m]/[s]", "=1m·s⁻¹"},
+        {"10[kn] -> [km/h]", "=18.52km·h⁻¹"},
+    };
+    for (const auto& [source, expected] : examples) {
+        const QString expression = QString::fromUtf8(source);
+        eval->setExpression(expression);
+        const Quantity result = eval->evalUpdateAns();
+        QString error = eval->error();
+        QString displayed = ResultLineFormatUtils::formatResultLinesForDisplay(
+            expression, eval->interpretedExpression(), result, false, true, eval)
+            .join(QStringLiteral(" | "));
+        displayed.remove(QRegularExpression(QStringLiteral("[\\s\\p{Zs}]+")));
+        bool rereadMatches = true;
+        if (displayed.startsWith(MathDsl::Equals)) {
+            // The result text, as copied to the editor, must give the same value.
+            eval->setExpression(NumberFormatter::format(result));
+            const Quantity reread = eval->evalUpdateAns();
+            error += eval->error();
+            rereadMatches = NumberFormatter::format(reread / result, 'f', 15, false,
+                                                    settings->resultComplexForm)
+                == QLatin1String("1.000000000000000");
+        }
+        ++eval_total_tests;
+        if (!error.isEmpty() || displayed != QString::fromUtf8(expected) || !rereadMatches) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\tconversion target expression\t[NEW]"
+                 << "\n\tExpression: " << source
+                 << "\n\tResult    : " << qPrintable(displayed) << qPrintable(error)
+                 << (rereadMatches ? "" : " (reread differs)")
+                 << "\n\tExpected  : " << expected << endl;
+        }
+    }
+
+    settings->unitNegativeExponentStyle = oldStyle;
+    setRuntimeUnitNegativeExponentStyle(oldStyle);
+}
+
 void test_units_display_propagation()
 {
     // Display-unit propagation should be symmetric for scalar multiplication.
@@ -3016,6 +3073,7 @@ void test_units()
     test_unit_cancellation_and_duration_display();
     test_unit_division_uses_numerator_quantity();
     test_units_conversion_parentheses();
+    test_units_conversion_target_expressions();
     test_units_display_propagation();
     test_units_short_aliases_and_si_prefixes();
     test_units_energy_per_geometry_display_scale();

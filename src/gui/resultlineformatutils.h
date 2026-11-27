@@ -935,19 +935,42 @@ inline QString trimTrailingFractionZeros(QString text)
     return text;
 }
 
+// Returns the position of the bracket that opens the unit block at the end of
+// the text, or -1. A conversion target such as (1 [yd] + 2 [ft]) has brackets
+// of its own inside that block.
+inline qsizetype trailingUnitBlockStart(const QString& text)
+{
+    if (!text.endsWith(MathDsl::UnitEnd))
+        return -1;
+    qsizetype depth = 0;
+    for (qsizetype i = text.size() - 1; i >= 0; --i) {
+        if (text.at(i) == MathDsl::UnitEnd)
+            ++depth;
+        else if (text.at(i) == MathDsl::UnitStart && --depth == 0)
+            return i;
+    }
+    return -1;
+}
+
+inline QString removeUnitBrackets(QString text)
+{
+    // Each pass removes the innermost brackets.
+    QString previous;
+    do {
+        previous = text;
+        text.replace(RegExpPatterns::unitBrackets(), QStringLiteral("\\1"));
+    } while (text != previous);
+    return text;
+}
+
 inline QString stripDisplayedUnitBrackets(QString text)
 {
-    const int openBracket = text.lastIndexOf(MathDsl::UnitStart);
-    const int closeBracket = text.lastIndexOf(MathDsl::UnitEnd);
-    if (openBracket >= 0
-        && closeBracket > openBracket
-        && closeBracket == text.size() - 1)
-    {
-        const QString normalizedUnit = UnitDisplayFormat::normalizeUnitTextForDisplay(
-            text.mid(openBracket + 1, closeBracket - openBracket - 1));
-        text = text.left(openBracket) + normalizedUnit;
+    const qsizetype openBracket = trailingUnitBlockStart(text);
+    if (openBracket >= 0) {
+        const QString unit = removeUnitBrackets(text.mid(openBracket + 1, text.size() - openBracket - 2));
+        text = text.left(openBracket) + UnitDisplayFormat::normalizeUnitTextForDisplay(unit);
     } else {
-        text.replace(RegExpPatterns::unitBrackets(), QStringLiteral("\\1"));
+        text = removeUnitBrackets(text);
     }
     auto endsWithPowerOfTenScientificNotation = [](const QString& prefix) {
         const QString trimmed = prefix.trimmed();

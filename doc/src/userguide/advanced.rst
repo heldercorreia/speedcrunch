@@ -235,7 +235,7 @@ Defining a custom unit uses bracketed unit assignment::
 Any variable or expression can be used as the right-hand side of a conversion expression::
 
     10[m] in (1[yd] + 2[ft])
-    ≈ 6.56167979002624671916 (1[yd] + 2[ft])
+    ≈ 6.56167979002624671916 (1 yd + 2 ft)
 
 Use unit symbols by default (for example ``m``, ``s``, ``B``, ``b``). Full
 built-in names are accepted as an alternative input form.
