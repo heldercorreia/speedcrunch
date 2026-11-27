@@ -19,6 +19,7 @@ struct NumberFormatter {
                           bool useComplexNotation, char complexNotationOverride);
     static QString formatTrigSymbolic(Quantity);
     static QString formatGeometryExact(const HNumber& value);
+    static QString formatSummationExact(const HNumber& value, bool allowInteger);
     static QString formatNumericLiteralForDisplay(const QString& input);
     static QString numericLiteralDisplayFormatKey();
     static bool isSingleGroupedInteger(const QString& input);

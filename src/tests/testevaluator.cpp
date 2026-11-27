@@ -5799,6 +5799,54 @@ void test_infinite_summation()
         check(result.isNan() && evaluator.error().contains(QLatin1String(error)),
               expression, DMath::format(result) + evaluator.error());
     }
+
+    // The exact form of a sum follows its numeric result, at any precision.
+    for (const int resultPrecision : {56, -1, 6}) {
+        const QScopedValueRollback<int> displayPrecision(Settings::instance()->resultPrecision,
+                                                         resultPrecision);
+        const auto resultLines = [&](const QString& expression) {
+            const Quantity value = evaluate(expression);
+            return std::pair{value, ResultLineFormatUtils::formatResultLinesForDisplay(
+                expression, evaluator.interpretedExpression(), value, false, true, &evaluator)};
+        };
+        for (const auto& [expression, exactForm] : {
+                 std::pair{"summation(0; inf; 1/n!)", "e"},
+                 std::pair{"summation(1; inf; 1/n²)", "π² / 6"},
+                 std::pair{"summation(1; inf; 1/n⁴)", "π⁴ / 90"},
+                 std::pair{"summation(1; inf; 1/n⁶)", "π⁶ / 945"},
+                 std::pair{"summation(1; inf; (-1)^(n+1)/n)", "ln(2)"},
+                 std::pair{"summation(0; inf; (-1)^n/(2*n+1))", "π / 4"},
+                 std::pair{"summation(0; inf; 1/3^n)", "3 / 2"},
+                 std::pair{"summation(1; 10; 1/n)", "7381 / 2520"},
+                 std::pair{"summation(0; inf; (-1)^n/n!)", "1 / e"},
+                 std::pair{"summation(0; inf; (-1)^n/(2*n+1)^3)", "π³ / 32"},
+                 std::pair{"summation(-inf; inf; 1/(n+0.5)^2)", "π²"},
+                 std::pair{"2*∑(1; inf; 1/n^2)", "π² / 3"},
+                 std::pair{"summation(1; inf; 3/(2^n*n))", "3 · ln(2)"},
+                 std::pair{"summation(1; 3; n)/7", "6 / 7"},
+             }) {
+            const auto [value, lines] = resultLines(QString::fromUtf8(expression));
+            const QString expected = ResultLineFormatUtils::resultLinePrefix(
+                value.isApproximate() ? MathDsl::Approximate : MathDsl::Equals) + QString::fromUtf8(exactForm);
+            check(evaluator.error().isEmpty() && lines.size() == 2
+                      && lines.constLast().simplified() == expected.simplified(),
+                  QString::fromUtf8(expression), lines.join(QStringLiteral(" | ")) + evaluator.error());
+        }
+
+        // No closed form, or the numeric result is already exact.
+        for (const char* expression : {
+                 "summation(-inf; inf; exp(-n^2))",
+                 "summation(1; inf; 1/n^3)",
+                 "summation(0; inf; (-1)^n/(2*n+1)^2)",
+                 "summation(1; inf; 1/n^2) + 1/10^20",
+                 "summation(0; inf; 1/2^n)",
+                 "summation(1; 5; n)",
+             }) {
+            const auto [value, lines] = resultLines(QString::fromUtf8(expression));
+            check(evaluator.error().isEmpty() && lines.size() == 1,
+                  QString::fromUtf8(expression), lines.join(QStringLiteral(" | ")) + evaluator.error());
+        }
+    }
 }
 
 void test_function_logic()

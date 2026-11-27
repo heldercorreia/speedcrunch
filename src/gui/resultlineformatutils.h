@@ -1287,7 +1287,8 @@ inline QString formatPiRadianResultLineIfNeeded(const Settings* settings,
         piMultiple + QString(MathDsl::QuantSp) + Units::angleModeUnitSymbol('r'));
 }
 
-inline QString formatGeometryExactResultLine(Quantity value, bool stripUnitBrackets)
+template <typename ExactFormatter>
+QString formatExactResultLine(Quantity value, bool stripUnitBrackets, ExactFormatter formatExact)
 {
     if (value.isCollection() || value.isNan() || !value.isReal() || value.isZero())
         return QString();
@@ -1299,7 +1300,7 @@ inline QString formatGeometryExactResultLine(Quantity value, bool stripUnitBrack
         Units::findUnit(value);
     }
     const HNumber number = (value.numericValue() / value.unit()).real;
-    QString result = NumberFormatter::formatGeometryExact(number);
+    QString result = formatExact(number);
     if (result.isEmpty())
         return result;
     result.replace(MathDsl::SubOpAl1, MathDsl::SubOp);
@@ -1313,6 +1314,24 @@ inline QString formatGeometryExactResultLine(Quantity value, bool stripUnitBrack
     }
     result = DisplayFormatUtils::applyDigitGroupingForDisplay(result);
     return stripUnitBrackets ? stripDisplayedUnitBrackets(result) : result;
+}
+
+inline QString formatGeometryExactResultLine(const Quantity& value, bool stripUnitBrackets)
+{
+    return formatExactResultLine(value, stripUnitBrackets, &NumberFormatter::formatGeometryExact);
+}
+
+inline bool expressionUsesSummation(const QString& expression)
+{
+    return UnicodeChars::normalizeRootFunctionAliasesForInput(expression).contains(UnicodeChars::Summation);
+}
+
+// An exact result already shows an integer, but an approximate one may not.
+inline QString formatSummationExactResultLine(const Quantity& value, bool stripUnitBrackets)
+{
+    return formatExactResultLine(value, stripUnitBrackets, [&value](const HNumber& number) {
+        return NumberFormatter::formatSummationExact(number, value.isApproximate());
+    });
 }
 
 inline QString normalizeResultLineForComparison(QString text)
@@ -1535,6 +1554,15 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
         appendFormattedLine(settings->quinaryResultFormat, settings->quinaryResultPrecision,
             settings->complexNumbers && settings->quinaryComplexNumbers,
             settings->quinaryResultComplexForm);
+    }
+
+    // The exact form of a sum follows its numeric results.
+    if (!geometryResult && valueFormat.isNull() && value.exactExpression().isEmpty()
+        && expressionUsesSummation(interpretedExpression.isEmpty() ? sourceExpression : interpretedExpression)) {
+        const QString summationExactLine = formatSummationExactResultLine(
+            value, stripUnitBracketsInNumericLines);
+        if (!summationExactLine.isEmpty())
+            appendUniqueLine(resultPrefix + summationExactLine);
     }
 
     if (value.isApproximate())

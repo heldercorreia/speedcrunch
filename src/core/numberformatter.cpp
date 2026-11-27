@@ -363,6 +363,62 @@ QString formatShiftedConstant(const HNumber& value, const HNumber& tolerance, in
     return QString();
 }
 
+// An infinite summation is accurate to at least 28 digits. Requiring 24 keeps
+// a margin while chance matches stay very unlikely.
+HNumber summationExactRelativeTolerance()
+{
+    return HNumber("1e-24");
+}
+
+constexpr int SummationConstantMaxDenominator = 100000;
+
+struct SummationConstant {
+    HNumber value;
+    QString symbol;
+};
+
+const QList<SummationConstant>& summationConstants()
+{
+    static const auto constants = [] {
+        QList<SummationConstant> result;
+        const HNumber pi = HMath::pi();
+        HNumber power = pi;
+        for (int exponent = 1; exponent <= 8; ++exponent, power *= pi) {
+            QString symbol(UnicodeChars::Pi);
+            if (exponent > 1)
+                symbol += MathDsl::Powers[exponent];
+            result.append({power, symbol});
+        }
+        result.append({HMath::e(), QStringLiteral("e")});
+        result.append({HMath::ln(HNumber(2)), QStringLiteral("ln(2)")});
+        return result;
+    }();
+    return constants;
+}
+
+// Formats a value as p/(q·symbol), as in 1/e.
+QString formatReciprocalConstantMultiple(const HNumber& value, const HNumber& factor,
+                                         const QString& symbol, const HNumber& tolerance)
+{
+    Rational ratio;
+    if (!Rational::approximate(value * factor, SummationConstantMaxDenominator, tolerance, &ratio)
+        || ratio.numerator() == 0) {
+        return QString();
+    }
+    const HNumber expected = HNumber(ratio.numerator()) / (HNumber(ratio.denominator()) * factor);
+    if (HMath::abs(value - expected) > tolerance * HMath::abs(value))
+        return QString();
+
+    const QString sign = ratio.numerator() < 0 ? QString(MathDsl::SubOp) : QString();
+    const QString division = QString(MathDsl::DivWrap) + MathDsl::DivOp + MathDsl::DivWrap;
+    const QString result = sign + QString::number(qAbs(ratio.numerator())) + division;
+    if (ratio.denominator() == 1)
+        return result + symbol;
+    const QString space(MathDsl::MulDotWrapSp);
+    return result + MathDsl::GroupStart + QString::number(ratio.denominator()) + space
+        + MathDsl::MulDotOp + space + symbol + MathDsl::GroupEnd;
+}
+
 bool isValidDigitForBase(const QChar ch, int base)
 {
     if (base <= 10)
@@ -624,6 +680,29 @@ QString NumberFormatter::formatGeometryExact(const HNumber& value)
     while (scale < RationalFormatMaxDenominator && magnitude * HNumber(scale) < 1)
         scale *= 10;
     return scale == 1 ? QString() : formatShiftedConstant(value, tolerance, scale);
+}
+
+QString NumberFormatter::formatSummationExact(const HNumber& value, bool allowInteger)
+{
+    if (value.isNan() || value.isZero())
+        return QString();
+
+    const HNumber tolerance = summationExactRelativeTolerance();
+    Rational rational;
+    if (Rational::approximate(value, RationalFormatMaxDenominator, tolerance, &rational)) {
+        if (rational.denominator() == 1)
+            return allowInteger ? QString::number(rational.numerator()) : QString();
+        return SymbolicNumberFormat::formatFraction(
+            QString::number(rational.numerator()), rational.denominator());
+    }
+
+    for (const SummationConstant& constant : summationConstants()) {
+        const QString result = SymbolicNumberFormat::formatConstantMultiple(
+            value, constant.value, constant.symbol, tolerance, SummationConstantMaxDenominator);
+        if (!result.isEmpty())
+            return result;
+    }
+    return formatReciprocalConstantMultiple(value, HMath::e(), QStringLiteral("e"), tolerance);
 }
 
 QString NumberFormatter::format(Quantity q, char resultFormatOverride)
