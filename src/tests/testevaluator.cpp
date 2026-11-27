@@ -4772,7 +4772,9 @@ void test_rule3()
             return ResultLineFormatUtils::formatResultLinesForDisplay(
                 eval->expression(), eval->interpretedExpression(), result, false, false, eval);
         };
-        check(eval->error().isEmpty() && displayedLines() == QStringList{QStringLiteral("= 10.90909090909090909091")},
+        check(eval->error().isEmpty() && displayedLines() == QStringList{
+                  ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate)
+                      + QStringLiteral("10.90909090909090909091")},
               QStringLiteral("show one decimal line for a real proportion"));
 
         const QScopedValueRollback<char> rationalFormat(settings->resultFormat, 'r');
@@ -11401,7 +11403,7 @@ void test_result_display_time_unit_sum_respects_decimal_and_sexagesimal_notation
         {
             "0.00000001 [min] + 1 [s] + 0.9997 [h] ? automatic decimal notation mode",
             'g',
-            QStringLiteral("= 59.99866667666666666667")
+            ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate) + QStringLiteral("59.99866667666666666667")
                 + QString(MathDsl::QuantSp)
                 + QStringLiteral("min"),
             "time unit sum in automatic decimal notation"
@@ -13064,7 +13066,8 @@ void test_result_display_shows_exact_geometry_results()
     const QStringList comparisonLines = ResultLineFormatUtils::formatResultLinesForDisplay(
         expression, eval->interpretedExpression(), result, false, true, eval, false, true);
     ++eval_total_tests;
-    if (!comparisonLines.contains(QStringLiteral("= ") + NumberFormatter::format(result))) {
+    if (!comparisonLines.contains(ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate)
+                                  + NumberFormatter::format(result))) {
         ++eval_failed_tests;
         ++eval_new_failed_tests;
         cerr << __FILE__ << "[" << __LINE__ << "]\tmatch saved decimal Geometry result\t[NEW]" << endl;

@@ -131,6 +131,7 @@ public:
     static QString simplifyInterpretedExpression(const QString&);
     static QString formatInterpretedExpressionForDisplay(const QString&);
     static QString formatInterpretedExpressionForDisplay(const QString&, const Evaluator*);
+    static QString formatIntegerPowersForDisplay(const QString&);
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&);
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&, const Evaluator*);
     static QString fixNumberRadix(const QString&);

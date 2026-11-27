@@ -11,12 +11,17 @@
 #include <QtCore/QList>
 
 struct NumberFormatter {
+    struct ResultInfo {
+        bool approximate = false;
+        bool showsExactExpression = false;
+    };
+
     static QString format(HNumber &num) { return format(Quantity(num)); }
     static QString format(CNumber &num) { return format(Quantity(num)); }
     static QString format(Quantity);
     static QString format(Quantity, char resultFormatOverride);
     static QString format(Quantity, char resultFormatOverride, int precisionOverride,
-                          bool useComplexNotation, char complexNotationOverride);
+                          bool useComplexNotation, char complexNotationOverride, ResultInfo* = nullptr);
     static QString formatTrigSymbolic(Quantity);
     static QString formatGeometryExact(const HNumber& value);
     static QString formatSummationExact(const HNumber& value, bool allowInteger);

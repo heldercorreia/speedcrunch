@@ -24,28 +24,28 @@ QChar s_imaginaryUnitSymbol = QLatin1Char('j');
 char s_polarAngleUnit = 'r';
 
 QString formatRadianPhase(const HNumber& phase, const CNumber::Format& format,
-                          bool allowSymbolicPiMultiples)
+                          bool allowSymbolicPiMultiples, bool* rounded)
 {
     if (allowSymbolicPiMultiples) {
         const QString symbolic = SymbolicNumberFormat::formatPiMultiple(phase);
         if (!symbolic.isEmpty())
             return symbolic;
     }
-    return HMath::format(phase, format);
+    return HMath::format(phase, format, rounded);
 }
 
-QString formatAngleModePhase(HNumber phase, const CNumber::Format& format)
+QString formatAngleModePhase(HNumber phase, const CNumber::Format& format, bool* rounded)
 {
     const char angleMode = CMath::polarAngleUnit();
     if (angleMode == AngleMode::Radian)
-        return formatRadianPhase(phase, format, true);
+        return formatRadianPhase(phase, format, true, rounded);
     if (angleMode == AngleMode::Degree)
         phase = CMath::rad2deg(phase).real;
     else if (angleMode == AngleMode::Gradian)
         phase = CMath::rad2gon(phase).real;
     else if (angleMode == AngleMode::Turn || angleMode == AngleMode::Revolution)
         phase /= HNumber(2) * HMath::pi();
-    return HMath::format(phase, format);
+    return HMath::format(phase, format, rounded);
 }
 
 QString parenthesizePhasorPhaseIfNeeded(const QString& phase)
@@ -517,67 +517,90 @@ CNumber CMath::i()
 /**
  * Formats the given number as string.
  */
-QString CMath::format(const CNumber& cn, CNumber::Format format)
+QString CMath::format(const CNumber& cn, CNumber::Format format, bool* rounded)
 {
+    if (rounded)
+        *rounded = false;
     if (cn.isNan())
         return "NaN";
-    else if (cn.imag.isNearZero()) // Number is real.
-        return HMath::format(cn.real, format);
+    if (cn.imag.isNearZero()) {
+        const QString text = HMath::format(cn.real, format, rounded);
+        if (rounded && !cn.imag.isZero())
+            *rounded = true;
+        return text;
+    }
+
+    const auto reportComponent = [rounded](auto formatComponent) {
+        bool componentRounded = false;
+        const QString text = formatComponent(rounded ? &componentRounded : nullptr);
+        if (rounded)
+            *rounded |= componentRounded;
+        return text;
+    };
+    const auto formatPart = [&](const HNumber& part) {
+        return reportComponent([&](bool* flag) { return HMath::format(part, format, flag); });
+    };
+    const auto formatPhase = [&](const HNumber& phase) {
+        return reportComponent([&](bool* flag) {
+            if (format.notation == CNumber::Format::Notation::Polar)
+                return formatRadianPhase(phase, format, CMath::polarAngleUnit() == AngleMode::Radian, flag);
+            return formatAngleModePhase(phase, format, flag);
+        });
+    };
 
     if (format.notation == CNumber::Format::Notation::Polar) {
-        QString strRadius = HMath::format(CMath::abs(cn).real, format);
+        QString strRadius = formatPart(CMath::abs(cn).real);
         HNumber phase = CMath::phase(cn).real;
         if (phase.isZero())
             return strRadius;
-        const bool allowSymbolicPiMultiples = CMath::polarAngleUnit() == AngleMode::Radian;
-        QString strPhase = formatRadianPhase(phase, format, allowSymbolicPiMultiples);
+        QString strPhase = formatPhase(phase);
         const QString imagUnit(CMath::imaginaryUnitSymbol());
         const QString operatorSpace(MathDsl::MulDotWrapSp);
         const QString dotOperator(MathDsl::MulDotOp);
         return QStringLiteral("%1%2%3%2exp(%4%2%3%2%5)")
             .arg(strRadius, operatorSpace, dotOperator, imagUnit, strPhase);
     } else if (format.notation == CNumber::Format::Notation::Trigonometric) {
-        QString strRadius = HMath::format(CMath::abs(cn).real, format);
+        QString strRadius = formatPart(CMath::abs(cn).real);
         HNumber phase = CMath::phase(cn).real;
         if (phase.isZero())
             return strRadius;
-        QString strPhase = formatAngleModePhase(phase, format);
+        QString strPhase = formatPhase(phase);
         const QString imagUnit(CMath::imaginaryUnitSymbol());
         const QString operatorSpace(MathDsl::MulDotWrapSp);
         const QString dotOperator(MathDsl::MulDotOp);
         return QStringLiteral("%1%2%3%2(cos(%4) + %5%2%3%2sin(%4))")
             .arg(strRadius, operatorSpace, dotOperator, strPhase, imagUnit);
     } else if (format.notation == CNumber::Format::Notation::Cis) {
-        QString strRadius = HMath::format(CMath::abs(cn).real, format);
+        QString strRadius = formatPart(CMath::abs(cn).real);
         HNumber phase = CMath::phase(cn).real;
         if (phase.isZero())
             return strRadius;
-        QString strPhase = formatAngleModePhase(phase, format);
+        QString strPhase = formatPhase(phase);
         const QString operatorSpace(MathDsl::MulDotWrapSp);
         const QString dotOperator(MathDsl::MulDotOp);
         return QStringLiteral("%1%2%3%2cis(%4)")
             .arg(strRadius, operatorSpace, dotOperator, strPhase);
     } else if (format.notation == CNumber::Format::Notation::PolarAngle) {
-        QString strRadius = HMath::format(CMath::abs(cn).real, format);
+        QString strRadius = formatPart(CMath::abs(cn).real);
         HNumber phase = CMath::phase(cn).real;
         if (phase.isZero())
             return strRadius;
 
-        QString strPhase = parenthesizePhasorPhaseIfNeeded(formatAngleModePhase(phase, format));
+        QString strPhase = parenthesizePhasorPhaseIfNeeded(formatPhase(phase));
         const QString operatorSpace(MathDsl::AddWrap);
         return QStringLiteral("%1%2∠%2%3").arg(strRadius, operatorSpace, strPhase);
     } else {
-        QString real_part = cn.real.isZero()? "" : HMath::format(cn.real, format);
+        QString real_part = cn.real.isZero()? "" : formatPart(cn.real);
         QString imag_part = "";
         QString separator = "";
         QString postfix   = QString(CMath::imaginaryUnitSymbol());
 
         if (cn.imag.isPositive()) {
             separator = cn.real.isZero() ? "": "+";
-            imag_part = HMath::format(cn.imag, format);
+            imag_part = formatPart(cn.imag);
         } else {
             separator = "-";
-            imag_part = HMath::format(-cn.imag, format);
+            imag_part = formatPart(-cn.imag);
         }
         return real_part + separator + imag_part + postfix;
     }

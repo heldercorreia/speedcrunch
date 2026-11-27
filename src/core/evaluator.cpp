@@ -4557,6 +4557,11 @@ QString Evaluator::formatInterpretedExpressionForDisplay(const QString& expressi
     return formatInterpretedExpressionForDisplayImpl(expression, false, evaluator);
 }
 
+QString Evaluator::formatIntegerPowersForDisplay(const QString& expression)
+{
+    return renderIntegerPowersAsSuperscriptsForDisplay(expression, false);
+}
+
 QString Evaluator::formatInterpretedExpressionSimplifiedForDisplay(const QString& expression)
 {
     StartupDiagnostics::Scope timing("Simplify expression for display");

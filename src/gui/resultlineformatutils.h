@@ -1418,25 +1418,6 @@ inline QString appendAngleModeSuffixIfNeeded(const QString& formattedText,
     return formattedText + QString(MathDsl::QuantSp) + symbol;
 }
 
-inline bool displaysExactRational(QString displayed, const QString& expression)
-{
-    const auto match = RegExpPatterns::integerOrFraction().match(expression);
-    if (!match.hasMatch())
-        return false;
-
-    displayed.replace(MathDsl::SubOp, MathDsl::SubOpAl1);
-    displayed.replace(MathDsl::CommaSep, MathDsl::DotSep);
-    const HNumber number(displayed.toLatin1().constData());
-    if (number.isNan())
-        return false;
-    const HNumber numerator(match.captured(1).toLatin1().constData());
-    const HNumber denominator = match.capturedStart(2) < 0 ? HNumber(1)
-        : HNumber(match.captured(2).toLatin1().constData());
-    bool exact = false;
-    const HNumber scaled = HMath::multiplyDivide(number, denominator, HNumber(1), &exact);
-    return exact && scaled == numerator;
-}
-
 inline QString formatNumericResultLine(const Quantity& value,
                                        const QString& sourceExpression,
                                        const QString& interpretedExpression,
@@ -1448,7 +1429,7 @@ inline QString formatNumericResultLine(const Quantity& value,
                                        bool geometryResult,
                                        const Settings* settings,
                                        const Evaluator* evaluator,
-                                       bool* rounded)
+                                       NumberFormatter::ResultInfo& info)
 {
     if (!geometryResult
         && !expressionUsesTrigFunction(sourceExpression, interpretedExpression, evaluator)
@@ -1461,9 +1442,9 @@ inline QString formatNumericResultLine(const Quantity& value,
     if (resultFormat == 's' && isPureTimeQuantity(formattedValue))
         formattedValue.stripUnits();
     QString formattedText = NumberFormatter::format(formattedValue, resultFormat, precision,
-                                                     complexNumbers, complexFormat);
-    if (rounded)
-        *rounded = !displaysExactRational(formattedText, value.exactExpression());
+                                                     complexNumbers, complexFormat, &info);
+    if (info.showsExactExpression)
+        formattedText = Evaluator::formatIntegerPowersForDisplay(formattedText);
     formattedText = DisplayFormatUtils::applyDigitGroupingForDisplay(formattedText);
     formattedText = NumberFormatter::rewriteScientificNotationForDisplay(formattedText);
     formattedText.replace(QString::fromUtf8(" × 10⁰"), QString());
@@ -1471,7 +1452,8 @@ inline QString formatNumericResultLine(const Quantity& value,
         formattedText = appendAngleModeSuffixIfNeeded(
             formattedText, sourceExpression, interpretedExpression, value, resultFormat, settings, evaluator);
     }
-    return stripUnitBrackets ? stripDisplayedUnitBrackets(formattedText) : formattedText;
+    return stripUnitBrackets && (!info.showsExactExpression || value.hasUnit())
+        ? stripDisplayedUnitBrackets(formattedText) : formattedText;
 }
 
 // Shows square roots in a symbolic result as √, without parentheses around a
@@ -1495,8 +1477,9 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
                                                bool classifySavedLine = false)
 {
     const Settings* settings = Settings::instance();
-    const QString resultPrefix = value.isApproximate() ? resultLinePrefix(MathDsl::Approximate)
-        : resultOnly ? QString() : resultLinePrefix(MathDsl::Equals);
+    const QString exactPrefix = resultOnly ? QString() : resultLinePrefix(MathDsl::Equals);
+    const QString approximatePrefix = resultLinePrefix(MathDsl::Approximate);
+    const QString resultPrefix = value.isApproximate() ? approximatePrefix : exactPrefix;
     QStringList lines;
     auto appendUniqueLine = [&lines](const QString& line) {
         if (!line.isEmpty() && !lines.contains(line))
@@ -1535,47 +1518,33 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
             || SimplifiedExpressionUtils::containsSexagesimalTimeLiteral(sourceExpression))) {
         Quantity sexagesimalValue(value);
         sexagesimalValue.stripUnits();
+        NumberFormatter::ResultInfo info;
         const QString normalizedSexagesimal = DisplayFormatUtils::applyDigitGroupingForDisplay(
             trimTrailingFractionZeros(
             NumberFormatter::format(sexagesimalValue,
                                     's',
                                     settings->resultPrecision,
                                     settings->complexNumbers,
-                                    settings->resultComplexForm)));
-        appendUniqueLine(resultPrefix
+                                    settings->resultComplexForm, &info)));
+        appendUniqueLine((info.approximate ? approximatePrefix : exactPrefix)
             + normalizedSexagesimal
             + conversionTargetSuffixForDisplay(sourceExpression));
     }
 
     const Quantity::Format valueFormat = value.format();
-    const bool exactProduct = valueFormat.isNull() && !value.exactExpression().isEmpty()
-        && expressionUsesIndexedFunction(expression, UnicodeChars::Product);
-    const auto appendExactProduct = [&] {
-        appendUniqueLine(resultPrefix + Evaluator::formatInterpretedExpressionForDisplay(
-            value.exactExpression(), evaluator));
-    };
     auto appendFormattedLine = [&](char format, int precision, bool complex, char complexFormat,
                                    bool useGeometryFormat = true) {
-        if (format == 'r' && exactProduct) {
-            appendExactProduct();
-            if (!classifySavedLine)
-                return;
-        }
         if (useGeometryFormat && format == 'r' && !geometryExactLine.isEmpty()
             && valueFormat.base == Quantity::Format::Base::Null
             && valueFormat.mode == Quantity::Format::Mode::Null) {
             appendUniqueLine(resultPrefix + geometryExactLine);
             return;
         }
-        bool rounded = false;
+        NumberFormatter::ResultInfo info;
         const QString text = formatNumericResultLine(
             value, sourceExpression, interpretedExpression, format, precision, complex, complexFormat,
-            stripUnitBracketsInNumericLines, geometryResult && useGeometryFormat, settings, evaluator,
-            exactProduct && format != 'r' ? &rounded : nullptr);
-        appendUniqueLine((rounded ? resultLinePrefix(MathDsl::Approximate) : resultPrefix) + text);
-        // Saved product rows may use the old marker or caret notation.
-        if (rounded && classifySavedLine)
-            appendUniqueLine(resultPrefix + text);
+            stripUnitBracketsInNumericLines, geometryResult && useGeometryFormat, settings, evaluator, info);
+        appendUniqueLine((info.approximate ? approximatePrefix : exactPrefix) + text);
     };
     appendFormattedLine(settings->resultFormat, settings->resultPrecision,
                         settings->complexNumbers, settings->resultComplexForm);
@@ -1629,14 +1598,9 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
     if (value.isApproximate())
         return lines;
 
-    if (exactProduct) {
-        appendExactProduct();
-        return lines;
-    }
-
     if (!value.exactExpression().isEmpty() && valueFormat.isNull()) {
         const auto match = RegExpPatterns::integerOrFraction().match(value.exactExpression());
-        if (match.capturedStart(2) < 0) {
+        if (match.capturedStart(2) < 0 || expressionUsesIndexedFunction(expression, UnicodeChars::Product)) {
             appendFormattedLine('r', settings->resultPrecision, settings->complexNumbers,
                                 settings->resultComplexForm);
         }

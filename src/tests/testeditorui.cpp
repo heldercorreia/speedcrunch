@@ -4837,7 +4837,7 @@ void TestEditorUi::tooltip_shows_only_result_for_literal_number_products()
     const QStringList lines = message.split(QStringLiteral("<br/>"));
     QCOMPARE(lines.size(), 2);
     QCOMPARE(lines.first(), QStringLiteral("Current result:"));
-    QVERIFY(lines.last().startsWith(QStringLiteral("38.467")));
+    QVERIFY(lines.last().startsWith(MathDsl::Approximate + QStringLiteral(" 38.467")));
     QVERIFY(!message.contains(QLatin1Char('=')));
 
     QSignalSpy interpretedSpy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));

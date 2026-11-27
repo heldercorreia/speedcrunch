@@ -717,8 +717,10 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride)
 
 QString NumberFormatter::format(Quantity q, char resultFormatOverride,
                                 int precisionOverride, bool useComplexNotation,
-                                char complexNotationOverride)
+                                char complexNotationOverride, ResultInfo* info)
 {
+    if (info)
+        *info = {q.isApproximate(), false};
     if (q.isSymbolic())
         return q.symbolicExpression();
 
@@ -742,6 +744,8 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
             && format.base != Quantity::Format::Base::Hexadecimal
             && format.mode != Quantity::Format::Mode::Sexagesimal) {
         result = formatRationalDisplay(q);
+        if (info && !result.isEmpty())
+            info->showsExactExpression = !q.exactExpression().isEmpty();
     }
 
     if (format.base == Quantity::Format::Base::Null) {
@@ -859,8 +863,12 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
         negative = true;
     }
 
-    if (result.isEmpty())
-        result = DMath::format(q, format);
+    if (result.isEmpty()) {
+        bool approximate = false;
+        result = DMath::format(q, format, info ? &approximate : nullptr);
+        if (info)
+            info->approximate |= approximate;
+    }
 
     if (useSexagesimalOutput && (arc || time)) {   // sexagesimal
         int dotPos = result.indexOf(MathDsl::DotSep);

@@ -157,7 +157,7 @@ class DMath {
 public:
     static bool complexMode;
 
-    static QString format(const Quantity, Quantity::Format = Quantity::Format());
+    static QString format(const Quantity, Quantity::Format = Quantity::Format(), bool* approximate = nullptr);
     static Quantity multiplyByUnit(const Quantity&, const Quantity& unit);
 
     // CONSTANTS

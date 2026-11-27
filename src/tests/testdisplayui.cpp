@@ -39,7 +39,7 @@ private slots:
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
     void integration_history_updates_infinity_display();
-    void exact_products_show_rounded_values_and_exact_forms();
+    void result_markers_follow_displayed_precision();
     void mathml_export_preserves_history_and_math();
     void mathml_export_typesets_hypot();
     void sums_and_products_are_displayed_and_exported();
@@ -413,7 +413,7 @@ void TestDisplayUi::infinite_bounds_display_follows_input_adjustments()
     verifyCalculation(QStringLiteral("sum(1; inf; n)"), Quantity(3), false);
 }
 
-void TestDisplayUi::exact_products_show_rounded_values_and_exact_forms()
+void TestDisplayUi::result_markers_follow_displayed_precision()
 {
     Settings* settings = Settings::instance();
     settings->resultFormat = 'g';
@@ -438,6 +438,7 @@ void TestDisplayUi::exact_products_show_rounded_values_and_exact_forms()
             line = line.simplified();
         QCOMPARE(lines, expected);
     };
+    const QString approximate = ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate);
 
     verify(QStringLiteral("prod(-inf;0;exp(2^n))"),
            {QStringLiteral("≈ 7.38905609893065022723"), QStringLiteral("= e²")});
@@ -447,12 +448,28 @@ void TestDisplayUi::exact_products_show_rounded_values_and_exact_forms()
            {QStringLiteral("≈ 1.57079632679489661923"), QStringLiteral("= π / 2")});
     verify(QStringLiteral("prod(2;inf;1-1/n²)"),
            {QStringLiteral("= 0.5"), QStringLiteral("= 1 / 2")});
+    verify(QStringLiteral("sum(1;3;n)/7"),
+           {approximate + QStringLiteral("0.85714285714285714286"), QStringLiteral("= 6 / 7")});
+    verify(QStringLiteral("sum(1;3;n/2)"), {QStringLiteral("= 3")});
+    verify(QStringLiteral("rule3(3.3;7.2;5)"), {approximate + QStringLiteral("10.90909090909090909091")});
+    verify(QStringLiteral("area_circle(1)"),
+           {approximate + QStringLiteral("3.14159265358979323846"), QStringLiteral("= π")});
+    verify(QStringLiteral("sqrt(2)"), {approximate + QStringLiteral("1.4142135623730950488")});
+    verify(QStringLiteral("sqrt(4)"), {QStringLiteral("= 2")});
 
     settings->resultPrecision = 1;
     verify(QStringLiteral("prod(1;2;0.5)"), {QStringLiteral("≈ 0.3"), QStringLiteral("= 1 / 4")});
 
     settings->resultFormat = 'r';
     verify(QStringLiteral("prod(-inf;0;exp(2^n))"), {QStringLiteral("= e²")});
+    verify(QStringLiteral("rule3(3.3;7.2;5)"), {QStringLiteral("= 120 / 11")});
+
+    settings->resultFormat = 'f';
+    settings->multipleResultLinesEnabled = true;
+    settings->secondaryResultEnabled = true;
+    settings->alternativeResultFormat = 'f';
+    settings->secondaryResultPrecision = 2;
+    verify(QStringLiteral("average({0.5;0})"), {approximate + QStringLiteral("0.3"), QStringLiteral("= 0.25")});
 }
 
 void TestDisplayUi::integration_history_updates_infinity_display()
@@ -943,7 +960,8 @@ void TestDisplayUi::restored_history_preserves_text_and_highlighting()
                 QVERIFY(function >= 0);
                 QCOMPARE(colorAt(block, function), QColor(QStringLiteral("#123456")));
                 QCOMPARE(colorAt(block, function + 3), QColor(QStringLiteral("#101010")));
-            } else if (block.text().startsWith(QLatin1String("= "))) {
+            } else if (block.text().startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals))
+                       || block.text().startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate))) {
                 ++numericLines;
                 QCOMPARE(colorAt(block, 2), QColor(QStringLiteral("#abcdef")));
             }
@@ -1704,7 +1722,8 @@ void TestDisplayUi::result_display_preserves_unreduced_quotients()
     const QStringList lines = display.toPlainText().trimmed().split(QLatin1Char('\n'));
     QCOMPARE(lines.size(), 2);
     if (expression == QStringLiteral("ans/9"))
-        QCOMPARE(lines.last(), QStringLiteral("= 0.44444444444444444444"));
+        QCOMPARE(lines.last(), ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate)
+                  + QStringLiteral("0.44444444444444444444"));
 }
 
 void TestDisplayUi::result_display_reduces_combinable_quotient_factors_data()

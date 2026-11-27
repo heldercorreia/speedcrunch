@@ -424,6 +424,9 @@ QString simplifiedExpressionLineForDisplay(const HistoryEntry& entry, const Eval
     // part of a saved calculation's format context. Ignore their presentation
     // differences when matching a saved result to its numerical counterpart.
     const auto comparisonText = [](QString text) {
+        if (text.startsWith(MathDsl::Equals) || text.startsWith(MathDsl::Approximate))
+            text.remove(0, 1);
+        text = Evaluator::expandSuperscriptPowers(text);
         text = ResultLineFormatUtils::normalizeResultLineForComparison(text);
         text.remove(QRegularExpression(QStringLiteral("[\\s\\p{Zs}.,]+")));
         return text;

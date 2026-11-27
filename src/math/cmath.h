@@ -109,7 +109,7 @@ public:
     static void setPolarAngleUnit(char angleUnit);
     static char polarAngleUnit();
     // FORMAT
-    static QString format(const CNumber&, CNumber::Format = CNumber::Format());
+    static QString format(const CNumber&, CNumber::Format = CNumber::Format(), bool* rounded = nullptr);
     // CONSTANTS
     static CNumber e();
     static CNumber phi();

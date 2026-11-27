@@ -8,6 +8,7 @@
 #include "core/complexform.h"
 #include "core/unicodechars.h"
 #include "core/mathdsl.h"
+#include "core/regexpatterns.h"
 #include "core/settings.h"
 #include "core/unitdisplayformat.h"
 #include "rational.h"
@@ -2950,8 +2951,26 @@ Quantity DMath::multiplyByUnit(const Quantity& value, const Quantity& unit)
     return result;
 }
 
-QString DMath::format(Quantity q, Quantity::Format format)
+static bool displaysExactRational(const QString& displayed, const QString& expression)
 {
+    const auto match = RegExpPatterns::integerOrFraction().match(expression);
+    if (!match.hasMatch())
+        return false;
+    const HNumber number(displayed.toLatin1().constData());
+    if (number.isNan())
+        return false;
+    const HNumber numerator(match.captured(1).toLatin1().constData());
+    const HNumber denominator = match.capturedStart(2) < 0 ? HNumber(1)
+        : HNumber(match.captured(2).toLatin1().constData());
+    bool exact = false;
+    const HNumber fraction = HMath::multiplyDivide(numerator, HNumber(1), denominator, &exact);
+    return exact && number == fraction;
+}
+
+QString DMath::format(Quantity q, Quantity::Format format, bool* approximate)
+{
+    if (approximate)
+        *approximate = q.isApproximate();
     if (q.isSymbolic())
         return q.symbolicExpression();
 
@@ -2961,8 +2980,12 @@ QString DMath::format(Quantity q, Quantity::Format format)
         QStringList rowTexts;
         for (const QVector<Quantity>& row : q.matrix()) {
             QStringList elementTexts;
-            for (const Quantity& element : row)
-                elementTexts << DMath::format(element, format);
+            for (const Quantity& element : row) {
+                bool elementApproximate = false;
+                elementTexts << DMath::format(element, format, approximate ? &elementApproximate : nullptr);
+                if (approximate)
+                    *approximate |= elementApproximate;
+            }
             rowTexts << (listStart + elementTexts.join(QStringLiteral("; ")) + listEnd);
         }
         if (q.isList())
@@ -2993,7 +3016,13 @@ QString DMath::format(Quantity q, Quantity::Format format)
             number.real = affineValue;
     }
 
-    QString result = CMath::format(number, format);
+    bool rounded = false;
+    QString result = CMath::format(number, format, approximate ? &rounded : nullptr);
+    if (approximate) {
+        if (!q.exactExpression().isEmpty())
+            rounded = !displaysExactRational(result, q.exactExpression());
+        *approximate |= rounded;
+    }
 
     if (!number.real.isZero() && !number.imag.isZero() && hasUnitSuffix)
         result = "(" + result + ")";

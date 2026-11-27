@@ -955,8 +955,19 @@ char* formatGeneral(cfloatnum x, int prec, int base, bool removeTrailingZeroes)
 /**
  * Formats the given number as string, using specified decimal digits.
  */
-QString HMath::format(const HNumber& hn, HNumber::Format format)
+QString HMath::format(const HNumber& hn, HNumber::Format format, bool* rounded)
 {
+    const auto reportRounding = [&](const QString& text) {
+        if (rounded) {
+            *rounded = false;
+            if (!hn.isNan() && !text.isEmpty()) {
+                const HNumber displayed(text.toLatin1().constData());
+                // Ignore noise in the last guard digits, such as 12 arcminutes in degrees.
+                *rounded = displayed.isNan()
+                    || float_relcmp(&displayed.d->fnum, &hn.d->fnum, DECPRECISION + 2) != 0;
+            }
+        }
+    };
     if (format.mode == HNumber::Format::Mode::Engineering
             && format.base != HNumber::Format::Base::Binary
             && format.base != HNumber::Format::Base::Octal
@@ -972,6 +983,7 @@ QString HMath::format(const HNumber& hn, HNumber::Format format)
         QString result = HMath::format(mantissa, mantissaFormat);
         if (forcedExponent != 0)
             result += QStringLiteral("e%1").arg(forcedExponent);
+        reportRounding(result);
         return result;
     }
 
@@ -1018,6 +1030,7 @@ QString HMath::format(const HNumber& hn, HNumber::Format format)
 
     QString result(rs);
     free(rs);
+    reportRounding(result);
     return applyIntegerPadding(result, base, format.paddedBits);
 }
 

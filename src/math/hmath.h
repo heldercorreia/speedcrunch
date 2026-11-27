@@ -137,7 +137,7 @@ public:
     };
 
     // FORMAT
-    static QString format(const HNumber&, HNumber::Format = HNumber::Format());
+    static QString format(const HNumber&, HNumber::Format = HNumber::Format(), bool* rounded = nullptr);
     // PARSING
     static HNumber parse_str(const char*, const char** out);
     // CONSTANTS
