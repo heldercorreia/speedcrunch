@@ -679,6 +679,7 @@ void Settings::load()
     userFunctionsDockVisible = settings->value(key + QLatin1String("UserFunctionsDockVisible"), false).toBool();
     userUnitsDockVisible = settings->value(key + QLatin1String("UserUnitsDockVisible"), false).toBool();
     formulaBookDockVisible = settings->value(key + QLatin1String("FormulaBookDockVisible"), false).toBool();
+    expressionPreviewDockVisible = settings->value(key + QLatin1String("ExpressionPreviewDockVisible"), false).toBool();
     constantsDockVisible = settings->value(key + QLatin1String("ConstantsDockVisible"), false).toBool();
     windowAlwaysOnTop = settings->value(key + QLatin1String("WindowAlwaysOnTop"), false).toBool();
     bitfieldVisible = settings->value(key + QLatin1String("BitfieldVisible"), false).toBool();
@@ -833,6 +834,7 @@ void Settings::save()
     key = KEY + QLatin1String("/Layout/");
 
     settings->setValue(key + QLatin1String("FormulaBookDockVisible"), formulaBookDockVisible);
+    settings->setValue(key + QLatin1String("ExpressionPreviewDockVisible"), expressionPreviewDockVisible);
     settings->setValue(key + QLatin1String("ConstantsDockVisible"), constantsDockVisible);
     settings->setValue(key + QLatin1String("FunctionsDockVisible"), functionsDockVisible);
     settings->setValue(key + QLatin1String("UnitsDockVisible"), unitsDockVisible);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "gui/mathpreviewlayout.h"
 
 #include <QEventLoop>
 #include <QSet>
@@ -156,6 +157,8 @@ private slots:
     void cleanup();
 #endif
     void lazy_docks_stay_uncreated_until_opened();
+    void expression_preview_follows_active_editor();
+    void expression_preview_stacks_math();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -803,6 +806,81 @@ void TestDockLayoutUi::lazy_docks_restore_saved_layouts_data()
     QTest::newRow("workspace-open-dock-list") << 0;
     QTest::newRow("older-workspace") << 1;
     QTest::newRow("older-window-state") << 2;
+}
+
+void TestDockLayoutUi::expression_preview_follows_active_editor()
+{
+    MainWindowStateGuard guard;
+    guard.settings->hasNumberFormatStyleSetting = true;
+    guard.settings->autoCalc = false;
+    guard.settings->automaticInputAdjustments = false;
+
+    MainWindow window;
+    window.resize(920, 540);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("1/2"));
+
+    QMenu* viewMenu = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
+    QVERIFY(viewMenu);
+    QAction* action = directMenuActionWithText(viewMenu, QStringLiteral("&Expression Preview"));
+    QVERIFY(action);
+    action->trigger();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ExpressionPreviewDock"));
+    QVERIFY(dock);
+    auto* view = qobject_cast<QAbstractScrollArea*>(dock->widget());
+    QVERIFY(view);
+    QTRY_COMPARE(view->accessibleDescription(), QStringLiteral("1/2"));
+    const QImage fraction = view->viewport()->grab().toImage();
+
+    editor->setText(QStringLiteral("1/2 ? ignore 3/4"));
+    QCoreApplication::processEvents();
+    QCOMPARE(view->accessibleDescription(), QStringLiteral("1/2"));
+    QCOMPARE(view->viewport()->grab().toImage(), fraction);
+    editor->setText(QStringLiteral(" ? ignore this too"));
+    QTRY_VERIFY(view->accessibleDescription().isEmpty());
+    QVERIFY(view->viewport()->grab().toImage() != fraction);
+
+    QVERIFY(QMetaObject::invokeMethod(&window, "splitActivePaneRight", Qt::DirectConnection));
+    const QList<Editor*> editors = window.findChildren<Editor*>();
+    QCOMPARE(editors.size(), 2);
+    Editor* secondEditor = editors.first() == editor ? editors.last() : editors.first();
+    QTest::mouseClick(secondEditor->viewport(), Qt::LeftButton);
+    secondEditor->setText(QStringLiteral("sqrt(1/"));
+    QTRY_COMPARE(view->accessibleDescription(), QStringLiteral("sqrt(1/"));
+    editor->setText(QStringLiteral("x^2"));
+    QCoreApplication::processEvents();
+    QCOMPARE(view->accessibleDescription(), QStringLiteral("sqrt(1/"));
+    QTest::mouseClick(editor->viewport(), Qt::LeftButton);
+    QTRY_COMPARE(view->accessibleDescription(), QStringLiteral("x^2"));
+
+    dock->close();
+    QVERIFY(dock->isHidden());
+    QVERIFY(!action->isChecked());
+    editor->setText(QStringLiteral("{{1;2};{3;4}}"));
+    action->trigger();
+    QVERIFY(!dock->isHidden());
+    QTRY_COMPARE(view->accessibleDescription(), QStringLiteral("{{1;2};{3;4}}"));
+}
+
+void TestDockLayoutUi::expression_preview_stacks_math()
+{
+    Evaluator evaluator;
+    const auto height = [&](const QString& input) {
+        return MathPreview::Layout({input}, evaluator, QApplication::font(), 28).size().height();
+    };
+    const qreal singleLine = height(QStringLiteral("1 + 2 + 3"));
+    QVERIFY(singleLine > 0);
+    QVERIFY(height(QStringLiteral("1/2")) > singleLine * 1.8);
+    QVERIFY(height(QStringLiteral("x^(2^3)")) > height(QStringLiteral("x^2")));
+    QVERIFY(height(QStringLiteral("sqrt(1/(1+x^2))")) > height(QStringLiteral("sqrt(x)")));
+    QVERIFY(height(QStringLiteral("sqrt(1/")) > height(QStringLiteral("sqrt(1)")));
+    QVERIFY(height(QStringLiteral("integrate(x; 0; 1)")) > height(QStringLiteral("integrate(x)")));
+    QVERIFY(height(QStringLiteral("lim(sin(x)/x; 0)")) > height(QStringLiteral("sin(x)")));
+    QVERIFY(height(QStringLiteral("{{1;2};{3;4}}")) > height(QStringLiteral("{1;2;3;4}")));
+    QVERIFY(height(QStringLiteral("3[m/s^2]")) > height(QStringLiteral("3[m]")));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts()
@@ -2757,7 +2835,8 @@ void TestDockLayoutUi::view_dock_menu_tracks_and_changes_only_active_window()
         { "setUserFunctionsDockVisible", "UserFunctionsDock", "Use&r Functions", true },
         { "setUserUnitsDockVisible", "UserUnitsDock", "User &Units", true },
         { "setHistoryDockVisible", "HistoryDock", "&History", true },
-        { "setBitfieldVisible", "BitfieldDock", "Bitfield", false }
+        { "setBitfieldVisible", "BitfieldDock", "Bitfield", false },
+        { "setExpressionPreviewDockVisible", "ExpressionPreviewDock", "&Expression Preview", false }
     };
     const auto setDockVisible = [](MainWindow* window, const DockSpec& spec, bool visible) {
         if (!spec.hasFocusArgument) {

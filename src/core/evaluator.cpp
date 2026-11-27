@@ -34,7 +34,6 @@ static bool isIdentifierStart(QChar ch);
 static bool isIdentifierContinue(QChar ch);
 static QString superscriptDigitsToAscii(const QString& text);
 static bool normalizeUnsignedIntegerEquivalentDecimalText(QString& text);
-static QString rewriteListBracesToInternalCalls(const QString& text);
 
 static Quantity s_cisFromAngle(Quantity angle)
 {
@@ -409,7 +408,7 @@ static bool s_isBuiltInUnitIdentifier(const QString& identifier)
     return Units::isBuiltInUnitIdentifier(identifier);
 }
 
-static QString rewriteListBracesToInternalCalls(const QString& text)
+QString Evaluator::expandListBraces(const QString& text)
 {
     QString result;
     result.reserve(text.size());
@@ -948,7 +947,7 @@ static Token::Operator matchOperator(const QString& text)
 }
 
 // Helper function: give operator precedence e.g. "+" is 300 while "*" is 500.
-static int opPrecedence(Token::Operator op)
+int Token::precedence(Token::Operator op)
 {
     int prec;
     switch (op) {
@@ -1011,34 +1010,34 @@ static int opcodePrecedence(Opcode::Type opcodeType)
     switch (opcodeType) {
     case Opcode::Add:
     case Opcode::Sub:
-        return opPrecedence(Token::Addition);
+        return Token::precedence(Token::Addition);
     case Opcode::Mul:
     case Opcode::Div:
     case Opcode::Phasor:
-        return opPrecedence(Token::Multiplication);
+        return Token::precedence(Token::Multiplication);
     case Opcode::Unit:
-        return opPrecedence(Token::Factorial) + 1;
+        return Token::precedence(Token::Factorial) + 1;
     case Opcode::Pow:
-        return opPrecedence(Token::Exponentiation);
+        return Token::precedence(Token::Exponentiation);
     case Opcode::Fact:
-        return opPrecedence(Token::Factorial);
+        return Token::precedence(Token::Factorial);
     case Opcode::Percent:
-        return opPrecedence(Token::Percent);
+        return Token::precedence(Token::Percent);
     case Opcode::Modulo:
     case Opcode::IntDiv:
-        return opPrecedence(Token::Modulo);
+        return Token::precedence(Token::Modulo);
     case Opcode::LSh:
     case Opcode::RSh:
-        return opPrecedence(Token::ArithmeticLeftShift);
+        return Token::precedence(Token::ArithmeticLeftShift);
     case Opcode::BAnd:
-        return opPrecedence(Token::BitwiseLogicalAND);
+        return Token::precedence(Token::BitwiseLogicalAND);
     case Opcode::BOr:
-        return opPrecedence(Token::BitwiseLogicalOR);
+        return Token::precedence(Token::BitwiseLogicalOR);
     case Opcode::Conv:
-        return opPrecedence(Token::UnitConversion);
+        return Token::precedence(Token::UnitConversion);
     case Opcode::Neg:
     case Opcode::BNot:
-        return opPrecedence(Token::Multiplication);
+        return Token::precedence(Token::Multiplication);
     default:
         return MAX_PRECEDENCE;
     }
@@ -2080,7 +2079,7 @@ static bool termNeedsGroupingForDisplay(const Tokens& tokens, int firstIndex, in
     if (firstIndex < 0 || lastIndex >= tokens.size() || firstIndex >= lastIndex)
         return false;
 
-    const int additivePrecedence = opPrecedence(Token::Addition);
+    const int additivePrecedence = Token::precedence(Token::Addition);
     int depth = 0;
     for (int i = firstIndex; i <= lastIndex; ++i) {
         const Token& token = tokens.at(i);
@@ -2104,7 +2103,7 @@ static bool termNeedsGroupingForDisplay(const Tokens& tokens, int firstIndex, in
         if (!hasLeftOperand || !hasRightOperand)
             continue;
 
-        if (opPrecedence(op) > additivePrecedence) {
+        if (Token::precedence(op) > additivePrecedence) {
             // Additive precedence already disambiguates top-level arithmetic
             // terms, so avoid injecting grouping parentheses for them.
             if (op == Token::Exponentiation
@@ -4701,7 +4700,7 @@ void TokenStack::reduce(QList<Token> tokens, Token&& top, int minPrecedence)
         if (computeMinPrec) {
             Token::Operator op = token.asOperator();
             if (op != Token::Invalid) {
-                int prec = opPrecedence(op);
+                int prec = Token::precedence(op);
                 if (prec < min_prec)
                     min_prec = prec;
             }
@@ -5144,7 +5143,7 @@ void Evaluator::initializeAngleUnits()
 
 void Evaluator::setExpression(const QString& expr)
 {
-    m_expression = rewriteListBracesToInternalCalls(expr);
+    m_expression = expandListBraces(expr);
     m_dirty = true;
     m_valid = false;
     m_error = QString();
@@ -6140,8 +6139,8 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                Token id = syntaxStack.top(1);
                if (arg.isOperand() && isFunction(id)
                    && (!token.isOperator()
-                       || opPrecedence(Token::Function) >=
-                              opPrecedence(token.asOperator())))
+                       || Token::precedence(Token::Function) >=
+                              Token::precedence(token.asOperator())))
                {
                    ruleFound = true;
                    appendFunction(id, Opcode(Opcode::Function, 1));
@@ -6329,19 +6328,19 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                            && (!openingUnitBracketToken || reducePowerBeforeUnitAttachment)
                            && (forceReduceCompletedConversionBeforeAddSub
                                || reducePowerBeforeUnitAttachment
-                               || opPrecedence(op.asOperator()) >=
-                                   opPrecedence(token.asOperator()))
+                               || Token::precedence(op.asOperator()) >=
+                                   Token::precedence(token.asOperator()))
 #ifdef ALLOW_IMPLICIT_MULT
                            && (token.asOperator() != Token::AssociationStart
-                               || opPrecedence(op.asOperator()) >= opPrecedence(Token::Multiplication))
+                               || Token::precedence(op.asOperator()) >= Token::precedence(Token::Multiplication))
 #endif
                            && !(b.isIdentifier() && token.asOperator() == Token::AssociationStart)
                            && token.asOperator() != Token::Exponentiation)
 
                        || ( // May represent implicit multiplication.
                            token.isOperand()
-                           && opPrecedence(op.asOperator()) >=
-                               opPrecedence(Token::Multiplication)))
+                           && Token::precedence(op.asOperator()) >=
+                               Token::precedence(Token::Multiplication)))
                    && !(isFunction(b)))
                {
                    ruleFound = true;
@@ -6409,7 +6408,7 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                        // Make sure the whole unit name can be used
                        // as a single operand in multiplications.
                        if (b.minPrecedence() <
-                               opPrecedence(Token::Multiplication))
+                               Token::precedence(Token::Multiplication))
                        {
                            unitName = "(" + unitName + ")";
                        }
@@ -6447,13 +6446,13 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                    && ( // Token is normal operator.
                         (token.isOperator()
                             && !s_isOpeningUnitBracketToken(token)
-                            && opPrecedence(Token::Multiplication) >=
-                                   opPrecedence(token.asOperator()))
+                            && Token::precedence(Token::Multiplication) >=
+                                   Token::precedence(token.asOperator()))
                         || token.isOperand()) // Implicit multiplication.
                    && !isFunction(b))
                {
                    ruleFound = true;
-                   syntaxStack.reduce(2, opPrecedence(Token::Multiplication));
+                   syntaxStack.reduce(2, Token::precedence(Token::Multiplication));
                    m_implicitMultiplicationOpcodeIndices.insert(m_codes.count());
                    m_codes.append(Opcode::Mul);
 #ifdef EVALUATOR_DEBUG
@@ -6480,8 +6479,8 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                        || op2.asOperator() == Token::BitwiseLogicalNOT)
                    && !(token.isOperand() && isFunction(x))
                    && (token.isOperand()
-                       || opPrecedence(token.asOperator()) <=
-                              opPrecedence(Token::Multiplication)))
+                       || Token::precedence(token.asOperator()) <=
+                              Token::precedence(Token::Multiplication)))
                {
                    ruleFound = true;
                    if (op2.asOperator() == Token::Subtraction)
@@ -6514,8 +6513,8 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                        || op.asOperator() == Token::BitwiseLogicalNOT)
                    && !(token.isOperand() && isFunction(x))
                    && ((token.isOperator()
-                           && opPrecedence(token.asOperator()) <=
-                                  opPrecedence(Token::Multiplication))
+                           && Token::precedence(token.asOperator()) <=
+                                  Token::precedence(Token::Multiplication))
                        || token.isOperand()))
                {
                    ruleFound = true;
@@ -6945,7 +6944,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             RenderNode denominator = makeBinaryNode(divisor, unit, Opcode::Unit, opcodeIndex);
             if (opcode.index)
                 denominator = makeUnaryNode(QStringLiteral("-"), denominator,
-                                            opPrecedence(Token::Multiplication));
+                                            Token::precedence(Token::Multiplication));
             stack.append(makeBinaryNode(numerator, denominator, Opcode::Div, opcodeIndex));
             break;
         }

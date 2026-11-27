@@ -1,9 +1,12 @@
 option(INSTALL_LICENSES "Install license texts and notices" OFF)
+
+set(speedcrunch_license_dir "${DOC_INSTALL_DIR}/Licenses")
+install(FILES "${CMAKE_CURRENT_LIST_DIR}/../resources/fonts/OFL.txt"
+    DESTINATION "${speedcrunch_license_dir}" RENAME STIX-Two-Math-OFL.txt)
+
 if(NOT INSTALL_LICENSES)
     return()
 endif()
-
-set(speedcrunch_license_dir "${DOC_INSTALL_DIR}/Licenses")
 
 if(WIN32)
     install(FILES "${CMAKE_CURRENT_LIST_DIR}/../../dist/COPYING.rtf"

@@ -43,6 +43,7 @@ gui/dockcomboboxchevron.h
 gui/dockliststyle.h
 gui/dockwidget.h
 gui/editor.h
+gui/expressionpreviewdock.h
 gui/fontdialogstyles.h
 gui/functiontooltiputils.h
 gui/functionswidget.h
@@ -56,6 +57,8 @@ gui/scriptedtext.h
 gui/symbolfont.h
 gui/lineeditstyleutils.h
 gui/mainwindow.h
+gui/mathpreviewexpression.h
+gui/mathpreviewlayout.h
 gui/launchcontroller.h
 gui/platformactivation.h
 gui/menustyleutils.h
@@ -135,6 +138,7 @@ gui/dockcomboboxchevron.cpp
 gui/dockliststyle.cpp
 gui/dockwidget.h
 gui/editor.cpp
+gui/expressionpreviewdock.cpp
 gui/fontdialogstyles.cpp
 gui/functiontooltiputils.cpp
 gui/functionswidget.cpp
@@ -145,6 +149,8 @@ gui/keypad.cpp
 gui/keybindings.cpp
 gui/keybindingsdialog.cpp
 gui/mainwindow.cpp
+gui/mathpreviewexpression.cpp
+gui/mathpreviewlayout.cpp
 gui/launchcontroller.cpp
 gui/platformactivation.cpp
 gui/menustyleutils.cpp
@@ -522,6 +528,8 @@ gui/keypad.cpp
 gui/dockcomboboxchevron.cpp
 gui/mainwindow.cpp
 gui/manualwindow.cpp
+gui/mathpreviewexpression.cpp
+gui/mathpreviewlayout.cpp
 gui/numberformatdialog.cpp
 gui/notationandprecisiondialog.cpp
 gui/oklchutils.cpp
@@ -529,6 +537,7 @@ gui/resultdisplay.cpp
 gui/splittertreeutils.cpp
 gui/syntaxhighlighter.cpp
 gui/editor.cpp
+gui/expressionpreviewdock.cpp
 gui/fontdialogstyles.cpp
 gui/themedlineedit.cpp
 gui/tooltipstyleutils.cpp

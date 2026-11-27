@@ -43,6 +43,7 @@
 #include "gui/versioncheck.h"
 #endif
 #include "gui/editor.h"
+#include "gui/expressionpreviewdock.h"
 #include "gui/historywidget.h"
 #include "gui/manualwindow.h"
 #include "gui/numberformatdialog.h"
@@ -354,7 +355,8 @@ QStringList allDockNames()
     return {QStringLiteral("BookDock"), QStringLiteral("ConstantsDock"),
         QStringLiteral("FunctionsDock"), QStringLiteral("UnitsDock"), QStringLiteral("HistoryDock"),
         QStringLiteral("VariablesDock"), QStringLiteral("UserFunctionsDock"),
-        QStringLiteral("UserUnitsDock"), QStringLiteral("BitfieldDock")};
+        QStringLiteral("UserUnitsDock"), QStringLiteral("BitfieldDock"),
+        QStringLiteral("ExpressionPreviewDock")};
 }
 
 QStringList legacyOpenDockNames(const QByteArray& state, bool* valid)
@@ -2309,7 +2311,10 @@ void applyDockContentAppearance(MainWindow* owner, QDockWidget* dock,
 
     applyDockToolTipAppearance(dockContent, surfaces);
 
-    for (QAbstractScrollArea* scrollArea : dockContent->findChildren<QAbstractScrollArea*>()) {
+    QList<QAbstractScrollArea*> scrollAreas = dockContent->findChildren<QAbstractScrollArea*>();
+    if (auto* scrollArea = qobject_cast<QAbstractScrollArea*>(dockContent))
+        scrollAreas.prepend(scrollArea);
+    for (QAbstractScrollArea* scrollArea : std::as_const(scrollAreas)) {
         if (qobject_cast<QAbstractItemView*>(scrollArea))
             continue;
         applyScrollBarColorsToScrollArea(scrollArea, listScrollBars);
@@ -4282,6 +4287,7 @@ void MainWindow::createActions()
     m_actions.viewKeypadZoom150 = createKeyBindingAction(QStringLiteral("viewKeypadZoom150"));
     m_actions.viewKeypadZoom200 = createKeyBindingAction(QStringLiteral("viewKeypadZoom200"));
     m_actions.viewFormulaBook = createKeyBindingAction(QStringLiteral("viewFormulaBook"));
+    m_actions.viewExpressionPreview = createKeyBindingAction(QStringLiteral("viewExpressionPreview"));
     m_actions.viewStatusBar = createKeyBindingAction(QStringLiteral("viewStatusBar"));
     m_actions.viewMenuBar = createKeyBindingAction(QStringLiteral("viewMenuBar"));
     m_actions.viewVariables = createKeyBindingAction(QStringLiteral("viewVariables"));
@@ -4586,6 +4592,7 @@ void MainWindow::createActions()
     m_actions.viewKeypadZoom200->setCheckable(true);
     m_actions.viewKeypadZoom200->setData(200);
     m_actions.viewFormulaBook->setCheckable(true);
+    m_actions.viewExpressionPreview->setCheckable(true);
     m_actions.viewStatusBar->setCheckable(true);
     m_actions.viewMenuBar->setCheckable(true);
     m_actions.viewVariables->setCheckable(true);
@@ -5093,6 +5100,7 @@ void MainWindow::setActionsText()
     m_actions.viewKeypadZoom150->setText(QStringLiteral("150%"));
     m_actions.viewKeypadZoom200->setText(QStringLiteral("200%"));
     m_actions.viewFormulaBook->setText(MainWindow::tr("Formula &Book"));
+    m_actions.viewExpressionPreview->setText(tr("&Expression Preview"));
     m_actions.viewStatusBar->setText(MainWindow::tr("&Status Bar"));
     m_actions.viewMenuBar->setText(MainWindow::tr("Main &Menu"));
     m_actions.viewVariables->setText(MainWindow::tr("User &Variables"));
@@ -5626,6 +5634,7 @@ void MainWindow::createMenus()
     m_menus.view->addSeparator();
     m_menus.view->addAction(m_actions.viewHistory);
     m_menus.view->addAction(m_actions.viewBitfield);
+    m_menus.view->addAction(m_actions.viewExpressionPreview);
     m_menus.view->addSeparator();
     m_menus.split = m_menus.view->addMenu("");
     m_menus.split->addAction(m_actions.viewSplitLeft);
@@ -6410,6 +6419,8 @@ void MainWindow::setActiveEditorDisplayPane(ResultDisplay* display, Editor* edit
 
         if (paneSession != nullptr && paneSession != m_session)
             activateSession(paneSession);
+        if (m_docks.expressionPreview)
+            m_docks.expressionPreview->scheduleRefresh();
     }
     if (!dockWidgetHasFocus && !dockTextInputHasFocus
         && QApplication::activePopupWidget() == nullptr) {
@@ -7039,6 +7050,11 @@ void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
     if (dockIsVisible(m_docks.book) != formulaBookVisible)
         setFormulaBookDockVisible(formulaBookVisible, false);
     m_actions.viewFormulaBook->setChecked(formulaBookVisible);
+
+    const bool expressionPreviewVisible = dockIsVisible(source->m_docks.expressionPreview);
+    if (dockIsVisible(m_docks.expressionPreview) != expressionPreviewVisible)
+        setExpressionPreviewDockVisible(expressionPreviewVisible);
+    m_actions.viewExpressionPreview->setChecked(expressionPreviewVisible);
 
     const bool constantsVisible = dockIsVisible(source->m_docks.constants);
     if (dockIsVisible(m_docks.constants) != constantsVisible)
@@ -9327,6 +9343,9 @@ void MainWindow::createFixedConnections()
                 window->fitLoneSideDockToColumns(window->m_docks.book);
         });
     connectViewToggleToActiveWindow(
+        m_actions.viewExpressionPreview,
+        [](MainWindow* window, bool visible) { window->setExpressionPreviewDockVisible(visible); });
+    connectViewToggleToActiveWindow(
         m_actions.viewVariables,
         [](MainWindow* window, bool visible) { window->setVariablesDockVisible(visible); });
     connectViewToggleToActiveWindow(
@@ -9829,17 +9848,18 @@ void MainWindow::resetAllSettings()
             blockers.push_back(std::make_unique<QSignalBlocker>(dock));
         // Restore a complete layout to avoid removing live tab groups on Qt 6.10.
         QMainWindow defaultLayout;
-        QDockWidget* previousDock = nullptr;
+        QDockWidget* previousSideDock = nullptr;
+        QDockWidget* previousBottomDock = nullptr;
         for (QDockWidget* source : window->m_allDocks) {
             auto* dock = new QDockWidget(&defaultLayout);
             dock->setObjectName(source->objectName());
-            const bool bitfield = source == window->m_docks.bitField;
-            defaultLayout.addDockWidget(bitfield ? Qt::BottomDockWidgetArea : Qt::RightDockWidgetArea, dock);
-            if (!bitfield) {
-                if (previousDock)
-                    defaultLayout.tabifyDockWidget(previousDock, dock);
-                previousDock = dock;
-            }
+            const bool bottom = source == window->m_docks.bitField
+                || source == window->m_docks.expressionPreview;
+            defaultLayout.addDockWidget(bottom ? Qt::BottomDockWidgetArea : Qt::RightDockWidgetArea, dock);
+            QDockWidget*& previousDock = bottom ? previousBottomDock : previousSideDock;
+            if (previousDock)
+                defaultLayout.tabifyDockWidget(previousDock, dock);
+            previousDock = dock;
         }
         window->restoreState(defaultLayout.saveState(DockLayoutStateVersion), DockLayoutStateVersion);
         window->applyDockCornerLayout();
@@ -10043,6 +10063,7 @@ void MainWindow::saveSettings()
         QJsonDocument(defaultWindow->dockColumnOrders()).toJson(QJsonDocument::Compact));
     const QStringList openDocks = defaultWindow->openDockNames();
     m_settings->formulaBookDockVisible = openDocks.contains(QStringLiteral("BookDock"));
+    m_settings->expressionPreviewDockVisible = openDocks.contains(QStringLiteral("ExpressionPreviewDock"));
     m_settings->constantsDockVisible = openDocks.contains(QStringLiteral("ConstantsDock"));
     m_settings->functionsDockVisible = openDocks.contains(QStringLiteral("FunctionsDock"));
     m_settings->unitsDockVisible = openDocks.contains(QStringLiteral("UnitsDock"));
@@ -13554,6 +13575,7 @@ void MainWindow::syncViewMenuActionState()
         return dock != nullptr && !dock->isHidden();
     };
     const bool formulaBookVisible = dockIsVisible(m_docks.book);
+    const bool expressionPreviewVisible = dockIsVisible(m_docks.expressionPreview);
     const bool constantsVisible = dockIsVisible(m_docks.constants);
     const bool functionsVisible = dockIsVisible(m_docks.functions);
     const bool unitsVisible = dockIsVisible(m_docks.units);
@@ -13584,6 +13606,7 @@ void MainWindow::syncViewMenuActionState()
             action->setChecked(checked);
         };
         setChecked(window->m_actions.viewFormulaBook, formulaBookVisible);
+        setChecked(window->m_actions.viewExpressionPreview, expressionPreviewVisible);
         setChecked(window->m_actions.viewConstants, constantsVisible);
         setChecked(window->m_actions.viewFunctions, functionsVisible);
         setChecked(window->m_actions.viewUnits, unitsVisible);
@@ -14379,6 +14402,11 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
+    if (o == m_docks.expressionPreview && e->type() == QEvent::Close) {
+        setExpressionPreviewDockVisible(false);
+        return true;
+    }
+
     if (o == m_docks.bitField) {
         if (e->type() == QEvent::Close) {
             deleteBitField();
@@ -14623,6 +14651,36 @@ void MainWindow::setFormulaBookDockVisible(bool b, bool takeFocus)
         createBookDock(takeFocus);
     else
         deleteBookDock();
+}
+
+void MainWindow::setExpressionPreviewDockVisible(bool visible)
+{
+    m_settings->expressionPreviewDockVisible = visible;
+    m_actions.viewExpressionPreview->setChecked(visible);
+    if (!visible) {
+        if (m_docks.expressionPreview)
+            deleteDock(m_docks.expressionPreview);
+        return;
+    }
+    if (m_docks.expressionPreview) {
+        m_docks.expressionPreview->show();
+        m_docks.expressionPreview->raise();
+        m_docks.expressionPreview->scheduleRefresh();
+        return;
+    }
+
+    auto* dock = new ExpressionPreviewDock(this);
+    m_docks.expressionPreview = dock;
+    dock->installEventFilter(this);
+    dock->setAllowedAreas(Qt::AllDockWidgetAreas);
+    connect(dock, &ExpressionPreviewDock::refreshRequested, this, [this, dock]() {
+        dock->setExpression(m_widgets.editor ? m_widgets.editor->text() : QString(), m_evaluator);
+    });
+    connect(this, &MainWindow::variablesChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
+    connect(this, &MainWindow::functionsChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
+    connect(this, &MainWindow::syntaxHighlightingChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
+    addTabifiedDock(dock, false, Qt::BottomDockWidgetArea);
+    dock->scheduleRefresh();
 }
 
 void MainWindow::setConstantsDockVisible(bool b, bool takeFocus)
@@ -16053,7 +16111,8 @@ QStringList MainWindow::configuredOpenDockNames() const
     const bool enabled[] = {m_settings->formulaBookDockVisible, m_settings->constantsDockVisible,
         m_settings->functionsDockVisible, m_settings->unitsDockVisible, m_settings->historyDockVisible,
         m_settings->variablesDockVisible, m_settings->userFunctionsDockVisible,
-        m_settings->userUnitsDockVisible, m_settings->bitfieldVisible};
+        m_settings->userUnitsDockVisible, m_settings->bitfieldVisible,
+        m_settings->expressionPreviewDockVisible};
     QStringList names;
     const QStringList available = allDockNames();
     for (int i = 0; i < available.size(); ++i) {
@@ -16075,6 +16134,7 @@ void MainWindow::applyOpenDocks(const QStringList& names)
     setUserFunctionsDockVisible(names.contains(QStringLiteral("UserFunctionsDock")), false);
     setUserUnitsDockVisible(names.contains(QStringLiteral("UserUnitsDock")), false);
     setBitfieldVisible(names.contains(QStringLiteral("BitfieldDock")));
+    setExpressionPreviewDockVisible(names.contains(QStringLiteral("ExpressionPreviewDock")));
     syncViewMenuActionState();
 }
 
@@ -16664,6 +16724,8 @@ void MainWindow::handleBitsChanged(const QString& str)
 
 void MainWindow::handleEditorTextChange()
 {
+    if (m_docks.expressionPreview)
+        m_docks.expressionPreview->scheduleRefresh();
     m_currentResultPreviewDismissed = false;
     captureEditorTextInCurrentSession();
     m_widgets.display->clearHoverFeedback();

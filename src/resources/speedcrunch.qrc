@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file>speedcrunch.png</file>
+        <file>fonts/STIXTwoMath-Regular.otf</file>
         <file>color-schemes/Terminal.json</file>
         <file>color-schemes/Tomorrow.json</file>
         <file>color-schemes/Tomorrow Night.json</file>

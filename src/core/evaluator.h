@@ -50,6 +50,7 @@ public:
     };
 
     static const Token null;
+    static int precedence(Operator);
 
     Token(Type = stxUnknown, const QString& = QString(), int pos = -1,
           int size = -1);
@@ -134,6 +135,7 @@ public:
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&, const Evaluator*);
     static QString fixNumberRadix(const QString&);
     static QString expandSuperscriptPowers(const QString&);
+    static QString expandListBraces(const QString&);
     static QString fixSexagesimal(const QString&, QString& unit);
     static QStringList builtInUnitIdentifiers();
 

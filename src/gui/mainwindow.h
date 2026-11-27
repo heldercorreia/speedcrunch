@@ -23,6 +23,7 @@ class AutoHideLabel;
 class BitFieldWidget;
 template <class Widget> class GenericDock;
 class BookDock;
+class ExpressionPreviewDock;
 class Constants;
 class ConstantsWidget;
 class Editor;
@@ -193,6 +194,7 @@ private slots:
     void setBitfieldVisible(bool);
     void setHistorySizeLimit();
     void setConstantsDockVisible(bool, bool takeFocus = true);
+    void setExpressionPreviewDockVisible(bool);
     void setFormulaBookDockVisible(bool, bool takeFocus = true);
     void setFullScreenEnabled(bool);
     void setFunctionsDockVisible(bool, bool takeFocus = true);
@@ -531,6 +533,7 @@ private:
         QAction* viewKeypadZoom150;
         QAction* viewKeypadZoom200;
         QAction* viewFormulaBook;
+        QAction* viewExpressionPreview;
         QAction* viewConstants;
         QAction* viewFunctions;
         QAction* viewUnits;
@@ -755,6 +758,7 @@ private:
 
     struct {
         BookDock* book;
+        ExpressionPreviewDock* expressionPreview = nullptr;
         GenericDock<ConstantsWidget>* constants;
         GenericDock<FunctionsWidget>* functions;
         GenericDock<UnitsWidget>* units;

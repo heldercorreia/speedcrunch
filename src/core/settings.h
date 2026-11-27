@@ -225,6 +225,7 @@ public:
     int keypadZoomPercent;
     CustomKeypad customKeypad;
     bool formulaBookDockVisible;
+    bool expressionPreviewDockVisible;
     bool statusBarVisible;
     bool menuBarVisible;
     bool variablesDockVisible;

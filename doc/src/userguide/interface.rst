@@ -30,6 +30,12 @@ main window again.
 Drag a table's column headers to change their order. Each window keeps its
 column order between launches, including for panels that are hidden.
 
+* Expression Preview
+    Open this panel from :menuselection:`View --> Expression Preview`.
+    It follows the active editor and formats fractions, powers, roots,
+    calculus, units, and matrices as you type. Empty boxes mark missing parts.
+    Comments are skipped.
+
 * Formula Book
     The formula book provides access to commonly used formulas and calculations. Simply insert
     a formula into the expression editor by clicking on it.
