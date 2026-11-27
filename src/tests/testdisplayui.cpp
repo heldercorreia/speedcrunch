@@ -39,6 +39,7 @@ private slots:
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
     void integration_history_updates_infinity_display();
+    void exact_products_show_rounded_values_and_exact_forms();
     void mathml_export_preserves_history_and_math();
     void mathml_export_typesets_hypot();
     void sums_and_products_are_displayed_and_exported();
@@ -410,6 +411,48 @@ void TestDisplayUi::infinite_bounds_display_follows_input_adjustments()
     verifyCalculation(QStringLiteral("inf=2"), Quantity(2), false);
     verifyCalculation(QStringLiteral("integrate(x; 0; inf)"), Quantity(2), false);
     verifyCalculation(QStringLiteral("sum(1; inf; n)"), Quantity(3), false);
+}
+
+void TestDisplayUi::exact_products_show_rounded_values_and_exact_forms()
+{
+    Settings* settings = Settings::instance();
+    settings->resultFormat = 'g';
+    settings->resultPrecision = 20;
+    settings->multipleResultLinesEnabled = false;
+    settings->removeTrailingZeroes = true;
+    MainWindow window;
+    Editor* editor = window.findChild<Editor*>();
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(editor);
+    QVERIFY(display && display->session());
+
+    const auto verify = [&](const QString& input, const QStringList& expected) {
+        const int count = display->session()->historySize();
+        const qsizetype previousLength = display->toPlainText().size();
+        editor->setText(input);
+        QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+        QCOMPARE(display->session()->historySize(), count + 1);
+        QStringList lines = display->toPlainText().mid(previousLength).trimmed()
+            .split(QLatin1Char('\n')).mid(1);
+        for (QString& line : lines)
+            line = line.simplified();
+        QCOMPARE(lines, expected);
+    };
+
+    verify(QStringLiteral("prod(-inf;0;exp(2^n))"),
+           {QStringLiteral("≈ 7.38905609893065022723"), QStringLiteral("= e²")});
+    verify(QStringLiteral("∏(3;∞;1-1/n²)"),
+           {QStringLiteral("≈ 0.66666666666666666667"), QStringLiteral("= 2 / 3")});
+    verify(QStringLiteral("prod(1;inf;4*n^2/(4*n^2-1))"),
+           {QStringLiteral("≈ 1.57079632679489661923"), QStringLiteral("= π / 2")});
+    verify(QStringLiteral("prod(2;inf;1-1/n²)"),
+           {QStringLiteral("= 0.5"), QStringLiteral("= 1 / 2")});
+
+    settings->resultPrecision = 1;
+    verify(QStringLiteral("prod(1;2;0.5)"), {QStringLiteral("≈ 0.3"), QStringLiteral("= 1 / 4")});
+
+    settings->resultFormat = 'r';
+    verify(QStringLiteral("prod(-inf;0;exp(2^n))"), {QStringLiteral("= e²")});
 }
 
 void TestDisplayUi::integration_history_updates_infinity_display()

@@ -31,6 +31,15 @@ Quantity sumInfinite(const Evaluator&, const QVector<Opcode>&, int first, int en
                      const Quantity& lower, const Quantity& upper, const UnitLookup&,
                      const VariableLookup&, QString* error);
 
+std::optional<Quantity> product(const Evaluator&, const QVector<Opcode>&, int first, int end,
+                                const QVector<Quantity>&, const QStringList& identifiers,
+                                const Quantity& lower, const Quantity& upper, const UnitLookup&,
+                                const VariableLookup&, QString* error);
+
+void refineExactPower(const Evaluator&, const QVector<Opcode>&, const QVector<Quantity>&,
+                      const QStringList& identifiers, const UnitLookup&, const Quantity& exponent,
+                      Quantity& result);
+
 void refineRule3(const Evaluator&, const QVector<Opcode>&, int firstArgument, int end,
                  const QVector<Quantity>& constants, const QStringList& identifiers,
                  const QVector<Quantity>& arguments, const UnitLookup&, const VariableLookup&,

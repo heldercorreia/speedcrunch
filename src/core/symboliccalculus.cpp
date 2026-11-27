@@ -39,8 +39,14 @@ constexpr int MaxCommonFactors = 8;
 constexpr int MaxSeriesTerms = 4096;
 const QString SummationIndex = QStringLiteral("n");
 
+bool isNegativeInfinity(const Quantity& value)
+{
+    return value.isInfinite() && value.symbolicExpression().startsWith(MathDsl::SubOpAl1);
+}
+
 struct Failure {
     QString message;
+    bool definitiveProduct = false;
 };
 
 // A numeric value reaches the calculus as a literal with all its digits, but
@@ -357,6 +363,8 @@ public:
     }
 
     Quantity sumInfinite(int first, int end, const Quantity& lower, const Quantity& upper);
+    std::optional<Quantity> product(int first, int end, const Quantity& lower, const Quantity& upper);
+    void refineExactPower(const Quantity& exponent, Quantity& result);
 
     void refineRule3(int first, int end, Quantity& result)
     {
@@ -480,6 +488,29 @@ private:
         int prefixLength = 0;
     };
 
+    struct ProductRange {
+        HNumber first;
+        std::optional<HNumber> last;
+
+        bool contains(const HNumber& index) const
+        {
+            return index >= first && (!last || index <= *last);
+        }
+    };
+
+    struct ProductFraction {
+        Expr numerator;
+        Expr denominator;
+    };
+
+    struct ProductEstimate {
+        CNumber logarithm{0};
+        HNumber error{0};
+        int sign = 1;
+    };
+
+    using ProductResult = std::variant<Expr, ProductEstimate, Quantity>;
+
     struct Endpoint {
         int side = 0;
         int substitutionPower = 0;
@@ -577,6 +608,39 @@ private:
     static Quantity addSeries(const Quantity& left, const Quantity& right);
     HNumber sumAlternatingPowers(const SeriesPower& power, const HNumber& tolerance);
     std::optional<HNumber> sumReciprocalDifference(const HNumber& a, const HNumber& b);
+    static HNumber seriesTolerance();
+    Quantity productValue(Expr expression, const HNumber& index = 0);
+    void setProductExactForm(Expr expression, Quantity& result);
+    Expr productInteger(const HNumber& value);
+    Expr normalizeProduct(Expr raw, const ProductRange& range);
+    std::optional<HNumber> productAbsSplit(Expr expression, const ProductRange& range);
+    bool productNonzero(Expr expression, const ProductRange& range);
+    bool productPositive(Expr expression, const ProductRange& range);
+    bool productIntegerPolynomial(Expr expression);
+    std::optional<QVector<Expr>> productRoots(const QVector<ExactNumber>& coefficients);
+    Expr productFactorial(Expr argument);
+    Expr productPrefix(Expr expression, const HNumber& first, const HNumber& last);
+    ProductFraction productFraction(Expr expression);
+    Expr telescopingProduct(const ProductFraction& factor, const ProductRange& range);
+    Expr eulerProduct(const ProductFraction& factor, const ProductRange& range);
+    Expr circularProductValue(Expr multipleOfPi, bool cosine);
+    Expr exactExponentSum(Expr expression, const ProductRange& range);
+    Expr reciprocalDifferenceSum(const QVector<Expr>& terms, const HNumber& first);
+    Expr exactExponential(Expr exponent);
+    Expr productExponent(Expr expression);
+    std::optional<QPair<Expr, Expr>> splitProductComplex(Expr expression);
+    std::optional<ProductResult> exponentialProduct(Expr exponent, const ProductRange& range,
+                                                    const HNumber& tolerance);
+    std::optional<ProductResult> evaluateProduct(Expr expression, const ProductRange& range,
+                                                 const HNumber& tolerance);
+    ProductResult combineProducts(const ProductResult& left, const ProductResult& right);
+    ProductResult rationalProduct(const ProductFraction& factor, const HNumber& first,
+                                  const HNumber& tolerance);
+    ProductResult seriesProduct(Expr expression, const HNumber& first, const HNumber& tolerance);
+    ProductResult sampledProduct(Expr expression, const HNumber& first, const HNumber& tolerance);
+    ProductEstimate productEstimate(Expr expression);
+    static void addProductLog(ProductEstimate& product, const CNumber& factor,
+                              const std::optional<CNumber>& deviation = std::nullopt);
     Bound readBound(Span span, int nesting);
     Expr antiderivative(Expr expression, const QString& variable, int depth = 0);
     std::optional<PowerKernel> powerKernel(Expr expression);
@@ -618,6 +682,8 @@ private:
     bool m_samplingDomain = false;
     bool m_readingProportion = false;
     bool m_readingSummation = false;
+    bool m_readingProduct = false;
+    bool m_approximateProduct = false;
     bool m_approximateSum = false;
     HNumber m_sumError = 0;
     Expr m_zero;
@@ -642,6 +708,26 @@ private:
     [[noreturn]] static void invalidSeriesTerm()
     {
         throw Failure{tr("invalid term in infinite summation")};
+    }
+
+    [[noreturn]] static void invalidProductFactor()
+    {
+        throw Failure{tr("undefined product factor"), true};
+    }
+
+    static void checkProductValue(const Quantity& value)
+    {
+        if (!value.isNan())
+            return;
+        const Error error = value.error();
+        if (error == Overflow || error == Underflow || error == EvalUnstable || error == TooExpensive)
+            unknownConvergence();
+        invalidProductFactor();
+    }
+
+    [[noreturn]] static void productDiverges(bool unbounded)
+    {
+        throw Failure{unbounded ? tr("unbounded oscillatory product") : tr("oscillatory product"), true};
     }
 
     void spend(int work = 1)
@@ -981,7 +1067,7 @@ private:
                 if (text.size() > SymbolicCalculus::MaxSourceLength)
                     limitExceeded();
                 spend(1 + text.size() / 32);
-                auto exact = exactLiteral(text, m_readingProportion ? ExactDigits : LiteralDigits);
+                auto exact = exactLiteral(text, m_readingProportion || m_readingProduct ? ExactDigits : LiteralDigits);
                 static const QRegularExpression integerWithBase(
                     QStringLiteral(R"(^0[boxd][0-9A-Fa-f]+$)"),
                     QRegularExpression::CaseInsensitiveOption);
@@ -1024,6 +1110,8 @@ private:
                 break;
             }
             case Opcode::UnitRef: {
+                if (m_readingProduct)
+                    invalidProductFactor();
                 if (m_readingSummation)
                     invalidSeriesTerm();
                 const QString name = m_identifiers.value(opcode.index);
@@ -2367,7 +2455,7 @@ private:
             precedence = 2;
         else if (negative(expression))
             precedence = 3;
-        else if (key.type == Opcode::Pow)
+        else if (key.type == Opcode::Pow || key.type == Opcode::Fact)
             precedence = 4;
 
         const bool wrap = precedence < minPrecedence;
@@ -2418,6 +2506,10 @@ private:
             render(children.at(0), 5, text);
             text += QLatin1Char('^');
             render(children.at(1), 4, text);
+            break;
+        case Opcode::Fact:
+            render(children.at(0), 5, text);
+            text += MathDsl::FactorOp;
             break;
         case Opcode::Function:
             text += key.text + QLatin1Char('(');
@@ -5458,10 +5550,7 @@ Quantity Calculus::sumInfinite(int first, int end, const Quantity& lower, const 
     m_readingSummation = true;
     const HMath::ScopedExtraPrecision precision(16);
     const Expr expression = readExpression({first, end}, 0);
-    const int precisionDigits = Settings::instance()->resultPrecision;
-    const int digits = qBound(28, precisionDigits < 0 ? 34 : qMin(precisionDigits, DECPRECISION) + 6,
-                              DECPRECISION - 12);
-    const HNumber tolerance = HMath::raise(HNumber(10), -digits);
+    const HNumber tolerance = seriesTolerance();
     const HNumber tailTolerance = tolerance / HNumber(10000);
     Quantity result = lowerSign && upperSign
         ? addSeries(sumSeries(expression, 0, 1, tailTolerance), sumSeries(expression, -1, -1, tailTolerance))
@@ -5474,6 +5563,1867 @@ Quantity Calculus::sumInfinite(int first, int end, const Quantity& lower, const 
     if (m_approximateSum)
         result.markApproximate();
     return result;
+}
+
+HNumber Calculus::seriesTolerance()
+{
+    const int precision = Settings::instance()->resultPrecision;
+    const int digits = qBound(28, precision < 0 ? 34 : qMin(precision, DECPRECISION) + 6,
+                              DECPRECISION - 12);
+    return HMath::raise(HNumber(10), -digits);
+}
+
+Quantity Calculus::productValue(Expr expression, const HNumber& index)
+{
+    spend();
+    const Node& part = node(expression);
+    const Key& key = part.key;
+    if (key.type == Opcode::Load) {
+        return part.number ? Quantity(part.number->numerator.toHNumber() / part.number->denominator.toHNumber())
+                           : Quantity(HNumber(key.text.toLatin1().constData()));
+    }
+    if (key.type == Opcode::Ref) {
+        if (key.text == SummationIndex)
+            return index;
+        if (key.text == QString(UnicodeChars::Pi))
+            return HMath::pi();
+        if (key.text == QLatin1String("e"))
+            return HMath::e();
+        if (key.text == QLatin1String("i"))
+            return CMath::i();
+        const auto value = m_lookupVariable(key.text);
+        return value.value_or(DMath::nan());
+    }
+    if (key.type == Opcode::UnitRef) {
+        Quantity unit;
+        return m_lookupUnit(key.text, &unit) ? unit : DMath::nan();
+    }
+
+    const auto at = [&](int i) { return productValue(key.children.at(i), index); };
+    Quantity value = at(0);
+    switch (key.type) {
+    case Opcode::Neg: return -value;
+    case Opcode::Fact: return DMath::factorial(value);
+    case Opcode::Sub: return value - at(1);
+    case Opcode::Div: return value / at(1);
+    case Opcode::Pow: return DMath::raise(value, at(1));
+    case Opcode::Unit: return DMath::multiplyByUnit(value, at(1));
+    case Opcode::Add: case Opcode::Mul:
+        for (int i = 1; i < key.children.size(); ++i) {
+            if (key.type == Opcode::Add)
+                value += at(i);
+            else
+                value *= at(i);
+        }
+        return value;
+    case Opcode::Function: {
+        Function::ArgumentList arguments{value};
+        if (key.children.size() == 2)
+            arguments.append(at(1));
+        Function* callable = FunctionRepo::instance()->find(key.text);
+        return callable ? callable->exec(arguments) : DMath::nan();
+    }
+    default:
+        return DMath::nan();
+    }
+}
+
+void Calculus::setProductExactForm(Expr expression, Quantity& result)
+{
+    if (const auto& value = node(expression).number;
+        value && value->denominator == 1 && value->numerator.digits() <= DECPRECISION) {
+        return;
+    }
+    QString text;
+    render(expression, 0, text);
+    result.setExactExpression(text);
+}
+
+Expr Calculus::productInteger(const HNumber& value)
+{
+    const auto exact = exactLiteral(HMath::format(HMath::abs(value), HNumber::Format::Scientific()
+        + HNumber::Format::Point() + HNumber::Format::Precision(DECPRECISION)), ExactDigits);
+    if (!exact || exact->denominator != 1)
+        limitExceeded();
+    return number(ExactNumber{value < 0 ? -exact->numerator : exact->numerator, 1});
+}
+
+std::optional<QVector<Expr>> Calculus::productRoots(const QVector<ExactNumber>& coefficients)
+{
+    const int degree = coefficients.size() - 1;
+    if (degree == 0)
+        return QVector<Expr>{};
+    const Expr a = number(coefficients.at(degree));
+    const Expr b = number(coefficients.at(degree - 1));
+    if (degree == 1)
+        return QVector<Expr>{divide(negate(b), a)};
+    if (degree != 2)
+        return std::nullopt;
+    const Expr c = number(coefficients.at(0));
+    const Expr discriminant = subtract(power(b, number(2)), multiply({number(4), a, c}));
+    const auto& exact = node(discriminant).number;
+    if (!exact)
+        return std::nullopt;
+    if (exact->numerator.isNegative())
+        return QVector<Expr>{};
+    const Integer numerator = floorSqrt(exact->numerator);
+    const Integer denominator = floorSqrt(exact->denominator);
+    if (numerator * numerator != exact->numerator || denominator * denominator != exact->denominator)
+        return QVector<Expr>{}; // Irrational roots cannot be indices.
+    const Expr root = number(ExactNumber{numerator, denominator});
+    const Expr twiceA = multiply({number(2), a});
+    return QVector<Expr>{divide(subtract(root, b), twiceA), divide(negate(add({root, b})), twiceA)};
+}
+
+bool Calculus::productIntegerPolynomial(Expr expression)
+{
+    const auto coefficients = exactPolynomial(expression, SummationIndex);
+    if (!coefficients)
+        return false;
+    if (std::all_of(coefficients->cbegin(), coefficients->cend(),
+                    [](const ExactNumber& coefficient) { return coefficient.denominator == 1; })) {
+        return true;
+    }
+    // Integer samples through the degree give integer finite differences,
+    // so the polynomial is integer-valued on the whole integer lattice.
+    for (int index = 0; index < coefficients->size(); ++index) {
+        const Expr value = substitute(expression, reference(SummationIndex), number(index));
+        const auto& exact = node(value).number;
+        if (!exact || exact->denominator != 1)
+            return false;
+    }
+    return true;
+}
+
+bool Calculus::productPositive(Expr expression, const ProductRange& range)
+{
+    if (!dependsOn(expression, SummationIndex)) {
+        const Quantity value = productValue(expression);
+        return value.isReal() && !value.isNan() && value.numericValue().real > 0;
+    }
+    const Expr index = reference(SummationIndex);
+    const ProductFraction fraction = productFraction(expression);
+    const auto sign = [&](Expr part) -> int {
+        const Expr shifted = substitute(part, index, add({index, productInteger(range.first)}));
+        const auto coefficients = scaledPolynomial(shifted, SummationIndex);
+        if (!coefficients)
+            return 0;
+        const int initial = limitSign(coefficients->at(0)).value_or(0);
+        if (!initial)
+            return 0;
+        for (Expr coefficient : *coefficients) {
+            const auto sign = limitSign(coefficient);
+            if (!sign || (*sign != 0 && *sign != initial))
+                return 0;
+        }
+        return initial;
+    };
+    const int above = sign(fraction.numerator);
+    return above && above == sign(fraction.denominator);
+}
+
+bool Calculus::productNonzero(Expr expression, const ProductRange& range)
+{
+    spend();
+    const Key& key = node(expression).key;
+    if (key.type == Opcode::Fact || productExponent(expression) != NoExpression)
+        return true;
+    if (key.type == Opcode::Mul || key.type == Opcode::Div || key.type == Opcode::Neg
+        || key.type == Opcode::Pow
+        || (key.type == Opcode::Function && key.text == QLatin1String("abs"))) {
+        return productNonzero(key.children.at(0), range)
+            && (key.type != Opcode::Mul || std::all_of(key.children.cbegin() + 1, key.children.cend(),
+                [&](Expr child) { return productNonzero(child, range); }));
+    }
+    if (const auto& exact = node(expression).number)
+        return !exact->numerator.isZero();
+    if (!dependsOn(expression, SummationIndex)) {
+        const Quantity value = productValue(expression);
+        checkProductValue(value);
+        if (value.isZero())
+            unknownConvergence();
+        return true;
+    }
+    const auto coefficients = exactPolynomial(expression, SummationIndex);
+    if (coefficients) {
+        if (const auto roots = productRoots(*coefficients)) {
+            return std::none_of(roots->cbegin(), roots->cend(), [&](Expr root) {
+                const auto& value = *node(root).number;
+                return value.denominator == 1 && range.contains(value.numerator.toHNumber());
+            });
+        }
+
+        // All roots are within the Cauchy bound. Check only its integer indices.
+        HNumber radius = 0;
+        const HNumber lead = productValue(number(coefficients->constLast())).numericValue().real;
+        for (int i = 0; i + 1 < coefficients->size(); ++i) {
+            const HNumber term = productValue(number(coefficients->at(i))).numericValue().real;
+            radius = qMax(radius, HMath::abs(term / lead));
+        }
+        radius = HMath::ceil(radius) + 2;
+        const HNumber first = qMax(range.first, -radius);
+        const HNumber last = qMin(range.last.value_or(radius), radius);
+        if (first > last)
+            return true;
+        if (last - first < MaxSeriesTerms && first + 1 != first) {
+            const int count = (last - first).toInt() + 1;
+            for (int i = 0; i < count; ++i) {
+                const Integer n = node(productInteger(first + i)).number->numerator;
+                Expr value = number(coefficients->constLast());
+                for (int j = coefficients->size() - 2; j >= 0; --j)
+                    value = add({multiply({value, number(ExactNumber{n, 1})}), number(coefficients->at(j))});
+                if (value == m_zero)
+                    return false;
+            }
+            return true;
+        }
+    }
+    if (!coefficients) {
+        const ProductFraction part = productFraction(expression);
+        if (part.denominator != m_one)
+            return productNonzero(part.numerator, range);
+        if (productPositive(expression, range) || productPositive(negate(expression), range))
+            return true;
+        if (const auto complex = splitProductComplex(expression); complex && complex->second != m_zero) {
+            const Expr component = complex->first != m_zero ? complex->first : complex->second;
+            if (productNonzero(component, range))
+                return true;
+        }
+    }
+    if (range.last && *range.last - range.first < MaxSeriesTerms && range.first + 1 != range.first) {
+        const int count = (*range.last - range.first).toInt() + 1;
+        for (int i = 0; i < count; ++i) {
+            const Quantity value = productValue(expression, range.first + i);
+            if (value.isNan())
+                invalidProductFactor();
+            if (value.isZero())
+                return false;
+        }
+        return true;
+    }
+    unknownConvergence();
+}
+
+// Check the original operations before simplifying any of their children.
+Expr Calculus::normalizeProduct(Expr raw, const ProductRange& range)
+{
+    spend();
+    const Key& key = node(raw).key;
+    if (key.type == Opcode::Ref && key.text != SummationIndex) {
+        const auto value = m_lookupVariable(key.text);
+        if (!value || value->isNan() || value->isSymbolic() || value->isCollection()
+            || value->hasDimension() || value->hasUnit()) {
+            invalidProductFactor();
+        }
+        m_approximateProduct |= value->isApproximate();
+        if (m_evaluator.isBuiltInVariable(key.text)
+            && *value == m_evaluator.getVariable(key.text).value()) {
+            if (key.text == QLatin1String("pi") || key.text == QString(UnicodeChars::Pi))
+                return reference(QString(UnicodeChars::Pi));
+            if (key.text == QLatin1String("e") || key.text == QStringLiteral("ℯ"))
+                return reference(QStringLiteral("e"));
+            if (key.text == QLatin1String("i") || key.text == QLatin1String("j"))
+                return reference(QStringLiteral("i"));
+        }
+        if (!value->exactExpression().isEmpty() && value->isReal()) {
+            const auto match = RegExpPatterns::integerOrFraction().match(value->exactExpression());
+            if (match.hasMatch() && value->exactExpression().size() <= 2 * ExactDigits + 2) {
+                const Integer denominator = match.capturedStart(2) < 0 ? Integer(1)
+                    : Integer::fromDigits(match.captured(2));
+                return number(exact(Integer::fromDigits(match.captured(1)), denominator));
+            }
+            m_approximateProduct = true;
+        }
+        const CNumber scalar = value->numericValue();
+        const Expr real = simplify(scalarLiteral(scalar.real));
+        if (scalar.imag.isZero())
+            return real;
+        return add({real, multiply({simplify(scalarLiteral(scalar.imag)), reference(QStringLiteral("i"))})});
+    }
+    if (key.children.isEmpty())
+        return raw;
+
+    QVector<Expr> children;
+    for (Expr child : key.children)
+        children.append(normalizeProduct(child, range));
+    const Expr first = children.constFirst();
+    const Expr second = children.value(1, m_zero);
+    const bool constant = std::none_of(children.cbegin(), children.cend(),
+        [&](Expr child) { return dependsOn(child, SummationIndex); });
+
+    if (key.type == Opcode::Div && !productNonzero(second, range))
+        invalidProductFactor();
+    if (key.type == Opcode::Pow) {
+        const auto& exponent = node(second).number;
+        if (first == reference(QStringLiteral("e")))
+            return function(QStringLiteral("exp"), second);
+        if (first == m_zero && !constant) {
+            if (productPositive(second, range))
+                return m_zero;
+            const Quantity initial = productValue(second, range.first);
+            checkProductValue(initial);
+            if (initial.isReal() && initial.numericValue().real <= 0)
+                invalidProductFactor();
+            unknownConvergence();
+        }
+        if (exponent && exponent->denominator == 1) {
+            if (exponent->numerator <= 0 && !productNonzero(first, range))
+                invalidProductFactor();
+        } else if (productIntegerPolynomial(second)) {
+            // A base of zero needs a positive exponent at every index.
+            if (!productNonzero(first, range))
+                unknownConvergence();
+        } else if (!constant) {
+            if (!productPositive(first, range))
+                unknownConvergence();
+            return make(Opcode::Pow, children);
+        }
+    }
+    if (key.type == Opcode::Fact && !constant) {
+        const auto coefficients = exactPolynomial(first, SummationIndex);
+        if (!productIntegerPolynomial(first) || !coefficients || coefficients->size() != 2)
+            unknownConvergence();
+        const HNumber slope = productValue(number(coefficients->at(1))).numericValue().real;
+        const HNumber initial = productValue(first, range.first).numericValue().real;
+        if (initial < 0 || (range.last && productValue(first, *range.last).numericValue().real < 0))
+            invalidProductFactor();
+        if (slope < 0 && !range.last)
+            invalidProductFactor();
+    }
+    if (key.type == Opcode::Function && !constant) {
+        const QString& name = key.text;
+        if (name == QLatin1String("abs")) {
+            const auto coefficients = exactPolynomial(first, SummationIndex);
+            if (coefficients && coefficients->size() == 2) {
+                const HNumber slope = productValue(number(coefficients->at(1))).numericValue().real;
+                const HNumber initial = productValue(first, range.first).numericValue().real;
+                const HNumber last = range.last ? productValue(first, *range.last).numericValue().real : slope;
+                if (initial >= 0 && last >= 0)
+                    return first;
+                if (initial <= 0 && last <= 0)
+                    return negate(first);
+            }
+        } else if (name == QLatin1String("sqrt") && productPositive(first, range)) {
+            return make(Opcode::Pow, {first, number(1, 2)});
+        } else if (name != QLatin1String("exp") && name != QLatin1String("sin")
+                   && name != QLatin1String("cos") && name != QLatin1String("sinh")
+                   && name != QLatin1String("cosh") && name != QLatin1String("cbrt")
+                   && name != QLatin1String("erf") && name != QLatin1String("erfc")) {
+            unknownConvergence();
+        }
+    }
+    if (constant && key.type != Opcode::Function && key.type != Opcode::Pow && key.type != Opcode::Fact)
+        return rebuild(key, children);
+
+    if (constant && ((key.type == Opcode::Pow && (!node(second).number || node(second).number->denominator != 1))
+        || key.type == Opcode::Fact || (key.type == Opcode::Function && key.text != QLatin1String("exp")))) {
+        const Quantity value = productValue(make(key.type, children, key.text));
+        checkProductValue(value);
+        if (!value.isReal()) {
+            const Expr imaginary = reference(QStringLiteral("i"));
+            if (key.type == Opcode::Function && key.text == QLatin1String("sqrt")
+                && node(first).number && node(first).number->numerator.isNegative()) {
+                return multiply({imaginary, squareRoot(negate(first)).first});
+            }
+            m_approximateProduct = true;
+            const CNumber scalar = value.numericValue();
+            return add({simplify(scalarLiteral(scalar.real)),
+                        multiply({imaginary, simplify(scalarLiteral(scalar.imag))})});
+        }
+    }
+    if ((key.type == Opcode::Mul || key.type == Opcode::Div) && children.size() == 2) {
+        const Expr a = productExponent(first);
+        const Expr b = productExponent(second);
+        if (a != NoExpression && b != NoExpression)
+            return function(QStringLiteral("exp"), key.type == Opcode::Mul ? add({a, b}) : subtract(a, b));
+    }
+    return rebuild(key, children);
+}
+
+std::optional<HNumber> Calculus::productAbsSplit(Expr expression, const ProductRange& range)
+{
+    spend();
+    const Key& key = node(expression).key;
+    std::optional<HNumber> split;
+    if (key.type == Opcode::Function && key.text == QLatin1String("abs")) {
+        const auto polynomial = exactPolynomial(key.children.at(0), SummationIndex);
+        if (polynomial && polynomial->size() == 2) {
+            const Expr root = divide(negate(number(polynomial->at(0))), number(polynomial->at(1)));
+            const HNumber index = HMath::ceil(productValue(root).numericValue().real);
+            if (!index.isNan() && index > range.first && range.contains(index))
+                split = index;
+        }
+    }
+    for (Expr child : key.children) {
+        const auto next = productAbsSplit(child, range);
+        if (next && (!split || *next < *split))
+            split = next;
+    }
+    return split;
+}
+
+Expr Calculus::productFactorial(Expr argument)
+{
+    const auto& exact = node(argument).number;
+    if (exact && exact->denominator == 1 && exact->numerator >= 0 && exact->numerator <= MaxOrderSteps) {
+        Integer value = 1;
+        const int n = exact->numerator.toInt();
+        for (int i = 2; i <= n; ++i) {
+            spend();
+            value = value * i;
+            if (value.digits() > ExactDigits)
+                return make(Opcode::Fact, {argument});
+        }
+        return number(ExactNumber{value, 1});
+    }
+    return make(Opcode::Fact, {argument});
+}
+
+Expr Calculus::productPrefix(Expr expression, const HNumber& first, const HNumber& last)
+{
+    if (last < first)
+        return m_one;
+    if (last - first >= MaxSeriesTerms || first + 1 == first)
+        return NoExpression;
+    const int count = (last - first).toInt() + 1;
+    Expr result = m_one;
+    for (int i = 0; i < count; ++i) {
+        const Expr term = substitute(expression, reference(SummationIndex), productInteger(first + i));
+        result = multiply({result, term});
+    }
+    return result;
+}
+
+Calculus::ProductFraction Calculus::productFraction(Expr expression)
+{
+    spend();
+    const auto& key = node(expression).key;
+    if (key.type == Opcode::Neg) {
+        const auto part = productFraction(key.children.at(0));
+        return {negate(part.numerator), part.denominator};
+    }
+    if (key.type == Opcode::Div || key.type == Opcode::Mul) {
+        auto result = productFraction(key.children.at(0));
+        for (int i = 1; i < key.children.size(); ++i) {
+            const auto next = productFraction(key.children.at(i));
+            const bool inverse = key.type == Opcode::Div;
+            result.numerator = multiply({result.numerator, inverse ? next.denominator : next.numerator});
+            result.denominator = multiply({result.denominator, inverse ? next.numerator : next.denominator});
+        }
+        return result;
+    }
+    if (key.type == Opcode::Add || key.type == Opcode::Sub) {
+        auto result = productFraction(key.children.at(0));
+        for (int i = 1; i < key.children.size(); ++i) {
+            const auto next = productFraction(key.children.at(i));
+            if (result.denominator == next.denominator) {
+                result.numerator = key.type == Opcode::Add ? add({result.numerator, next.numerator})
+                    : subtract(result.numerator, next.numerator);
+                continue;
+            }
+            const Expr a = multiply({result.numerator, next.denominator});
+            const Expr b = multiply({next.numerator, result.denominator});
+            result.numerator = key.type == Opcode::Add ? add({a, b}) : subtract(a, b);
+            result.denominator = multiply({result.denominator, next.denominator});
+        }
+        return result;
+    }
+    if (key.type == Opcode::Pow && dependsOn(expression, SummationIndex)) {
+        const auto& exponent = node(key.children.at(1)).number;
+        if (exponent && exponent->denominator == 1 && abs(exponent->numerator) <= 24) {
+            auto part = productFraction(key.children.at(0));
+            if (exponent->numerator.isNegative())
+                std::swap(part.numerator, part.denominator);
+            const Expr degree = number(ExactNumber{abs(exponent->numerator), 1});
+            return {power(part.numerator, degree), power(part.denominator, degree)};
+        }
+    }
+    return {expression, m_one};
+}
+
+Expr Calculus::telescopingProduct(const ProductFraction& factor, const ProductRange& range)
+{
+    struct Factor {
+        Expr base;
+        QVector<Expr> monic;
+    };
+    const Expr index = reference(SummationIndex);
+    const auto collect = [&](Expr expression, QVector<Factor>& factors) {
+        Expr scale = m_one;
+        const auto powers = factorPowers(expression);
+        for (auto it = powers.cbegin(); it != powers.cend(); ++it) {
+            const auto coefficients = scaledPolynomial(it.key(), SummationIndex);
+            if (coefficients && coefficients->size() == 1) {
+                scale = multiply({scale, power(coefficients->constFirst(), number(it.value()))});
+                continue;
+            }
+            if (factors.size() + 2 * it.value() > MaxOrderSteps)
+                return NoExpression;
+            if (coefficients) {
+                const Expr lead = coefficients->constLast();
+                const auto exact = exactPolynomial(it.key(), SummationIndex);
+                const auto roots = exact && exact->size() == 3 ? productRoots(*exact) : std::nullopt;
+                scale = multiply({scale, power(lead, number(it.value()))});
+                if (roots && roots->size() == 2) {
+                    for (Expr root : *roots)
+                        factors += QVector<Factor>(it.value(), Factor{subtract(index, root), {negate(root), m_one}});
+                    continue;
+                }
+                QVector<Expr> monic = *coefficients;
+                for (Expr& coefficient : monic)
+                    coefficient = divide(coefficient, lead);
+                factors += QVector<Factor>(it.value(), Factor{divide(it.key(), lead), monic});
+            } else {
+                factors += QVector<Factor>(it.value(), Factor{it.key(), {}});
+            }
+        }
+        return scale;
+    };
+
+    QVector<Factor> above;
+    QVector<Factor> below;
+    const Expr a = collect(factor.numerator, above);
+    const Expr b = collect(factor.denominator, below);
+    if (a == NoExpression || b == NoExpression || above.size() != below.size() || above.isEmpty())
+        return NoExpression;
+
+    const Expr scale = divide(a, b);
+    if (scale != m_one && !range.last)
+        return NoExpression;
+    const HNumber count = range.last ? *range.last - range.first + 1 : HNumber(0);
+    QVector<Expr> numerator{range.last ? power(scale, productInteger(count)) : scale};
+    QVector<Expr> denominator;
+    for (const Factor& factor : above) {
+        bool matched = false;
+        for (int i = 0; i < below.size(); ++i) {
+            const Factor& candidate = below.at(i);
+            if (factor.monic.size() != candidate.monic.size())
+                continue;
+            std::optional<int> shift;
+            if (!factor.monic.isEmpty()) {
+                const int degree = factor.monic.size() - 1;
+                const Expr delta = divide(subtract(factor.monic.at(degree - 1), candidate.monic.at(degree - 1)),
+                                          number(degree));
+                const auto& exact = node(delta).number;
+                if (!exact || exact->denominator != 1 || abs(exact->numerator) > MaxSeriesTerms)
+                    continue;
+                const int steps = exact->numerator.toInt();
+                const Expr shifted = substitute(candidate.base, index, add({index, number(steps)}));
+                if (scaledPolynomial(shifted, SummationIndex) == std::optional{factor.monic})
+                    shift = steps;
+            } else {
+                for (const int steps : {0, 1, -1, 2, -2, 3, -3, 4, -4}) {
+                    if (substitute(candidate.base, index, add({index, number(steps)})) == factor.base) {
+                        shift = steps;
+                        break;
+                    }
+                }
+            }
+            if (!shift)
+                continue;
+
+            const int distance = qAbs(*shift);
+            const int terms = range.last && count < distance ? count.toInt() : distance;
+            const auto endpoint = [&](const HNumber& value) {
+                return range.last ? productInteger(*range.last + value) : add({index, productInteger(value)});
+            };
+            for (int j = 0; j < terms; ++j) {
+                if (*shift > 0) {
+                    numerator.append(substitute(candidate.base, index, endpoint(*shift - terms + j + 1)));
+                    denominator.append(substitute(candidate.base, index, productInteger(range.first + j)));
+                } else {
+                    numerator.append(substitute(candidate.base, index, productInteger(range.first + *shift + j)));
+                    denominator.append(substitute(candidate.base, index, endpoint(1 - terms + j)));
+                }
+            }
+            below.removeAt(i);
+            matched = true;
+            break;
+        }
+        if (!matched)
+            return NoExpression;
+    }
+    return divide(multiply(numerator), multiply(denominator));
+}
+
+Expr Calculus::circularProductValue(Expr multipleOfPi, bool cosine)
+{
+    if (cosine)
+        multipleOfPi = add({multipleOfPi, number(1, 2)});
+    if (const auto& rational = node(multipleOfPi).number) {
+        const Integer denominator = rational->denominator;
+        const Integer period = denominator * 2;
+        Integer phase = rational->numerator % period;
+        if (phase.isNegative())
+            phase = phase + period;
+        const bool negative = phase > denominator;
+        if (negative)
+            phase = phase - denominator;
+        if (phase * 2 > denominator)
+            phase = denominator - phase;
+        Expr value = NoExpression;
+        if (phase.isZero())
+            value = m_zero;
+        else if (phase * 2 == denominator)
+            value = m_one;
+        else if (phase * 6 == denominator)
+            value = number(1, 2);
+        else if (phase * 4 == denominator)
+            value = divide(function(QStringLiteral("sqrt"), number(2)), number(2));
+        else if (phase * 3 == denominator)
+            value = divide(function(QStringLiteral("sqrt"), number(3)), number(2));
+        if (value != NoExpression)
+            return negative ? negate(value) : value;
+    }
+    if (cosine)
+        multipleOfPi = subtract(multipleOfPi, number(1, 2));
+    const Expr angle = multiply({reference(QString(UnicodeChars::Pi)), multipleOfPi});
+    const Expr radians = make(Opcode::UnitRef, {}, QString(::unitSymbol(UnitId::Radian)));
+    return function(cosine ? QStringLiteral("cos") : QStringLiteral("sin"), multiply({angle, radians}));
+}
+
+Expr Calculus::eulerProduct(const ProductFraction& factor, const ProductRange& range)
+{
+    const auto numerator = scaledPolynomial(factor.numerator, SummationIndex);
+    const auto denominator = scaledPolynomial(factor.denominator, SummationIndex);
+    if (!numerator || !denominator || numerator->size() != 3 || denominator->size() != 3
+        || numerator->at(1) != denominator->at(1) || numerator->at(2) != denominator->at(2)) {
+        return NoExpression;
+    }
+    const Expr lead = denominator->at(2);
+    const Expr shift = divide(denominator->at(1), multiply({number(2), lead}));
+    const auto& exactShift = node(shift).number;
+    if (!exactShift || exactShift->denominator > 2)
+        return NoExpression;
+
+    const Expr squareConstant = multiply({lead, power(shift, number(2))});
+    const bool reciprocal = denominator->at(0) != squareConstant;
+    if (reciprocal && numerator->at(0) != squareConstant)
+        return NoExpression;
+    Expr coefficient = divide(subtract(reciprocal ? denominator->at(0) : numerator->at(0), squareConstant), lead);
+    const bool odd = exactShift->denominator == 2;
+    if (odd)
+        coefficient = multiply({coefficient, number(4)});
+    const auto sign = limitSign(coefficient);
+    if (!sign)
+        return NoExpression;
+    if (*sign == 0)
+        return m_one;
+
+    const HNumber offset = productValue(shift).numericValue().real + (odd ? HNumber("0.5") : HNumber(0));
+    const HNumber start = range.first + offset;
+    const Expr index = reference(SummationIndex);
+    const Expr base = odd ? subtract(multiply({number(2), index}), m_one) : index;
+    const Expr expression = add({m_one, divide(coefficient, power(base, number(2)))});
+    const Expr positive = *sign < 0 ? negate(coefficient) : coefficient;
+    Expr root = function(QStringLiteral("sqrt"), positive);
+    if (node(positive).number)
+        root = squareRoot(positive).first;
+    const auto& exactRoot = node(root).number;
+    Expr result = NoExpression;
+    HNumber anchor = 1;
+
+    const bool zeroInFullProduct = *sign < 0 && exactRoot && exactRoot->denominator == 1
+        && (!odd || (exactRoot->numerator % 2) == 1);
+    if (zeroInFullProduct) {
+        const HNumber m = exactRoot->numerator.toHNumber();
+        const HNumber zero = odd ? (m + 1) / HNumber(2) : m;
+        if (start <= zero) {
+            if (reciprocal)
+                invalidProductFactor();
+            return m_zero;
+        }
+        anchor = zero + 1;
+        if (odd) {
+            const Expr twice = productInteger(zero * HNumber(2));
+            const Expr gamma = divide(productFactorial(twice),
+                multiply({power(number(4), productInteger(zero)), productFactorial(productInteger(zero))}));
+            result = divide(multiply({reference(QString(UnicodeChars::Pi)), power(gamma, number(2))}),
+                            productFactorial(productInteger(m)));
+        } else {
+            result = divide(power(productFactorial(root), number(2)), productFactorial(multiply({number(2), root})));
+        }
+    } else {
+        const Expr multiple = odd ? divide(root, number(2)) : root;
+        if (*sign < 0)
+            result = circularProductValue(multiple, odd);
+        else
+            result = function(odd ? QStringLiteral("cosh") : QStringLiteral("sinh"),
+                              multiply({reference(QString(UnicodeChars::Pi)), multiple}));
+        if (!odd)
+            result = divide(result, multiply({reference(QString(UnicodeChars::Pi)), root}));
+    }
+
+    if (start != anchor) {
+        const Expr prefix = start < anchor ? productPrefix(expression, start, anchor - 1)
+                                           : productPrefix(expression, anchor, start - 1);
+        if (prefix == NoExpression)
+            return NoExpression;
+        if (start < anchor)
+            result = multiply({prefix, result});
+        else if (prefix != m_zero)
+            result = divide(result, prefix);
+        else
+            return NoExpression;
+    }
+    return reciprocal ? divide(m_one, result) : result;
+}
+
+Expr Calculus::reciprocalDifferenceSum(const QVector<Expr>& terms, const HNumber& first)
+{
+    if (terms.size() != 2)
+        return NoExpression;
+    QVector<Expr> scales;
+    QVector<Expr> offsets;
+    for (Expr term : terms) {
+        const auto fraction = productFraction(term);
+        const auto denominator = scaledPolynomial(fraction.denominator, SummationIndex);
+        if (!denominator || denominator->size() != 2 || dependsOn(fraction.numerator, SummationIndex))
+            return NoExpression;
+        scales.append(divide(fraction.numerator, denominator->at(1)));
+        offsets.append(divide(denominator->at(0), denominator->at(1)));
+    }
+    if (add(scales) != m_zero)
+        return NoExpression;
+    const Expr shift = subtract(offsets.at(1), offsets.at(0));
+    const auto& distance = node(shift).number;
+    if (!distance || distance->denominator != 1 || abs(distance->numerator) > MaxOrderSteps)
+        return NoExpression;
+    const int count = distance->numerator.toInt();
+    const Expr start = add({productInteger(first), offsets.at(count < 0 ? 1 : 0)});
+    QVector<Expr> prefix;
+    for (int i = 0; i < qAbs(count); ++i)
+        prefix.append(divide(m_one, add({start, number(i)})));
+    return multiply({count < 0 ? scales.at(1) : scales.at(0), add(prefix)});
+}
+
+Expr Calculus::exactExponentSum(Expr expression, const ProductRange& range)
+{
+    spend();
+    const Expr index = reference(SummationIndex);
+    if (!dependsOn(expression, SummationIndex))
+        return range.last ? multiply({expression, productInteger(*range.last - range.first + 1)})
+                          : (expression == m_zero ? m_zero : NoExpression);
+    const Key& key = node(expression).key;
+    if (key.type == Opcode::Add) {
+        if (!range.last) {
+            const Expr reciprocal = reciprocalDifferenceSum(key.children, range.first);
+            if (reciprocal != NoExpression)
+                return reciprocal;
+        }
+        QVector<Expr> terms;
+        for (Expr child : key.children) {
+            const Expr term = exactExponentSum(child, range);
+            if (term == NoExpression)
+                return NoExpression;
+            terms.append(term);
+        }
+        return add(terms);
+    }
+    if (range.last) {
+        const auto coefficients = scaledPolynomial(expression, SummationIndex);
+        if (coefficients) {
+            // Sum the polynomial in the finite-difference basis. Each term
+            // sums to a binomial coefficient, regardless of the range size.
+            const HNumber count = *range.last - range.first + 1;
+            const int size = count < HNumber(int(coefficients->size())) ? count.toInt() : int(coefficients->size());
+            QVector<Expr> differences;
+            for (int offset = 0; offset < size; ++offset)
+                differences.append(substitute(expression, index, productInteger(range.first + offset)));
+            QVector<Expr> terms;
+            Expr binomial = productInteger(count);
+            for (int order = 0; order < size; ++order) {
+                terms.append(multiply({binomial, differences.constFirst()}));
+                for (int i = 0; i + 1 < differences.size(); ++i)
+                    differences[i] = subtract(differences.at(i + 1), differences.at(i));
+                differences.removeLast();
+                if (!differences.isEmpty()) {
+                    binomial = divide(multiply({binomial, productInteger(count - order - 1)}), number(order + 2));
+                }
+            }
+            return add(terms);
+        }
+    }
+    const auto part = productFraction(expression);
+    const auto geometric = [&](Expr candidate, Expr rest, int direction) -> Expr {
+        auto factors = factorPowers(candidate);
+        for (auto it = factors.cbegin(); it != factors.cend(); ++it) {
+            const Key& kernel = node(it.key()).key;
+            if (kernel.type != Opcode::Pow || dependsOn(kernel.children.at(0), SummationIndex))
+                continue;
+            const Expr exponent = multiply({number(direction * it.value()), kernel.children.at(1)});
+            const auto affine = exactPolynomial(exponent, SummationIndex);
+            if (!affine || affine->size() != 2)
+                continue;
+            const Expr base = kernel.children.at(0);
+            const Expr ratio = power(base, number(affine->at(1)));
+            const auto& exactRatio = node(ratio).number;
+            if (!exactRatio || exactRatio->numerator.isZero() || ratio == m_one
+                || (!range.last && abs(exactRatio->numerator) >= exactRatio->denominator)) {
+                continue;
+            }
+            auto remaining = factors;
+            remaining.remove(it.key());
+            const Expr weight = direction > 0 ? divide(productOfPowers(remaining), rest)
+                                              : divide(rest, productOfPowers(remaining));
+            const auto polynomial = scaledPolynomial(weight, SummationIndex);
+            if (!polynomial || polynomial->size() > 2)
+                continue;
+            const Expr start = productInteger(range.first);
+            const Expr initial = power(base, substitute(exponent, index, start));
+            const Expr gap = subtract(m_one, ratio);
+            Expr weightSum = divide(m_one, gap);
+            Expr moment = polynomial->size() == 2 ? divide(ratio, power(gap, number(2))) : m_zero;
+            if (range.last) {
+                const Expr count = productInteger(*range.last - range.first + 1);
+                const Expr endPower = power(ratio, count);
+                weightSum = divide(subtract(m_one, endPower), gap);
+                if (moment != m_zero)
+                    moment = subtract(multiply({moment, subtract(m_one, endPower)}),
+                                      divide(multiply({count, endPower}), gap));
+            }
+            return multiply({initial, add({multiply({substitute(weight, index, start), weightSum}),
+                                           multiply({polynomial->value(1, m_zero), moment})})});
+        }
+        return NoExpression;
+    };
+    const Expr direct = geometric(part.numerator, part.denominator, 1);
+    if (direct != NoExpression)
+        return direct;
+    const Expr reciprocal = geometric(part.denominator, part.numerator, -1);
+    if (reciprocal != NoExpression) {
+        return reciprocal;
+    }
+
+    if (!range.last && !dependsOn(part.numerator, SummationIndex)) {
+        const Key& denominator = node(part.denominator).key;
+        if (denominator.type == Opcode::Fact) {
+            const auto argument = exactPolynomial(denominator.children.at(0), SummationIndex);
+            if (argument && argument->size() == 2 && argument->at(1).numerator == 1
+                && argument->at(1).denominator == 1 && argument->at(0).denominator == 1) {
+                const HNumber start = range.first + argument->at(0).numerator.toHNumber();
+                if (start >= 0 && start <= MaxOrderSteps) {
+                    Expr tail = reference(QStringLiteral("e"));
+                    for (int i = 0; i < start.toInt(); ++i)
+                        tail = subtract(tail, divide(m_one, productFactorial(number(i))));
+                    return multiply({part.numerator, tail});
+                }
+            }
+        }
+    }
+
+    // For the supported even powers, zeta(2k) is a rational multiple of pi^(2k).
+    if (!range.last && range.first >= 1 && !dependsOn(part.numerator, SummationIndex)) {
+        const auto [denominatorScale, denominator] = coefficientOf(part.denominator);
+        const auto [base, degree] = factorPower(denominator);
+        static constexpr int denominators[] = {6, 90, 945, 9450, 93555};
+        if (base == index && degree >= 2 && degree % 2 == 0 && degree <= 10
+            && range.first <= MaxOrderSteps) {
+            Expr tail = divide(power(reference(QString(UnicodeChars::Pi)), number(degree)),
+                               number(denominators[degree / 2 - 1]));
+            for (int n = 1; n < range.first.toInt(); ++n)
+                tail = subtract(tail, power(number(n), number(-degree)));
+            return multiply({divide(part.numerator, number(denominatorScale)), tail});
+        }
+    }
+    return NoExpression;
+}
+
+std::optional<QPair<Expr, Expr>> Calculus::splitProductComplex(Expr expression)
+{
+    spend();
+    const Expr imaginaryUnit = reference(QStringLiteral("i"));
+    if (!dependsOn(expression, QStringLiteral("i")))
+        return QPair<Expr, Expr>{expression, m_zero};
+    if (expression == imaginaryUnit)
+        return QPair<Expr, Expr>{m_zero, m_one};
+    const Key& key = node(expression).key;
+    const auto first = splitProductComplex(key.children.at(0));
+    if (!first)
+        return std::nullopt;
+    auto [real, imaginary] = *first;
+    if (key.type == Opcode::Neg)
+        return QPair<Expr, Expr>{negate(real), negate(imaginary)};
+    for (int i = 1; i < key.children.size(); ++i) {
+        const auto second = splitProductComplex(key.children.at(i));
+        if (!second)
+            return std::nullopt;
+        const auto [x, y] = *second;
+        if (key.type == Opcode::Add) {
+            real = add({real, x});
+            imaginary = add({imaginary, y});
+        } else if (key.type == Opcode::Sub) {
+            real = subtract(real, x);
+            imaginary = subtract(imaginary, y);
+        } else if (key.type == Opcode::Mul) {
+            const Expr next = subtract(multiply({real, x}), multiply({imaginary, y}));
+            imaginary = add({multiply({real, y}), multiply({imaginary, x})});
+            real = next;
+        } else if (key.type == Opcode::Div && y == m_zero) {
+            real = divide(real, x);
+            imaginary = divide(imaginary, x);
+        } else {
+            return std::nullopt;
+        }
+    }
+    if (key.type == Opcode::Function)
+        return std::nullopt;
+    return QPair<Expr, Expr>{real, imaginary};
+}
+
+Expr Calculus::exactExponential(Expr exponent)
+{
+    const auto& exact = node(exponent).number;
+    return exact && exact->denominator == 1 ? power(reference(QStringLiteral("e")), exponent)
+                                           : function(QStringLiteral("exp"), exponent);
+}
+
+Expr Calculus::productExponent(Expr expression)
+{
+    const Expr e = reference(QStringLiteral("e"));
+    const Key& key = node(expression).key;
+    if (expression == e)
+        return m_one;
+    if (key.type == Opcode::Function && key.text == QLatin1String("exp"))
+        return key.children.at(0);
+    if (key.type == Opcode::Pow && key.children.at(0) == e)
+        return key.children.at(1);
+    return NoExpression;
+}
+
+std::optional<Calculus::ProductResult> Calculus::exponentialProduct(Expr exponent, const ProductRange& range,
+                                                                  const HNumber& tolerance)
+{
+    const auto parts = splitProductComplex(exponent);
+    if (!parts)
+        return std::nullopt;
+    const auto [real, imaginary] = *parts;
+    const Expr pi = reference(QString(UnicodeChars::Pi));
+    Expr phase = imaginary;
+    if (phase != m_zero) {
+        // Integer multiples of 2*pi vanish in each factor, including sums
+        // whose imaginary exponent would grow without bound.
+        QVector<Expr> remaining;
+        for (Expr term : termsOf(phase)) {
+            const Expr turns = divide(term, multiply({number(2), pi}));
+            if (!productIntegerPolynomial(turns))
+                remaining.append(term);
+        }
+        phase = add(remaining);
+    }
+
+    const Expr exactReal = exactExponentSum(real, range);
+    const Expr exactPhase = exactExponentSum(phase, range);
+    if (exactReal != NoExpression && exactPhase != NoExpression) {
+        if (exactPhase == m_zero)
+            return exactExponential(exactReal);
+        const Expr sine = circularProductValue(divide(exactPhase, pi), false);
+        if (sine == m_zero)
+            return multiply({circularProductValue(divide(exactPhase, pi), true), exactExponential(exactReal)});
+        return exactExponential(add({exactReal, multiply({reference(QStringLiteral("i")), exactPhase})}));
+    }
+    if (range.last)
+        return std::nullopt;
+
+    QScopedValueRollback<HNumber> error(m_sumError, HNumber(0));
+    QScopedValueRollback<bool> approximating(m_approximateSum, false);
+    QScopedValueRollback<bool> reading(m_readingSummation, true);
+    // An exponent can grow without bound while exp(exponent) stays defined.
+    const auto sum = [&](Expr term, Expr exact) -> Quantity {
+        if (exact != NoExpression)
+            return productValue(exact);
+        if (const auto coefficients = scaledPolynomial(term, SummationIndex)) {
+            const auto sign = limitSign(coefficients->constLast());
+            if (sign && *sign != 0)
+                return *sign < 0 ? -Quantity::infinity() : Quantity::infinity();
+        }
+        const HNumber before = m_sumError;
+        const HNumber budget = tolerance / HNumber(10000);
+        const Quantity initial = sumSeries(term, range.first, 1, budget);
+        const HNumber error = m_sumError - before;
+        if (initial.isNan() || initial.isInfinite() || error <= tolerance / HNumber(8))
+            return initial;
+        // The sum estimates relative error. Exponentiation needs an absolute
+        // limit on the error in the exponent, including when it is large.
+        m_sumError = before;
+        return sumSeries(term, range.first, 1, budget * tolerance / error);
+    };
+    const Quantity magnitude = sum(real, exactReal);
+    if (isNegativeInfinity(magnitude))
+        return m_zero;
+    if (magnitude.isNan())
+        return std::nullopt;
+    Quantity angle;
+    try {
+        angle = sum(phase, exactPhase);
+    } catch (const Failure&) {
+        // A failed phase sum does not settle convergence modulo a turn.
+        return std::nullopt;
+    }
+    if (angle.isNan() || angle.isInfinite()) {
+        // A nonunit limiting phase of the factors precludes a nonzero
+        // limit. An unbounded phase sum alone tells us nothing modulo 2*pi.
+        const Expr multiple = divide(phase, pi);
+        if (exactPolynomial(multiple, SummationIndex) && !productIntegerPolynomial(divide(multiple, number(2))))
+            productDiverges(magnitude.isInfinite());
+        // The highest nonzero finite difference of a rational polynomial is
+        // rational and cannot be a nonzero multiple of 2*pi.
+        if (phase != m_zero && exactPolynomial(phase, SummationIndex))
+            productDiverges(magnitude.isInfinite());
+        if (angle.isInfinite()) {
+            LimitPath path{SummationIndex, NoExpression, 1, -1, {}};
+            const LimitValue step = classifyLimit(limitTerm(phase, path), path);
+            if (step.status == LimitStatus::Finite && step.expression == m_zero)
+                productDiverges(magnitude.isInfinite());
+        }
+        return std::nullopt;
+    }
+    if (magnitude.isInfinite()) {
+        if (exactPhase == m_zero)
+            return magnitude;
+        if (exactPhase != NoExpression && circularProductValue(divide(exactPhase, pi), false) == m_zero) {
+            const Expr cosine = circularProductValue(divide(exactPhase, pi), true);
+            return cosine == m_minusOne ? -magnitude : magnitude;
+        }
+        throw Failure{tr("product magnitude grows without a signed real limit")};
+    }
+    const CNumber logarithm(magnitude.numericValue().real, angle.numericValue().real);
+    const HNumber rounding = HMath::raise(HNumber(10), -DECPRECISION - 6)
+        * (HNumber(1) + HMath::abs(logarithm.real) + HMath::abs(logarithm.imag));
+    return ProductEstimate{logarithm, m_sumError + rounding};
+}
+
+void Calculus::addProductLog(ProductEstimate& product, const CNumber& factor,
+                             const std::optional<CNumber>& deviation)
+{
+    if (factor.isNan() || factor.isZero())
+        unknownConvergence();
+    if (factor.isReal()) {
+        const HNumber absolute = HMath::abs(factor.real);
+        if (factor.real < 0)
+            product.sign = -product.sign;
+        const HNumber gap = deviation && factor.real > 0 ? deviation->real : absolute - 1;
+        product.logarithm.real += HMath::abs(gap) < HNumber("0.4") ? HMath::lnOnePlus(gap) : HMath::ln(absolute);
+        return;
+    }
+
+    const CNumber gap = deviation.value_or(factor - CNumber(1));
+    if (HMath::abs(gap.real) + HMath::abs(gap.imag) < HNumber("0.125")) {
+        const HNumber squared = gap.real * gap.real + gap.imag * gap.imag;
+        product.logarithm.real += HMath::lnOnePlus(gap.real * HNumber(2) + squared) / HNumber(2);
+    } else {
+        // Scaling keeps squaring from overflowing or losing tiny factors.
+        const HNumber scale = qMax(HMath::abs(factor.real), HMath::abs(factor.imag));
+        product.logarithm.real += HMath::ln(scale) + HMath::ln(CMath::abs(factor / scale).real);
+    }
+    // Only the phase modulo a turn matters. The tail uses the branch at 1.
+    if (HMath::abs(factor.imag) > HMath::abs(factor.real)) {
+        const HNumber quarterTurn = HMath::pi() / HNumber(2);
+        product.logarithm.imag += (factor.imag < 0 ? -quarterTurn : quarterTurn) - HMath::arctan(factor.real / factor.imag);
+    } else {
+        product.logarithm.imag += CMath::phase(factor).real;
+    }
+}
+
+Calculus::ProductEstimate Calculus::productEstimate(Expr expression)
+{
+    ProductEstimate result;
+    const Expr exponent = productExponent(expression);
+    if (exponent != NoExpression) {
+        result.logarithm = productValue(exponent).numericValue();
+        if (result.logarithm.isNan())
+            unknownConvergence();
+    } else {
+        addProductLog(result, productValue(expression).numericValue());
+    }
+    result.error = HMath::raise(HNumber(10), -DECPRECISION - 6)
+        * (HNumber(1) + HMath::abs(result.logarithm.real) + HMath::abs(result.logarithm.imag));
+    return result;
+}
+
+Calculus::ProductResult Calculus::combineProducts(const ProductResult& left, const ProductResult& right)
+{
+    const auto* l = std::get_if<Expr>(&left);
+    const auto* r = std::get_if<Expr>(&right);
+    const auto* leftInfinity = std::get_if<Quantity>(&left);
+    const auto* rightInfinity = std::get_if<Quantity>(&right);
+    if ((l && *l == m_zero) || (r && *r == m_zero)) {
+        if (leftInfinity || rightInfinity)
+            throw Failure{tr("indeterminate product (zero times infinity)")};
+        return m_zero;
+    }
+    if (l && r) {
+        const Expr a = productExponent(*l);
+        const Expr b = productExponent(*r);
+        if (a != NoExpression && b != NoExpression)
+            return exactExponential(add({a, b}));
+        return multiply({*l, *r});
+    }
+    const auto estimate = [&](const ProductResult& value) {
+        if (const auto* exact = std::get_if<Expr>(&value))
+            return productEstimate(*exact);
+        return std::get<ProductEstimate>(value);
+    };
+    if (leftInfinity || rightInfinity) {
+        if (leftInfinity && rightInfinity)
+            return isNegativeInfinity(*leftInfinity) == isNegativeInfinity(*rightInfinity)
+                ? Quantity::infinity() : -Quantity::infinity();
+        const auto finite = estimate(leftInfinity ? right : left);
+        if (!finite.logarithm.imag.isZero())
+            throw Failure{tr("product magnitude grows without a signed real limit")};
+        const bool negative = isNegativeInfinity(leftInfinity ? *leftInfinity : *rightInfinity) != (finite.sign < 0);
+        return negative ? -Quantity::infinity() : Quantity::infinity();
+    }
+
+    ProductEstimate a = estimate(left);
+    const ProductEstimate b = estimate(right);
+    a.logarithm += b.logarithm;
+    a.error += b.error;
+    a.sign *= b.sign;
+    return a;
+}
+
+Calculus::ProductResult Calculus::rationalProduct(const ProductFraction& factor, const HNumber& first,
+                                                                const HNumber& tolerance)
+{
+    const auto above = scaledPolynomial(factor.numerator, SummationIndex);
+    const auto below = scaledPolynomial(factor.denominator, SummationIndex);
+    if (!above || !below)
+        unknownConvergence();
+    if (above->size() == 1 && above->at(0) == m_zero)
+        return m_zero;
+    if (const auto exact = exactPolynomial(factor.numerator, SummationIndex)) {
+        if (const auto roots = productRoots(*exact)) {
+            for (Expr root : *roots) {
+                const auto& value = *node(root).number;
+                if (value.denominator == 1 && value.numerator.toHNumber() >= first)
+                    return m_zero;
+            }
+        }
+    }
+
+    const auto size = [](const CNumber& value) { return HMath::abs(value.real) + HMath::abs(value.imag); };
+    const auto coefficients = [&](const QVector<Expr>& polynomial) {
+        QVector<CNumber> result;
+        const CNumber lead = productValue(polynomial.constLast()).numericValue();
+        if (lead.isNan() || lead.isZero())
+            unknownConvergence();
+        result.append(CNumber(1));
+        for (int i = polynomial.size() - 2; i >= 0; --i)
+            result.append(productValue(polynomial.at(i)).numericValue() / lead);
+        return result;
+    };
+    QVector<CNumber> a = coefficients(*above);
+    QVector<CNumber> b = coefficients(*below);
+    const bool real = std::all_of(a.cbegin(), a.cend(), [](const CNumber& c) { return c.isReal(); })
+        && std::all_of(b.cbegin(), b.cend(), [](const CNumber& c) { return c.isReal(); });
+    const int order = a.size() - b.size();
+    const Expr leading = divide(above->constLast(), below->constLast());
+    const CNumber constant = productValue(leading).numericValue();
+    if (constant.isNan() || constant.isZero())
+        unknownConvergence();
+    const bool realFactors = constant.isReal() && real;
+    const bool positive = constant.isReal() && constant.real > 0;
+
+    int growth = (order > 0) - (order < 0);
+    bool rotating = !positive;
+    bool normalized = order == 0;
+    if (order == 0) {
+        if (constant.isReal()) {
+            const Expr unit = positive ? m_one : m_minusOne;
+            if (leading != unit) {
+                const CNumber difference = productValue(subtract(positive ? leading : negate(leading), m_one)).numericValue();
+                if (difference.isNan() || difference.real.isZero())
+                    unknownConvergence();
+                growth = difference.real < 0 ? -1 : 1;
+                normalized = false;
+            }
+        } else {
+            const auto parts = splitProductComplex(leading);
+            if (!parts)
+                unknownConvergence();
+            const Expr norm = add({power(parts->first, number(2)), power(parts->second, number(2))});
+            if (norm != m_one) {
+                const CNumber difference = productValue(subtract(norm, m_one)).numericValue();
+                if (difference.isNan() || difference.real.isZero())
+                    unknownConvergence();
+                growth = difference.real < 0 ? -1 : 1;
+                normalized = false;
+            }
+        }
+    }
+
+    const int length = qMax(a.size(), b.size());
+    a += QVector<CNumber>(length - a.size(), CNumber(0));
+    b += QVector<CNumber>(length - b.size(), CNumber(0));
+    QVector<CNumber> difference(length, CNumber(0));
+    if (normalized) {
+        for (int i = 1; i < length; ++i) {
+            // Subtract the symbolic coefficients before rounding.
+            const Expr x = divide(above->value(above->size() - 1 - i, m_zero), above->constLast());
+            const Expr y = divide(below->value(below->size() - 1 - i, m_zero), below->constLast());
+            difference[i] = productValue(subtract(x, y)).numericValue();
+            if (difference[i].isNan())
+                unknownConvergence();
+        }
+    }
+
+    const bool harmonicPhase = normalized && !difference.value(1, CNumber(0)).imag.isZero();
+    if (normalized && length >= 2) {
+        const HNumber leadingLog = difference.at(1).real;
+        growth = leadingLog.isZero() ? 0 : (leadingLog < 0 ? -1 : 1);
+    }
+    if (growth < 0)
+        return m_zero;
+
+    HNumber tailStart = qMax(first, HNumber(16));
+    HNumber radius;
+    QVector<CNumber> numerator;
+    QVector<CNumber> denominator;
+    for (int attempt = 0; attempt < MaxOrderSteps; ++attempt) {
+        spend(length);
+        radius = HNumber(2) / tailStart;
+        HNumber bound = 0;
+        HNumber scale = 1;
+        numerator = {CNumber(0)};
+        denominator = {CNumber(1)};
+        for (int i = 1; i < length; ++i) {
+            scale *= radius;
+            numerator.append(difference.at(i) * scale);
+            denominator.append(b.at(i) * scale);
+            bound += size(a.at(i) * scale) + size(b.at(i) * scale) + size(numerator.at(i));
+        }
+        if (!bound.isNan() && bound <= HNumber("0.25"))
+            break;
+        tailStart *= 2;
+        if (tailStart - first >= MaxSeriesTerms)
+            unknownConvergence();
+    }
+    if (tailStart - first >= MaxSeriesTerms)
+        unknownConvergence();
+
+    ProductEstimate result;
+    const Expr expression = divide(factor.numerator, factor.denominator);
+    const Expr deviation = normalized && leading == m_one
+        ? divide(subtract(factor.numerator, factor.denominator), factor.denominator) : NoExpression;
+    const int prefix = (tailStart - first).toInt();
+    for (int i = 0; i < prefix; ++i) {
+        const HNumber index = first + i;
+        const Quantity factorValue = productValue(expression, index);
+        if (factorValue.isZero()) {
+            const Expr at = substitute(factor.numerator, reference(SummationIndex), productInteger(index));
+            if (at == m_zero)
+                return m_zero;
+            unknownConvergence();
+        }
+        const auto delta = deviation == NoExpression ? std::nullopt
+            : std::optional{productValue(deviation, index).numericValue()};
+        addProductLog(result, factorValue.numericValue(), delta);
+    }
+
+    if (rotating || harmonicPhase)
+        productDiverges(growth > 0);
+    if (growth > 0) {
+        if (!realFactors)
+            throw Failure{tr("product magnitude grows without a known signed real limit")};
+        return result.sign < 0 ? -Quantity::infinity() : Quantity::infinity();
+    }
+
+    // Expand log(P/Q) in x = 1/(radius*n). On |x| <= 1, the
+    // denominator is bounded away from zero and |P/Q - 1| <= 1/3.
+    // Hence each Taylor coefficient of the logarithm has magnitude <= 1.
+    const HNumber target = tolerance / HNumber(100);
+    const HNumber half("0.5");
+    HNumber remainder = 1;
+    QScopedValueRollback<HNumber> error(m_sumError, HNumber(0));
+    QVector<CNumber> series{CNumber(0)};
+    QVector<CNumber> quotient{CNumber(1)};
+    QVector<CNumber> logarithm{CNumber(0)};
+    for (int k = 1; k <= MaxOrderSteps; ++k) {
+        spend(k + 2 * length);
+        CNumber term = numerator.value(k, CNumber(0));
+        for (int j = 1; j < qMin(k, length); ++j)
+            term -= denominator.at(j) * series.at(k - j);
+        series.append(term);
+        quotient.append(term);
+        for (int j = 1; j < k; ++j)
+            term -= logarithm.at(j) * quotient.at(k - j) * HNumber(j) / HNumber(k);
+        logarithm.append(term);
+        remainder *= half;
+        if (k >= 2 && !term.isZero()) {
+            Series powerSum;
+            powerSum.initialPowerFactors = remainder;
+            powerSum.powers.append({tailStart, HNumber(-k), HNumber(1)});
+            const Quantity weight = sumSeriesTerms(powerSum, target / HNumber(MaxOrderSteps));
+            if (weight.isNan())
+                unknownConvergence();
+            result.logarithm += term * weight.numericValue().real;
+        }
+        const HNumber tailError = remainder * (HNumber(1) + tailStart / HNumber(k));
+        if (tailError <= target) {
+            result.error = tailError + m_sumError;
+            return result;
+        }
+    }
+    unknownConvergence();
+}
+
+Calculus::ProductResult Calculus::seriesProduct(Expr expression, const HNumber& first,
+                                               const HNumber& tolerance)
+{
+    const Expr deviation = subtract(expression, m_one);
+    const auto components = splitProductComplex(deviation);
+    if (!components)
+        unknownConvergence();
+    const auto [real, imaginary] = *components;
+    const auto [realScale, realPart] = coefficientOf(real);
+    const auto [imaginaryScale, imaginaryPart] = coefficientOf(imaginary);
+    if (real != m_zero && imaginary != m_zero && realPart != imaginaryPart)
+        unknownConvergence();
+    const Expr term = real == m_zero ? imaginaryPart : realPart;
+    const CNumber scale(real == m_zero ? HNumber(0) : productValue(number(realScale)).numericValue().real,
+                        imaginary == m_zero ? HNumber(0) : productValue(number(imaginaryScale)).numericValue().real);
+    if (scale.isZero() || scale.isNan())
+        unknownConvergence();
+
+    QScopedValueRollback<HNumber> error(m_sumError, HNumber(0));
+    QScopedValueRollback<bool> approximating(m_approximateSum, false);
+    QScopedValueRollback<bool> reading(m_readingSummation, true);
+    HNumber start = first;
+    Series series;
+    HNumber initial;
+    HNumber bound;
+    int growth = 0;
+    HNumber order = 0;
+    for (;;) {
+        series = Series{};
+        seriesFactor(series, term, start, 1);
+        if (!series.ratioStep.isOne() || series.factorialIndex)
+            unknownConvergence();
+        order = 0;
+        for (const SeriesPower& power : series.powers) {
+            if (power.exponent > 0)
+                unknownConvergence();
+            order += power.exponent;
+        }
+        growth = seriesGrowth(series.ratio);
+        if (growth > 0 || (growth == 0 && order >= 0))
+            unknownConvergence();
+        if (!series.prefixLength) {
+            initial = series.coefficient * series.initialPowerFactors;
+            bound = HMath::abs(initial) * (HMath::abs(scale.real) + HMath::abs(scale.imag));
+            if (bound.isNan() || bound.isZero())
+                unknownConvergence();
+            if (bound <= HNumber("0.25"))
+                break;
+        }
+        const HNumber step = qMax(HNumber(16), qMax(HNumber(series.prefixLength), start - first));
+        start += step;
+        if (start - first >= MaxSeriesTerms)
+            unknownConvergence();
+    }
+
+    const HNumber target = tolerance / HNumber(100);
+    const bool alternating = series.ratio.value < 0;
+    ProductEstimate result;
+    const int count = (start - first).toInt();
+    for (int n = 0; n < count; ++n) {
+        const HNumber index = first + n;
+        const CNumber delta = productValue(deviation, index).numericValue();
+        const CNumber factor = productValue(expression, index).numericValue();
+        if (factor.isZero() && substitute(expression, reference(SummationIndex), productInteger(index)) == m_zero)
+            return m_zero;
+        addProductLog(result, factor, delta);
+    }
+
+    if (growth == 0 && order >= -1 && !alternating) {
+        // The linear term of log(1+u) dominates when its sum diverges.
+        const CNumber leading = scale * initial;
+        if (leading.real < 0)
+            return m_zero;
+        if (leading.real > 0 && leading.imag.isZero())
+            return result.sign < 0 ? -Quantity::infinity() : Quantity::infinity();
+        productDiverges(leading.real > 0 || order * HNumber(2) >= -1);
+    }
+    if (growth == 0 && alternating && order * HNumber(2) >= -1) {
+        // Odd powers have alternating sums. The first even power can
+        // control growth even when the first-order sum converges.
+        const Integer a = abs(realScale.numerator) * imaginaryScale.denominator;
+        const Integer b = abs(imaginaryScale.numerator) * realScale.denominator;
+        if (a > b)
+            return m_zero;
+        if (a < b) {
+            if (a.isPositive())
+                productDiverges(true);
+            throw Failure{tr("product magnitude grows without a known signed real limit"), true};
+        }
+        productDiverges(order * HNumber(4) >= -1);
+    }
+    const auto sumPower = [&](int degree, bool absolute) {
+        Series raised;
+        raised.coefficient = HMath::raise(absolute ? HMath::abs(initial) : initial, degree);
+        raised.ratio.value = HMath::raise(absolute ? HMath::abs(series.ratio.value) : series.ratio.value, degree);
+        raised.ratio.logMagnitude = series.ratio.logMagnitude * HNumber(degree);
+        raised.ratio.largestLogTerm = series.ratio.largestLogTerm * HNumber(degree);
+        raised.powers = series.powers;
+        for (SeriesPower& power : raised.powers)
+            power.exponent *= degree;
+        const HNumber budget = target / HNumber(MaxOrderSteps);
+        if (raised.ratio.value == -1 && raised.powers.size() == 1 && raised.powers.at(0).exponent < -1) {
+            Series odd = raised;
+            const HNumber offset = raised.powers.at(0).offset;
+            odd.coefficient *= HMath::raise(offset / (offset + 1), -odd.powers.at(0).exponent);
+            odd.powers[0].offset = (offset + 1) / HNumber(2);
+            raised.powers[0].offset = offset / HNumber(2);
+            raised.ratio = SeriesRatio{};
+            odd.ratio = SeriesRatio{};
+            return sumSeriesTerms(raised, budget) - sumSeriesTerms(odd, budget);
+        }
+        return sumSeriesTerms(raised, budget);
+    };
+
+    // For conditional convergence, use the first absolutely summable power
+    // to bound the rest of the logarithm series.
+    int absoluteDegree = 1;
+    if (growth == 0 && order >= -1) {
+        const HNumber degree = HMath::floor(-HNumber(1) / order) + 1;
+        if (degree >= MaxOrderSteps)
+            unknownConvergence();
+        absoluteDegree = degree.toInt();
+    }
+    const Quantity absoluteSum = sumPower(absoluteDegree, true);
+    if (absoluteSum.isNan() || absoluteSum.isInfinite())
+        unknownConvergence();
+
+    const HNumber scaleMagnitude = HMath::abs(scale.real) + HMath::abs(scale.imag);
+    HNumber remainder = (HMath::abs(absoluteSum.numericValue().real) + m_sumError)
+        * HMath::raise(scaleMagnitude, absoluteDegree);
+    CNumber coefficient = 1;
+    HNumber sumError = 0;
+    for (int k = 1; k <= MaxOrderSteps; ++k) {
+        spend();
+        coefficient *= scale;
+        const HNumber previousError = m_sumError;
+        const Quantity powerSum = sumPower(k, false);
+        if (powerSum.isNan() || powerSum.isInfinite())
+            unknownConvergence();
+        result.logarithm += coefficient * powerSum.numericValue().real / HNumber(k % 2 == 1 ? k : -k);
+        sumError += (m_sumError - previousError) * (HMath::abs(coefficient.real) + HMath::abs(coefficient.imag))
+            / HNumber(k);
+        if (k >= absoluteDegree - 1) {
+            const HNumber tailError = remainder / ((HNumber(1) - bound) * HNumber(k + 1));
+            if (tailError <= target) {
+                result.error = tailError + sumError;
+                return result;
+            }
+            remainder *= bound;
+        }
+    }
+    unknownConvergence();
+}
+
+Calculus::ProductResult Calculus::sampledProduct(Expr expression, const HNumber& first,
+                                                const HNumber& tolerance)
+{
+    const Expr deviation = subtract(expression, m_one);
+    const auto envelope = [&](auto&& self, Expr term) -> Expr {
+        spend();
+        const Key& key = node(term).key;
+        if (key.type == Opcode::Function && (key.text == QLatin1String("sin") || key.text == QLatin1String("cos"))) {
+            const auto parts = splitProductComplex(key.children.at(0));
+            if (parts && parts->second == m_zero)
+                return m_one;
+        }
+        if (key.type == Opcode::Mul) {
+            QVector<Expr> factors;
+            for (Expr child : key.children)
+                factors.append(self(self, child));
+            return multiply(factors);
+        }
+        if (key.type == Opcode::Div)
+            return divide(self(self, key.children.at(0)), key.children.at(1));
+        return term;
+    };
+
+    struct Decay {
+        HNumber bound;
+        HNumber ratio;
+    };
+
+    QScopedValueRollback<bool> reading(m_readingSummation, true);
+    const auto parts = splitProductComplex(deviation);
+    if (!parts)
+        unknownConvergence();
+    QVector<Decay> terms;
+    const HNumber start = qMax(first, HNumber(16));
+    const int prefix = (start - first).toInt();
+    if (start - first >= MaxSeriesTerms)
+        unknownConvergence();
+    for (Expr component : {parts->first, parts->second}) {
+        if (component == m_zero)
+            continue;
+        for (Expr term : termsOf(component)) {
+            Series series;
+            seriesFactor(series, envelope(envelope, term), start, 1);
+            if (series.prefixLength || seriesGrowth(series.ratio) >= 0 || seriesGrowth(series.ratioStep) > 0)
+                unknownConvergence();
+            HNumber ratio = HMath::abs(series.ratio.value);
+            for (const SeriesPower& power : series.powers) {
+                if (power.exponent > 0)
+                    ratio *= HMath::raise(HNumber(1) + HNumber(1) / power.offset, power.exponent);
+            }
+            const HNumber bound = HMath::abs(series.coefficient * series.initialPowerFactors);
+            if (bound.isZero() || bound.isNan() || ratio <= 0 || ratio >= 1 || ratio.isNan())
+                unknownConvergence();
+            // The model bounds all subsequent absolute ratios by this ratio.
+            terms.append({bound, ratio});
+        }
+    }
+    ProductEstimate result;
+    const HNumber roundoff = HMath::raise(HNumber(10), -DECPRECISION - 6);
+    for (int n = 0; n < MaxSeriesTerms; ++n) {
+        const HNumber index = first + n;
+        if (n && index == first)
+            unknownConvergence();
+
+        const CNumber delta = productValue(deviation, index).numericValue();
+        const CNumber factor = CNumber(1) + delta;
+        if (factor.isZero() && substitute(expression, reference(SummationIndex), productInteger(index)) == m_zero)
+            return m_zero;
+        addProductLog(result, factor, delta);
+        if (n < prefix)
+            continue;
+        HNumber next = 0;
+        HNumber tail = 0;
+        for (Decay& term : terms) {
+            term.bound *= term.ratio;
+            next += term.bound;
+            tail += term.bound / (HNumber(1) - term.ratio);
+        }
+        // |log(1+z)| <= |z|/(1-|z|) on the branch through 1.
+        if (next < HNumber("0.5") && tail / (HNumber(1) - next) <= tolerance / HNumber(100)) {
+            result.error = tail / (HNumber(1) - next) + roundoff * HNumber(n + 1);
+            return result;
+        }
+    }
+    unknownConvergence();
+}
+
+std::optional<Calculus::ProductResult> Calculus::evaluateProduct(Expr expression, const ProductRange& range,
+                                                                const HNumber& tolerance)
+{
+    spend();
+    const Expr index = reference(SummationIndex);
+    const Key& key = node(expression).key;
+    if (key.type == Opcode::Function && key.text == QLatin1String("exp"))
+        return exponentialProduct(key.children.at(0), range, tolerance);
+
+    if (!dependsOn(expression, SummationIndex)) {
+        const Quantity value = productValue(expression);
+        if (value.isNan())
+            unknownConvergence();
+        if (range.last)
+            return power(expression, productInteger(*range.last - range.first + 1));
+        if (expression == m_zero || expression == m_one)
+            return expression;
+
+        const CNumber scalar = value.numericValue();
+        Expr norm = NoExpression;
+        if (scalar.isReal()) {
+            norm = scalar.real < 0 ? negate(expression) : expression;
+        } else if (const auto parts = splitProductComplex(expression); parts && parts->second != m_zero) {
+            norm = add({power(parts->first, number(2)), power(parts->second, number(2))});
+        }
+        const Quantity gap = norm == NoExpression ? DMath::nan() : productValue(subtract(norm, m_one));
+        int growth = 0;
+        if (!gap.isNan() && gap.isReal() && !gap.isZero()) {
+            growth = gap.isNegative() ? -1 : 1;
+        } else if (norm != m_one) {
+            // Rounded values at unit magnitude do not prove a unit norm.
+            unknownConvergence();
+        }
+        if (growth < 0)
+            return m_zero;
+        if (scalar.isReal() && scalar.real > 0) {
+            if (growth > 0)
+                return Quantity::infinity();
+            return m_one;
+        }
+        productDiverges(growth > 0);
+    }
+
+    if (key.type == Opcode::Pow && !dependsOn(key.children.at(0), SummationIndex)) {
+        const Expr base = key.children.at(0);
+        const Expr exponent = key.children.at(1);
+        if (productIntegerPolynomial(exponent)) {
+            if (range.last) {
+                const Expr total = exactExponentSum(exponent, range);
+                if (total != NoExpression)
+                    return power(base, total);
+            } else if (base == m_minusOne || base == reference(QStringLiteral("i"))) {
+                // The exponent modulo 2 or 4 repeats on the integer lattice.
+                const int period = base == m_minusOne ? 2 : 4;
+                for (int n = 0; n < period; ++n) {
+                    const Expr at = substitute(exponent, index, number(n));
+                    if (!node(at).number || !(node(at).number->numerator % period).isZero())
+                        productDiverges(false);
+                }
+                return m_one;
+            } else {
+                const Quantity value = productValue(base);
+                if (value.isReal() && !value.isNan() && value.numericValue().real > 0)
+                    return exponentialProduct(multiply({function(QStringLiteral("ln"), base), exponent}), range, tolerance);
+            }
+        }
+    }
+
+    if (key.type == Opcode::Pow && !dependsOn(key.children.at(1), SummationIndex)) {
+        const Expr base = key.children.at(0);
+        const Expr exponent = key.children.at(1);
+        const auto& exact = node(exponent).number;
+        if (exact && !exact->numerator.isZero()) {
+            const Key& inner = node(base).key;
+            if (exact->denominator == 1 && inner.type == Opcode::Pow
+                && !dependsOn(inner.children.at(0), SummationIndex)
+                && productIntegerPolynomial(inner.children.at(1))) {
+                return evaluateProduct(power(inner.children.at(0), multiply({inner.children.at(1), exponent})),
+                                       range, tolerance);
+            }
+            // Negative or complex factors can be moved outside only for integer powers.
+            if (exact->denominator == 1 || productPositive(base, range)) {
+                try {
+                    const auto result = evaluateProduct(base, range, tolerance);
+                    if (result) {
+                        if (const auto* formula = std::get_if<Expr>(&*result)) {
+                            if (*formula == m_zero && exact->numerator.isNegative()) {
+                                if (productPositive(base, range) || (exact->denominator == 1 && (exact->numerator % 2).isZero()))
+                                    return Quantity::infinity();
+                                unknownConvergence();
+                            }
+                            const auto part = productFraction(*formula);
+                            if (exact->denominator == 1 && part.denominator != m_one)
+                                return divide(power(part.numerator, exponent), power(part.denominator, exponent));
+                            return power(*formula, exponent);
+                        }
+                        if (const auto* infinity = std::get_if<Quantity>(&*result)) {
+                            if (exact->numerator.isNegative())
+                                return m_zero;
+                            return isNegativeInfinity(*infinity) && (exact->numerator % 2) != 0
+                                ? -Quantity::infinity() : Quantity::infinity();
+                        }
+                        auto estimate = std::get<ProductEstimate>(*result);
+                        const HNumber multiplier = productValue(exponent).numericValue().real;
+                        estimate.logarithm = estimate.logarithm * multiplier;
+                        estimate.error *= HMath::abs(multiplier);
+                        if (exact->denominator == 1 && (exact->numerator % 2).isZero())
+                            estimate.sign = 1;
+                        return estimate;
+                    }
+                } catch (const Failure&) {
+                    // The power can remove oscillation. Try the original factor.
+                }
+            }
+        }
+    }
+
+    const ProductFraction fraction = productFraction(expression);
+    if (fraction.numerator == m_zero)
+        return m_zero;
+    const Expr reduced = attempt(MaxWork / 4, [&] { return telescopingProduct(fraction, range); });
+    if (reduced != NoExpression) {
+        if (range.last)
+            return reduced;
+        LimitPath path{SummationIndex, NoExpression, 1, -1, {}};
+        const LimitValue limit = classifyLimit(limitTerm(reduced, path), path);
+        if (limit.status == LimitStatus::Finite)
+            return limit.expression;
+        if (limit.status == LimitStatus::Infinite)
+            return limit.infinity < 0 ? -Quantity::infinity() : Quantity::infinity();
+    }
+
+    if (range.last) {
+        if (range.first >= 1 && (fraction.numerator == index || fraction.denominator == index)) {
+            const bool inverse = fraction.denominator == index;
+            const Expr scale = inverse ? fraction.numerator : fraction.denominator;
+            if (!dependsOn(scale, SummationIndex)) {
+                const Expr factorial = divide(productFactorial(productInteger(*range.last)),
+                                              productFactorial(productInteger(range.first - 1)));
+                const Expr constant = power(scale, productInteger(*range.last - range.first + 1));
+                return inverse ? multiply({constant, divide(m_one, factorial)}) : divide(factorial, constant);
+            }
+        }
+    } else {
+        const Expr euler = attempt(MaxWork / 4, [&] { return eulerProduct(fraction, range); });
+        if (euler != NoExpression)
+            return euler;
+        if (scaledPolynomial(fraction.numerator, SummationIndex) && scaledPolynomial(fraction.denominator, SummationIndex))
+            return rationalProduct(fraction, range.first, tolerance);
+    }
+
+    if (key.type == Opcode::Mul || key.type == Opcode::Div) {
+        if (!range.last) {
+            LimitPath path{SummationIndex, NoExpression, 1, -1, {}};
+            const LimitValue factorLimit = classifyLimit(limitTerm(expression, path), path);
+            if (factorLimit.status == LimitStatus::Finite && factorLimit.expression == m_zero)
+                return m_zero;
+        }
+        try {
+            auto result = evaluateProduct(key.children.at(0), range, tolerance);
+            for (int i = 1; result && i < key.children.size(); ++i) {
+                auto next = evaluateProduct(key.children.at(i), range, tolerance);
+                if (!next)
+                    return std::nullopt;
+                if (key.type == Opcode::Div) {
+                    if (auto* exact = std::get_if<Expr>(&*next); exact && *exact != m_zero) {
+                        *exact = divide(m_one, *exact);
+                    } else if (auto* estimate = std::get_if<ProductEstimate>(&*next)) {
+                        estimate->logarithm = -estimate->logarithm;
+                    } else if (std::holds_alternative<Quantity>(*next)) {
+                        *next = m_zero;
+                    } else {
+                        return std::nullopt;
+                    }
+                }
+                result = combineProducts(*result, *next);
+            }
+            return result;
+        } catch (const Failure&) {
+            // A split can lose convergence through cancellation in each factor.
+        }
+    }
+    if (range.last)
+        return std::nullopt;
+    try {
+        return seriesProduct(expression, range.first, tolerance);
+    } catch (const Failure& failure) {
+        if (failure.definitiveProduct)
+            throw;
+        return sampledProduct(expression, range.first, tolerance);
+    }
+}
+
+std::optional<Quantity> Calculus::product(int first, int end, const Quantity& lower, const Quantity& upper)
+{
+    if (lower.hasDimension() || lower.hasUnit() || upper.hasDimension() || upper.hasUnit()
+        || (!lower.isInfinite() && !lower.isInteger()) || (!upper.isInfinite() && !upper.isInteger())) {
+        throw Failure{tr("product bounds must be dimensionless integers or infinity")};
+    }
+    const bool left = lower.isInfinite();
+    const bool right = upper.isInfinite();
+    if ((left && !isNegativeInfinity(lower)) || (right && isNegativeInfinity(upper)))
+        throw Failure{tr("invalid infinite product bounds")};
+
+    if (end - first > MaxScalarOpcodes)
+        limitExceeded();
+    const HMath::ScopedExtraPrecision precision(16);
+    m_readingProduct = true;
+    Expr expression;
+    {
+        QScopedValueRollback<bool> reading(m_readingSummation, true);
+        expression = readExpression({first, end}, 0);
+    }
+    const Expr index = reference(SummationIndex);
+    const HNumber tolerance = seriesTolerance();
+    const auto evaluate = [&](auto&& self, Expr raw, Expr normalized, const ProductRange& range,
+                              bool prefix = false) -> std::optional<ProductResult> {
+        if (left || right) {
+            if (const auto split = productAbsSplit(normalized, range)) {
+                const ProductRange before{range.first, *split - 1};
+                const ProductRange after{*split, range.last};
+                if (*before.last == *split)
+                    unknownConvergence();
+                const auto a = self(self, raw, normalizeProduct(raw, before), before, true);
+                if (a && std::holds_alternative<Expr>(*a) && std::get<Expr>(*a) == m_zero)
+                    return m_zero;
+                const auto b = self(self, raw, normalizeProduct(raw, after), after, prefix);
+                if (a && b)
+                    return combineProducts(*a, *b);
+                return std::nullopt;
+            }
+        }
+        auto result = evaluateProduct(normalized, range, tolerance / HNumber(4));
+        if (!result && prefix) {
+            const Expr finite = productPrefix(normalized, range.first, *range.last);
+            if (finite != NoExpression)
+                result = finite;
+        }
+        return result;
+    };
+
+    std::optional<ProductResult> result;
+    if (left) {
+        const Expr reflected = substitute(expression, index, make(Opcode::Neg, {index}), false);
+        const ProductRange range{right ? HNumber(1) : -upper.numericValue().real, {}};
+        if (right) {
+            const ProductRange nonnegative{0, {}};
+            const Expr negative = normalizeProduct(reflected, range);
+            const Expr positive = normalizeProduct(expression, nonnegative);
+            result = evaluate(evaluate, reflected, negative, range);
+            const auto other = evaluate(evaluate, expression, positive, nonnegative);
+            if (result && other)
+                result = combineProducts(*result, *other);
+            else
+                result.reset();
+        } else {
+            result = evaluate(evaluate, reflected, normalizeProduct(reflected, range), range);
+        }
+    } else if (right) {
+        const ProductRange range{lower.numericValue().real, {}};
+        result = evaluate(evaluate, expression, normalizeProduct(expression, range), range);
+    } else {
+        const HNumber a = lower.numericValue().real;
+        const HNumber b = upper.numericValue().real;
+        const ProductRange range{qMin(a, b), qMax(a, b)};
+        result = evaluate(evaluate, expression, normalizeProduct(expression, range), range);
+    }
+    if (!result) {
+        if (left || right)
+            unknownConvergence();
+        return std::nullopt;
+    }
+    if (auto* infinity = std::get_if<Quantity>(&*result)) {
+        if (m_approximateProduct)
+            infinity->markApproximate();
+        return *infinity;
+    }
+    if (const auto* estimate = std::get_if<ProductEstimate>(&*result)) {
+        if (estimate->logarithm.isNan() || estimate->error.isNan() || estimate->error > tolerance / HNumber(2))
+            unknownConvergence();
+        // An absolute error in the logarithm bounds relative error after exp.
+        const CNumber value = CMath::exp(estimate->logarithm);
+        const HNumber relativeError = HMath::expMinusOne(estimate->error);
+        if (value.isNan() || value.isZero() || relativeError.isNan() || relativeError > tolerance)
+            throw Failure{tr("numerical product did not converge within the calculation limits")};
+        Quantity approximate(estimate->sign < 0 ? -value : value);
+        approximate.markApproximate();
+        return approximate;
+    }
+    const Expr exact = std::get<Expr>(*result);
+    Quantity value = productValue(exact);
+    if (value.isNan() || (value.isZero() && exact != m_zero)) {
+        if (left || right)
+            throw Failure{tr("product result is outside the numeric range or could not be evaluated")};
+        return std::nullopt;
+    }
+    if (m_approximateProduct) {
+        value.markApproximate();
+    } else {
+        setProductExactForm(exact, value);
+    }
+    return value;
+}
+
+void Calculus::refineExactPower(const Quantity& exponent, Quantity& result)
+{
+    if (m_opcodes.size() > MaxScalarOpcodes
+        || std::any_of(m_opcodes.cbegin(), m_opcodes.cend(), [](const Opcode& opcode) { return opcode.isCalculus(); })) {
+        return;
+    }
+    const Expr base = simplify(readExpression({0, int(m_opcodes.size())}, 0));
+    const Expr degree = productInteger(exponent.numericValue().real);
+    const auto part = productFraction(base);
+    const Expr formula = divide(power(part.numerator, degree), power(part.denominator, degree));
+    setProductExactForm(formula, result);
 }
 
 CalculusResult Calculus::integrate(int first, int nesting)
@@ -5741,6 +7691,37 @@ Quantity SymbolicCalculus::sumInfinite(const Evaluator& evaluator, const QVector
     } catch (const Failure& failure) {
         *error = failure.message;
         return DMath::nan();
+    }
+}
+
+std::optional<Quantity> SymbolicCalculus::product(const Evaluator& evaluator, const QVector<Opcode>& opcodes,
+                                                 int first, int end, const QVector<Quantity>& constants,
+                                                 const QStringList& identifiers, const Quantity& lower,
+                                                 const Quantity& upper, const UnitLookup& lookupUnit,
+                                                 const VariableLookup& lookupVariable, QString* error)
+{
+    const EvaluateSpan evalSpan;
+    try {
+        return Calculus(evaluator, opcodes, constants, identifiers, evalSpan,
+                        lookupUnit, lookupVariable).product(first, end, lower, upper);
+    } catch (const Failure& failure) {
+        if (lower.isInfinite() || upper.isInfinite())
+            *error = failure.message;
+        return std::nullopt;
+    }
+}
+
+void SymbolicCalculus::refineExactPower(const Evaluator& evaluator, const QVector<Opcode>& opcodes,
+                                       const QVector<Quantity>& constants, const QStringList& identifiers,
+                                       const UnitLookup& lookupUnit, const Quantity& exponent, Quantity& result)
+{
+    try {
+        const EvaluateSpan evalSpan;
+        const VariableLookup lookupVariable;
+        Calculus(evaluator, opcodes, constants, identifiers, evalSpan, lookupUnit, lookupVariable)
+            .refineExactPower(exponent, result);
+    } catch (const Failure&) {
+        // Keep the numeric result if simplification exceeds a limit.
     }
 }
 

@@ -175,6 +175,7 @@ public:
     static HNumber exp(const HNumber&);
     static HNumber expMinusOne(const HNumber&);
     static HNumber ln(const HNumber&);
+    static HNumber lnOnePlus(const HNumber&);
     static HNumber lg(const HNumber&);
     static HNumber lb(const HNumber&);
     static HNumber log(const HNumber& base, const HNumber& x);

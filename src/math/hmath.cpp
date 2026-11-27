@@ -1502,6 +1502,13 @@ HNumber HMath::expMinusOne(const HNumber& x)
     return result;
 }
 
+HNumber HMath::lnOnePlus(const HNumber& x)
+{
+    HNumber result;
+    call1Arg(result.d, x.d, float_lnxplus1);
+    return result;
+}
+
 /**
  * Returns the natural logarithm of x.
  * If x is non positive, returns NaN.

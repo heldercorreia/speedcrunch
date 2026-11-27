@@ -5707,8 +5707,6 @@ void test_function_stat()
     CHECK_EVAL_FAIL("prod(1.5;3;n)");
     CHECK_EVAL_FAIL("prod(1[metre];3;n)");
     CHECK_EVAL_FAIL("prod(1;3;n+unknown_var)");
-    CHECK_EVAL_FAIL("prod(1;inf;1+1/n^2)");
-    CHECK_EVAL_FAIL("prod(-inf;0;2^n)");
     CHECK_INTERPRETED("prod(1;5;n)", "∏(1; 5; n)");
     CHECK_INTERPRETED("∏(1;5;n)", "∏(1; 5; n)");
 
@@ -5764,6 +5762,234 @@ void test_function_stat()
     CHECK_EVAL_FAIL("randint(1.5)");
     CHECK_EVAL_FAIL("randint(1;2.5)");
     CHECK_EVAL_FAIL("randint(1[metre])");
+}
+
+void test_infinite_products()
+{
+    Evaluator evaluator;
+    Settings* settings = Settings::instance();
+    const QScopedValueRollback<Evaluator*> useEvaluator(eval, &evaluator);
+    const QScopedValueRollback<bool> complexSettings(settings->complexNumbers, true);
+    const QScopedValueRollback<bool> complexMath(DMath::complexMode, true);
+    const QScopedValueRollback<int> precision(settings->resultPrecision, 56);
+    const QScopedValueRollback<char> angle(settings->angleUnit, 'r');
+    evaluator.initializeBuiltInVariables();
+
+    const auto evaluate = [&](const QString& expression) {
+        evaluator.setExpression(expression);
+        return evaluator.evalNoAssign();
+    };
+    const auto check = [](bool pass, const QString& expression, const QString& detail) {
+        ++eval_total_tests;
+        if (!pass) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << qPrintable(expression) << " returned " << qPrintable(detail) << endl;
+        }
+    };
+    const auto format = Format::Scientific() + Format::Precision(50);
+    for (const auto& [source, formula, exact] : {
+             std::tuple{"prod(1;inf;1)", "1", ""},
+             std::tuple{"prod(1;inf;0)", "0", ""},
+             std::tuple{"prod(1;inf;0.5)", "0", ""},
+             std::tuple{"prod(1;inf;0^n)", "0", ""},
+             std::tuple{"prod(1;inf;-0.5)", "0", ""},
+             std::tuple{"prod(1;inf;-1+1e-110)", "0", ""},
+             std::tuple{"prod(1;100;(n+1)/n)", "101", ""},
+             std::tuple{"prod(1;3;(n+4)/n)", "35", ""},
+             std::tuple{"prod(1;100;(n+2)^2+1)", "prod(100;1;(n+2)^2+1)", ""},
+             std::tuple{"prod(1;100;((n+1)^2+1)/(n^2+1))", "5101", ""},
+             std::tuple{"prod(1;inf;((n+1)^2+1)/(n^2+1)*(n/(n+1))^2)", "1/2", "1/2"},
+             std::tuple{"prod(2;10;1-1/n^2)", "11/20", "11/20"},
+             std::tuple{"prod(2;inf;1-1/n^2)", "1/2", "1/2"},
+             std::tuple{"prod(3;inf;1-1/n^2)", "2/3", "2/3"},
+             std::tuple{"prod(10;inf;1-1/n^2)", "9/10", "9/10"},
+             std::tuple{"prod(2;inf;(n-1)/n)", "0", ""},
+             std::tuple{"prod(-inf;-2;1-1/n^2)", "1/2", "1/2"},
+             std::tuple{"prod(1;inf;4*n^2/(4*n^2-1))", "pi/2", "π/2"},
+             std::tuple{"prod(2;inf;(2*n)^2/((2*n-1)*(2*n+1)))", "3*pi/8", "3*π/8"},
+             std::tuple{"prod(3;inf;4*n^2/(4*n^2-1))", "45*pi/128", "45*π/128"},
+             std::tuple{"prod(1;inf;1-1/(4*n^2))", "2/pi", "2/π"},
+             std::tuple{"prod(1;inf;1/(1-1/(4*n^2)))", "pi/2", "π/2"},
+             std::tuple{"prod(2;inf;1/(1-1/n^2))", "2", ""},
+             std::tuple{"prod(3;inf;1/(1-4/n^2))", "6", ""},
+             std::tuple{"∏(1;inf;1-1/(9*n^2))", "3*sqrt(3)/(2*pi)", "3*sqrt(3)/(2*π)"},
+             std::tuple{"prod(1;inf;1-1/(16*n^2))", "2*sqrt(2)/pi", "2*sqrt(2)/π"},
+             std::tuple{"prod(1;inf;1-1/n^2)", "0", ""},
+             std::tuple{"prod(1;inf;1-2/n^2)", "sin(pi*sqrt(2))/(pi*sqrt(2))", "rad"},
+             std::tuple{"prod(3;inf;1-4/n^2)", "1/6", "1/6"},
+             std::tuple{"prod(4;inf;1-9/n^2)", "1/20", "1/20"},
+             std::tuple{"prod(5;inf;1-16/n^2)", "1/70", "1/70"},
+             std::tuple{"prod(2;inf;1-1/(2*n-1)^2)", "pi/4", "π/4"},
+             std::tuple{"prod(1;inf;1+1/n^2)", "sinh(pi)/pi", "sinh(π)/π"},
+             std::tuple{"prod(1;inf;1+4/n^2)", "sinh(2*pi)/(2*pi)", "sinh(2*π)/(2*π)"},
+             std::tuple{"prod(1;inf;1+1/(4*n^2))", "2*sinh(pi/2)/pi", "2*sinh(π/2)/π"},
+             std::tuple{"prod(1;inf;1+2/n^2)", "sinh(pi*sqrt(2))/(pi*sqrt(2))", "sinh"},
+             std::tuple{"prod(1;inf;1-1/(4*(2*n-1)^2))", "sqrt(2)/2", "sqrt(2)/2"},
+             std::tuple{"prod(1;inf;1-1/(9*(2*n-1)^2))", "sqrt(3)/2", "sqrt(3)/2"},
+             std::tuple{"prod(1;inf;1+1/(2*n-1)^2)", "cosh(pi/2)", "cosh(π/2)"},
+             std::tuple{"prod(-inf;inf;1+1/(n+0.5)^2)", "cosh(pi)^2", "cosh(π)^2"},
+             std::tuple{"prod(1;inf;exp(1/n^2))", "exp(pi^2/6)", "exp(π^2/6)"},
+             std::tuple{"prod(1;inf;exp(1/2^n))", "e", "e"},
+             std::tuple{"prod(-inf;0;exp(2^n))", "e^2", "e^2"},
+             std::tuple{"prod(-inf;inf;exp(0.5^abs(n)))", "e^3", "e^3"},
+             std::tuple{"prod(-inf;inf;exp(-0.5^abs(n)))", "e^(-3)", "e^(-3)"},
+             std::tuple{"prod(-inf;inf;exp(1e10*n*0.5^abs(n)))", "1", ""},
+             std::tuple{"prod(-inf;2;exp(0.5^abs(n)))*prod(3;inf;exp(0.5^abs(n)))", "e^3", ""},
+             std::tuple{"prod(1;inf;exp(1/n-1/(n+1)))", "e", "e"},
+             std::tuple{"prod(0;inf;exp(1/n!))", "exp(e)", "exp(e)"},
+             std::tuple{"prod(1;inf;1+1/n^2)^2", "sinh(pi)^2/pi^2", "sinh(π)^2/π^2"},
+             std::tuple{"prod(1;inf;(1+1/n^2)^2)", "sinh(pi)^2/pi^2", "sinh(π)^2/π^2"},
+             std::tuple{"prod(1;inf;1/(1+1/n^2))", "pi/sinh(pi)", "π/sinh(π)"},
+             std::tuple{"prod(1;inf;(1+1/n^2)^0.5)", "sqrt(sinh(pi)/pi)", "sqrt"},
+             std::tuple{"prod(3;inf;(1-1/n^2)^(-0.5))", "sqrt(3/2)", "sqrt"},
+             std::tuple{"prod(1;inf;1+0/n^2)", "1", ""},
+             std::tuple{"prod(1;inf;-n/(n+1))", "0", ""},
+             std::tuple{"prod(1;inf;i/2)", "0", ""},
+             std::tuple{"prod(1;inf;exp(2*pi*i))", "1", ""},
+             std::tuple{"prod(1;inf;e^(2*pi*i))", "1", ""},
+             std::tuple{"prod(1;inf;exp(2*pi*i*n+i/2^n))", "exp(i)", "exp(i)"},
+             std::tuple{"prod(1;inf;exp(pi*i*n*(n+1)))", "1", ""},
+             std::tuple{"prod(1;inf;exp(1e8*n)/exp(1e8*n))", "1", ""},
+             std::tuple{"prod(2;inf;1-1/n)", "0", ""},
+             std::tuple{"prod(1;inf;1-1/n)", "0", ""},
+             std::tuple{"prod(3;inf;(n-2)/(n-2))", "1", ""},
+             std::tuple{"prod(5;2;n)", "120", ""},
+             std::tuple{"prod(1;4;1/n)", "1/24", "1/24"},
+             std::tuple{"prod(3;6;2^n)", "2^18", ""},
+             std::tuple{"prod(1;4;exp(n))", "e^10", "e^10"},
+             std::tuple{"prod(-2;3;exp(n^2))", "e^19", "e^19"},
+             std::tuple{"prod(1;4;n*exp(n)/2^n)", "3*e^10/128", "e^10"},
+             std::tuple{"prod(1;inf;exp(-n))", "0", ""},
+             std::tuple{"prod(-inf;0;2^n)", "0", ""},
+             std::tuple{"prod(1;inf;1+1/(n+3)^2)", "sinh(pi)*9/(25*pi)", "sinh"},
+             std::tuple{"prod(2;inf;1+(-1)^n/sqrt(n))", "0", ""},
+         }) {
+        const QString expression = QString::fromUtf8(source);
+        const Quantity actual = evaluate(expression);
+        const QString error = evaluator.error();
+        const Quantity expected = evaluate(QString::fromUtf8(formula));
+        check(error.isEmpty() && evaluator.error().isEmpty() && !actual.isNan()
+                  && !actual.isApproximate() && DMath::format(actual, format) == DMath::format(expected, format)
+                  && (QString::fromUtf8(exact).isEmpty() || actual.exactExpression().contains(QString::fromUtf8(exact))),
+              expression, DMath::format(actual, format) + QStringLiteral(" [%1] %2").arg(actual.exactExpression(), error));
+    }
+
+    for (const auto& [source, negative] : {
+             std::pair{"prod(1;inf;2)", false},
+             std::pair{"prod(1;inf;1+1e-110)", false},
+             std::pair{"prod(1;inf;(n+1)/n)", false},
+             std::pair{"prod(1;inf;1+1/n)", false},
+             std::pair{"prod(1;inf;(2*n-3)/n)", true},
+             std::pair{"prod(1;inf;1+1/sqrt(n))", false},
+             std::pair{"prod(1;lim(x;inf);1+1/n)", false},
+         }) {
+        const QString expression = QString::fromUtf8(source);
+        const Quantity value = evaluate(expression);
+        const QString infinity = negative ? MathDsl::SubOpAl1 + QString(UnicodeChars::Infinity)
+                                          : QString(UnicodeChars::Infinity);
+        check(evaluator.error().isEmpty() && !value.isApproximate() && value.symbolicExpression() == infinity,
+              expression, DMath::format(value) + evaluator.error());
+    }
+    for (const auto& [source, error] : {
+             std::pair{"prod(1;inf;-1)", "oscillatory product"},
+             std::pair{"prod(1;inf;-2)", "unbounded oscillatory"},
+             std::pair{"prod(1;inf;-(n+1)/n)", "unbounded oscillatory"},
+             std::pair{"prod(1;inf;(-1)^n)", "oscillatory product"},
+             std::pair{"prod(1;inf;i)", "oscillatory product"},
+             std::pair{"prod(1;inf;2*i)", "unbounded oscillatory"},
+             std::pair{"prod(1;inf;sqrt(-1))", "oscillatory product"},
+             std::pair{"prod(1;inf;1+i/n)", "oscillatory product"},
+             std::pair{"prod(1;inf;exp(i/n))", "oscillatory product"},
+             std::pair{"prod(1;inf;exp(i*n))", "oscillatory product"},
+             std::pair{"prod(-inf;inf;exp(n))", "indeterminate"},
+             std::pair{"prod(1;inf;1/(1-1/n^2))", "undefined"},
+             std::pair{"prod(1;inf;(n-2)/(n-2))", "undefined"},
+             std::pair{"prod(1;inf;(n-1)/(n-5000))", "undefined"},
+             std::pair{"prod(1;10;(n-2)/(n-2))", "division by zero"},
+             std::pair{"prod(0;inf;1+0/n^2)", "undefined"},
+             std::pair{"prod(0;inf;0^n)", "undefined"},
+             std::pair{"prod(1;inf;0/(n-100000))", "undefined"},
+             std::pair{"prod(1.5;inf;1)", "dimensionless integers"},
+             std::pair{"prod(1[m];inf;1)", "dimensionless integers"},
+             std::pair{"prod(inf;1;1)", "invalid infinite product bounds"},
+             std::pair{"prod(inf;inf;1)", "invalid infinite product bounds"},
+             std::pair{"prod(1;-inf;1)", "invalid infinite product bounds"},
+             std::pair{"prod(1;inf;1+sin(n)/n^2)", "could not establish convergence"},
+         }) {
+        const QString expression = QString::fromUtf8(source);
+        const Quantity result = evaluate(expression);
+        check(result.isNan() && evaluator.error().contains(QLatin1String(error)),
+              expression, DMath::format(result) + evaluator.error());
+    }
+
+    for (const int digits : {-1, 0, 6, 50, 56, 78}) {
+        settings->resultPrecision = digits;
+        for (const auto& [source, reference] : {
+                 std::pair{"prod(1;inf;1+0.5^n)",
+                           "2.3842310290313717241498992886783972387716195165084334576921015079891812930360"},
+                 std::pair{"prod(1;inf;1+i/2^n)",
+                           "0.6698396443906053106097247980841963103478692616364475388418019528240072319155"
+                           "+0.9524833461358507132196416096296630306733928253217478391426691086005336012392*i"},
+                 std::pair{"prod(2;inf;1+(-1)^n/n)", "1"},
+                 std::pair{"prod(1;inf;1+1e-100/2^n)", "1"},
+                 std::pair{"prod(1;inf;1+1/n^3)", "cosh(pi*sqrt(3)/2)/pi"},
+                 std::pair{"prod(1;inf;1+cos(n)/2^n)",
+                           "0.9823359953749805374482744004805885156959765596300498688730165441175556401062"},
+             }) {
+            const QString expression = QString::fromUtf8(source);
+            const Quantity value = evaluate(expression);
+            const QString error = evaluator.error();
+            const Quantity expected = evaluate(QString::fromUtf8(reference));
+            const int comparisonDigits = digits < 0 ? 25 : qMin(digits, 50);
+            const HNumber tolerance = HMath::raise(HNumber(10), -comparisonDigits);
+            const CNumber difference = value.numericValue() - expected.numericValue();
+            check(error.isEmpty() && value.isApproximate() && HMath::abs(difference.real) < tolerance
+                      && HMath::abs(difference.imag) < tolerance,
+                  expression, DMath::format(value, format) + error);
+        }
+    }
+
+    const QString largeBound = QStringLiteral("prod(1000;inf;1+1/n^2)");
+    const Quantity largeTail = evaluate(largeBound);
+    // The logarithm lies between the integral bounds for 1/(n^2 + 1) and 1/n^2.
+    check(evaluator.error().isEmpty() && largeTail.isApproximate() && largeTail > Quantity(HNumber("1.001"))
+              && largeTail < Quantity(HNumber("1.00101")),
+          largeBound, DMath::format(largeTail, format) + evaluator.error());
+
+    // The first two factors approach opposite sides of the logarithm branch cut.
+    const QString branch = QStringLiteral("prod(1;inf;1-10000/n^12+i*(2*n-3)/n^12)");
+    const Quantity branchValue = evaluate(branch);
+    const CNumber branchReference(HNumber("14132.336710652870533776484262841297"),
+                                  HNumber("-0.89431307803428563927697054554666"));
+    const CNumber branchDifference = branchValue.numericValue() - branchReference;
+    check(evaluator.error().isEmpty() && branchValue.isApproximate()
+              && HMath::abs(branchDifference.real) < HNumber("1e-25")
+              && HMath::abs(branchDifference.imag) < HNumber("1e-25"),
+          branch, DMath::format(branchValue, format) + evaluator.error());
+
+    for (const char mode : {'r', 'd', 'g', 't'}) {
+        settings->angleUnit = mode;
+        evaluator.initializeAngleUnits();
+        const QString expression = QStringLiteral("prod(1;inf;1-2/n^2)");
+        const Quantity value = evaluate(expression);
+        const QString exact = value.exactExpression();
+        const auto lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+            expression, evaluator.interpretedExpression(), value, false, true, &evaluator);
+        const Quantity reused = evaluate(exact);
+        check(!value.isNan() && !value.isApproximate() && lines.size() == 2 && exact.contains(QLatin1String("[rad]"))
+                  && evaluator.error().isEmpty() && DMath::format(value, format) == DMath::format(reused, format),
+              expression, exact + QStringLiteral(" | ") + lines.join(QStringLiteral(" | ")) + evaluator.error());
+    }
+
+    CHECK_EVAL("n=9", "9");
+    CHECK_USERFUNC_SET("prodtail(a)=prod(1;inf;1+a/n^2)");
+    CHECK_EVAL("prodtail(0)", "1");
+    CHECK_EVAL("n", "9");
+    CHECK_EVAL("inf=3", "3");
+    CHECK_EVAL("prod(1;inf;n)", "6");
+    settings->angleUnit = 'r';
+    evaluator.initializeAngleUnits();
 }
 
 void test_infinite_summation()
@@ -5882,9 +6108,8 @@ void test_infinite_summation()
                  "sum(1; inf; 1/n^2) + 1/10^20",
                  "sum(0; inf; 1/2^n)",
                  "sum(1; 5; n)",
-                 // Sums of list elements and products show no exact form.
+                 // Sums of list elements show no exact form.
                  "sum({1/2; 1/3})",
-                 "prod(1; 4; 1/n)",
              }) {
             const auto [value, lines] = resultLines(QString::fromUtf8(expression));
             check(evaluator.error().isEmpty() && lines.size() == 1,
@@ -13701,6 +13926,7 @@ int main(int argc, char* argv[])
     test_function_tanh_range();
     test_function_stat();
     test_infinite_summation();
+    test_infinite_products();
     test_function_logic();
     test_function_discrete();
     test_function_simplified();

@@ -120,13 +120,26 @@ General
 
     .. versionchanged:: 1.3
        ``prod`` replaces ``product``. To multiply separate values, put them
-       in a list, as in ``prod({2; 3; 4})``.
+       in a list, as in ``prod({2; 3; 4})``. Indexed products support
+       infinite bounds and can show exact forms.
 
     With bounds, computes a product over integer values of ``n`` from
     ``lower`` to ``upper`` (inclusive), evaluating ``expression`` at each step.
     Inside ``expression``, the identifier ``n`` is bound to the current
-    iteration value. The bounds must be finite integers. Reversing the bounds
-    gives the same product.
+    iteration value. Finite bounds must be integers. Reversing two finite
+    bounds gives the same product.
+
+    Put ``-inf`` in the lower bound or ``inf`` in the upper bound. An infinite
+    product uses the limit of its finite partial products. With two infinite
+    bounds, SpeedCrunch finds the product up to ``-1`` and the product from
+    ``0`` on their own, then multiplies the results.
+
+    A product can tend to zero or grow toward positive or negative infinity.
+    Every factor must be defined, including factors that follow a zero.
+    Oscillation, undefined factors, and combinations such as zero times
+    infinity give errors. SpeedCrunch can also report that it could not
+    find the limit within its calculation limits. Numerical estimates use
+    ``≈``.
 
     With a list or matrix, computes the product of its elements. Matrix inputs
     are flattened first.
@@ -140,6 +153,15 @@ General
 
         prod(1; 4; 1+1/n)
         = 5
+
+        prod(3; inf; 1-1/n^2)
+        = 2/3
+
+        prod(1; inf; 4*n^2/(4*n^2-1))
+        = π/2
+
+        prod(-inf; 0; exp(2^n))
+        = e^2
 
         prod({2; 3; 4})
         = 24

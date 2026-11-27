@@ -90,10 +90,10 @@ _raisei(
   if (float_getlength(x) == 1 && float_getdigit(x, 0) == 1)
   {
     /* power of ten */
+    sgn = float_getsign(x) < 0 && (exponent % 2) != 0 ? -1 : 1;
     if (!_checkmul(&exponent, float_getexponent(x))
         || exponent < EXPMIN || exponent > EXPMAX)
       return 0;
-    sgn = float_getsign(x) < 0? -(exponent & 1) : 1;
     float_setexponent(x, exponent);
     float_setsign(x, sgn);
     return 1;

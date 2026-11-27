@@ -7543,30 +7543,31 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     break;
                 const Quantity& lower = stack.at(refKey).value;
                 const Quantity& upper = stack.at(refKey + 1).value;
-                if (!lower.isInfinite() && !upper.isInfinite())
+                const bool infinite = lower.isInfinite() || upper.isInfinite();
+                const bool product = s_isProductFunctionIdentifier(name);
+                if (!infinite && (!product || !lower.isInteger() || !upper.isInteger()))
                     break;
-                if (s_isProductFunctionIdentifier(name)) {
-                    m_error = QStringLiteral("<b>%1</b>: ").arg(name)
-                        + tr("product bounds must be finite integers");
-                    return CMath::nan();
-                }
                 if (index <= pc || index >= opcodes.size() || opcodes.at(index).type != Opcode::Function) {
                     m_error = tr("invalid expression");
                     return CMath::nan();
                 }
 
-                QString summationError;
-                const Quantity result = SymbolicCalculus::sumInfinite(
-                    *this, opcodes, pc + 1, index, constants, identifiers,
-                    lower, upper, lookupUnit, lookupVariable, &summationError);
-                if (!summationError.isEmpty()) {
-                    m_error = QStringLiteral("<b>%1</b>: ").arg(name) + summationError;
+                QString indexedError;
+                const std::optional<Quantity> result = product
+                    ? SymbolicCalculus::product(*this, opcodes, pc + 1, index, constants, identifiers,
+                                                lower, upper, lookupUnit, lookupVariable, &indexedError)
+                    : SymbolicCalculus::sumInfinite(*this, opcodes, pc + 1, index, constants, identifiers,
+                                                    lower, upper, lookupUnit, lookupVariable, &indexedError);
+                if (!indexedError.isEmpty()) {
+                    m_error = QStringLiteral("<b>%1</b>: ").arg(name) + indexedError;
                     return CMath::nan();
                 }
+                if (!result)
+                    break;
                 refs.remove(refKey);
                 hasApproximateOperand = lower.isApproximate() || upper.isApproximate();
                 stack.resize(refKey - 1);
-                pushStackValue(result);
+                pushStackValue(*result);
                 pc = index;
                 break;
             }
@@ -7762,8 +7763,26 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 }
                 popStackValue(val1);
                 popStackValue(val2);
-                val2 = checkOperatorResultWithDeferredNoOperand(DMath::raise(val2, val1));
-                pushStackValue(val2);
+                {
+                    Quantity result = checkOperatorResultWithDeferredNoOperand(DMath::raise(val2, val1));
+                    if (!hasApproximateOperand && !result.isNan() && val1.isInteger()
+                        && !val2.hasUnit() && !val2.hasDimension()
+                        && !val2.exactExpression().isEmpty()
+                        && val2.exactExpression().size() <= SymbolicCalculus::MaxSourceLength) {
+                        Evaluator parser;
+                        QString source;
+                        const Tokens tokens = parser.scan(val2.exactExpression(), &source);
+                        if (tokens.valid()) {
+                            parser.compile(tokens, source);
+                            if (parser.m_valid) {
+                                SymbolicCalculus::refineExactPower(
+                                    *this, parser.m_codes, parser.m_constants, parser.m_identifiers,
+                                    lookupUnit, val1, result);
+                            }
+                        }
+                    }
+                    pushStackValue(result);
+                }
                 break;
 
             case Opcode::Fact:
@@ -8162,6 +8181,11 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     Quantity indexedResult(product ? 1 : 0);
 
                     for (Quantity n = start; step > 0 ? (n <= end) : (n >= end); n += step) {
+                        if (shouldStopForTimeLimit() || (n != end && n + step == n)) {
+                            restoreN();
+                            m_error = tr("indexed calculation limit exceeded");
+                            return CMath::nan();
+                        }
                         setVariable("n", n);
 
                         Quantity term = args.at(2);
@@ -8214,6 +8238,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                             indexedResult *= term;
                         else
                             indexedResult += term;
+                        if (n == end)
+                            break;
                     }
 
                     restoreN();
