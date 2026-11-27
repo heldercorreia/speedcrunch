@@ -41,6 +41,7 @@ private slots:
     void integration_history_updates_infinity_display();
     void mathml_export_preserves_history_and_math();
     void mathml_export_typesets_hypot();
+    void sums_and_products_are_displayed_and_exported();
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
     void result_display_insets_viewport_horizontally();
@@ -88,7 +89,7 @@ void TestDisplayUi::mathml_export_preserves_history_and_math()
     session.setHistoryLimit(0);
     const QString note = QStringLiteral("?  <b>Keep this</b> &  its spacing");
     const QString source = QStringLiteral(
-        "lim(sin(x)/x;0;-1) + integrate(x^2;x;0;inf) + diff(x^3;x;2) + summation(1;inf;1/n^2)");
+        "lim(sin(x)/x;0;-1) + integrate(x^2;x;0;inf) + diff(x^3;x;2) + sum(1;inf;1/n^2)");
     HistoryEntry oldest(source + QLatin1Char(' ') + note, Quantity(1));
     oldest.setRenderedLines({source, QStringLiteral("= √2/3"), QStringLiteral("≈ 0.4714")});
     session.addHistoryEntry(oldest);
@@ -179,6 +180,54 @@ void TestDisplayUi::mathml_export_typesets_hypot()
     QVERIFY(html.contains(QStringLiteral("<msqrt>")));
     QCOMPARE(html.count(QStringLiteral("<msup>")), 3);
     QCOMPARE(html, exportSession(QStringLiteral("sqrt((-3)^2+4^2+12^2)")));
+}
+
+void TestDisplayUi::sums_and_products_are_displayed_and_exported()
+{
+    MainWindow window;
+    Editor* editor = window.findChild<Editor*>();
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(editor);
+    QVERIFY(display && display->session());
+    const Session* session = display->session();
+    const int index = session->historySize();
+
+    for (const QString& input : {QStringLiteral("prod(1;4;n)"), QStringLiteral("sum({1;2;3})")}) {
+        editor->setText(input);
+        QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+    }
+    QCOMPARE(session->historySize(), index + 2);
+    const QString displayed = QString(display->toPlainText()).remove(QLatin1Char(' '));
+    QVERIFY2(displayed.contains(QStringLiteral("∏(1;4;n)")), qPrintable(displayed));
+    QVERIFY2(displayed.contains(QStringLiteral("∑({1;2;3})")), qPrintable(displayed));
+    QVERIFY(!displayed.contains(QStringLiteral("prod")) && !displayed.contains(QStringLiteral("sum")));
+
+    // An indexed call puts its bounds on the large operator. Over a list, the
+    // operator takes the list in parentheses, without a function application.
+    const QString html = display->exportMathMl(false);
+    const QRegularExpression indexed(QStringLiteral(R"(<munderover>\s*<mo>%1</mo>)").arg(UnicodeChars::Product));
+    const QRegularExpression list(QStringLiteral(R"(<mo>%1</mo>\s*<mrow>\s*<mo class="delimiter")")
+                                      .arg(UnicodeChars::Summation));
+    QVERIFY2(html.contains(indexed), qPrintable(html));
+    QVERIFY2(html.contains(list), qPrintable(html));
+    QVERIFY(!html.contains(QStringLiteral(">prod<")) && !html.contains(QStringLiteral(">sum<")));
+    QVERIFY(!html.contains(QString(UnicodeChars::FunctionApplication)));
+
+    const auto exportSession = [](const QString& expression) {
+        Session exported;
+        exported.setName(QStringLiteral("Factors"));
+        HistoryEntry entry(expression, Quantity(24));
+        entry.setRenderedLines({expression, QStringLiteral("= 24")});
+        exported.addHistoryEntry(entry);
+        ResultDisplay exportDisplay;
+        exportDisplay.setSession(&exported);
+        return exportDisplay.exportMathMl(false);
+    };
+    QCOMPARE(exportSession(QStringLiteral("prod(1;4;n)")), exportSession(QStringLiteral("∏(1;4;n)")));
+    QCOMPARE(exportSession(QStringLiteral("PROD({x;y})^2")), exportSession(QStringLiteral("∏({x;y})^2")));
+    QCOMPARE(exportSession(QStringLiteral("sum({x;y})")), exportSession(QStringLiteral("∑({x;y})")));
+    const QRegularExpression groupedPower(QStringLiteral(R"(<msup>\s*<mrow>\s*<mo class="delimiter")"));
+    QVERIFY(exportSession(QStringLiteral("∏({x;y})^2")).contains(groupedPower));
 }
 
 void TestDisplayUi::symbolic_derivative_is_displayed_and_copied()
@@ -357,10 +406,10 @@ void TestDisplayUi::infinite_bounds_display_follows_input_adjustments()
 
     verifyCalculation(QStringLiteral("integrate(exp(-x); 0; inf) ? inf"), Quantity(1), adjustments);
     verifyCalculation(QStringLiteral("integrate(exp(x); x; -INF; 0)"), Quantity(1), adjustments);
-    verifyCalculation(QStringLiteral("summation(-INF; inf; 0.5^abs(n))"), Quantity(3), adjustments);
+    verifyCalculation(QStringLiteral("sum(-INF; inf; 0.5^abs(n))"), Quantity(3), adjustments);
     verifyCalculation(QStringLiteral("inf=2"), Quantity(2), false);
     verifyCalculation(QStringLiteral("integrate(x; 0; inf)"), Quantity(2), false);
-    verifyCalculation(QStringLiteral("summation(1; inf; n)"), Quantity(3), false);
+    verifyCalculation(QStringLiteral("sum(1; inf; n)"), Quantity(3), false);
 }
 
 void TestDisplayUi::integration_history_updates_infinity_display()
@@ -883,14 +932,17 @@ void TestDisplayUi::function_identifier_cache_tracks_insertions()
     QVERIFY(!before.contains(QStringLiteral("ratio"), Qt::CaseInsensitive));
     QVERIFY(before.contains(QString(UnicodeChars::SquareRoot)));
     QVERIFY(before.contains(QString(UnicodeChars::Summation)));
+    QVERIFY(before.contains(QString(UnicodeChars::Product)));
     // The symbol aliases are hidden from lists, but stay valid and highlighted.
     QVERIFY(before.contains(QString(UnicodeChars::CubeRoot)));
     const QStringList listed = functions->getListedIdentifiers();
-    QCOMPARE(listed.size(), before.size() - 3);
+    QCOMPARE(listed.size(), before.size() - 4);
     QVERIFY(!listed.contains(QString(UnicodeChars::Summation)));
+    QVERIFY(!listed.contains(QString(UnicodeChars::Product)));
     QVERIFY(!listed.contains(QString(UnicodeChars::SquareRoot)));
     QVERIFY(!listed.contains(QString(UnicodeChars::CubeRoot)));
-    QCOMPARE(functions->find(QString(UnicodeChars::Summation)), functions->find(QStringLiteral("summation")));
+    QCOMPARE(functions->find(QString(UnicodeChars::Summation)), functions->find(QStringLiteral("sum")));
+    QCOMPARE(functions->find(QString(UnicodeChars::Product)), functions->find(QStringLiteral("prod")));
     QCOMPARE(functions->find(QString(UnicodeChars::SquareRoot)), functions->find(QStringLiteral("sqrt")));
     QCOMPARE(functions->find(QString(UnicodeChars::CubeRoot)), functions->find(QStringLiteral("cbrt")));
     QStringList copy = functions->getIdentifiers();

@@ -412,10 +412,10 @@ private:
         operatorBody(args[0]);
     }
 
-    void summation(const QList<Expression>& args)
+    void indexed(QChar symbol, const QList<Expression>& args)
     {
         start("munderover");
-        op(QString(UnicodeChars::Summation));
+        op(QString(symbol));
         start("mrow");
         identifier(QStringLiteral("n"));
         op(QString(MathDsl::Equals));
@@ -488,8 +488,11 @@ private:
                 function(expr, CallType::Function);
             break;
         case CallType::Summation:
-            summation(args);
+        case CallType::Product:
+            indexed(largeOperatorSymbol(type), args);
             break;
+        case CallType::ListSum:
+        case CallType::ListProduct:
         case CallType::Log:
         case CallType::Log2:
         case CallType::Log10:
@@ -504,6 +507,8 @@ private:
     {
         if (type == CallType::Function) {
             identifier(expr.text, "function");
+        } else if (type == CallType::ListSum || type == CallType::ListProduct) {
+            op(QString(largeOperatorSymbol(type)));
         } else {
             start("msub");
             identifier(QStringLiteral("log"), "function");
@@ -513,7 +518,8 @@ private:
                 token("mn", type == CallType::Log2 ? QString(MathDsl::Dig2) : QStringLiteral("10"));
             end();
         }
-        op(QString(UnicodeChars::FunctionApplication));
+        if (type != CallType::ListSum && type != CallType::ListProduct)
+            op(QString(UnicodeChars::FunctionApplication));
         start("mrow");
         fence(MathDsl::GroupStart);
         arguments(expr.children, type == CallType::Log ? 1 : 0);

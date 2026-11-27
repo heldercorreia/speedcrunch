@@ -569,6 +569,7 @@ inline bool isAllowedLeadingCharAtExpressionStart(const QChar& ch, bool autoAnsE
     if (ch == UnicodeChars::LowLine
         || ch == MathDsl::DollarSign
         || ch == UnicodeChars::Summation
+        || ch == UnicodeChars::Product
         || ch == UnicodeChars::SquareRoot
         || ch == UnicodeChars::CubeRoot) {
         return true;

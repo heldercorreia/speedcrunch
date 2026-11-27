@@ -254,12 +254,22 @@ inline const QRegularExpression& trailingPowerOfTenScientificNotation()
     return pattern;
 }
 
-// Matches the standalone word "summation", case-insensitive.
-// Example input/output: "summation(k)" -> match; "presummation" -> no match.
-inline const QRegularExpression& summationWord()
+// Matches the standalone word "sum", case-insensitive.
+// Example input/output: "sum(1;10;n)" -> match; "sums" -> no match.
+inline const QRegularExpression& sumWord()
 {
     static const QRegularExpression pattern(
-        QStringLiteral(R"((?<![\p{L}\p{N}_$])summation(?![\p{L}\p{N}_$]))"),
+        QStringLiteral(R"((?<![\p{L}\p{N}_$])sum(?![\p{L}\p{N}_$]))"),
+        QRegularExpression::CaseInsensitiveOption);
+    return pattern;
+}
+
+// Matches the standalone word "prod", case-insensitive.
+// Example input/output: "prod(1;5;n)" -> match; "product" -> no match.
+inline const QRegularExpression& prodWord()
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"((?<![\p{L}\p{N}_$])prod(?![\p{L}\p{N}_$]))"),
         QRegularExpression::CaseInsensitiveOption);
     return pattern;
 }

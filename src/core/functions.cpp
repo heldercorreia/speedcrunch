@@ -1009,14 +1009,39 @@ Quantity function_min(Function* f, const Function::ArgumentList& args)
     return *std::min_element(values.begin(), values.end());
 }
 
+// Folds a constant term over the integers from lower to upper, or the elements
+// of one list or matrix. The evaluator runs an indexed call itself, since it
+// evaluates the expression again for each n.
+template <typename Operation>
+static Quantity s_aggregate(Function* f, const Function::ArgumentList& args, const Quantity& identity,
+                            Operation operation)
+{
+    if (args.count() == 1) {
+        Quantity collection;
+        if (!s_ensureOneCollectionArg(f, args, &collection))
+            return CMath::nan(OutOfDomain);
+        const Function::ArgumentList values = collection.elements();
+        return std::accumulate(values.begin(), values.end(), identity, operation);
+    }
+
+    ENSURE_ARGUMENT_COUNT(3);
+    if (!args.at(0).isInteger() || !args.at(1).isInteger()) {
+        f->setError(OutOfDomain);
+        return DMath::nan(OutOfDomain);
+    }
+
+    const Quantity start = args.at(0);
+    const Quantity end = args.at(1);
+    const Quantity step = (start <= end) ? Quantity(1) : Quantity(-1);
+    Quantity result = identity;
+    for (Quantity n = start; step > 0 ? (n <= end) : (n >= end); n += step)
+        result = operation(result, args.at(2));
+    return result;
+}
+
 Quantity function_sum(Function* f, const Function::ArgumentList& args)
 {
-    const Function::ArgumentList values = s_collectionElementsOrArgs(args);
-    if (values.count() < 1 || (!args.at(0).isCollection() && values.count() < 2)) {
-        f->setError(InvalidParamCount);
-        return CMath::nan(InvalidParamCount);
-    }
-    return std::accumulate(values.begin(), values.end(), Quantity(0));
+    return s_aggregate(f, args, Quantity(0), std::plus<Quantity>());
 }
 
 Quantity function_count(Function* f, const Function::ArgumentList& args)
@@ -1317,30 +1342,9 @@ Quantity function_corrs(Function* f, const Function::ArgumentList& args)
     return s_covarianceMatrix(f, args, true, StatisticalNormalization::Sample);
 }
 
-Quantity function_summation(Function* f, const Function::ArgumentList& args)
+Quantity function_prod(Function* f, const Function::ArgumentList& args)
 {
-    ENSURE_ARGUMENT_COUNT(3);
-    if (!args.at(0).isInteger() || !args.at(1).isInteger()) {
-        f->setError(OutOfDomain);
-        return DMath::nan(OutOfDomain);
-    }
-
-    const Quantity start = args.at(0);
-    const Quantity end = args.at(1);
-    const Quantity step = (start <= end) ? Quantity(1) : Quantity(-1);
-    Quantity result(0);
-
-    for (Quantity n = start; step > 0 ? (n <= end) : (n >= end); n += step) {
-        result += args.at(2);
-    }
-
-    return result;
-}
-
-Quantity function_product(Function* f, const Function::ArgumentList& args)
-{
-    ENSURE_MINIMUM_ARGUMENT_COUNT(2);
-    return std::accumulate(args.begin(), args.end(), Quantity(1), std::multiplies<Quantity>());
+    return s_aggregate(f, args, Quantity(1), std::multiplies<Quantity>());
 }
 
 Quantity function_geomean(Function* f, const Function::ArgumentList& args)
@@ -1992,9 +1996,8 @@ void FunctionRepo::createFunctions()
     // Aggregation.
     FUNCTION_INSERT(FunctionDomain::Aggregation, max);
     FUNCTION_INSERT(FunctionDomain::Aggregation, min);
-    FUNCTION_INSERT(FunctionDomain::Aggregation, product);
+    FUNCTION_INSERT(FunctionDomain::Aggregation, prod);
     FUNCTION_INSERT(FunctionDomain::Aggregation, sum);
-    FUNCTION_INSERT(FunctionDomain::Aggregation, summation);
     FUNCTION_INSERT(FunctionDomain::Aggregation, count);
     FUNCTION_INSERT(FunctionDomain::Aggregation, list);
 
@@ -2181,7 +2184,8 @@ void FunctionRepo::createFunctions()
     GeometryFunctions::registerFunctions(*this);
 
 // Symbol aliases.
-    m_functions.insert(QString(UnicodeChars::Summation).toUpper(), find(QStringLiteral("summation")));
+    m_functions.insert(QString(UnicodeChars::Summation).toUpper(), find(QStringLiteral("sum")));
+    m_functions.insert(QString(UnicodeChars::Product).toUpper(), find(QStringLiteral("prod")));
     m_functions.insert(QString(UnicodeChars::SquareRoot).toUpper(), find(QStringLiteral("sqrt")));
     m_functions.insert(QString(UnicodeChars::CubeRoot).toUpper(), find(QStringLiteral("cbrt")));
     m_functions.insert(QStringLiteral("RATIO"), find(QStringLiteral("rat")));
@@ -2265,6 +2269,7 @@ QStringList FunctionRepo::getListedIdentifiers() const
     // and each one already has a named function in the list.
     QStringList identifiers = getIdentifiers();
     identifiers.removeOne(QString(UnicodeChars::Summation));
+    identifiers.removeOne(QString(UnicodeChars::Product));
     identifiers.removeOne(QString(UnicodeChars::SquareRoot));
     identifiers.removeOne(QString(UnicodeChars::CubeRoot));
     return identifiers;
@@ -2391,7 +2396,7 @@ void FunctionRepo::setNonTranslatableFunctionUsages()
     FUNCTION_USAGE(norm, "list-or-matrix");
     FUNCTION_USAGE(or, "x<sub>1</sub>; x<sub>2</sub>; ...");
     FUNCTION_USAGE(popcount, "n");
-    FUNCTION_USAGE(product, "x<sub>1</sub>; x<sub>2</sub>; ...");
+    FUNCTION_USAGE(prod, "lower; upper; expression | list-or-matrix");
     FUNCTION_USAGE(phase, "x");
     FUNCTION_USAGE(phasorform, "x");
     FUNCTION_USAGE(radians, "x");
@@ -2406,13 +2411,12 @@ void FunctionRepo::setNonTranslatableFunctionUsages()
     FUNCTION_USAGE(sgn, "x");
     FUNCTION_USAGE(rows, "matrix");
     FUNCTION_USAGE(shape, "list-or-matrix");
-    FUNCTION_USAGE(summation, "start; end; expression");
     FUNCTION_USAGE(sin, "x");
     FUNCTION_USAGE(sinh, "x");
     FUNCTION_USAGE(sqrt, "x");
     FUNCTION_USAGE(stdevp, "x<sub>1</sub>; x<sub>2</sub>; ...");
     FUNCTION_USAGE(stdevs, "x<sub>1</sub>; x<sub>2</sub>; ...");
-    FUNCTION_USAGE(sum, "x<sub>1</sub>; x<sub>2</sub>; ...");
+    FUNCTION_USAGE(sum, "lower; upper; expression | list-or-matrix");
     FUNCTION_USAGE(tan, "x");
     FUNCTION_USAGE(trigform, "x");
     FUNCTION_USAGE(turns, "x");
@@ -2584,7 +2588,7 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(poipmf, tr("Poissonian Probability Mass Function"));
     FUNCTION_NAME(poivar, tr("Poissonian Distribution Variance"));
     FUNCTION_NAME(phasorform, tr("Convert to Phasor Complex Form"));
-    FUNCTION_NAME(product, tr("Product"));
+    FUNCTION_NAME(prod, tr("Product"));
     FUNCTION_NAME(radians, tr("Radians"));
     FUNCTION_NAME(rank, tr("Matrix Rank"));
     FUNCTION_NAME(real, tr("Real Part"));
@@ -2602,7 +2606,6 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(sgn, tr("Signum"));
     FUNCTION_NAME(rows, tr("Matrix Row Count"));
     FUNCTION_NAME(shape, tr("List or Matrix Shape"));
-    FUNCTION_NAME(summation, tr("Summation"));
     FUNCTION_NAME(sin, tr("Sine"));
     FUNCTION_NAME(sinh, tr("Hyperbolic Sine"));
     FUNCTION_NAME(sqrt, tr("Square Root"));

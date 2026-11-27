@@ -942,7 +942,7 @@ static void test_symbolic_differentiation()
     expectError("diff(x;x;2[rad])", "invalid order");
     expectError("diff(x;unknown+1)", "invalid order");
     expectError("diff(x;x;1/0)", "invalid order");
-    expectError("diff(x; summation(1; 1e30; n))", "invalid order");
+    expectError("diff(x; sum(1; 1e30; n))", "invalid order");
     expectError("diff(x; rand())", "invalid order");
     expectError("diff(floor(x))", "unsupported function floor");
     expectError("diff(mystery(x))", "unsupported function mystery");
@@ -5316,9 +5316,9 @@ void test_function_basic()
     CHECK_EVAL("log(10;abs(-100))", "2");
     CHECK_EVAL("abs(log(10;100))", "2");
     CHECK_EVAL("abs(abs(-100))", "100");
-    CHECK_EVAL("sum(10;abs(-100);1)", "111");
-    CHECK_EVAL("sum(abs(-100);10;1)", "111");
-    CHECK_EVAL("sum(10;1;abs(-100))", "111");
+    CHECK_EVAL("sum({10;abs(-100);1})", "111");
+    CHECK_EVAL("sum({abs(-100);10;1})", "111");
+    CHECK_EVAL("sum({10;1;abs(-100)})", "111");
 
     CHECK_EVAL("ieee754_half_decode(0x7E00)", "NaN");
     // Scaling makes these checks independent of fixed-point display rounding.
@@ -5555,32 +5555,43 @@ void test_function_stat()
     CHECK_EVAL("MAX(-1; 0; 1; 2)", "2");
     CHECK_EVAL("MAX(-2; -1; 0; 1; 2)", "2");
 
+    // sum takes lower; upper; expression, or one list or matrix.
+    CHECK_EVAL_FAIL("SUM()");
     CHECK_EVAL_FAIL("SUM(1)");
-    CHECK_EVAL("SUM(100;1)", "101");
-    CHECK_EVAL("SUM(-100;1)", "-99");
-    CHECK_EVAL("SUM(0;0;0)", "0");
-    CHECK_EVAL("SUM(100;-1)", "99");
-    CHECK_EVAL("SUM(-100;-1)", "-101");
-    CHECK_EVAL("SUM(1;2;3;4;5;6)", "21");
-    CHECK_EVAL("SUM(1;-2;3;-4;5;-6)", "-3");
+    CHECK_EVAL_FAIL("SUM(100;1)");
+    CHECK_EVAL_FAIL("SUM(1;2;3;4;5;6)");
+    CHECK_EVAL("SUM({100;1})", "101");
+    CHECK_EVAL("SUM({-100;1})", "-99");
+    CHECK_EVAL("SUM({0;0;0})", "0");
+    CHECK_EVAL("SUM({100;-1})", "99");
+    CHECK_EVAL("SUM({-100;-1})", "-101");
+    CHECK_EVAL("SUM({1;2;3;4;5;6})", "21");
+    CHECK_EVAL("SUM({1;-2;3;-4;5;-6})", "-3");
+    CHECK_EVAL("SUM({{1;2};{3;4}})", "10");
+    CHECK_EVAL("∑({1;2;3})", "6");
+    CHECK_EVAL("SUM(1;10;2)", "20");
+    CHECK_INTERPRETED("sum({1;2})", "∑({1; 2})");
+    // A list sum does not bind n.
+    CHECK_EVAL_FAIL("sum({n;1})");
+    CHECK_EVAL_FAIL("summation(1;10;n)");
 
-    CHECK_EVAL_FAIL("SUMMATION(1;10)");
-    CHECK_EVAL_FAIL("SUMMATION(1;2;3;4)");
-    CHECK_EVAL_FAIL("SUMMATION(1.5;10;n)");
-    CHECK_EVAL_FAIL("SUMMATION(1[metre];10;n)");
-    CHECK_EVAL_FAIL("SUMMATION(1;10;n+unknown_var)");
-    CHECK_EVAL("SUMMATION(1;1;n)", "1");
-    CHECK_EVAL("SUMMATION(3;3;2+n)", "5");
-    CHECK_EVAL("SUMMATION(1;4;3)", "12");
-    CHECK_EVAL("SUMMATION(-2;2;n)", "0");
-    CHECK_EVAL("SUMMATION(1;10;2+n)", "75");
+    CHECK_EVAL_FAIL("SUM(1;10)");
+    CHECK_EVAL_FAIL("SUM(1;2;3;4)");
+    CHECK_EVAL_FAIL("SUM(1.5;10;n)");
+    CHECK_EVAL_FAIL("SUM(1[metre];10;n)");
+    CHECK_EVAL_FAIL("SUM(1;10;n+unknown_var)");
+    CHECK_EVAL("SUM(1;1;n)", "1");
+    CHECK_EVAL("SUM(3;3;2+n)", "5");
+    CHECK_EVAL("SUM(1;4;3)", "12");
+    CHECK_EVAL("SUM(-2;2;n)", "0");
+    CHECK_EVAL("SUM(1;10;2+n)", "75");
     CHECK_EVAL("∑(1;10;2+n)", "75");
-    CHECK_EVAL("SUMMATION(10;1;n)", "55");
-    CHECK_EVAL("SUMMATION(-1;-4;n)", "-10");
-    CHECK_EVAL("SUMMATION(1;4;n^2)", "30");
-    CHECK_EVAL("SUMMATION(1;4;1/n)", "2.08333333333333333333");
-    CHECK_EVAL("SUMMATION(1;3;n[metre])", "NaN");
-    CHECK_EVAL("SUMMATION(1;3;n^2+n)", "20");
+    CHECK_EVAL("SUM(10;1;n)", "55");
+    CHECK_EVAL("SUM(-1;-4;n)", "-10");
+    CHECK_EVAL("SUM(1;4;n^2)", "30");
+    CHECK_EVAL("SUM(1;4;1/n)", "2.08333333333333333333");
+    CHECK_EVAL("SUM(1;3;n[metre])", "NaN");
+    CHECK_EVAL("SUM(1;3;n^2+n)", "20");
     /* Functions and the factorial applied to n. Complex mode is the app
        default and the case where n! used to fail. */
     {
@@ -5590,86 +5601,116 @@ void test_function_stat()
         for (const bool complexNumbers : {false, true}) {
             settings->complexNumbers = complexNumbers;
             DMath::complexMode = complexNumbers;
-            CHECK_EVAL("summation(1; 5; n!)", "153");
-            CHECK_EVAL("summation(0; 20; 1/n!)", "2.71828182845904523534");
-            CHECK_EVAL("summation(0; 3; 1/(n+1))", "2.08333333333333333333");
-            CHECK_EVAL("summation(0; 10; ncr(10; n))", "1024");
-            CHECK_EVAL("summation(0; 4; npr(4; n))", "65");
-            CHECK_EVAL("summation(1; 4; gamma(n))", "10");
-            CHECK_EVAL("summation(1; 4; gamma(n+1))", "33");
-            CHECK_EVAL("summation(1; 4; exp(lngamma(n)))", "10");
-            CHECK_EVAL("summation(1; 4; sqrt(n^2))", "10");
-            CHECK_EVAL("summation(1; 4; floor(n/2))", "4");
-            CHECK_EVAL("summation(1; 4; gcd(n; 6))", "8");
-            CHECK_EVAL("summation(1; 4; max(n; 2))", "11");
-            CHECK_EVAL("summation(1; 4; binompmf(n; 4; 0.5))", "0.9375");
-            CHECK_EVAL("summation(1; 4; n + abs(2*n))", "30");
-            CHECK_EVAL_FAIL("summation(1; 3; (-n)!)");
-            CHECK_EVAL_FAIL("summation(1; 3; gcd(n; 1.5))");
-            CHECK_EVAL_FAIL("summation(1; 3; ncr(n))");
+            CHECK_EVAL("sum(1; 5; n!)", "153");
+            CHECK_EVAL("sum(0; 20; 1/n!)", "2.71828182845904523534");
+            CHECK_EVAL("sum(0; 3; 1/(n+1))", "2.08333333333333333333");
+            CHECK_EVAL("sum(0; 10; ncr(10; n))", "1024");
+            CHECK_EVAL("sum(0; 4; npr(4; n))", "65");
+            CHECK_EVAL("sum(1; 4; gamma(n))", "10");
+            CHECK_EVAL("sum(1; 4; gamma(n+1))", "33");
+            CHECK_EVAL("sum(1; 4; exp(lngamma(n)))", "10");
+            CHECK_EVAL("sum(1; 4; sqrt(n^2))", "10");
+            CHECK_EVAL("sum(1; 4; floor(n/2))", "4");
+            CHECK_EVAL("sum(1; 4; gcd(n; 6))", "8");
+            CHECK_EVAL("sum(1; 4; max(n; 2))", "11");
+            CHECK_EVAL("sum(1; 4; binompmf(n; 4; 0.5))", "0.9375");
+            CHECK_EVAL("sum(1; 4; n + abs(2*n))", "30");
+            CHECK_EVAL_FAIL("sum(1; 3; (-n)!)");
+            CHECK_EVAL_FAIL("sum(1; 3; gcd(n; 1.5))");
+            CHECK_EVAL_FAIL("sum(1; 3; ncr(n))");
         }
         settings->complexNumbers = oldComplexNumbers;
         DMath::complexMode = oldComplexMode;
     }
-    CHECK_INTERPRETED("summation(1;10;n+1)", "∑(1; 10; n+1)");
+    CHECK_INTERPRETED("sum(1;10;n+1)", "∑(1; 10; n+1)");
     CHECK_EVAL_FAIL("sigma(1;10;n+1)");
+    CHECK_INTERPRETED("SUM(1;10;n+1)", "∑(1; 10; n+1)");
     CHECK_INTERPRETED("∑(1;10;n+1)", "∑(1; 10; n+1)");
-    CHECK_EVAL("SUMMATION(1;3;SUMMATION(1;2;1))", "6");
-    CHECK_EVAL_FAIL("SUMMATION(1;3;SUMMATION(1;n;1))");
+    CHECK_EVAL("SUM(1;3;SUM(1;2;1))", "6");
+    CHECK_EVAL_FAIL("SUM(1;3;SUM(1;n;1))");
     CHECK_EVAL("f(k)=k^2", "NaN");
-    CHECK_EVAL_FAIL("SUMMATION(1;4;f(n))");
+    CHECK_EVAL_FAIL("SUM(1;4;f(n))");
     CHECK_EVAL("x=10", "10");
-    CHECK_EVAL("SUMMATION(1;3;n+x)", "36");
+    CHECK_EVAL("SUM(1;3;n+x)", "36");
     CHECK_EVAL("x", "10");
     CHECK_EVAL("n=123", "123");
-    CHECK_EVAL("SUMMATION(1;3;n)", "6");
+    CHECK_EVAL("SUM(1;3;n)", "6");
     CHECK_EVAL("n", "123");
 
-    CHECK_EVAL("summation(0; inf; 0.5^n)", "2");
-    CHECK_EVAL("summation(0; inf; 1/2^n)", "2");
-    CHECK_EVAL("summation(0; inf; n*0.5^n)", "2");
-    CHECK_EVAL("summation(1; inf; 1/n^2)", "1.64493406684822643647");
-    CHECK_EVAL("summation(1; inf; (-1)^(n+1)/n)", "0.69314718055994530942");
-    CHECK_EVAL("summation(0; inf; 1/n!)", "2.71828182845904523536");
-    CHECK_EVAL("summation(1; inf; 1/(n*(n+1)))", "1");
-    CHECK_EVAL("summation(1; inf; 1/n-1/(n+1))", "1");
-    CHECK_EVAL("summation(2; inf; 1/n-1/(n+1))", "0.5");
+    CHECK_EVAL("sum(0; inf; 0.5^n)", "2");
+    CHECK_EVAL("sum(0; inf; 1/2^n)", "2");
+    CHECK_EVAL("sum(0; inf; n*0.5^n)", "2");
+    CHECK_EVAL("sum(1; inf; 1/n^2)", "1.64493406684822643647");
+    CHECK_EVAL("sum(1; inf; (-1)^(n+1)/n)", "0.69314718055994530942");
+    CHECK_EVAL("sum(0; inf; 1/n!)", "2.71828182845904523536");
+    CHECK_EVAL("sum(1; inf; 1/(n*(n+1)))", "1");
+    CHECK_EVAL("sum(1; inf; 1/n-1/(n+1))", "1");
+    CHECK_EVAL("sum(2; inf; 1/n-1/(n+1))", "0.5");
     CHECK_EVAL("∑(-INFINITY; 0; 2^n)", "2");
-    CHECK_EVAL("summation(∞; 1; 1/2^n)", "1");
-    CHECK_EVAL("summation(-inf; inf; 0.5^abs(n))", "3");
-    CHECK_EVAL("summation(-inf; inf; exp(-n^2))", "1.77263720482665215303");
-    CHECK_EVAL("summation(-inf; inf; 1/(n+0.5)^2)", "9.86960440108935861883");
-    CHECK_EVAL("2*summation(1; inf; 2^-n)", "2");
-    CHECK_EVAL("summation(0; lim(x; inf); 0.5^n)", "2");
-    CHECK_USERFUNC_SET("sumtail(r)=summation(0; inf; r^n)");
+    CHECK_EVAL("sum(∞; 1; 1/2^n)", "1");
+    CHECK_EVAL("sum(-inf; inf; 0.5^abs(n))", "3");
+    CHECK_EVAL("sum(-inf; inf; exp(-n^2))", "1.77263720482665215303");
+    CHECK_EVAL("sum(-inf; inf; 1/(n+0.5)^2)", "9.86960440108935861883");
+    CHECK_EVAL("2*sum(1; inf; 2^-n)", "2");
+    CHECK_EVAL("sum(0; lim(x; inf); 0.5^n)", "2");
+    CHECK_USERFUNC_SET("sumtail(r)=sum(0; inf; r^n)");
     CHECK_EVAL("sumtail(0.5)", "2");
     CHECK_EVAL("n=0", "0");
-    CHECK_EVAL("summation(1; inf; 1/n^2)", "1.64493406684822643647");
+    CHECK_EVAL("sum(1; inf; 1/n^2)", "1.64493406684822643647");
     CHECK_EVAL("n", "0");
     CHECK_EVAL("inf=3", "3");
-    CHECK_EVAL("summation(1; inf; n)", "6");
+    CHECK_EVAL("sum(1; inf; n)", "6");
     eval->unsetVariable(QStringLiteral("inf"));
     CHECK_EVAL("n=123", "123");
-    CHECK_EVAL_FAIL("summation(0; inf; (-1)^n)");
-    CHECK_EVAL_FAIL("summation(-inf; inf; n)");
-    CHECK_EVAL_FAIL("summation(0; inf; 1/n^2)");
-    CHECK_EVAL_FAIL("summation(1; inf; 1/(n-5000)^2)");
-    CHECK_EVAL_FAIL("summation(0; inf; 0/(n-5000))");
-    CHECK_EVAL_FAIL("summation(1; inf; 1/n - 2/(n+1))");
-    CHECK_EVAL_FAIL("summation(1; inf; sin(n)/n)");
-    CHECK_EVAL_FAIL("summation(inf; inf; 0)");
-    CHECK_EVAL_FAIL("summation(-inf; -inf; 0)");
-    CHECK_EVAL_FAIL("summation(1; inf[metre]; 0.5^n)");
-    CHECK_EVAL_FAIL("summation(0.5; inf; 0.5^n)");
+    CHECK_EVAL_FAIL("sum(0; inf; (-1)^n)");
+    CHECK_EVAL_FAIL("sum(-inf; inf; n)");
+    CHECK_EVAL_FAIL("sum(0; inf; 1/n^2)");
+    CHECK_EVAL_FAIL("sum(1; inf; 1/(n-5000)^2)");
+    CHECK_EVAL_FAIL("sum(0; inf; 0/(n-5000))");
+    CHECK_EVAL_FAIL("sum(1; inf; 1/n - 2/(n+1))");
+    CHECK_EVAL_FAIL("sum(1; inf; sin(n)/n)");
+    CHECK_EVAL_FAIL("sum(inf; inf; 0)");
+    CHECK_EVAL_FAIL("sum(-inf; -inf; 0)");
+    CHECK_EVAL_FAIL("sum(1; inf[metre]; 0.5^n)");
+    CHECK_EVAL_FAIL("sum(0.5; inf; 0.5^n)");
 
-    CHECK_EVAL_FAIL("PRODUCT(-1)");
-    CHECK_EVAL("PRODUCT(100;0)", "0");
-    CHECK_EVAL("PRODUCT(100;1)", "100");
-    CHECK_EVAL("PRODUCT(-100;1)", "-100");
-    CHECK_EVAL("PRODUCT(-100;-1)", "100");
-    CHECK_EVAL("PRODUCT(1;1;1)", "1");
-    CHECK_EVAL("PRODUCT(1;2;3;4;5;6)", "720");
-    CHECK_EVAL("PRODUCT(1;-2;3;-4;5;-6)", "-720");
+    // prod takes lower; upper; expression, or one list or matrix.
+    CHECK_EVAL_FAIL("PROD()");
+    CHECK_EVAL_FAIL("PROD(-1)");
+    CHECK_EVAL_FAIL("PROD(100;0)");
+    CHECK_EVAL_FAIL("PROD(1;2;3;4)");
+    CHECK_EVAL_FAIL("product({2;3})");
+    CHECK_EVAL("PROD({100;0})", "0");
+    CHECK_EVAL("PROD({100;1})", "100");
+    CHECK_EVAL("PROD({-100;1})", "-100");
+    CHECK_EVAL("PROD({-100;-1})", "100");
+    CHECK_EVAL("PROD({1;1;1})", "1");
+    CHECK_EVAL("PROD({1;2;3;4;5;6})", "720");
+    CHECK_EVAL("PROD({1;-2;3;-4;5;-6})", "-720");
+    CHECK_EVAL("PROD({{1;2};{3;4}})", "24");
+    CHECK_EVAL("∏({1;2;3;4;5;6})", "720");
+    CHECK_EVAL("2∏({3;4})", "24");
+    CHECK_INTERPRETED("prod({2;3})", "∏({2; 3})");
+    CHECK_INTERPRETED("∏({2;3})", "∏({2; 3})");
+
+    CHECK_EVAL("PROD(1;5;n)", "120");
+    CHECK_EVAL("prod(5;1;n)", "120");
+    CHECK_EVAL("prod(3;3;n)", "3");
+    CHECK_EVAL("prod(1;3;2)", "8");
+    CHECK_EVAL("prod(-2;2;n)", "0");
+    CHECK_EVAL("prod(1;4;1+1/n)", "5");
+    CHECK_EVAL("∏(1;4;n^2)", "576");
+    CHECK_EVAL("prod(1;3;n!)", "12");
+    CHECK_EVAL("sum(1;3;prod(1;2;n))", "6");
+    CHECK_EVAL("prod(1;3;sum(1;2;n))", "27");
+    CHECK_EVAL_FAIL("prod(1;10)");
+    CHECK_EVAL_FAIL("prod(1.5;3;n)");
+    CHECK_EVAL_FAIL("prod(1[metre];3;n)");
+    CHECK_EVAL_FAIL("prod(1;3;n+unknown_var)");
+    CHECK_EVAL_FAIL("prod(1;inf;1+1/n^2)");
+    CHECK_EVAL_FAIL("prod(-inf;0;2^n)");
+    CHECK_INTERPRETED("prod(1;5;n)", "∏(1; 5; n)");
+    CHECK_INTERPRETED("∏(1;5;n)", "∏(1; 5; n)");
 
     CHECK_EVAL_FAIL("AVERAGE(0)");
     CHECK_EVAL("AVERAGE(0;0)", "0");
@@ -5810,20 +5851,20 @@ void test_infinite_summation()
                 expression, evaluator.interpretedExpression(), value, false, true, &evaluator)};
         };
         for (const auto& [expression, exactForm] : {
-                 std::pair{"summation(0; inf; 1/n!)", "e"},
-                 std::pair{"summation(1; inf; 1/n²)", "π² / 6"},
-                 std::pair{"summation(1; inf; 1/n⁴)", "π⁴ / 90"},
-                 std::pair{"summation(1; inf; 1/n⁶)", "π⁶ / 945"},
-                 std::pair{"summation(1; inf; (-1)^(n+1)/n)", "ln(2)"},
-                 std::pair{"summation(0; inf; (-1)^n/(2*n+1))", "π / 4"},
-                 std::pair{"summation(0; inf; 1/3^n)", "3 / 2"},
-                 std::pair{"summation(1; 10; 1/n)", "7381 / 2520"},
-                 std::pair{"summation(0; inf; (-1)^n/n!)", "1 / e"},
-                 std::pair{"summation(0; inf; (-1)^n/(2*n+1)^3)", "π³ / 32"},
-                 std::pair{"summation(-inf; inf; 1/(n+0.5)^2)", "π²"},
+                 std::pair{"sum(0; inf; 1/n!)", "e"},
+                 std::pair{"sum(1; inf; 1/n²)", "π² / 6"},
+                 std::pair{"sum(1; inf; 1/n⁴)", "π⁴ / 90"},
+                 std::pair{"sum(1; inf; 1/n⁶)", "π⁶ / 945"},
+                 std::pair{"sum(1; inf; (-1)^(n+1)/n)", "ln(2)"},
+                 std::pair{"sum(0; inf; (-1)^n/(2*n+1))", "π / 4"},
+                 std::pair{"sum(0; inf; 1/3^n)", "3 / 2"},
+                 std::pair{"sum(1; 10; 1/n)", "7381 / 2520"},
+                 std::pair{"sum(0; inf; (-1)^n/n!)", "1 / e"},
+                 std::pair{"sum(0; inf; (-1)^n/(2*n+1)^3)", "π³ / 32"},
+                 std::pair{"sum(-inf; inf; 1/(n+0.5)^2)", "π²"},
                  std::pair{"2*∑(1; inf; 1/n^2)", "π² / 3"},
-                 std::pair{"summation(1; inf; 3/(2^n*n))", "3 · ln(2)"},
-                 std::pair{"summation(1; 3; n)/7", "6 / 7"},
+                 std::pair{"sum(1; inf; 3/(2^n*n))", "3 · ln(2)"},
+                 std::pair{"sum(1; 3; n)/7", "6 / 7"},
              }) {
             const auto [value, lines] = resultLines(QString::fromUtf8(expression));
             const QString expected = ResultLineFormatUtils::resultLinePrefix(
@@ -5835,12 +5876,15 @@ void test_infinite_summation()
 
         // No closed form, or the numeric result is already exact.
         for (const char* expression : {
-                 "summation(-inf; inf; exp(-n^2))",
-                 "summation(1; inf; 1/n^3)",
-                 "summation(0; inf; (-1)^n/(2*n+1)^2)",
-                 "summation(1; inf; 1/n^2) + 1/10^20",
-                 "summation(0; inf; 1/2^n)",
-                 "summation(1; 5; n)",
+                 "sum(-inf; inf; exp(-n^2))",
+                 "sum(1; inf; 1/n^3)",
+                 "sum(0; inf; (-1)^n/(2*n+1)^2)",
+                 "sum(1; inf; 1/n^2) + 1/10^20",
+                 "sum(0; inf; 1/2^n)",
+                 "sum(1; 5; n)",
+                 // Sums of list elements and products show no exact form.
+                 "sum({1/2; 1/3})",
+                 "prod(1; 4; 1/n)",
              }) {
             const auto [value, lines] = resultLines(QString::fromUtf8(expression));
             check(evaluator.error().isEmpty() && lines.size() == 1,
@@ -6209,6 +6253,7 @@ void test_auto_fix_powers()
     CHECK_AUTOFIX("sqrt(16)+cbrt(27)", "√(16)+cbrt(27)");
     CHECK_AUTOFIX("√(16)+∛(27)", "√(16)+cbrt(27)");
     CHECK_AUTOFIX("asqrt(16)+cbrtfoo(27)", "asqrt(16)+cbrtfoo(27)");
+    CHECK_AUTOFIX("prod({2;3})+sum(1;2;n)+prods+summary", "∏({2;3})+∑(1;2;n)+prods+summary");
     CHECK_AUTOFIX("2 + 3^() + 4", "2 + 3 + 4");
     CHECK_AUTOFIX("2 + 3 ^ (   ) + 4", "2 + 3  + 4");
 
@@ -6594,8 +6639,8 @@ void test_user_functions()
     CHECK_EVAL("func2(2;5)", "17"); // = 10 * 2 + (2 - 5)
 
     // Check user functions can call builtin functions
-    CHECK_USERFUNC_SET("func2(x;b) = sum(func1(x;b);5)");
-    CHECK_EVAL("func2(2;5)", "25"); // = sum((2 * 5 + 10);5)
+    CHECK_USERFUNC_SET("func2(x;b) = sum({func1(x;b);5})");
+    CHECK_EVAL("func2(2;5)", "25"); // = sum({2 * 5 + 10; 5})
 
     // Check recursive user functions are not allowed
     CHECK_USERFUNC_SET("func_r(x) = x * func_r(x)");
@@ -8610,12 +8655,12 @@ void test_expression_operator_normalization()
     }
 
     const QString editorNormalized = EditorUtils::normalizeExpressionOperatorsForEditorInput(
-        QString::fromUtf8("2**3 2·3 4·5 6*7 8/4 10÷2 9⧸3 𝜋 𝝅 𝞹 𝛑 Ω μ sqrt cbrt ∛ ∛8 asqrt cbrtfoo"));
+        QString::fromUtf8("2**3 2·3 4·5 6*7 8/4 10÷2 9⧸3 𝜋 𝝅 𝞹 𝛑 Ω μ sqrt cbrt ∛ ∛8 asqrt cbrtfoo sum prod product"));
     const std::string editorNormalizedStd = editorNormalized.toStdString();
     ++eval_total_tests;
     DisplayErrorOnMismatch(__FILE__, __LINE__, "normalizeExpressionOperatorsForEditorInput",
                            editorNormalizedStd,
-                           "2^3 2·3 4·5 6×7 8/4 10/2 9/3 π π π π Ω µ √ cbrt ∛ ∛8 asqrt cbrtfoo",
+                           "2^3 2·3 4·5 6×7 8/4 10/2 9/3 π π π π Ω µ √ cbrt ∛ ∛8 asqrt cbrtfoo ∑ ∏ product",
                            eval_failed_tests, eval_new_failed_tests);
 
     const QString implicitMulWithLatinLetter =
@@ -9871,6 +9916,20 @@ void test_function_usage_tooltip()
         6,
         "<b>mass</b>(<b>mol</b>; formula)",
         "tooltip shows usage at closing parenthesis boundary of empty function call"
+    );
+
+    checkTooltip(
+        "sum(",
+        4,
+        "<b>sum</b>(<b>lower</b>; upper; expression)<br><b>sum</b>(<b>list-or-matrix</b>)",
+        "tooltip shows each form of sum on its own line"
+    );
+
+    checkTooltip(
+        "prod(1;5;",
+        9,
+        "<b>prod</b>(lower; upper; <b>expression</b>)<br><b>prod</b>(list-or-matrix)",
+        "tooltip highlights only forms that have the current argument"
     );
 
     checkTooltip(

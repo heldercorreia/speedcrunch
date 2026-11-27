@@ -75,9 +75,17 @@ static void s_deleteEvaluator()
     delete s_evaluatorInstance;
 }
 
-static bool s_isSummationFunctionIdentifier(const QString& identifier)
+static bool s_isProductFunctionIdentifier(const QString& identifier)
 {
-    return FunctionRepo::instance()->isIdentifierAliasOf(identifier, QStringLiteral("summation"));
+    return FunctionRepo::instance()->isIdentifierAliasOf(identifier, QStringLiteral("prod"));
+}
+
+// sum and prod take either lower; upper; expression, where the expression uses
+// n as the index, or one list or matrix.
+static bool s_isIndexedFunctionIdentifier(const QString& identifier)
+{
+    return FunctionRepo::instance()->isIdentifierAliasOf(identifier, QStringLiteral("sum"))
+        || s_isProductFunctionIdentifier(identifier);
 }
 
 static bool s_isMolmassFunctionIdentifier(const QString& identifier)
@@ -94,7 +102,7 @@ static bool s_acceptsInfinity(const QString& identifier)
 {
     return identifier.compare(QLatin1String("hypot"), Qt::CaseInsensitive) == 0
         || identifier.compare(QLatin1String("rule3"), Qt::CaseInsensitive) == 0
-        || s_isSummationFunctionIdentifier(identifier);
+        || s_isIndexedFunctionIdentifier(identifier);
 }
 
 static bool s_isUpperAsciiLetter(QChar ch)
@@ -4821,6 +4829,7 @@ static bool isIdentifierStart(QChar ch)
            || ch.isLetter()
            || isSubscriptLetter(ch)
            || ch == UnicodeChars::Summation
+           || ch == UnicodeChars::Product
            || ch == UnicodeChars::SquareRoot
            || ch == UnicodeChars::CubeRoot;
 }
@@ -4854,6 +4863,7 @@ bool Evaluator::isSeparatorChar(const QChar& ch)
         return false;
 
     if (ch == UnicodeChars::Summation
+        || ch == UnicodeChars::Product
         || ch == UnicodeChars::Infinity
         || ch == UnicodeChars::SquareRoot
         || ch == UnicodeChars::CubeRoot
@@ -5855,7 +5865,7 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
     QStack<unsigned> argGroupStack;
     unsigned argCount = 1;
     QHash<int, int> calculusReferences;
-    QHash<int, int> summationTerms;
+    QHash<int, int> indexedTerms;
     int savedDiffTextLength = 0;
     auto appendFunction = [&](const Token& id, Opcode call, const Token& args = Token()) {
         const auto ref = calculusReferences.constFind(id.pos());
@@ -5871,8 +5881,8 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                 savedDiffTextLength += start.text.size();
             }
         }
-        const auto term = summationTerms.constFind(id.pos());
-        if (term != summationTerms.constEnd() && call.index == 3)
+        const auto term = indexedTerms.constFind(id.pos());
+        if (term != indexedTerms.constEnd() && call.index == 3)
             m_codes[*term] = Opcode(Opcode::SummationTerm, m_codes.size());
         m_codes.append(call);
     };
@@ -5918,7 +5928,7 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                     ruleFound = true;
                     syntaxStack.reduce(4, MAX_PRECEDENCE);
                     Opcode functionCall(Opcode::Function, argCount);
-                    if (s_isSummationFunctionIdentifier(id.text()) && argCount == 3)
+                    if (s_isIndexedFunctionIdentifier(id.text()) && argCount == 3)
                     {
                         const QString argText = m_expression.mid(arg.pos(), arg.size());
                         const QStringList argList = splitTopLevelFunctionArguments(argText);
@@ -6206,9 +6216,9 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                    syntaxStack.reduce(3, MAX_PRECEDENCE);
                    ++argCount;
                    if (argCount == 2 && token.asOperator() == Token::ListSeparator
-                       && s_isSummationFunctionIdentifier(id.text())) {
+                       && s_isIndexedFunctionIdentifier(id.text())) {
                        // An infinite sum uses the summand as an expression.
-                       summationTerms.insert(id.pos(), m_codes.size());
+                       indexedTerms.insert(id.pos(), m_codes.size());
                        m_codes.append(Opcode());
                    }
 #ifdef EVALUATOR_DEBUG
@@ -6999,12 +7009,12 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             const bool hasIntegrationBounds = functionName == QLatin1String("integrate")
                 && (argumentCount == 3 || argumentCount == 4);
             const bool hasLimitPoint = functionName == QLatin1String("lim") && argumentCount >= 2;
-            const bool hasSummationBounds = argumentCount == 3
-                && s_isSummationFunctionIdentifier(functionName);
+            const bool hasIndexBounds = argumentCount == 3
+                && s_isIndexedFunctionIdentifier(functionName);
             for (int i = 0; i < argumentCount; ++i) {
                 const RenderNode argument = stack.takeLast();
                 const bool isBound = (hasIntegrationBounds && i < 2)
-                    || (hasSummationBounds && i > 0)
+                    || (hasIndexBounds && i > 0)
                     || (hasLimitPoint && ((argumentCount < 4 && i == 0)
                                          || (argumentCount >= 3 && i == 1)));
                 if (isBound && argument.namedInfinitySign != 0) {
@@ -7395,6 +7405,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
     struct FunctionReference {
         QString name;
         int opcodeIndex;
+        // A sum or prod call with lower; upper; expression binds n.
+        bool indexed = false;
     };
     QStack<StackEntry> stack;
     QHash<int, FunctionReference> refs;
@@ -7427,14 +7439,11 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
         if (isPercentValue)
             *isPercentValue = entry.isPercentValue;
     };
-    auto hasPendingDeferredSummationContext = [&refs](int stackSize) {
+    auto hasPendingDeferredIndexContext = [&refs](int stackSize) {
         auto it = refs.constBegin();
         for (; it != refs.constEnd(); ++it) {
-            if (it.key() <= stackSize
-                && s_isSummationFunctionIdentifier(it.value().name))
-            {
+            if (it.key() <= stackSize && it.value().indexed)
                 return true;
-            }
         }
         return false;
     };
@@ -7461,8 +7470,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
         return false;
     };
     auto hasPendingDeferredOperandContext =
-        [&hasPendingDeferredSummationContext, &hasPendingDeferredMolmassContext, &hasPendingDeferredMassContext](int stackSize) {
-            return hasPendingDeferredSummationContext(stackSize)
+        [&hasPendingDeferredIndexContext, &hasPendingDeferredMolmassContext, &hasPendingDeferredMassContext](int stackSize) {
+            return hasPendingDeferredIndexContext(stackSize)
                    || hasPendingDeferredMolmassContext(stackSize)
                    || hasPendingDeferredMassContext(stackSize);
         };
@@ -7525,13 +7534,22 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
 
             case Opcode::SummationTerm: {
                 const int refKey = stack.count() - 2;
-                const QString name = refs.value(refKey).name;
-                if (m_assignFunc || !s_isSummationFunctionIdentifier(name))
+                const auto ref = refs.find(refKey);
+                if (ref == refs.end() || !s_isIndexedFunctionIdentifier(ref->name))
+                    break;
+                ref->indexed = true;
+                const QString name = ref->name;
+                if (m_assignFunc)
                     break;
                 const Quantity& lower = stack.at(refKey).value;
                 const Quantity& upper = stack.at(refKey + 1).value;
                 if (!lower.isInfinite() && !upper.isInfinite())
                     break;
+                if (s_isProductFunctionIdentifier(name)) {
+                    m_error = QStringLiteral("<b>%1</b>: ").arg(name)
+                        + tr("product bounds must be finite integers");
+                    return CMath::nan();
+                }
                 if (index <= pc || index >= opcodes.size() || opcodes.at(index).type != Opcode::Function) {
                     m_error = tr("invalid expression");
                     return CMath::nan();
@@ -7992,7 +8010,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                                })) {
                         pushStackValue(Quantity::infinity());
                     } else if (fname.compare("n", Qt::CaseInsensitive) == 0
-                               && hasPendingDeferredSummationContext(stack.count()))
+                               && hasPendingDeferredIndexContext(stack.count()))
                     {
                         pushStackValue(CMath::nan());
                     } else if (hasPendingDeferredMolmassContext(stack.count())
@@ -8117,12 +8135,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         Units::gram().numericValue(),
                         QString(::unitSymbol(UnitId::Gram)));
                     pushStackValue(massResult);
-                } else if (s_isSummationFunctionIdentifier(fname)) {
-                    if (args.count() != 3) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("wrong number of arguments");
-                        return CMath::nan();
-                    }
+                } else if (s_isIndexedFunctionIdentifier(fname) && args.count() == 3) {
                     if (!args.at(0).isInteger() || !args.at(1).isInteger()) {
                         m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
                                 + tr("undefined for argument domain");
@@ -8145,7 +8158,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     const Quantity end = args.at(1);
                     const Quantity step = (start <= end) ? Quantity(1) : Quantity(-1);
                     const bool hasExpression = !opcode.text.isEmpty();
-                    Quantity sigmaResult(0);
+                    const bool product = s_isProductFunctionIdentifier(fname);
+                    Quantity indexedResult(product ? 1 : 0);
 
                     for (Quantity n = start; step > 0 ? (n <= end) : (n >= end); n += step) {
                         setVariable("n", n);
@@ -8196,11 +8210,14 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                                 + tr("this operation needs numeric values");
                             return CMath::nan();
                         }
-                        sigmaResult += term;
+                        if (product)
+                            indexedResult *= term;
+                        else
+                            indexedResult += term;
                     }
 
                     restoreN();
-                    pushStackValue(sigmaResult);
+                    pushStackValue(indexedResult);
                 } else if (hasPendingDeferredOperandContext(stack.count())
                            && std::any_of(args.constBegin(), args.constEnd(),
                                           [](const Quantity& arg) { return arg.isNan(); }))

@@ -634,11 +634,11 @@ Does it have statistics functions?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Yes, for example ``average``, ``median``, ``stdevs``, ``stdevp``, ``vars``, ``ncr``,
-``npr``, ``binompmf`` and ``poicdf``. To sum an expression, use ``summation``:
+``npr``, ``binompmf`` and ``poicdf``. To sum an expression, use ``sum``:
 
 .. parsed-literal::
 
-   ``summation(1; 10; 2+n)``
+   ``sum(1; 10; 2+n)``
    ``= 75``
 
 .. _faq-lists-and-matrices:

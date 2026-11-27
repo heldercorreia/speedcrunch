@@ -313,7 +313,7 @@ division are not supported::
     = {{4; 5; 6}; {8; 10; 12}; {12; 15; 18}}
 
 The aggregation and statistics functions :func:`count`, :func:`sum`,
-:func:`min`, :func:`max`, :func:`average`, :func:`mean`, :func:`median`,
+:func:`prod`, :func:`min`, :func:`max`, :func:`average`, :func:`mean`, :func:`median`,
 :func:`varp`, :func:`vars`, :func:`stdevp`, and :func:`stdevs` accept a list or
 matrix as a single argument. Matrix inputs are flattened for these scalar
 statistics. The ``p`` variants use population normalization (``n``); the ``s``

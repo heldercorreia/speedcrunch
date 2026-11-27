@@ -34,8 +34,11 @@ int matrixColumnCount(const Expression&);
 
 enum class CallType {
     Function, List, SquareRoot, CubeRoot, Root, Hypot, Exponential, Absolute, Norm,
-    Integral, Derivative, Limit, Summation, Log, Log2, Log10
+    Integral, Derivative, Limit, Summation, Product, ListSum, ListProduct, Log, Log2, Log10
 };
+
+// The symbol of a sum or product, indexed or over a list.
+QChar largeOperatorSymbol(CallType);
 
 CallType callType(const Expression&);
 bool isLargeOperator(const Expression&);

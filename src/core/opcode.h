@@ -17,6 +17,7 @@ public:
 
     Type type;
     // Calculus and SummationTerm opcodes point to the closing Function opcode.
+    // SummationTerm marks the expression of an indexed sum or prod call.
     // DivUnit uses index to record whether the divisor is negated.
     unsigned index;
 

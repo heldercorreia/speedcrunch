@@ -796,12 +796,12 @@ private:
         return out;
     }
 
-    Box summation(const QList<Expression>& args, Style style) const
+    Box indexed(QChar symbol, const QList<Expression>& args, Style style) const
     {
         const Style inner = style.scriptStyle();
         Box lower = join(identifier(QStringLiteral("n"), inner), QString(MathDsl::Equals), bound(args[0], inner),
                          em(inner) * 0.12, inner);
-        Box out = stack(bigOperator(UnicodeChars::Summation, style), bound(args[1], inner), std::move(lower), style);
+        Box out = stack(bigOperator(symbol, style), bound(args[1], inner), std::move(lower), style);
         out.add(operatorBody(args[2], style), out.width + em(style) * 0.15);
         return out;
     }
@@ -835,8 +835,8 @@ private:
             out = derivative(args, style);
         } else if (type == CallType::Limit) {
             out = limit(args, style);
-        } else if (type == CallType::Summation) {
-            out = summation(args, style);
+        } else if (type == CallType::Summation || type == CallType::Product) {
+            out = indexed(largeOperatorSymbol(type), args, style);
         }
         if (out.width > 0) {
             if (!expr.closed && !std::any_of(args.begin(), args.end(), hasMissingPart))
@@ -846,7 +846,11 @@ private:
 
         Box head = text(expr.text, style);
         int firstArgument = 0;
-        if (type == CallType::Log) {
+        qreal gap = em(style) * 0.04;
+        if (type == CallType::ListSum || type == CallType::ListProduct) {
+            head = bigOperator(largeOperatorSymbol(type), style);
+            gap = em(style) * 0.08;
+        } else if (type == CallType::Log) {
             head = scripts(text(QStringLiteral("log"), style), {}, argument(0, style.scriptStyle()), style);
             firstArgument = 1;
         } else if (type == CallType::Log2 || type == CallType::Log10) {
@@ -858,7 +862,7 @@ private:
         result.add(std::move(head), 0);
         result.add(delimit(arguments(args.mid(firstArgument), style), MathDsl::GroupStart, MathDsl::GroupEnd,
                            expr.closed, style),
-                   result.width + em(style) * 0.04);
+                   result.width + gap);
         return result;
     }
 

@@ -95,6 +95,7 @@ inline constexpr QChar Pi(0x03C0); // 'π'
 inline constexpr QChar Infinity(0x221E); // '∞'
 inline constexpr QChar AlmostEqual(0x2248); // '≈'
 inline constexpr QChar Summation(0x2211); // '∑'
+inline constexpr QChar Product(0x220F); // '∏'
 inline constexpr QChar Integral(0x222B); // '∫'
 inline constexpr QChar WhiteSquare(0x25A1); // '□'
 inline constexpr QChar PlanckConstant(0x210E); // 'ℎ'
@@ -254,11 +255,12 @@ inline QString normalizePiForDisplay(QString text)
     return text;
 }
 
-// Rewrites sqrt/summation function words to their symbols.
-// Example input/output: "sqrt(x)+summation(k)" -> "√(x)+∑(k)".
+// Rewrites sqrt/sum/prod function words to their symbols.
+// Example input/output: "sqrt(x)+sum(k)+prod(k)" -> "√(x)+∑(k)+∏(k)".
 inline QString normalizeRootFunctionAliasesForInput(QString text)
 {
-    text.replace(RegExpPatterns::summationWord(), QString(Summation));
+    text.replace(RegExpPatterns::sumWord(), QString(Summation));
+    text.replace(RegExpPatterns::prodWord(), QString(Product));
     text.replace(RegExpPatterns::sqrtWord(), QString(SquareRoot));
     return text;
 }

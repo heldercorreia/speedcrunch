@@ -241,12 +241,13 @@ QString activeFunctionUsageTooltip(const Evaluator* evaluator,
         if (usage.isEmpty())
             return QStringLiteral("<b>%1</b>()").arg(context.functionName.toHtmlEscaped());
 
-        QString tooltip = formatFunctionUsageTooltip(
-            context.functionName,
-            usage.split(';'),
-            context.argumentIndex,
-            false
-        );
+        // A usage lists other forms of a call after " | ", as sum does. Each
+        // form gets its own line.
+        QStringList forms;
+        for (const QString& form : usage.split(QStringLiteral(" | ")))
+            forms.append(formatFunctionUsageTooltip(context.functionName, form.split(';'),
+                                                    context.argumentIndex, false));
+        QString tooltip = forms.join(QStringLiteral("<br>"));
         if (!function->description().isEmpty())
             tooltip += QStringLiteral("<br>") + function->description().toHtmlEscaped();
         return tooltip;

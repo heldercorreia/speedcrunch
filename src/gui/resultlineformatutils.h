@@ -1321,9 +1321,35 @@ inline QString formatGeometryExactResultLine(const Quantity& value, bool stripUn
     return formatExactResultLine(value, stripUnitBrackets, &NumberFormatter::formatGeometryExact);
 }
 
-inline bool expressionUsesSummation(const QString& expression)
+// Finds an indexed sum, as in ∑(1; inf; 1/n^2). A sum of list elements, as in
+// ∑({1; 2}), has a single argument.
+inline bool expressionUsesIndexedSum(const QString& expression)
 {
-    return UnicodeChars::normalizeRootFunctionAliasesForInput(expression).contains(UnicodeChars::Summation);
+    const QString text = UnicodeChars::normalizeRootFunctionAliasesForInput(expression);
+    for (qsizetype start = text.indexOf(UnicodeChars::Summation); start >= 0;
+         start = text.indexOf(UnicodeChars::Summation, start + 1)) {
+        qsizetype i = start + 1;
+        while (i < text.size() && text.at(i).isSpace())
+            ++i;
+        if (i >= text.size() || text.at(i) != MathDsl::GroupStart)
+            continue;
+        int depth = 0;
+        int separators = 0;
+        for (; i < text.size(); ++i) {
+            const QChar ch = text.at(i);
+            if (ch == MathDsl::GroupStart || ch == MathDsl::ListStart || ch == MathDsl::UnitStart) {
+                ++depth;
+            } else if (ch == MathDsl::GroupEnd || ch == MathDsl::ListEnd || ch == MathDsl::UnitEnd) {
+                if (--depth == 0)
+                    break;
+            } else if (depth == 1 && ch == MathDsl::FunArgSep) {
+                ++separators;
+            }
+        }
+        if (separators == 2)
+            return true;
+    }
+    return false;
 }
 
 // An exact result already shows an integer, but an approximate one may not.
@@ -1558,7 +1584,7 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
 
     // The exact form of a sum follows its numeric results.
     if (!geometryResult && valueFormat.isNull() && value.exactExpression().isEmpty()
-        && expressionUsesSummation(interpretedExpression.isEmpty() ? sourceExpression : interpretedExpression)) {
+        && expressionUsesIndexedSum(interpretedExpression.isEmpty() ? sourceExpression : interpretedExpression)) {
         const QString summationExactLine = formatSummationExactResultLine(
             value, stripUnitBracketsInNumericLines);
         if (!summationExactLine.isEmpty())

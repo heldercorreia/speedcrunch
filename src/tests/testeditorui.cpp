@@ -873,6 +873,7 @@ void TestEditorUi::allows_special_function_symbols_as_leading_chars()
     const bool autoAnsOn = true;
     const QList<QChar> allowedStarters = {
         UnicodeChars::Summation,
+        UnicodeChars::Product,
         UnicodeChars::SquareRoot,
         UnicodeChars::CubeRoot,
         UnicodeChars::LowLine,
@@ -3697,7 +3698,7 @@ void TestEditorUi::preserves_comment_text_during_input_data()
     QTest::addColumn<QString>("comment");
     QTest::newRow("multiplication") << QStringLiteral("2*2");
     QTest::newRow("expression-aliases")
-        << QStringLiteral("pi sqrt(4) cbrt(8) summation(k) 2/3-1 'quoted' \"text\" Ω μ º 𝛑");
+        << QStringLiteral("pi sqrt(4) cbrt(8) sum(k) prod(2) 2/3-1 'quoted' \"text\" Ω μ º 𝛑");
     QTest::newRow("units-and-conversions")
         << QStringLiteral("10000 [m * s^2] -> [km] 2*[m] ? pi");
     QTest::newRow("unfinished-syntax") << QStringLiteral("[sqrt(2^ + + ^^ --");

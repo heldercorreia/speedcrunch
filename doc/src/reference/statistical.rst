@@ -24,7 +24,7 @@ General
 
 .. function:: geomean(x1; x2; ...)
 
-    Computes the geometric mean of the arguments, defined by ``product(x1; x2; ...)^(1/n)`` where ``n`` is the number of arguments. All the arguments may each have a different dimension. The geometric mean is useful for comparing sets of quantities that are very different in order of magnitude and even possibly dimension.
+    Computes the geometric mean of the arguments, defined by ``prod({x1; x2; ...})^(1/n)`` where ``n`` is the number of arguments. All the arguments may each have a different dimension. The geometric mean is useful for comparing sets of quantities that are very different in order of magnitude and even possibly dimension.
 
     A single list or matrix argument is also accepted. Matrix inputs are
     flattened first.
@@ -58,42 +58,38 @@ General
     A single list or matrix argument is also accepted. Matrix inputs are
     flattened first.
 
-.. function:: sum(x1; x2; ...)
+.. function:: sum(lower; upper; expression)
+              sum(list-or-matrix)
 
     .. versionadded:: 1.0
 
-    Computes the sum of all the given arguments. These must share the same dimension.
+    .. versionchanged:: 1.3
+       ``sum`` replaces ``summation``. To add separate values, put them in a
+       list, as in ``sum({1; 2; 3})``.
 
-    A single list or matrix argument is also accepted. Matrix inputs are
-    flattened first.
+    With bounds, computes a summation over integer values of ``n`` from
+    ``lower`` to ``upper`` (inclusive), evaluating ``expression`` at each step.
+    Inside ``expression``, the identifier ``n`` is bound to the current
+    iteration value.
 
-.. function:: count(x1; x2; ...)
+    With a list or matrix, computes the sum of its elements. These must share
+    the same dimension. Matrix inputs are flattened first.
 
-    .. versionadded:: 1.0
-
-    Returns the number of arguments. With a single list or matrix argument, it
-    returns the number of contained elements.
-
-.. function:: summation(start; end; expression)
-
-    .. versionadded:: 1.0
-
-    Computes a summation over integer values of ``n`` from ``start`` to ``end`` (inclusive), evaluating ``expression`` at each step.
-
-    Inside ``expression``, the identifier ``n`` is bound to the current iteration value.
-
-    Alias: ``∑(start; end; expression)``.
+    Alias: ``∑``.
 
     Examples::
 
-        summation(1; 10; 2+n)
+        sum(1; 10; 2+n)
         = 75
 
-        summation(0; inf; 0.5^n)
+        sum(0; inf; 0.5^n)
         = 2
 
-        summation(-inf; inf; 0.5^abs(n))
+        sum(-inf; inf; 0.5^abs(n))
         = 3
+
+        sum({1; 2; 3})
+        = 6
 
     Use ``-inf`` or ``inf`` for an infinite bound. You can also type
     ``-∞`` or ``∞``. Reversing the bounds gives the same sum. If both
@@ -105,16 +101,48 @@ General
 
     Infinite sums support some real series without units, including geometric
     series, reciprocal powers, reciprocal factorials, and Gaussian series.
-    For example, ``summation(1; inf; 1/n^2)`` gives about
+    For example, ``sum(1; inf; 1/n^2)`` gives about
     ``1.64493406684822643647``. The harmonic series
-    ``summation(1; inf; 1/n)`` grows without bound and returns ``∞``.
+    ``sum(1; inf; 1/n)`` grows without bound and returns ``∞``.
     If the partial sums swing back and forth without settling on a
-    value, as in ``summation(0; inf; (-1)^n)``, SpeedCrunch gives an
+    value, as in ``sum(0; inf; (-1)^n)``, SpeedCrunch gives an
     error. It also gives an error when it cannot determine the result.
 
-.. function:: product(x1; x2; ...)
+.. function:: count(x1; x2; ...)
 
-    Computes the product of all the given arguments.
+    .. versionadded:: 1.0
+
+    Returns the number of arguments. With a single list or matrix argument, it
+    returns the number of contained elements.
+
+.. function:: prod(lower; upper; expression)
+              prod(list-or-matrix)
+
+    .. versionchanged:: 1.3
+       ``prod`` replaces ``product``. To multiply separate values, put them
+       in a list, as in ``prod({2; 3; 4})``.
+
+    With bounds, computes a product over integer values of ``n`` from
+    ``lower`` to ``upper`` (inclusive), evaluating ``expression`` at each step.
+    Inside ``expression``, the identifier ``n`` is bound to the current
+    iteration value. The bounds must be finite integers. Reversing the bounds
+    gives the same product.
+
+    With a list or matrix, computes the product of its elements. Matrix inputs
+    are flattened first.
+
+    Alias: ``∏``.
+
+    Examples::
+
+        prod(1; 5; n)
+        = 120
+
+        prod(1; 4; 1+1/n)
+        = 5
+
+        prod({2; 3; 4})
+        = 24
 
 .. function:: rand([digits])
 

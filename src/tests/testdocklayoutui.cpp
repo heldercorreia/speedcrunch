@@ -160,6 +160,7 @@ private slots:
     void expression_preview_follows_active_editor();
     void expression_preview_stacks_math();
     void expression_preview_typesets_hypot();
+    void expression_preview_typesets_sums_and_products();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -901,6 +902,35 @@ void TestDockLayoutUi::expression_preview_typesets_hypot()
              render(QStringLiteral("sqrt((-x)^2+(3e2)^2+(x^2)^2)")));
     QCOMPARE(render(QStringLiteral("hypot(3[m];4[m])")),
              render(QStringLiteral("sqrt((3[m])^2+(4[m])^2)")));
+}
+
+void TestDockLayoutUi::expression_preview_typesets_sums_and_products()
+{
+    Evaluator evaluator;
+    const auto layout = [&](const QString& input) {
+        return std::make_unique<MathPreview::Layout>(QStringList{input}, evaluator, QApplication::font(), 28);
+    };
+    const auto render = [&](const QString& input) {
+        const auto preview = layout(input);
+        QImage image(preview->size().toSize() + QSize(8, 8), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        preview->paint(painter, QPointF(4, 4));
+        painter.end();
+        return image;
+    };
+    QCOMPARE(render(QStringLiteral("prod({2;3;4})")), render(QStringLiteral("∏({2;3;4})")));
+    QCOMPARE(render(QStringLiteral("PROD({x;y})^2")), render(QStringLiteral("(∏({x;y}))^2")));
+    QCOMPARE(render(QStringLiteral("prod(1;5;n)")), render(QStringLiteral("∏(1;5;n)")));
+    QCOMPARE(render(QStringLiteral("SUM(1;10;n)^2")), render(QStringLiteral("(∑(1;10;n))^2")));
+    // The operator stays while typing, before the call has all its arguments.
+    QCOMPARE(render(QStringLiteral("sum({2;")), render(QStringLiteral("∑({2;")));
+    QCOMPARE(render(QStringLiteral("prod(1;")), render(QStringLiteral("∏(1;")));
+    // Bounds stack on the large operator, which is taller than a function name.
+    const auto height = [&](const QString& input) { return layout(input)->size().height(); };
+    QVERIFY(height(QStringLiteral("prod(1;5;n)")) > height(QStringLiteral("prod({1;5})")));
+    QVERIFY(height(QStringLiteral("prod({2;3})")) > height(QStringLiteral("max({2;3})")));
+    QVERIFY(height(QStringLiteral("sum({2;3})")) > height(QStringLiteral("max({2;3})")));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts()

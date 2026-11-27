@@ -343,7 +343,10 @@ CallType callType(const Expression& expr)
         {"integrate", CallType::Integral, 1, 4},
         {"diff", CallType::Derivative, 1, 3},
         {"lim", CallType::Limit, 2, 4},
-        {"summation", CallType::Summation, 3, 3},
+        {"sum", CallType::Summation, 3, 3},
+        {"sum", CallType::ListSum, 0, std::numeric_limits<int>::max()},
+        {"prod", CallType::Product, 3, 3},
+        {"prod", CallType::ListProduct, 0, std::numeric_limits<int>::max()},
         {"log", CallType::Log, 2, 2},
         {"log2", CallType::Log2, 1, 1},
         {"log10", CallType::Log10, 1, 1}
@@ -363,7 +366,14 @@ bool isLargeOperator(const Expression& expr)
         return false;
     const CallType type = callType(expr);
     return type == CallType::Integral || type == CallType::Derivative
-        || type == CallType::Limit || type == CallType::Summation;
+        || type == CallType::Limit || type == CallType::Summation || type == CallType::Product
+        || type == CallType::ListSum || type == CallType::ListProduct;
+}
+
+QChar largeOperatorSymbol(CallType type)
+{
+    return type == CallType::Product || type == CallType::ListProduct ? UnicodeChars::Product
+                                                                       : UnicodeChars::Summation;
 }
 
 Expression hypotRadicand(const QList<Expression>& args)
