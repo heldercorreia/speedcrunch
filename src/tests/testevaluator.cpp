@@ -6291,6 +6291,50 @@ void test_function_discrete()
     CHECK_EVAL("round(5.5*10^-10;2)", "0");
     CHECK_EVAL("round(0.00000000055;2)", "0");
 
+    // Examples from the manual.
+    CHECK_EVAL("round(0.5)", "1");
+    CHECK_EVAL("round(-0.5)", "-1");
+    CHECK_EVAL("round(1.5)", "2");
+    CHECK_EVAL("round(12.345; 2)", "12.35");
+    CHECK_EVAL("round(12345; -2)", "12300");
+    CHECK_EVAL("roundeven(0.5)", "0");
+    CHECK_EVAL("roundeven(1.5)", "2");
+    CHECK_EVAL("roundeven(2.5)", "2");
+    CHECK_EVAL("roundeven(12.345; 2)", "12.34");
+
+    // A negative precision rounds to tens, hundreds and so on.
+    CHECK_EVAL("round(-12.345; 2)", "-12.35");
+    CHECK_EVAL("round(12345; -1)", "12350");
+    CHECK_EVAL("round(-12345; -1)", "-12350");
+    CHECK_EVAL("round(12355; -1)", "12360");
+    CHECK_EVAL("round(-12355; -1)", "-12360");
+    CHECK_EVAL("round(12349.9; -2)", "12300");
+    CHECK_EVAL("round(12350; -2)", "12400");
+    CHECK_EVAL("round(49; -2)", "0");
+    CHECK_EVAL("round(50; -2)", "100");
+    CHECK_EVAL("round(-50; -2)", "-100");
+    CHECK_EVAL("round(12345; 0)", "12345");
+    CHECK_EVAL("round(12345; -3)", "12000");
+    CHECK_EVAL("round(12345; -4)", "10000");
+    CHECK_EVAL("round(12345; −1)", "12350");
+    CHECK_EVAL("round(12345; -5)", "0");
+    CHECK_EVAL("round(50000; -5)", "100000");
+    CHECK_EVAL("round(155[m]; -1)", "160 metre");
+    CHECK_EVAL("roundeven(12345; -1)", "12340");
+    CHECK_EVAL("roundeven(12355; -1)", "12360");
+    CHECK_EVAL("roundeven(12345; -2)", "12300");
+    CHECK_EVAL("trunc(12399; -2)", "12300");
+    CHECK_EVAL("trunc(-12399; -2)", "-12300");
+
+    // Precisions far beyond the exponent range keep or clear every digit.
+    CHECK_EVAL("round(12345; -1000000000)", "0");
+    CHECK_EVAL("round(12345; -1e20)", "0");
+    CHECK_EVAL("roundeven(12345; -1e20)", "0");
+    CHECK_EVAL("trunc(12345; -1e20)", "0");
+    CHECK_EVAL("round(1.5; 1000000000)", "1.5");
+    CHECK_EVAL("round(1.5; 1e20)", "1.5");
+    CHECK_EVAL("roundeven(1.5; 1e20)", "1.5");
+
     CHECK_EVAL("ncr(-3;-1)", "0");
     CHECK_EVAL("ncr(-3;0)", "1");
     CHECK_EVAL("ncr(-3;1)", "-3");

@@ -422,16 +422,11 @@ static Quantity s_roundScalar(Function* f, const Function::ArgumentList& args, S
                 return DMath::nan();
             }
             prec = argprec.numericValue().toInt();
+            // toInt() gives 0 when the precision does not fit in an int. Such
+            // a precision keeps every digit, or clears every digit if negative.
             if (prec == 0)
-                return num;
-            // The second parameter exceeds the integer limits.
-            if (argprec < 0) {
-                Quantity result(0);
-                result.copyDimension(num);
-                if (num.hasUnit())
-                    result.setDisplayUnit(num.unit(), num.unitName());
-                return result;
-            }
+                prec = argprec > 0 ? std::numeric_limits<int>::max()
+                                   : std::numeric_limits<int>::min();
         }
     }
 
@@ -451,13 +446,9 @@ static Quantity s_roundScalar(Function* f, const Function::ArgumentList& args, S
 
     HNumber rounded;
     switch (mode) {
-    case ScalarRoundingMode::HalfAwayFromZero: {
-        const HNumber scale = HMath::raise(HNumber(10), prec);
-        const HNumber scaled = scaledValue.real * scale;
-        const HNumber absRounded = HMath::floor(HMath::abs(scaled) + HNumber("0.5"));
-        rounded = (scaled.isNegative() ? -absRounded : absRounded) / scale;
+    case ScalarRoundingMode::HalfAwayFromZero:
+        rounded = HMath::roundHalfAwayFromZero(scaledValue.real, prec);
         break;
-    }
     case ScalarRoundingMode::HalfEven:
         rounded = HMath::round(scaledValue.real, prec);
         break;

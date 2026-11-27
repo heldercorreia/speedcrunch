@@ -1146,26 +1146,52 @@ HNumber HMath::abs(const HNumber& n)
 }
 
 /**
- * Rounds n to the specified decimal digits.
+ * Rounds rnum in place to prec decimal digits. Ties go to the even digit, or
+ * away from zero when tiesAwayFromZero is set.
+ */
+static void roundToNearest(floatnum rnum, int prec, bool tiesAwayFromZero)
+{
+    int exp = float_getexponent(rnum);
+
+    // Avoid exponent overflow later.
+    if (prec > workingPrecision && exp > 0)
+        prec = workingPrecision;
+    if (prec < 0 && -exp-1 > prec)
+        float_setzero(rnum);
+    else if (exp + prec < workingPrecision) {
+        float_addexp(rnum, prec);
+        roundmode mode = TONEAREST;
+        // A tie has exactly one fractional digit, and it is a 5.
+        const int length = float_getlength(rnum);
+        if (tiesAwayFromZero && float_getexponent(rnum) - length + 1 == -1
+            && float_getdigit(rnum, length - 1) == 5)
+            mode = TOINFINITY;
+        float_roundtoint(rnum, mode);
+        float_addexp(rnum, -prec);
+    }
+}
+
+/**
+ * Rounds n to the specified decimal digits, with ties to even.
  */
 HNumber HMath::round(const HNumber& n, int prec)
 {
     if (n.isNan())
         return HMath::nan(checkNaNParam(*n.d));
     HNumber result(n);
-    floatnum rnum = &result.d->fnum;
-    int exp = float_getexponent(rnum);
+    roundToNearest(&result.d->fnum, prec, false);
+    return result;
+}
 
-    // Avoid exponent overflow later.
-    if (prec > workingPrecision && exp > 0)
-    prec = workingPrecision;
-    if (prec < 0 && -exp-1 > prec)
-        float_setzero(rnum);
-    else if (exp + prec < workingPrecision) {
-        float_addexp(rnum, prec);
-        float_roundtoint(rnum, TONEAREST);
-        float_addexp(rnum, -prec);
-    }
+/**
+ * Rounds n to the specified decimal digits, with ties away from zero.
+ */
+HNumber HMath::roundHalfAwayFromZero(const HNumber& n, int prec)
+{
+    if (n.isNan())
+        return HMath::nan(checkNaNParam(*n.d));
+    HNumber result(n);
+    roundToNearest(&result.d->fnum, prec, true);
     return result;
 }
 
