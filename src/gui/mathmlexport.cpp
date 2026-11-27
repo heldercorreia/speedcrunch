@@ -419,9 +419,9 @@ private:
         start("mrow");
         identifier(QStringLiteral("n"));
         op(QString(MathDsl::Equals));
-        render(args[0]);
+        bound(args[0]);
         end();
-        render(args[1]);
+        bound(args[1]);
         end();
         operatorBody(args[2]);
     }

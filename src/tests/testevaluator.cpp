@@ -5625,6 +5625,43 @@ void test_function_stat()
     CHECK_EVAL("SUMMATION(1;3;n)", "6");
     CHECK_EVAL("n", "123");
 
+    CHECK_EVAL("summation(0; inf; 0.5^n)", "2");
+    CHECK_EVAL("summation(0; inf; 1/2^n)", "2");
+    CHECK_EVAL("summation(0; inf; n*0.5^n)", "2");
+    CHECK_EVAL("summation(1; inf; 1/n^2)", "1.64493406684822643647");
+    CHECK_EVAL("summation(1; inf; (-1)^(n+1)/n)", "0.69314718055994530942");
+    CHECK_EVAL("summation(0; inf; 1/n!)", "2.71828182845904523536");
+    CHECK_EVAL("summation(1; inf; 1/(n*(n+1)))", "1");
+    CHECK_EVAL("summation(1; inf; 1/n-1/(n+1))", "1");
+    CHECK_EVAL("summation(2; inf; 1/n-1/(n+1))", "0.5");
+    CHECK_EVAL("∑(-INFINITY; 0; 2^n)", "2");
+    CHECK_EVAL("summation(∞; 1; 1/2^n)", "1");
+    CHECK_EVAL("summation(-inf; inf; 0.5^abs(n))", "3");
+    CHECK_EVAL("summation(-inf; inf; exp(-n^2))", "1.77263720482665215303");
+    CHECK_EVAL("summation(-inf; inf; 1/(n+0.5)^2)", "9.86960440108935861883");
+    CHECK_EVAL("2*summation(1; inf; 2^-n)", "2");
+    CHECK_EVAL("summation(0; lim(x; inf); 0.5^n)", "2");
+    CHECK_USERFUNC_SET("sumtail(r)=summation(0; inf; r^n)");
+    CHECK_EVAL("sumtail(0.5)", "2");
+    CHECK_EVAL("n=0", "0");
+    CHECK_EVAL("summation(1; inf; 1/n^2)", "1.64493406684822643647");
+    CHECK_EVAL("n", "0");
+    CHECK_EVAL("inf=3", "3");
+    CHECK_EVAL("summation(1; inf; n)", "6");
+    eval->unsetVariable(QStringLiteral("inf"));
+    CHECK_EVAL("n=123", "123");
+    CHECK_EVAL_FAIL("summation(0; inf; (-1)^n)");
+    CHECK_EVAL_FAIL("summation(-inf; inf; n)");
+    CHECK_EVAL_FAIL("summation(0; inf; 1/n^2)");
+    CHECK_EVAL_FAIL("summation(1; inf; 1/(n-5000)^2)");
+    CHECK_EVAL_FAIL("summation(0; inf; 0/(n-5000))");
+    CHECK_EVAL_FAIL("summation(1; inf; 1/n - 2/(n+1))");
+    CHECK_EVAL_FAIL("summation(1; inf; sin(n)/n)");
+    CHECK_EVAL_FAIL("summation(inf; inf; 0)");
+    CHECK_EVAL_FAIL("summation(-inf; -inf; 0)");
+    CHECK_EVAL_FAIL("summation(1; inf[metre]; 0.5^n)");
+    CHECK_EVAL_FAIL("summation(0.5; inf; 0.5^n)");
+
     CHECK_EVAL_FAIL("PRODUCT(-1)");
     CHECK_EVAL("PRODUCT(100;0)", "0");
     CHECK_EVAL("PRODUCT(100;1)", "100");
@@ -5686,6 +5723,82 @@ void test_function_stat()
     CHECK_EVAL_FAIL("randint(1.5)");
     CHECK_EVAL_FAIL("randint(1;2.5)");
     CHECK_EVAL_FAIL("randint(1[metre])");
+}
+
+void test_infinite_summation()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const QScopedValueRollback<Evaluator*> useEvaluator(eval, &evaluator);
+    const QScopedValueRollback<int> precision(Settings::instance()->resultPrecision, 56);
+
+    const auto evaluate = [&](const QString& expression) {
+        evaluator.setExpression(expression);
+        return evaluator.evalNoAssign();
+    };
+    const auto check = [](bool passed, const QString& expression, const QString& details) {
+        ++eval_total_tests;
+        if (!passed) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << qPrintable(expression) << " returned " << qPrintable(details) << endl;
+        }
+    };
+    const auto sum = [](const char* args) {
+        return QString(UnicodeChars::Summation) + QString::fromUtf8(args);
+    };
+    const auto format = Format::Scientific() + Format::Precision(50);
+    for (const auto& [args, formula, approximate] : {
+             std::tuple{"(0; inf; 1/n!)", "e", true},
+             std::tuple{"(1; inf; 1/n²)", "pi^2/6", true},
+             std::tuple{"(0; inf; 1/2^n)", "2", false},
+             std::tuple{"(1; inf; 1/n⁴)", "pi^4/90", true},
+             std::tuple{"(1; inf; (−1)^(n+1)/n)", "ln(2)", true},
+             std::tuple{"(−inf; 0; 2^n)", "2", false},
+             std::tuple{"(−inf; inf; 1/2^abs(n))", "3", false},
+             std::tuple{"(0; inf; exp(-1e-100*n))", "1e100", true},
+             std::tuple{"(0; inf; exp(-1e-60*n))", "1e60", true},
+             std::tuple{"(0; inf; exp(-1e-100*n)*exp(-2e-100*n))", "1e100/3", true},
+             std::tuple{"(0; inf; 2^(-1e-100*n))", "1e100/ln(2)", true}
+         }) {
+        const QString expression = sum(args);
+        const Quantity result = evaluate(expression);
+        const QString error = evaluator.error();
+        const Quantity expected = evaluate(QString::fromLatin1(formula));
+        const bool matches = approximate
+            ? DMath::format(result, format) == DMath::format(expected, format)
+            : result == expected;
+        check(error.isEmpty() && evaluator.error().isEmpty() && result.isReal() && expected.isReal()
+                  && !result.isNan() && !expected.isNan() && matches && result.isApproximate() == approximate,
+              expression, DMath::format(result, format) + QStringLiteral(" (%1 expected) ").arg(
+                  DMath::format(expected, format)) + error);
+    }
+
+    const QString infinity(UnicodeChars::Infinity);
+    for (const auto& [args, negative] : {
+             std::pair{"(1; inf; 1/n)", false},
+             std::pair{"(1; inf; -1/n)", true},
+             std::pair{"(1; inf; 1/n + 1/n^2)", false},
+             std::pair{"(-inf; inf; 1/(abs(n)+1))", false},
+             std::pair{"(1; inf; exp(1e-100*n)/n²)", false},
+             std::pair{"(0; inf; exp(1e-100*n²)/n!)", false}
+         }) {
+        const QString expression = sum(args);
+        const Quantity result = evaluate(expression);
+        check(evaluator.error().isEmpty() && result.isInfinite() && !result.isApproximate()
+                  && result.symbolicExpression() == (negative ? MathDsl::SubOpAl1 + infinity : infinity),
+              expression, DMath::format(result) + evaluator.error());
+    }
+    for (const auto& [args, error] : {
+             std::pair{"(0; inf; (−1)^n)", "divergent series"},
+             std::pair{"(0; inf; exp(-1e-100*n²))", "within the calculation limits"},
+             std::pair{"(0; inf; exp(-1e-100*n)*exp(3*n)*exp(-3*n))", "could not establish convergence"}
+         }) {
+        const QString expression = sum(args);
+        const Quantity result = evaluate(expression);
+        check(result.isNan() && evaluator.error().contains(QLatin1String(error)),
+              expression, DMath::format(result) + evaluator.error());
+    }
 }
 
 void test_function_logic()
@@ -13480,6 +13593,7 @@ int main(int argc, char* argv[])
     test_function_trig();
     test_function_tanh_range();
     test_function_stat();
+    test_infinite_summation();
     test_function_logic();
     test_function_discrete();
     test_function_simplified();

@@ -57,8 +57,10 @@ _sinhfromcoshminus1(
 
   float_create(&tmp);
   float_add(&tmp, x, &c2, digits);
-  float_mul(x, &tmp, x, digits+1);
-  float_sqrt(x, digits+1);
+  float_mul(&tmp, &tmp, x, digits+1);
+  float_sqrt(&tmp, digits+1);
+  /* The caller may change the sign of the result. */
+  float_copy(x, &tmp, EXACT);
   float_free(&tmp);
 }
 

@@ -13,10 +13,10 @@ class Opcode
 public:
     enum  Type { Nop, Load, Ref, Function, List, Add, Sub, Neg, BNot, Mul, Div, Pow,
            Fact, Modulo, IntDiv, LSh, RSh, BAnd, BOr, Conv, Percent, Phasor,
-           UnitRef, Unit, DivUnit, Diff, Integrate, Limit };
+           UnitRef, Unit, DivUnit, Diff, Integrate, Limit, SummationTerm };
 
     Type type;
-    // Calculus opcodes use index to point to the closing Function opcode.
+    // Calculus and SummationTerm opcodes point to the closing Function opcode.
     // DivUnit uses index to record whether the divisor is negated.
     unsigned index;
 
@@ -34,6 +34,7 @@ public:
     {
         switch (type) {
         case Nop: case Load: case Ref: case UnitRef: case Diff: case Integrate: case Limit:
+        case SummationTerm:
             return 0;
         case Neg: case BNot: case Fact: case Percent:
             return 1;

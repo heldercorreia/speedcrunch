@@ -173,6 +173,7 @@ public:
     static HNumber sgn(const HNumber&);
     // EXPONENTIAL FUNCTION AND RELATED
     static HNumber exp(const HNumber&);
+    static HNumber expMinusOne(const HNumber&);
     static HNumber ln(const HNumber&);
     static HNumber lg(const HNumber&);
     static HNumber lb(const HNumber&);
@@ -201,6 +202,8 @@ public:
     static HNumber erf(const HNumber&);
     static HNumber erfc(const HNumber&);
     static HNumber erfi(const HNumber&);
+    static HNumber sumInversePowers(const HNumber& offset, const HNumber& exponent,
+                                    const HNumber& tolerance);
     // PROBABILITY
     static HNumber nCr(const HNumber& n, const HNumber& k);
     static HNumber nPr(const HNumber& n, const HNumber& r);

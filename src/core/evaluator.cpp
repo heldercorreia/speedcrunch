@@ -93,7 +93,8 @@ static bool s_isMassFunctionIdentifier(const QString& identifier)
 static bool s_acceptsInfinity(const QString& identifier)
 {
     return identifier.compare(QLatin1String("hypot"), Qt::CaseInsensitive) == 0
-        || identifier.compare(QLatin1String("rule3"), Qt::CaseInsensitive) == 0;
+        || identifier.compare(QLatin1String("rule3"), Qt::CaseInsensitive) == 0
+        || s_isSummationFunctionIdentifier(identifier);
 }
 
 static bool s_isUpperAsciiLetter(QChar ch)
@@ -5854,6 +5855,7 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
     QStack<unsigned> argGroupStack;
     unsigned argCount = 1;
     QHash<int, int> calculusReferences;
+    QHash<int, int> summationTerms;
     int savedDiffTextLength = 0;
     auto appendFunction = [&](const Token& id, Opcode call, const Token& args = Token()) {
         const auto ref = calculusReferences.constFind(id.pos());
@@ -5869,6 +5871,9 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                 savedDiffTextLength += start.text.size();
             }
         }
+        const auto term = summationTerms.constFind(id.pos());
+        if (term != summationTerms.constEnd() && call.index == 3)
+            m_codes[*term] = Opcode(Opcode::SummationTerm, m_codes.size());
         m_codes.append(call);
     };
 
@@ -6200,6 +6205,12 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                    argHandled = true;
                    syntaxStack.reduce(3, MAX_PRECEDENCE);
                    ++argCount;
+                   if (argCount == 2 && token.asOperator() == Token::ListSeparator
+                       && s_isSummationFunctionIdentifier(id.text())) {
+                       // An infinite sum uses the summand as an expression.
+                       summationTerms.insert(id.pos(), m_codes.size());
+                       m_codes.append(Opcode());
+                   }
 #ifdef EVALUATOR_DEBUG
                    dbg << "\tRule for function argument "
                        << argCount << " \n";
@@ -6836,6 +6847,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
         const Opcode& opcode = m_codes.at(opcodeIndex);
         switch (opcode.type) {
         case Opcode::Nop:
+        case Opcode::SummationTerm:
             break;
         case Opcode::Load: {
             QString constantText = opcode.text;
@@ -6987,9 +6999,12 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             const bool hasIntegrationBounds = functionName == QLatin1String("integrate")
                 && (argumentCount == 3 || argumentCount == 4);
             const bool hasLimitPoint = functionName == QLatin1String("lim") && argumentCount >= 2;
+            const bool hasSummationBounds = argumentCount == 3
+                && s_isSummationFunctionIdentifier(functionName);
             for (int i = 0; i < argumentCount; ++i) {
                 const RenderNode argument = stack.takeLast();
                 const bool isBound = (hasIntegrationBounds && i < 2)
+                    || (hasSummationBounds && i > 0)
                     || (hasLimitPoint && ((argumentCount < 4 && i == 0)
                                          || (argumentCount >= 3 && i == 1)));
                 if (isBound && argument.namedInfinitySign != 0) {
@@ -7507,6 +7522,36 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
             // No operation.
             case Opcode::Nop:
                 break;
+
+            case Opcode::SummationTerm: {
+                const int refKey = stack.count() - 2;
+                const QString name = refs.value(refKey).name;
+                if (m_assignFunc || !s_isSummationFunctionIdentifier(name))
+                    break;
+                const Quantity& lower = stack.at(refKey).value;
+                const Quantity& upper = stack.at(refKey + 1).value;
+                if (!lower.isInfinite() && !upper.isInfinite())
+                    break;
+                if (index <= pc || index >= opcodes.size() || opcodes.at(index).type != Opcode::Function) {
+                    m_error = tr("invalid expression");
+                    return CMath::nan();
+                }
+
+                QString summationError;
+                const Quantity result = SymbolicCalculus::sumInfinite(
+                    *this, opcodes, pc + 1, index, constants, identifiers,
+                    lower, upper, lookupUnit, lookupVariable, &summationError);
+                if (!summationError.isEmpty()) {
+                    m_error = QStringLiteral("<b>%1</b>: ").arg(name) + summationError;
+                    return CMath::nan();
+                }
+                refs.remove(refKey);
+                hasApproximateOperand = lower.isApproximate() || upper.isApproximate();
+                stack.resize(refKey - 1);
+                pushStackValue(result);
+                pc = index;
+                break;
+            }
 
             case Opcode::Diff:
             case Opcode::Integrate:
@@ -9370,6 +9415,9 @@ QString Evaluator::dump()
                 break;
             case Opcode::Limit:
                 code = QString("Limit (end %1)").arg(m_codes.at(i).index);
+                break;
+            case Opcode::SummationTerm:
+                code = QString("SummationTerm (end %1)").arg(m_codes.at(i).index);
                 break;
             case Opcode::List:
                 code = QString("List (%1)").arg(m_codes.at(i).index);

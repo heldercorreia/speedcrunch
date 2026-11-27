@@ -84,10 +84,33 @@ General
 
     Alias: ``∑(start; end; expression)``.
 
-    Example::
+    Examples::
 
         summation(1; 10; 2+n)
         = 75
+
+        summation(0; inf; 0.5^n)
+        = 2
+
+        summation(-inf; inf; 0.5^abs(n))
+        = 3
+
+    Use ``-inf`` or ``inf`` for an infinite bound. You can also type
+    ``-∞`` or ``∞``. Reversing the bounds gives the same sum. If both
+    bounds are infinite, SpeedCrunch checks each side on its own.
+    If the two sides grow without bound in opposite directions, the sum
+    gives an error.
+    Two bounds at the same infinity give an error. With automatic input
+    adjustments on, the result display shows infinite bounds with ``∞``.
+
+    Infinite sums support some real series without units, including geometric
+    series, reciprocal powers, reciprocal factorials, and Gaussian series.
+    For example, ``summation(1; inf; 1/n^2)`` gives about
+    ``1.64493406684822643647``. The harmonic series
+    ``summation(1; inf; 1/n)`` grows without bound and returns ``∞``.
+    If the partial sums swing back and forth without settling on a
+    value, as in ``summation(0; inf; (-1)^n)``, SpeedCrunch gives an
+    error. It also gives an error when it cannot determine the result.
 
 .. function:: product(x1; x2; ...)
 

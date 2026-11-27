@@ -36,8 +36,8 @@ private slots:
     void result_display_keeps_comments_literal();
     void symbolic_derivative_is_displayed_and_copied();
     void numerical_integral_is_marked_and_copied();
-    void integration_infinity_display_follows_input_adjustments_data();
-    void integration_infinity_display_follows_input_adjustments();
+    void infinite_bounds_display_follows_input_adjustments_data();
+    void infinite_bounds_display_follows_input_adjustments();
     void integration_history_updates_infinity_display();
     void mathml_export_preserves_history_and_math();
     void mathml_export_typesets_hypot();
@@ -88,7 +88,7 @@ void TestDisplayUi::mathml_export_preserves_history_and_math()
     session.setHistoryLimit(0);
     const QString note = QStringLiteral("?  <b>Keep this</b> &  its spacing");
     const QString source = QStringLiteral(
-        "lim(sin(x)/x;0;-1) + integrate(x^2;x;0;inf) + diff(x^3;x;2) + summation(1;10;1/n^2)");
+        "lim(sin(x)/x;0;-1) + integrate(x^2;x;0;inf) + diff(x^3;x;2) + summation(1;inf;1/n^2)");
     HistoryEntry oldest(source + QLatin1Char(' ') + note, Quantity(1));
     oldest.setRenderedLines({source, QStringLiteral("= √2/3"), QStringLiteral("≈ 0.4714")});
     session.addHistoryEntry(oldest);
@@ -156,6 +156,7 @@ void TestDisplayUi::mathml_export_preserves_history_and_math()
     QVERIFY(keptApproximateMarker);
     QVERIFY(structuredRootInResult);
     QVERIFY(unitInResult);
+    QCOMPARE(print.count(QStringLiteral("<mo>%1</mo>").arg(UnicodeChars::Infinity)), 2);
     for (const QString& tag : {QStringLiteral("mfrac"), QStringLiteral("msup"), QStringLiteral("mtable"),
                                QStringLiteral("munder"), QStringLiteral("msubsup"), QStringLiteral("munderover")}) {
         QVERIFY2(mathElements.contains(tag), qPrintable(tag));
@@ -313,14 +314,14 @@ void TestDisplayUi::numerical_integral_is_marked_and_copied()
     QCOMPARE(session->historyEntryAtRef(index + 1).result(), Quantity(1));
 }
 
-void TestDisplayUi::integration_infinity_display_follows_input_adjustments_data()
+void TestDisplayUi::infinite_bounds_display_follows_input_adjustments_data()
 {
     QTest::addColumn<bool>("adjustments");
     QTest::newRow("on") << true;
     QTest::newRow("off") << false;
 }
 
-void TestDisplayUi::integration_infinity_display_follows_input_adjustments()
+void TestDisplayUi::infinite_bounds_display_follows_input_adjustments()
 {
     QFETCH(bool, adjustments);
     Settings::instance()->automaticInputAdjustments = adjustments;
@@ -356,8 +357,10 @@ void TestDisplayUi::integration_infinity_display_follows_input_adjustments()
 
     verifyCalculation(QStringLiteral("integrate(exp(-x); 0; inf) ? inf"), Quantity(1), adjustments);
     verifyCalculation(QStringLiteral("integrate(exp(x); x; -INF; 0)"), Quantity(1), adjustments);
+    verifyCalculation(QStringLiteral("summation(-INF; inf; 0.5^abs(n))"), Quantity(3), adjustments);
     verifyCalculation(QStringLiteral("inf=2"), Quantity(2), false);
     verifyCalculation(QStringLiteral("integrate(x; 0; inf)"), Quantity(2), false);
+    verifyCalculation(QStringLiteral("summation(1; inf; n)"), Quantity(3), false);
 }
 
 void TestDisplayUi::integration_history_updates_infinity_display()

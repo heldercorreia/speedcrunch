@@ -5,6 +5,7 @@
 
 #include "core/anglemode.h"
 #include "core/evaluator.h"
+#include "core/mathdsl.h"
 #include "core/numericalintegration.h"
 #include "core/regexpatterns.h"
 #include "core/settings.h"
@@ -35,6 +36,8 @@ constexpr int MaxPasses = 4;
 constexpr int PassWork = 20000;
 constexpr int CandidateWork = 4000;
 constexpr int MaxCommonFactors = 8;
+constexpr int MaxSeriesTerms = 4096;
+const QString SummationIndex = QStringLiteral("n");
 
 struct Failure {
     QString message;
@@ -353,6 +356,8 @@ public:
         return resultValue(differentiate(call, 0));
     }
 
+    Quantity sumInfinite(int first, int end, const Quantity& lower, const Quantity& upper);
+
     void refineRule3(int first, int end, Quantity& result)
     {
         m_readingProportion = true;
@@ -425,6 +430,54 @@ private:
     struct PowerKernel {
         Expr base;
         Expr exponent;
+    };
+
+    struct SeriesPolynomial {
+        HNumber initial;
+        HNumber linear;
+        HNumber quadratic;
+    };
+
+    struct SeriesPower {
+        HNumber offset;
+        HNumber exponent;
+        HNumber step;
+    };
+
+    struct SeriesRatio {
+        HNumber value = 1;
+        HNumber logMagnitude = 0;
+        HNumber largestLogTerm = 0;
+        bool lostLogTerm = false;
+
+        void multiplyBy(const HNumber& factor, const HNumber& logTerm)
+        {
+            value *= factor;
+            const HNumber combined = logMagnitude + logTerm;
+            // Check if rounding hid a contribution before treating a zero log as exact.
+            if (!logMagnitude.isZero() && !logTerm.isZero()
+                && (combined == logMagnitude || combined == logTerm
+                    || (combined.isZero() && logMagnitude != -logTerm))) {
+                lostLogTerm = true;
+            }
+            logMagnitude = combined;
+            largestLogTerm = qMax(largestLogTerm, HMath::abs(logTerm));
+        }
+
+        bool isOne() const
+        {
+            return value == 1 && logMagnitude.isZero() && !lostLogTerm;
+        }
+    };
+
+    struct Series {
+        HNumber coefficient = 1;
+        HNumber initialPowerFactors = 1;
+        SeriesRatio ratio;
+        SeriesRatio ratioStep;
+        std::optional<HNumber> factorialIndex;
+        QVector<SeriesPower> powers;
+        int prefixLength = 0;
     };
 
     struct Endpoint {
@@ -513,6 +566,17 @@ private:
     std::optional<LimitEstimate> estimateLimit(Expr raw, const LimitPoint& point, LimitPath& path);
 
     CalculusResult integrate(int first, int nesting);
+    HNumber seriesConstant(Expr expression);
+    Expr normalizeSeriesPolynomial(Expr expression, const HNumber& start, int direction);
+    SeriesPolynomial seriesPolynomial(Expr expression, const HNumber& start, int direction);
+    void seriesFactor(Series& series, Expr expression, const HNumber& start, int direction,
+                      int exponentSign = 1);
+    static int seriesGrowth(const SeriesRatio& ratio);
+    Quantity sumSeries(Expr expression, const HNumber& start, int direction, const HNumber& tolerance);
+    Quantity sumSeriesTerms(const Series& series, const HNumber& tolerance);
+    static Quantity addSeries(const Quantity& left, const Quantity& right);
+    HNumber sumAlternatingPowers(const SeriesPower& power, const HNumber& tolerance);
+    std::optional<HNumber> sumReciprocalDifference(const HNumber& a, const HNumber& b);
     Bound readBound(Span span, int nesting);
     Expr antiderivative(Expr expression, const QString& variable, int depth = 0);
     std::optional<PowerKernel> powerKernel(Expr expression);
@@ -553,6 +617,9 @@ private:
     int m_remainingWork = MaxWork;
     bool m_samplingDomain = false;
     bool m_readingProportion = false;
+    bool m_readingSummation = false;
+    bool m_approximateSum = false;
+    HNumber m_sumError = 0;
     Expr m_zero;
     Expr m_one;
     Expr m_minusOne = NoExpression;
@@ -565,6 +632,16 @@ private:
     [[noreturn]] static void limitExceeded()
     {
         throw Failure{tr("symbolic calculus limit exceeded")};
+    }
+
+    [[noreturn]] static void unknownConvergence()
+    {
+        throw Failure{tr("could not establish convergence for the infinite bounds")};
+    }
+
+    [[noreturn]] static void invalidSeriesTerm()
+    {
+        throw Failure{tr("invalid term in infinite summation")};
     }
 
     void spend(int work = 1)
@@ -690,7 +767,7 @@ private:
         for (int pc = first; pc < end; ++pc) {
             spend();
             const Opcode& opcode = m_opcodes.at(pc);
-            if (opcode.type == Opcode::Nop)
+            if (opcode.type == Opcode::Nop || opcode.type == Opcode::SummationTerm)
                 continue;
             if (opcode.isCalculus()) {
                 const int close = callEnd(pc, end);
@@ -862,8 +939,11 @@ private:
 
             switch (opcode.type) {
             case Opcode::Nop:
+            case Opcode::SummationTerm:
                 break;
             case Opcode::Diff: {
+                if (m_readingSummation)
+                    unknownConvergence();
                 if (m_readingProportion)
                     throw Failure{};
                 const int end = callEnd(pc, span.end);
@@ -875,6 +955,8 @@ private:
             }
             case Opcode::Integrate:
             case Opcode::Limit: {
+                if (m_readingSummation)
+                    unknownConvergence();
                 if (m_readingProportion)
                     throw Failure{};
                 const int end = callEnd(pc, span.end);
@@ -914,6 +996,10 @@ private:
             }
             case Opcode::Ref: {
                 QString name = m_identifiers.value(opcode.index);
+                if (m_readingSummation) {
+                    stack.append(reference(name));
+                    break;
+                }
                 if (m_readingProportion) {
                     const auto binding = m_lookupVariable(name);
                     if (binding)
@@ -938,6 +1024,8 @@ private:
                 break;
             }
             case Opcode::UnitRef: {
+                if (m_readingSummation)
+                    invalidSeriesTerm();
                 const QString name = m_identifiers.value(opcode.index);
                 Quantity unit;
                 if (!m_lookupUnit(name, &unit))
@@ -957,6 +1045,12 @@ private:
             }
             case Opcode::Neg:
                 stack.append(make(Opcode::Neg, {stack.takeLast()}));
+                break;
+            case Opcode::Fact:
+                if (!m_readingSummation)
+                    throw Failure{limitApproximation ? tr("unsupported expression in limit")
+                                                     : tr("unsupported expression in symbolic differentiation")};
+                stack.append(make(Opcode::Fact, {stack.takeLast()}));
                 break;
             case Opcode::Add: case Opcode::Sub: case Opcode::Mul: case Opcode::Div:
             case Opcode::Pow: case Opcode::Unit: {
@@ -984,15 +1078,18 @@ private:
                 const auto rule = functionRules().constFind(identifier);
                 const bool limitFunction = limitApproximation && (identifier == QLatin1String("floor")
                     || identifier == QLatin1String("ceil") || identifier == QLatin1String("gamma"));
-                if (rule == functionRules().constEnd() && !limitFunction)
+                const bool summationFunction = m_readingSummation && identifier == QLatin1String("gamma");
+                if (rule == functionRules().constEnd() && !limitFunction && !summationFunction)
                     throw Failure{tr("unsupported function %1").arg(name.toHtmlEscaped())};
-                if ((limitFunction ? 1 : rule->arity) != count - 1)
+                if ((limitFunction || summationFunction ? 1 : rule->arity) != count - 1)
                     throw Failure{tr("wrong number of arguments to %1").arg(name.toHtmlEscaped())};
                 stack[first] = make(Opcode::Function, stack.sliced(first + 1, count - 1), identifier);
                 stack.resize(first + 1);
                 break;
             }
             default:
+                if (m_readingSummation)
+                    unknownConvergence();
                 throw Failure{limitApproximation ? tr("unsupported expression in limit")
                                                  : tr("unsupported expression in symbolic differentiation")};
             }
@@ -3027,6 +3124,15 @@ HNumber Calculus::magnitude(Expr expression, const QString& variable, const HNum
     case Opcode::Ref:
         if (!variable.isEmpty() && key.text == variable)
             return x;
+        if (m_readingSummation) {
+            const auto binding = m_lookupVariable(key.text);
+            if (!binding || binding->isCollection() || !binding->isReal() || binding->isNan()
+                || binding->hasUnit() || binding->hasDimension()) {
+                invalidSeriesTerm();
+            }
+            m_approximateSum |= binding->isApproximate();
+            return binding->numericValue().real;
+        }
         if (key.text == QStringLiteral("π"))
             return HMath::pi();
         if (key.text == QLatin1String("e"))
@@ -3053,9 +3159,17 @@ HNumber Calculus::magnitude(Expr expression, const QString& variable, const HNum
         return first;
     switch (key.type) {
     case Opcode::Neg: return -first;
+    case Opcode::Fact: return HMath::factorial(first);
     case Opcode::Sub: return first - at(1);
     case Opcode::Div: return first / at(1);
-    case Opcode::Pow: return HMath::raise(first, at(1));
+    case Opcode::Pow: {
+        const HNumber exponent = at(1);
+        if (m_readingSummation && first.isNegative() && !exponent.isInteger()) {
+            const Quantity value = DMath::raise(Quantity(first), Quantity(exponent));
+            return value.isReal() ? value.numericValue().real : HMath::nan();
+        }
+        return HMath::raise(first, exponent);
+    }
     case Opcode::Add: case Opcode::Mul: case Opcode::Unit: {
         HNumber result = first;
         for (int i = 1; i < key.children.size(); ++i)
@@ -4922,6 +5036,446 @@ CalculusResult Calculus::limit(int first, int nesting)
     throw Failure{tr("unable to determine limit")};
 }
 
+HNumber Calculus::seriesConstant(Expr expression)
+{
+    const HNumber value = magnitude(expression);
+    if (value.isNan())
+        invalidSeriesTerm();
+    return value;
+}
+
+Expr Calculus::normalizeSeriesPolynomial(Expr expression, const HNumber& start, int direction)
+{
+    spend();
+    if (!dependsOn(expression, SummationIndex)) {
+        const HNumber value = seriesConstant(expression);
+        return node(expression).number ? expression : scalarLiteral(value);
+    }
+
+    const Key& key = node(expression).key;
+    switch (key.type) {
+    case Opcode::Ref:
+        return expression;
+    case Opcode::Div:
+        if (dependsOn(key.children.at(1), SummationIndex))
+            unknownConvergence();
+        break;
+    case Opcode::Pow: {
+        const Expr exponent = key.children.at(1);
+        if (dependsOn(exponent, SummationIndex))
+            unknownConvergence();
+        const HNumber value = seriesConstant(exponent);
+        if (!value.isPositive() || !value.isInteger())
+            unknownConvergence();
+        break;
+    }
+    case Opcode::Function: {
+        if (key.text != QLatin1String("abs"))
+            unknownConvergence();
+        const Expr argument = normalizeSeriesPolynomial(key.children.at(0), start, direction);
+        const SeriesPolynomial part = seriesPolynomial(argument, start, direction);
+        const bool crossesZero = !part.initial.isZero() && !part.linear.isZero()
+            && part.initial.isNegative() != part.linear.isNegative();
+        if (!part.quadratic.isZero() || crossesZero)
+            unknownConvergence();
+        return part.initial < 0 || (part.initial.isZero() && part.linear < 0)
+            ? negate(argument) : argument;
+    }
+    case Opcode::Neg: case Opcode::Add: case Opcode::Sub: case Opcode::Mul:
+        break;
+    default:
+        unknownConvergence();
+    }
+
+    QVector<Expr> children;
+    for (Expr child : key.children)
+        children.append(normalizeSeriesPolynomial(child, start, direction));
+    return rebuild(key, children);
+}
+
+Calculus::SeriesPolynomial Calculus::seriesPolynomial(Expr expression, const HNumber& start,
+                                                      int direction)
+{
+    const Expr normalized = normalizeSeriesPolynomial(expression, start, direction);
+    const auto coefficients = scaledPolynomial(normalized, SummationIndex);
+    if (!coefficients || coefficients->size() > 3)
+        unknownConvergence();
+    const HNumber quadratic = seriesConstant(coefficients->value(2, m_zero));
+    const HNumber initial = magnitude(normalized, SummationIndex, start);
+    const HNumber linear = (seriesConstant(coefficients->value(1, m_zero))
+        + quadratic * start * HNumber(2)) * HNumber(direction);
+    if (initial.isNan() || linear.isNan())
+        invalidSeriesTerm();
+    return {initial, linear, quadratic};
+}
+
+void Calculus::seriesFactor(Series& series, Expr expression, const HNumber& start, int direction,
+                            int exponentSign)
+{
+    spend();
+    if (!dependsOn(expression, SummationIndex)) {
+        const HNumber value = seriesConstant(expression);
+        series.coefficient *= exponentSign > 0 ? value : HNumber(1) / value;
+        if (series.coefficient.isNan())
+            invalidSeriesTerm();
+        return;
+    }
+
+    const Key& key = node(expression).key;
+    if (key.type == Opcode::Neg) {
+        series.coefficient = -series.coefficient;
+        seriesFactor(series, key.children.at(0), start, direction, exponentSign);
+        return;
+    }
+    if (key.type == Opcode::Mul || (key.type == Opcode::Div && exponentSign > 0)) {
+        seriesFactor(series, key.children.at(0), start, direction, exponentSign);
+        for (int i = 1; i < key.children.size(); ++i)
+            seriesFactor(series, key.children.at(i), start, direction, key.type == Opcode::Div ? -1 : exponentSign);
+        return;
+    }
+
+    const bool gamma = key.type == Opcode::Function && key.text == QLatin1String("gamma");
+    if (key.type == Opcode::Fact || gamma) {
+        if (exponentSign > 0 || series.factorialIndex)
+            unknownConvergence();
+        const SeriesPolynomial part = seriesPolynomial(key.children.at(0), start, direction);
+        const HNumber index = part.initial - (gamma ? 1 : 0);
+        if (!index.isInteger() || index < 0)
+            invalidSeriesTerm();
+        if (!part.quadratic.isZero() || part.linear != 1)
+            unknownConvergence();
+        series.factorialIndex = index;
+        series.coefficient /= HMath::factorial(index);
+        return;
+    }
+
+    const bool natural = key.type == Opcode::Function && key.text == QLatin1String("exp");
+    if (natural || (key.type == Opcode::Pow && !dependsOn(key.children.at(0), SummationIndex))) {
+        const SeriesPolynomial part = seriesPolynomial(key.children.at(natural ? 0 : 1), start, direction);
+        const HNumber base = natural ? HMath::e() : seriesConstant(key.children.at(0));
+        if (base.isZero()) {
+            if (exponentSign < 0 || part.initial <= 0 || part.linear < 0 || part.quadratic < 0)
+                invalidSeriesTerm();
+            series.coefficient = 0;
+            return;
+        }
+        if (base.isNegative() && (!part.initial.isInteger() || !part.linear.isInteger()
+            || !part.quadratic.isInteger())) {
+            invalidSeriesTerm();
+        }
+        const auto power = [&](const HNumber& exponent, const HNumber& rate) {
+            return natural || !exponent.isInteger()
+                ? HMath::exp(rate) : HMath::raise(base, exponent);
+        };
+        const HNumber logBase = natural ? HNumber(1) : HMath::ln(HMath::abs(base));
+        const HNumber initial = part.initial * HNumber(exponentSign);
+        const HNumber step = (part.linear + part.quadratic) * HNumber(exponentSign);
+        const HNumber change = part.quadratic * HNumber(2 * exponentSign);
+        const HNumber logStep = logBase * step;
+        const HNumber logChange = logBase * change;
+        series.coefficient *= power(initial, logBase * initial);
+        series.ratio.multiplyBy(power(step, logStep), logStep);
+        series.ratioStep.multiplyBy(power(change, logChange), logChange);
+        return;
+    }
+
+    Expr base = expression;
+    HNumber exponent = exponentSign;
+    if (key.type == Opcode::Pow && !dependsOn(key.children.at(1), SummationIndex)) {
+        base = key.children.at(0);
+        exponent *= seriesConstant(key.children.at(1));
+    } else if (key.type == Opcode::Function
+               && (key.text == QLatin1String("sqrt") || key.text == QLatin1String("cbrt"))) {
+        base = key.children.at(0);
+        exponent /= key.text == QLatin1String("sqrt") ? 2 : 3;
+    }
+    const SeriesPolynomial part = seriesPolynomial(base, start, direction);
+    if (!part.quadratic.isZero() || part.linear.isZero())
+        unknownConvergence();
+    const HNumber offset = part.initial / part.linear;
+    if (offset.isNan())
+        invalidSeriesTerm();
+    if (offset <= 0) {
+        if (offset.isInteger() && exponent <= 0)
+            invalidSeriesTerm();
+        const HNumber prefixLength = HMath::floor(-offset) + 1;
+        if (prefixLength > MaxSeriesTerms)
+            unknownConvergence();
+        series.prefixLength = qMax(series.prefixLength, prefixLength.toInt());
+        return;
+    }
+    if (part.initial < 0 && !exponent.isInteger())
+        unknownConvergence();
+    if (exponent.isZero())
+        return;
+    series.initialPowerFactors *= HMath::raise(part.initial, exponent);
+    for (SeriesPower& power : series.powers) {
+        if (power.offset == offset) {
+            power.exponent += exponent;
+            power.step = 0;
+            return;
+        }
+    }
+    series.powers.append({offset, exponent, part.linear});
+}
+
+HNumber Calculus::sumAlternatingPowers(const SeriesPower& power, const HNumber& tolerance)
+{
+    QVector<HNumber> differences;
+    HNumber weight("0.5");
+    while (true) {
+        spend();
+        const HNumber x = power.offset + HNumber(differences.size());
+        differences.append(HMath::raise(power.offset / x, -power.exponent));
+        if (weight <= tolerance / HNumber(2))
+            break;
+        weight /= 2;
+    }
+    // Euler's transform uses positive differences of decreasing inverse powers.
+    // Each difference is at most one, so the remaining weights bound the tail.
+    HNumber sum = 0;
+    weight = HNumber("0.5");
+    for (int size = differences.size(); size > 0; --size) {
+        sum += weight * differences.constFirst();
+        weight /= 2;
+        spend(size);
+        for (int i = 0; i + 1 < size; ++i)
+            differences[i] -= differences.at(i + 1);
+    }
+    return sum;
+}
+
+int Calculus::seriesGrowth(const SeriesRatio& ratio)
+{
+    if (ratio.logMagnitude.isNan())
+        invalidSeriesTerm();
+    if (ratio.logMagnitude.isZero()) {
+        if (ratio.lostLogTerm || HMath::abs(ratio.value) != 1)
+            unknownConvergence();
+        return 0;
+    }
+    // A small remainder after cancellation can be rounding noise.
+    const HNumber logTolerance = HMath::raise(HNumber(10), 8 - DECPRECISION);
+    if (HMath::abs(ratio.logMagnitude) < ratio.largestLogTerm * logTolerance)
+        unknownConvergence();
+    return ratio.logMagnitude.isNegative() ? -1 : 1;
+}
+
+Quantity Calculus::sumSeriesTerms(const Series& series, const HNumber& tolerance)
+{
+    HNumber term = series.coefficient * series.initialPowerFactors;
+    if (term.isNan() || series.ratio.value.isNan() || series.ratioStep.value.isNan())
+        invalidSeriesTerm();
+    if (term.isZero())
+        return 0;
+    const auto divergence = [&] {
+        if (series.ratio.value < 0)
+            throw Failure{tr("divergent series")};
+        return term.isNegative() ? -Quantity::infinity() : Quantity::infinity();
+    };
+    const int stepGrowth = seriesGrowth(series.ratioStep);
+    if (stepGrowth > 0)
+        return divergence();
+
+    if (!series.factorialIndex && stepGrowth == 0) {
+        const int growth = seriesGrowth(series.ratio);
+        if (growth > 0)
+            return divergence();
+        if (series.powers.isEmpty() && growth < 0) {
+            const HNumber gap = HNumber(1) - series.ratio.value;
+            // Subtracting a ratio near one can lose most of the denominator's digits.
+            if (series.ratio.value.isPositive()
+                && (gap <= 0 || gap.decimalExponent() < DECPRECISION - MATHPRECISION + 8)) {
+                m_approximateSum = true;
+                return term / -HMath::expMinusOne(series.ratio.logMagnitude);
+            }
+            return term / gap;
+        }
+
+        if (growth == 0) {
+            const bool alternating = series.ratio.value.isNegative();
+            HNumber exponent = 0;
+            for (const SeriesPower& power : series.powers)
+                exponent += power.exponent;
+            if (exponent >= (alternating ? 0 : -1))
+                return divergence();
+            if (series.powers.size() == 1) {
+                const SeriesPower& power = series.powers.constFirst();
+                const HNumber factor = alternating ? sumAlternatingPowers(power, tolerance)
+                    : HMath::sumInversePowers(power.offset, -power.exponent, tolerance);
+                const HNumber value = term * factor;
+                m_approximateSum = true;
+                m_sumError += tolerance * HMath::abs(value);
+                return value;
+            }
+            if (!alternating && series.powers.size() == 2
+                && series.powers.at(0).exponent == -1 && series.powers.at(1).exponent == -1) {
+                const HNumber& a = series.powers.at(0).offset;
+                const HNumber& b = series.powers.at(1).offset;
+                if (const auto difference = sumReciprocalDifference(a, b))
+                    return term * a * b * *difference / (b - a);
+            }
+            unknownConvergence();
+        }
+    }
+
+    HNumber sum = 0;
+    HNumber ratio = series.ratio.value;
+    for (int i = 0; i < MaxSeriesTerms; ++i) {
+        spend();
+        sum += term;
+        HNumber nextRatio = ratio;
+        HNumber upperRatio = HMath::abs(nextRatio);
+        if (series.factorialIndex) {
+            const HNumber divisor = *series.factorialIndex + (i + 1);
+            upperRatio /= divisor;
+            nextRatio /= divisor;
+        }
+        for (const SeriesPower& power : series.powers) {
+            const HNumber x = power.offset + i;
+            const HNumber powerRatio = HMath::raise(HNumber(1) + HNumber(1) / x, power.exponent);
+            nextRatio *= powerRatio;
+            if (power.exponent > 0)
+                upperRatio *= powerRatio;
+        }
+        term *= nextRatio;
+        if (sum.isNan() || term.isNan() || upperRatio.isNan())
+            break;
+        // Future ratios stay below upperRatio once it is less than one.
+        if (upperRatio < 1
+            && HMath::abs(term) <= tolerance * HMath::abs(sum) * (HNumber(1) - upperRatio)) {
+            m_approximateSum = true;
+            m_sumError += HMath::abs(term) / (HNumber(1) - upperRatio);
+            return sum;
+        }
+        ratio *= series.ratioStep.value;
+    }
+    return HMath::nan(TooExpensive);
+}
+
+std::optional<HNumber> Calculus::sumReciprocalDifference(const HNumber& a, const HNumber& b)
+{
+    const HNumber lo = qMin(a, b);
+    const HNumber shift = HMath::abs(b - a);
+    if (!shift.isInteger() || shift > MaxSeriesTerms || (shift.isZero() && lo + 1 == lo))
+        return std::nullopt;
+
+    // The common terms cancel, leaving only the terms before the later start.
+    HNumber sum = 0;
+    const int count = shift.toInt();
+    for (int i = 0; i < count; ++i) {
+        spend();
+        sum += HNumber(1) / (lo + i);
+    }
+    return a <= b ? sum : -sum;
+}
+
+Quantity Calculus::addSeries(const Quantity& left, const Quantity& right)
+{
+    if (left.isNan() || right.isNan())
+        return DMath::nan();
+    if (left.isInfinite() && right.isInfinite()
+        && left.symbolicExpression() != right.symbolicExpression()) {
+        unknownConvergence();
+    }
+    if (left.isInfinite())
+        return left;
+    if (right.isInfinite())
+        return right;
+    return left + right;
+}
+
+Quantity Calculus::sumSeries(Expr expression, const HNumber& start, int direction, const HNumber& tolerance)
+{
+    spend();
+    const Key& key = node(expression).key;
+    if (key.type == Opcode::Add || key.type == Opcode::Sub) {
+        if (key.type == Opcode::Sub && node(key.children.at(0)).key.type == Opcode::Div
+            && node(key.children.at(1)).key.type == Opcode::Div) {
+            Series a;
+            Series b;
+            seriesFactor(a, key.children.at(0), start, direction);
+            seriesFactor(b, key.children.at(1), start, direction);
+            const auto simpleReciprocal = [](const Series& part) {
+                return !part.prefixLength && !part.factorialIndex && part.ratio.isOne() && part.ratioStep.isOne()
+                    && part.powers.size() == 1 && part.powers.constFirst().exponent == -1
+                    && !part.powers.constFirst().step.isZero();
+            };
+            if (simpleReciprocal(a) && simpleReciprocal(b)) {
+                const SeriesPower& aPower = a.powers.constFirst();
+                const SeriesPower& bPower = b.powers.constFirst();
+                const HNumber coefficient = a.coefficient / aPower.step;
+                if (!coefficient.isNan() && coefficient == b.coefficient / bPower.step) {
+                    if (const auto difference = sumReciprocalDifference(aPower.offset, bPower.offset))
+                        return coefficient * *difference;
+                }
+            }
+        }
+        const Quantity left = sumSeries(key.children.at(0), start, direction, tolerance);
+        const Quantity right = sumSeries(key.children.at(1), start, direction, tolerance);
+        return addSeries(left, key.type == Opcode::Add ? right : -right);
+    }
+    if (key.type == Opcode::Neg)
+        return -sumSeries(key.children.at(0), start, direction, tolerance);
+    Series series;
+    seriesFactor(series, expression, start, direction);
+    HNumber prefix = 0;
+    if (series.prefixLength) {
+        for (int i = 0; i < series.prefixLength; ++i) {
+            spend();
+            const HNumber term = magnitude(expression, SummationIndex, start + HNumber(i * direction));
+            if (term.isNan())
+                invalidSeriesTerm();
+            prefix += term;
+        }
+        const HNumber tailStart = start + HNumber(series.prefixLength * direction);
+        if (tailStart == start)
+            unknownConvergence();
+        series = Series{};
+        seriesFactor(series, expression, tailStart, direction);
+        if (series.prefixLength)
+            unknownConvergence();
+    }
+    return addSeries(Quantity(prefix), sumSeriesTerms(series, tolerance));
+}
+
+Quantity Calculus::sumInfinite(int first, int end, const Quantity& lower, const Quantity& upper)
+{
+    const auto sign = [](const Quantity& bound) {
+        if (bound.hasDimension() || bound.hasUnit() || (!bound.isInfinite() && !bound.isInteger()))
+            throw Failure{tr("summation bounds must be dimensionless integers or infinity")};
+        if (!bound.isInfinite())
+            return 0;
+        return bound.symbolicExpression().startsWith(MathDsl::SubOpAl1) ? -1 : 1;
+    };
+    const int lowerSign = sign(lower);
+    const int upperSign = sign(upper);
+    if (lowerSign == upperSign)
+        throw Failure{tr("invalid infinite summation bounds")};
+    if (end - first > MaxScalarOpcodes)
+        limitExceeded();
+
+    m_readingSummation = true;
+    const HMath::ScopedExtraPrecision precision(16);
+    const Expr expression = readExpression({first, end}, 0);
+    const int precisionDigits = Settings::instance()->resultPrecision;
+    const int digits = qBound(28, precisionDigits < 0 ? 34 : qMin(precisionDigits, DECPRECISION) + 6,
+                              DECPRECISION - 12);
+    const HNumber tolerance = HMath::raise(HNumber(10), -digits);
+    const HNumber tailTolerance = tolerance / HNumber(10000);
+    Quantity result = lowerSign && upperSign
+        ? addSeries(sumSeries(expression, 0, 1, tailTolerance), sumSeries(expression, -1, -1, tailTolerance))
+        : sumSeries(expression, (lowerSign ? upper : lower).numericValue().real,
+                    lowerSign ? lowerSign : upperSign, tailTolerance);
+    if (result.isInfinite())
+        return result;
+    if (result.isNan() || m_sumError > tolerance * qMax(HNumber(1), HMath::abs(result.numericValue().real)))
+        throw Failure{tr("numerical summation did not converge within the calculation limits")};
+    if (m_approximateSum)
+        result.markApproximate();
+    return result;
+}
+
 CalculusResult Calculus::integrate(int first, int nesting)
 {
     if (nesting >= MaxDepth)
@@ -5168,6 +5722,22 @@ Quantity SymbolicCalculus::evaluate(const Evaluator& evaluator, const QVector<Op
     try {
         return Calculus(evaluator, opcodes, constants, identifiers, evalSpan,
                         lookupUnit, lookupVariable).evaluate(first);
+    } catch (const Failure& failure) {
+        *error = failure.message;
+        return DMath::nan();
+    }
+}
+
+Quantity SymbolicCalculus::sumInfinite(const Evaluator& evaluator, const QVector<Opcode>& opcodes,
+                                     int first, int end, const QVector<Quantity>& constants,
+                                     const QStringList& identifiers, const Quantity& lower,
+                                     const Quantity& upper, const UnitLookup& lookupUnit,
+                                     const VariableLookup& lookupVariable, QString* error)
+{
+    try {
+        const EvaluateSpan evalSpan;
+        return Calculus(evaluator, opcodes, constants, identifiers, evalSpan,
+                        lookupUnit, lookupVariable).sumInfinite(first, end, lower, upper);
     } catch (const Failure& failure) {
         *error = failure.message;
         return DMath::nan();

@@ -799,9 +799,9 @@ private:
     Box summation(const QList<Expression>& args, Style style) const
     {
         const Style inner = style.scriptStyle();
-        Box lower = join(identifier(QStringLiteral("n"), inner), QString(MathDsl::Equals), render(args[0], inner),
+        Box lower = join(identifier(QStringLiteral("n"), inner), QString(MathDsl::Equals), bound(args[0], inner),
                          em(inner) * 0.12, inner);
-        Box out = stack(bigOperator(UnicodeChars::Summation, style), render(args[1], inner), std::move(lower), style);
+        Box out = stack(bigOperator(UnicodeChars::Summation, style), bound(args[1], inner), std::move(lower), style);
         out.add(operatorBody(args[2], style), out.width + em(style) * 0.15);
         return out;
     }

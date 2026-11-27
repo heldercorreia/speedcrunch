@@ -1495,6 +1495,13 @@ HNumber HMath::exp(const HNumber& x)
     return result;
 };
 
+HNumber HMath::expMinusOne(const HNumber& x)
+{
+    HNumber result;
+    call1Arg(result.d, x.d, float_expminus1);
+    return result;
+}
+
 /**
  * Returns the natural logarithm of x.
  * If x is non positive, returns NaN.
@@ -1788,6 +1795,43 @@ HNumber HMath::nCr(const HNumber& n, const HNumber& r)
 HNumber HMath::nPr(const HNumber& n, const HNumber& r)
 {
     return factorial(n, (n-r+1));
+}
+
+HNumber HMath::sumInversePowers(const HNumber& offset, const HNumber& exponent,
+                                 const HNumber& tolerance)
+{
+    if (!offset.isPositive() || !(exponent > 1))
+        return nan(OutOfDomain);
+
+    // Sum (offset / (offset + k))^exponent. Shift the tail away from zero
+    // so that the Euler–Maclaurin corrections decrease quickly (DLMF 25.11.7).
+    HNumber sum = 0;
+    HNumber x = offset;
+    HNumber term = 1;
+    while (x < 64) {
+        sum += term;
+        x += 1;
+        term = raise(offset / x, exponent);
+    }
+    sum += term * (x / (exponent - 1) + HNumber("0.5"));
+    HNumber derivative = term * (exponent / x) / 2;
+    for (int order = 1; order <= MAXBERNOULLIIDX; ++order) {
+        HNumber bernoulli;
+        float_div(&bernoulli.d->fnum, &cBernoulliNum[order - 1], &cBernoulliDen[order - 1],
+                  evaluationPrecision());
+        roundSetError(bernoulli.d);
+        const HNumber correction = bernoulli * derivative;
+        if (correction.isNan() || sum.isNan())
+            break;
+        sum += correction;
+        // The integral remainder is bounded by this correction in magnitude.
+        if (abs(correction) <= tolerance * abs(sum))
+            return sum;
+        const int degree = 2 * order;
+        derivative *= (exponent + (degree - 1)) / x / (degree + 1);
+        derivative *= (exponent + degree) / x / (degree + 2);
+    }
+    return nan(TooExpensive);
 }
 
 /**
