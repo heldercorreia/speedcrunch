@@ -1076,11 +1076,9 @@ void registerFunctions(FunctionRepo& repo)
 
 void retranslateFunctions(FunctionRepo& repo)
 {
-    const QString domain = FunctionRepo::tr("Geometry");
     for (const Entry& entry : entries) {
         Function* function = repo.find(QString::fromLatin1(entry.identifier));
         function->setName(QCoreApplication::translate("FunctionRepo", entry.title));
-        function->setDomain(domain);
     }
 }
 

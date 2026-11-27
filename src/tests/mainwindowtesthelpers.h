@@ -289,6 +289,11 @@ public:
             return QStringLiteral("Translated Domain");
         }
 
+        if (qstrcmp(context, "FunctionRepo") == 0
+            && qstrcmp(sourceText, "Arithmetic") == 0) {
+            return QStringLiteral("Translated Arithmetic");
+        }
+
         return QString();
     }
 };

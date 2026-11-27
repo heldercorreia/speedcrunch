@@ -60,14 +60,13 @@ public:
     int minimumArguments() const { return m_argumentCount; }
     int maximumArguments() const { return m_argumentCount; }
     FunctionDomain domainType() const { return m_domainType; }
-    const QString& domain() const { return m_domain; }
+    QString domain() const;
     Error error() const { return m_error; }
     Quantity exec(const ArgumentList&);
 
     void setName(const QString& name) { m_name = name; }
     void setUsage(const QString& usage) { m_usage = usage; }
     void setDescription(const QString& description) { m_description = description; }
-    void setDomain(const QString& domain) { m_domain = domain; }
     void setError(Error error) { m_error = error; }
 
 private:
@@ -82,7 +81,6 @@ private:
     FunctionImpl m_ptr;
     FunctionDomain m_domainType;
     int m_argumentCount;
-    QString m_domain;
 };
 
 class FunctionRepo : public QObject {

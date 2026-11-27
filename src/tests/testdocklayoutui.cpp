@@ -171,7 +171,7 @@ private slots:
     void fullscreen_dock_widths_survive_relaunch_data();
     void fullscreen_dock_widths_survive_relaunch();
     void dock_list_selected_row_keeps_primary_fill_while_hovered();
-    void functions_dock_retranslates_domain_label_after_language_change();
+    void functions_dock_filters_by_translated_domain();
     void functions_dock_finds_geometry_by_name();
     void side_docks_keep_full_height_data();
     void side_docks_keep_full_height();
@@ -1447,11 +1447,24 @@ void TestDockLayoutUi::dock_list_selected_row_keeps_primary_fill_while_hovered()
                  primaryBackground.name());
 }
 
-void TestDockLayoutUi::functions_dock_retranslates_domain_label_after_language_change()
+void TestDockLayoutUi::functions_dock_filters_by_translated_domain()
 {
     FunctionsWidget widget;
     widget.show();
     QVERIFY(QTest::qWaitForWindowExposed(&widget));
+
+    auto* list = widget.findChild<QTreeWidget*>();
+    QVERIFY(list);
+    const auto identifiers = [list]() {
+        QStringList result;
+        for (int i = 0; i < list->topLevelItemCount(); ++i)
+            result.append(list->topLevelItem(i)->text(0));
+        return result;
+    };
+    widget.setSelectedDomain(QStringLiteral("Arithmetic"));
+    const QStringList arithmeticFunctions = identifiers();
+    QVERIFY(arithmeticFunctions.contains(QStringLiteral("sqrt")));
+    QVERIFY(!arithmeticFunctions.contains(QStringLiteral("sin")));
 
     QLabel* domainLabel = nullptr;
     for (QLabel* label : widget.findChildren<QLabel*>()) {
@@ -1464,12 +1477,13 @@ void TestDockLayoutUi::functions_dock_retranslates_domain_label_after_language_c
 
     FunctionsTestTranslator translator;
     QCoreApplication::installTranslator(&translator);
+    const auto removeTranslator = qScopeGuard([&]() { QCoreApplication::removeTranslator(&translator); });
     QEvent languageChange(QEvent::LanguageChange);
     QCoreApplication::sendEvent(&widget, &languageChange);
 
     QCOMPARE(domainLabel->text(), QStringLiteral("Translated Domain"));
-
-    QCoreApplication::removeTranslator(&translator);
+    QCOMPARE(widget.selectedDomain(), QStringLiteral("Translated Arithmetic"));
+    QCOMPARE(identifiers(), arithmeticFunctions);
 }
 
 void TestDockLayoutUi::functions_dock_finds_geometry_by_name()

@@ -273,6 +273,11 @@ static Quantity s_makeMatrix(const QVector<QVector<Quantity>>& rows)
     return Quantity::matrix(rows);
 }
 
+QString Function::domain() const
+{
+    return domainToDisplay(m_domainType);
+}
+
 Quantity Function::exec(const Function::ArgumentList& args)
 {
     if (m_argumentCount >= 0 && args.size() != m_argumentCount) {
@@ -2204,7 +2209,6 @@ void FunctionRepo::insert(Function* function)
 {
     if (!function)
         return;
-    function->setDomain(domainToDisplay(function->domainType()));
     m_functions.insert(function->identifier().toUpper(), function);
     m_identifiers.clear();
 }
