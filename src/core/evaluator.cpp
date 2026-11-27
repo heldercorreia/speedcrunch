@@ -351,26 +351,90 @@ static QString s_negateUnitFactorExponent(QString factor)
     return factor + QLatin1String("^-1");
 }
 
-// Splits unit text at each '/' outside parentheses and unit brackets. A '/'
-// inside a group, as in (2 [km/h]), belongs to that group.
-static QStringList s_splitTopLevelUnitDivisions(const QString& unitText)
+static bool s_opensUnitGroup(QChar ch)
 {
-    QStringList parts;
+    return ch == MathDsl::GroupStart || ch == MathDsl::UnitStart;
+}
+
+static bool s_closesUnitGroup(QChar ch)
+{
+    return ch == MathDsl::GroupEnd || ch == MathDsl::UnitEnd;
+}
+
+// True when the first and last parentheses belong together, as in (mol K),
+// but not in (mol)·(K).
+static bool s_isWrappedUnitGroup(const QString& text)
+{
+    if (!text.startsWith(MathDsl::GroupStart) || !text.endsWith(MathDsl::GroupEnd))
+        return false;
     int depth = 0;
-    qsizetype start = 0;
-    for (qsizetype i = 0; i < unitText.size(); ++i) {
-        const QChar ch = unitText.at(i);
-        if (ch == MathDsl::GroupStart || ch == MathDsl::UnitStart) {
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        if (s_opensUnitGroup(text.at(i)))
             ++depth;
-        } else if ((ch == MathDsl::GroupEnd || ch == MathDsl::UnitEnd) && depth > 0) {
+        else if (s_closesUnitGroup(text.at(i)) && --depth == 0)
+            return i == text.size() - 1;
+    }
+    return false;
+}
+
+struct ExplicitUnitFactor {
+    QString text;
+    bool divided;
+};
+
+// Splits unit text into factors outside parentheses and unit brackets. A
+// space, '·', '*' or '×' multiplies. A '/' divides by the next factor only,
+// so J/mol K means J·K/mol, as the evaluator reads it.
+static QVector<ExplicitUnitFactor> s_explicitUnitFactors(const QString& unitText)
+{
+    QVector<ExplicitUnitFactor> factors;
+    QString factor;
+    bool divideNext = false;
+    int depth = 0;
+    const auto endFactor = [&] {
+        if (factor.isEmpty())
+            return;
+        factors.append({factor, divideNext});
+        factor.clear();
+        divideNext = false;
+    };
+    for (const QChar ch : unitText) {
+        if (depth == 0 && (ch.isSpace() || ch == MathDsl::MulOpAl1
+                           || ch == MathDsl::MulDotOp || ch == MathDsl::MulCrossOp)) {
+            endFactor();
+            continue;
+        }
+        if (depth == 0 && ch == MathDsl::DivOp) {
+            endFactor();
+            divideNext = true;
+            continue;
+        }
+        if (s_opensUnitGroup(ch))
+            ++depth;
+        else if (s_closesUnitGroup(ch) && depth > 0)
             --depth;
-        } else if (ch == MathDsl::DivOp && depth == 0) {
-            parts.append(unitText.mid(start, i - start));
-            start = i + 1;
+        factor.append(ch);
+    }
+    endFactor();
+    return factors;
+}
+
+// Appends the factors with negative exponents for those in a denominator.
+// Every factor of a group that divides, as in J/(mol K), is in the
+// denominator.
+static void s_appendExplicitUnitFactors(const QVector<ExplicitUnitFactor>& factors, bool divided,
+                                        QStringList& output)
+{
+    for (const ExplicitUnitFactor& factor : factors) {
+        if (divided == factor.divided) {
+            output.append(factor.text);
+        } else if (s_isWrappedUnitGroup(factor.text)) {
+            s_appendExplicitUnitFactors(
+                s_explicitUnitFactors(factor.text.mid(1, factor.text.size() - 2)), true, output);
+        } else {
+            output.append(s_negateUnitFactorExponent(factor.text));
         }
     }
-    parts.append(unitText.mid(start));
-    return parts;
 }
 
 static QString s_applySuperscriptStyleToExplicitUnitText(QString unitText)
@@ -378,29 +442,17 @@ static QString s_applySuperscriptStyleToExplicitUnitText(QString unitText)
     if (!unitText.contains(MathDsl::DivOp))
         return s_renderUnitExponentsAsSuperscripts(unitText);
 
-    QStringList parts = s_splitTopLevelUnitDivisions(unitText);
-    if (parts.size() < 2)
+    // A '/' inside a group, as in (2 [km/h]), belongs to that group.
+    const QVector<ExplicitUnitFactor> factors = s_explicitUnitFactors(unitText);
+    bool dividesAtTopLevel = false;
+    for (const ExplicitUnitFactor& factor : factors)
+        dividesAtTopLevel |= factor.divided;
+    if (!dividesAtTopLevel)
         return s_renderUnitExponentsAsSuperscripts(unitText);
 
-    QString normalized = parts.takeFirst().trimmed();
-    for (QString denominator : parts) {
-        denominator = denominator.trimmed();
-        if (denominator.startsWith(MathDsl::GroupStart) && denominator.endsWith(MathDsl::GroupEnd))
-            denominator = denominator.mid(1, denominator.size() - 2).trimmed();
-        denominator.replace(MathDsl::MulDotOp, MathDsl::MulOpAl1);
-
-        const QStringList factors = denominator.split(MathDsl::MulOpAl1, Qt::SkipEmptyParts);
-        for (const QString& rawFactor : factors) {
-            const QString negated = s_negateUnitFactorExponent(rawFactor);
-            if (negated.isEmpty())
-                continue;
-            if (!normalized.isEmpty())
-                normalized += MathDsl::MulOpAl1;
-            normalized += negated;
-        }
-    }
-
-    QString rendered = s_renderUnitExponentsAsSuperscripts(normalized);
+    QStringList normalized;
+    s_appendExplicitUnitFactors(factors, false, normalized);
+    QString rendered = s_renderUnitExponentsAsSuperscripts(normalized.join(MathDsl::MulOpAl1));
     rendered.replace(MathDsl::MulOpAl1, MathDsl::MulDotOp);
     return rendered;
 }

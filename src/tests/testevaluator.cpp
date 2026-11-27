@@ -1949,7 +1949,9 @@ void test_units_conversion_parentheses()
 void test_units_conversion_target_expressions()
 {
     // A conversion target with unit brackets of its own shows without any
-    // unit brackets, and a '/' inside the target stays a division.
+    // unit brackets, and a '/' inside the target stays a division. A '/'
+    // divides by the next factor only, unless that factor is a group, as in
+    // J/(mol K).
     Settings* settings = Settings::instance();
     const QScopedValueRollback<char> resultFormat(settings->resultFormat, 'g');
     const QScopedValueRollback<int> resultPrecision(settings->resultPrecision, -1);
@@ -1967,6 +1969,14 @@ void test_units_conversion_target_expressions()
         {"1[m/s] in (2[km]/[h])", "=1.8(2km/h)"},
         {"1[m/s] in [m]/[s]", "=1m·s⁻¹"},
         {"10[kn] -> [km/h]", "=18.52km·h⁻¹"},
+        {"1[J/(mol K)] -> [J/(mol K)]", "=1J·mol⁻¹·K⁻¹"},
+        {"1[J/(mol×K)] -> [J/(mol×K)]", "=1J·mol⁻¹·K⁻¹"},
+        {"1[W/(m^2 K^4)] -> [W/(m^2 K^4)]", "=1W·m⁻²·K⁻⁴"},
+        {"1[J/(mol K)^2] -> [J/(mol K)^2]", "=1J·(molK)⁻²"},
+        {"1[J/(mol/K)] -> [J/(mol/K)]", "=1J·mol⁻¹·K"},
+        {"1[J·K/mol] -> [J/mol K]", "=1J·mol⁻¹·K"},
+        {"1[J·K/mol] -> [J/mol·K]", "=1J·mol⁻¹·K"},
+        {"1[m/s^2] -> [m/(s s)]", "=1m/s²"},
     };
     for (const auto& [source, expected] : examples) {
         const QString expression = QString::fromUtf8(source);
