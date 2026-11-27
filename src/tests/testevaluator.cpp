@@ -5116,6 +5116,54 @@ void test_simplified_line_signs_and_fractions()
     eval->unsetVariable(QStringLiteral("y"));
 }
 
+// The simplified line collects like terms inside parentheses too, such as a
+// numerator or a factor of a product. Function arguments stay as they are, and
+// terms that would only change their order keep the line hidden.
+void test_simplified_line_collects_terms_in_groups()
+{
+    struct Example {
+        const char* expression;
+        const char* expected;
+    };
+    const Example examples[] = {
+        {"(2*cos(pi) + sin(pi) + 4*cos(pi) + 4*sin(pi))/2", "(6 · cos(π) + 5 · sin(π)) / 2"},
+        {"(y + y)/2", "y"},
+        {"(2*cos(pi) + 2*cos(pi))/2", "2 · cos(π)"},
+        {"(2 cos(pi) + 4 cos(pi)) / 2", "3 · cos(π)"},
+        {"2*(y + y)", "4 · y"},
+        {"(y + y)*3", "6 · y"},
+        {"y + 2*(y + y)", "5 · y"},
+        {"-(y + y)", "−2 · y"},
+        {"(-y - y)*2", "−4 · y"},
+        {"(y*y + 1)/2", "(y² + 1) / 2"},
+        {"(y + y)^2", "(2 · y)²"},
+        {"(1 + 2)*y", "3 · y"},
+        {"3!*2*(y + y)", "3! · 4 · y"},
+        {"(1 + y)/2", ""},
+        {"(3 - y)/2", ""},
+        {"cos(pi + pi)", ""},
+    };
+    eval->setVariable(QStringLiteral("y"), Quantity(5));
+    for (const Example& example : examples) {
+        ++eval_total_tests;
+        const QString expression = QString::fromUtf8(example.expression);
+        eval->setExpression(expression);
+        eval->evalUpdateAns();
+        const QString line = ResultLineFormatUtils::simplifiedExpressionLineForDisplay(
+            eval->interpretedExpression(), expression, true, eval);
+        const QString expected = QString::fromUtf8(example.expected);
+        if (!eval->error().isEmpty() || line != expected) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << example.expression << "\t[NEW]"
+                 << "\n\tError: " << qPrintable(eval->error())
+                 << "\n\tLine: " << line.toUtf8().constData()
+                 << "\n\tExpected: " << example.expected << endl;
+        }
+    }
+    eval->unsetVariable(QStringLiteral("y"));
+}
+
 void test_geometry_functions()
 {
     struct Example {
@@ -14049,6 +14097,7 @@ int main(int argc, char* argv[])
     test_rule3();
     test_hypot();
     test_simplified_line_signs_and_fractions();
+    test_simplified_line_collects_terms_in_groups();
     test_geometry_functions();
     test_function_trig();
     test_function_tanh_range();

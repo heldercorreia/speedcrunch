@@ -863,8 +863,10 @@ This section contains settings that control result output and post-evaluation be
 * :menuselection:`Simplify Displayed Expressions`
     When enabled (default), SpeedCrunch adds an extra symbolic line before
     numeric results, simplifying the interpreted expression for readability
-    (for example, combining repeated factors into powers and folding simple
-    constant terms). This interpreted line also makes implicit-multiplication
+    (for example, combining repeated factors into powers, collecting like
+    terms, also inside parentheses, and folding simple constant terms). For
+    example, ``(2 cos(pi) + 4 cos(pi)) / 2`` simplifies to ``3 · cos(π)``.
+    This interpreted line also makes implicit-multiplication
     association explicit. Disable this option to keep only the unsimplified
     interpreted expression and numeric results.
 

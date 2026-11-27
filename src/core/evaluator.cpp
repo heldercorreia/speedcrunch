@@ -2426,12 +2426,288 @@ static bool approximateRationalFromDouble(double value, int maxDenominator,
     return true;
 }
 
+// Lists the signed top-level additive terms of an expression in sorted order.
+// Two expressions with equal lists differ only in the order of their terms.
+static QStringList sortedSignedAdditiveTermsForDisplay(const QString& expression)
+{
+    QStringList terms;
+    const Tokens tokens = Evaluator::instance()->scan(expression);
+    if (!tokens.valid() || tokens.isEmpty())
+        return terms;
+
+    auto appendTerm = [&expression, &tokens, &terms](int startIndex, int endIndex, bool negative) {
+        if (endIndex < startIndex)
+            return;
+        const int startPos = tokens.at(startIndex).pos();
+        const int endPos = tokens.at(endIndex).pos() + tokens.at(endIndex).size();
+        QString term;
+        for (const QChar ch : expression.mid(startPos, endPos - startPos)) {
+            if (ch.isSpace())
+                continue;
+            const bool isMulOp = ch == MathDsl::MulOpAl1 || ch == MathDsl::MulCrossOp;
+            term += isMulOp ? MathDsl::MulDotOp : ch;
+        }
+        while (!term.isEmpty() && (term.at(0) == MathDsl::AddOp || isMinus(term.at(0)))) {
+            if (isMinus(term.at(0)))
+                negative = !negative;
+            term.remove(0, 1);
+        }
+        terms.append((negative ? QString(MathDsl::SubOpAl1) : QString(MathDsl::AddOp))
+                     + canonicalSimplifiableBaseKeyForDisplay(term));
+    };
+
+    int depth = 0;
+    int termStartIndex = 0;
+    bool negative = false;
+    for (int i = 0; i < tokens.size(); ++i) {
+        const Token::Operator op = tokens.at(i).asOperator();
+        if (op == Token::AssociationStart) {
+            ++depth;
+            continue;
+        }
+        if (op == Token::AssociationEnd) {
+            if (depth > 0)
+                --depth;
+            continue;
+        }
+        if (depth != 0 || (op != Token::Addition && op != Token::Subtraction))
+            continue;
+
+        const bool hasLeftOperand = i > 0
+            && tokenCanEndOperandForDisplaySpacing(tokens.at(i - 1));
+        const bool hasRightOperand = i + 1 < tokens.size()
+            && tokenCanStartOperandForDisplaySpacing(tokens.at(i + 1));
+        if (!hasLeftOperand || !hasRightOperand)
+            continue;
+
+        appendTerm(termStartIndex, i - 1, negative);
+        negative = op == Token::Subtraction;
+        termStartIndex = i + 1;
+    }
+    appendTerm(termStartIndex, tokens.size() - 1, negative);
+    terms.sort();
+    return terms;
+}
+
+// True when the expression is a product or quotient that can drop its
+// parentheses between multiplications and divisions, as in "2·x / 3".
+static bool isUnsignedMulDivChainForDisplay(const QString& expression)
+{
+    const Tokens tokens = Evaluator::instance()->scan(expression);
+    if (!tokens.valid() || tokens.isEmpty())
+        return false;
+    if (!tokens.at(0).isOperand() && tokens.at(0).asOperator() != Token::AssociationStart)
+        return false;
+
+    int depth = 0;
+    for (const Token& token : tokens) {
+        const Token::Operator op = token.asOperator();
+        if (op == Token::AssociationStart) {
+            ++depth;
+            continue;
+        }
+        if (op == Token::AssociationEnd) {
+            if (depth > 0)
+                --depth;
+            continue;
+        }
+        if (depth != 0 || token.isOperand())
+            continue;
+        if (op != Token::Multiplication && op != Token::Division && op != Token::Exponentiation)
+            return false;
+    }
+    return true;
+}
+
+// Multiplies the plain numbers among the leading factors of a term, up to its
+// first division, so "2·2·x / 3" becomes "4·x / 3".
+static QString foldLeadingNumericFactorsForDisplay(const QString& termText)
+{
+    QString body = termText.trimmed();
+    QString sign;
+    if (!body.isEmpty() && (body.at(0) == MathDsl::AddOp || isMinus(body.at(0)))) {
+        sign = body.left(1);
+        body = body.mid(1).trimmed();
+    }
+    if (body.contains(MathDsl::UnitStart))
+        return termText;
+
+    // A factor cut by another operator, as in "x/3" or "3!", stays in the rest.
+    QStringList factors;
+    QVector<QChar> operators;
+    int depth = 0;
+    int factorStart = 0;
+    int runEnd = -1;
+    for (int i = 0; i < body.size(); ++i) {
+        const QChar ch = body.at(i);
+        if (ch == MathDsl::GroupStart) {
+            ++depth;
+        } else if (ch == MathDsl::GroupEnd) {
+            if (depth > 0)
+                --depth;
+        } else if (depth == 0
+                   && (ch == MathDsl::MulOpAl1 || ch == MathDsl::MulDotOp
+                       || ch == MathDsl::MulCrossOp))
+        {
+            factors.append(body.mid(factorStart, i - factorStart).trimmed());
+            operators.append(ch);
+            factorStart = i + 1;
+        } else if (depth == 0 && !ch.isLetterOrNumber() && !ch.isSpace()
+                   && ch != QLatin1Char('.') && ch != QLatin1Char('_')
+                   && ch != MathDsl::PowOp && ch != MathDsl::FactorOp)
+        {
+            runEnd = factorStart;
+            break;
+        }
+    }
+    QString rest;
+    if (runEnd < 0) {
+        factors.append(body.mid(factorStart).trimmed());
+    } else if (!operators.isEmpty()) {
+        rest = operators.takeLast() + body.mid(runEnd);
+    }
+
+    int firstNumberIndex = -1;
+    int numberCount = 0;
+    double product = 1.0;
+    for (int i = 0; i < factors.size(); ++i) {
+        bool ok = false;
+        const double value = factors.at(i).toDouble(&ok);
+        if (!ok || !isUnsignedDecimalNumberText(factors.at(i))
+            || !isSafeForDoubleArithmetic(factors.at(i)))
+        {
+            continue;
+        }
+        if (firstNumberIndex < 0)
+            firstNumberIndex = i;
+        product *= value;
+        ++numberCount;
+    }
+    if (numberCount < 2)
+        return termText;
+
+    QString folded;
+    for (int i = 0; i < factors.size(); ++i) {
+        const bool isNumber = isUnsignedDecimalNumberText(factors.at(i))
+            && isSafeForDoubleArithmetic(factors.at(i));
+        if (isNumber && i != firstNumberIndex)
+            continue;
+        if (!folded.isEmpty())
+            folded += MathDsl::MulDotOp;
+        folded += i == firstNumberIndex ? formatSimplifiedDecimal(product) : factors.at(i);
+    }
+    return sign + folded + rest;
+}
+
+// Simplifies the inside of each parenthesized factor of a term, such as the
+// numerator of "(2·x + 4·x) / 2", which the top-level pass cannot see. Function
+// arguments and denominators are left to their own passes, and terms that only
+// change their order stay as they were.
+static QString simplifyParenthesizedFactorsForDisplay(const QString& termText)
+{
+    auto isMulOp = [](QChar ch) {
+        return ch == MathDsl::MulOpAl1 || ch == MathDsl::MulDotOp || ch == MathDsl::MulCrossOp;
+    };
+    auto previousNonSpace = [&termText](int pos) {
+        while (pos >= 0 && termText.at(pos).isSpace())
+            --pos;
+        return pos;
+    };
+    auto nextNonSpace = [&termText](int pos) {
+        while (pos < termText.size() && termText.at(pos).isSpace())
+            ++pos;
+        return pos;
+    };
+
+    QString out;
+    out.reserve(termText.size());
+    int copiedUpTo = 0;
+    int depth = 0;
+    bool droppedParentheses = false;
+    for (int i = 0; i < termText.size(); ++i) {
+        const QChar ch = termText.at(i);
+        if (ch == MathDsl::GroupEnd) {
+            if (depth > 0)
+                --depth;
+            continue;
+        }
+        if (ch != MathDsl::GroupStart)
+            continue;
+        if (depth++ != 0)
+            continue;
+
+        int closePos = -1;
+        for (int j = i + 1, innerDepth = 1; j < termText.size(); ++j) {
+            if (termText.at(j) == MathDsl::GroupStart) {
+                ++innerDepth;
+            } else if (termText.at(j) == MathDsl::GroupEnd && --innerDepth == 0) {
+                closePos = j;
+                break;
+            }
+        }
+        if (closePos < 0)
+            break;
+
+        const int prevPos = previousNonSpace(i - 1);
+        const QChar prev = prevPos >= 0 ? termText.at(prevPos) : QChar();
+        const bool prevIsUnarySign = prevPos >= 0
+            && (prev == MathDsl::AddOp || isMinus(prev))
+            && previousNonSpace(prevPos - 1) < 0;
+        if (prevPos >= 0 && !isMulOp(prev) && !prevIsUnarySign && prev != MathDsl::PowOp)
+            continue;
+        const QString inner = termText.mid(i + 1, closePos - i - 1).trimmed();
+        const Tokens innerTokens = Evaluator::instance()->scan(inner);
+        if (!innerTokens.valid() || innerTokens.isEmpty())
+            continue;
+
+        const QString simplifiedInner =
+            simplifyRepeatedMultiplicativeBasesForDisplay(inner, innerTokens).trimmed();
+        if (simplifiedInner.isEmpty() || simplifiedInner == inner
+            || sortedSignedAdditiveTermsForDisplay(simplifiedInner)
+                == sortedSignedAdditiveTermsForDisplay(inner))
+        {
+            continue;
+        }
+
+        const int nextPos = nextNonSpace(closePos + 1);
+        const QChar next = nextPos < termText.size() ? termText.at(nextPos) : QChar();
+        QString base;
+        int exponent = 0;
+        const bool isSingleFactor =
+            parseSimplifiablePowerFactor(simplifiedInner, &base, &exponent)
+            && exponent == 1 && base == simplifiedInner;
+        const bool nextIsMulDivOp =
+            nextPos >= termText.size() || isMulOp(next) || next == MathDsl::DivOp;
+        const bool sitsBetweenMulDivOps =
+            (prevPos < 0 || isMulOp(prev) || prevIsUnarySign) && nextIsMulDivOp;
+        // A sign inside the group can only move out at the start of the term.
+        const bool isSignedChainAtTermStart = prevPos < 0 && nextIsMulDivOp
+            && isMinus(simplifiedInner.at(0))
+            && isUnsignedMulDivChainForDisplay(simplifiedInner.mid(1));
+        const bool dropParentheses = isSingleFactor || isSignedChainAtTermStart
+            || (sitsBetweenMulDivOps && isUnsignedMulDivChainForDisplay(simplifiedInner));
+
+        out += termText.mid(copiedUpTo, i - copiedUpTo);
+        out += dropParentheses
+            ? simplifiedInner
+            : QString(MathDsl::GroupStart) + simplifiedInner + MathDsl::GroupEnd;
+        droppedParentheses |= dropParentheses;
+        copiedUpTo = closePos + 1;
+        i = closePos;
+        depth = 0;
+    }
+    out += termText.mid(copiedUpTo);
+    // Multiply a collected coefficient into the other numbers of the term, so
+    // "2·(x + x)" becomes "4·x" and not the power "2²·x" of a typed "2·2·x".
+    return droppedParentheses ? foldLeadingNumericFactorsForDisplay(out) : out;
+}
+
 static QString simplifyRepeatedBasesInMultiplicativeTermForDisplay(const QString& termText)
 {
     if (termText.isEmpty())
         return termText;
 
-    QString workingTerm = termText;
+    QString workingTerm = simplifyParenthesizedFactorsForDisplay(termText);
     int negativeUnitFactorCount = 0;
     {
         static const QRegularExpression s_leadingNegativeUnitMultiplier(
