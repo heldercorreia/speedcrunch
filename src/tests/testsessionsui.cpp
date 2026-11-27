@@ -153,6 +153,8 @@ private slots:
     void session_import_dialog_opens_valid_json_as_new_tab();
     void session_import_rejects_invalid_json_without_new_tab();
     void session_export_json_action_opens_dialog();
+    void session_export_mathml_writes_selected_style_data();
+    void session_export_mathml_writes_selected_style();
     void session_export_dialog_prefills_session_name_data();
     void session_export_dialog_prefills_session_name();
     void restore_closed_tab_shortcut_restores_last_closed_session_tab();
@@ -3512,6 +3514,61 @@ void TestSessionsUi::session_export_dialog_prefills_session_name_data()
         QTest::newRow(qPrintable(format.second + QStringLiteral("-sanitized")))
             << format.first << format.second << QStringLiteral("Budget/2026: Q4") << QStringLiteral("Budget_2026_ Q4");
     }
+}
+
+void TestSessionsUi::session_export_mathml_writes_selected_style_data()
+{
+    QTest::addColumn<bool>("useCurrentTheme");
+    QTest::newRow("print-friendly") << false;
+    QTest::newRow("current-theme") << true;
+}
+
+void TestSessionsUi::session_export_mathml_writes_selected_style()
+{
+    QFETCH(bool, useCurrentTheme);
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("1 / 4 ? keep & escape"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+
+    QMenu* sessionMenu = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
+    QVERIFY(sessionMenu);
+    QMenu* exportMenu = directSubmenuWithTitle(sessionMenu, QStringLiteral("&Export"));
+    QVERIFY(exportMenu);
+    QMenu* mathMlMenu = directSubmenuWithTitle(exportMenu, QStringLiteral("&MathML"));
+    QVERIFY(mathMlMenu);
+    QAction* action = directMenuActionWithText(mathMlMenu, useCurrentTheme
+        ? QStringLiteral("&Current Theme") : QStringLiteral("&Print-friendly"));
+    QVERIFY(action);
+
+    QTemporaryDir output;
+    QVERIFY(output.isValid());
+    const QString path = output.filePath(QStringLiteral("MathML export.html"));
+    bool sawDialog = false;
+    QString defaultSuffix;
+    QTimer driver;
+    connect(&driver, &QTimer::timeout, &window, [&]() {
+        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            driver.stop();
+            sawDialog = true;
+            defaultSuffix = dialog->defaultSuffix();
+            dialog->selectFile(path);
+            QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
+        }
+    });
+    driver.start(20);
+    action->trigger();
+    QVERIFY(sawDialog);
+    QCOMPARE(defaultSuffix, QStringLiteral("html"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray html = file.readAll();
+    QVERIFY(html.contains("<mfrac>"));
+    QVERIFY(html.contains("keep &amp; escape"));
+    QCOMPARE(html.contains("--background: #"), useCurrentTheme);
 }
 
 void TestSessionsUi::session_export_dialog_prefills_session_name()

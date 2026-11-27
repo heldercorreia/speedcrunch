@@ -775,6 +775,11 @@ QString ResultDisplay::exportHtml() const
     return str;
 }
 
+QStringList ResultDisplay::historyLinesForExport(const HistoryEntry& entry) const
+{
+    return renderedHistoryLinesForDisplay(entry, m_session->evaluator());
+}
+
 void ResultDisplay::rehighlight()
 {
     StartupDiagnostics::AppearanceScope timing("Refresh result highlighting and appearance", this);
@@ -1578,6 +1583,13 @@ QMenu* ResultDisplay::createContextMenu(const QPoint& pos)
     QAction* exportHtmlAction = exportSessionMenu->addAction(QStringLiteral("&HTML"));
     connect(exportHtmlAction, &QAction::triggered, this, [this]() {
         emit exportSessionHtmlRequested();
+    });
+    QMenu* mathMlMenu = exportSessionMenu->addMenu(tr("&MathML"));
+    mathMlMenu->addAction(tr("&Print-friendly"), this, [this]() {
+        emit exportSessionMathMlRequested(false);
+    });
+    mathMlMenu->addAction(tr("&Current Theme"), this, [this]() {
+        emit exportSessionMathMlRequested(true);
     });
     sessionMenu->addSeparator();
     QAction* duplicateSessionAction = sessionMenu->addAction(tr("Clone..."));

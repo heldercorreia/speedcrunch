@@ -6,6 +6,8 @@
 #include "core/startupdiagnostics.h"
 #include "gui/resultlineformatutils.h"
 
+#include <QXmlStreamReader>
+
 using namespace MainWindowTestHelpers;
 
 class TestDisplayUi : public QObject {
@@ -37,6 +39,7 @@ private slots:
     void integration_infinity_display_follows_input_adjustments_data();
     void integration_infinity_display_follows_input_adjustments();
     void integration_history_updates_infinity_display();
+    void mathml_export_preserves_history_and_math();
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
     void result_display_insets_viewport_horizontally();
@@ -69,6 +72,94 @@ private slots:
     void result_display_remove_menu_targets_clicked_calculation();
     void function_identifier_cache_tracks_insertions();
 };
+
+void TestDisplayUi::mathml_export_preserves_history_and_math()
+{
+    Settings* settings = Settings::instance();
+    settings->colorScheme = QStringLiteral("Custom");
+    settings->customColorSchemeJson = themeJsonString(QJsonObject{
+        {QStringLiteral("background"), QStringLiteral("#263236")},
+        {QStringLiteral("number"), QStringLiteral("#fedcba")}
+    });
+
+    Session session;
+    session.setName(QStringLiteral("Math <notes> & results"));
+    session.setHistoryLimit(0);
+    const QString note = QStringLiteral("?  <b>Keep this</b> &  its spacing");
+    const QString source = QStringLiteral(
+        "lim(sin(x)/x;0;-1) + integrate(x^2;x;0;inf) + diff(x^3;x;2) + summation(1;10;1/n^2)");
+    HistoryEntry oldest(source + QLatin1Char(' ') + note, Quantity(1));
+    oldest.setRenderedLines({source, QStringLiteral("= √2/3"), QStringLiteral("≈ 0.4714")});
+    session.addHistoryEntry(oldest);
+    for (int i = 0; i < 800; ++i)
+        session.addHistoryEntry(HistoryEntry(QStringLiteral("? comment"), EvaluationContext{}));
+
+    const QString matrix = QStringLiteral("{{1;2^3};{3;4}}");
+    const Quantity matrixValue = Quantity::matrix({{Quantity(1), Quantity(8)}, {Quantity(3), Quantity(4)}});
+    session.addHistoryEntry(HistoryEntry(matrix, matrixValue));
+    HistoryEntry units(QStringLiteral("3[m/s²]"), Quantity(3));
+    units.setRenderedLines({units.expr(), QStringLiteral("= 3\u00a0m/s²")});
+    session.addHistoryEntry(units);
+
+    ResultDisplay display;
+    display.setSession(&session);
+    QVERIFY(!display.toPlainText().contains(QStringLiteral("Keep this")));
+
+    const QString print = display.exportMathMl(false);
+    const QString themed = display.exportMathMl(true);
+    QVERIFY(print.contains(QStringLiteral("<!DOCTYPE html>")));
+    QVERIFY(!print.contains(QStringLiteral("#263236")));
+    QVERIFY(themed.contains(QStringLiteral("--background: #263236")));
+    QVERIFY(themed.contains(QStringLiteral("--number: #fedcba")));
+
+    int expressions = 0;
+    int results = 0;
+    int comments = 0;
+    bool keptNote = false;
+    bool keptApproximateMarker = false;
+    bool structuredRootInResult = false;
+    bool unitInResult = false;
+    bool resultLine = false;
+    QSet<QString> mathElements;
+    QXmlStreamReader reader(print);
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (!reader.isStartElement())
+            continue;
+        const auto tag = reader.name();
+        if (tag == QLatin1String("math")) {
+            QCOMPARE(reader.namespaceUri(), QStringLiteral("http://www.w3.org/1998/Math/MathML"));
+            resultLine = reader.attributes().value(QLatin1String("class")) == QLatin1String("result");
+            if (resultLine)
+                ++results;
+            else
+                ++expressions;
+        } else if (tag == QLatin1String("p")) {
+            ++comments;
+            keptNote |= reader.readElementText() == note;
+        } else {
+            mathElements.insert(tag.toString());
+            if (resultLine && tag == QLatin1String("mo"))
+                keptApproximateMarker |= reader.readElementText() == QString(MathDsl::Approximate);
+            if (resultLine && tag == QLatin1String("msqrt"))
+                structuredRootInResult = true;
+            if (resultLine && reader.attributes().value(QLatin1String("class")) == QLatin1String("unit"))
+                unitInResult = true;
+        }
+    }
+    QVERIFY2(!reader.hasError(), qPrintable(reader.errorString()));
+    QCOMPARE(expressions, 3);
+    QCOMPARE(results, 4);
+    QCOMPARE(comments, 801);
+    QVERIFY(keptNote);
+    QVERIFY(keptApproximateMarker);
+    QVERIFY(structuredRootInResult);
+    QVERIFY(unitInResult);
+    for (const QString& tag : {QStringLiteral("mfrac"), QStringLiteral("msup"), QStringLiteral("mtable"),
+                               QStringLiteral("munder"), QStringLiteral("msubsup"), QStringLiteral("munderover")}) {
+        QVERIFY2(mathElements.contains(tag), qPrintable(tag));
+    }
+}
 
 void TestDisplayUi::symbolic_derivative_is_displayed_and_copied()
 {
@@ -1975,6 +2066,7 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     QSignalSpy exportJsonSpy(display, &ResultDisplay::exportSessionJsonRequested);
     QSignalSpy exportPlainTextSpy(display, &ResultDisplay::exportSessionPlainTextRequested);
     QSignalSpy exportHtmlSpy(display, &ResultDisplay::exportSessionHtmlRequested);
+    QSignalSpy exportMathMlSpy(display, &ResultDisplay::exportSessionMathMlRequested);
 
     QMenu* menu = display->createContextMenu(display->rect().center());
     QMenu* sessionMenu = directSubmenuWithTitle(menu, QStringLiteral("Session"));
@@ -1986,15 +2078,25 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     QVERIFY(directMenuActionWithText(exportMenu, QStringLiteral("JSON")) != nullptr);
     QVERIFY(directMenuActionWithText(exportMenu, QStringLiteral("Plain &text")) != nullptr);
     QVERIFY(directMenuActionWithText(exportMenu, QStringLiteral("&HTML")) != nullptr);
+    QMenu* mathMlMenu = directSubmenuWithTitle(exportMenu, QStringLiteral("&MathML"));
+    QVERIFY(mathMlMenu != nullptr);
+    QAction* printAction = directMenuActionWithText(mathMlMenu, QStringLiteral("&Print-friendly"));
+    QAction* themeAction = directMenuActionWithText(mathMlMenu, QStringLiteral("&Current Theme"));
+    QVERIFY(printAction && themeAction);
 
     importAction->trigger();
     directMenuActionWithText(exportMenu, QStringLiteral("JSON"))->trigger();
     directMenuActionWithText(exportMenu, QStringLiteral("Plain &text"))->trigger();
     directMenuActionWithText(exportMenu, QStringLiteral("&HTML"))->trigger();
+    printAction->trigger();
+    themeAction->trigger();
     QCOMPARE(importSessionSpy.size(), 1);
     QCOMPARE(exportJsonSpy.size(), 1);
     QCOMPARE(exportPlainTextSpy.size(), 1);
     QCOMPARE(exportHtmlSpy.size(), 1);
+    QCOMPARE(exportMathMlSpy.size(), 2);
+    QCOMPARE(exportMathMlSpy.at(0).at(0).toBool(), false);
+    QCOMPARE(exportMathMlSpy.at(1).at(0).toBool(), true);
 
     QVERIFY(menu->styleSheet().contains(QStringLiteral("#111111")));
     QVERIFY(menu->styleSheet().contains(QStringLiteral("#eeeeee")));

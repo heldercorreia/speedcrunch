@@ -7,6 +7,8 @@
 #include <QList>
 #include <QString>
 
+#include <optional>
+
 class Evaluator;
 
 namespace MathPreview {
@@ -25,6 +27,39 @@ struct Expression
 };
 
 Expression parse(const QString& source, const Evaluator& evaluator);
+const Expression& ungroup(const Expression&);
+QString operatorText(const Expression&);
+bool needsOperatorBodyGrouping(const Expression&);
+int matrixColumnCount(const Expression&);
+
+enum class CallType {
+    Function, List, SquareRoot, CubeRoot, Root, Exponential, Absolute, Norm,
+    Integral, Derivative, Limit, Summation, Log, Log2, Log10
+};
+
+CallType callType(const Expression&);
+bool isLargeOperator(const Expression&);
+
+struct FractionParts
+{
+    Expression numerator;
+    Expression denominator;
+    const Expression* trailingUnit = nullptr;
+};
+
+std::optional<FractionParts> fractionParts(const Expression& division);
+
+struct LimitArguments
+{
+    Expression variable;
+    qsizetype pointIndex;
+    QString direction;
+};
+
+bool isCalculusVariable(const Expression&, const Evaluator&);
+Expression calculusVariable(const Expression& body, const Expression* specified, const Evaluator&);
+bool isUnboundInfinity(const Expression&, const Evaluator&);
+std::optional<LimitArguments> limitArguments(const QList<Expression>& args, const Evaluator&);
 
 } // namespace MathPreview
 

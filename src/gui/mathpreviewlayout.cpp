@@ -5,7 +5,8 @@
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
-#include "core/symboliccalculus.h"
+#include "core/regexpatterns.h"
+#include "core/unicodechars.h"
 #include "gui/mathpreviewexpression.h"
 
 #include <QFontDatabase>
@@ -14,7 +15,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRawFont>
-#include <QRegularExpression>
 #include <QtEndian>
 
 #include <algorithm>
@@ -197,25 +197,20 @@ QString mathItalic(const QString& text)
     QString result;
     for (char32_t code : text.toUcs4()) {
         if (code == 'h')
-            code = 0x210e;
+            code = UnicodeChars::PlanckConstant.unicode();
         else if (code >= 'a' && code <= 'z')
-            code += 0x1d44e - 'a';
+            code += UnicodeChars::MathematicalItalicSmallACodePoint - 'a';
         else if (code >= 'A' && code <= 'Z')
-            code += 0x1d434 - 'A';
-        else if (code >= 0x03b1 && code <= 0x03c9)
-            code += 0x1d6fc - 0x03b1;
-        else if (code >= 0x0391 && code <= 0x03a9)
-            code += 0x1d6e2 - 0x0391;
+            code += UnicodeChars::MathematicalItalicCapitalACodePoint - 'A';
+        else if (code >= UnicodeChars::GreekSmallLetterAlpha.unicode()
+                 && code <= UnicodeChars::GreekSmallLetterOmega.unicode())
+            code += UnicodeChars::MathematicalItalicSmallAlphaCodePoint - UnicodeChars::GreekSmallLetterAlpha.unicode();
+        else if (code >= UnicodeChars::GreekCapitalAlpha.unicode()
+                 && code <= UnicodeChars::GreekCapitalOmega.unicode())
+            code += UnicodeChars::MathematicalItalicCapitalAlphaCodePoint - UnicodeChars::GreekCapitalAlpha.unicode();
         result += QString::fromUcs4(&code, 1);
     }
     return result;
-}
-
-const Expression& ungroup(const Expression& expr)
-{
-    if (expr.kind == Expression::Group && expr.closed && expr.children.size() == 1)
-        return ungroup(expr.children.constFirst());
-    return expr;
 }
 
 Token::Operator operation(const Expression& expr)
@@ -283,9 +278,9 @@ public:
         case Expression::Binary:
             return binary(expr, style);
         case Expression::Group:
-            return delimit(arguments(expr.children, style), "(", ")", expr.closed, style);
+            return delimit(arguments(expr.children, style), MathDsl::GroupStart, MathDsl::GroupEnd, expr.closed, style);
         case Expression::Unit:
-            return delimit(arguments(expr.children, style), "[", "]", expr.closed, style);
+            return delimit(arguments(expr.children, style), MathDsl::UnitStart, MathDsl::UnitEnd, expr.closed, style);
         case Expression::Quantity: {
             Box out = render(expr.children[0], style);
             out.add(render(expr.children[1], style), out.width + em(style) * 0.11);
@@ -432,13 +427,14 @@ private:
         return {};
     }
 
-    Box verticalGlyph(const QString& symbol, qreal height, Style style,
+    Box verticalGlyph(QChar symbol, qreal height, Style style,
                       qreal* italicCorrection = nullptr) const
     {
         const QRawFont& font = m_glyphFonts[style.script];
-        quint32 glyph = font.glyphIndexesForString(symbol).value(0);
+        const QString textSymbol(symbol);
+        quint32 glyph = font.glyphIndexesForString(textSymbol).value(0);
         if (!glyph)
-            return text(symbol, style);
+            return text(textSymbol, style);
 
         const int construction = m_face.construction(glyph);
         const int count = construction ? m_face.u16(construction + 2) : 0;
@@ -465,7 +461,7 @@ private:
 
     Box missing(Style style) const
     {
-        Box glyph = text(QStringLiteral("□"), style.scriptStyle());
+        Box glyph = text(QString(UnicodeChars::WhiteSquare), style.scriptStyle());
         Box box;
         const qreal y = centerOnAxis(glyph, style);
         box.add(std::move(glyph), em(style) * 0.06, y);
@@ -476,7 +472,7 @@ private:
     Box identifier(const QString& name, Style style) const
     {
         if (name == QLatin1String("pi") && m_evaluator.isBuiltInVariable(name))
-            return text(mathItalic(QStringLiteral("π")), style);
+            return text(QString::fromUcs4(&UnicodeChars::MathematicalItalicSmallPiCodePoint, 1), style);
         if (name == QLatin1String("ans") || FunctionRepo::instance()->find(name))
             return text(name, style);
         return text(mathItalic(name), style);
@@ -484,31 +480,17 @@ private:
 
     Box number(const QString& spelling, Style style) const
     {
-        static const QRegularExpression scientific(
-            QStringLiteral(R"(^([0-9.,_\s]+)[eE]([+−-]?[0-9]+)$)"));
-        const auto match = scientific.match(spelling);
+        const auto match = RegExpPatterns::decimalScientificLiteral().match(spelling);
         if (!match.hasMatch())
             return text(spelling, style);
-        QString exponent = match.captured(2);
+        QString exponent = match.captured(2).mid(1);
         exponent.replace(MathDsl::SubOpAl1, MathDsl::SubOp);
         Box out = text(match.captured(1), style);
         const qreal gap = em(style) * 0.17;
-        out.add(text(QStringLiteral("×"), style), out.width + gap);
+        out.add(text(QString(MathDsl::MulCrossOp), style), out.width + gap);
         out.add(scripts(text(QStringLiteral("10"), style), text(exponent, style.scriptStyle()), {}, style),
                 out.width + gap);
         return out;
-    }
-
-    QString operatorText(const Expression& expr) const
-    {
-        switch (operation(expr)) {
-        case Token::Subtraction:
-            return QString(MathDsl::SubOp);
-        case Token::UnitConversion:
-            return QString(MathDsl::TransOp);
-        default:
-            return expr.text;
-        }
     }
 
     Box join(Box left, const QString& op, Box right, qreal gap, Style style) const
@@ -587,7 +569,7 @@ private:
         return out;
     }
 
-    Box delimit(Box body, const QString& leftMark, const QString& rightMark,
+    Box delimit(Box body, QChar leftMark, QChar rightMark,
                 bool closed, Style style) const
     {
         const qreal radius = std::max(body.ascent - axis(style), body.descent + axis(style));
@@ -608,7 +590,7 @@ private:
     {
         const qreal thickness = metric(Metric::RadicalRule, style, 0.05);
         const qreal gap = metric(style.display ? Metric::DisplayRadicalGap : Metric::RadicalGap, style, 0.13);
-        Box sign = verticalGlyph(QStringLiteral("√"), body.height() + gap + thickness, style);
+        Box sign = verticalGlyph(UnicodeChars::SquareRoot, body.height() + gap + thickness, style);
         const qreal signY = body.descent - sign.descent;
         const qreal roof = signY - sign.ascent;
         const qreal bodyX = sign.width;
@@ -636,7 +618,7 @@ private:
         const qreal gap = em(style) * 0.12;
         for (const Expression& value : values) {
             if (out.width)
-                out.add(text(QStringLiteral(";"), style), out.width);
+                out.add(text(QString(MathDsl::FunArgSep), style), out.width);
             out.add(render(value, style), out.width ? out.width + gap : 0);
         }
         return out;
@@ -648,33 +630,19 @@ private:
         const Expression& right = expr.children[1];
         const Token::Operator op = operation(expr);
         if (op == Token::Division) {
+            const auto parts = fractionParts(expr);
+            if (!parts)
+                return join(render(left, style), QString(MathDsl::DivOp), render(right, style), em(style) * 0.13, style);
             const Style child = style.fractionStyle();
-            const Expression& typedDenominator = right.kind == Expression::Prefix ? right.children[0] : right;
-            if (typedDenominator.kind != Expression::Quantity)
-                return fraction(render(ungroup(left), child), render(ungroup(right), child), style);
-
-            // A unit on an ungrouped divisor can apply to the quotient.
-            const Expression& value = ungroup(left);
-            const bool signedLiteral = value.kind == Expression::Prefix
-                && (operation(value) == Token::Addition || operation(value) == Token::Subtraction)
-                && ungroup(value.children.constFirst()).kind == Expression::Number;
-            if (value.kind == Expression::Number || signedLiteral) {
-                Box denominator = render(typedDenominator.children[0], child);
-                if (right.kind == Expression::Prefix) {
-                    Box sign = text(operatorText(right), child);
-                    sign.add(std::move(denominator), sign.width);
-                    denominator = std::move(sign);
-                }
-                Box out = fraction(render(value, child), std::move(denominator), style);
-                out.add(render(typedDenominator.children[1], style), out.width + em(style) * 0.11);
-                return out;
-            }
-            return join(render(left, style), QStringLiteral("/"), render(right, style), em(style) * 0.13, style);
+            Box out = fraction(render(parts->numerator, child), render(parts->denominator, child), style);
+            if (parts->trailingUnit)
+                out.add(render(*parts->trailingUnit, style), out.width + em(style) * 0.11);
+            return out;
         }
         if (op == Token::Exponentiation) {
             Box base = render(left, style);
-            if (left.kind == Expression::Call && isLargeOperator(left))
-                base = delimit(std::move(base), "(", ")", true, style);
+            if (isLargeOperator(left))
+                base = delimit(std::move(base), MathDsl::GroupStart, MathDsl::GroupEnd, true, style);
             return scripts(std::move(base), render(ungroup(right), style.scriptStyle()), {}, style);
         }
 
@@ -693,12 +661,9 @@ private:
     Box list(const Expression& expr, Style style) const
     {
         const auto& rows = expr.children;
-        const int columns = rows.isEmpty() ? 0 : rows.constFirst().children.size();
-        const bool matrix = columns > 0 && std::all_of(rows.begin(), rows.end(), [columns](const Expression& row) {
-            return row.kind == Expression::List && row.closed && row.children.size() == columns;
-        });
-        if (!matrix)
-            return delimit(arguments(rows, style), "{", "}", expr.closed, style);
+        const int columns = matrixColumnCount(expr);
+        if (columns == 0)
+            return delimit(arguments(rows, style), MathDsl::ListStart, MathDsl::ListEnd, expr.closed, style);
 
         QList<qreal> widths(columns, 0);
         std::vector<std::vector<Box>> cells;
@@ -731,55 +696,14 @@ private:
         Box body;
         const qreal y = centerOnAxis(grid, style);
         body.add(std::move(grid), 0, y);
-        return delimit(std::move(body), "[", "]", expr.closed, style);
-    }
-
-    QString functionName(const Expression& expr) const
-    {
-        const Function* function = FunctionRepo::instance()->find(expr.text);
-        return function ? function->identifier() : expr.text;
-    }
-
-    bool isLargeOperator(const Expression& expr) const
-    {
-        const QString name = functionName(expr);
-        return name == QLatin1String("diff") || name == QLatin1String("integrate")
-            || name == QLatin1String("lim") || name == QLatin1String("summation");
-    }
-
-    bool isVariable(const Expression& expr) const
-    {
-        return expr.kind == Expression::Identifier && expr.text != QLatin1String("ans")
-            && expr.text != QString(UnicodeChars::Infinity) && !m_evaluator.isBuiltInVariable(expr.text)
-            && !FunctionRepo::instance()->find(expr.text) && !m_evaluator.hasUserFunction(expr.text);
-    }
-
-    void collectVariables(const Expression& expr, QSet<QString>& names) const
-    {
-        if (isVariable(expr))
-            names.insert(expr.text);
-        for (const Expression& child : expr.children)
-            collectVariables(child, names);
-    }
-
-    Expression variableFor(const Expression& body, const Expression* specified, bool defaultToX) const
-    {
-        if (specified)
-            return ungroup(*specified);
-        QSet<QString> names;
-        collectVariables(body, names);
-        if (names.size() == 1)
-            return {Expression::Identifier, *names.constBegin(), {}};
-        if (names.isEmpty() && defaultToX)
-            return {Expression::Identifier, QStringLiteral("x"), {}};
-        return {Expression::Missing, {}, {}};
+        return delimit(std::move(body), UnicodeChars::LeftSquareBracket, UnicodeChars::RightSquareBracket,
+                        expr.closed, style);
     }
 
     Box bound(const Expression& value, Style style) const
     {
         const Expression& expr = ungroup(value);
-        if (expr.kind == Expression::Identifier && SymbolicCalculus::isNamedInfinity(expr.text)
-            && !m_evaluator.hasVariable(expr.text))
+        if (isUnboundInfinity(expr, m_evaluator))
             return text(QString(UnicodeChars::Infinity), style);
         if (expr.kind == Expression::Prefix) {
             Box sign = text(operatorText(expr), style);
@@ -792,17 +716,14 @@ private:
     Box operatorBody(const Expression& expr, Style style) const
     {
         Box body = render(expr, style);
-        if (expr.kind == Expression::Binary) {
-            const Token::Operator op = operation(expr);
-            if (op != Token::Invalid && Token::precedence(op) <= Token::precedence(Token::Addition))
-                body = delimit(std::move(body), "(", ")", true, style);
-        }
+        if (needsOperatorBodyGrouping(expr))
+            body = delimit(std::move(body), MathDsl::GroupStart, MathDsl::GroupEnd, true, style);
         return body;
     }
 
-    Box bigOperator(const QString& symbol, Style style, qreal* correction = nullptr) const
+    Box bigOperator(QChar symbol, Style style, qreal* correction = nullptr) const
     {
-        const qreal defaultHeight = (symbol == QLatin1String("∫") ? 1.65 : 1.20) * em(style);
+        const qreal defaultHeight = (symbol == UnicodeChars::Integral ? 1.65 : 1.20) * em(style);
         const qreal height = style.display ? defaultHeight : em(style) * 0.96;
         Box glyph = verticalGlyph(symbol, height, style, correction);
         const qreal y = centerOnAxis(glyph, style);
@@ -816,9 +737,9 @@ private:
         const bool definite = args.size() >= 3;
         const bool explicitVariable = args.size() == 2 || args.size() == 4;
         const Expression& body = args[0];
-        const Expression variable = variableFor(body, explicitVariable ? &args[1] : nullptr, true);
+        const Expression variable = calculusVariable(body, explicitVariable ? &args[1] : nullptr, m_evaluator);
         qreal correction = 0;
-        Box sign = bigOperator(QStringLiteral("∫"), style, &correction);
+        Box sign = bigOperator(UnicodeChars::Integral, style, &correction);
         Box out;
         const qreal signWidth = sign.width;
         const qreal upperBaseline = -sign.ascent + em(style) * 0.22;
@@ -839,9 +760,9 @@ private:
     {
         const Expression& body = args[0];
         const bool explicitVariable = args.size() == 3
-            || (args.size() == 2 && isVariable(ungroup(args[1])));
+            || (args.size() == 2 && isCalculusVariable(ungroup(args[1]), m_evaluator));
         const bool hasOrder = args.size() == 3 || (args.size() == 2 && !explicitVariable);
-        const Expression variable = variableFor(body, explicitVariable ? &args[1] : nullptr, true);
+        const Expression variable = calculusVariable(body, explicitVariable ? &args[1] : nullptr, m_evaluator);
         const Style inner = style.fractionStyle();
         Box numerator = text(QStringLiteral("d"), inner);
         Box denominator = render(variable, inner);
@@ -857,95 +778,62 @@ private:
         return out;
     }
 
-    QString approachDirection(const Expression& value) const
-    {
-        const Expression& direction = ungroup(value);
-        if (direction.kind == Expression::Number) {
-            if (direction.text == QLatin1String("1"))
-                return QStringLiteral("+");
-            if (direction.text == QLatin1String("0"))
-                return QStringLiteral("");
-        }
-        if (direction.kind == Expression::Prefix && ungroup(direction.children[0]).kind == Expression::Number
-            && ungroup(direction.children[0]).text == QLatin1String("1"))
-            return operatorText(direction);
-        return {};
-    }
-
     Box limit(const QList<Expression>& args, Style style) const
     {
-        const Expression& body = args[0];
-        bool hasVariable = args.size() == 4;
-        QString direction;
-        if (args.size() == 3) {
-            const Expression& second = ungroup(args[1]);
-            direction = approachDirection(args[2]);
-            const bool unboundInfinity = SymbolicCalculus::isNamedInfinity(second.text)
-                && !m_evaluator.hasVariable(second.text);
-            hasVariable = isVariable(second) && !unboundInfinity;
-            if (hasVariable && !direction.isNull()) {
-                QSet<QString> names;
-                collectVariables(body, names);
-                if (names.size() <= 1 && !names.contains(second.text))
-                    return {}; // The three-argument form is ambiguous.
-            }
-        }
-        if (args.size() == 4)
-            direction = approachDirection(args[3]);
-        else if (hasVariable)
-            direction = QStringLiteral("");
-        if (direction.isNull() && (args.size() == 4 || (args.size() == 3 && !hasVariable)))
+        const auto limit = limitArguments(args, m_evaluator);
+        if (!limit)
             return {};
 
         const Style inner = style.scriptStyle();
-        Box variable = render(variableFor(body, hasVariable ? &args[1] : nullptr, true), inner);
-        Box point = bound(args[hasVariable ? 2 : 1], inner);
-        if (!direction.isEmpty())
-            point = scripts(std::move(point), text(direction, inner.scriptStyle()), {}, inner);
-        Box approach = join(std::move(variable), QStringLiteral("→"), std::move(point), em(inner) * 0.14, inner);
+        Box variable = render(limit->variable, inner);
+        Box point = bound(args[limit->pointIndex], inner);
+        if (!limit->direction.isEmpty())
+            point = scripts(std::move(point), text(limit->direction, inner.scriptStyle()), {}, inner);
+        Box approach = join(std::move(variable), QString(UnicodeChars::RightwardsArrow), std::move(point),
+                            em(inner) * 0.14, inner);
         Box out = stack(text(QStringLiteral("lim"), style), {}, std::move(approach), style);
-        out.add(operatorBody(body, style), out.width + em(style) * 0.15);
+        out.add(operatorBody(args[0], style), out.width + em(style) * 0.15);
         return out;
     }
 
     Box summation(const QList<Expression>& args, Style style) const
     {
         const Style inner = style.scriptStyle();
-        Box lower = join(identifier(QStringLiteral("n"), inner), QStringLiteral("="), render(args[0], inner),
+        Box lower = join(identifier(QStringLiteral("n"), inner), QString(MathDsl::Equals), render(args[0], inner),
                          em(inner) * 0.12, inner);
-        Box out = stack(bigOperator(QStringLiteral("∑"), style), render(args[1], inner), std::move(lower), style);
+        Box out = stack(bigOperator(UnicodeChars::Summation, style), render(args[1], inner), std::move(lower), style);
         out.add(operatorBody(args[2], style), out.width + em(style) * 0.15);
         return out;
     }
 
     Box call(const Expression& expr, Style style) const
     {
-        const QString name = functionName(expr);
+        const CallType type = callType(expr);
         const QList<Expression>& args = expr.children;
         const auto argument = [&](int index, Style argumentStyle) {
             return index < args.size() ? render(ungroup(args[index]), argumentStyle) : missing(argumentStyle);
         };
         Box out;
-        if (name == QLatin1String("list"))
+        if (type == CallType::List)
             return list(expr, style);
-        if ((name == QLatin1String("sqrt") || name == QLatin1String("cbrt")) && args.size() <= 1) {
-            Box degree = name == QLatin1String("cbrt") ? text(QStringLiteral("3"), {false, 2}) : Box{};
+        if (type == CallType::SquareRoot || type == CallType::CubeRoot) {
+            Box degree = type == CallType::CubeRoot ? text(QString(MathDsl::Dig3), {false, 2}) : Box{};
             out = radical(argument(0, style), std::move(degree), style);
-        } else if (name == QLatin1String("root") && args.size() <= 2) {
+        } else if (type == CallType::Root) {
             out = radical(argument(1, style), argument(0, {false, 2}), style);
-        } else if (name == QLatin1String("exp") && args.size() <= 1) {
+        } else if (type == CallType::Exponential) {
             out = scripts(identifier(QStringLiteral("e"), style), argument(0, style.scriptStyle()), {}, style);
-        } else if ((name == QLatin1String("abs") || name == QLatin1String("norm")) && args.size() <= 1) {
-            const QString bar = name == QLatin1String("abs") ? QStringLiteral("|") : QStringLiteral("‖");
+        } else if (type == CallType::Absolute || type == CallType::Norm) {
+            const QChar bar = type == CallType::Absolute ? UnicodeChars::VerticalLine : UnicodeChars::DoubleVerticalLine;
             out = delimit(argument(0, style), bar, bar, expr.closed, style);
             return out;
-        } else if (name == QLatin1String("integrate") && !args.isEmpty() && args.size() <= 4) {
+        } else if (type == CallType::Integral) {
             out = integral(args, style);
-        } else if (name == QLatin1String("diff") && !args.isEmpty() && args.size() <= 3) {
+        } else if (type == CallType::Derivative) {
             out = derivative(args, style);
-        } else if (name == QLatin1String("lim") && args.size() >= 2 && args.size() <= 4) {
+        } else if (type == CallType::Limit) {
             out = limit(args, style);
-        } else if (name == QLatin1String("summation") && args.size() == 3) {
+        } else if (type == CallType::Summation) {
             out = summation(args, style);
         }
         if (out.width > 0) {
@@ -956,16 +844,18 @@ private:
 
         Box head = text(expr.text, style);
         int firstArgument = 0;
-        if (name == QLatin1String("log") && args.size() == 2) {
-            head = scripts(text(name, style), {}, argument(0, style.scriptStyle()), style);
+        if (type == CallType::Log) {
+            head = scripts(text(QStringLiteral("log"), style), {}, argument(0, style.scriptStyle()), style);
             firstArgument = 1;
-        } else if ((name == QLatin1String("log2") || name == QLatin1String("log10")) && args.size() == 1) {
+        } else if (type == CallType::Log2 || type == CallType::Log10) {
             head = scripts(text(QStringLiteral("log"), style), {},
-                           text(name.mid(3), style.scriptStyle()), style);
+                           text(type == CallType::Log2 ? QString(MathDsl::Dig2) : QStringLiteral("10"),
+                                style.scriptStyle()), style);
         }
         Box result;
         result.add(std::move(head), 0);
-        result.add(delimit(arguments(args.mid(firstArgument), style), "(", ")", expr.closed, style),
+        result.add(delimit(arguments(args.mid(firstArgument), style), MathDsl::GroupStart, MathDsl::GroupEnd,
+                           expr.closed, style),
                    result.width + em(style) * 0.04);
         return result;
     }

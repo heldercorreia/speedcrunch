@@ -371,6 +371,11 @@ display and can be viewed in any web browser. This feature can also be used to p
 HTML document. Since the syntax highlighting and color scheme are maintained in the HTML output, it is recommended to select a color scheme
 with a white background (e.g. *Standard*) prior to exporting if you intend to print the document.
 
+:menuselection:`Session --> Export --> MathML` saves the full calculation history
+as an HTML file with formatted math and plain-text comments. Pick
+:guilabel:`Print-friendly` for a white page or :guilabel:`Current Theme` to use
+your SpeedCrunch colors.
+
 The final, most basic option is to export your session as a plain text file (:menuselection:`Session --> Export --> Plain text`).
 In contrast to the HTML export option, the syntax highlighting will be lost.
 

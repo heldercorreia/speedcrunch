@@ -4244,6 +4244,8 @@ void MainWindow::createActions()
 {
     StartupDiagnostics::Scope timing("Create actions");
     m_actions.sessionExportHtml = createKeyBindingAction(QStringLiteral("sessionExportHtml"));
+    m_actions.sessionExportMathMlPrint = new QAction(this);
+    m_actions.sessionExportMathMlTheme = new QAction(this);
     m_actions.sessionExportJson = createKeyBindingAction(QStringLiteral("sessionExportJson"));
     m_actions.sessionExportPlainText = createKeyBindingAction(QStringLiteral("sessionExportPlainText"));
     m_actions.sessionImport = createKeyBindingAction(QStringLiteral("sessionImport"));
@@ -5055,6 +5057,8 @@ QString MainWindow::statusBarResultPrecisionValue() const
 void MainWindow::setActionsText()
 {
     m_actions.sessionExportHtml->setText(QStringLiteral("&HTML"));
+    m_actions.sessionExportMathMlPrint->setText(tr("&Print-friendly"));
+    m_actions.sessionExportMathMlTheme->setText(tr("&Current Theme"));
     m_actions.sessionExportJson->setText(QStringLiteral("JSON"));
     m_actions.sessionExportPlainText->setText(MainWindow::tr("Plain &text"));
     m_actions.sessionImport->setText(MainWindow::tr("&Import..."));
@@ -5584,6 +5588,9 @@ void MainWindow::createMenus()
     m_menus.sessionExport->addAction(m_actions.sessionExportJson);
     m_menus.sessionExport->addAction(m_actions.sessionExportPlainText);
     m_menus.sessionExport->addAction(m_actions.sessionExportHtml);
+    m_menus.sessionExportMathMl = m_menus.sessionExport->addMenu("");
+    m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlPrint);
+    m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlTheme);
     m_menus.session->addAction(m_actions.sessionOpenSessionsFolder);
     m_menus.session->addSeparator();
     m_menus.session->addAction(m_actions.settingsBehaviorHistorySizeLimit);
@@ -5832,6 +5839,7 @@ void MainWindow::setMenusText()
     MenuStyle::setTitle(m_menus.subsequentLaunch, tr("On Subsequent Launch"));
     MenuStyle::setTitle(m_menus.session, MainWindow::tr("&Session"));
     MenuStyle::setTitle(m_menus.sessionExport, MainWindow::tr("&Export"));
+    MenuStyle::setTitle(m_menus.sessionExportMathMl, tr("&MathML"));
     MenuStyle::setTitle(m_menus.edit, MainWindow::tr("&Edit"));
     MenuStyle::setTitle(m_menus.view, MainWindow::tr("&View"));
     MenuStyle::setTitle(m_menus.keypad, MainWindow::tr("&Keypad"));
@@ -6212,6 +6220,9 @@ QWidget* MainWindow::createEditorDisplayPane(ResultDisplay* display, Editor* edi
         exportMenu->addAction(m_actions.sessionExportJson);
         exportMenu->addAction(m_actions.sessionExportPlainText);
         exportMenu->addAction(m_actions.sessionExportHtml);
+        QMenu* mathMlMenu = exportMenu->addMenu(m_menus.sessionExportMathMl->title());
+        mathMlMenu->addAction(m_actions.sessionExportMathMlPrint);
+        mathMlMenu->addAction(m_actions.sessionExportMathMlTheme);
         menu.addSeparator();
         QMenu* splitMenu = menu.addMenu(tr("Split"));
         QAction* splitLeftAction = splitMenu->addAction(tr("Left"));
@@ -6789,6 +6800,9 @@ void MainWindow::configureEditorDisplayPane(ResultDisplay* display, Editor* edit
     connect(display, &ResultDisplay::exportSessionJsonRequested, this, &MainWindow::exportJson);
     connect(display, &ResultDisplay::exportSessionPlainTextRequested, this, &MainWindow::exportPlainText);
     connect(display, &ResultDisplay::exportSessionHtmlRequested, this, &MainWindow::exportHtml);
+    connect(display, &ResultDisplay::exportSessionMathMlRequested, this, [this, display](bool useCurrentTheme) {
+        exportMathMl(display, useCurrentTheme);
+    });
     connect(display, &ResultDisplay::duplicateSessionRequested, this, &MainWindow::showDuplicateSessionDialog);
     connect(display, &ResultDisplay::splitLeftRequested, this, &MainWindow::splitActivePaneLeft);
     connect(display, &ResultDisplay::splitRightRequested, this, &MainWindow::splitActivePaneRight);
@@ -9168,6 +9182,14 @@ void MainWindow::createFixedConnections()
 
     connect(m_actions.sessionExportJson, SIGNAL(triggered()), SLOT(exportJson()));
     connect(m_actions.sessionExportHtml, SIGNAL(triggered()), SLOT(exportHtml()));
+    connect(m_actions.sessionExportMathMlPrint, &QAction::triggered, this, [this]() {
+        MainWindow* window = activeMainWindowForMenuAction(this);
+        window->exportMathMl(window->m_widgets.display, false);
+    });
+    connect(m_actions.sessionExportMathMlTheme, &QAction::triggered, this, [this]() {
+        MainWindow* window = activeMainWindowForMenuAction(this);
+        window->exportMathMl(window->m_widgets.display, true);
+    });
     connect(m_actions.sessionExportPlainText, SIGNAL(triggered()), SLOT(exportPlainText()));
     connect(m_actions.sessionImport, SIGNAL(triggered()), SLOT(showSessionImportDialog()));
     connect(m_actions.sessionImportUserDefinitions, &QAction::triggered,
@@ -9522,6 +9544,10 @@ void MainWindow::createFixedConnections()
     connect(m_widgets.display, SIGNAL(exportSessionJsonRequested()), SLOT(exportJson()));
     connect(m_widgets.display, SIGNAL(exportSessionPlainTextRequested()), SLOT(exportPlainText()));
     connect(m_widgets.display, SIGNAL(exportSessionHtmlRequested()), SLOT(exportHtml()));
+    connect(m_widgets.display, &ResultDisplay::exportSessionMathMlRequested, this,
+            [this, display = m_widgets.display](bool useCurrentTheme) {
+        exportMathMl(display, useCurrentTheme);
+    });
     connect(m_widgets.display, SIGNAL(duplicateSessionRequested()), SLOT(showDuplicateSessionDialog()));
     connect(m_widgets.display, SIGNAL(splitLeftRequested()), SLOT(splitActivePaneLeft()));
     connect(m_widgets.display, SIGNAL(splitRightRequested()), SLOT(splitActivePaneRight()));
@@ -13385,11 +13411,25 @@ inline static QString documentsLocation()
 
 void MainWindow::exportHtml()
 {
-    if (m_session == nullptr)
+    exportHtmlFile(m_widgets.display, HtmlExport::Html);
+}
+
+void MainWindow::exportMathMl(const ResultDisplay* display, bool useCurrentTheme)
+{
+    exportHtmlFile(display, useCurrentTheme ? HtmlExport::MathMlTheme : HtmlExport::MathMlPrint);
+}
+
+void MainWindow::exportHtmlFile(const ResultDisplay* display, HtmlExport format)
+{
+    const Session* session = display ? display->session() : nullptr;
+    if (!session)
         return;
 
-    const QString sessionBaseName = sessionFileBaseName(m_session->name());
-    QFileDialog dialog(this, tr("Export session as HTML"), documentsLocation(), tr("HTML file (*.html)"));
+    const QPointer<const ResultDisplay> source(display);
+    const QString sessionBaseName = sessionFileBaseName(session->name());
+    const QString title = format == HtmlExport::Html
+        ? tr("Export session as HTML") : tr("Export session as HTML with MathML");
+    QFileDialog dialog(this, title, documentsLocation(), tr("HTML file (*.html)"));
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setDefaultSuffix(QStringLiteral("html"));
     dialog.selectFile(sessionBaseName + QLatin1String(".html"));
@@ -13398,7 +13438,7 @@ void MainWindow::exportHtml()
             fileNameEdit->setSelection(0, sessionBaseName.size());
     });
 
-    if (dialog.exec() != QDialog::Accepted)
+    if (dialog.exec() != QDialog::Accepted || !source || source->session() != session)
         return;
 
     const QStringList selectedFiles = dialog.selectedFiles();
@@ -13409,16 +13449,12 @@ void MainWindow::exportHtml()
     if (fname.isEmpty())
         return;
 
-    QFile file(fname);
-    if (!file.open(QIODevice::WriteOnly)) {
+    const QByteArray data = (format == HtmlExport::Html
+        ? source->exportHtml() : source->exportMathMl(format == HtmlExport::MathMlTheme)).toUtf8();
+    QSaveFile file(fname);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
         QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));
-        return;
     }
-
-    QTextStream stream(& file);
-    stream << m_widgets.display->exportHtml();
-
-    file.close();
 }
 
 void MainWindow::exportPlainText()

@@ -5,8 +5,10 @@
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
+#include "core/symboliccalculus.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace MathPreview {
@@ -256,6 +258,194 @@ Expression parse(const QString& source, const Evaluator& evaluator)
     if (source.size() > MaxSourceLength)
         return {Expression::Text, source, {}};
     return Parser(source, evaluator).parseLine(source);
+}
+
+const Expression& ungroup(const Expression& expr)
+{
+    if (expr.kind == Expression::Group && expr.closed && expr.children.size() == 1)
+        return ungroup(expr.children.constFirst());
+    return expr;
+}
+
+QString operatorText(const Expression& expr)
+{
+    switch (Token(Token::stxOperator, expr.text).asOperator()) {
+    case Token::Subtraction:
+        return QString(MathDsl::SubOp);
+    case Token::UnitConversion:
+        return QString(MathDsl::TransOp);
+    default:
+        return expr.text;
+    }
+}
+
+bool needsOperatorBodyGrouping(const Expression& expr)
+{
+    const Token::Operator op = Token(Token::stxOperator, expr.text).asOperator();
+    return expr.kind == Expression::Binary && op != Token::Invalid
+        && Token::precedence(op) <= Token::precedence(Token::Addition);
+}
+
+int matrixColumnCount(const Expression& expr)
+{
+    const auto& rows = expr.children;
+    if (rows.isEmpty())
+        return 0;
+    const int columns = rows.constFirst().children.size();
+    const bool matrix = std::all_of(rows.begin(), rows.end(), [columns](const Expression& row) {
+        return row.kind == Expression::List && row.closed && row.children.size() == columns;
+    });
+    return matrix ? columns : 0;
+}
+
+CallType callType(const Expression& expr)
+{
+    const Function* function = FunctionRepo::instance()->find(expr.text);
+    if (!function)
+        return CallType::Function;
+
+    struct Entry {
+        const char* name;
+        CallType type;
+        int minArgs;
+        int maxArgs;
+    };
+    static constexpr Entry entries[] = {
+        {"list", CallType::List, 0, std::numeric_limits<int>::max()},
+        {"sqrt", CallType::SquareRoot, 0, 1},
+        {"cbrt", CallType::CubeRoot, 0, 1},
+        {"root", CallType::Root, 0, 2},
+        {"exp", CallType::Exponential, 0, 1},
+        {"abs", CallType::Absolute, 0, 1},
+        {"norm", CallType::Norm, 0, 1},
+        {"integrate", CallType::Integral, 1, 4},
+        {"diff", CallType::Derivative, 1, 3},
+        {"lim", CallType::Limit, 2, 4},
+        {"summation", CallType::Summation, 3, 3},
+        {"log", CallType::Log, 2, 2},
+        {"log2", CallType::Log2, 1, 1},
+        {"log10", CallType::Log10, 1, 1}
+    };
+    for (const Entry& entry : entries) {
+        if (function->identifier() == QLatin1String(entry.name)
+            && expr.children.size() >= entry.minArgs && expr.children.size() <= entry.maxArgs) {
+            return entry.type;
+        }
+    }
+    return CallType::Function;
+}
+
+bool isLargeOperator(const Expression& expr)
+{
+    if (expr.kind != Expression::Call)
+        return false;
+    const CallType type = callType(expr);
+    return type == CallType::Integral || type == CallType::Derivative
+        || type == CallType::Limit || type == CallType::Summation;
+}
+
+std::optional<FractionParts> fractionParts(const Expression& division)
+{
+    const Expression& left = division.children[0];
+    const Expression& right = division.children[1];
+    const bool hasPrefix = right.kind == Expression::Prefix;
+    const Expression& typedDenominator = hasPrefix ? right.children[0] : right;
+    if (typedDenominator.kind != Expression::Quantity)
+        return FractionParts{ungroup(left), ungroup(right)};
+
+    // An ungrouped unit on the divisor can apply to the quotient.
+    const Expression& numerator = ungroup(left);
+    const Token::Operator sign = Token(Token::stxOperator, numerator.text).asOperator();
+    const bool signedLiteral = numerator.kind == Expression::Prefix
+        && (sign == Token::Addition || sign == Token::Subtraction)
+        && ungroup(numerator.children.constFirst()).kind == Expression::Number;
+    if (numerator.kind != Expression::Number && !signedLiteral)
+        return std::nullopt;
+
+    Expression denominator = typedDenominator.children[0];
+    if (hasPrefix)
+        denominator = {Expression::Prefix, right.text, {std::move(denominator)}};
+    return FractionParts{numerator, std::move(denominator), &typedDenominator.children[1]};
+}
+
+bool isCalculusVariable(const Expression& expr, const Evaluator& evaluator)
+{
+    return expr.kind == Expression::Identifier && expr.text != QLatin1String("ans")
+        && expr.text != QString(UnicodeChars::Infinity) && !evaluator.isBuiltInVariable(expr.text)
+        && !FunctionRepo::instance()->find(expr.text) && !evaluator.hasUserFunction(expr.text);
+}
+
+bool isUnboundInfinity(const Expression& expr, const Evaluator& evaluator)
+{
+    return expr.kind == Expression::Identifier && SymbolicCalculus::isNamedInfinity(expr.text)
+        && !evaluator.hasVariable(expr.text);
+}
+
+namespace {
+
+void collectVariables(const Expression& expr, const Evaluator& evaluator, QSet<QString>& names)
+{
+    if (isCalculusVariable(expr, evaluator))
+        names.insert(expr.text);
+    for (const Expression& child : expr.children)
+        collectVariables(child, evaluator, names);
+}
+
+QString approachDirection(const Expression& value)
+{
+    const Expression& direction = ungroup(value);
+    if (direction.kind == Expression::Number) {
+        if (direction.text == QLatin1String("1"))
+            return QString(MathDsl::AddOp);
+        if (direction.text == QLatin1String("0"))
+            return QStringLiteral("");
+    }
+    if (direction.kind == Expression::Prefix && ungroup(direction.children[0]).kind == Expression::Number
+        && ungroup(direction.children[0]).text == QLatin1String("1"))
+        return operatorText(direction);
+    return {};
+}
+
+} // namespace
+
+Expression calculusVariable(const Expression& body, const Expression* specified, const Evaluator& evaluator)
+{
+    if (specified)
+        return ungroup(*specified);
+    QSet<QString> names;
+    collectVariables(body, evaluator, names);
+    if (names.size() == 1)
+        return {Expression::Identifier, *names.constBegin(), {}};
+    if (names.isEmpty())
+        return {Expression::Identifier, QStringLiteral("x"), {}};
+    return {Expression::Missing, {}, {}};
+}
+
+std::optional<LimitArguments> limitArguments(const QList<Expression>& args, const Evaluator& evaluator)
+{
+    const Expression& body = args[0];
+    bool hasVariable = args.size() == 4;
+    QString direction;
+    if (args.size() == 3) {
+        const Expression& second = ungroup(args[1]);
+        direction = approachDirection(args[2]);
+        hasVariable = isCalculusVariable(second, evaluator) && !isUnboundInfinity(second, evaluator);
+        if (hasVariable && !direction.isNull()) {
+            QSet<QString> names;
+            collectVariables(body, evaluator, names);
+            if (names.size() <= 1 && !names.contains(second.text))
+                return std::nullopt;
+        }
+    }
+    if (args.size() == 4)
+        direction = approachDirection(args[3]);
+    else if (hasVariable)
+        direction = QStringLiteral("");
+    if (direction.isNull() && (args.size() == 4 || (args.size() == 3 && !hasVariable)))
+        return std::nullopt;
+
+    return LimitArguments{calculusVariable(body, hasVariable ? &args[1] : nullptr, evaluator),
+                          hasVariable ? 2 : 1, direction};
 }
 
 } // namespace MathPreview

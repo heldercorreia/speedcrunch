@@ -43,6 +43,7 @@ public:
     int count() const;
     bool isEmpty() const { return m_count==0; }
     QString exportHtml() const;
+    QString exportMathMl(bool useCurrentTheme) const;
     void setHoverHighlightEnabled(bool enabled);
     // Show short history just above the editor instead of at the top.
     void setBottomAligned(bool enabled);
@@ -94,6 +95,7 @@ signals:
     void exportSessionJsonRequested();
     void exportSessionPlainTextRequested();
     void exportSessionHtmlRequested();
+    void exportSessionMathMlRequested(bool useCurrentTheme);
     void duplicateSessionRequested();
     void splitLeftRequested();
     void splitRightRequested();
@@ -175,6 +177,7 @@ protected:
     void ensureHistoryBlockIndexCache() const;
 
 private:
+    QStringList historyLinesForExport(const HistoryEntry&) const;
     Q_DISABLE_COPY(ResultDisplay)
 
     enum HoveredActionBadge {

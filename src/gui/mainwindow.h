@@ -305,6 +305,10 @@ private:
 #endif
     Q_DISABLE_COPY(MainWindow)
 
+    enum class HtmlExport { Html, MathMlPrint, MathMlTheme };
+    void exportHtmlFile(const ResultDisplay* display, HtmlExport format);
+    void exportMathMl(const ResultDisplay* display, bool useCurrentTheme);
+
     void clearTextEditSelection(QPlainTextEdit*);
     void hideCurrentResultPreview();
     void addTabifiedDock(QDockWidget*, bool takeFocus, Qt::DockWidgetArea = Qt::RightDockWidgetArea);
@@ -505,6 +509,8 @@ private:
         QAction* sessionImportUserDefinitions;
         QAction* sessionExportJson;
         QAction* sessionExportHtml;
+        QAction* sessionExportMathMlPrint;
+        QAction* sessionExportMathMlTheme;
         QAction* sessionExportPlainText;
         QAction* sessionQuit;
         QAction* editUndo;
@@ -729,6 +735,7 @@ private:
         QMenu* upDownArrowBehavior;
         QMenu* session;
         QMenu* sessionExport;
+        QMenu* sessionExportMathMl;
         QMenu* settings;
         QMenu* view;
         QMenu* split;

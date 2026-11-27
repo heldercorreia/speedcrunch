@@ -24,6 +24,8 @@ inline constexpr QChar DigitSeven(0x0037); // '7'
 inline constexpr QChar DigitEight(0x0038); // '8'
 inline constexpr QChar DigitNine(0x0039); // '9'
 inline constexpr QChar LeftToRightMark(0x200E); // LRM
+inline constexpr QChar FunctionApplication(0x2061); // Invisible function application
+inline constexpr QChar InvisibleTimes(0x2062); // Invisible multiplication
 inline constexpr QChar NoBreakSpace(0x00A0); // ' '
 inline constexpr QChar MediumMathematicalSpace(0x205F); // ' '
 inline constexpr QChar NarrowNoBreakSpace(0x202F); // ' '
@@ -42,6 +44,7 @@ inline constexpr QChar LessThanSign(0x003C); // '<'
 inline constexpr QChar GreaterThanSign(0x003E); // '>'
 inline constexpr QChar Ampersand(0x0026); // '&'
 inline constexpr QChar VerticalLine(0x007C); // '|'
+inline constexpr QChar DoubleVerticalLine(0x2016); // '‖'
 inline constexpr QChar Comma(0x002C); // ','
 inline constexpr QChar FullStop(0x002E); // '.'
 inline constexpr QChar Tilde(0x007E); // '~'
@@ -81,7 +84,10 @@ inline constexpr QChar MultiplicationX(0x2715); // '✕'
 inline constexpr QChar HeavyMultiplicationX(0x2716); // '✖'
 inline constexpr QChar NAryTimesOperator(0x2A09); // '⨉'
 inline constexpr QChar VectorOrCrossProduct(0x2A2F); // '⨯'
+inline constexpr QChar GreekCapitalAlpha(0x0391); // 'Α'
 inline constexpr QChar GreekCapitalOmega(0x03A9); // 'Ω'
+inline constexpr QChar GreekSmallLetterAlpha(0x03B1); // 'α'
+inline constexpr QChar GreekSmallLetterOmega(0x03C9); // 'ω'
 inline constexpr QChar OhmSign(0x2126); // 'Ω'
 inline constexpr QChar MicroSign(0x00B5); // 'µ'
 inline constexpr QChar GreekSmallLetterMu(0x03BC); // 'μ'
@@ -89,6 +95,9 @@ inline constexpr QChar Pi(0x03C0); // 'π'
 inline constexpr QChar Infinity(0x221E); // '∞'
 inline constexpr QChar AlmostEqual(0x2248); // '≈'
 inline constexpr QChar Summation(0x2211); // '∑'
+inline constexpr QChar Integral(0x222B); // '∫'
+inline constexpr QChar WhiteSquare(0x25A1); // '□'
+inline constexpr QChar PlanckConstant(0x210E); // 'ℎ'
 inline constexpr QChar Angle(0x2220); // '∠'
 inline constexpr QChar SquareRoot(0x221A); // '√'
 inline constexpr QChar CubeRoot(0x221B); // '∛'
@@ -147,9 +156,11 @@ inline constexpr QChar GreekSubscriptSmallLetterGamma(0x1D67); // 'ᵧ'
 inline constexpr QChar GreekSubscriptSmallLetterRho(0x1D68); // 'ᵨ'
 inline constexpr QChar GreekSubscriptSmallLetterPhi(0x1D69); // 'ᵩ'
 inline constexpr QChar GreekSubscriptSmallLetterChi(0x1D6A); // 'ᵪ'
-// These pi variants are non-BMP Unicode code points (> U+FFFF), so they
-// cannot be represented as a single QChar (UTF-16 code unit). We keep them
-// as char32_t and feed them to QString::fromUcs4 when normalizing aliases.
+// Mathematical letters outside the BMP use char32_t for QString::fromUcs4.
+inline constexpr char32_t MathematicalItalicCapitalACodePoint = 0x1D434;
+inline constexpr char32_t MathematicalItalicSmallACodePoint = 0x1D44E;
+inline constexpr char32_t MathematicalItalicCapitalAlphaCodePoint = 0x1D6E2;
+inline constexpr char32_t MathematicalItalicSmallAlphaCodePoint = 0x1D6FC;
 inline constexpr char32_t MathematicalBoldSmallPiCodePoint = 0x1D6D1;
 inline constexpr char32_t MathematicalItalicSmallPiCodePoint = 0x1D70B;
 inline constexpr char32_t MathematicalSansSerifBoldSmallPiCodePoint = 0x1D745;

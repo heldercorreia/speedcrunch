@@ -36,6 +36,14 @@ inline const QRegularExpression& decimalExponentSuffix()
     return pattern;
 }
 
+// Captures a decimal mantissa and its exponent suffix, including the e.
+inline const QRegularExpression& decimalScientificLiteral()
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"(^([0-9.,_\s]+)(%1))").arg(decimalExponentSuffix().pattern()));
+    return pattern;
+}
+
 // Matches radix separators accepted by parser helpers ('.' or ',').
 // Example input/output: "12,34" -> match ","; "1234" -> no match.
 inline const QRegularExpression& radixSeparator()
