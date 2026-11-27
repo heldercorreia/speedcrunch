@@ -45,7 +45,7 @@ the displayed result is rounded. The stored value is still nonzero. Use
 :func:`sci` or select scientific notation to see these values, for example::
 
     sci(ieee754_double_decode(0x0000000000000001))
-    = 4.94065645841246544177e-324
+    ≈ 4.94065645841246544177e-324
 
 
 .. function:: ieee754_encode(x; exponent_bits; significand_bits [; exponent_bias])

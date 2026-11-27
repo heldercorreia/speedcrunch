@@ -191,7 +191,7 @@ Amount of minutes or seconds is not limited to values below 60. It is possible t
 Dimensionless input values are automatically considered to be in current angle mode. For example, in radian mode::
 
     pi
-    = 180°00'00
+    ≈ 180°00′00″
 
 For trigonometric input, explicit angle units override angle mode. For example,
 ``cos(pi*[rad])``, ``cos(180*[deg])``, ``cos(200*[gon])`` and

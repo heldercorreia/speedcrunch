@@ -37,7 +37,7 @@ Naturally, when assigning a value, the right-hand-side can be an arbitrarily com
     = 1177.2
 
     somethingelse = ln(sqrt(123) + ans)
-    = 7.08027102937165690787
+    ≈ 7.08027102937165690787
 
 As you see, using descriptive variable names can make the calculation history much more readable.
 
@@ -230,12 +230,12 @@ Defining a custom unit uses bracketed unit assignment::
     [earth_radius] = 6730[km]
 
     3.5[au] in [earth_radius]
-    = 77799.78416790490341753343 [earth_radius]
+    ≈ 77799.78416790490341753343 [earth_radius]
 
 Any variable or expression can be used as the right-hand side of a conversion expression::
 
     10[m] in (1[yd] + 2[ft])
-    = 6.56167979002624671916 (1[yd] + 2[ft])
+    ≈ 6.56167979002624671916 (1[yd] + 2[ft])
 
 Use unit symbols by default (for example ``m``, ``s``, ``B``, ``b``). Full
 built-in names are accepted as an alternative input form.

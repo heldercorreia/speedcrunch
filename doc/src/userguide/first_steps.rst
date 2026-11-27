@@ -71,10 +71,14 @@ SpeedCrunch expands this as follows::
 SpeedCrunch comes with a number of :ref:`mathematical constants <constants>` like π that are available by typing their name::
 
     pi
-    = 3.14159265358979323846
+    ≈ 3.14159265358979323846
 
     pi*1.2^2
-    = 4.52389342116930226339
+    ≈ 4.52389342116930226339
+
+The ``≈`` sign shows that the result is rounded: π has more digits than
+SpeedCrunch can show. A result that starts with ``=`` is exact. See
+:ref:`how results are marked <result_markers>` for details.
 
 Let us finish this short introduction with a word about functions. SpeedCrunch comes with an extensive list of built-in mathematical functions which can be accessed by simply typing their name in the editor followed by any parameters (also called arguments) in parentheses::
 

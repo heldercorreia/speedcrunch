@@ -38,6 +38,7 @@
 #include <QTextBlock>
 #include <QTextLayout>
 
+#include <algorithm>
 #include <string>
 #include <iostream>
 #include <iomanip>
@@ -6069,7 +6070,7 @@ void test_infinite_summation()
               expression, DMath::format(result) + evaluator.error());
     }
 
-    // The exact form of a sum follows its numeric result, at any precision.
+    // A sum shows its exact form at any precision, ahead of a rounded numeric result.
     for (const int resultPrecision : {56, -1, 6}) {
         const QScopedValueRollback<int> displayPrecision(Settings::instance()->resultPrecision,
                                                          resultPrecision);
@@ -6097,8 +6098,12 @@ void test_infinite_summation()
             const auto [value, lines] = resultLines(QString::fromUtf8(expression));
             const QString expected = ResultLineFormatUtils::resultLinePrefix(
                 value.isApproximate() ? MathDsl::Approximate : MathDsl::Equals) + QString::fromUtf8(exactForm);
+            const bool mixed = !value.isApproximate()
+                && std::any_of(lines.cbegin(), lines.cend(), [](const QString& line) {
+                    return line.startsWith(MathDsl::Approximate);
+                });
             check(evaluator.error().isEmpty() && lines.size() == 2
-                      && lines.constLast().simplified() == expected.simplified(),
+                      && lines.at(mixed ? 0 : 1).simplified() == expected.simplified(),
                   QString::fromUtf8(expression), lines.join(QStringLiteral(" | ")) + evaluator.error());
         }
 
@@ -12986,7 +12991,7 @@ void test_result_display_shows_exact_geometry_results()
 
     struct Example {
         const char* expression;
-        const char* lastLine;
+        const char* exactLine;
         qsizetype lineCount;
         char angle = 'r';
         char format = 'g';
@@ -13042,15 +13047,16 @@ void test_result_display_shows_exact_geometry_results()
         const Quantity result = eval->evalUpdateAns();
         const QStringList lines = ResultLineFormatUtils::formatResultLinesForDisplay(
             expression, eval->interpretedExpression(), result, false, true, eval, true);
-        QString lastLine = lines.value(lines.size() - 1);
-        lastLine.remove(QRegularExpression(QStringLiteral("[\\s\\p{Zs}]+")));
-        const QString firstLine = lines.value(0).simplified();
+        QString compactFirstLine = lines.value(0);
+        compactFirstLine.remove(QRegularExpression(QStringLiteral("[\\s\\p{Zs}]+")));
         const bool incorrectAngleUnit = expression.startsWith(QStringLiteral("area_"))
-            && (firstLine.endsWith(QStringLiteral(" rad")) || firstLine.endsWith(MathDsl::Deg));
+            && std::any_of(lines.cbegin(), lines.cend(), [](const QString& line) {
+                return line.simplified().endsWith(QStringLiteral(" rad")) || line.endsWith(MathDsl::Deg);
+            });
         ++eval_total_tests;
         if (!eval->error().isEmpty() || lines.size() != example.lineCount
             || incorrectAngleUnit
-            || (example.lastLine && lastLine != QString::fromUtf8(example.lastLine))) {
+            || (example.exactLine && compactFirstLine != QString::fromUtf8(example.exactLine))) {
             ++eval_failed_tests;
             ++eval_new_failed_tests;
             cerr << __FILE__ << "[" << __LINE__ << "]\texact geometry result line\t[NEW]"
@@ -13064,7 +13070,8 @@ void test_result_display_shows_exact_geometry_results()
     eval->setExpression(expression);
     const Quantity result = eval->evalUpdateAns();
     const QStringList comparisonLines = ResultLineFormatUtils::formatResultLinesForDisplay(
-        expression, eval->interpretedExpression(), result, false, true, eval, false, true);
+        expression, eval->interpretedExpression(), result, false, true, eval, false,
+        ResultLineFormatUtils::HistoryResultMatch::Primary);
     ++eval_total_tests;
     if (!comparisonLines.contains(ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate)
                                   + NumberFormatter::format(result))) {

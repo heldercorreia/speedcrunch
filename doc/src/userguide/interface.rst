@@ -520,7 +520,7 @@ On first launch, the default is :menuselection:`Automatic decimal`.
         = √(2)/2
 
         arcsin(sqrt(3)/22)
-        = 0.07881114207211010205
+        ≈ 0.07881114207211010205
 
     .. versionadded:: 1.0
 * :menuselection:`Binary`
@@ -534,9 +534,30 @@ On first launch, the default is :menuselection:`Automatic decimal`.
 
     .. versionadded:: 1.0
 
-:ref:`Geometry calculations <geometry-exact-results>` can show a simple
-exact form below the result in any decimal notation.
-In :menuselection:`Rational`, SpeedCrunch uses that form for the result
+.. _result_markers:
+
+A result line starts with ``=`` when it shows the value exactly. It starts
+with ``≈`` when the shown digits are rounded or the value is a numerical
+estimate. The notation and the number of decimal places can change the sign.
+For example, ``1/4`` shows ``= 0.25`` with two decimal places and ``≈ 0.3``
+with one.
+
+In any decimal notation, SpeedCrunch adds a line with an exact form when it
+finds one for common trigonometric results, :ref:`Geometry calculations
+<geometry-exact-results>`, sums and products. The exact form comes before
+a rounded decimal result. For example, in radian mode::
+
+    cos(pi/6)
+    = √(3) / 2
+    ≈ 0.86602540378443864676
+
+    arctan(1)
+    = π / 4 rad
+    ≈ 0.78539816339744830962
+
+If the result itself is a numerical estimate, the exact form also starts
+with ``≈`` and comes after the estimate.
+In :menuselection:`Rational`, SpeedCrunch uses the exact form for the result
 line when one is available.
 
 Angle Mode

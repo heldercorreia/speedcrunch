@@ -108,6 +108,23 @@ General
     value, as in ``sum(0; inf; (-1)^n)``, SpeedCrunch gives an
     error. It also gives an error when it cannot determine the result.
 
+    A sum with bounds can also show an exact form: a fraction, or a
+    fraction times a power of π, e, 1/e or ln(2). The exact form comes
+    before a rounded decimal result::
+
+        sum(1; 3; 1/n)
+        = 11 / 6
+        ≈ 1.83333333333333333333
+
+    When SpeedCrunch estimates an infinite sum, the exact form also starts
+    with ``≈`` and comes after the estimate::
+
+        sum(0; inf; 1/n!)
+        ≈ 2.71828182845904523536
+        ≈ e
+
+    Sums of list or matrix elements show no exact form.
+
 .. function:: count(x1; x2; ...)
 
     .. versionadded:: 1.0
@@ -139,7 +156,8 @@ General
     Oscillation, undefined factors, and combinations such as zero times
     infinity give errors. SpeedCrunch can also report that it could not
     find the limit within its calculation limits. Numerical estimates use
-    ``≈``.
+    ``≈``. An exact form, when SpeedCrunch finds one, comes before a
+    rounded decimal result.
 
     With a list or matrix, computes the product of its elements. Matrix inputs
     are flattened first.
@@ -156,12 +174,15 @@ General
 
         prod(3; inf; 1-1/n^2)
         = 2/3
+        ≈ 0.66666666666666666667
 
         prod(1; inf; 4*n^2/(4*n^2-1))
         = π/2
+        ≈ 1.57079632679489661923
 
         prod(-inf; 0; exp(2^n))
-        = e^2
+        = e²
+        ≈ 7.38905609893065022723
 
         prod({2; 3; 4})
         = 24
@@ -350,7 +371,7 @@ The hypergeometric distribution is described by the three parameters ``N``, ``K`
     ::
 
         hyperpmf(8; 50; 40; 15)
-        = 0.00410007
+        ≈ 0.00410007
 
 
 .. function:: hypercdf(k; N; K; n)
@@ -369,7 +390,7 @@ The hypergeometric distribution is described by the three parameters ``N``, ``K`
     ::
 
         hypercdf(8; 50; 40; 15)
-        = 0.00449015
+        ≈ 0.00449015
 
 
 
@@ -399,7 +420,7 @@ The hypergeometric distribution is described by the three parameters ``N``, ``K`
     Example: An urn contains 50 marbles, 40 of which are white, the rest are black. We draw 15 marbles without replacement. We estimate the standard deviation of the experiment::
 
         sqrt(hypervar(50; 40; 15))
-        = 1.309
+        ≈ 1.309
 
     This number is an estimate on by how many marbles our sample will deviate from the expectation value.
 
@@ -427,14 +448,14 @@ The Poisson distribution is characterized by only a single parameter, named ``mu
     Hence the answer to the problem is::
 
         poipmf(2; 0.1)
-        = 0.0045
+        ≈ 0.0045
 
     *Example 2* ::An insurance company expects 10 claims over the period of one year. What is the probability that instead as many as 20 claims will be filed?
 
     ::
 
         poipmf(20; 10)
-        = 0.001866
+        ≈ 0.001866
 
 .. function:: poicdf(x; mu)
 
@@ -450,7 +471,7 @@ The Poisson distribution is characterized by only a single parameter, named ``mu
     ::
 
         1 - poicdf(12; 10)
-        = 0.208
+        ≈ 0.208
 
 
 .. function:: poimean(mu)

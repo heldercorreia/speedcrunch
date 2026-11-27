@@ -52,9 +52,12 @@
 #include <QToolButton>
 #include <QtMath>
 
+#include <algorithm>
 #include <limits>
 
 namespace {
+using ResultLineFormatUtils::HistoryResultMatch;
+
 constexpr int kResultDisplayHorizontalPadding = UiConfig::ModernEditorHorizontalMargin;
 constexpr int kResultDisplayFadeHeight = 28;
 
@@ -223,7 +226,7 @@ QString formatResultForClipboard(const Quantity& value)
 }
 
 QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evaluator,
-                              bool includeSimplifiedExpression = true)
+                              HistoryResultMatch historyMatch = HistoryResultMatch::None)
 {
     Settings* settings = Settings::instance();
     const bool oldComplexNumbers = settings->complexNumbers;
@@ -306,7 +309,7 @@ QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evalua
         true,
         evaluator,
         false,
-        !includeSimplifiedExpression);
+        historyMatch);
 
     settings->complexNumbers = oldComplexNumbers;
     settings->imaginaryUnit = oldImaginaryUnit;
@@ -396,12 +399,12 @@ QString simplifiedExpressionLineForDisplay(const HistoryEntry& entry, const Eval
     StartupDiagnostics::Scope timing("Infer simplified history line from saved results");
     if (candidate.indexOf(MathDsl::Equals, 2) >= 0)
         return candidate;
-    // Scalar result notation can contain constants, complex notation and
-    // radicals, but cannot introduce variable names or arbitrary functions.
-    // Inspect the saved text before formatting any numerical comparison.
+    // An exact alternative can move ahead of a rounded primary result.
+    const bool hasApproximateLine = std::any_of(renderedLines.cbegin() + 2, renderedLines.cend(),
+        [](const QString& line) { return line.startsWith(MathDsl::Approximate); });
     const Quantity value = entry.result();
-    if (!value.isCollection() && value.isDimensionless() && value.unitName().isEmpty()
-        && value.numericValue().imag.isZero()) {
+    if (!hasApproximateLine && !value.isCollection() && value.isDimensionless()
+        && value.unitName().isEmpty() && value.numericValue().imag.isZero()) {
         static const QSet<QString> resultIdentifiers {
             QStringLiteral("i"), QStringLiteral("j"), QStringLiteral("e"),
             QStringLiteral("pi"), QString(UnicodeChars::Pi),
@@ -417,7 +420,8 @@ QString simplifiedExpressionLineForDisplay(const HistoryEntry& entry, const Eval
                 return candidate;
         }
     }
-    const QStringList results = formatResultLines(entry, evaluator, false);
+    const QStringList results = formatResultLines(entry, evaluator,
+        hasApproximateLine ? HistoryResultMatch::All : HistoryResultMatch::Primary);
     if (results.contains(candidate))
         return QString();
     // Digit grouping and decimal separators are application preferences, not
@@ -457,6 +461,8 @@ QStringList renderedHistoryLinesForDisplay(const HistoryEntry& entry, const Eval
         QStringList lines = entry.renderedLines();
         if (Settings::instance()->automaticInputAdjustments && !entry.adjustedExpressionLine().isEmpty())
             lines.first() = entry.adjustedExpressionLine();
+        if (lines.size() > 2)
+            ResultLineFormatUtils::putExactResultLinesFirst(lines, 1);
         return lines;
     }
 

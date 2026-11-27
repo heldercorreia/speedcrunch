@@ -23,6 +23,7 @@
 #include <QSet>
 #include <QString>
 #include <QVector>
+#include <algorithm>
 #include <functional>
 
 namespace ResultLineFormatUtils {
@@ -30,6 +31,15 @@ namespace ResultLineFormatUtils {
 inline QString resultLinePrefix(QChar marker)
 {
     return QString(marker) + UnicodeChars::Space;
+}
+
+inline void putExactResultLinesFirst(QStringList& lines, qsizetype firstResultLine)
+{
+    const auto isExact = [](const QString& line) {
+        return !line.startsWith(MathDsl::Approximate);
+    };
+    if (!std::is_partitioned(lines.cbegin() + firstResultLine, lines.cend(), isExact))
+        std::stable_partition(lines.begin() + firstResultLine, lines.end(), isExact);
 }
 
 inline QString normalizeBracketedUnitTextForDisplay(const QString& text)
@@ -1467,6 +1477,8 @@ inline QString formatSymbolicRootsForDisplay(QString text)
     return text;
 }
 
+enum class HistoryResultMatch { None, Primary, All };
+
 inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExpression,
                                                const QString& commentedInterpretedExpression,
                                                const Quantity& value,
@@ -1474,7 +1486,7 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
                                                bool stripUnitBracketsInNumericLines,
                                                const Evaluator* evaluator = nullptr,
                                                bool resultOnly = false,
-                                               bool classifySavedLine = false)
+                                               HistoryResultMatch historyMatch = HistoryResultMatch::None)
 {
     const Settings* settings = Settings::instance();
     const QString exactPrefix = resultOnly ? QString() : resultLinePrefix(MathDsl::Equals);
@@ -1490,6 +1502,11 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
         appendUniqueLine(formattedExpressionLineForDisplay(
             commentedSourceExpression, commentedInterpretedExpression, evaluator));
 
+    const qsizetype firstResultLine = lines.size();
+    const auto orderedLines = [&] {
+        putExactResultLinesFirst(lines, firstResultLine);
+        return lines;
+    };
     if (value.isSymbolic()) {
         appendUniqueLine(resultPrefix + formatSymbolicRootsForDisplay(
             Evaluator::formatInterpretedExpressionForDisplay(value.symbolicExpression(), evaluator)));
@@ -1502,10 +1519,11 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
     const QString interpretedExpression = commentedInterpretedExpression.section(MathDsl::CommentSep, 0, 0);
     const QString& expression = interpretedExpression.isEmpty() ? sourceExpression : interpretedExpression;
     const bool geometryResult = !value.isApproximate() && expressionUsesGeometryResult(expression);
-    const QString geometryExactLine = geometryResult && (!classifySavedLine || settings->resultFormat == 'r')
+    const bool primaryOnly = historyMatch == HistoryResultMatch::Primary;
+    const QString geometryExactLine = geometryResult && (!primaryOnly || settings->resultFormat == 'r')
         ? formatGeometryExactResultLine(value, stripUnitBracketsInNumericLines) : QString();
 
-    if (!value.isApproximate() && !resultOnly && !classifySavedLine) {
+    if (!value.isApproximate() && !resultOnly && historyMatch == HistoryResultMatch::None) {
         const QString simplifiedLine = simplifiedExpressionLineForDisplay(
             interpretedExpression, sourceExpression, settings->simplifyResultExpressions, evaluator);
         if (!simplifiedLine.isEmpty())
@@ -1549,17 +1567,13 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
     appendFormattedLine(settings->resultFormat, settings->resultPrecision,
                         settings->complexNumbers, settings->resultComplexForm);
 
-    // A saved simplified row precedes the first numeric result. Later formats
-    // cannot change that boundary and need not be regenerated to identify it.
-    if (classifySavedLine) {
-        // Older Geometry entries can still contain a decimal result or an
-        // angle suffix inherited from an input.
-        if (geometryResult) {
-            appendFormattedLine(settings->resultFormat, settings->resultPrecision,
-                                settings->complexNumbers, settings->resultComplexForm, false);
-        }
-        return lines;
+    // Older geometry results can have a decimal form or an inherited angle suffix.
+    if (historyMatch != HistoryResultMatch::None && geometryResult) {
+        appendFormattedLine(settings->resultFormat, settings->resultPrecision,
+                            settings->complexNumbers, settings->resultComplexForm, false);
     }
+    if (primaryOnly)
+        return lines;
 
     if (settings->multipleResultLinesEnabled && settings->secondaryResultEnabled
         && settings->alternativeResultFormat != '\0') {
@@ -1586,7 +1600,6 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
             settings->quinaryResultComplexForm);
     }
 
-    // The exact form of a sum follows its numeric results.
     if (!geometryResult && valueFormat.isNull() && value.exactExpression().isEmpty()
         && expressionUsesIndexedFunction(expression, UnicodeChars::Summation)) {
         const QString summationExactLine = formatSummationExactResultLine(
@@ -1596,7 +1609,7 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
     }
 
     if (value.isApproximate())
-        return lines;
+        return orderedLines();
 
     if (!value.exactExpression().isEmpty() && valueFormat.isNull()) {
         const auto match = RegExpPatterns::integerOrFraction().match(value.exactExpression());
@@ -1604,13 +1617,13 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
             appendFormattedLine('r', settings->resultPrecision, settings->complexNumbers,
                                 settings->resultComplexForm);
         }
-        return lines;
+        return orderedLines();
     }
 
     if (geometryResult) {
         if (!geometryExactLine.isEmpty())
             appendUniqueLine(resultPrefix + geometryExactLine);
-        return lines;
+        return orderedLines();
     }
 
     const QString piRadianResultLine = formatPiRadianResultLineIfNeeded(
@@ -1624,7 +1637,7 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
             NumberFormatter::formatTrigSymbolic(value));
         const QString trigSymbolicNormalizedPi = UnicodeChars::normalizePiForDisplay(trigSymbolicLine);
         if (trigSymbolicNormalizedPi.contains(UnicodeChars::Pi))
-            return lines;
+            return orderedLines();
         const QString piRadianFromTrigLine = trigSymbolicLine
             + QString(MathDsl::QuantSp)
             + Units::angleModeUnitSymbol('r');
@@ -1635,7 +1648,7 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
         }
     }
 
-    return lines;
+    return orderedLines();
 }
 
 } // namespace ResultLineFormatUtils

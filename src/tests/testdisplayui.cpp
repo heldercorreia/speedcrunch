@@ -8,6 +8,8 @@
 
 #include <QXmlStreamReader>
 
+#include <algorithm>
+
 using namespace MainWindowTestHelpers;
 
 class TestDisplayUi : public QObject {
@@ -441,24 +443,24 @@ void TestDisplayUi::result_markers_follow_displayed_precision()
     const QString approximate = ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate);
 
     verify(QStringLiteral("prod(-inf;0;exp(2^n))"),
-           {QStringLiteral("≈ 7.38905609893065022723"), QStringLiteral("= e²")});
+           {QStringLiteral("= e²"), approximate + QStringLiteral("7.38905609893065022723")});
     verify(QStringLiteral("∏(3;∞;1-1/n²)"),
-           {QStringLiteral("≈ 0.66666666666666666667"), QStringLiteral("= 2 / 3")});
+           {QStringLiteral("= 2 / 3"), approximate + QStringLiteral("0.66666666666666666667")});
     verify(QStringLiteral("prod(1;inf;4*n^2/(4*n^2-1))"),
-           {QStringLiteral("≈ 1.57079632679489661923"), QStringLiteral("= π / 2")});
+           {QStringLiteral("= π / 2"), approximate + QStringLiteral("1.57079632679489661923")});
     verify(QStringLiteral("prod(2;inf;1-1/n²)"),
            {QStringLiteral("= 0.5"), QStringLiteral("= 1 / 2")});
     verify(QStringLiteral("sum(1;3;n)/7"),
-           {approximate + QStringLiteral("0.85714285714285714286"), QStringLiteral("= 6 / 7")});
+           {QStringLiteral("= 6 / 7"), approximate + QStringLiteral("0.85714285714285714286")});
     verify(QStringLiteral("sum(1;3;n/2)"), {QStringLiteral("= 3")});
     verify(QStringLiteral("rule3(3.3;7.2;5)"), {approximate + QStringLiteral("10.90909090909090909091")});
     verify(QStringLiteral("area_circle(1)"),
-           {approximate + QStringLiteral("3.14159265358979323846"), QStringLiteral("= π")});
+           {QStringLiteral("= π"), approximate + QStringLiteral("3.14159265358979323846")});
     verify(QStringLiteral("sqrt(2)"), {approximate + QStringLiteral("1.4142135623730950488")});
     verify(QStringLiteral("sqrt(4)"), {QStringLiteral("= 2")});
 
     settings->resultPrecision = 1;
-    verify(QStringLiteral("prod(1;2;0.5)"), {QStringLiteral("≈ 0.3"), QStringLiteral("= 1 / 4")});
+    verify(QStringLiteral("prod(1;2;0.5)"), {QStringLiteral("= 1 / 4"), approximate + QStringLiteral("0.3")});
 
     settings->resultFormat = 'r';
     verify(QStringLiteral("prod(-inf;0;exp(2^n))"), {QStringLiteral("= e²")});
@@ -469,7 +471,7 @@ void TestDisplayUi::result_markers_follow_displayed_precision()
     settings->secondaryResultEnabled = true;
     settings->alternativeResultFormat = 'f';
     settings->secondaryResultPrecision = 2;
-    verify(QStringLiteral("average({0.5;0})"), {approximate + QStringLiteral("0.3"), QStringLiteral("= 0.25")});
+    verify(QStringLiteral("average({0.5;0})"), {QStringLiteral("= 0.25"), approximate + QStringLiteral("0.3")});
 }
 
 void TestDisplayUi::integration_history_updates_infinity_display()
@@ -680,6 +682,7 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying_data()
     QTest::addColumn<QString>("expression");
     QTest::addColumn<char>("format");
     QTest::addColumn<char>("complexForm");
+    QTest::addColumn<bool>("approximateFirst");
     const QStringList expressions {
         QStringLiteral("1/3"), QStringLiteral("sqrt(4)"),
         QStringLiteral("0*cos(pi)"), QStringLiteral("sin(pi)-sin(pi)"),
@@ -699,9 +702,11 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying_data()
             const QByteArray forms = expression == QLatin1String("1+i") ? QByteArray("retcp") : QByteArray("r");
             for (char form : forms)
                 QTest::addRow("%s-format-%c-complex-%c", qPrintable(expression), format, form)
-                    << expression << format << form;
+                    << expression << format << form << false;
         }
     }
+    QTest::newRow("product-saved-with-approximation-first")
+        << QStringLiteral("prod(1;inf;1-2/n^2)") << 'g' << 'r' << true;
 }
 
 void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
@@ -709,6 +714,7 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
     QFETCH(QString, expression);
     QFETCH(char, format);
     QFETCH(char, complexForm);
+    QFETCH(bool, approximateFirst);
     Settings* settings = Settings::instance();
     settings->simplifyResultExpressions = true;
     settings->complexNumbers = true;
@@ -725,8 +731,17 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
     const Quantity value = evaluator->evalUpdateAns();
     QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
     HistoryEntry entry(expression, value, evaluator->interpretedExpression());
-    entry.setRenderedLines(ResultLineFormatUtils::formatResultLinesForDisplay(
-        expression, entry.interpretedExpr(), value, true, true, evaluator));
+    const QStringList displayedLines = ResultLineFormatUtils::formatResultLinesForDisplay(
+        expression, entry.interpretedExpr(), value, true, true, evaluator);
+    QStringList savedLines = displayedLines;
+    if (approximateFirst) {
+        const auto firstApproximation = std::find_if(savedLines.cbegin() + 1, savedLines.cend(),
+            [](const QString& line) { return line.startsWith(MathDsl::Approximate); });
+        const qsizetype index = firstApproximation - savedLines.cbegin();
+        QVERIFY(index > 1 && index < savedLines.size());
+        savedLines.move(index, 1);
+    }
+    entry.setRenderedLines(savedLines);
     const QString simplified = ResultLineFormatUtils::simplifiedExpressionLineForDisplay(
         entry.interpretedExpr(), expression, true, evaluator);
     const QString expected = (simplified.isEmpty() ? QString() : QStringLiteral("= ") + simplified)
@@ -748,7 +763,7 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
     ResultDisplay display;
     display.setSession(&restored);
     const auto check = [&] {
-        QCOMPARE(display.toPlainText().trimmed(), entry.renderedLines().join(QLatin1Char('\n'))
+        QCOMPARE(display.toPlainText().trimmed(), displayedLines.join(QLatin1Char('\n'))
             .replace(QChar(0x00a0), QLatin1Char(' ')));
         for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
             const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
@@ -759,6 +774,14 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
     check();
     display.refreshLastHistoryEntry();
     check();
+    // The display order must not change the lines that the session saves.
+    QCOMPARE(restored.historyEntryAtRef(0).renderedLines(), savedLines);
+    if (approximateFirst) {
+        const QString html = display.exportMathMl(false);
+        const auto exact = html.indexOf(QStringLiteral("<mo>%1</mo>").arg(MathDsl::Equals));
+        const auto approximate = html.indexOf(QStringLiteral("<mo>%1</mo>").arg(MathDsl::Approximate));
+        QVERIFY(exact >= 0 && exact < approximate);
+    }
     restored.addHistoryEntry(entry);
     display.refresh();
     for (const auto& phase : StartupDiagnostics::snapshot().phases)

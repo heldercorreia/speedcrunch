@@ -27,8 +27,9 @@ number.
 
 .. rubric:: Exact results
 
-With any decimal notation, SpeedCrunch adds a line below the decimal
-result when it finds a simple exact form for a Geometry calculation.
+With any decimal notation, SpeedCrunch adds a line with the exact form
+when it finds a simple one for a Geometry calculation. If the decimal result
+is rounded, it starts with ``≈`` and the exact form comes first.
 :menuselection:`Rational` uses that form on its result line. This also works
 in arithmetic such as ``2 * area_circle(2)``.
 
@@ -490,8 +491,8 @@ Prisms and pyramids
     Example::
 
         area_rectangular_pyramid_lateral(8; 6; 4)
-        = 73.94112549695428117124
         = 40 + 24 · √(2)
+        ≈ 73.94112549695428117124
 
 .. function:: volume_rectangular_pyramid(length; width; height)
 
@@ -883,7 +884,7 @@ Cylinders, cones and rounded solids
     Example::
 
         area_ellipsoid(3; 2; 1)
-        = about 48.882146
+        ≈ 48.882146
 
 .. function:: volume_ellipsoid(semi_axis_1; semi_axis_2; semi_axis_3)
 
@@ -932,7 +933,7 @@ Cylinders, cones and rounded solids
     Example::
 
         area_elliptical_cylinder_lateral(3; 2; 1)
-        = about 15.865440
+        ≈ 15.865440
 
 .. function:: volume_elliptical_cylinder(semi_axis_1; semi_axis_2; height)
 
@@ -989,7 +990,7 @@ Polyhedra and meshes
     Example::
 
         area_regular_dodecahedron(1)
-        = about 20.645729
+        ≈ 20.645729
 
 .. function:: volume_regular_dodecahedron(edge)
 
@@ -998,8 +999,8 @@ Polyhedra and meshes
     Example::
 
         volume_regular_dodecahedron(1)
-        = 7.66311896062463196872
         = (15 + 7 · √(5)) / 4
+        ≈ 7.66311896062463196872
 
 .. function:: area_regular_icosahedron(edge)
 
@@ -1017,7 +1018,8 @@ Polyhedra and meshes
     Example::
 
         volume_regular_icosahedron(1)
-        = about 2.181695
+        = (15 + 5 · √(5)) / 12
+        ≈ 2.1816949906249123735
 
 .. function:: area_tetrahedron(vertices [; scale])
 
@@ -1028,8 +1030,8 @@ Polyhedra and meshes
     Example::
 
         area_tetrahedron({{0; 0; 0}; {1; 0; 0}; {0; 1; 0}; {0; 0; 1}})
-        = 2.36602540378443864676
         = (3 + √(3)) / 2
+        ≈ 2.36602540378443864676
 
 .. function:: volume_tetrahedron(vertices [; scale])
 
