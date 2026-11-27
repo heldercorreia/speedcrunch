@@ -159,6 +159,7 @@ private slots:
     void lazy_docks_stay_uncreated_until_opened();
     void expression_preview_follows_active_editor();
     void expression_preview_stacks_math();
+    void expression_preview_typesets_hypot();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -881,6 +882,25 @@ void TestDockLayoutUi::expression_preview_stacks_math()
     QVERIFY(height(QStringLiteral("lim(sin(x)/x; 0)")) > height(QStringLiteral("sin(x)")));
     QVERIFY(height(QStringLiteral("{{1;2};{3;4}}")) > height(QStringLiteral("{1;2;3;4}")));
     QVERIFY(height(QStringLiteral("3[m/s^2]")) > height(QStringLiteral("3[m]")));
+}
+
+void TestDockLayoutUi::expression_preview_typesets_hypot()
+{
+    Evaluator evaluator;
+    const auto render = [&](const QString& input) {
+        const MathPreview::Layout layout({input}, evaluator, QApplication::font(), 28);
+        QImage image(layout.size().toSize() + QSize(8, 8), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        layout.paint(painter, QPointF(4, 4));
+        painter.end();
+        return image;
+    };
+    QCOMPARE(render(QStringLiteral("hypot(3;4)")), render(QStringLiteral("sqrt(3^2+4^2)")));
+    QCOMPARE(render(QStringLiteral("HYPOT(-x;3e2;x^2)")),
+             render(QStringLiteral("sqrt((-x)^2+(3e2)^2+(x^2)^2)")));
+    QCOMPARE(render(QStringLiteral("hypot(3[m];4[m])")),
+             render(QStringLiteral("sqrt((3[m])^2+(4[m])^2)")));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts()

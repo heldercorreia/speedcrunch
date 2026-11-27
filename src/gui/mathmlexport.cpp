@@ -443,8 +443,12 @@ private:
             list(expr);
             break;
         case CallType::SquareRoot:
+        case CallType::Hypot:
             start("msqrt");
-            argument(0);
+            if (type == CallType::Hypot)
+                render(hypotRadicand(args));
+            else
+                argument(0);
             end();
             break;
         case CallType::CubeRoot:

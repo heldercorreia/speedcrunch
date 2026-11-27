@@ -33,12 +33,13 @@ bool needsOperatorBodyGrouping(const Expression&);
 int matrixColumnCount(const Expression&);
 
 enum class CallType {
-    Function, List, SquareRoot, CubeRoot, Root, Exponential, Absolute, Norm,
+    Function, List, SquareRoot, CubeRoot, Root, Hypot, Exponential, Absolute, Norm,
     Integral, Derivative, Limit, Summation, Log, Log2, Log10
 };
 
 CallType callType(const Expression&);
 bool isLargeOperator(const Expression&);
+Expression hypotRadicand(const QList<Expression>& args);
 
 struct FractionParts
 {

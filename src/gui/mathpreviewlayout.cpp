@@ -821,6 +821,8 @@ private:
             out = radical(argument(0, style), std::move(degree), style);
         } else if (type == CallType::Root) {
             out = radical(argument(1, style), argument(0, {false, 2}), style);
+        } else if (type == CallType::Hypot) {
+            out = radical(render(hypotRadicand(args), style), {}, style);
         } else if (type == CallType::Exponential) {
             out = scripts(identifier(QStringLiteral("e"), style), argument(0, style.scriptStyle()), {}, style);
         } else if (type == CallType::Absolute || type == CallType::Norm) {

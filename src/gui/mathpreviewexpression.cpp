@@ -5,6 +5,7 @@
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
+#include "core/regexpatterns.h"
 #include "core/symboliccalculus.h"
 
 #include <algorithm>
@@ -251,6 +252,26 @@ private:
     bool m_tooDeep = false;
 };
 
+Expression sumOfSquares(const QList<Expression>& args, qsizetype first, qsizetype end)
+{
+    // Keep the expression tree shallow even when hypot has many arguments.
+    if (end - first > 1) {
+        const qsizetype middle = first + (end - first + 1) / 2;
+        return {Expression::Binary, QString(MathDsl::AddOp),
+                {sumOfSquares(args, first, middle), sumOfSquares(args, middle, end)}};
+    }
+
+    Expression base = args[first];
+    const bool needsGrouping = base.kind == Expression::Number
+        ? RegExpPatterns::decimalScientificLiteral().match(base.text).hasMatch()
+        : base.kind != Expression::Identifier && base.kind != Expression::Group
+            && base.kind != Expression::Missing;
+    if (needsGrouping)
+        base = {Expression::Group, {}, {std::move(base)}};
+    return {Expression::Binary, QString(MathDsl::PowOp),
+            {std::move(base), {Expression::Number, QString(MathDsl::Dig2), {}}}};
+}
+
 } // namespace
 
 Expression parse(const QString& source, const Evaluator& evaluator)
@@ -315,6 +336,7 @@ CallType callType(const Expression& expr)
         {"sqrt", CallType::SquareRoot, 0, 1},
         {"cbrt", CallType::CubeRoot, 0, 1},
         {"root", CallType::Root, 0, 2},
+        {"hypot", CallType::Hypot, 2, std::numeric_limits<int>::max()},
         {"exp", CallType::Exponential, 0, 1},
         {"abs", CallType::Absolute, 0, 1},
         {"norm", CallType::Norm, 0, 1},
@@ -342,6 +364,12 @@ bool isLargeOperator(const Expression& expr)
     const CallType type = callType(expr);
     return type == CallType::Integral || type == CallType::Derivative
         || type == CallType::Limit || type == CallType::Summation;
+}
+
+Expression hypotRadicand(const QList<Expression>& args)
+{
+    Q_ASSERT(args.size() >= 2);
+    return sumOfSquares(args, 0, args.size());
 }
 
 std::optional<FractionParts> fractionParts(const Expression& division)

@@ -40,6 +40,7 @@ private slots:
     void integration_infinity_display_follows_input_adjustments();
     void integration_history_updates_infinity_display();
     void mathml_export_preserves_history_and_math();
+    void mathml_export_typesets_hypot();
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
     void result_display_insets_viewport_horizontally();
@@ -159,6 +160,24 @@ void TestDisplayUi::mathml_export_preserves_history_and_math()
                                QStringLiteral("munder"), QStringLiteral("msubsup"), QStringLiteral("munderover")}) {
         QVERIFY2(mathElements.contains(tag), qPrintable(tag));
     }
+}
+
+void TestDisplayUi::mathml_export_typesets_hypot()
+{
+    const auto exportSession = [](const QString& expression) {
+        Session session;
+        session.setName(QStringLiteral("Hypotenuse"));
+        HistoryEntry entry(expression, Quantity(13));
+        entry.setRenderedLines({expression, QStringLiteral("= 13")});
+        session.addHistoryEntry(entry);
+        ResultDisplay display;
+        display.setSession(&session);
+        return display.exportMathMl(false);
+    };
+    const QString html = exportSession(QStringLiteral("hypot(-3;4;12)"));
+    QVERIFY(html.contains(QStringLiteral("<msqrt>")));
+    QCOMPARE(html.count(QStringLiteral("<msup>")), 3);
+    QCOMPARE(html, exportSession(QStringLiteral("sqrt((-3)^2+4^2+12^2)")));
 }
 
 void TestDisplayUi::symbolic_derivative_is_displayed_and_copied()
