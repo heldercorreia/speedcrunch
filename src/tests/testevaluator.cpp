@@ -1977,6 +1977,12 @@ void test_units_conversion_target_expressions()
         {"1[J·K/mol] -> [J/mol K]", "=1J·mol⁻¹·K"},
         {"1[J·K/mol] -> [J/mol·K]", "=1J·mol⁻¹·K"},
         {"1[m/s^2] -> [m/(s s)]", "=1m/s²"},
+        // A factor of 1 changes nothing and is not shown.
+        {"1[Hz] -> [1/s]", "=1s⁻¹"},
+        {"1[1/(m s^2)] -> [1/(m*s^2)]", "=1m⁻¹·s⁻²"},
+        {"1[m/s] -> [1*m/s]", "=1m·s⁻¹"},
+        {"1[m] -> [m/1]", "=1m"},
+        {"1[1/s^2] -> [1/(s s)]", "=1s⁻²"},
     };
     for (const auto& [source, expected] : examples) {
         const QString expression = QString::fromUtf8(source);

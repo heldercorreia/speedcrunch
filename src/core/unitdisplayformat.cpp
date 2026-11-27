@@ -102,6 +102,14 @@ QString superscriptFromPositiveExponent(int exponent)
     return superscript;
 }
 
+QString superscriptFromNegativeExponent(int exponent)
+{
+    QString superscript(MathDsl::PowNeg);
+    for (const QChar& digit : QString::number(-exponent))
+        superscript.append(MathDsl::asciiDigitToSuperscript(digit));
+    return superscript;
+}
+
 int parseTokenExponent(const QString& token, int* baseEnd, bool* ok)
 {
     *ok = false;
@@ -223,8 +231,10 @@ QString simplifyCompositeUnitText(const QString& text)
 
     QStringList numerators;
     QStringList denominators;
+    QStringList inverses;
     numerators.reserve(factors.size());
     denominators.reserve(factors.size());
+    inverses.reserve(factors.size());
     for (const UnitFactor& factor : factors) {
         if (factor.exponent == 0)
             continue;
@@ -233,6 +243,7 @@ QString simplifyCompositeUnitText(const QString& text)
             numerators.append(factor.base + superscriptFromPositiveExponent(factor.exponent));
         } else {
             denominators.append(factor.base + superscriptFromPositiveExponent(-factor.exponent));
+            inverses.append(factor.base + superscriptFromNegativeExponent(factor.exponent));
         }
     }
 
@@ -242,8 +253,12 @@ QString simplifyCompositeUnitText(const QString& text)
     const QString mulOp = QString(MathDsl::MulDotOp);
     if (denominators.isEmpty())
         return numerators.join(mulOp);
+    // With only negative exponents, keep inverse notation, as in s⁻², and
+    // show no 1 above the line.
+    if (numerators.isEmpty())
+        return inverses.join(mulOp);
 
-    QString result = numerators.isEmpty() ? QStringLiteral("1") : numerators.join(mulOp);
+    QString result = numerators.join(mulOp);
     if (denominators.size() == 1) {
         result += QString(MathDsl::DivOp) + denominators.first();
     } else {

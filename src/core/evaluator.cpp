@@ -421,11 +421,13 @@ static QVector<ExplicitUnitFactor> s_explicitUnitFactors(const QString& unitText
 
 // Appends the factors with negative exponents for those in a denominator.
 // Every factor of a group that divides, as in J/(mol K), is in the
-// denominator.
+// denominator. A factor of 1, as in 1/s, changes nothing and is left out.
 static void s_appendExplicitUnitFactors(const QVector<ExplicitUnitFactor>& factors, bool divided,
                                         QStringList& output)
 {
     for (const ExplicitUnitFactor& factor : factors) {
+        if (factor.text == QLatin1String("1"))
+            continue;
         if (divided == factor.divided) {
             output.append(factor.text);
         } else if (s_isWrappedUnitGroup(factor.text)) {
@@ -452,6 +454,8 @@ static QString s_applySuperscriptStyleToExplicitUnitText(QString unitText)
 
     QStringList normalized;
     s_appendExplicitUnitFactors(factors, false, normalized);
+    if (normalized.isEmpty())
+        return QStringLiteral("1");
     QString rendered = s_renderUnitExponentsAsSuperscripts(normalized.join(MathDsl::MulOpAl1));
     rendered.replace(MathDsl::MulOpAl1, MathDsl::MulDotOp);
     return rendered;
