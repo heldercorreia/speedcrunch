@@ -1919,7 +1919,8 @@ bool isStructuralDockBackgroundWidget(QWidget* widget)
         || qobject_cast<QLineEdit*>(widget)
         || qobject_cast<QMenu*>(widget)
         || qobject_cast<QScrollBar*>(widget)
-        || qobject_cast<BitFieldWidget*>(widget)) {
+        || qobject_cast<BitFieldWidget*>(widget)
+        || dynamic_cast<DockComboBoxChevron*>(widget)) {
         return false;
     }
     if (qobject_cast<QAbstractScrollArea*>(widget->parentWidget()))

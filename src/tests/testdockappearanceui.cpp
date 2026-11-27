@@ -24,6 +24,8 @@ private slots:
     void dock_appearance_defaults_to_theme_and_persists();
     void dock_appearance_switches_all_windows_data();
     void dock_appearance_switches_all_windows();
+    void themed_dropdown_arrow_keeps_its_background_data();
+    void themed_dropdown_arrow_keeps_its_background();
     void units_checkbox_follows_dock_appearance_data();
     void units_checkbox_follows_dock_appearance();
     void dock_tabs_follow_appearance_data();
@@ -710,6 +712,48 @@ void TestDockAppearanceUi::dock_appearance_switches_all_windows()
     QVERIFY(thirdConstants->findChild<QLineEdit*>()->styleSheet().isEmpty());
     QCOMPARE(guard.settings->menuAppearance,
              themedMenus ? Settings::MenuAppearanceSpeedCrunch : Settings::MenuAppearanceSystem);
+}
+
+void TestDockAppearanceUi::themed_dropdown_arrow_keeps_its_background_data()
+{
+    QTest::addColumn<int>("preset");
+    QTest::newRow("modern") << 1;
+    QTest::newRow("hybrid") << 2;
+}
+
+void TestDockAppearanceUi::themed_dropdown_arrow_keeps_its_background()
+{
+    QFETCH(int, preset);
+    MainWindowStateGuard guard;
+    guard.settings->functionsDockVisible = true;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* presets = window.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    QVERIFY(presets);
+    presets->actions().at(preset)->trigger();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("FunctionsDock"));
+    QVERIFY(dock);
+    dock->raise();
+    auto* combo = dock->findChild<QComboBox*>();
+    QVERIFY(combo);
+    QTRY_VERIFY(combo->isVisible());
+
+    // Refresh the theme after the arrow overlay has been created.
+    window.colorSchemeChanged();
+    QCoreApplication::processEvents();
+
+    QStyleOptionComboBox option;
+    option.initFrom(combo);
+    const QRect arrow = combo->style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                       QStyle::SC_ComboBoxArrow, combo);
+    QVERIFY(arrow.isValid());
+    const QImage image = combo->grab().toImage();
+    const qreal dpr = image.devicePixelRatio();
+    const int x = qRound(arrow.center().x() * dpr);
+    const int y = qRound((arrow.top() + arrow.height() / 4) * dpr);
+    const QColor background = QColor::fromRgba(combo->palette().color(QPalette::Button).rgba());
+    QCOMPARE(image.pixelColor(x, y), background);
 }
 
 void TestDockAppearanceUi::dock_tabs_follow_appearance_data()
