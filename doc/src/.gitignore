@@ -3,3 +3,5 @@ locale/pot/.doctrees
 *.pyc
 __pycache__
 *.mo
+# Downloaded by doc/rebuild-website.sh
+/_static_standalone/fontawesome/

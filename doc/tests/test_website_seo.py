@@ -264,6 +264,9 @@ class WebsiteSEO(unittest.TestCase):
 
     def test_font_awesome_is_served_locally(self):
         static = ROOT / '_static_standalone' / 'fontawesome'
+        if not (static / 'css' / 'all.min.css').is_file():
+            self.skipTest('Font Awesome is not downloaded yet; '
+                          'doc/rebuild-website.sh downloads it')
         css = (static / 'css' / 'all.min.css').read_text()
         urls = set(re.findall(r'url\(([^)]+)\)', css))
         self.assertEqual(urls, {
