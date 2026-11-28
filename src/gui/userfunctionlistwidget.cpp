@@ -31,7 +31,6 @@ UserFunctionListWidget::UserFunctionListWidget(QWidget* parent)
     , m_userFunctions(new QTreeWidget(this))
     , m_noMatchLabel(new QLabel(m_userFunctions))
     , m_searchFilter(new ThemedLineEdit(this))
-    , m_searchLabel(new QLabel(this))
     , m_evaluator(Evaluator::instance())
     , m_pendingRefresh(false)
 {
@@ -57,7 +56,6 @@ UserFunctionListWidget::UserFunctionListWidget(QWidget* parent)
 
     QWidget* searchBox = new QWidget(this);
     QHBoxLayout* searchLayout = new QHBoxLayout;
-    searchLayout->addWidget(m_searchLabel);
     searchLayout->addWidget(m_searchFilter);
     searchLayout->setContentsMargins(kSearchRowHorizontalPadding,
                                      UiConfig::DockSearchRowVerticalPadding,
@@ -186,7 +184,8 @@ void UserFunctionListWidget::retranslateText()
     titles << tr("Name") << tr("Value") << tr("Description");
     m_userFunctions->setHeaderLabels(titles);
 
-    m_searchLabel->setText(tr("Search"));
+    m_searchFilter->setPlaceholderText(tr("Search"));
+    m_searchFilter->setAccessibleName(tr("Search"));
     m_noMatchLabel->setText(tr("No match found"));
 
     m_insertAction->setText(tr("Insert"));

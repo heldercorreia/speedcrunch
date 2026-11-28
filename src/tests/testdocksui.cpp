@@ -91,6 +91,7 @@ private slots:
     void floating_wayland_dock_uses_system_move();
     void floating_wayland_dock_keeps_title_controls();
     void constants_dock_inserts_pi_symbol_with_translated_name();
+    void dock_search_fields_show_hint_inside();
     void constants_search_navigates_and_flushes_pending_filter();
     void constants_columns_fit_after_hidden_filter_changes();
     void constants_summary_popup_ignores_header_and_padding_data();
@@ -101,6 +102,24 @@ private slots:
     void user_variables_dock_keeps_existing_value_text_after_new_definition();
     void splitter_normalization_removes_single_child_nested_splitter_after_pane_close_shape();
 };
+
+void TestDocksUi::dock_search_fields_show_hint_inside()
+{
+    ConstantsWidget constants;
+    UnitsWidget units;
+    UserUnitListWidget userUnits;
+    VariableListWidget variables;
+    for (QWidget* widget : {static_cast<QWidget*>(&constants), static_cast<QWidget*>(&units),
+                            static_cast<QWidget*>(&userUnits), static_cast<QWidget*>(&variables)}) {
+        const QString name = QString::fromLatin1(widget->metaObject()->className());
+        auto* search = widget->findChild<QLineEdit*>();
+        QVERIFY2(search, qPrintable(name));
+        QCOMPARE(search->placeholderText(), QStringLiteral("Search"));
+        QCOMPARE(search->accessibleName(), QStringLiteral("Search"));
+        for (QLabel* label : widget->findChildren<QLabel*>())
+            QVERIFY2(label->text() != QStringLiteral("Search"), qPrintable(name));
+    }
+}
 
 void TestDocksUi::constants_search_navigates_and_flushes_pending_filter()
 {

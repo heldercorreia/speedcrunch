@@ -33,7 +33,6 @@ VariableListWidget::VariableListWidget(QWidget* parent)
     , m_variables(new QTreeWidget(this))
     , m_noMatchLabel(new QLabel(m_variables))
     , m_searchFilter(new ThemedLineEdit(this))
-    , m_searchLabel(new QLabel(this))
     , m_evaluator(Evaluator::instance())
     , m_pendingRefresh(false)
 {
@@ -59,7 +58,6 @@ VariableListWidget::VariableListWidget(QWidget* parent)
 
     QWidget* searchBox = new QWidget(this);
     QHBoxLayout* searchLayout = new QHBoxLayout;
-    searchLayout->addWidget(m_searchLabel);
     searchLayout->addWidget(m_searchFilter);
     searchLayout->setContentsMargins(kSearchRowHorizontalPadding,
                                      UiConfig::DockSearchRowVerticalPadding,
@@ -198,7 +196,8 @@ void VariableListWidget::retranslateText()
     titles << tr("Name") << tr("Value") << tr("Description");
     m_variables->setHeaderLabels(titles);
 
-    m_searchLabel->setText(tr("Search"));
+    m_searchFilter->setPlaceholderText(tr("Search"));
+    m_searchFilter->setAccessibleName(tr("Search"));
     m_noMatchLabel->setText(tr("No match found"));
 
     m_insertAction->setText(tr("Insert"));

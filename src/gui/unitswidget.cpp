@@ -191,9 +191,7 @@ UnitsWidget::UnitsWidget(QWidget* parent, const InitialState& state)
     , m_units(new QTreeWidget(this))
     , m_noMatchLabel(new QLabel(m_units))
     , m_searchFilter(new ThemedLineEdit(this))
-    , m_searchLabel(new QLabel(this))
     , m_prefixedUnits(new QCheckBox(this))
-    , m_prefixedUnitsLayout(new QHBoxLayout)
 {
     m_filterTimer->setInterval(500);
     m_filterTimer->setSingleShot(true);
@@ -229,23 +227,21 @@ UnitsWidget::UnitsWidget(QWidget* parent, const InitialState& state)
 
     QWidget* searchBox = new QWidget(this);
     QHBoxLayout* searchLayout = new QHBoxLayout;
-    searchLayout->addWidget(m_searchLabel);
     searchLayout->addWidget(m_searchFilter);
-    searchLayout->setSpacing(kControlRowSpacing);
     searchLayout->setContentsMargins(kControlRowHorizontalPadding,
                                      UiConfig::DockSearchRowVerticalPadding,
                                      kControlRowHorizontalPadding,
                                      UiConfig::DockSearchRowVerticalPadding);
     searchBox->setLayout(searchLayout);
 
-    // The left margin lines the check box up with the fields above it.
     QWidget* prefixedUnitsBox = new QWidget(this);
-    m_prefixedUnitsLayout->addWidget(m_prefixedUnits);
-    m_prefixedUnitsLayout->setContentsMargins(kControlRowHorizontalPadding,
-                                              0,
-                                              kControlRowHorizontalPadding,
-                                              UiConfig::DockSearchRowVerticalPadding);
-    prefixedUnitsBox->setLayout(m_prefixedUnitsLayout);
+    QHBoxLayout* prefixedUnitsLayout = new QHBoxLayout;
+    prefixedUnitsLayout->addWidget(m_prefixedUnits);
+    prefixedUnitsLayout->setContentsMargins(kControlRowHorizontalPadding,
+                                            0,
+                                            kControlRowHorizontalPadding,
+                                            UiConfig::DockSearchRowVerticalPadding);
+    prefixedUnitsBox->setLayout(prefixedUnitsLayout);
 
     QVBoxLayout* layout = new QVBoxLayout;
     layout->setContentsMargins(0, 0, 0, 0);
@@ -371,10 +367,10 @@ void UnitsWidget::retranslateText()
     titles[AliasesColumn] = tr("Aliases");
     m_units->setHeaderLabels(titles);
 
-    m_searchLabel->setText(tr("Search"));
+    m_searchFilter->setPlaceholderText(tr("Search"));
+    m_searchFilter->setAccessibleName(tr("Search"));
     m_quantityLabel->setText(tr("Quantity"));
     m_prefixedUnits->setText(tr("Include prefixed units"));
-    updateControlLabelWidths();
     m_noMatchLabel->setText(tr("No match found"));
 
     // Sort group names in the user's language.
@@ -480,16 +476,4 @@ void UnitsWidget::changeEvent(QEvent* event)
         return;
     }
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::FontChange)
-        QTimer::singleShot(0, this, [this]() { updateControlLabelWidths(); });
-}
-
-void UnitsWidget::updateControlLabelWidths()
-{
-    const int labelWidth = std::max(m_quantityLabel->sizeHint().width(), m_searchLabel->sizeHint().width());
-    m_quantityLabel->setFixedWidth(labelWidth);
-    m_searchLabel->setFixedWidth(labelWidth);
-    QMargins margins = m_prefixedUnitsLayout->contentsMargins();
-    margins.setLeft(kControlRowHorizontalPadding + labelWidth + kControlRowSpacing);
-    m_prefixedUnitsLayout->setContentsMargins(margins);
 }

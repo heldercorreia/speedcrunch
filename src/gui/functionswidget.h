@@ -54,7 +54,6 @@ private:
     enum class ListUpdate { DeferPopulation, Populate };
 
     void translateControls(ListUpdate mode);
-    void updateControlLabelWidths();
 
     QTimer* m_filterTimer;
     QComboBox* m_domain;
@@ -63,7 +62,6 @@ private:
     bool m_insertAllItems;
     QLabel* m_noMatchLabel;
     QLineEdit* m_searchFilter;
-    QLabel* m_searchLabel;
     QStringList m_populatedInputs;
     bool m_pendingRefresh = false;
 };

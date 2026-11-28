@@ -3575,12 +3575,14 @@ void TestDockLayoutUi::formula_book_search_matches_functions_spacing()
     const int initialStart = fieldStart(functionsSearch);
     QCOMPARE(fieldStart(bookSearch), initialStart);
 
+    // The fields have no label in front, so a larger font must not move them.
     QFont font = functions.font();
     font.setPointSize(font.pointSize() + 4);
     book.setFont(font);
     functions.setFont(font);
-    QTRY_VERIFY(fieldStart(functionsSearch) > initialStart);
-    QTRY_COMPARE(fieldStart(bookSearch), fieldStart(functionsSearch));
+    QCoreApplication::processEvents();
+    QCOMPARE(fieldStart(functionsSearch), initialStart);
+    QCOMPARE(fieldStart(bookSearch), initialStart);
 }
 
 void TestDockLayoutUi::functions_dock_lists_cbrt_without_its_symbol()

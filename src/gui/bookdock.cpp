@@ -10,7 +10,6 @@
 #include "core/mathdsl.h"
 #include "gui/bookgeometrydiagrams.h"
 #include "gui/editorutils.h"
-#include "gui/functionswidget.h"
 #include "gui/menustyleutils.h"
 #include "gui/oklchutils.h"
 #include "gui/themedlineedit.h"
@@ -20,7 +19,6 @@
 #include <QEvent>
 #include <QFontMetricsF>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
@@ -136,17 +134,13 @@ BookDock::BookDock(QWidget* parent)
 {
     QWidget* widget = new QWidget(this);
     QWidget* searchRow = new QWidget(widget);
-    m_searchLabel = new QLabel(searchRow);
     m_search = new ThemedLineEdit(searchRow);
     m_search->setClearButtonEnabled(true);
-    m_searchLabel->setBuddy(m_search);
 
     constexpr int rowPadding = 8;
     QHBoxLayout* searchLayout = new QHBoxLayout(searchRow);
     searchLayout->setContentsMargins(rowPadding, UiConfig::DockSearchRowVerticalPadding,
                                      rowPadding, UiConfig::DockSearchRowVerticalPadding);
-    searchLayout->setSpacing(6);
-    searchLayout->addWidget(m_searchLabel);
     searchLayout->addWidget(m_search);
 
     QVBoxLayout* bookLayout = new QVBoxLayout(widget);
@@ -237,8 +231,8 @@ void BookDock::updateSearchResults()
 void BookDock::retranslateText()
 {
     setWindowTitle(tr("Formula Book"));
-    m_searchLabel->setText(tr("Search"));
-    updateSearchLabelWidth();
+    m_search->setPlaceholderText(tr("Search"));
+    m_search->setAccessibleName(tr("Search"));
     m_book->invalidateSearchIndex();
     updateSearchResults();
 }
@@ -253,16 +247,7 @@ void BookDock::changeEvent(QEvent* event)
         schedulePaletteStyleRefresh();
     } else {
         QDockWidget::changeEvent(event);
-        if (event->type() == QEvent::FontChange)
-            QTimer::singleShot(0, this, &BookDock::updateSearchLabelWidth);
     }
-}
-
-void BookDock::updateSearchLabelWidth()
-{
-    // Match the label column in the Functions dock.
-    const QString domain = FunctionsWidget::tr("Domain");
-    m_searchLabel->setMinimumWidth(m_searchLabel->fontMetrics().size(0, domain).width());
 }
 
 QString BookDock::currentPage() const

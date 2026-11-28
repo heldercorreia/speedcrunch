@@ -241,7 +241,14 @@ void TestKeyBindingsUi::inline_boxes_follow_filter_and_keyboard_focus()
         auto* options = dialog.findChild<QToolButton*>(QStringLiteral("ShortcutOptions.editorConstants"));
         QVERIFY(options->hasFocus());
     }
-    search->setFocus();
+    // The search field has no label, so Find must reach it.
+    QCOMPARE(search->accessibleName(), QStringLiteral("Search actions"));
+    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    tree->setFocus();
+    QTRY_VERIFY(tree->hasFocus());
+    QTest::keySequence(tree, QKeySequence::Find);
+    QTRY_VERIFY(search->hasFocus());
+    QCOMPARE(search->selectedText(), QStringLiteral("Search Constants"));
     search->clear();
     QTRY_VERIFY(other->isVisible());
     QVERIFY(dialog.overrides().isEmpty());

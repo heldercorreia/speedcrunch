@@ -5,6 +5,7 @@
 #include "core/startupdiagnostics.h"
 
 #include <algorithm>
+#include <climits>
 
 #include <QStyleHints>
 
@@ -1253,7 +1254,15 @@ void TestDockAppearanceUi::system_dock_controls_keep_aligned_rows()
             return a.top() == b.top() ? a.left() < b.left() : a.top() < b.top();
         });
         const QRect searchRect(search->mapTo(content, QPoint()), search->size());
-        QCOMPARE(combos.first().left(), searchRect.left());
+        // The search field has no label, so it starts where the labels above it start.
+        int labelLeft = INT_MAX;
+        for (QLabel* label : content->findChildren<QLabel*>()) {
+            if (label->isVisible() && label->mapTo(content, QPoint()).y() < searchRect.top())
+                labelLeft = std::min(labelLeft, label->mapTo(content, QPoint()).x());
+        }
+        QVERIFY(labelLeft != INT_MAX);
+        QCOMPARE(searchRect.left(), labelLeft);
+        QVERIFY(combos.first().left() > searchRect.left());
         QCOMPARE(combos.last().right(), searchRect.right());
         QCOMPARE(combos.first().top(), UiConfig::DockSearchRowVerticalPadding);
         QCOMPARE(searchRect.top() - (combos.last().bottom() + 1), UiConfig::DockSearchRowVerticalPadding);

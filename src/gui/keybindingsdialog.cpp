@@ -13,6 +13,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QStyleOptionToolButton>
 #include <QTimer>
@@ -55,11 +56,16 @@ KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
     resize(960, 640);
     setMinimumSize(640, 420);
 
-    auto* searchLabel = new QLabel(tr("&Search actions:"), this);
-    searchLabel->setBuddy(m_search);
     m_search->setObjectName(QStringLiteral("ShortcutSearch"));
     m_search->setClearButtonEnabled(true);
     m_search->setPlaceholderText(tr("Search by action, category, or shortcut"));
+    m_search->setAccessibleName(tr("Search actions"));
+    // The search field has no label, so give it the usual Find shortcut.
+    auto* findShortcut = new QShortcut(QKeySequence::Find, this);
+    connect(findShortcut, &QShortcut::activated, this, [this]() {
+        m_search->setFocus(Qt::ShortcutFocusReason);
+        m_search->selectAll();
+    });
     m_tree->setObjectName(QStringLiteral("ShortcutActions"));
     m_tree->setHeaderLabels({tr("Action"), tr("Default"), tr("Custom")});
     m_tree->headerItem()->setToolTip(2, tr("Click a box and press a shortcut. Use the row menu to disable it or restore its default."));
@@ -153,7 +159,6 @@ KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
     footer->addStretch();
     footer->addWidget(m_buttons);
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(searchLabel);
     layout->addWidget(m_search);
     layout->addWidget(m_tree, 1);
     layout->addWidget(m_hint);

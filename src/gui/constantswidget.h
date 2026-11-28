@@ -91,7 +91,6 @@ private:
     QLabel* m_subdomainLabel;
     QLineEdit* m_filter;
     QTimer* m_filterTimer;
-    QLabel* m_label;
     QTreeWidget* m_list;
     QLabel* m_noMatchLabel;
     QWidget* m_domainBox;

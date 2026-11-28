@@ -10,7 +10,6 @@
 
 class QCheckBox;
 class QComboBox;
-class QHBoxLayout;
 class QEvent;
 class QLabel;
 class QLineEdit;
@@ -62,7 +61,6 @@ private:
 
     void activateCurrentItem();
     void retranslateText();
-    void updateControlLabelWidths();
 
     QTimer* m_filterTimer;
     QComboBox* m_quantity;
@@ -70,9 +68,7 @@ private:
     QTreeWidget* m_units;
     QLabel* m_noMatchLabel;
     QLineEdit* m_searchFilter;
-    QLabel* m_searchLabel;
     QCheckBox* m_prefixedUnits;
-    QHBoxLayout* m_prefixedUnitsLayout;
     // Kept while the combo box is rebuilt for another language.
     QString m_selectedQuantityKey;
     // The quantity, prefix choice and search text of the rows shown now.

@@ -1859,16 +1859,16 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
     QComboBox* comboBox = constantsDock->findChild<QComboBox*>();
     QLineEdit* searchBox = constantsDock->findChild<QLineEdit*>();
     QTreeWidget* table = constantsDock->findChild<QTreeWidget*>();
-    QLabel* searchLabel = nullptr;
+    QLabel* constantsDomainLabel = nullptr;
     for (QLabel* label : constantsDock->findChildren<QLabel*>()) {
-        if (label->text() == QStringLiteral("Search")) {
-            searchLabel = label;
-            break;
-        }
+        QVERIFY2(label->text() != QStringLiteral("Search"), "The search field shows its hint inside");
+        if (label->text() == QStringLiteral("Domain"))
+            constantsDomainLabel = label;
     }
     QVERIFY(comboBox != nullptr);
     QVERIFY(searchBox != nullptr);
-    QVERIFY(searchLabel != nullptr);
+    QVERIFY(constantsDomainLabel != nullptr);
+    QCOMPARE(searchBox->placeholderText(), QStringLiteral("Search"));
     QVERIFY(table != nullptr);
     QVERIFY(table->header() != nullptr);
 
@@ -2035,10 +2035,10 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
     QTRY_VERIFY(!comboPopupChrome->mask().isEmpty());
     comboBox->hidePopup();
     QTRY_VERIFY(!comboBox->view()->isVisible());
-    QCOMPARE(searchLabel->palette().color(QPalette::Window).name(), contentFill.name());
-    QCOMPARE(searchLabel->palette().color(QPalette::WindowText).name(), contentText.name());
-    QVERIFY(searchLabel->styleSheet().contains(contentFill.name()));
-    QVERIFY(searchLabel->styleSheet().contains(contentText.name()));
+    QCOMPARE(constantsDomainLabel->palette().color(QPalette::Window).name(), contentFill.name());
+    QCOMPARE(constantsDomainLabel->palette().color(QPalette::WindowText).name(), contentText.name());
+    QVERIFY(constantsDomainLabel->styleSheet().contains(contentFill.name()));
+    QVERIFY(constantsDomainLabel->styleSheet().contains(contentText.name()));
     QCOMPARE(table->palette().color(QPalette::Base).name(), contentFill.name());
     QCOMPARE(table->palette().color(QPalette::Text).name(), contentText.name());
     QCOMPARE(table->property("dockListHoverBackground").value<QColor>().name(),
@@ -2099,10 +2099,10 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
     const QMargins dockRootMargins = constantsDock->widget()->layout()->contentsMargins();
     QCOMPARE(dockRootMargins, QMargins(0, 0, 0, 0));
     const QMargins searchRowMargins =
-        searchLabel->parentWidget()->layout()->contentsMargins();
+        searchBox->parentWidget()->layout()->contentsMargins();
     QCOMPARE(searchRowMargins, QMargins(8, UiConfig::DockSearchRowVerticalPadding,
                                       8, UiConfig::DockSearchRowVerticalPadding));
-    QVERIFY(searchLabel->parentWidget()->styleSheet().contains(contentFill.name()));
+    QVERIFY(searchBox->parentWidget()->styleSheet().contains(contentFill.name()));
     bool foundStyledDockMenu = false;
     for (QMenu* menu : window.findChildren<QMenu*>()) {
         if (!menu->styleSheet().contains(titleFill.name()))
@@ -2284,11 +2284,11 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
              changedContentFill.name());
     QVERIFY(constantsDock->widget()->styleSheet().contains(changedContentFill.name()));
     QVERIFY(!constantsDock->widget()->styleSheet().contains(contentFill.name()));
-    QCOMPARE(searchLabel->palette().color(QPalette::Window).name(),
+    QCOMPARE(constantsDomainLabel->palette().color(QPalette::Window).name(),
              changedContentFill.name());
-    QCOMPARE(searchLabel->palette().color(QPalette::WindowText).name(),
+    QCOMPARE(constantsDomainLabel->palette().color(QPalette::WindowText).name(),
              changedContentText.name());
-    QVERIFY(searchLabel->parentWidget()->styleSheet().contains(changedContentFill.name()));
+    QVERIFY(searchBox->parentWidget()->styleSheet().contains(changedContentFill.name()));
     QCOMPARE(domainLabel->palette().color(QPalette::Window).name(),
              changedContentFill.name());
     QCOMPARE(domainLabel->palette().color(QPalette::WindowText).name(),

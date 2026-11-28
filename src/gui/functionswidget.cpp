@@ -11,7 +11,6 @@
 #include "gui/themedlineedit.h"
 #include "gui/uiconfig.h"
 
-#include <algorithm>
 #include <utility>
 
 #include <QEvent>
@@ -34,7 +33,6 @@ FunctionsWidget::FunctionsWidget(QWidget* parent, const InitialState& state)
     , m_functions(new QTreeWidget(this))
     , m_noMatchLabel(new QLabel(m_functions))
     , m_searchFilter(new ThemedLineEdit(this))
-    , m_searchLabel(new QLabel(this))
 {
     constexpr int kControlRowHorizontalPadding = 8;
 
@@ -72,9 +70,7 @@ FunctionsWidget::FunctionsWidget(QWidget* parent, const InitialState& state)
 
     QWidget* searchBox = new QWidget(this);
     QHBoxLayout* searchLayout = new QHBoxLayout;
-    searchLayout->addWidget(m_searchLabel);
     searchLayout->addWidget(m_searchFilter);
-    searchLayout->setSpacing(6);
     searchLayout->setContentsMargins(kControlRowHorizontalPadding,
                                      UiConfig::DockSearchRowVerticalPadding,
                                      kControlRowHorizontalPadding,
@@ -206,9 +202,9 @@ void FunctionsWidget::translateControls(ListUpdate mode)
     titles << identifier << name;
     m_functions->setHeaderLabels(titles);
 
-    m_searchLabel->setText(tr("Search"));
+    m_searchFilter->setPlaceholderText(tr("Search"));
+    m_searchFilter->setAccessibleName(tr("Search"));
     m_domainLabel->setText(tr("Domain"));
-    updateControlLabelWidths();
     const QString selectedDomain = m_domain->currentText();
     const int selectedDomainIndex = m_domain->currentIndex();
     m_domain->clear();
@@ -295,14 +291,5 @@ void FunctionsWidget::changeEvent(QEvent* event)
         QWidget::changeEvent(event);
         if (event->type() == QEvent::LayoutDirectionChange)
             retranslateText();
-        if (event->type() == QEvent::FontChange)
-            QTimer::singleShot(0, this, [this]() { updateControlLabelWidths(); });
     }
-}
-
-void FunctionsWidget::updateControlLabelWidths()
-{
-    const int labelWidth = std::max(m_domainLabel->sizeHint().width(), m_searchLabel->sizeHint().width());
-    m_domainLabel->setFixedWidth(labelWidth);
-    m_searchLabel->setFixedWidth(labelWidth);
 }

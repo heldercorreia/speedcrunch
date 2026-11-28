@@ -63,7 +63,6 @@ private:
     QAction* m_deleteAllAction;
     QLabel* m_noMatchLabel;
     QLineEdit* m_searchFilter;
-    QLabel* m_searchLabel;
     Evaluator* m_evaluator;
     bool m_pendingRefresh;
 };

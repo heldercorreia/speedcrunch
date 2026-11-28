@@ -85,8 +85,6 @@ ConstantsWidget::ConstantsWidget(QWidget* parent, const InitialState& state)
                                        0);
     m_domainLayout->setSpacing(6);
 
-    m_label = new QLabel(this);
-
     m_filter = new ThemedLineEdit(this);
     m_filter->setMinimumWidth(fontMetrics().horizontalAdvance('X') * 10);
     m_filter->setClearButtonEnabled(true);
@@ -96,8 +94,6 @@ ConstantsWidget::ConstantsWidget(QWidget* parent, const InitialState& state)
     QWidget* searchBox = new QWidget(this);
     QHBoxLayout* searchLayout = new QHBoxLayout;
     searchBox->setLayout(searchLayout);
-    searchLayout->setSpacing(6);
-    searchLayout->addWidget(m_label);
     searchLayout->addWidget(m_filter);
     searchLayout->setContentsMargins(kControlRowHorizontalPadding,
                                      UiConfig::DockSearchRowVerticalPadding,
@@ -244,7 +240,8 @@ void ConstantsWidget::translateControls(ListUpdate mode)
 {
     m_domainLabel->setText(tr("Domain"));
     m_subdomainLabel->setText(tr("Subdomain"));
-    m_label->setText(tr("Search"));
+    m_filter->setPlaceholderText(tr("Search"));
+    m_filter->setAccessibleName(tr("Search"));
     m_noMatchLabel->setText(tr("No match found"));
 
     QStringList titles;
@@ -720,17 +717,14 @@ void ConstantsWidget::updateDomainLayout()
 void ConstantsWidget::updateDomainLabelAlignment()
 {
     if (m_isCompactDomainLayout) {
-        const int labelWidth = std::max({m_domainLabel->sizeHint().width(),
-                                        m_subdomainLabel->sizeHint().width(),
-                                        m_label->sizeHint().width()});
+        const int labelWidth = std::max(m_domainLabel->sizeHint().width(),
+                                        m_subdomainLabel->sizeHint().width());
         m_domainLabel->setFixedWidth(labelWidth);
         m_subdomainLabel->setFixedWidth(labelWidth);
-        m_label->setFixedWidth(labelWidth);
     } else {
-        const int labelWidth = std::max(m_domainLabel->sizeHint().width(), m_label->sizeHint().width());
-        m_domainLabel->setFixedWidth(labelWidth);
-        m_label->setFixedWidth(labelWidth);
-        m_subdomainLabel->setMinimumWidth(0);
-        m_subdomainLabel->setMaximumWidth(QWIDGETSIZE_MAX);
+        for (QLabel* label : {m_domainLabel, m_subdomainLabel}) {
+            label->setMinimumWidth(0);
+            label->setMaximumWidth(QWIDGETSIZE_MAX);
+        }
     }
 }
