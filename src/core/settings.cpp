@@ -353,6 +353,8 @@ Settings::Settings()
     escapeClearsEditor = false;
     skipClearSessionConfirmation = false;
     alignResultsToBottom = false;
+    inlineResults = false;
+    commentsAbove = false;
     digitGroupingIntegerPartOnly = true;
     numberFormatStyle = NumberFormatNoGroupingDot;
     hasNumberFormatStyleSetting = false;
@@ -741,6 +743,8 @@ void Settings::load()
             == ToolTipAppearanceSystem ? ToolTipAppearanceSystem : ToolTipAppearanceSpeedCrunch;
     }
     alignResultsToBottom = settings->value(key + QLatin1String("AlignResultsToBottom"), false).toBool();
+    inlineResults = settings->value(key + QLatin1String("InlineResults"), false).toBool();
+    commentsAbove = settings->value(key + QLatin1String("CommentsAbove"), false).toBool();
     customColorSchemeJson = settings->value(key + QLatin1String("CustomColorSchemeJson"), QString()).toString();
 
     keyBindings.clear();
@@ -886,6 +890,8 @@ void Settings::save()
     settings->setValue(key + QLatin1String("EditorDisplayStyle"), static_cast<int>(editorDisplayStyle));
     settings->setValue(key + QLatin1String("KeypadAppearance"), static_cast<int>(keypadAppearance));
     settings->setValue(key + QLatin1String("AlignResultsToBottom"), alignResultsToBottom);
+    settings->setValue(key + QLatin1String("InlineResults"), inlineResults);
+    settings->setValue(key + QLatin1String("CommentsAbove"), commentsAbove);
     settings->setValue(key + QLatin1String("CustomColorSchemeJson"), customColorSchemeJson);
 
     settings->beginGroup(QStringLiteral("SpeedCrunch/KeyBindings"));

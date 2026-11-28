@@ -61,6 +61,8 @@ private slots:
     void editing_escape_clears_editor_is_shared_and_resets_to_off();
     void escape_clears_editor_survives_settings_reload();
     void align_results_to_bottom_is_shared_and_resets_to_off();
+    void inline_results_is_shared_and_resets_to_off();
+    void comments_above_is_shared_and_resets_to_off();
     void accept_completion_with_enter_is_shared_and_resets_to_off();
     void accept_completion_with_enter_survives_settings_reload();
     void number_format_is_shared_and_refreshes_all_input_panes();
@@ -1252,6 +1254,179 @@ void TestSettingsUi::editing_escape_clears_editor_is_shared_and_resets_to_off()
     QVERIFY(!secondAction->isChecked());
     QVERIFY(!thirdAction->isChecked());
     QCOMPARE(editor->text(), QStringLiteral("123"));
+}
+
+void TestSettingsUi::inline_results_is_shared_and_resets_to_off()
+{
+    Settings* settings = Settings::instance();
+    QVERIFY(!settings->inlineResults);
+    MainWindow first;
+    MainWindow second;
+    QVERIFY(QMetaObject::invokeMethod(&first, "splitActivePaneRight", Qt::DirectConnection));
+    QAction* action = first.findChild<QAction*>(QStringLiteral("InlineResultsAction"));
+    QAction* secondAction = second.findChild<QAction*>(QStringLiteral("InlineResultsAction"));
+    QVERIFY(action);
+    QVERIFY(secondAction);
+    QVERIFY(action->isCheckable());
+    QVERIFY(!action->isChecked());
+    QCOMPARE(action->text(), QStringLiteral("I&nline Results"));
+    const auto displays = [&first, &second]() {
+        return first.findChildren<ResultDisplay*>() + second.findChildren<ResultDisplay*>();
+    };
+    QVERIFY(displays().size() >= 3);
+    for (ResultDisplay* display : displays())
+        QVERIFY(!display->hasInlineResults());
+
+    Editor* editor = first.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("120/8 ? note"));
+    QVERIFY(QMetaObject::invokeMethod(&first, "evaluateEditorExpression"));
+    ResultDisplay* display = nullptr;
+    for (ResultDisplay* candidate : first.findChildren<ResultDisplay*>()) {
+        if (candidate->toPlainText().contains(QStringLiteral("120 / 8")))
+            display = candidate;
+    }
+    QVERIFY(display);
+    const QString stacked = display->toPlainText();
+    QVERIFY(stacked.contains(QStringLiteral("120 / 8 ? note\n= 15\n")));
+
+    action->trigger();
+    QVERIFY(settings->inlineResults);
+    QVERIFY(secondAction->isChecked());
+    for (ResultDisplay* each : displays())
+        QVERIFY(each->hasInlineResults());
+    QVERIFY(display->toPlainText().contains(QStringLiteral("120 / 8 = 15 ? note\n")));
+
+    // New panes and windows follow the setting.
+    QVERIFY(QMetaObject::invokeMethod(&second, "splitActivePaneDown", Qt::DirectConnection));
+    MainWindow third;
+    QAction* thirdAction = third.findChild<QAction*>(QStringLiteral("InlineResultsAction"));
+    QVERIFY(thirdAction);
+    QVERIFY(thirdAction->isChecked());
+    QVERIFY(displays().size() >= 4);
+    for (ResultDisplay* each : displays() + third.findChildren<ResultDisplay*>())
+        QVERIFY(each->hasInlineResults());
+
+    settings->save();
+    settings->inlineResults = false;
+    settings->load();
+    QVERIFY(settings->inlineResults);
+
+    secondAction->trigger();
+    QVERIFY(!settings->inlineResults);
+    QVERIFY(!action->isChecked());
+    QVERIFY(!thirdAction->isChecked());
+    for (ResultDisplay* each : displays() + third.findChildren<ResultDisplay*>())
+        QVERIFY(!each->hasInlineResults());
+    QCOMPARE(display->toPlainText(), stacked);
+    thirdAction->trigger();
+
+    QAction* reset = first.findChild<QAction*>(QStringLiteral("ResetAllSettingsAction"));
+    QVERIFY(reset);
+    QTimer::singleShot(0, &first, []() {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->button(QMessageBox::Yes)->click();
+    });
+    reset->trigger();
+    QVERIFY(!settings->inlineResults);
+    for (QAction* windowAction : {action, secondAction, thirdAction})
+        QVERIFY(!windowAction->isChecked());
+    for (ResultDisplay* each : displays() + third.findChildren<ResultDisplay*>())
+        QVERIFY(!each->hasInlineResults());
+    QCOMPARE(display->toPlainText(), stacked);
+}
+
+void TestSettingsUi::comments_above_is_shared_and_resets_to_off()
+{
+    Settings* settings = Settings::instance();
+    QVERIFY(!settings->commentsAbove);
+    MainWindow first;
+    MainWindow second;
+    QVERIFY(QMetaObject::invokeMethod(&first, "splitActivePaneRight", Qt::DirectConnection));
+    QAction* action = first.findChild<QAction*>(QStringLiteral("CommentsAboveAction"));
+    QAction* secondAction = second.findChild<QAction*>(QStringLiteral("CommentsAboveAction"));
+    QVERIFY(action);
+    QVERIFY(secondAction);
+    QVERIFY(action->isCheckable());
+    QVERIFY(!action->isChecked());
+    QCOMPARE(action->text(), QStringLiteral("Comments &Above Calculations"));
+    const auto displays = [&first, &second]() {
+        return first.findChildren<ResultDisplay*>() + second.findChildren<ResultDisplay*>();
+    };
+    QVERIFY(displays().size() >= 3);
+    for (ResultDisplay* display : displays())
+        QVERIFY(!display->hasCommentsAbove());
+
+    Editor* editor = first.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("120/8 ? note"));
+    QVERIFY(QMetaObject::invokeMethod(&first, "evaluateEditorExpression"));
+    ResultDisplay* display = nullptr;
+    for (ResultDisplay* candidate : first.findChildren<ResultDisplay*>()) {
+        if (candidate->toPlainText().contains(QStringLiteral("120 / 8")))
+            display = candidate;
+    }
+    QVERIFY(display);
+    const QString stacked = display->toPlainText();
+    QVERIFY(stacked.contains(QStringLiteral("120 / 8 ? note\n= 15\n")));
+
+    action->trigger();
+    QVERIFY(settings->commentsAbove);
+    QVERIFY(secondAction->isChecked());
+    for (ResultDisplay* each : displays())
+        QVERIFY(each->hasCommentsAbove());
+    QVERIFY(display->toPlainText().contains(QStringLiteral("? note\n120 / 8\n= 15\n")));
+
+    // The two layout settings work together and apart.
+    QAction* inlineAction = first.findChild<QAction*>(QStringLiteral("InlineResultsAction"));
+    QVERIFY(inlineAction);
+    inlineAction->trigger();
+    QVERIFY(display->toPlainText().contains(QStringLiteral("? note\n120 / 8 = 15\n")));
+    action->trigger();
+    QVERIFY(display->toPlainText().contains(QStringLiteral("120 / 8 = 15 ? note\n")));
+    inlineAction->trigger();
+    QCOMPARE(display->toPlainText(), stacked);
+    action->trigger();
+
+    // New panes and windows follow the setting.
+    QVERIFY(QMetaObject::invokeMethod(&second, "splitActivePaneDown", Qt::DirectConnection));
+    MainWindow third;
+    QAction* thirdAction = third.findChild<QAction*>(QStringLiteral("CommentsAboveAction"));
+    QVERIFY(thirdAction);
+    QVERIFY(thirdAction->isChecked());
+    QVERIFY(displays().size() >= 4);
+    for (ResultDisplay* each : displays() + third.findChildren<ResultDisplay*>())
+        QVERIFY(each->hasCommentsAbove());
+
+    settings->save();
+    settings->commentsAbove = false;
+    settings->load();
+    QVERIFY(settings->commentsAbove);
+
+    secondAction->trigger();
+    QVERIFY(!settings->commentsAbove);
+    QVERIFY(!action->isChecked());
+    QVERIFY(!thirdAction->isChecked());
+    for (ResultDisplay* each : displays() + third.findChildren<ResultDisplay*>())
+        QVERIFY(!each->hasCommentsAbove());
+    QCOMPARE(display->toPlainText(), stacked);
+    thirdAction->trigger();
+
+    QAction* reset = first.findChild<QAction*>(QStringLiteral("ResetAllSettingsAction"));
+    QVERIFY(reset);
+    QTimer::singleShot(0, &first, []() {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->button(QMessageBox::Yes)->click();
+    });
+    reset->trigger();
+    QVERIFY(!settings->commentsAbove);
+    for (QAction* windowAction : {action, secondAction, thirdAction})
+        QVERIFY(!windowAction->isChecked());
+    for (ResultDisplay* each : displays() + third.findChildren<ResultDisplay*>())
+        QVERIFY(!each->hasCommentsAbove());
+    QCOMPARE(display->toPlainText(), stacked);
 }
 
 void TestSettingsUi::align_results_to_bottom_is_shared_and_resets_to_off()

@@ -56,6 +56,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 
 namespace {
 using ResultLineFormatUtils::HistoryResultMatch;
@@ -490,6 +491,137 @@ const Session* displaySession(const ResultDisplay* display)
     return display != nullptr ? display->session() : nullptr;
 }
 
+using RowSegment = SyntaxHighlightBlockData::Segment;
+
+// Puts the lines of a calculation on one row: the expression, its results,
+// then the expression's comment, so the comment does not split the math.
+QString inlineHistoryRow(const QStringList& lines, const QString& simplifiedLine = QString(),
+                         QVector<RowSegment>* segments = nullptr)
+{
+    QString row;
+    const auto appendPart = [&row, segments](const QString& part, RowSegment::Kind kind) {
+        if (part.isEmpty())
+            return;
+        if (!row.isEmpty())
+            row += UnicodeChars::Space;
+        if (segments != nullptr)
+            segments->append({int(row.size()), int(part.size()), kind});
+        row += part;
+    };
+
+    const QString expressionLine = lines.value(0);
+    appendPart(MathPreview::withoutComment(expressionLine), RowSegment::Expression);
+    for (int i = 1; i < lines.size(); ++i) {
+        appendPart(lines.at(i), isSimplifiedExpressionRenderLine(lines, i, simplifiedLine)
+            ? RowSegment::SimplifiedResult : RowSegment::Result);
+    }
+    appendPart(MathPreview::commentText(expressionLine), RowSegment::Comment);
+    return row;
+}
+
+// One display line of a calculation. Lines with parts are highlighted part by
+// part; a simplified result line is highlighted as an expression.
+struct HistoryDisplayLine {
+    QString text;
+    QVector<RowSegment> segments;
+    bool simplified = false;
+};
+
+// Lays out the lines of a calculation for the display. With comments above,
+// the expression's comment gets its own line before the calculation. With
+// inline results, the expression and its results share one row.
+QVector<HistoryDisplayLine> historyDisplayLines(const QStringList& lines, const QString& simplifiedLine,
+                                                bool inlineResults, bool commentsAbove)
+{
+    QVector<HistoryDisplayLine> displayLines;
+    QStringList calculationLines = lines;
+    bool movedComment = false;
+    if (commentsAbove && !calculationLines.isEmpty()) {
+        const QString comment = MathPreview::commentText(calculationLines.constFirst());
+        const QString expression = MathPreview::withoutComment(calculationLines.constFirst());
+        // A calculation that is only a comment stays as it is.
+        if (!comment.isEmpty() && !expression.isEmpty()) {
+            displayLines.append({comment, {{0, int(comment.size()), RowSegment::Comment}}});
+            calculationLines.first() = expression;
+            movedComment = true;
+        }
+    }
+
+    if (inlineResults) {
+        HistoryDisplayLine row;
+        row.text = inlineHistoryRow(calculationLines, simplifiedLine, &row.segments);
+        displayLines.append(row);
+        return displayLines;
+    }
+
+    for (int i = 0; i < calculationLines.size(); ++i) {
+        HistoryDisplayLine line{calculationLines.at(i)};
+        // Mark the expression line too, so a double-click on it still reuses
+        // the whole expression when its comment is on the line above.
+        if (i == 0 && movedComment)
+            line.segments.append({0, int(line.text.size()), RowSegment::Expression});
+        line.simplified = isSimplifiedExpressionRenderLine(calculationLines, i, simplifiedLine);
+        displayLines.append(line);
+    }
+    return displayLines;
+}
+
+QStringList historyDisplayTexts(const QVector<HistoryDisplayLine>& displayLines)
+{
+    QStringList texts;
+    texts.reserve(displayLines.size());
+    for (const HistoryDisplayLine& line : displayLines)
+        texts.append(line.text);
+    return texts;
+}
+
+// Stores how a display line is highlighted. Without a highlighter, the
+// caller highlights the line later.
+void setHistoryLineData(QTextBlock block, const HistoryDisplayLine& line, SyntaxHighlighter* highlighter)
+{
+    const auto* data = dynamic_cast<const SyntaxHighlightBlockData*>(block.userData());
+    const bool plainLine = line.segments.isEmpty() && !line.simplified;
+    const bool unchanged = data == nullptr
+        ? plainLine
+        : data->segments == line.segments && data->highlightResultExpressionSyntax == line.simplified;
+    if (unchanged)
+        return;
+
+    // A line that is one whole expression or comment part has the colors
+    // it already got without parts. Its part only serves double-clicks, so
+    // it needs no second highlight. Highlighting thousands of comment lines
+    // one by one would slow down loading a long history.
+    const bool wholeLinePart = !line.simplified && line.segments.size() == 1
+        && line.segments.constFirst().start == 0 && line.segments.constFirst().length == line.text.size()
+        && line.segments.constFirst().kind != RowSegment::Result
+        && line.segments.constFirst().kind != RowSegment::SimplifiedResult;
+    const bool highlightedWithoutParts = data == nullptr;
+    if (plainLine) {
+        block.setUserData(nullptr);
+    } else {
+        auto* lineData = new SyntaxHighlightBlockData;
+        lineData->segments = line.segments;
+        lineData->highlightResultExpressionSyntax = line.simplified;
+        block.setUserData(lineData);
+    }
+    if (highlighter != nullptr && !(wholeLinePart && highlightedWithoutParts))
+        highlighter->rehighlightBlock(block);
+}
+
+// The part of an inline row at a cursor position. A position on the space
+// between two parts belongs to the part on its side.
+std::optional<RowSegment> inlineRowSegmentAt(const QTextBlock& block, int positionInBlock)
+{
+    const auto* data = dynamic_cast<const SyntaxHighlightBlockData*>(block.userData());
+    if (data == nullptr)
+        return std::nullopt;
+    for (const RowSegment& segment : data->segments) {
+        if (positionInBlock >= segment.start && positionInBlock <= segment.start + segment.length)
+            return segment;
+    }
+    return std::nullopt;
+}
+
 }
 
 ResultDisplay::ResultDisplay(QWidget* parent)
@@ -508,6 +640,8 @@ ResultDisplay::ResultDisplay(QWidget* parent)
     , m_loadedSessionCount(1)
     , m_closeSessionEnabled(false)
     , m_bottomAligned(Settings::instance()->alignResultsToBottom)
+    , m_inlineResults(Settings::instance()->inlineResults)
+    , m_commentsAbove(Settings::instance()->commentsAbove)
     , m_session(nullptr)
     , m_themeSurfaceColor()
     , m_toolTipBackgroundColor()
@@ -648,6 +782,74 @@ void ResultDisplay::setBottomAligned(bool enabled)
     updateViewportMargins();
 }
 
+void ResultDisplay::setInlineResults(bool enabled)
+{
+    if (m_inlineResults == enabled)
+        return;
+
+    m_inlineResults = enabled;
+    rebuildHistoryKeepingView();
+}
+
+void ResultDisplay::setCommentsAbove(bool enabled)
+{
+    if (m_commentsAbove == enabled)
+        return;
+
+    m_commentsAbove = enabled;
+    rebuildHistoryKeepingView();
+}
+
+void ResultDisplay::rebuildHistoryKeepingView()
+{
+    if (displaySession(this) == nullptr)
+        return;
+
+    // Keep the calculation at the top of the view, or the latest one when the
+    // view shows the end of the history.
+    QScrollBar* bar = verticalScrollBar();
+    const bool showsEnd = bar->value() >= bar->maximum();
+    ensureHistoryBlockIndexCache();
+    const int topBlock = firstVisibleBlock().blockNumber();
+    const int topHistoryIndex = topBlock >= 0 && topBlock < m_blockToHistoryIndex.size()
+        ? m_blockToHistoryIndex.at(topBlock) : -1;
+
+    clear();
+    refresh();
+
+    int startBlock = -1;
+    int endBlock = -1;
+    if (showsEnd)
+        bar->setValue(bar->maximum());
+    else if (blockRangeForHistoryIndex(topHistoryIndex, startBlock, endBlock))
+        bar->setValue(document()->findBlockByNumber(startBlock).firstLineNumber());
+    updateScrollToBottomButtonVisibility();
+}
+
+QString ResultDisplay::selectedTextByLine() const
+{
+    const QTextCursor cursor = textCursor();
+    QString text = cursor.selectedText();
+    if (!m_inlineResults || text.isEmpty())
+        return text;
+
+    const int start = cursor.selectionStart();
+    const int end = cursor.selectionEnd();
+    for (QTextBlock block = document()->findBlock(start); block.isValid() && block.position() < end;
+         block = block.next()) {
+        const auto* data = dynamic_cast<const SyntaxHighlightBlockData*>(block.userData());
+        if (data == nullptr)
+            continue;
+        // Each part after the first follows one space.
+        for (int i = 1; i < data->segments.size(); ++i) {
+            const int separator = block.position() + data->segments.at(i).start - 1;
+            if (separator >= start && separator < end)
+                text[separator - start] = QChar::ParagraphSeparator;
+        }
+    }
+    return text;
+}
+
 void ResultDisplay::setEditingHistoryIndex(int index)
 {
     if (m_editingHistoryIndex == index)
@@ -711,7 +913,8 @@ void ResultDisplay::append(const QString& expression, Quantity& value,
     ++m_count;
     const Evaluator* evaluator = m_session ? m_session->evaluator() : nullptr;
 
-    appendPlainText(formattedExpressionForDisplay(expression, interpretedExpression, evaluator));
+    QStringList lines({ formattedExpressionForDisplay(expression, interpretedExpression, evaluator) });
+    QString simplifiedLine;
     if (!value.isNan()) {
         const Settings* settings = Settings::instance();
         EvaluationContext ctx;
@@ -726,16 +929,22 @@ void ResultDisplay::append(const QString& expression, Quantity& value,
         const HistoryEntry entry(expression, value, interpretedExpression, ctx);
         const QStringList resultLines = formatResultLines(entry, evaluator);
         const QStringList renderedLines = QStringList({ formattedExpressionForDisplay(entry, evaluator) }) + resultLines;
-        const QString simplifiedLine = simplifiedExpressionLineForDisplay(entry, evaluator, renderedLines);
-        for (int i = 0; i < resultLines.size(); ++i) {
-            const QString& line = resultLines.at(i);
-            appendPlainText(line);
-            if (isSimplifiedExpressionRenderLine(renderedLines, i + 1, simplifiedLine))
-                markSimplifiedExpressionBlock(document()->lastBlock().blockNumber());
-        }
+        simplifiedLine = simplifiedExpressionLineForDisplay(entry, evaluator, renderedLines);
+        lines.append(resultLines);
+    }
+    appendHistoryLines(lines, simplifiedLine);
+    markHistoryBlockIndexCacheDirty();
+}
+
+void ResultDisplay::appendHistoryLines(const QStringList& lines, const QString& simplifiedLine)
+{
+    const QVector<HistoryDisplayLine> displayLines =
+        historyDisplayLines(lines, simplifiedLine, m_inlineResults, m_commentsAbove);
+    for (const HistoryDisplayLine& line : displayLines) {
+        appendPlainText(line.text);
+        setHistoryLineData(document()->lastBlock(), line, m_highlighter);
     }
     appendPlainText(QLatin1String(""));
-    markHistoryBlockIndexCacheDirty();
 }
 
 int ResultDisplay::count() const
@@ -1103,14 +1312,8 @@ void ResultDisplay::refresh()
         const HistoryEntry& lastEntry = session->historyEntryAtRef(historyIndex);
         const Evaluator* evaluator = session->evaluator();
         const QStringList renderedLines = renderedHistoryLinesForDisplay(lastEntry, evaluator);
-        const QString simplifiedLine = simplifiedExpressionLineForDisplay(lastEntry, evaluator, renderedLines);
-        for (int i = 0; i < renderedLines.size(); ++i) {
-            const QString& line = renderedLines.at(i);
-            appendPlainText(line);
-            if (isSimplifiedExpressionRenderLine(renderedLines, i, simplifiedLine))
-                markSimplifiedExpressionBlock(document()->lastBlock().blockNumber());
-        }
-        appendPlainText(QLatin1String(""));
+        appendHistoryLines(renderedLines,
+                           simplifiedExpressionLineForDisplay(lastEntry, evaluator, renderedLines));
     };
 
     // Fast path for the common "new evaluation added one history entry" case.
@@ -1165,7 +1368,9 @@ void ResultDisplay::refresh()
         const bool singleRenderedEntry = document()->firstBlock().isValid()
             && !secondDisplayedHistoryBlock().isValid();
         const HistoryEntry& firstEntry = session->historyEntryAtRef(firstDisplayedHistoryIndex);
-        const QString expectedFirstLine = formattedExpressionForDisplay(firstEntry, session->evaluator());
+        const QString expectedFirstLine = historyDisplayLines(
+            renderedHistoryLinesForDisplay(firstEntry, session->evaluator()), QString(),
+            m_inlineResults, m_commentsAbove).value(0).text;
         const QString currentFirstLine = document()->firstBlock().isValid()
             ? document()->firstBlock().text()
             : QString();
@@ -1199,14 +1404,25 @@ void ResultDisplay::refresh()
     for (int i = m_firstDisplayedHistoryIndex; i < m_count; ++i) {
         const HistoryEntry& historyEntry = session->historyEntryAtRef(i);
         renderedEntries.append(renderedHistoryLinesForDisplay(historyEntry, session->evaluator()));
-        allLines.append(renderedEntries.constLast());
+        allLines.append(historyDisplayTexts(historyDisplayLines(
+            renderedEntries.constLast(), QString(), m_inlineResults, m_commentsAbove)));
         allLines.append(QLatin1String(""));
     }
 
     phaseTiming.next("Install history text document");
+    // Stacked lines are highlighted as the text goes in, and only the few
+    // simplified result lines again. Highlighting the whole
+    // text again later costs a second layout pass. Every inline row has
+    // parts, so inline rows are highlighted once, after the parts are known.
+    m_highlighter->setPaused(m_inlineResults);
     setPlainText(allLines.join(QLatin1String("\n")));
-    phaseTiming.next("Identify simplified history lines");
-    markSimplifiedExpressionBlocks(renderedEntries);
+    m_highlighter->setPaused(false);
+    phaseTiming.next("Identify history line parts");
+    markHistoryLineBlocks(renderedEntries, !m_inlineResults);
+    if (m_inlineResults) {
+        phaseTiming.next("Highlight inline history rows");
+        m_highlighter->rehighlight();
+    }
     phaseTiming.next("Restore history scroll and controls");
     verticalScrollBar()->setValue(keepBottomInView
         ? verticalScrollBar()->maximum() : previousScrollValue);
@@ -1251,7 +1467,9 @@ void ResultDisplay::refreshLastHistoryEntry()
         startBlock = startBlock.previous();
 
     const HistoryEntry& lastEntry = session->historyEntryAtRef(historyCount - 1);
-    QStringList updatedLines = renderedHistoryLinesForDisplay(lastEntry, session->evaluator());
+    QStringList updatedLines = historyDisplayTexts(historyDisplayLines(
+        renderedHistoryLinesForDisplay(lastEntry, session->evaluator()), QString(),
+        m_inlineResults, m_commentsAbove));
     updatedLines.append(QLatin1String(""));
 
     clearHoverFeedback();
@@ -1260,7 +1478,7 @@ void ResultDisplay::refreshLastHistoryEntry()
     cursor.setPosition(startBlock.position());
     cursor.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
     cursor.insertText(updatedLines.join(QLatin1String("\n")));
-    markSimplifiedExpressionBlocks();
+    markHistoryLineBlocks();
     markHistoryBlockIndexCacheDirty();
     updateHoverHighlightSelection();
     updateScrollToBottomButtonVisibility();
@@ -1361,17 +1579,27 @@ void ResultDisplay::decreaseFontPointSize()
 void ResultDisplay::mouseDoubleClickEvent(QMouseEvent* event)
 {
     QTextCursor cursor = textCursor();
-    cursor.movePosition(QTextCursor::StartOfBlock);
-    cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    // Select the clicked line, or the clicked part of an inline calculation.
+    const QTextBlock clickedBlock = cursor.block();
+    const std::optional<RowSegment> part = inlineRowSegmentAt(clickedBlock, cursor.positionInBlock());
+    if (part) {
+        cursor.setPosition(clickedBlock.position() + part->start);
+        cursor.setPosition(clickedBlock.position() + part->start + part->length, QTextCursor::KeepAnchor);
+    } else {
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    }
     setTextCursor(cursor);
     const int selectedHistoryIndex = historyIndexAtPosition(event->pos());
     const Session* selectedSession = displaySession(this);
     int expressionBlock = -1;
     int lastBlock = -1;
+    const bool expressionPartClicked = part
+        && (part->kind == RowSegment::Expression || part->kind == RowSegment::Comment);
     if (selectedSession != nullptr && selectedHistoryIndex >= 0
         && selectedHistoryIndex < selectedSession->historySize()
         && blockRangeForHistoryIndex(selectedHistoryIndex, expressionBlock, lastBlock)
-        && cursor.blockNumber() == expressionBlock) {
+        && (part ? expressionPartClicked : cursor.blockNumber() == expressionBlock)) {
         // Reuse the source expression, including any literal comment text.
         emit expressionSelected(selectedSession->historyEntryAtRef(selectedHistoryIndex).expr());
         return;
@@ -1390,7 +1618,7 @@ void ResultDisplay::mouseDoubleClickEvent(QMouseEvent* event)
             int startBlock = -1;
             int endBlock = -1;
             if (blockRangeForHistoryIndex(historyIndex, startBlock, endBlock)
-                && cursor.blockNumber() > startBlock)
+                && (part ? !expressionPartClicked : cursor.blockNumber() > startBlock))
             {
                 const Session* session = displaySession(this);
                 if (session != nullptr && historyIndex < session->historySize()) {
@@ -2473,19 +2701,7 @@ void ResultDisplay::markHistoryBlockIndexCacheDirty()
     m_historyBlockIndexCacheDirty = true;
 }
 
-void ResultDisplay::markSimplifiedExpressionBlock(int blockNumber)
-{
-    QTextBlock block = document()->findBlockByNumber(blockNumber);
-    if (!block.isValid())
-        return;
-
-    auto blockData = new SyntaxHighlightBlockData;
-    blockData->highlightResultExpressionSyntax = true;
-    block.setUserData(blockData);
-    m_highlighter->rehighlightBlock(block);
-}
-
-void ResultDisplay::markSimplifiedExpressionBlocks()
+void ResultDisplay::markHistoryLineBlocks()
 {
     const Session* session = displaySession(this);
     if (session == nullptr)
@@ -2499,33 +2715,34 @@ void ResultDisplay::markSimplifiedExpressionBlocks()
         renderedEntries.append(renderedHistoryLinesForDisplay(
             session->historyEntryAtRef(i), session->evaluator()));
     }
-    markSimplifiedExpressionBlocks(renderedEntries);
+    markHistoryLineBlocks(renderedEntries, true);
 }
 
-void ResultDisplay::markSimplifiedExpressionBlocks(const QVector<QStringList>& renderedEntries)
+void ResultDisplay::markHistoryLineBlocks(const QVector<QStringList>& renderedEntries, bool highlight)
 {
     const Session* session = displaySession(this);
     if (session == nullptr)
         return;
     const int historySize = session->historySize();
     const int firstDisplayedHistoryIndex = firstDisplayedHistoryIndexForCount(historySize, session);
+    SyntaxHighlighter* highlighter = highlight ? m_highlighter : nullptr;
 
     QTextBlock block = document()->firstBlock();
     for (int i = firstDisplayedHistoryIndex; i < historySize && block.isValid(); ++i) {
         const HistoryEntry& entry = session->historyEntryAtRef(i);
         const QStringList& renderedLines = renderedEntries.at(i - firstDisplayedHistoryIndex);
         const QString simplifiedLine = simplifiedExpressionLineForDisplay(entry, session->evaluator(), renderedLines);
-        int lineIndex = 0;
+        const QVector<HistoryDisplayLine> displayLines =
+            historyDisplayLines(renderedLines, simplifiedLine, m_inlineResults, m_commentsAbove);
 
-        while (block.isValid()) {
-            const QString blockText = block.text();
-            if (isSimplifiedExpressionRenderLine(renderedLines, lineIndex, simplifiedLine))
-                markSimplifiedExpressionBlock(block.blockNumber());
+        // The lines of the calculation, then the blank separator.
+        for (int lineIndex = 0; block.isValid() && !block.text().isEmpty(); ++lineIndex) {
+            if (lineIndex < displayLines.size())
+                setHistoryLineData(block, displayLines.at(lineIndex), highlighter);
             block = block.next();
-            ++lineIndex;
-            if (blockText.isEmpty())
-                break;
         }
+        if (block.isValid())
+            block = block.next();
     }
 }
 

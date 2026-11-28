@@ -101,6 +101,8 @@ bool isConfigurable(const QString& id)
         QStringLiteral("settingsSystemColorModeDark"),
         QStringLiteral("settingsBehaviorHoverHighlightResults"),
         QStringLiteral("settingsDisplayAlignResultsToBottom"),
+        QStringLiteral("settingsDisplayInlineResults"),
+        QStringLiteral("settingsDisplayCommentsAbove"),
         QStringLiteral("settingsBehaviorSyntaxHighlighting"),
         QStringLiteral("settingsDisplayColorSchemeCustom"),
         QStringLiteral("settingsResetAll"),

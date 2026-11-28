@@ -49,6 +49,17 @@ public:
     // Show short history just above the editor instead of at the top.
     void setBottomAligned(bool enabled);
     bool isBottomAligned() const { return m_bottomAligned; }
+    // Show each calculation on one row: the expression, its results, then
+    // the expression's comment. Rows keep a blank line between them.
+    void setInlineResults(bool enabled);
+    bool hasInlineResults() const { return m_inlineResults; }
+    // Show the comment of an expression on its own line above the
+    // calculation, instead of after the expression.
+    void setCommentsAbove(bool enabled);
+    bool hasCommentsAbove() const { return m_commentsAbove; }
+    // The selected text, with a line break between the parts of an inline
+    // calculation, as if each part had its own line.
+    QString selectedTextByLine() const;
     void setEditingHistoryIndex(int index);
     void setLoadedSessionCount(int count);
     void setCloseSessionEnabled(bool enabled);
@@ -173,9 +184,12 @@ protected:
     void updateHoverHighlightSelection();
     QColor themeSurfaceBackground() const;
     void markHistoryBlockIndexCacheDirty();
-    void markSimplifiedExpressionBlock(int blockNumber);
-    void markSimplifiedExpressionBlocks();
-    void markSimplifiedExpressionBlocks(const QVector<QStringList>& renderedEntries);
+    // Store how each displayed history line is highlighted: its parts, or
+    // whether it is a simplified result.
+    void markHistoryLineBlocks();
+    void markHistoryLineBlocks(const QVector<QStringList>& renderedEntries, bool highlight);
+    void rebuildHistoryKeepingView();
+    void appendHistoryLines(const QStringList& lines, const QString& simplifiedLine);
     void ensureHistoryBlockIndexCache() const;
 
 private:
@@ -222,6 +236,8 @@ private:
     int m_loadedSessionCount;
     bool m_closeSessionEnabled;
     bool m_bottomAligned;
+    bool m_inlineResults;
+    bool m_commentsAbove;
     const Session* m_session;
     QColor m_themeSurfaceColor;
     QColor m_toolTipBackgroundColor;

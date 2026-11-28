@@ -212,6 +212,8 @@ private slots:
     void applyKeypadAppearance();
     void setEditorDisplayStyle(QAction*);
     void setAlignResultsToBottomEnabled(bool);
+    void setInlineResultsEnabled(bool);
+    void setCommentsAboveEnabled(bool);
     void setKeypadZoom(QAction*);
     void setKeypadVisible(bool);
     void setLeaveLastExpressionEnabled(bool);
@@ -348,6 +350,8 @@ private:
     void setDisplayFont(const QFont& font);
     void applyEditorDisplayStyle();
     void applyResultAlignment();
+    void applyInlineResults();
+    void applyCommentsAbove();
     void updateAppearancePresetActions();
     void applyToolTipAppearance();
     void applyStateLabelTheme();
@@ -611,6 +615,8 @@ private:
         QAction* settingsEditingEscapeClearsEditor;
         QAction* settingsBehaviorHoverHighlightResults;
         QAction* settingsDisplayAlignResultsToBottom;
+        QAction* settingsDisplayInlineResults;
+        QAction* settingsDisplayCommentsAbove;
         QAction* settingsBehaviorDigitGroupingNone;
         QAction* settingsBehaviorDigitGroupingOneSpace;
         QAction* settingsBehaviorDigitGroupingTwoSpaces;

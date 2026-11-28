@@ -7,6 +7,7 @@
 #include "core/startupdiagnostics.h"
 #include "gui/resultlineformatutils.h"
 
+#include <QTextDocumentFragment>
 #include <QXmlStreamReader>
 
 #include <algorithm>
@@ -82,6 +83,15 @@ private slots:
     void result_display_context_menu_tracks_session_state();
     void result_display_context_menu_copies_selection();
     void result_display_remove_menu_targets_clicked_calculation();
+    void inline_results_highlight_like_stacked_lines_data();
+    void inline_results_highlight_like_stacked_lines();
+    void inline_results_keep_exports_and_saved_lines();
+    void inline_results_copy_and_reuse_calculation_parts();
+    void inline_results_follow_history_changes();
+    void comments_above_highlight_like_comments_after_data();
+    void comments_above_highlight_like_comments_after();
+    void comments_above_keep_saved_lines_and_reuse_expression();
+    void comments_above_follow_history_changes();
     void function_identifier_cache_tracks_insertions();
 };
 
@@ -2554,6 +2564,752 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
 int main(int argc, char** argv)
 {
     return UiTestFixture::run<TestDisplayUi>(argc, argv);
+}
+
+namespace {
+
+QVector<QTextCharFormat> characterFormats(const QTextBlock& block)
+{
+    QVector<QTextCharFormat> formats(block.length());
+    for (const QTextLayout::FormatRange& range : block.layout()->formats()) {
+        for (int i = range.start; i < range.start + range.length && i < formats.size(); ++i)
+            formats[i] = range.format;
+    }
+    return formats;
+}
+
+struct DisplayedBlock
+{
+    QString text;
+    QVector<QTextCharFormat> formats;
+    bool operator==(const DisplayedBlock& other) const
+    {
+        return text == other.text && formats == other.formats;
+    }
+};
+
+QVector<DisplayedBlock> displayedBlocks(const ResultDisplay& display)
+{
+    QVector<DisplayedBlock> blocks;
+    for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next())
+        blocks.append({block.text(), characterFormats(block)});
+    return blocks;
+}
+
+// Where each stacked line of a calculation starts in its inline row, and the
+// row itself: expression, results, then the expression's comment.
+struct InlineRow
+{
+    QString text;
+    QVector<int> lineStarts;
+    int commentStart = -1;
+    int commentSourceStart = -1;
+};
+
+InlineRow inlineRowForLines(const QStringList& lines)
+{
+    InlineRow row;
+    const auto append = [&row](const QString& part) {
+        if (part.isEmpty())
+            return -1;
+        if (!row.text.isEmpty())
+            row.text += QLatin1Char(' ');
+        const int start = row.text.size();
+        row.text += part;
+        return start;
+    };
+    const QString& expression = lines.first();
+    const int comment = expression.indexOf(QLatin1Char('?'));
+    row.lineStarts.append(append(expression.left(comment < 0 ? expression.size() : comment).trimmed()));
+    for (int i = 1; i < lines.size(); ++i)
+        row.lineStarts.append(append(lines.at(i)));
+    if (comment >= 0) {
+        row.commentSourceStart = comment;
+        row.commentStart = append(expression.mid(comment));
+    }
+    return row;
+}
+
+// The lines of each calculation, without the blank lines between them.
+QVector<QStringList> stackedCalculations(const QVector<DisplayedBlock>& blocks)
+{
+    QVector<QStringList> calculations(1);
+    for (const DisplayedBlock& block : blocks) {
+        if (!block.text.isEmpty())
+            calculations.last().append(block.text);
+        else if (!calculations.last().isEmpty())
+            calculations.append(QStringList());
+    }
+    if (calculations.last().isEmpty())
+        calculations.removeLast();
+    return calculations;
+}
+
+// The text of the display, as toPlainText() writes it.
+QString inlineRows(const QVector<QStringList>& calculations)
+{
+    QStringList rows;
+    for (const QStringList& lines : calculations)
+        rows << inlineRowForLines(lines).text << QString();
+    return rows.join(QLatin1Char('\n')).replace(QChar::Nbsp, QLatin1Char(' '));
+}
+
+// The display lines of a calculation. With comments above, the comment of the
+// expression comes first, unless the calculation is only a comment.
+QStringList displayedCalculation(const QStringList& lines, bool inlineResults, bool commentsAbove)
+{
+    QStringList shown;
+    QStringList calculation = lines;
+    const int comment = lines.first().indexOf(QLatin1Char('?'));
+    if (commentsAbove && comment >= 0 && !lines.first().left(comment).trimmed().isEmpty()) {
+        shown << lines.first().mid(comment);
+        calculation.first() = lines.first().left(comment).trimmed();
+    }
+    if (inlineResults)
+        shown << inlineRowForLines(calculation).text;
+    else
+        shown << calculation;
+    return shown;
+}
+
+QString displayedText(const QVector<QStringList>& calculations, bool inlineResults, bool commentsAbove)
+{
+    QStringList text;
+    for (const QStringList& lines : calculations)
+        text << displayedCalculation(lines, inlineResults, commentsAbove) << QString();
+    return text.join(QLatin1Char('\n')).replace(QChar::Nbsp, QLatin1Char(' '));
+}
+
+// Evaluates an expression and adds it to the session with the lines the
+// display shows for it.
+QStringList addEvaluatedEntry(Session& session, const QString& expression)
+{
+    Evaluator* evaluator = session.evaluator();
+    evaluator->setExpression(expression);
+    const Quantity value = evaluator->evalUpdateAns();
+    HistoryEntry entry(expression, value, evaluator->interpretedExpression());
+    QStringList lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+        expression, entry.interpretedExpr(), value, true, true, evaluator);
+    if (value.isNan())
+        lines = QStringList({lines.value(0, expression)});
+    entry.setRenderedLines(lines);
+    session.addHistoryEntry(entry);
+    return lines;
+}
+
+} // namespace
+
+void TestDisplayUi::inline_results_highlight_like_stacked_lines_data()
+{
+    QTest::addColumn<QString>("expression");
+    for (const char* expression : {"120/8", "2*cos(pi)+2*cos(pi)", "2*cos(pi)*sin(pi)*cos(pi)",
+                                   "a=1/3 ? cos(pi) = comment", "1:120:3600", "1234567*1000",
+                                   "2[metre]/3[second]", "pi[rad] -> [degree]", "1+i", "{1;2;3}",
+                                   "sqrt(2) ? root", "1/0 ? fails", "? only a note"})
+        QTest::newRow(expression) << QString::fromLatin1(expression);
+}
+
+void TestDisplayUi::inline_results_highlight_like_stacked_lines()
+{
+    QFETCH(QString, expression);
+    Settings* settings = Settings::instance();
+    settings->simplifyResultExpressions = true;
+    settings->complexNumbers = true;
+    settings->multipleResultLinesEnabled = true;
+    settings->secondaryResultEnabled = true;
+    settings->alternativeResultFormat = 'e';
+    settings->digitGrouping = 3;
+
+    Session session;
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("2 + 3"), Quantity(5)));
+    const QStringList lines = addEvaluatedEntry(session, expression);
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("7 + 8"), Quantity(15)));
+
+    ResultDisplay display;
+    display.setSession(&session);
+    const QString stackedText = display.toPlainText();
+    const QVector<DisplayedBlock> stacked = displayedBlocks(display);
+    const QVector<QStringList> calculations = stackedCalculations(stacked);
+    QCOMPARE(calculations.size(), 3);
+    QCOMPARE(calculations.at(1), lines);
+    const int firstLine = calculations.first().size() + 1;
+    int simplifiedLines = 0;
+    for (int line = 0; line < lines.size(); ++line) {
+        const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(
+            display.document()->findBlockByNumber(firstLine + line).userData());
+        simplifiedLines += data && data->highlightResultExpressionSyntax;
+    }
+    if (expression == QLatin1String("2*cos(pi)+2*cos(pi)"))
+        QCOMPARE(simplifiedLines, 1);
+
+    display.setInlineResults(true);
+    QVERIFY(display.hasInlineResults());
+    QCOMPARE(display.toPlainText(), inlineRows(calculations));
+
+    // Each part of the row has the formats of its stacked line.
+    const InlineRow row = inlineRowForLines(lines);
+    const QTextBlock rowBlock = display.document()->findBlockByNumber(2);
+    QCOMPARE(rowBlock.text(), row.text);
+    const QVector<QTextCharFormat> rowFormats = characterFormats(rowBlock);
+    const auto* rowData = dynamic_cast<SyntaxHighlightBlockData*>(rowBlock.userData());
+    QVERIFY(rowData);
+    QCOMPARE(std::count_if(rowData->segments.cbegin(), rowData->segments.cend(),
+                           [](const SyntaxHighlightBlockData::Segment& segment) {
+                               return segment.kind == SyntaxHighlightBlockData::Segment::SimplifiedResult;
+                           }),
+             qsizetype(simplifiedLines));
+    for (int line = 0; line < lines.size(); ++line) {
+        const DisplayedBlock& source = stacked.at(firstLine + line);
+        const int start = row.lineStarts.at(line);
+        const int length = line == 0 && row.commentSourceStart >= 0
+            ? source.text.left(row.commentSourceStart).trimmed().size() : source.text.size();
+        if (start < 0)
+            continue;
+        for (int i = 0; i < length; ++i)
+            QVERIFY2(rowFormats.at(start + i) == source.formats.at(i),
+                     qPrintable(QStringLiteral("line %1, character %2 of %3").arg(line).arg(i).arg(source.text)));
+    }
+    if (row.commentStart >= 0) {
+        const DisplayedBlock& source = stacked.at(firstLine);
+        const QColor comment = rowFormats.at(row.commentStart).foreground().color();
+        QCOMPARE(comment, source.formats.at(row.commentSourceStart).foreground().color());
+        for (int i = row.commentStart; i < row.text.size(); ++i)
+            QCOMPARE(rowFormats.at(i).foreground().color(), comment);
+    }
+
+    display.refreshLastHistoryEntry();
+    QCOMPARE(display.toPlainText(), inlineRows(calculations));
+    QCOMPARE(characterFormats(display.document()->findBlockByNumber(2)), rowFormats);
+
+    display.setInlineResults(false);
+    QCOMPARE(display.toPlainText(), stackedText);
+    QVERIFY(displayedBlocks(display) == stacked);
+}
+
+void TestDisplayUi::inline_results_keep_exports_and_saved_lines()
+{
+    Settings::instance()->simplifyResultExpressions = true;
+    Session session;
+    const QVector<QStringList> calculations{
+        {QStringLiteral("120 / 8"), QStringLiteral("= 15")},
+        {QStringLiteral("1:120:3600"), QStringLiteral("= 4:00:00"), QStringLiteral("= 14400 s")},
+        {QStringLiteral("1/2 ? half"), QStringLiteral("= 1/2"), QStringLiteral("≈ 0.5")},
+        {QStringLiteral("1 / 0")},
+        {QStringLiteral("? only a note")}};
+    for (const QStringList& lines : calculations) {
+        HistoryEntry entry(lines.first(), lines.size() > 1 ? Quantity(1) : DMath::nan());
+        entry.setRenderedLines(lines);
+        session.addHistoryEntry(entry);
+    }
+    QJsonObject savedBefore;
+    session.serialize(savedBefore);
+
+    ResultDisplay display;
+    display.setSession(&session);
+    const QString stackedText = display.toPlainText();
+    const QString mathMl = display.exportMathMl(false);
+    const QString themedMathMl = display.exportMathMl(true);
+    const QString latex = display.exportLatex();
+    QCOMPARE(QTextDocumentFragment::fromHtml(display.exportHtml()).toPlainText(), stackedText);
+
+    display.setInlineResults(true);
+    const QString inlineText = inlineRows(calculations);
+    QCOMPARE(display.toPlainText(), inlineText);
+    QCOMPARE(inlineText.section(QLatin1Char('\n'), 4, 4), QStringLiteral("1/2 = 1/2 ≈ 0.5 ? half"));
+    // HTML and plain text show the rows, as the display does. MathML and
+    // LaTeX typeset the saved lines, so they do not change.
+    QCOMPARE(QTextDocumentFragment::fromHtml(display.exportHtml()).toPlainText(), inlineText);
+    QCOMPARE(display.exportMathMl(false), mathMl);
+    QCOMPARE(display.exportMathMl(true), themedMathMl);
+    QCOMPARE(display.exportLatex(), latex);
+
+    QJsonObject savedAfter;
+    session.serialize(savedAfter);
+    QCOMPARE(savedAfter, savedBefore);
+    Session restored;
+    QVERIFY(restored.deSerialize(savedAfter, false));
+    ResultDisplay restoredDisplay;
+    restoredDisplay.setInlineResults(true);
+    restoredDisplay.setSession(&restored);
+    QCOMPARE(restoredDisplay.toPlainText(), inlineText);
+    restoredDisplay.setInlineResults(false);
+    QCOMPARE(restoredDisplay.toPlainText(), stackedText);
+}
+
+void TestDisplayUi::inline_results_copy_and_reuse_calculation_parts()
+{
+    const QString oldClipboard = QApplication::clipboard()->text();
+    const auto restoreClipboard = qScopeGuard([oldClipboard]() {
+        QApplication::clipboard()->setText(oldClipboard);
+    });
+    const QStringList lines({QStringLiteral("lim(sin(x)/x;0;-1) ? the note"), QStringLiteral("= √2/3"),
+                             QStringLiteral("≈ 0.4714")});
+    Session session;
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("2 + 3"), Quantity(5)));
+    HistoryEntry entry(lines.first(), Quantity(7));
+    entry.setRenderedLines(lines);
+    session.addHistoryEntry(entry);
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("7 + 8"), Quantity(15)));
+
+    MenuTestResultDisplay display;
+    display.resize(640, 350);
+    display.setSession(&session);
+    display.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&display));
+
+    const auto copyMenuTexts = [&display](const QPoint& point) {
+        QScopedPointer<QMenu> menu(display.createContextMenu(point));
+        QMenu* copyMenu = directSubmenuWithTitle(menu.data(), QStringLiteral("Copy"));
+        QStringList copied;
+        for (const QString& label : {QStringLiteral("Expression"), QStringLiteral("Result"),
+                                     QStringLiteral("Calculation"), QStringLiteral("Calculation as Single Line"),
+                                     QStringLiteral("Calculation as MathML"), QStringLiteral("Calculation as LaTeX")}) {
+            QAction* action = copyMenu ? directMenuActionWithText(copyMenu, label) : nullptr;
+            if (action == nullptr || !action->isEnabled()) {
+                copied.append(QStringLiteral("missing ") + label);
+                continue;
+            }
+            QApplication::clipboard()->setText(QStringLiteral("unchanged"));
+            action->trigger();
+            copied.append(QApplication::clipboard()->text());
+        }
+        return copied;
+    };
+    const QTextCursor stackedExpression = display.document()->find(QStringLiteral("lim("));
+    QVERIFY(!stackedExpression.isNull());
+    const QStringList stackedCopies = copyMenuTexts(display.cursorRect(stackedExpression).center());
+
+    display.setInlineResults(true);
+    const QString row = QStringLiteral("lim(sin(x)/x;0;-1) = √2/3 ≈ 0.4714 ? the note");
+    const QTextCursor rowCursor = display.document()->find(row);
+    QVERIFY(!rowCursor.isNull());
+    const QTextBlock rowBlock = rowCursor.block();
+    const auto pointAt = [&display, &rowBlock](int position) {
+        QTextCursor cursor(rowBlock);
+        cursor.setPosition(rowBlock.position() + position);
+        return display.cursorRect(cursor).center() + QPoint(2, 0);
+    };
+    const QStringList inlineCopies = copyMenuTexts(pointAt(row.indexOf(QStringLiteral("0.4714"))));
+    QCOMPARE(inlineCopies.size(), stackedCopies.size());
+    QCOMPARE(stackedCopies.at(2), lines.join(QLatin1Char('\n')));
+    for (int i = 0; i < inlineCopies.size(); ++i) {
+        // The calculation is copied as shown. Other copies do not change.
+        if (i == 2 || i == 3)
+            QCOMPARE(inlineCopies.at(i), row);
+        else
+            QCOMPARE(inlineCopies.at(i), stackedCopies.at(i));
+    }
+
+    // Double-clicking a part selects it and reuses it as on its own line.
+    QSignalSpy selected(&display, &ResultDisplay::expressionSelected);
+    const auto doubleClick = [&display, &rowBlock, &pointAt](int position) {
+        // The first press of a double-click puts the cursor there.
+        QTextCursor cursor(rowBlock);
+        cursor.setPosition(rowBlock.position() + position + 1);
+        display.setTextCursor(cursor);
+        QTest::mouseDClick(display.viewport(), Qt::LeftButton, Qt::NoModifier, pointAt(position));
+    };
+    doubleClick(row.indexOf(QStringLiteral("sin")));
+    QCOMPARE(selected.size(), 1);
+    QCOMPARE(selected.takeFirst().at(0).toString(), entry.expr());
+    QCOMPARE(display.textCursor().selectedText(), QStringLiteral("lim(sin(x)/x;0;-1)"));
+    doubleClick(row.indexOf(QStringLiteral("note")));
+    QCOMPARE(selected.size(), 1);
+    QCOMPARE(selected.takeFirst().at(0).toString(), entry.expr());
+    QCOMPARE(display.textCursor().selectedText(), QStringLiteral("? the note"));
+    doubleClick(row.indexOf(QStringLiteral("0.47")));
+    QCOMPARE(selected.size(), 1);
+    QCOMPARE(selected.takeFirst().at(0).toString(), QStringLiteral("7"));
+    QCOMPARE(display.textCursor().selectedText(), QStringLiteral("≈ 0.4714"));
+
+    // A selection across parts reads like a selection across lines.
+    QTextCursor selection(rowBlock);
+    selection.setPosition(rowBlock.position() + row.indexOf(QStringLiteral("x)/x")));
+    selection.setPosition(rowBlock.position() + row.indexOf(QStringLiteral(".47")), QTextCursor::KeepAnchor);
+    display.setTextCursor(selection);
+    const QString paragraph(QChar::ParagraphSeparator);
+    QCOMPARE(display.selectedTextByLine(),
+             QStringLiteral("x)/x;0;-1)") + paragraph + QStringLiteral("= √2/3") + paragraph + QStringLiteral("≈ 0"));
+    selection.setPosition(rowBlock.position() + row.indexOf(QStringLiteral("√2")));
+    selection.setPosition(rowBlock.position() + row.indexOf(QStringLiteral(" ≈")), QTextCursor::KeepAnchor);
+    display.setTextCursor(selection);
+    QCOMPARE(display.selectedTextByLine(), QStringLiteral("√2/3"));
+    display.setInlineResults(false);
+    QCOMPARE(display.selectedTextByLine(), display.textCursor().selectedText());
+}
+
+void TestDisplayUi::inline_results_follow_history_changes()
+{
+    Session session;
+    session.setHistoryLimit(4);
+    for (int i = 1; i <= 3; ++i)
+        session.addHistoryEntry(HistoryEntry(QStringLiteral("%1 + 1").arg(i), Quantity(i + 1)));
+    const auto rows = [&session]() {
+        QStringList text;
+        for (int i = 0; i < session.historySize(); ++i) {
+            const QString expression = session.historyEntryAtRef(i).expr();
+            text << expression + QStringLiteral(" = ")
+                    + QString::number(expression.section(QLatin1Char(' '), 0, 0).toInt() + 1)
+                 << QString();
+        }
+        return text.join(QLatin1Char('\n'));
+    };
+
+    BadgeTestResultDisplay display;
+    display.setInlineResults(true);
+    display.setHoverHighlightEnabled(true);
+    display.resize(360, 120);
+    display.setSession(&session);
+    display.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&display));
+    QCOMPARE(display.toPlainText(), rows());
+
+    // A new calculation is appended, and the oldest one leaves at the limit.
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("4 + 1"), Quantity(5)));
+    display.refresh();
+    QCOMPARE(display.toPlainText(), rows());
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("5 + 1"), Quantity(6)));
+    QCOMPARE(session.historyEntryAtRef(0).expr(), QStringLiteral("2 + 1"));
+    display.refresh();
+    QCOMPARE(display.toPlainText(), rows());
+    display.refreshLastHistoryEntry();
+    QCOMPARE(display.toPlainText(), rows());
+
+    // Each row is one calculation for the action badges.
+    QScrollBar* bar = display.verticalScrollBar();
+    bar->setValue(bar->maximum());
+    const int last = session.historySize() - 1;
+    const QTextBlock lastRow = display.document()->findBlockByNumber(2 * last);
+    QCOMPARE(lastRow.text(), QStringLiteral("5 + 1 = 6"));
+    const QRect lastLine = display.cursorRect(QTextCursor(lastRow));
+    QVERIFY(qAbs(display.removeBadgeRect(last).center().y() - lastLine.center().y()) <= 2);
+
+    // Turning the setting off and on keeps the latest calculation in view, or
+    // the calculation at the top.
+    Session longSession;
+    for (int i = 1; i <= 12; ++i)
+        longSession.addHistoryEntry(HistoryEntry(QStringLiteral("%1 + 1").arg(i), Quantity(i + 1)));
+    display.setSession(&longSession);
+    bar->setValue(bar->maximum());
+    display.setInlineResults(false);
+    QVERIFY(bar->maximum() > 0);
+    QCOMPARE(bar->value(), bar->maximum());
+    QVERIFY(display.toPlainText().endsWith(QStringLiteral("12 + 1\n= 13\n")));
+    const QTextBlock sixth = display.document()->find(QStringLiteral("6 + 1")).block();
+    bar->setValue(sixth.firstLineNumber());
+    QCOMPARE(display.cursorForPosition(QPoint(1, 1)).block().text(), QStringLiteral("6 + 1"));
+    display.setInlineResults(true);
+    QCOMPARE(display.cursorForPosition(QPoint(1, 1)).block().text(), QStringLiteral("6 + 1 = 7"));
+    QVERIFY(bar->value() < bar->maximum());
+}
+
+void TestDisplayUi::comments_above_highlight_like_comments_after_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<bool>("inlineResults");
+    for (bool inlineResults : {false, true}) {
+        for (const char* expression : {"120/8", "2*cos(pi)+2*cos(pi) ? simplified", "a=1/3 ? cos(pi) = comment",
+                                       "1:120:3600 ? time", "1234567*1000 ? grouped", "pi[rad] -> [degree] ? unit",
+                                       "sqrt(2) ? root", "1/0 ? fails", "? only a note"}) {
+            QTest::newRow(qPrintable(QString::fromLatin1(expression)
+                                     + (inlineResults ? QStringLiteral(", inline") : QStringLiteral(", stacked"))))
+                << QString::fromLatin1(expression) << inlineResults;
+        }
+    }
+}
+
+void TestDisplayUi::comments_above_highlight_like_comments_after()
+{
+    QFETCH(QString, expression);
+    QFETCH(bool, inlineResults);
+    Settings* settings = Settings::instance();
+    settings->simplifyResultExpressions = true;
+    settings->multipleResultLinesEnabled = true;
+    settings->secondaryResultEnabled = true;
+    settings->alternativeResultFormat = 'e';
+    settings->digitGrouping = 3;
+
+    const QVector<QStringList> around{{QStringLiteral("2 + 3"), QStringLiteral("= 5")},
+                                      {QStringLiteral("7 + 8"), QStringLiteral("= 15")}};
+    const auto addSaved = [](Session& session, const QStringList& lines) {
+        HistoryEntry entry(lines.first(), Quantity(1));
+        entry.setRenderedLines(lines);
+        session.addHistoryEntry(entry);
+    };
+    Session session;
+    addSaved(session, around.first());
+    const QStringList lines = addEvaluatedEntry(session, expression);
+    addSaved(session, around.last());
+
+    ResultDisplay display;
+    display.setInlineResults(inlineResults);
+    display.setSession(&session);
+    const QVector<DisplayedBlock> after = displayedBlocks(display);
+    const QVector<QStringList> calculations{around.first(), lines, around.last()};
+    QCOMPARE(display.toPlainText(), displayedText(calculations, inlineResults, false));
+
+    display.setCommentsAbove(true);
+    QVERIFY(display.hasCommentsAbove());
+    QCOMPARE(display.toPlainText(), displayedText(calculations, inlineResults, true));
+    const QVector<DisplayedBlock> above = displayedBlocks(display);
+    const int firstLine = displayedCalculation(calculations.first(), inlineResults, false).size() + 1;
+    const int moved = above.size() - after.size();
+    QVERIFY(moved == 0 || moved == 1);
+    for (int i = 0; i < firstLine; ++i)
+        QVERIFY(above.at(i) == after.at(i));
+    for (int i = firstLine + moved + 1; i < above.size(); ++i)
+        QVERIFY2(above.at(i) == after.at(i - moved), qPrintable(above.at(i).text));
+    if (moved == 0) {
+        QVERIFY(above.at(firstLine) == after.at(firstLine));
+    } else {
+        // The comment keeps its color, and the line it left keeps its formats.
+        const DisplayedBlock& source = after.at(firstLine);
+        const int commentStart = source.text.indexOf(QLatin1Char('?'));
+        QVERIFY(commentStart > 0);
+        const QColor comment = source.formats.at(commentStart).foreground().color();
+        const DisplayedBlock& commentLine = above.at(firstLine);
+        QCOMPARE(commentLine.text, source.text.mid(commentStart));
+        for (int i = 0; i < commentLine.text.size(); ++i)
+            QCOMPARE(commentLine.formats.at(i).foreground().color(), comment);
+        const DisplayedBlock& calculationLine = above.at(firstLine + 1);
+        QCOMPARE(calculationLine.text, source.text.left(commentStart).trimmed());
+        for (int i = 0; i < calculationLine.text.size(); ++i)
+            QVERIFY2(calculationLine.formats.at(i) == source.formats.at(i),
+                     qPrintable(QStringLiteral("character %1 of %2").arg(i).arg(calculationLine.text)));
+    }
+
+    // A simplified result is still highlighted as an expression.
+    const auto simplifiedLines = [&display]() {
+        int count = 0;
+        for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
+            const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
+            if (data == nullptr)
+                continue;
+            count += data->highlightResultExpressionSyntax;
+            for (const SyntaxHighlightBlockData::Segment& segment : data->segments)
+                count += segment.kind == SyntaxHighlightBlockData::Segment::SimplifiedResult;
+        }
+        return count;
+    };
+    display.setCommentsAbove(false);
+    const int simplifiedAfter = simplifiedLines();
+    display.setCommentsAbove(true);
+    QCOMPARE(simplifiedLines(), simplifiedAfter);
+    if (expression.startsWith(QLatin1String("2*cos(pi)")))
+        QCOMPARE(simplifiedAfter, 1);
+
+    display.refreshLastHistoryEntry();
+    QVERIFY(displayedBlocks(display) == above);
+    display.setCommentsAbove(false);
+    QVERIFY(displayedBlocks(display) == after);
+
+    // Comment and expression lines get their parts without a second
+    // highlight. They must already have the colors a full highlight gives,
+    // with and without syntax colors, also for a calculation added later.
+    for (bool highlighting : {true, false}) {
+        settings->syntaxHighlighting = highlighting;
+        display.setCommentsAbove(false);
+        display.setCommentsAbove(true);
+        addSaved(session, {QStringLiteral("9 + %1 ? later").arg(int(highlighting)), QStringLiteral("= 9")});
+        display.refresh();
+        QVERIFY(display.toPlainText().contains(QStringLiteral("\n? later\n")));
+        const QVector<DisplayedBlock> shown = displayedBlocks(display);
+        display.rehighlight();
+        QVERIFY(displayedBlocks(display) == shown);
+    }
+    settings->syntaxHighlighting = true;
+}
+
+void TestDisplayUi::comments_above_keep_saved_lines_and_reuse_expression()
+{
+    const QString oldClipboard = QApplication::clipboard()->text();
+    const auto restoreClipboard = qScopeGuard([oldClipboard]() {
+        QApplication::clipboard()->setText(oldClipboard);
+    });
+    Settings::instance()->simplifyResultExpressions = true;
+    Session session;
+    const QVector<QStringList> calculations{
+        {QStringLiteral("120 / 8"), QStringLiteral("= 15")},
+        {QStringLiteral("1/2 ? half"), QStringLiteral("= 1/2"), QStringLiteral("≈ 0.5")},
+        {QStringLiteral("1 / 0 ? fails")},
+        {QStringLiteral("? only a note")}};
+    for (const QStringList& lines : calculations) {
+        HistoryEntry entry(lines.first(), lines.size() > 1 ? Quantity(1) : DMath::nan());
+        entry.setRenderedLines(lines);
+        session.addHistoryEntry(entry);
+    }
+    const QString half = calculations.at(1).first();
+    QJsonObject savedBefore;
+    session.serialize(savedBefore);
+
+    MenuTestResultDisplay display;
+    display.resize(640, 350);
+    display.setSession(&session);
+    display.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&display));
+    const QString mathMl = display.exportMathMl(false);
+    const QString latex = display.exportLatex();
+
+    const auto blockWithText = [&display](const QString& text) {
+        for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
+            if (block.text() == text)
+                return block;
+        }
+        return QTextBlock();
+    };
+    const auto pointAt = [&display](const QTextBlock& block, int position) {
+        QTextCursor cursor(block);
+        cursor.setPosition(block.position() + position);
+        return display.cursorRect(cursor).center() + QPoint(2, 0);
+    };
+    QSignalSpy selected(&display, &ResultDisplay::expressionSelected);
+    const auto doubleClick = [&display, &pointAt](const QTextBlock& block, int position) {
+        QTextCursor cursor(block);
+        cursor.setPosition(block.position() + position + 1);
+        display.setTextCursor(cursor);
+        QTest::mouseDClick(display.viewport(), Qt::LeftButton, Qt::NoModifier, pointAt(block, position));
+    };
+    const auto copiedCalculation = [&display](const QPoint& point) {
+        QScopedPointer<QMenu> menu(display.createContextMenu(point));
+        QMenu* copyMenu = directSubmenuWithTitle(menu.data(), QStringLiteral("Copy"));
+        QAction* action = copyMenu ? directMenuActionWithText(copyMenu, QStringLiteral("Calculation")) : nullptr;
+        if (action == nullptr || !action->isEnabled())
+            return QStringLiteral("missing");
+        action->trigger();
+        return QApplication::clipboard()->text();
+    };
+
+    for (bool inlineResults : {false, true}) {
+        display.setCommentsAbove(false);
+        display.setInlineResults(inlineResults);
+        display.setCommentsAbove(true);
+        const QString text = displayedText(calculations, inlineResults, true);
+        QCOMPARE(display.toPlainText(), text);
+        QVERIFY(text.contains(inlineResults ? QStringLiteral("\n? half\n1/2 = 1/2 ≈ 0.5\n")
+                                            : QStringLiteral("\n? half\n1/2\n= 1/2\n≈ 0.5\n")));
+        QVERIFY(text.contains(QStringLiteral("\n? only a note\n")));
+
+        // HTML and plain text show the comment lines. MathML, LaTeX and the
+        // saved session do not change.
+        QCOMPARE(QTextDocumentFragment::fromHtml(display.exportHtml()).toPlainText(), text);
+        QCOMPARE(display.exportMathMl(false), mathMl);
+        QCOMPARE(display.exportLatex(), latex);
+        QJsonObject savedAfter;
+        session.serialize(savedAfter);
+        QCOMPARE(savedAfter, savedBefore);
+
+        // Copy > Calculation copies the comment line with the calculation.
+        const QTextBlock commentLine = blockWithText(QStringLiteral("? half"));
+        QVERIFY(commentLine.isValid());
+        const QTextBlock expressionLine = commentLine.next();
+        QCOMPARE(copiedCalculation(pointAt(commentLine, 2)),
+                 displayedCalculation(calculations.at(1), inlineResults, true).join(QLatin1Char('\n')));
+
+        // The comment and the expression both reuse the whole expression.
+        doubleClick(commentLine, 3);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.takeFirst().at(0).toString(), half);
+        QCOMPARE(display.textCursor().selectedText(), QStringLiteral("? half"));
+        doubleClick(expressionLine, 1);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.takeFirst().at(0).toString(), half);
+        QCOMPARE(display.textCursor().selectedText(), QStringLiteral("1/2"));
+        const QTextBlock resultLine = inlineResults ? expressionLine : expressionLine.next().next();
+        doubleClick(resultLine, resultLine.text().indexOf(QStringLiteral("0.5")));
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.takeFirst().at(0).toString(), QStringLiteral("1"));
+        QCOMPARE(display.textCursor().selectedText(), QStringLiteral("≈ 0.5"));
+
+        // A loaded session shows the same lines.
+        Session restored;
+        QVERIFY(restored.deSerialize(savedBefore, false));
+        ResultDisplay restoredDisplay;
+        restoredDisplay.setInlineResults(inlineResults);
+        restoredDisplay.setCommentsAbove(true);
+        restoredDisplay.setSession(&restored);
+        QCOMPARE(restoredDisplay.toPlainText(), text);
+    }
+    display.setCommentsAbove(false);
+    display.setInlineResults(false);
+    QCOMPARE(display.toPlainText(), displayedText(calculations, false, false));
+}
+
+void TestDisplayUi::comments_above_follow_history_changes()
+{
+    Session session;
+    session.setHistoryLimit(4);
+    const auto add = [&session](int i) {
+        session.addHistoryEntry(HistoryEntry(QStringLiteral("%1 + 1 ? n%1").arg(i), Quantity(i + 1)));
+    };
+    for (int i = 1; i <= 3; ++i)
+        add(i);
+    const auto lines = [&session](bool inlineResults) {
+        QStringList text;
+        for (int i = 0; i < session.historySize(); ++i) {
+            const QString expression = session.historyEntryAtRef(i).expr();
+            const QString number = expression.section(QLatin1Char(' '), 0, 0);
+            const QString result = QStringLiteral("= ") + QString::number(number.toInt() + 1);
+            text << QStringLiteral("? n") + number;
+            if (inlineResults)
+                text << number + QStringLiteral(" + 1 ") + result;
+            else
+                text << number + QStringLiteral(" + 1") << result;
+            text << QString();
+        }
+        return text.join(QLatin1Char('\n'));
+    };
+
+    BadgeTestResultDisplay display;
+    display.setCommentsAbove(true);
+    display.setHoverHighlightEnabled(true);
+    display.resize(360, 160);
+    display.setSession(&session);
+    display.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&display));
+    QScrollBar* bar = display.verticalScrollBar();
+
+    int next = 4;
+    for (bool inlineResults : {false, true}) {
+        display.setInlineResults(inlineResults);
+        QCOMPARE(display.toPlainText(), lines(inlineResults));
+
+        // A new calculation is appended, and the oldest one leaves at the limit.
+        add(next++);
+        display.refresh();
+        QCOMPARE(display.toPlainText(), lines(inlineResults));
+        add(next++);
+        display.refresh();
+        QCOMPARE(display.toPlainText(), lines(inlineResults));
+        display.refreshLastHistoryEntry();
+        QCOMPARE(display.toPlainText(), lines(inlineResults));
+
+        // The comment line belongs to its calculation for the action badges.
+        bar->setValue(bar->maximum());
+        const int last = session.historySize() - 1;
+        const int lineCount = inlineResults ? 3 : 4;
+        const QTextBlock commentLine = display.document()->findBlockByNumber(lineCount * last);
+        QCOMPARE(commentLine.text(), QStringLiteral("? n%1").arg(next - 1));
+        const QTextBlock lastLine = display.document()->findBlockByNumber(lineCount * last + lineCount - 2);
+        const int top = display.cursorRect(QTextCursor(commentLine)).top();
+        const int bottom = display.cursorRect(QTextCursor(lastLine)).bottom();
+        QVERIFY(qAbs(display.removeBadgeRect(last).center().y() - (top + bottom) / 2) <= 2);
+    }
+
+    // Turning the setting off and on keeps the calculation at the top.
+    Session longSession;
+    for (int i = 1; i <= 12; ++i)
+        longSession.addHistoryEntry(HistoryEntry(QStringLiteral("%1 + 1 ? n%1").arg(i), Quantity(i + 1)));
+    display.setInlineResults(false);
+    display.setSession(&longSession);
+    bar->setValue(bar->maximum());
+    display.setCommentsAbove(false);
+    QVERIFY(bar->maximum() > 0);
+    QCOMPARE(bar->value(), bar->maximum());
+    const QTextBlock sixth = display.document()->find(QStringLiteral("6 + 1 ? n6")).block();
+    bar->setValue(sixth.firstLineNumber());
+    display.setCommentsAbove(true);
+    QCOMPARE(display.cursorForPosition(QPoint(1, 1)).block().text(), QStringLiteral("? n6"));
+    QVERIFY(bar->value() < bar->maximum());
 }
 
 #include "testdisplayui.moc"

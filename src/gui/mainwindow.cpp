@@ -4362,6 +4362,10 @@ void MainWindow::createActions()
     m_actions.settingsBehaviorHoverHighlightResults = createKeyBindingAction(QStringLiteral("settingsBehaviorHoverHighlightResults"));
     m_actions.settingsDisplayAlignResultsToBottom = createKeyBindingAction(QStringLiteral("settingsDisplayAlignResultsToBottom"));
     m_actions.settingsDisplayAlignResultsToBottom->setObjectName(QStringLiteral("AlignResultsToBottomAction"));
+    m_actions.settingsDisplayInlineResults = createKeyBindingAction(QStringLiteral("settingsDisplayInlineResults"));
+    m_actions.settingsDisplayInlineResults->setObjectName(QStringLiteral("InlineResultsAction"));
+    m_actions.settingsDisplayCommentsAbove = createKeyBindingAction(QStringLiteral("settingsDisplayCommentsAbove"));
+    m_actions.settingsDisplayCommentsAbove->setObjectName(QStringLiteral("CommentsAboveAction"));
     m_actions.settingsBehaviorDigitGroupingNone = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingNone"));
     m_actions.settingsBehaviorDigitGroupingOneSpace = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingOneSpace"));
     m_actions.settingsBehaviorDigitGroupingTwoSpaces = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingTwoSpaces"));
@@ -4514,6 +4518,8 @@ void MainWindow::createActions()
     m_actions.settingsEditingEscapeClearsEditor->setCheckable(true);
     m_actions.settingsBehaviorHoverHighlightResults->setCheckable(true);
     m_actions.settingsDisplayAlignResultsToBottom->setCheckable(true);
+    m_actions.settingsDisplayInlineResults->setCheckable(true);
+    m_actions.settingsDisplayCommentsAbove->setCheckable(true);
     m_actions.settingsBehaviorDigitGroupingNone->setCheckable(true);
     m_actions.settingsBehaviorDigitGroupingNone->setData(0);
     m_actions.settingsBehaviorDigitGroupingOneSpace->setCheckable(true);
@@ -5002,6 +5008,46 @@ void MainWindow::applyResultAlignment()
         display->setBottomAligned(enabled);
 }
 
+void MainWindow::setInlineResultsEnabled(bool enabled)
+{
+    m_settings->inlineResults = enabled;
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (window)
+            window->applyInlineResults();
+    }
+}
+
+void MainWindow::applyInlineResults()
+{
+    const bool enabled = m_settings->inlineResults;
+    {
+        const QSignalBlocker blocker(m_actions.settingsDisplayInlineResults);
+        m_actions.settingsDisplayInlineResults->setChecked(enabled);
+    }
+    for (ResultDisplay* display : splitPaneDisplays())
+        display->setInlineResults(enabled);
+}
+
+void MainWindow::setCommentsAboveEnabled(bool enabled)
+{
+    m_settings->commentsAbove = enabled;
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (window)
+            window->applyCommentsAbove();
+    }
+}
+
+void MainWindow::applyCommentsAbove()
+{
+    const bool enabled = m_settings->commentsAbove;
+    {
+        const QSignalBlocker blocker(m_actions.settingsDisplayCommentsAbove);
+        m_actions.settingsDisplayCommentsAbove->setChecked(enabled);
+    }
+    for (ResultDisplay* display : splitPaneDisplays())
+        display->setCommentsAbove(enabled);
+}
+
 void MainWindow::applyEditorDisplayStyle()
 {
     StartupDiagnostics::Scope timing("Apply editor and display appearance");
@@ -5157,6 +5203,8 @@ void MainWindow::setActionsText()
     m_actions.settingsEditingEscapeClearsEditor->setToolTip(MainWindow::tr("Clear the focused expression editor with Escape after dismissing any popup or preview."));
     m_actions.settingsBehaviorHoverHighlightResults->setText(MainWindow::tr("Hover Highlighting"));
     m_actions.settingsDisplayAlignResultsToBottom->setText(MainWindow::tr("Align Results to &Bottom"));
+    m_actions.settingsDisplayInlineResults->setText(MainWindow::tr("I&nline Results"));
+    m_actions.settingsDisplayCommentsAbove->setText(MainWindow::tr("Comments &Above Calculations"));
     m_actions.settingsBehaviorDigitGroupingNone->setText(MainWindow::tr("Disabled"));
     m_actions.settingsBehaviorDigitGroupingOneSpace->setText(MainWindow::tr("Small Space"));
     m_actions.settingsBehaviorDigitGroupingTwoSpaces->setText(MainWindow::tr("Medium Space"));
@@ -5716,6 +5764,8 @@ void MainWindow::createMenus()
     m_menus.display->addAction(m_actions.settingsBehaviorSyntaxHighlighting);
     m_menus.display->addAction(m_actions.settingsBehaviorHoverHighlightResults);
     m_menus.display->addAction(m_actions.settingsDisplayAlignResultsToBottom);
+    m_menus.display->addAction(m_actions.settingsDisplayInlineResults);
+    m_menus.display->addAction(m_actions.settingsDisplayCommentsAbove);
     m_menus.editing = m_menus.settings->addMenu("");
     m_menus.editing->addAction(m_actions.settingsEditingAutomaticInputAdjustments);
     m_menus.editing->addAction(m_actions.settingsBehaviorAutoAns);
@@ -9434,6 +9484,10 @@ void MainWindow::createFixedConnections()
     connect(m_actions.settingsBehaviorHoverHighlightResults, SIGNAL(toggled(bool)), SLOT(setHoverHighlightResultsEnabled(bool)));
     connect(m_actions.settingsDisplayAlignResultsToBottom, &QAction::toggled,
             this, &MainWindow::setAlignResultsToBottomEnabled);
+    connect(m_actions.settingsDisplayInlineResults, &QAction::toggled,
+            this, &MainWindow::setInlineResultsEnabled);
+    connect(m_actions.settingsDisplayCommentsAbove, &QAction::toggled,
+            this, &MainWindow::setCommentsAboveEnabled);
     connect(m_actionGroups.digitGrouping, SIGNAL(triggered(QAction*)), SLOT(setDigitGrouping(QAction*)));
     connect(m_actions.settingsBehaviorDigitGroupingIntegerPartOnly, SIGNAL(toggled(bool)), SLOT(setDigitGroupingIntegerPartOnlyEnabled(bool)));
     connect(m_actions.settingsBehaviorLeaveLastExpression, SIGNAL(toggled(bool)), SLOT(setLeaveLastExpressionEnabled(bool)));
@@ -9824,6 +9878,8 @@ void MainWindow::applySettings(bool initializing)
     else
         setHoverHighlightResultsEnabled(false);
     applyResultAlignment();
+    applyInlineResults();
+    applyCommentsAbove();
 
     if (m_settings->autoResultToClipboard)
         m_actions.settingsBehaviorAutoResultToClipboard->setChecked(true);
@@ -16743,7 +16799,7 @@ void MainWindow::handleDisplaySelectionChange()
     const QTextCursor displayCursor = m_widgets.display->textCursor();
     if (displayCursor.hasSelection()) {
         clearTextEditSelection(m_widgets.editor);
-        const QString rawSelected = displayCursor.selectedText();
+        const QString rawSelected = m_widgets.display->selectedTextByLine();
         if (rawSelected.contains(RegExpPatterns::lineBreak())) {
             m_widgets.editor->autoCalcSelection(rawSelected);
             return;

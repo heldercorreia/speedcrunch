@@ -99,27 +99,65 @@ void SyntaxHighlighter::setColorScheme(ColorScheme&& colorScheme) {
     m_colorFormats.clear();
 }
 
+QTextCharFormat SyntaxHighlighter::format(int position) const
+{
+    return QSyntaxHighlighter::format(m_formatOffset + position);
+}
+
+void SyntaxHighlighter::setFormat(int start, int count, const QTextCharFormat& format)
+{
+    if (m_formatEnd >= 0)
+        count = qMin(count, m_formatEnd - m_formatOffset - start);
+    if (count > 0)
+        QSyntaxHighlighter::setFormat(m_formatOffset + start, count, format);
+}
+
 void SyntaxHighlighter::setFormat(int start, int count, const QColor& color)
 {
     if (count <= 0)
         return;
     for (const auto& cached : std::as_const(m_colorFormats)) {
         if (cached.first == color) {
-            QSyntaxHighlighter::setFormat(start, count, cached.second);
+            setFormat(start, count, cached.second);
             return;
         }
     }
     QTextCharFormat format;
     format.setForeground(color);
     m_colorFormats.append(qMakePair(color, format));
-    QSyntaxHighlighter::setFormat(start, count, format);
+    setFormat(start, count, format);
 }
 
 void SyntaxHighlighter::highlightBlock(const QString& text)
 {
-    if (text.isEmpty())
+    if (text.isEmpty() || m_paused)
         return;
-    highlightSyntaxBlock(text);
+    const SyntaxHighlightBlockData* blockData =
+        dynamic_cast<SyntaxHighlightBlockData*>(currentBlockUserData());
+    if (blockData && !blockData->segments.isEmpty()) {
+        // A calculation on one row: highlight each part as its own line.
+        setFormat(0, text.length(), colorForRole(ColorScheme::Number));
+        const bool syntaxHighlighting = Settings::instance()->syntaxHighlighting;
+        for (const SyntaxHighlightBlockData::Segment& segment : blockData->segments) {
+            const int start = qBound(0, segment.start, int(text.length()));
+            const int length = qBound(0, segment.length, int(text.length()) - start);
+            if (length == 0)
+                continue;
+            if (segment.kind == SyntaxHighlightBlockData::Segment::Comment) {
+                if (syntaxHighlighting)
+                    setFormat(start, length, colorForRole(ColorScheme::Comment));
+                continue;
+            }
+            m_formatOffset = start;
+            m_formatEnd = start + length;
+            highlightSyntaxBlock(text.mid(start, length),
+                                 segment.kind == SyntaxHighlightBlockData::Segment::SimplifiedResult);
+            m_formatOffset = 0;
+            m_formatEnd = -1;
+        }
+        return;
+    }
+    highlightSyntaxBlock(text, blockData && blockData->highlightResultExpressionSyntax);
     if (m_inputEditor && Settings::instance()->inputDigitGrouping)
         groupInputDigits(text);
 }
@@ -227,7 +265,7 @@ void SyntaxHighlighter::groupInputDigits(const QString& text)
     }
 }
 
-void SyntaxHighlighter::highlightSyntaxBlock(const QString& text)
+void SyntaxHighlighter::highlightSyntaxBlock(const QString& text, bool highlightResultExpressionSyntax)
 {
     // Default color for the text
     setFormat(0, text.length(), colorForRole(ColorScheme::Number));
@@ -235,16 +273,11 @@ void SyntaxHighlighter::highlightSyntaxBlock(const QString& text)
     if (!Settings::instance()->syntaxHighlighting)
         return;
 
-    const SyntaxHighlightBlockData* blockData =
-        dynamic_cast<SyntaxHighlightBlockData*>(currentBlockUserData());
-
     const bool approximateResult = text.startsWith(MathDsl::Approximate);
     if (text.startsWith(MathDsl::Equals) || approximateResult) {
         setFormat(0, 1, colorForRole(ColorScheme::Operator));
         const int expressionOffset = text.size() > 1 && text.at(1) == UnicodeChars::Space ? 2 : 1;
         const QString expressionText = text.mid(expressionOffset);
-        const bool highlightResultExpressionSyntax =
-            blockData && blockData->highlightResultExpressionSyntax;
 
         if (!highlightResultExpressionSyntax) {
             setFormat(1, text.length(), colorForRole(ColorScheme::Result));

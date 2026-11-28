@@ -531,6 +531,8 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("settingsSystemColorModeDark"),
              QStringLiteral("settingsBehaviorHoverHighlightResults"),
              QStringLiteral("settingsDisplayAlignResultsToBottom"),
+             QStringLiteral("settingsDisplayInlineResults"),
+             QStringLiteral("settingsDisplayCommentsAbove"),
              QStringLiteral("settingsBehaviorSyntaxHighlighting"),
              QStringLiteral("settingsDisplayColorSchemeCustom"),
              QStringLiteral("settingsResetAll"),

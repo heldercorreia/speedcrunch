@@ -255,6 +255,8 @@ public:
     ToolTipAppearance toolTipAppearance;
     EditorDisplayStyle editorDisplayStyle;
     bool alignResultsToBottom; // Keep short history just above the editor.
+    bool inlineResults; // Show each calculation on one row.
+    bool commentsAbove; // Show expression comments above their calculation.
     KeypadAppearance keypadAppearance;
     QString customColorSchemeJson;
     QString displayFont;
