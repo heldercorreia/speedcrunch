@@ -33,6 +33,8 @@
 #include <QSplitter>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QTextStream>
 #include <QTimer>
 #include <QWindow>
@@ -173,7 +175,9 @@ bool prepareWorkload(const QString& root)
     QJsonArray history;
     for (int i = 0; i < workload.history; ++i) {
         QJsonObject entry;
-        const QString expression = QStringLiteral("%1*7").arg(i + 1);
+        // Heavy entries carry a visible comment, as many real sessions do.
+        const QString expression = workload.name == QLatin1String("heavy")
+            ? QStringLiteral("%1*7 ? item %1").arg(i + 1) : QStringLiteral("%1*7").arg(i + 1);
         evaluator->setExpression(expression);
         const Quantity result = evaluator->evalUpdateAns();
         if (!evaluator->error().isEmpty()) {
@@ -262,6 +266,13 @@ bool prepareWorkload(const QString& root)
         ? Settings::EditorDisplayClassic : Settings::EditorDisplayModern));
     settings.setValue(displayPrefix + QStringLiteral("KeypadAppearance"), int(classic
         ? Settings::KeypadAppearanceClassic : Settings::KeypadAppearanceModern));
+    // Measure the slowest result layout: with commented history, Comments
+    // Above Calculations adds a line to each calculation. Inline Results
+    // stays off because it needs fewer lines.
+    if (workload.name == QLatin1String("heavy")) {
+        settings.setValue(displayPrefix + QStringLiteral("InlineResults"), false);
+        settings.setValue(displayPrefix + QStringLiteral("CommentsAbove"), true);
+    }
     const QString prefix = QStringLiteral("SpeedCrunch/Layout/");
     settings.setValue(prefix + QStringLiteral("SessionLayoutJson"),
                       QString::fromUtf8(QJsonDocument(layout).toJson(QJsonDocument::Compact)));
@@ -387,6 +398,11 @@ void StartupLoadTest::watch(MainWindow& window)
             if (error.isEmpty() && (!window.rect().contains(rect) || rect.width() < 200 || rect.height() < 100))
                 error = QStringLiteral("A restored session pane is clipped or too small to inspect");
             paneRects.append(rect);
+            // Heavy history shows each comment on its own line, above its calculation.
+            if (error.isEmpty() && workload.name == QLatin1String("heavy")
+                && (!display->hasCommentsAbove() || display->hasInlineResults()
+                    || !display->document()->firstBlock().text().startsWith(QLatin1String("? item"))))
+                error = QStringLiteral("Heavy history does not show comments above calculations");
             paneGeometry.append(QJsonObject {
                 {QStringLiteral("session"), display->session()->name()},
                 {QStringLiteral("x"), rect.x()}, {QStringLiteral("y"), rect.y()},

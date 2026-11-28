@@ -59,10 +59,13 @@ enables startup diagnostics automatically. Keep `-DBUILD_TESTING=ON` to build
 the tests.
 
 The baseline restores one tab with 10 history entries and hides the docks and
-keypad. The heavy workload restores 30 tabs with 1,000 entries each, spread
-across six panes in a two-column, three-row grid, with all eight docks and the
-scientific keypad enabled at 50% zoom. All four docking areas contain separate
-panels. The saved window targets 1,280 by 800 pixels and fits the available screen.
+keypad. The heavy workload restores 12 tabs with 2,500 entries each, spread
+across four panes in a two-by-two grid, with all eight docks open as tabs in the
+left docking area, the status bar, and the wide scientific keypad at 50% zoom.
+Every heavy entry has a comment, and the heavy workload turns on
+Settings > Appearance > Comments Above Calculations, the slowest result layout
+for commented history. The saved window targets 960 by 600 pixels and fits the
+1,024 by 686 macOS CI display.
 
 Each preset sets the editor, keypad, menu, dock and status bar appearance before
 launch. The tests verify that the application recognizes the selected preset.
