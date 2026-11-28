@@ -1621,6 +1621,7 @@ QMenu* ResultDisplay::createContextMenu(const QPoint& pos)
     mathMlMenu->addAction(tr("&Current Theme"), this, [this]() {
         emit exportSessionMathMlRequested(true);
     });
+    exportSessionMenu->addAction(QStringLiteral("&LaTeX"), this, &ResultDisplay::exportSessionLatexRequested);
     sessionMenu->addSeparator();
     QAction* duplicateSessionAction = sessionMenu->addAction(tr("Clone..."));
     connect(duplicateSessionAction, &QAction::triggered, this, [this]() {

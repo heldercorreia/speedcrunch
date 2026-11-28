@@ -118,6 +118,7 @@ private slots:
     void cancelHistoryEntryEdit();
     void exportJson();
     void exportHtml();
+    void exportLatex();
     void exportPlainText();
     void handleAutoCalcMessageAvailable(const QString&);
     void handleAutoCalcQuantityAvailable(const Quantity&);
@@ -305,8 +306,8 @@ private:
 #endif
     Q_DISABLE_COPY(MainWindow)
 
-    enum class HtmlExport { Html, MathMlPrint, MathMlTheme };
-    void exportHtmlFile(const ResultDisplay* display, HtmlExport format);
+    enum class DocumentExport { Html, MathMlPrint, MathMlTheme, Latex };
+    void exportDocument(const ResultDisplay* display, DocumentExport format);
     void exportMathMl(const ResultDisplay* display, bool useCurrentTheme);
 
     void clearTextEditSelection(QPlainTextEdit*);
@@ -511,6 +512,7 @@ private:
         QAction* sessionExportHtml;
         QAction* sessionExportMathMlPrint;
         QAction* sessionExportMathMlTheme;
+        QAction* sessionExportLatex;
         QAction* sessionExportPlainText;
         QAction* sessionQuit;
         QAction* editUndo;

@@ -47,6 +47,7 @@ private slots:
     void mathml_export_typesets_hypot();
     void latex_export_typesets_math_data();
     void latex_export_typesets_math();
+    void latex_session_export_writes_document();
     void math_export_stacks_expression_lines();
     void sums_and_products_are_displayed_and_exported();
     void initTestCase();
@@ -229,6 +230,9 @@ void TestDisplayUi::latex_export_typesets_math_data()
     row("hexadecimal", "0xFF", R"(\mathrm{0xFF})");
     row("missing", "sqrt(1/", R"(\sqrt{\frac{1}{\square}})");
     row("unclosed", "sin(1/2", R"(\sin\left( \frac{1}{2} \square \right.)");
+    row("subscripts", "v₀ + mₑ·x₁₂", R"(v_{0} + m_{e} \cdot x_{12})");
+    row("reduced-planck", "2ħ", R"(2 \hbar)");
+    row("accented-name", "café", R"(\mathit{caf\text{é}})");
 }
 
 void TestDisplayUi::latex_export_typesets_math()
@@ -238,6 +242,56 @@ void TestDisplayUi::latex_export_typesets_math()
     Evaluator evaluator;
     evaluator.initializeBuiltInVariables();
     QCOMPARE(MathExport::expressionLatex({input}, evaluator), expected);
+}
+
+void TestDisplayUi::latex_session_export_writes_document()
+{
+    Session session;
+    session.setName(QStringLiteral("Notes & <ideas>"));
+    const QString limit = QStringLiteral("lim(sin(x)/x;0;-1)");
+    HistoryEntry calculation(limit + QStringLiteral(" ? limit & 50%"), Quantity(1));
+    calculation.setRenderedLines({limit, QStringLiteral("= √2/3"), QStringLiteral("≈ 0.4714")});
+    session.addHistoryEntry(calculation);
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("?  just a note"), EvaluationContext{}));
+    HistoryEntry failed(QStringLiteral("1 / 0"), DMath::nan());
+    failed.setRenderedLines({QStringLiteral("1 / 0")});
+    session.addHistoryEntry(failed);
+
+    ResultDisplay display;
+    display.setSession(&session);
+    // Each calculation is a display of its own, with its notes after it.
+    QCOMPARE(display.exportLatex(), QStringLiteral(
+        "\\documentclass{article}\n"
+        "\\usepackage[utf8]{inputenc}\n"
+        "\\usepackage{amsmath}\n"
+        "\\usepackage{amssymb}\n"
+        "\n"
+        "\\title{Notes \\& \\textless{}ideas\\textgreater{}}\n"
+        "\\author{}\n"
+        "\\date{}\n"
+        "\n"
+        "\\begin{document}\n"
+        "\\maketitle\n"
+        "\n"
+        "\\begin{align*}\n"
+        "\\lim_{x \\to 0^{-}} \\frac{\\sin(x)}{x} &= \\frac{\\sqrt{2}}{3} \\\\\n"
+        "&\\approx 0.4714\n"
+        "\\end{align*}\n"
+        "\n"
+        "limit \\& 50\\%\n"
+        "\n"
+        "just a note\n"
+        "\n"
+        "\\[\n"
+        "\\frac{1}{0}\n"
+        "\\]\n"
+        "\n"
+        "\\end{document}\n"));
+
+    Session empty;
+    empty.setName(QStringLiteral("Empty"));
+    display.setSession(&empty);
+    QVERIFY(display.exportLatex().endsWith(QStringLiteral("\\maketitle\n\n\\end{document}\n")));
 }
 
 void TestDisplayUi::math_export_stacks_expression_lines()
@@ -2449,6 +2503,7 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     QSignalSpy exportPlainTextSpy(display, &ResultDisplay::exportSessionPlainTextRequested);
     QSignalSpy exportHtmlSpy(display, &ResultDisplay::exportSessionHtmlRequested);
     QSignalSpy exportMathMlSpy(display, &ResultDisplay::exportSessionMathMlRequested);
+    QSignalSpy exportLatexSpy(display, &ResultDisplay::exportSessionLatexRequested);
 
     QMenu* menu = display->createContextMenu(display->rect().center());
     QMenu* sessionMenu = directSubmenuWithTitle(menu, QStringLiteral("Session"));
@@ -2465,6 +2520,8 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     QAction* printAction = directMenuActionWithText(mathMlMenu, QStringLiteral("&Print-friendly"));
     QAction* themeAction = directMenuActionWithText(mathMlMenu, QStringLiteral("&Current Theme"));
     QVERIFY(printAction && themeAction);
+    QAction* latexAction = directMenuActionWithText(exportMenu, QStringLiteral("&LaTeX"));
+    QVERIFY(latexAction != nullptr);
 
     importAction->trigger();
     directMenuActionWithText(exportMenu, QStringLiteral("JSON"))->trigger();
@@ -2472,7 +2529,9 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     directMenuActionWithText(exportMenu, QStringLiteral("&HTML"))->trigger();
     printAction->trigger();
     themeAction->trigger();
+    latexAction->trigger();
     QCOMPARE(importSessionSpy.size(), 1);
+    QCOMPARE(exportLatexSpy.size(), 1);
     QCOMPARE(exportJsonSpy.size(), 1);
     QCOMPARE(exportPlainTextSpy.size(), 1);
     QCOMPARE(exportHtmlSpy.size(), 1);

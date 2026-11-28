@@ -315,6 +315,12 @@ QString withoutComment(const QString& line)
     return line.section(MathDsl::CommentSep, 0, 0).trimmed();
 }
 
+QString commentText(const QString& line)
+{
+    const qsizetype start = line.indexOf(MathDsl::CommentSep);
+    return start < 0 ? QString() : line.mid(start);
+}
+
 QList<Expression> parseLines(const QStringList& lines, const Evaluator& evaluator)
 {
     QList<Expression> parsed;

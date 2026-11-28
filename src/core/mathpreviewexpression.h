@@ -29,6 +29,8 @@ struct Expression
 
 Expression parse(const QString& source, const Evaluator& evaluator);
 QString withoutComment(const QString& line);
+// The comment of a line, from its ? on, or an empty string.
+QString commentText(const QString& line);
 // Parses typed lines and skips comments and empty lines.
 QList<Expression> parseLines(const QStringList& lines, const Evaluator&);
 

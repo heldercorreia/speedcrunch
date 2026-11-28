@@ -378,6 +378,13 @@ as an HTML file with formatted math and plain-text comments. Pick
 :guilabel:`Print-friendly` for a white page or :guilabel:`Current Theme` to use
 your SpeedCrunch colors.
 
+:menuselection:`Session --> Export --> LaTeX` saves the full calculation history
+as a LaTeX document that you can compile or paste into your own documents. Each
+calculation becomes a display with its results aligned at their ``=`` and ``≈``
+signs, and comments become text paragraphs. The document uses the ``amsmath``
+and ``amssymb`` packages. Comments with uncommon symbols, or written in some
+alphabets, may need XeLaTeX or LuaLaTeX.
+
 The final, most basic option is to export your session as a plain text file (:menuselection:`Session --> Export --> Plain text`).
 In contrast to the HTML export option, the syntax highlighting will be lost.
 

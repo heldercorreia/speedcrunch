@@ -155,6 +155,7 @@ private slots:
     void session_export_json_action_opens_dialog();
     void session_export_mathml_writes_selected_style_data();
     void session_export_mathml_writes_selected_style();
+    void session_export_latex_writes_document();
     void session_export_dialog_prefills_session_name_data();
     void session_export_dialog_prefills_session_name();
     void restore_closed_tab_shortcut_restores_last_closed_session_tab();
@@ -3508,6 +3509,7 @@ void TestSessionsUi::session_export_dialog_prefills_session_name_data()
 
     for (const auto& format : {qMakePair(QStringLiteral("exportJson"), QStringLiteral("json")),
                                qMakePair(QStringLiteral("exportHtml"), QStringLiteral("html")),
+                               qMakePair(QStringLiteral("exportLatex"), QStringLiteral("tex")),
                                qMakePair(QStringLiteral("exportPlainText"), QStringLiteral("txt"))}) {
         QTest::newRow(qPrintable(format.second + QStringLiteral("-named")))
             << format.first << format.second << QStringLiteral("Project notes") << QStringLiteral("Project notes");
@@ -3569,6 +3571,51 @@ void TestSessionsUi::session_export_mathml_writes_selected_style()
     QVERIFY(html.contains("<mfrac>"));
     QVERIFY(html.contains("keep &amp; escape"));
     QCOMPARE(html.contains("--background: #"), useCurrentTheme);
+}
+
+void TestSessionsUi::session_export_latex_writes_document()
+{
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("1 / 4 ? keep & escape"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+
+    QMenu* sessionMenu = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
+    QVERIFY(sessionMenu);
+    QMenu* exportMenu = directSubmenuWithTitle(sessionMenu, QStringLiteral("&Export"));
+    QVERIFY(exportMenu);
+    QAction* action = directMenuActionWithText(exportMenu, QStringLiteral("&LaTeX"));
+    QVERIFY(action);
+
+    QTemporaryDir output;
+    QVERIFY(output.isValid());
+    const QString path = output.filePath(QStringLiteral("LaTeX export.tex"));
+    bool sawDialog = false;
+    QString defaultSuffix;
+    QTimer driver;
+    connect(&driver, &QTimer::timeout, &window, [&]() {
+        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            driver.stop();
+            sawDialog = true;
+            defaultSuffix = dialog->defaultSuffix();
+            dialog->selectFile(path);
+            QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
+        }
+    });
+    driver.start(20);
+    action->trigger();
+    QVERIFY(sawDialog);
+    QCOMPARE(defaultSuffix, QStringLiteral("tex"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QString latex = QString::fromUtf8(file.readAll());
+    QVERIFY(latex.startsWith(QStringLiteral("\\documentclass{article}\n")));
+    QVERIFY2(latex.contains(QStringLiteral("\\frac{1}{4}")), qPrintable(latex));
+    QVERIFY(latex.contains(QStringLiteral("\nkeep \\& escape\n")));
+    QVERIFY(latex.endsWith(QStringLiteral("\\end{document}\n")));
 }
 
 void TestSessionsUi::session_export_dialog_prefills_session_name()

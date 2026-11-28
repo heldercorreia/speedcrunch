@@ -4,7 +4,6 @@
 #include "gui/resultdisplay.h"
 
 #include "core/evaluator.h"
-#include "core/mathdsl.h"
 #include "core/mathexport.h"
 #include "core/mathpreviewexpression.h"
 #include "core/regexpatterns.h"
@@ -68,12 +67,6 @@ math { margin: 0; font-size: 1.3em; }
     return css;
 }
 
-QString commentText(const QString& line)
-{
-    const qsizetype start = line.indexOf(MathDsl::CommentSep);
-    return start < 0 ? QString() : line.mid(start);
-}
-
 } // namespace
 
 QString ResultDisplay::exportMathMl(bool useCurrentTheme) const
@@ -112,9 +105,9 @@ QString ResultDisplay::exportMathMl(bool useCurrentTheme) const
         for (qsizetype lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
             const QString& line = lines[lineIndex];
             const QString formula = MathPreview::withoutComment(line);
-            QString comment = lineIndex == 0 ? commentText(source) : QString();
+            QString comment = lineIndex == 0 ? MathPreview::commentText(source) : QString();
             if (comment.isEmpty())
-                comment = commentText(line);
+                comment = MathPreview::commentText(line);
             if (formula.isEmpty() && comment.isEmpty())
                 continue;
             if (!startedArticle) {

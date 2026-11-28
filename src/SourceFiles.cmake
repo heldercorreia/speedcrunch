@@ -153,6 +153,7 @@ gui/keypad.cpp
 gui/keybindings.cpp
 gui/keybindingsdialog.cpp
 gui/mainwindow.cpp
+gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
 gui/launchcontroller.cpp
@@ -544,6 +545,7 @@ gui/keypad.cpp
 gui/dockcomboboxchevron.cpp
 gui/mainwindow.cpp
 gui/manualwindow.cpp
+gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
 gui/numberformatdialog.cpp

@@ -44,6 +44,7 @@ public:
     bool isEmpty() const { return m_count==0; }
     QString exportHtml() const;
     QString exportMathMl(bool useCurrentTheme) const;
+    QString exportLatex() const;
     void setHoverHighlightEnabled(bool enabled);
     // Show short history just above the editor instead of at the top.
     void setBottomAligned(bool enabled);
@@ -96,6 +97,7 @@ signals:
     void exportSessionPlainTextRequested();
     void exportSessionHtmlRequested();
     void exportSessionMathMlRequested(bool useCurrentTheme);
+    void exportSessionLatexRequested();
     void duplicateSessionRequested();
     void splitLeftRequested();
     void splitRightRequested();

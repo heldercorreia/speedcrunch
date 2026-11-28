@@ -4247,6 +4247,7 @@ void MainWindow::createActions()
     m_actions.sessionExportHtml = createKeyBindingAction(QStringLiteral("sessionExportHtml"));
     m_actions.sessionExportMathMlPrint = new QAction(this);
     m_actions.sessionExportMathMlTheme = new QAction(this);
+    m_actions.sessionExportLatex = new QAction(this);
     m_actions.sessionExportJson = createKeyBindingAction(QStringLiteral("sessionExportJson"));
     m_actions.sessionExportPlainText = createKeyBindingAction(QStringLiteral("sessionExportPlainText"));
     m_actions.sessionImport = createKeyBindingAction(QStringLiteral("sessionImport"));
@@ -5060,6 +5061,7 @@ void MainWindow::setActionsText()
     m_actions.sessionExportHtml->setText(QStringLiteral("&HTML"));
     m_actions.sessionExportMathMlPrint->setText(tr("&Print-friendly"));
     m_actions.sessionExportMathMlTheme->setText(tr("&Current Theme"));
+    m_actions.sessionExportLatex->setText(QStringLiteral("&LaTeX"));
     m_actions.sessionExportJson->setText(QStringLiteral("JSON"));
     m_actions.sessionExportPlainText->setText(MainWindow::tr("Plain &text"));
     m_actions.sessionImport->setText(MainWindow::tr("&Import..."));
@@ -5592,6 +5594,7 @@ void MainWindow::createMenus()
     m_menus.sessionExportMathMl = m_menus.sessionExport->addMenu("");
     m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlPrint);
     m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlTheme);
+    m_menus.sessionExport->addAction(m_actions.sessionExportLatex);
     m_menus.session->addAction(m_actions.sessionOpenSessionsFolder);
     m_menus.session->addSeparator();
     m_menus.session->addAction(m_actions.settingsBehaviorHistorySizeLimit);
@@ -6224,6 +6227,7 @@ QWidget* MainWindow::createEditorDisplayPane(ResultDisplay* display, Editor* edi
         QMenu* mathMlMenu = exportMenu->addMenu(m_menus.sessionExportMathMl->title());
         mathMlMenu->addAction(m_actions.sessionExportMathMlPrint);
         mathMlMenu->addAction(m_actions.sessionExportMathMlTheme);
+        exportMenu->addAction(m_actions.sessionExportLatex);
         menu.addSeparator();
         QMenu* splitMenu = menu.addMenu(tr("Split"));
         QAction* splitLeftAction = splitMenu->addAction(tr("Left"));
@@ -6803,6 +6807,9 @@ void MainWindow::configureEditorDisplayPane(ResultDisplay* display, Editor* edit
     connect(display, &ResultDisplay::exportSessionHtmlRequested, this, &MainWindow::exportHtml);
     connect(display, &ResultDisplay::exportSessionMathMlRequested, this, [this, display](bool useCurrentTheme) {
         exportMathMl(display, useCurrentTheme);
+    });
+    connect(display, &ResultDisplay::exportSessionLatexRequested, this, [this, display]() {
+        exportDocument(display, DocumentExport::Latex);
     });
     connect(display, &ResultDisplay::duplicateSessionRequested, this, &MainWindow::showDuplicateSessionDialog);
     connect(display, &ResultDisplay::splitLeftRequested, this, &MainWindow::splitActivePaneLeft);
@@ -9191,6 +9198,9 @@ void MainWindow::createFixedConnections()
         MainWindow* window = activeMainWindowForMenuAction(this);
         window->exportMathMl(window->m_widgets.display, true);
     });
+    connect(m_actions.sessionExportLatex, &QAction::triggered, this, [this]() {
+        activeMainWindowForMenuAction(this)->exportLatex();
+    });
     connect(m_actions.sessionExportPlainText, SIGNAL(triggered()), SLOT(exportPlainText()));
     connect(m_actions.sessionImport, SIGNAL(triggered()), SLOT(showSessionImportDialog()));
     connect(m_actions.sessionImportUserDefinitions, &QAction::triggered,
@@ -9548,6 +9558,10 @@ void MainWindow::createFixedConnections()
     connect(m_widgets.display, &ResultDisplay::exportSessionMathMlRequested, this,
             [this, display = m_widgets.display](bool useCurrentTheme) {
         exportMathMl(display, useCurrentTheme);
+    });
+    connect(m_widgets.display, &ResultDisplay::exportSessionLatexRequested, this,
+            [this, display = m_widgets.display]() {
+        exportDocument(display, DocumentExport::Latex);
     });
     connect(m_widgets.display, SIGNAL(duplicateSessionRequested()), SLOT(showDuplicateSessionDialog()));
     connect(m_widgets.display, SIGNAL(splitLeftRequested()), SLOT(splitActivePaneLeft()));
@@ -13412,15 +13426,20 @@ inline static QString documentsLocation()
 
 void MainWindow::exportHtml()
 {
-    exportHtmlFile(m_widgets.display, HtmlExport::Html);
+    exportDocument(m_widgets.display, DocumentExport::Html);
+}
+
+void MainWindow::exportLatex()
+{
+    exportDocument(m_widgets.display, DocumentExport::Latex);
 }
 
 void MainWindow::exportMathMl(const ResultDisplay* display, bool useCurrentTheme)
 {
-    exportHtmlFile(display, useCurrentTheme ? HtmlExport::MathMlTheme : HtmlExport::MathMlPrint);
+    exportDocument(display, useCurrentTheme ? DocumentExport::MathMlTheme : DocumentExport::MathMlPrint);
 }
 
-void MainWindow::exportHtmlFile(const ResultDisplay* display, HtmlExport format)
+void MainWindow::exportDocument(const ResultDisplay* display, DocumentExport format)
 {
     const Session* session = display ? display->session() : nullptr;
     if (!session)
@@ -13428,12 +13447,18 @@ void MainWindow::exportHtmlFile(const ResultDisplay* display, HtmlExport format)
 
     const QPointer<const ResultDisplay> source(display);
     const QString sessionBaseName = sessionFileBaseName(session->name());
-    const QString title = format == HtmlExport::Html
-        ? tr("Export session as HTML") : tr("Export session as HTML with MathML");
-    QFileDialog dialog(this, title, documentsLocation(), tr("HTML file (*.html)"));
+    const bool latex = format == DocumentExport::Latex;
+    QString title = tr("Export session as HTML with MathML");
+    if (format == DocumentExport::Html)
+        title = tr("Export session as HTML");
+    else if (latex)
+        title = tr("Export session as LaTeX");
+    const QString suffix = latex ? QStringLiteral("tex") : QStringLiteral("html");
+    QFileDialog dialog(this, title, documentsLocation(),
+                       latex ? tr("LaTeX file (*.tex)") : tr("HTML file (*.html)"));
     dialog.setAcceptMode(QFileDialog::AcceptSave);
-    dialog.setDefaultSuffix(QStringLiteral("html"));
-    dialog.selectFile(sessionBaseName + QLatin1String(".html"));
+    dialog.setDefaultSuffix(suffix);
+    dialog.selectFile(sessionBaseName + QLatin1Char('.') + suffix);
     QTimer::singleShot(0, &dialog, [sessionBaseName, &dialog]() {
         if (QLineEdit* fileNameEdit = dialog.findChild<QLineEdit*>())
             fileNameEdit->setSelection(0, sessionBaseName.size());
@@ -13450,8 +13475,14 @@ void MainWindow::exportHtmlFile(const ResultDisplay* display, HtmlExport format)
     if (fname.isEmpty())
         return;
 
-    const QByteArray data = (format == HtmlExport::Html
-        ? source->exportHtml() : source->exportMathMl(format == HtmlExport::MathMlTheme)).toUtf8();
+    QString text;
+    if (format == DocumentExport::Html)
+        text = source->exportHtml();
+    else if (latex)
+        text = source->exportLatex();
+    else
+        text = source->exportMathMl(format == DocumentExport::MathMlTheme);
+    const QByteArray data = text.toUtf8();
     QSaveFile file(fname);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
         QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));

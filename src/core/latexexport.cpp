@@ -99,7 +99,23 @@ QString greekLetter(QChar ch)
     return name ? QString::fromLatin1(name) : QString();
 }
 
-// Other characters, such as letters with accents, are kept as they are.
+QString braced(const QString& latex)
+{
+    return QStringLiteral("{") + latex + QStringLiteral("}");
+}
+
+// Characters without a LaTeX command, such as letters with accents, go into
+// \text. Every engine takes that in math mode.
+QString textCharacter(const QString& character)
+{
+    return QStringLiteral("\\text") + braced(character);
+}
+
+bool isSubscript(QChar ch)
+{
+    return ch.decompositionTag() == QChar::Sub;
+}
+
 QString symbol(QChar ch)
 {
     const QString greek = greekLetter(ch);
@@ -114,6 +130,12 @@ QString symbol(QChar ch)
         return QStringLiteral("\\Omega");
     case UnicodeChars::PlanckConstant.unicode():
         return QStringLiteral("h");
+    case UnicodeChars::PlanckConstantOverTwoPi.unicode():
+    case UnicodeChars::LatinSmallLetterHWithStroke.unicode():
+        return QStringLiteral("\\hbar");
+    case UnicodeChars::LatinCapitalLetterAWithRingAbove.unicode():
+    case UnicodeChars::AngstromSign.unicode():
+        return QStringLiteral("\\mathring{\\mathrm{A}}");
     case UnicodeChars::Infinity.unicode():
         return QStringLiteral("\\infty");
     case UnicodeChars::DegreeSign.unicode():
@@ -167,23 +189,47 @@ QString symbol(QChar ch)
     case UnicodeChars::ReverseSolidus.unicode():
         return QStringLiteral("\\backslash");
     default:
-        return QString(ch);
+        return ch.unicode() < 0x80 ? QString(ch) : textCharacter(QString(ch));
     }
 }
 
+// Subscript characters, as in v₀, become a LaTeX subscript.
 QString symbols(const QString& text)
 {
     QString latex;
-    for (const QChar ch : text)
-        append(latex, symbol(ch));
+    for (qsizetype index = 0; index < text.size(); ++index) {
+        const QChar ch = text[index];
+        if (isSubscript(ch)) {
+            QString subscript;
+            for (; index < text.size() && isSubscript(text[index]); ++index)
+                subscript += text[index].decomposition();
+            --index;
+            latex += UnicodeChars::LowLine + braced(symbols(subscript));
+        } else if (ch.isHighSurrogate() && index + 1 < text.size() && text[index + 1].isLowSurrogate()) {
+            append(latex, textCharacter(text.mid(index, 2)));
+            ++index;
+        } else {
+            append(latex, symbol(ch));
+        }
+    }
     return latex;
 }
 
-QString textMode(const QString& text)
+// The default font encoding of LaTeX shows <, > and | as other characters.
+QString escapedText(const QString& text)
 {
     QString latex;
     for (const QChar ch : text) {
         switch (ch.unicode()) {
+        case UnicodeChars::LessThanSign.unicode():
+            latex += QStringLiteral("\\textless{}");
+            break;
+        case UnicodeChars::GreaterThanSign.unicode():
+            latex += QStringLiteral("\\textgreater{}");
+            break;
+        case UnicodeChars::VerticalLine.unicode():
+            latex += QStringLiteral("\\textbar{}");
+            break;
         case UnicodeChars::ReverseSolidus.unicode():
             latex += QStringLiteral("\\textbackslash{}");
             break;
@@ -207,7 +253,12 @@ QString textMode(const QString& text)
             latex += ch;
         }
     }
-    return QStringLiteral("\\text{") + latex + UnicodeChars::RightCurlyBracket;
+    return latex;
+}
+
+QString textMode(const QString& text)
+{
+    return QStringLiteral("\\text") + braced(escapedText(text));
 }
 
 QString operatorSymbol(const QString& text)
@@ -313,6 +364,23 @@ public:
         return latex;
     }
 
+    // A display of its own, for a document: each result starts a new row,
+    // aligned at its sign.
+    QString display(const QList<PrintedLine>& lines) const
+    {
+        if (lines.size() == 1 && lines.constFirst().relation.isNull())
+            return QStringLiteral("\\[\n") + render(lines.constFirst().math) + QStringLiteral("\n\\]");
+        QStringList rows;
+        qsizetype next = 0;
+        QString left = lines.constFirst().relation.isNull() ? render(lines[next++].math) : QString();
+        while (next < lines.size()) {
+            const QString row = left.isEmpty() ? QString() : left + UnicodeChars::Space;
+            rows.append(row + UnicodeChars::Ampersand + printedLine(lines[next++]));
+            left.clear();
+        }
+        return environment(QStringLiteral("align*"), rows);
+    }
+
     QString stack(const QList<Expression>& lines) const
     {
         if (lines.size() == 1)
@@ -351,7 +419,7 @@ private:
         return latex;
     }
 
-    static QString group(const QString& latex) { return QStringLiteral("{") + latex + QStringLiteral("}"); }
+    static QString group(const QString& latex) { return braced(latex); }
 
     QString number(const QString& text) const
     {
@@ -368,8 +436,14 @@ private:
     {
         if (name == QLatin1String("pi") && m_evaluator.isBuiltInVariable(name))
             return symbol(UnicodeChars::Pi);
-        const QString latex = symbols(name);
-        return name.size() == 1 ? latex : QStringLiteral("\\mathit{") + latex + UnicodeChars::RightCurlyBracket;
+        qsizetype end = name.size();
+        while (end > 0 && isSubscript(name[end - 1]))
+            --end;
+        const QString base = name.left(end);
+        QString latex = symbols(base);
+        if (base.size() > 1)
+            latex = QStringLiteral("\\mathit") + braced(latex);
+        return latex + symbols(name.mid(end));
     }
 
     QString arguments(const QList<Expression>& values, qsizetype first = 0) const
@@ -635,4 +709,15 @@ QString MathExport::expressionLatex(const QStringList& lines, const Evaluator& e
 {
     const QList<Expression> expressions = parseLines(lines, evaluator);
     return expressions.isEmpty() ? QString() : LatexWriter(evaluator).stack(expressions);
+}
+
+QString MathExport::displayedCalculationLatex(const QStringList& lines, const Evaluator& evaluator)
+{
+    const QList<PrintedLine> calculation = parseCalculation(lines, evaluator);
+    return calculation.isEmpty() ? QString() : LatexWriter(evaluator).display(calculation);
+}
+
+QString MathExport::latexText(const QString& text)
+{
+    return escapedText(text);
 }
