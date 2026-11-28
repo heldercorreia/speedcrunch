@@ -54,4 +54,4 @@ evaluation. The code in this directory provides:
 This module has a dedicated test target, `testfloatnum`, focused on validating the `floatnum`
 engine and related math routines.
 
-- Test source: [`src/tests/testfloatnum.c`](../tests/testfloatnum.c)
+- Test source: [`src/tests/testfloatnum.c`](../../tests/testfloatnum.c)
