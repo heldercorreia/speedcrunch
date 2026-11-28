@@ -163,6 +163,7 @@ private slots:
     void expression_preview_typesets_hypot();
     void expression_preview_typesets_sums_and_products();
     void expression_preview_copies_mathml_and_latex();
+    void expression_preview_scales_to_fit_view();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -1008,6 +1009,79 @@ void TestDockLayoutUi::expression_preview_copies_mathml_and_latex()
     QVERIFY(!useMenu(QStringLiteral("Copy as LaTeX"), true));
     QVERIFY(!useMenu(QStringLiteral("Copy as MathML"), true));
     QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("unchanged"));
+}
+
+void TestDockLayoutUi::expression_preview_scales_to_fit_view()
+{
+    MainWindowStateGuard guard;
+    guard.settings->autoCalc = false;
+    guard.settings->automaticInputAdjustments = false;
+
+    MainWindow window;
+    window.resize(920, 540);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    QVERIFY(QMetaObject::invokeMethod(&window, "setExpressionPreviewDockVisible", Qt::DirectConnection,
+                                      Q_ARG(bool, true)));
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ExpressionPreviewDock"));
+    QVERIFY(dock);
+    auto* view = qobject_cast<QAbstractScrollArea*>(dock->widget());
+    QVERIFY(view);
+    dock->setFloating(true);
+
+    // Show the input in a dock of the given size and return the painted area of
+    // the math, in logical pixels.
+    const auto inkFor = [&](const QString& input, const QSize& dockSize) {
+        dock->resize(dockSize);
+        editor->setText(input);
+        if (!QTest::qWaitFor([&]() { return view->accessibleDescription() == input; }))
+            return QRectF();
+        QCoreApplication::processEvents();
+        const QImage image = view->viewport()->grab().toImage();
+        const QRgb background = image.pixel(0, 0);
+        QRect ink;
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (image.pixel(x, y) != background)
+                    ink |= QRect(x, y, 1, 1);
+            }
+        }
+        const qreal ratio = image.devicePixelRatio();
+        return QRectF(ink.x() / ratio, ink.y() / ratio, ink.width() / ratio, ink.height() / ratio);
+    };
+    const auto fits = [&](const QRectF& ink) {
+        const QRectF inner = QRectF(view->viewport()->rect()).adjusted(8, 8, -8, -8);
+        return !ink.isEmpty() && inner.contains(ink);
+    };
+
+    QStringList terms;
+    for (int term = 1; term <= 40; ++term)
+        terms.append(QString::number(term));
+    const QString wide = terms.join(QLatin1Char('+'));
+    QRectF ink = inkFor(wide, QSize(320, 180));
+    QVERIFY2(fits(ink), qPrintable(QStringLiteral("%1,%2 %3x%4 in %5x%6")
+                                       .arg(ink.x()).arg(ink.y()).arg(ink.width()).arg(ink.height())
+                                       .arg(view->viewport()->width()).arg(view->viewport()->height())));
+    // The math uses the full width it was given.
+    QVERIFY(ink.width() > (view->viewport()->width() - 24) * 0.9);
+
+    const QString tall = QStringLiteral("{{1;2};{3;4};{5;6};{7;8};{9;10};{11;12}}");
+    ink = inkFor(tall, QSize(320, 120));
+    QVERIFY(fits(ink));
+    QVERIFY(ink.height() > (view->viewport()->height() - 24) * 0.9);
+
+    // Small math grows with the dock.
+    const QRectF small = inkFor(QStringLiteral("1/2"), QSize(320, 180));
+    QVERIFY(fits(small));
+    const qreal smallHeight = view->viewport()->height() - 24;
+    const QRectF large = inkFor(QStringLiteral("1/2"), QSize(640, 360));
+    QVERIFY(fits(large));
+    const qreal largeHeight = view->viewport()->height() - 24;
+    QVERIFY2(qAbs(large.height() / small.height() - largeHeight / smallHeight) < 0.05,
+             qPrintable(QStringLiteral("%1 -> %2 in %3 -> %4")
+                            .arg(small.height()).arg(large.height()).arg(smallHeight).arg(largeHeight)));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts()

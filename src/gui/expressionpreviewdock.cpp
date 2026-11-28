@@ -17,11 +17,9 @@
 #include <QMenu>
 #include <QPaintEvent>
 #include <QPainter>
-#include <QScrollBar>
 #include <QStyleOptionFocusRect>
 
 #include <algorithm>
-#include <cmath>
 #include <functional>
 #include <utility>
 
@@ -33,6 +31,9 @@ public:
     {
         setFrameShape(QFrame::NoFrame);
         setLayoutDirection(Qt::LeftToRight);
+        // The expression scales to fit the view, so nothing is left to scroll to.
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     }
 
     QSize sizeHint() const override { return {380, 126}; }
@@ -59,7 +60,6 @@ public:
         setAccessibleDescription(lines.join(QLatin1Char('\n')));
         m_lines = std::move(lines);
         m_evaluator = evaluator;
-        updateScrollBars();
         viewport()->update();
     }
 
@@ -80,26 +80,25 @@ protected:
         event->accept();
     }
 
-    void resizeEvent(QResizeEvent* event) override
-    {
-        QAbstractScrollArea::resizeEvent(event);
-        updateScrollBars();
-    }
-
     void paintEvent(QPaintEvent* event) override
     {
         QPainter painter(viewport());
         const QPalette colors = palette();
         painter.fillRect(event->rect(), colors.brush(QPalette::Base));
-        if (m_layout) {
-            const QSizeF content = m_layout->size();
-            const qreal x = std::max<qreal>(Padding, (viewport()->width() - content.width()) / 2)
-                - horizontalScrollBar()->value();
-            const qreal y = std::max<qreal>(Padding, (viewport()->height() - content.height()) / 2)
-                - verticalScrollBar()->value();
+        const QSizeF content = m_layout ? m_layout->size() : QSizeF();
+        const qreal width = viewport()->width() - 2 * Padding;
+        const qreal height = viewport()->height() - 2 * Padding;
+        if (!content.isEmpty() && width > 0 && height > 0) {
+            // Scale the expression up or down to fill the view.
+            const qreal scale = std::min(width / content.width(), height / content.height());
+            painter.save();
+            painter.translate((viewport()->width() - content.width() * scale) / 2,
+                              (viewport()->height() - content.height() * scale) / 2);
+            painter.scale(scale, scale);
             painter.setPen(colors.color(QPalette::Text));
             painter.setRenderHint(QPainter::TextAntialiasing);
-            m_layout->paint(painter, QPointF(x, y));
+            m_layout->paint(painter, QPointF());
+            painter.restore();
         }
         if (hasFocus()) {
             QStyleOptionFocusRect option;
@@ -112,17 +111,6 @@ protected:
     }
 
 private:
-    void updateScrollBars()
-    {
-        const QSizeF content = m_layout ? m_layout->size() : QSizeF(0, 0);
-        const int width = m_layout ? int(std::ceil(content.width())) + 2 * Padding : 0;
-        const int height = m_layout ? int(std::ceil(content.height())) + 2 * Padding : 0;
-        horizontalScrollBar()->setPageStep(viewport()->width());
-        horizontalScrollBar()->setRange(0, std::max(0, width - viewport()->width()));
-        verticalScrollBar()->setPageStep(viewport()->height());
-        verticalScrollBar()->setRange(0, std::max(0, height - viewport()->height()));
-    }
-
     static constexpr int Padding = 12;
     std::unique_ptr<MathPreview::Layout> m_layout;
     QStringList m_lines;
