@@ -13,9 +13,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QVBoxLayout>
-#include <QWidget>
 
 namespace {
 char notationFromComboData(const QVariant& data)
@@ -52,68 +52,19 @@ QComboBox* createNotationCombo(QWidget* parent)
 
 }
 
-ResultSlotsDialog::ResultSlotsDialog(QWidget* parent)
-    : QDialog(parent)
-    , m_table(new QWidget(this))
+ResultSlotsEditor::ResultSlotsEditor(QWidget* parent)
+    : QWidget(parent)
+    , m_grid(new QGridLayout(this))
 {
-    buildDialog(tr("Notation & Precision"));
-    loadFromSettings();
-    loadRowsToUi();
-    finalizeSize();
-}
+    setObjectName(QStringLiteral("ResultSlotsEditor"));
+    m_grid->setContentsMargins(0, 0, 0, 0);
+    m_grid->setHorizontalSpacing(12);
+    m_grid->setVerticalSpacing(6);
 
-ResultSlotsDialog::ResultSlotsDialog(const QString& title, const EvaluationContext& context, QWidget* parent)
-    : QDialog(parent)
-    , m_table(new QWidget(this))
-    , m_applyToSettings(false)
-{
-    buildDialog(title);
-    loadFromEvaluationContext(context);
-    loadRowsToUi();
-    finalizeSize();
-}
-
-void ResultSlotsDialog::buildDialog(const QString& title)
-{
-    setWindowTitle(title);
-    QVBoxLayout* root = new QVBoxLayout(this);
-    createTable();
-    root->addWidget(m_table);
-
-    QDialogButtonBox* buttons =
-        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    root->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, [this]() {
-        saveRowsToSlots();
-        if (m_applyToSettings) {
-            applyToSettings();
-            emit settingsApplied();
-        }
-        accept();
-    });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-}
-
-void ResultSlotsDialog::finalizeSize()
-{
-    m_table->setFixedSize(m_table->sizeHint());
-    setFixedSize(sizeHint());
-}
-
-void ResultSlotsDialog::createTable()
-{
-    QGridLayout* grid = new QGridLayout(m_table);
-    grid->setColumnStretch(0, 0);
-    grid->setColumnStretch(1, 0);
-    grid->setColumnStretch(2, 0);
-    grid->setColumnStretch(3, 0);
-    grid->setHorizontalSpacing(12);
-    grid->setVerticalSpacing(6);
-
-    grid->addWidget(createHeaderLabel(tr("Result Line"), m_table), 0, 0);
-    grid->addWidget(createHeaderLabel(tr("Enabled"), m_table), 0, 1);
-    grid->addWidget(createHeaderLabel(tr("Notation"), m_table), 0, 2);
-    grid->addWidget(createHeaderLabel(tr("Decimal Places"), m_table), 0, 3);
+    m_grid->addWidget(createHeaderLabel(tr("Result Line"), this), 0, 0);
+    m_grid->addWidget(createHeaderLabel(tr("Enabled"), this), 0, 1);
+    m_grid->addWidget(createHeaderLabel(tr("Notation"), this), 0, 2);
+    m_grid->addWidget(createHeaderLabel(tr("Decimal Places"), this), 0, 3);
 
     const QStringList rowNames = {
         tr("Main Line"),
@@ -125,90 +76,73 @@ void ResultSlotsDialog::createTable()
 
     for (int row = 0; row < 5; ++row) {
         const int gridRow = row + 1;
-        grid->addWidget(new QLabel(rowNames.at(row), m_table), gridRow, 0);
+        m_grid->addWidget(new QLabel(rowNames.at(row), this), gridRow, 0);
 
         RowWidgets widgets;
-        widgets.enabled = new QCheckBox(m_table);
+        widgets.enabled = new QCheckBox(this);
         widgets.enabled->setChecked(row == 0);
         widgets.enabled->setEnabled(row != 0);
-        grid->addWidget(widgets.enabled, gridRow, 1, Qt::AlignCenter);
+        widgets.enabled->setAccessibleName(tr("Enable %1").arg(rowNames.at(row)));
+        m_grid->addWidget(widgets.enabled, gridRow, 1, Qt::AlignCenter);
 
-        widgets.notation = createNotationCombo(m_table);
-        grid->addWidget(widgets.notation, gridRow, 2);
+        widgets.notation = createNotationCombo(this);
+        widgets.notation->setAccessibleName(tr("Notation of %1").arg(rowNames.at(row)));
+        m_grid->addWidget(widgets.notation, gridRow, 2);
 
-        QWidget* precisionWidget = new QWidget(m_table);
+        QWidget* precisionWidget = new QWidget(this);
         QHBoxLayout* precisionLayout = new QHBoxLayout(precisionWidget);
         precisionLayout->setContentsMargins(0, 0, 0, 0);
         widgets.autoPrecision = new QCheckBox(tr("Auto"), precisionWidget);
         widgets.precision = new QSpinBox(precisionWidget);
         widgets.precision->setRange(0, 50);
+        widgets.precision->setAccessibleName(tr("Decimal places of %1").arg(rowNames.at(row)));
         precisionLayout->addWidget(widgets.autoPrecision);
         precisionLayout->addWidget(widgets.precision);
-        grid->addWidget(precisionWidget, gridRow, 3);
+        m_grid->addWidget(precisionWidget, gridRow, 3);
 
         m_rows[row] = widgets;
 
         connect(widgets.enabled, &QCheckBox::toggled, this, [this, row](bool enabled) {
             setRowControlsEnabled(row, enabled);
+            if (!m_loading)
+                emit changed();
+        });
+        connect(widgets.notation, &QComboBox::currentIndexChanged, this, [this]() {
+            if (!m_loading)
+                emit changed();
         });
         connect(widgets.autoPrecision, &QCheckBox::toggled, this, [this, row](bool automatic) {
             m_rows[row].precision->setEnabled(m_rows[row].enabled->isChecked() && !automatic);
+            if (!m_loading)
+                emit changed();
+        });
+        connect(widgets.precision, &QSpinBox::valueChanged, this, [this]() {
+            if (!m_loading)
+                emit changed();
         });
     }
+    setResultSlots(ResultSlots());
 }
 
-void ResultSlotsDialog::loadFromSettings()
+ResultSlots ResultSlotsEditor::resultSlots() const
 {
-    Settings* settings = Settings::instance();
-    m_slots[0].notation = settings->resultFormat;
-    m_slots[0].precision = settings->resultPrecision;
-    m_slots[0].complexForm = settings->resultComplexForm;
-    m_slots[0].enabled = true;
-
-    m_slots[1].notation = settings->alternativeResultFormat;
-    m_slots[1].precision = settings->secondaryResultPrecision;
-    m_slots[1].complexForm = settings->secondaryResultComplexForm;
-    m_slots[1].enabled = settings->secondaryResultEnabled;
-
-    m_slots[2].notation = settings->tertiaryResultFormat;
-    m_slots[2].precision = settings->tertiaryResultPrecision;
-    m_slots[2].complexForm = settings->tertiaryResultComplexForm;
-    m_slots[2].enabled = settings->tertiaryResultEnabled;
-
-    m_slots[3].notation = settings->quaternaryResultFormat;
-    m_slots[3].precision = settings->quaternaryResultPrecision;
-    m_slots[3].complexForm = settings->quaternaryResultComplexForm;
-    m_slots[3].enabled = settings->quaternaryResultEnabled;
-
-    m_slots[4].notation = settings->quinaryResultFormat;
-    m_slots[4].precision = settings->quinaryResultPrecision;
-    m_slots[4].complexForm = settings->quinaryResultComplexForm;
-    m_slots[4].enabled = settings->quinaryResultEnabled;
-}
-
-void ResultSlotsDialog::loadFromEvaluationContext(const EvaluationContext& context)
-{
-    m_slots[0].notation = context.main.fmt;
-    m_slots[0].precision = context.main.prec;
-    m_slots[0].complexForm = context.main.cplx;
-    m_slots[0].enabled = true;
-
-    for (int i = 1; i < 5; ++i) {
-        m_slots[i] = SlotSettings();
-        m_slots[i].enabled = (i - 1) < context.extras.size();
-        if (m_slots[i].enabled) {
-            const ResultLineContext& line = context.extras.at(i - 1);
-            m_slots[i].notation = line.fmt;
-            m_slots[i].precision = line.prec;
-            m_slots[i].complexForm = line.cplx;
-        }
-    }
-}
-
-void ResultSlotsDialog::loadRowsToUi()
-{
+    ResultSlots result = m_slots;
     for (int row = 0; row < 5; ++row) {
-        const SlotSettings& source = m_slots[row];
+        const RowWidgets& widgets = m_rows[row];
+        ResultSlot& target = result[row];
+        target.enabled = row == 0 || widgets.enabled->isChecked();
+        target.notation = notationFromComboData(widgets.notation->currentData());
+        target.precision = widgets.autoPrecision->isChecked() ? -1 : widgets.precision->value();
+    }
+    return result;
+}
+
+void ResultSlotsEditor::setResultSlots(const ResultSlots& resultSlots)
+{
+    const QScopedValueRollback<bool> loading(m_loading, true);
+    m_slots = resultSlots;
+    for (int row = 0; row < 5; ++row) {
+        const ResultSlot& source = m_slots[row];
         RowWidgets& widgets = m_rows[row];
 
         widgets.enabled->setChecked(row == 0 ? true : source.enabled);
@@ -222,80 +156,168 @@ void ResultSlotsDialog::loadRowsToUi()
 
         setRowControlsEnabled(row, widgets.enabled->isChecked());
     }
+    // The table shows what it can of the slots. Read it back, so an unknown
+    // notation does not count as a change.
+    m_slots = this->resultSlots();
 }
 
-void ResultSlotsDialog::saveRowsToSlots()
+void ResultSlotsEditor::addMainLineWidget(QWidget* widget)
 {
-    for (int row = 0; row < 5; ++row) {
-        const RowWidgets& widgets = m_rows[row];
-        SlotSettings& target = m_slots[row];
-        target.enabled = (row == 0) ? true : widgets.enabled->isChecked();
-        target.notation = notationFromComboData(widgets.notation->currentData());
-        target.precision = widgets.autoPrecision->isChecked() ? -1 : widgets.precision->value();
-    }
+    widget->setParent(this);
+    m_grid->addWidget(widget, 1, 4);
 }
 
-void ResultSlotsDialog::applyToSettings()
+QList<QWidget*> ResultSlotsEditor::mainLineControls() const
+{
+    return {m_rows[0].notation, m_rows[0].autoPrecision, m_rows[0].precision};
+}
+
+QString ResultSlotsEditor::searchText() const
+{
+    QStringList texts;
+    for (const QLabel* label : findChildren<QLabel*>())
+        texts.append(label->text());
+    for (int index = 0; index < m_rows[0].notation->count(); ++index)
+        texts.append(m_rows[0].notation->itemText(index));
+    return texts.join(QLatin1Char(' '));
+}
+
+ResultSlots ResultSlotsEditor::fromSettings()
+{
+    const Settings* settings = Settings::instance();
+    ResultSlots result;
+    result[0].notation = settings->resultFormat;
+    result[0].precision = settings->resultPrecision;
+    result[0].complexForm = settings->resultComplexForm;
+    result[0].enabled = true;
+
+    result[1].notation = settings->alternativeResultFormat;
+    result[1].precision = settings->secondaryResultPrecision;
+    result[1].complexForm = settings->secondaryResultComplexForm;
+    result[1].enabled = settings->secondaryResultEnabled;
+
+    result[2].notation = settings->tertiaryResultFormat;
+    result[2].precision = settings->tertiaryResultPrecision;
+    result[2].complexForm = settings->tertiaryResultComplexForm;
+    result[2].enabled = settings->tertiaryResultEnabled;
+
+    result[3].notation = settings->quaternaryResultFormat;
+    result[3].precision = settings->quaternaryResultPrecision;
+    result[3].complexForm = settings->quaternaryResultComplexForm;
+    result[3].enabled = settings->quaternaryResultEnabled;
+
+    result[4].notation = settings->quinaryResultFormat;
+    result[4].precision = settings->quinaryResultPrecision;
+    result[4].complexForm = settings->quinaryResultComplexForm;
+    result[4].enabled = settings->quinaryResultEnabled;
+    return result;
+}
+
+void ResultSlotsEditor::applyToSettings(const ResultSlots& resultSlots)
 {
     Settings* settings = Settings::instance();
-    settings->multipleResultLinesEnabled =
-        m_slots[1].enabled || m_slots[2].enabled || m_slots[3].enabled || m_slots[4].enabled;
+    settings->multipleResultLinesEnabled = resultSlots[1].enabled || resultSlots[2].enabled
+        || resultSlots[3].enabled || resultSlots[4].enabled;
     settings->complexNumbers = true;
-    settings->resultFormat = m_slots[0].notation;
-    settings->resultPrecision = m_slots[0].precision;
-    settings->resultComplexForm = m_slots[0].complexForm;
+    settings->resultFormat = resultSlots[0].notation;
+    settings->resultPrecision = resultSlots[0].precision;
+    settings->resultComplexForm = resultSlots[0].complexForm;
 
-    settings->alternativeResultFormat = m_slots[1].notation;
-    settings->secondaryResultEnabled = m_slots[1].enabled;
-    settings->secondaryResultPrecision = m_slots[1].precision;
+    settings->alternativeResultFormat = resultSlots[1].notation;
+    settings->secondaryResultEnabled = resultSlots[1].enabled;
+    settings->secondaryResultPrecision = resultSlots[1].precision;
     settings->secondaryComplexNumbers = true;
-    settings->secondaryResultComplexForm = m_slots[1].complexForm;
+    settings->secondaryResultComplexForm = resultSlots[1].complexForm;
 
-    settings->tertiaryResultFormat = m_slots[2].notation;
-    settings->tertiaryResultEnabled = m_slots[2].enabled;
-    settings->tertiaryResultPrecision = m_slots[2].precision;
+    settings->tertiaryResultFormat = resultSlots[2].notation;
+    settings->tertiaryResultEnabled = resultSlots[2].enabled;
+    settings->tertiaryResultPrecision = resultSlots[2].precision;
     settings->tertiaryComplexNumbers = true;
-    settings->tertiaryResultComplexForm = m_slots[2].complexForm;
+    settings->tertiaryResultComplexForm = resultSlots[2].complexForm;
 
-    settings->quaternaryResultFormat = m_slots[3].notation;
-    settings->quaternaryResultEnabled = m_slots[3].enabled;
-    settings->quaternaryResultPrecision = m_slots[3].precision;
+    settings->quaternaryResultFormat = resultSlots[3].notation;
+    settings->quaternaryResultEnabled = resultSlots[3].enabled;
+    settings->quaternaryResultPrecision = resultSlots[3].precision;
     settings->quaternaryComplexNumbers = true;
-    settings->quaternaryResultComplexForm = m_slots[3].complexForm;
+    settings->quaternaryResultComplexForm = resultSlots[3].complexForm;
 
-    settings->quinaryResultFormat = m_slots[4].notation;
-    settings->quinaryResultEnabled = m_slots[4].enabled;
-    settings->quinaryResultPrecision = m_slots[4].precision;
+    settings->quinaryResultFormat = resultSlots[4].notation;
+    settings->quinaryResultEnabled = resultSlots[4].enabled;
+    settings->quinaryResultPrecision = resultSlots[4].precision;
     settings->quinaryComplexNumbers = true;
-    settings->quinaryResultComplexForm = m_slots[4].complexForm;
+    settings->quinaryResultComplexForm = resultSlots[4].complexForm;
 }
 
-EvaluationContext ResultSlotsDialog::evaluationContext(const EvaluationContext& baseContext) const
+ResultSlots ResultSlotsEditor::fromEvaluationContext(const EvaluationContext& context)
+{
+    ResultSlots result;
+    result[0].notation = context.main.fmt;
+    result[0].precision = context.main.prec;
+    result[0].complexForm = context.main.cplx;
+    result[0].enabled = true;
+
+    for (int i = 1; i < 5; ++i) {
+        result[i] = ResultSlot();
+        result[i].enabled = (i - 1) < context.extras.size();
+        if (result[i].enabled) {
+            const ResultLineContext& line = context.extras.at(i - 1);
+            result[i].notation = line.fmt;
+            result[i].precision = line.prec;
+            result[i].complexForm = line.cplx;
+        }
+    }
+    return result;
+}
+
+EvaluationContext ResultSlotsEditor::evaluationContext(const EvaluationContext& baseContext,
+                                                       const ResultSlots& resultSlots)
 {
     EvaluationContext context = baseContext;
-    context.main.fmt = m_slots[0].notation;
-    context.main.prec = m_slots[0].precision;
-    context.main.cplx = m_slots[0].complexForm;
+    context.main.fmt = resultSlots[0].notation;
+    context.main.prec = resultSlots[0].precision;
+    context.main.cplx = resultSlots[0].complexForm;
     context.complexOn = true;
     context.extras.clear();
 
     for (int i = 1; i < 5; ++i) {
-        if (!m_slots[i].enabled)
+        if (!resultSlots[i].enabled)
             continue;
         ResultLineContext line;
-        line.fmt = m_slots[i].notation;
-        line.prec = m_slots[i].precision;
-        line.cplx = m_slots[i].complexForm;
+        line.fmt = resultSlots[i].notation;
+        line.prec = resultSlots[i].precision;
+        line.cplx = resultSlots[i].complexForm;
         context.extras.append(line);
     }
 
     return context;
 }
 
-void ResultSlotsDialog::setRowControlsEnabled(int row, bool enabled)
+void ResultSlotsEditor::setRowControlsEnabled(int row, bool enabled)
 {
     RowWidgets& widgets = m_rows[row];
     widgets.notation->setEnabled(enabled);
     widgets.autoPrecision->setEnabled(enabled);
     widgets.precision->setEnabled(enabled && !widgets.autoPrecision->isChecked());
+}
+
+ResultSlotsDialog::ResultSlotsDialog(const QString& title, const EvaluationContext& context, QWidget* parent)
+    : QDialog(parent)
+    , m_editor(new ResultSlotsEditor(this))
+{
+    setWindowTitle(title);
+    m_editor->setResultSlots(ResultSlotsEditor::fromEvaluationContext(context));
+    QVBoxLayout* root = new QVBoxLayout(this);
+    root->addWidget(m_editor);
+
+    QDialogButtonBox* buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    root->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    setFixedSize(sizeHint());
+}
+
+EvaluationContext ResultSlotsDialog::evaluationContext(const EvaluationContext& baseContext) const
+{
+    return ResultSlotsEditor::evaluationContext(baseContext, m_editor->resultSlots());
 }

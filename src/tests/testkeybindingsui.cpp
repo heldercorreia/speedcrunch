@@ -3,7 +3,8 @@
 
 #include "mainwindowtesthelpers.h"
 #include "gui/keybindings.h"
-#include "gui/keybindingsdialog.h"
+#include "gui/keybindingspage.h"
+#include "gui/settingsdialog.h"
 #include "gui/platformactivation.h"
 
 #include <QKeySequenceEdit>
@@ -16,6 +17,9 @@ namespace {
 
 void showForInput(QWidget& widget)
 {
+    // The Settings dialog gives the shortcuts page this room.
+    if (qobject_cast<KeyBindingsPage*>(&widget) != nullptr)
+        widget.resize(720, 520);
     if (QGuiApplication::platformName() == QLatin1String("cocoa"))
         activateLaunchWindow(&widget, LaunchRequest());
     else {
@@ -34,9 +38,9 @@ QAction* windowAction(MainWindow& window, const QString& id)
     return nullptr;
 }
 
-QTreeWidgetItem* shortcutRow(KeyBindingsDialog& dialog, const QString& id)
+QTreeWidgetItem* shortcutRow(KeyBindingsPage& page, const QString& id)
 {
-    QTreeWidget* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    QTreeWidget* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
     QTreeWidgetItemIterator it(tree);
     while (*it) {
         if ((*it)->data(0, Qt::UserRole).toString() == id)
@@ -46,20 +50,41 @@ QTreeWidgetItem* shortcutRow(KeyBindingsDialog& dialog, const QString& id)
     return nullptr;
 }
 
-QKeySequenceEdit* shortcutRecorder(KeyBindingsDialog& dialog, const QString& id)
+QKeySequenceEdit* shortcutRecorder(KeyBindingsPage& page, const QString& id)
 {
-    return dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
+    return page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
 }
 
-bool editShortcut(KeyBindingsDialog& dialog, const QString& id, const QKeySequence& sequence)
+bool editShortcut(KeyBindingsPage& page, const QString& id, const QKeySequence& sequence)
 {
-    QTreeWidgetItem* row = shortcutRow(dialog, id);
+    QTreeWidgetItem* row = shortcutRow(page, id);
     if (!row)
         return false;
-    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    auto* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
     tree->setCurrentItem(row);
-    shortcutRecorder(dialog, id)->setKeySequence(sequence);
+    shortcutRecorder(page, id)->setKeySequence(sequence);
     return true;
+}
+
+// Opens the Shortcuts page of the Settings dialog, as the Keyboard Shortcuts
+// action does.
+SettingsDialog* openShortcuts(MainWindow& window)
+{
+    QAction* action = windowAction(window, QStringLiteral("settingsKeyBindings"));
+    if (action == nullptr)
+        return nullptr;
+    action->trigger();
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        auto* dialog = qobject_cast<SettingsDialog*>(widget);
+        if (dialog != nullptr && dialog->isVisible())
+            return dialog;
+    }
+    return nullptr;
+}
+
+KeyBindingsPage* shortcutsPage(SettingsDialog* dialog)
+{
+    return dialog != nullptr ? dialog->findChild<KeyBindingsPage*>() : nullptr;
 }
 
 void answerReassign(bool accept)
@@ -137,11 +162,11 @@ private slots:
 void TestKeyBindingsUi::inline_boxes_offer_default_custom_and_disabled_states()
 {
     const QString id = QStringLiteral("editorConstants");
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    showForInput(dialog);
-    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    showForInput(page);
+    auto* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
     for (const KeyBindings::Action& action : KeyBindings::editorActions()) {
-        auto* row = shortcutRow(dialog, action.id);
+        auto* row = shortcutRow(page, action.id);
         QVERIFY(row);
         auto* cell = tree->itemWidget(row, 2);
         QVERIFY(cell);
@@ -153,48 +178,47 @@ void TestKeyBindingsUi::inline_boxes_offer_default_custom_and_disabled_states()
         auto* options = cell->findChild<QToolButton*>(QStringLiteral("ShortcutOptions.") + action.id);
         QVERIFY(options && options->menu());
     }
-    QVERIFY(!dialog.findChild<QPushButton*>(QStringLiteral("AssignShortcut")));
-    auto* input = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
-    auto* disable = dialog.findChild<QAction*>(QStringLiteral("DisableShortcut.") + id);
-    auto* restore = dialog.findChild<QAction*>(QStringLiteral("RestoreShortcutDefault.") + id);
+    QVERIFY(!page.findChild<QPushButton*>(QStringLiteral("AssignShortcut")));
+    auto* input = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
+    auto* disable = page.findChild<QAction*>(QStringLiteral("DisableShortcut.") + id);
+    auto* restore = page.findChild<QAction*>(QStringLiteral("RestoreShortcutDefault.") + id);
     QVERIFY(disable->isEnabled());
     QVERIFY(!restore->isEnabled());
     disable->trigger();
-    QVERIFY(dialog.overrides().contains(id));
-    QVERIFY(dialog.overrides().value(id).isEmpty());
+    QVERIFY(page.overrides().contains(id));
+    QVERIFY(page.overrides().value(id).isEmpty());
     QCOMPARE(input->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Disabled"));
     QVERIFY(!disable->isEnabled());
     QVERIFY(restore->isEnabled());
     restore->trigger();
-    QVERIFY(dialog.overrides().isEmpty());
+    QVERIFY(page.overrides().isEmpty());
     QCOMPARE(input->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Use default"));
 }
 
 void TestKeyBindingsUi::inline_recording_stages_changes_and_keeps_apply_cancel_scope()
 {
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    QSignalSpy applied(&dialog, &KeyBindingsDialog::shortcutsApplied);
-    showForInput(dialog);
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    QSignalSpy applied(&page, &KeyBindingsPage::shortcutsApplied);
+    showForInput(page);
     const QString id = QStringLiteral("editorConstants");
-    auto* input = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
+    auto* input = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
     input->setFocus();
     QTRY_VERIFY(input->hasFocus());
     QTest::keyClick(input, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
     QTest::keyClick(input, Qt::Key_C, Qt::ControlModifier | Qt::AltModifier);
-    QTRY_COMPARE(dialog.overrides().value(id), QStringList{QStringLiteral("Ctrl+Alt+K, Ctrl+Alt+C")});
+    QTRY_COMPARE(page.overrides().value(id), QStringList{QStringLiteral("Ctrl+Alt+K, Ctrl+Alt+C")});
     QCOMPARE(applied.count(), 0);
-    auto* buttons = dialog.findChild<QDialogButtonBox*>();
-    QTest::mouseClick(buttons->button(QDialogButtonBox::Apply), Qt::LeftButton);
+    page.applyChanges();
     QCOMPARE(applied.count(), 1);
     input->setFocus();
     QTest::keyClick(input, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
     // Apply also finishes a recording before Qt's one-second timeout.
-    QTest::mouseClick(buttons->button(QDialogButtonBox::Apply), Qt::LeftButton);
+    page.applyChanges();
     QCOMPARE(applied.count(), 2);
-    QCOMPARE(dialog.overrides().value(id), QStringList{QStringLiteral("Ctrl+Alt+J")});
+    QCOMPARE(page.overrides().value(id), QStringList{QStringLiteral("Ctrl+Alt+J")});
     input->setFocus();
     QTest::keyClick(input, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier);
-    QTest::mouseClick(buttons->button(QDialogButtonBox::Cancel), Qt::LeftButton);
+    page.discardChanges();
     QCoreApplication::processEvents();
     QCOMPARE(applied.count(), 2);
 }
@@ -206,31 +230,33 @@ void TestKeyBindingsUi::cancelling_during_recording_does_not_prompt_for_conflict
          {QKeySequence(QStringLiteral("Ctrl+K"))}},
         {QStringLiteral("second"), QStringLiteral("Actions"), QStringLiteral("Second"), {}}
     };
-    KeyBindingsDialog dialog(actions, {});
-    showForInput(dialog);
-    auto* input = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.second"));
+    KeyBindingsPage page(actions, {});
+    showForInput(page);
+    auto* input = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.second"));
     input->setFocus();
     QTest::keyClick(input, Qt::Key_K, Qt::ControlModifier);
-    QSignalSpy applied(&dialog, &KeyBindingsDialog::shortcutsApplied);
-    QTest::mouseClick(dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel), Qt::LeftButton);
+    QSignalSpy applied(&page, &KeyBindingsPage::shortcutsApplied);
+    page.discardChanges();
     QCoreApplication::processEvents();
     QVERIFY(!QApplication::activeModalWidget());
-    QCOMPARE(dialog.result(), int(QDialog::Rejected));
-    QVERIFY(dialog.overrides().isEmpty());
+    QVERIFY(page.overrides().isEmpty());
     QCOMPARE(applied.count(), 0);
 }
 
 void TestKeyBindingsUi::inline_boxes_follow_filter_and_keyboard_focus()
 {
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    showForInput(dialog);
-    auto* search = dialog.findChild<QLineEdit*>(QStringLiteral("ShortcutSearch"));
-    auto* input = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.editorConstants"));
-    auto* other = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.editorHistoryPrevious"));
-    search->setText(QStringLiteral("Search Constants"));
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    showForInput(page);
+    auto* input = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.editorConstants"));
+    auto* other = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.editorHistoryPrevious"));
+    // The Settings dialog sends its search to the page.
+    QVERIFY(page.search({QStringLiteral("Search"), QStringLiteral("Constants")}, QString()));
     QTRY_VERIFY(input->isVisible());
     QTRY_VERIFY(!other->isVisible());
-    QTest::keyClick(search, Qt::Key_Tab);
+    auto* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    tree->setFocus();
+    QTRY_VERIFY(tree->hasFocus());
+    QTest::keyClick(tree, Qt::Key_Tab);
     for (int step = 0; step < 4 && !input->hasFocus(); ++step)
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
     QVERIFY(input->hasFocus());
@@ -238,20 +264,14 @@ void TestKeyBindingsUi::inline_boxes_follow_filter_and_keyboard_focus()
     QTest::keyClick(input, Qt::Key_Tab);
     // macOS only tabs to buttons when Keyboard Navigation is turned on.
     if (QGuiApplication::styleHints()->tabFocusBehavior() == Qt::TabFocusAllControls) {
-        auto* options = dialog.findChild<QToolButton*>(QStringLiteral("ShortcutOptions.editorConstants"));
+        auto* options = page.findChild<QToolButton*>(QStringLiteral("ShortcutOptions.editorConstants"));
         QVERIFY(options->hasFocus());
     }
-    // The search field has no label, so Find must reach it.
-    QCOMPARE(search->accessibleName(), QStringLiteral("Search actions"));
-    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
-    tree->setFocus();
-    QTRY_VERIFY(tree->hasFocus());
-    QTest::keySequence(tree, QKeySequence::Find);
-    QTRY_VERIFY(search->hasFocus());
-    QCOMPARE(search->selectedText(), QStringLiteral("Search Constants"));
-    search->clear();
+    // The words of the page title alone match no row.
+    QVERIFY(!page.search({QStringLiteral("Shortcuts")}, QStringLiteral("Shortcuts")));
+    QVERIFY(!page.search({}, QString()));
     QTRY_VERIFY(other->isVisible());
-    QVERIFY(dialog.overrides().isEmpty());
+    QVERIFY(page.overrides().isEmpty());
 }
 
 void TestKeyBindingsUi::inline_recording_checks_conflicts_after_the_sequence_finishes_data()
@@ -269,13 +289,13 @@ void TestKeyBindingsUi::inline_recording_checks_conflicts_after_the_sequence_fin
          {QKeySequence(QStringLiteral("Ctrl+K")), QKeySequence(QStringLiteral("Ctrl+J"))}},
         {QStringLiteral("second"), QStringLiteral("Actions"), QStringLiteral("Second"), {}}
     };
-    KeyBindingsDialog dialog(actions, {});
-    showForInput(dialog);
-    auto* input = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.second"));
+    KeyBindingsPage page(actions, {});
+    showForInput(page);
+    auto* input = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.second"));
     input->setFocus();
     bool responded = false;
     QTimer response;
-    connect(&response, &QTimer::timeout, &dialog, [&]() {
+    connect(&response, &QTimer::timeout, &page, [&]() {
         auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
         if (!box)
             return;
@@ -301,10 +321,10 @@ void TestKeyBindingsUi::inline_recording_checks_conflicts_after_the_sequence_fin
     QVERIFY(!responded);
     QTRY_VERIFY(responded);
     if (reassign) {
-        QCOMPARE(dialog.overrides().value(QStringLiteral("first")), QStringList{QStringLiteral("Ctrl+J")});
-        QCOMPARE(dialog.overrides().value(QStringLiteral("second")), QStringList{QStringLiteral("Ctrl+K, Ctrl+C")});
+        QCOMPARE(page.overrides().value(QStringLiteral("first")), QStringList{QStringLiteral("Ctrl+J")});
+        QCOMPARE(page.overrides().value(QStringLiteral("second")), QStringList{QStringLiteral("Ctrl+K, Ctrl+C")});
     } else {
-        QVERIFY(dialog.overrides().isEmpty());
+        QVERIFY(page.overrides().isEmpty());
         QVERIFY(input->keySequence().isEmpty());
     }
 }
@@ -319,17 +339,17 @@ void TestKeyBindingsUi::row_menu_can_restore_a_conflicting_default()
     };
     const KeyBindings::Overrides saved = {{QStringLiteral("first"), {}},
         {QStringLiteral("second"), {QStringLiteral("Ctrl+K")}}};
-    KeyBindingsDialog dialog(actions, saved);
-    auto* restore = dialog.findChild<QAction*>(QStringLiteral("RestoreShortcutDefault.first"));
+    KeyBindingsPage page(actions, saved);
+    auto* restore = page.findChild<QAction*>(QStringLiteral("RestoreShortcutDefault.first"));
     answerReassign(false);
     restore->trigger();
-    QCOMPARE(dialog.overrides(), saved);
+    QCOMPARE(page.overrides(), saved);
     answerReassign(true);
     restore->trigger();
-    QVERIFY(!dialog.overrides().contains(QStringLiteral("first")));
-    QVERIFY(dialog.overrides().contains(QStringLiteral("second")));
-    QVERIFY(dialog.overrides().value(QStringLiteral("second")).isEmpty());
-    auto* other = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.second"));
+    QVERIFY(!page.overrides().contains(QStringLiteral("first")));
+    QVERIFY(page.overrides().contains(QStringLiteral("second")));
+    QVERIFY(page.overrides().value(QStringLiteral("second")).isEmpty());
+    auto* other = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.second"));
     QVERIFY(other->keySequence().isEmpty());
     QCOMPARE(other->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Disabled"));
 }
@@ -337,15 +357,15 @@ void TestKeyBindingsUi::row_menu_can_restore_a_conflicting_default()
 void TestKeyBindingsUi::restore_all_discards_an_unfinished_inline_recording()
 {
     const QString id = QStringLiteral("editorConstants");
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {{id, {QStringLiteral("Ctrl+Alt+K")}}});
-    showForInput(dialog);
-    auto* input = dialog.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
+    KeyBindingsPage page(KeyBindings::editorActions(), {{id, {QStringLiteral("Ctrl+Alt+K")}}});
+    showForInput(page);
+    auto* input = page.findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.") + id);
     QTest::mouseClick(input->findChild<QLineEdit*>(), Qt::LeftButton);
     QTRY_VERIFY(input->hasFocus());
     QTest::keyClick(input, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
-    QTest::mouseClick(dialog.findChild<QPushButton*>(QStringLiteral("RestoreAllShortcutDefaults")), Qt::LeftButton);
+    QTest::mouseClick(page.findChild<QPushButton*>(QStringLiteral("RestoreAllShortcutDefaults")), Qt::LeftButton);
     QCoreApplication::processEvents();
-    QVERIFY(dialog.overrides().isEmpty());
+    QVERIFY(page.overrides().isEmpty());
     QVERIFY(input->keySequence().isEmpty());
     // Clicking a push button on macOS leaves focus in the recorder.
     QCOMPARE(input->findChild<QLineEdit*>()->placeholderText(),
@@ -354,18 +374,18 @@ void TestKeyBindingsUi::restore_all_discards_an_unfinished_inline_recording()
 
 void TestKeyBindingsUi::recorder_accepts_a_multi_step_sequence()
 {
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    showForInput(dialog);
-    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
-    QVERIFY(editShortcut(dialog, QStringLiteral("editorConstants"), QKeySequence()));
-    auto* recorder = shortcutRecorder(dialog, QStringLiteral("editorConstants"));
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    showForInput(page);
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    QVERIFY(editShortcut(page, QStringLiteral("editorConstants"), QKeySequence()));
+    auto* recorder = shortcutRecorder(page, QStringLiteral("editorConstants"));
     recorder->setFocus();
     QTest::keyClick(recorder, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
     QTest::keyClick(recorder, Qt::Key_C, Qt::ControlModifier | Qt::AltModifier);
     QTest::qWait(1100);
     QCOMPARE(recorder->keySequence(), QKeySequence(QStringLiteral("Ctrl+Alt+K, Ctrl+Alt+C")));
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QCOMPARE(dialog.overrides().value(QStringLiteral("editorConstants")),
+    page.applyChanges();
+    QCOMPARE(page.overrides().value(QStringLiteral("editorConstants")),
              QStringList{QStringLiteral("Ctrl+Alt+K, Ctrl+Alt+C")});
 }
 
@@ -380,13 +400,13 @@ void TestKeyBindingsUi::double_click_records_shortcut_data()
 void TestKeyBindingsUi::double_click_records_shortcut()
 {
     QFETCH(int, column);
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    showForInput(dialog);
-    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
-    auto* recorder = shortcutRecorder(dialog, QStringLiteral("editorHistoryPrevious"));
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    showForInput(page);
+    auto* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    auto* recorder = shortcutRecorder(page, QStringLiteral("editorHistoryPrevious"));
     QVERIFY(tree && recorder);
     const QString id = QStringLiteral("editorHistoryPrevious");
-    QTreeWidgetItem* row = shortcutRow(dialog, id);
+    QTreeWidgetItem* row = shortcutRow(page, id);
     QVERIFY(row);
     tree->scrollToItem(row);
     tree->setFocus();
@@ -396,11 +416,11 @@ void TestKeyBindingsUi::double_click_records_shortcut()
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, position);
     QTest::mouseDClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, position);
     QTRY_VERIFY(focusIsWithin(recorder));
-    QVERIFY(dialog.overrides().isEmpty());
+    QVERIFY(page.overrides().isEmpty());
     QTest::keyClick(recorder, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
     QTest::qWait(1100);
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QCOMPARE(dialog.overrides().value(id), QStringList{QStringLiteral("Ctrl+Alt+K")});
+    page.applyChanges();
+    QCOMPARE(page.overrides().value(id), QStringList{QStringLiteral("Ctrl+Alt+K")});
 }
 
 void TestKeyBindingsUi::custom_column_only_shows_overrides()
@@ -408,34 +428,34 @@ void TestKeyBindingsUi::custom_column_only_shows_overrides()
     const QString id = QStringLiteral("editorConstants");
     const QKeySequence original(Qt::CTRL | Qt::Key_K);
     const QKeySequence custom(QStringLiteral("Ctrl+Alt+K"));
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    auto* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
     QVERIFY(tree);
     QCOMPARE(tree->headerItem()->text(1), QStringLiteral("Default"));
     QCOMPARE(tree->headerItem()->text(2), QStringLiteral("Custom"));
-    QTreeWidgetItem* row = shortcutRow(dialog, id);
+    QTreeWidgetItem* row = shortcutRow(page, id);
     QVERIFY(row);
-    QVERIFY(shortcutRecorder(dialog, id)->keySequence().isEmpty());
-    QCOMPARE(shortcutRecorder(dialog, id)->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Use default"));
+    QVERIFY(shortcutRecorder(page, id)->keySequence().isEmpty());
+    QCOMPARE(shortcutRecorder(page, id)->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Use default"));
     QCOMPARE(row->text(1), original.toString(QKeySequence::NativeText));
-    QVERIFY(editShortcut(dialog, id, custom));
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QCOMPARE(shortcutRecorder(dialog, id)->keySequence(), custom);
+    QVERIFY(editShortcut(page, id, custom));
+    page.applyChanges();
+    QCOMPARE(shortcutRecorder(page, id)->keySequence(), custom);
     QCOMPARE(row->text(1), original.toString(QKeySequence::NativeText));
-    dialog.findChild<QAction*>(QStringLiteral("DisableShortcut.") + id)->trigger();
-    QVERIFY(shortcutRecorder(dialog, id)->keySequence().isEmpty());
-    QCOMPARE(shortcutRecorder(dialog, id)->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Disabled"));
-    dialog.findChild<QAction*>(QStringLiteral("RestoreShortcutDefault.") + id)->trigger();
-    QVERIFY(shortcutRecorder(dialog, id)->keySequence().isEmpty());
-    QCOMPARE(shortcutRecorder(dialog, id)->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Use default"));
+    page.findChild<QAction*>(QStringLiteral("DisableShortcut.") + id)->trigger();
+    QVERIFY(shortcutRecorder(page, id)->keySequence().isEmpty());
+    QCOMPARE(shortcutRecorder(page, id)->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Disabled"));
+    page.findChild<QAction*>(QStringLiteral("RestoreShortcutDefault.") + id)->trigger();
+    QVERIFY(shortcutRecorder(page, id)->keySequence().isEmpty());
+    QCOMPARE(shortcutRecorder(page, id)->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Use default"));
     QCOMPARE(row->text(1), original.toString(QKeySequence::NativeText));
 
     KeyBindings::Overrides saved;
     saved.insert(id, {custom.toString(QKeySequence::PortableText)});
-    KeyBindingsDialog restored(KeyBindings::editorActions(), saved);
+    KeyBindingsPage restored(KeyBindings::editorActions(), saved);
     QCOMPARE(shortcutRecorder(restored, id)->keySequence(), custom);
     saved[id].clear();
-    KeyBindingsDialog disabled(KeyBindings::editorActions(), saved);
+    KeyBindingsPage disabled(KeyBindings::editorActions(), saved);
     QVERIFY(shortcutRecorder(disabled, id)->keySequence().isEmpty());
     QCOMPARE(shortcutRecorder(disabled, id)->findChild<QLineEdit*>()->placeholderText(), QStringLiteral("Disabled"));
 }
@@ -443,12 +463,13 @@ void TestKeyBindingsUi::custom_column_only_shows_overrides()
 void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
 {
     MainWindow window(false);
-    QAction* settings = windowAction(window, QStringLiteral("settingsKeyBindings"));
+    SettingsDialog* settings = openShortcuts(window);
     QVERIFY(settings);
-    QTimer::singleShot(0, &window, [&]() {
-        auto* dialog = qobject_cast<KeyBindingsDialog*>(QApplication::activeModalWidget());
-        QVERIFY(dialog);
-        const auto close = qScopeGuard([&]() { dialog->reject(); });
+    const auto close = qScopeGuard([&]() { settings->reject(); });
+    KeyBindingsPage* dialog = shortcutsPage(settings);
+    QVERIFY(dialog);
+    QVERIFY(dialog->isVisible());
+    {
         auto* tree = dialog->findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
         QVERIFY(tree);
         for (const QString& id : {
@@ -506,7 +527,6 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("settingsBehaviorSimplifyResultExpressions"),
              QStringLiteral("settingsBehaviorPartialResults"),
              QStringLiteral("settingsRemoveTrailingZeroes"),
-             QStringLiteral("settingsBehaviorResultSlots"),
              QStringLiteral("settingsBehaviorUpDownArrowNever"),
              QStringLiteral("settingsBehaviorUpDownArrowAlways"),
              QStringLiteral("settingsBehaviorUpDownArrowSingleLineOnly"),
@@ -556,8 +576,10 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("viewKeypadDisabled"),
              QStringLiteral("settingsResultFormatRational"), QStringLiteral("helpManual")})
             QVERIFY2(shortcutRow(*dialog, id), qPrintable(id));
-        auto* search = dialog->findChild<QLineEdit*>(QStringLiteral("ShortcutSearch"));
+        // The search of the Settings dialog filters the shortcuts.
+        auto* search = settings->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));
         search->setText(QStringLiteral("zoom"));
+        QVERIFY(dialog->isVisible());
         QVERIFY(!shortcutRow(*dialog, QStringLiteral("settingsDisplayZoomIn"))->isHidden());
         QVERIFY(shortcutRow(*dialog, QStringLiteral("sessionOpen"))->isHidden());
         search->clear();
@@ -565,57 +587,67 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
         const QString screenshot = qEnvironmentVariable("SPEEDCRUNCH_TEST_KEYBINDINGS_SCREENSHOT");
         if (!screenshot.isEmpty()) {
             if (qEnvironmentVariableIntValue("SPEEDCRUNCH_TEST_KEYBINDINGS_LARGE_FONT")) {
-                QFont font = dialog->font();
+                QFont font = settings->font();
                 font.setPointSizeF(font.pointSizeF() * 1.5);
-                dialog->setFont(font);
+                settings->setFont(font);
             }
-            dialog->show();
             QTest::qWait(100);
-            QVERIFY(dialog->grab().save(screenshot));
+            QVERIFY(settings->grab().save(screenshot));
         }
-    });
-    settings->trigger();
+    }
     QVERIFY(Settings::instance()->keyBindings.isEmpty());
 }
 
 void TestKeyBindingsUi::shortcut_menu_position_and_trimmed_sections()
 {
     MainWindow window(false);
-    QMenu* menu = menuWithTitle(window.menuBar(), QStringLiteral("Se&ttings"));
+    QMenu* menu = menuWithTitle(window.menuBar(), QStringLiteral("&Edit"));
     QVERIFY(menu);
-    const auto entries = menu->actions();
-    const int definitions = entries.indexOf(windowAction(window, QStringLiteral("sessionImportUserDefinitions")));
-    QVERIFY(definitions >= 0);
-    QCOMPARE(entries.indexOf(windowAction(window, QStringLiteral("settingsKeyBindings"))), definitions + 1);
-    QTimer::singleShot(0, &window, [&]() {
-        auto* dialog = qobject_cast<KeyBindingsDialog*>(QApplication::activeModalWidget());
-        QVERIFY(dialog);
-        const auto close = qScopeGuard([&]() { dialog->reject(); });
-        auto* tree = dialog->findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
-        QVERIFY(tree);
-        const QStringList removed = {QStringLiteral("Settings / Appearance / Keypad / Zoom"),
-            QStringLiteral("Settings / Editing / Autocomplete"),
-            QStringLiteral("Settings / Results / Complex Form"),
-            QStringLiteral("Settings / Window / On Subsequent Launch")};
-        for (int index = 0; index < tree->topLevelItemCount(); ++index)
-            QVERIFY(!removed.contains(tree->topLevelItem(index)->text(0)));
-        auto* disable = shortcutRow(*dialog, QStringLiteral("viewKeypadDisabled"));
-        QVERIFY(disable && disable->parent());
-        QCOMPARE(disable->text(0), QStringLiteral("Disable"));
-        QCOMPARE(disable->parent()->text(0), QStringLiteral("View / Keypad"));
-    });
-    windowAction(window, QStringLiteral("settingsKeyBindings"))->trigger();
+    QCOMPARE(menu->actions().constLast(), windowAction(window, QStringLiteral("settingsDialog")));
+    QVERIFY(!menuWithTitle(window.menuBar(), QStringLiteral("Se&ttings")));
+    SettingsDialog* settings = openShortcuts(window);
+    QVERIFY(settings);
+    const auto close = qScopeGuard([&]() { settings->reject(); });
+    KeyBindingsPage* dialog = shortcutsPage(settings);
+    QVERIFY(dialog);
+    // The Settings dialog opens from the Edit menu. Settings without a menu
+    // keep the Settings category.
+    const QList<std::pair<QString, QString>> categories = {
+        {QStringLiteral("settingsDialog"), QStringLiteral("Edit")},
+        {QStringLiteral("settingsKeyBindings"), QStringLiteral("Settings")},
+        {QStringLiteral("settingsCustomKeypad"), QStringLiteral("Settings")}};
+    for (const auto& [id, category] : categories) {
+        QTreeWidgetItem* row = shortcutRow(*dialog, id);
+        QVERIFY2(row && row->parent(), qPrintable(id));
+        QCOMPARE(row->parent()->text(0), category);
+    }
+    auto* tree = dialog->findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    QVERIFY(tree);
+    const QStringList removed = {QStringLiteral("Settings / Appearance / Keypad / Zoom"),
+        QStringLiteral("Settings / Editing / Autocomplete"),
+        QStringLiteral("Settings / Results / Complex Form"),
+        QStringLiteral("Settings / Window / On Subsequent Launch")};
+    for (int index = 0; index < tree->topLevelItemCount(); ++index)
+        QVERIFY(!removed.contains(tree->topLevelItem(index)->text(0)));
+    auto* disable = shortcutRow(*dialog, QStringLiteral("viewKeypadDisabled"));
+    QVERIFY(disable && disable->parent());
+    QCOMPARE(disable->text(0), QStringLiteral("Disable"));
+    QCOMPARE(disable->parent()->text(0), QStringLiteral("View / Keypad"));
+    auto* degree = shortcutRow(*dialog, QStringLiteral("settingsAngleUnitDegree"));
+    QVERIFY(degree && degree->parent());
+    // The status bar's angle popup gives the angle modes their group.
+    QCOMPARE(degree->parent()->text(0), QStringLiteral("Settings / Angle Mode"));
 }
 
 void TestKeyBindingsUi::recording_mode_focuses_input_and_shows_prompt()
 {
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    showForInput(dialog);
-    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
-    auto* recorder = shortcutRecorder(dialog, QStringLiteral("editorConstants"));
-    auto* hint = dialog.findChild<QLabel*>(QStringLiteral("ShortcutHint"));
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    showForInput(page);
+    auto* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    auto* recorder = shortcutRecorder(page, QStringLiteral("editorConstants"));
+    auto* hint = page.findChild<QLabel*>(QStringLiteral("ShortcutHint"));
     QVERIFY(tree && recorder && hint);
-    auto* row = shortcutRow(dialog, QStringLiteral("editorConstants"));
+    auto* row = shortcutRow(page, QStringLiteral("editorConstants"));
     QVERIFY(row);
     const QPoint position = tree->visualItemRect(row).center();
     QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, position);
@@ -625,40 +657,42 @@ void TestKeyBindingsUi::recording_mode_focuses_input_and_shows_prompt()
     QVERIFY(input);
     QCOMPARE(input->placeholderText(), QStringLiteral("Press shortcut..."));
     QVERIFY(hint->text().contains(QStringLiteral("Click a Custom box")));
-    QVERIFY(dialog.overrides().isEmpty());
+    QVERIFY(page.overrides().isEmpty());
     const QString screenshot = qEnvironmentVariable("SPEEDCRUNCH_TEST_RECORDING_SCREENSHOT");
     if (!screenshot.isEmpty())
-        QVERIFY(dialog.grab().save(screenshot));
+        QVERIFY(page.grab().save(screenshot));
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
-    QTRY_COMPARE(dialog.overrides().value(QStringLiteral("editorConstants")), QStringList{QStringLiteral("Ctrl+Alt+K")});
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QCOMPARE(dialog.overrides().value(QStringLiteral("editorConstants")), QStringList{QStringLiteral("Ctrl+Alt+K")});
+    QTRY_COMPARE(page.overrides().value(QStringLiteral("editorConstants")), QStringList{QStringLiteral("Ctrl+Alt+K")});
+    page.applyChanges();
+    QCOMPARE(page.overrides().value(QStringLiteral("editorConstants")), QStringList{QStringLiteral("Ctrl+Alt+K")});
 }
 
 void TestKeyBindingsUi::focusing_recorder_does_not_replace_default_alternatives()
 {
     const QList<KeyBindings::Action> actions = {{QStringLiteral("example"), QStringLiteral("Actions"),
         QStringLiteral("Example"), {QKeySequence(QStringLiteral("Ctrl+T")), QKeySequence(QStringLiteral("Ctrl+N"))}}};
-    KeyBindingsDialog dialog(actions, {});
-    showForInput(dialog);
-    auto* recorder = shortcutRecorder(dialog, QStringLiteral("example"));
-    auto* tree = dialog.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    KeyBindingsPage page(actions, {});
+    showForInput(page);
+    auto* recorder = shortcutRecorder(page, QStringLiteral("example"));
+    auto* tree = page.findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
     QVERIFY(recorder && tree);
     recorder->setFocus();
     QTRY_VERIFY(recorder->hasFocus());
     tree->setFocus();
     QTRY_VERIFY(tree->hasFocus());
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QVERIFY(dialog.overrides().isEmpty());
+    page.applyChanges();
+    QVERIFY(page.overrides().isEmpty());
 }
 
 void TestKeyBindingsUi::calculation_shortcuts_are_grouped_under_results()
 {
     MainWindow window(false);
-    QTimer::singleShot(0, &window, [&]() {
-        auto* dialog = qobject_cast<KeyBindingsDialog*>(QApplication::activeModalWidget());
-        QVERIFY(dialog);
-        const auto close = qScopeGuard([&]() { dialog->reject(); });
+    SettingsDialog* settings = openShortcuts(window);
+    QVERIFY(settings);
+    const auto close = qScopeGuard([&]() { settings->reject(); });
+    KeyBindingsPage* dialog = shortcutsPage(settings);
+    QVERIFY(dialog);
+    {
         const QString precision = QStringLiteral("Settings / Results / Precision");
         for (const QString& suffix : {QStringLiteral("0Digits"), QStringLiteral("2Digits"),
              QStringLiteral("3Digits"), QStringLiteral("8Digits"), QStringLiteral("15Digits"),
@@ -678,8 +712,7 @@ void TestKeyBindingsUi::calculation_shortcuts_are_grouped_under_results()
                 || suffix == QLatin1String("Engineering") || suffix == QLatin1String("Scientific");
             QCOMPARE(row->parent()->text(0), decimal ? notation + QStringLiteral(" / Decimal") : notation);
         }
-    });
-    windowAction(window, QStringLiteral("settingsKeyBindings"))->trigger();
+    }
 }
 
 void TestKeyBindingsUi::removed_saved_bindings_stay_inactive()
@@ -717,17 +750,17 @@ void TestKeyBindingsUi::removed_saved_bindings_stay_inactive()
 
 void TestKeyBindingsUi::enter_remains_reserved_for_evaluation()
 {
-    KeyBindingsDialog dialog(KeyBindings::editorActions(), {});
-    QVERIFY(editShortcut(dialog, QStringLiteral("editorConstants"), QKeySequence(Qt::Key_Return)));
-    QTimer::singleShot(0, &dialog, []() {
+    KeyBindingsPage page(KeyBindings::editorActions(), {});
+    QVERIFY(editShortcut(page, QStringLiteral("editorConstants"), QKeySequence(Qt::Key_Return)));
+    QTimer::singleShot(0, &page, []() {
         auto* warning = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
         QVERIFY(warning);
         const auto close = qScopeGuard([&]() { warning->accept(); });
         QCOMPARE(warning->icon(), QMessageBox::Warning);
         QVERIFY(warning->text().contains(QStringLiteral("Enter and Return evaluate expressions.")));
     });
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QVERIFY(dialog.overrides().isEmpty());
+    page.applyChanges();
+    QVERIFY(page.overrides().isEmpty());
 }
 
 void TestKeyBindingsUi::defaults_and_disabled_bindings_survive_reload()
@@ -753,17 +786,20 @@ void TestKeyBindingsUi::apply_updates_existing_windows_and_new_panes()
     MainWindow first(false);
     MainWindow second(false);
     const QKeySequence custom(QStringLiteral("Ctrl+Alt+K, Ctrl+Alt+C"));
-    QTimer::singleShot(0, &first, [&]() {
-        auto* dialog = qobject_cast<KeyBindingsDialog*>(QApplication::activeModalWidget());
-        QVERIFY(dialog);
-        const auto close = qScopeGuard([&]() { dialog->reject(); });
-        QVERIFY(editShortcut(*dialog, QStringLiteral("editorConstants"), custom));
-        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+    {
+        SettingsDialog* settings = openShortcuts(first);
+        QVERIFY(settings);
+        const auto close = qScopeGuard([&]() { settings->reject(); });
+        KeyBindingsPage* page = shortcutsPage(settings);
+        QVERIFY(page);
+        QVERIFY(editShortcut(*page, QStringLiteral("editorConstants"), custom));
+        auto* buttons = settings->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+        QVERIFY(buttons->button(QDialogButtonBox::Apply)->isEnabled());
         buttons->button(QDialogButtonBox::Apply)->click();
         QCOMPARE(Settings::instance()->keyBindings.value(QStringLiteral("editorConstants")),
                  QStringList{custom.toString(QKeySequence::PortableText)});
-    });
-    windowAction(first, QStringLiteral("settingsKeyBindings"))->trigger();
+        QVERIFY(!settings->hasPendingChanges());
+    }
     QVERIFY(QMetaObject::invokeMethod(&second, "splitActivePaneRight", Qt::DirectConnection));
     for (MainWindow* window : {&first, &second}) {
         for (Editor* editor : window->findChildren<Editor*>()) {
@@ -969,17 +1005,17 @@ void TestKeyBindingsUi::conflicts_can_be_cancelled_or_reassigned()
         {QStringLiteral("constants"), QStringLiteral("Editing"), QStringLiteral("Constants"),
          {QKeySequence(QStringLiteral("Ctrl+Space"))}}
     };
-    KeyBindingsDialog dialog(actions, {});
-    QVERIFY(editShortcut(dialog, QStringLiteral("constants"), QKeySequence(QStringLiteral("Ctrl+C"))));
+    KeyBindingsPage page(actions, {});
+    QVERIFY(editShortcut(page, QStringLiteral("constants"), QKeySequence(QStringLiteral("Ctrl+C"))));
     answerReassign(false);
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QVERIFY(dialog.overrides().isEmpty());
-    QVERIFY(shortcutRecorder(dialog, QStringLiteral("constants"))->keySequence().isEmpty());
-    QVERIFY(editShortcut(dialog, QStringLiteral("constants"), QKeySequence(QStringLiteral("Ctrl+C"))));
+    page.applyChanges();
+    QVERIFY(page.overrides().isEmpty());
+    QVERIFY(shortcutRecorder(page, QStringLiteral("constants"))->keySequence().isEmpty());
+    QVERIFY(editShortcut(page, QStringLiteral("constants"), QKeySequence(QStringLiteral("Ctrl+C"))));
     answerReassign(true);
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-    QCOMPARE(dialog.overrides().value(QStringLiteral("copy")), QStringList{QStringLiteral("Ctrl+Ins")});
-    QCOMPARE(dialog.overrides().value(QStringLiteral("constants")), QStringList{QStringLiteral("Ctrl+C")});
+    page.applyChanges();
+    QCOMPARE(page.overrides().value(QStringLiteral("copy")), QStringList{QStringLiteral("Ctrl+Ins")});
+    QCOMPARE(page.overrides().value(QStringLiteral("constants")), QStringList{QStringLiteral("Ctrl+C")});
 }
 
 void TestKeyBindingsUi::prefix_conflicts_work_in_both_directions()
@@ -992,13 +1028,13 @@ void TestKeyBindingsUi::prefix_conflicts_work_in_both_directions()
              {shorter ? multiple : single}},
             {QStringLiteral("second"), QStringLiteral("Actions"), QStringLiteral("Second"), {}}
         };
-        KeyBindingsDialog dialog(actions, {});
-        QVERIFY(editShortcut(dialog, QStringLiteral("second"), shorter ? single : multiple));
+        KeyBindingsPage page(actions, {});
+        QVERIFY(editShortcut(page, QStringLiteral("second"), shorter ? single : multiple));
         answerReassign(true);
-        dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
-        QVERIFY(dialog.overrides().contains(QStringLiteral("first")));
-        QVERIFY(dialog.overrides().value(QStringLiteral("first")).isEmpty());
-        QCOMPARE(dialog.overrides().value(QStringLiteral("second")),
+        page.applyChanges();
+        QVERIFY(page.overrides().contains(QStringLiteral("first")));
+        QVERIFY(page.overrides().value(QStringLiteral("first")).isEmpty());
+        QCOMPARE(page.overrides().value(QStringLiteral("second")),
                  QStringList{(shorter ? single : multiple).toString(QKeySequence::PortableText)});
     }
 }
@@ -1006,26 +1042,26 @@ void TestKeyBindingsUi::prefix_conflicts_work_in_both_directions()
 void TestKeyBindingsUi::apply_cancel_and_restore_defaults_keep_their_expected_scope()
 {
     const QList<KeyBindings::Action> actions = KeyBindings::editorActions();
-    KeyBindingsDialog dialog(actions, {});
-    QSignalSpy applied(&dialog, &KeyBindingsDialog::shortcutsApplied);
-    QVERIFY(editShortcut(dialog, QStringLiteral("editorConstants"), QKeySequence(QStringLiteral("Ctrl+Alt+C"))));
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Apply)->click();
+    KeyBindingsPage page(actions, {});
+    QSignalSpy applied(&page, &KeyBindingsPage::shortcutsApplied);
+    QVERIFY(editShortcut(page, QStringLiteral("editorConstants"), QKeySequence(QStringLiteral("Ctrl+Alt+C"))));
+    page.applyChanges();
     QCOMPARE(applied.count(), 1);
-    QVERIFY(editShortcut(dialog, QStringLiteral("editorConstants"), QKeySequence(QStringLiteral("Ctrl+Alt+K"))));
-    dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+    QVERIFY(editShortcut(page, QStringLiteral("editorConstants"), QKeySequence(QStringLiteral("Ctrl+Alt+K"))));
+    page.discardChanges();
     QCOMPARE(applied.count(), 1);
     const auto committed = qvariant_cast<KeyBindings::Overrides>(applied.at(0).at(0));
     QCOMPARE(committed.value(QStringLiteral("editorConstants")), QStringList{QStringLiteral("Ctrl+Alt+C")});
 
-    KeyBindingsDialog restore(actions, committed);
-    QSignalSpy restored(&restore, &KeyBindingsDialog::shortcutsApplied);
+    KeyBindingsPage restore(actions, committed);
+    QSignalSpy restored(&restore, &KeyBindingsPage::shortcutsApplied);
     QVERIFY(editShortcut(restore, QStringLiteral("editorConstants"), QKeySequence(QStringLiteral("Ctrl+Alt+C"))));
     restore.findChild<QAction*>(QStringLiteral("DisableShortcut.editorConstants"))->trigger();
     QVERIFY(restore.overrides().contains(QStringLiteral("editorConstants")));
     QVERIFY(restore.overrides().value(QStringLiteral("editorConstants")).isEmpty());
     restore.findChild<QAction*>(QStringLiteral("RestoreShortcutDefault.editorConstants"))->trigger();
     QVERIFY(restore.overrides().isEmpty());
-    restore.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    restore.applyChanges();
     QCOMPARE(restored.count(), 1);
     QVERIFY(qvariant_cast<KeyBindings::Overrides>(restored.at(0).at(0)).isEmpty());
 }

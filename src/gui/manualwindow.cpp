@@ -67,8 +67,25 @@ void ManualWindow::changeEvent(QEvent* event)
         QTextBrowser::changeEvent(event);
 }
 
+bool ManualWindow::event(QEvent* event)
+{
+    // On macOS, the menu bar would send Close to a calculator window, which
+    // would close one of its tabs. Take the key, so it closes the manual.
+    if (event->type() == QEvent::ShortcutOverride
+            && static_cast<QKeyEvent*>(event)->matches(QKeySequence::Close)) {
+        event->accept();
+        return true;
+    }
+    return QTextBrowser::event(event);
+}
+
 void ManualWindow::keyPressEvent(QKeyEvent *ev)
 {
+    if (ev->matches(QKeySequence::Close)) {
+        ev->accept();
+        close();
+        return;
+    }
     if(ev->key() == Qt::Key_Escape) {
         ev->accept();
         this->close();

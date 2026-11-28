@@ -1,31 +1,40 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef GUI_KEYBINDINGSDIALOG_H
-#define GUI_KEYBINDINGSDIALOG_H
+#ifndef GUI_KEYBINDINGSPAGE_H
+#define GUI_KEYBINDINGSPAGE_H
 
 #include "gui/keybindings.h"
+#include "gui/settingsdialog.h"
 
-#include <QDialog>
+#include <functional>
 
 class QAction;
-class QDialogButtonBox;
 class QKeySequenceEdit;
 class QLabel;
-class QLineEdit;
 class QPushButton;
 class QTreeWidget;
 class QTreeWidgetItem;
 
-class KeyBindingsDialog : public QDialog {
+// The keyboard shortcuts page of the Settings dialog. Changes wait for OK or
+// Apply of the dialog.
+class KeyBindingsPage : public SettingsPageWidget {
     Q_OBJECT
 
 public:
-    KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
-                      const KeyBindings::Overrides& overrides, QWidget* parent = nullptr);
-    ~KeyBindingsDialog() override;
+    KeyBindingsPage(const QList<KeyBindings::Action>& actions,
+                    const KeyBindings::Overrides& overrides, QWidget* parent = nullptr);
+    ~KeyBindingsPage() override;
     KeyBindings::Overrides overrides() const { return m_overrides; }
-    void reject() override;
+    // Reads the saved shortcuts when they change outside this page.
+    void setSavedOverrides(std::function<KeyBindings::Overrides()> savedOverrides);
+
+    bool hasPendingChanges() const override;
+    bool applyChanges() override;
+    void discardChanges() override;
+    void refresh() override;
+    bool search(const QStringList& words, const QString& context) override;
+    void focusFirstMatch() override;
 
 signals:
     void shortcutsApplied(const KeyBindings::Overrides& overrides);
@@ -44,15 +53,16 @@ private:
     QList<KeyBindings::Action> m_actions;
     KeyBindings::Overrides m_overrides;
     KeyBindings::Overrides m_appliedOverrides;
+    std::function<KeyBindings::Overrides()> m_savedOverrides;
     QMap<QString, QTreeWidgetItem*> m_items;
     QMap<QString, ShortcutEditor> m_editors;
-    QLineEdit* m_search;
+    QStringList m_searchWords;
+    QString m_searchContext;
     QTreeWidget* m_tree;
     QLabel* m_hint;
     QPushButton* m_restoreAll;
-    QDialogButtonBox* m_buttons;
     bool m_committing = false;
-    bool m_closing = false;
+    bool m_discarding = false;
 
     const KeyBindings::Action* definition(const QString& id) const;
     void focusEditor(const QString& id);
@@ -64,7 +74,6 @@ private:
     bool assignShortcut(const QString& id, const QList<QKeySequence>& shortcuts);
     bool commitShortcut(const QString& id);
     bool commitPendingShortcuts();
-    bool apply();
 };
 
 #endif

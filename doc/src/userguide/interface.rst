@@ -94,8 +94,10 @@ column order between launches, including for panels that are hidden.
     * ``Custom``
     * ``Disable`` (shown as ``Disabled`` when selected)
 
+    Each window keeps its own layout.
+
     :guilabel:`Custom` selects your saved custom layout. To create or edit
-    that layout, choose :menuselection:`Settings --> Edit Custom Keypad`.
+    that layout, choose :menuselection:`Settings... --> Keypad --> Edit Custom Keypad...`.
     You can open the editor while any keypad layout is selected, even when
     the keypad is disabled.
 
@@ -120,7 +122,7 @@ column order between launches, including for panels that are hidden.
     ``x^y`` and ``root``, ``E`` and ``exp``, ``ln`` and ``log10``, and each
     trigonometric function with its inverse.
 
-    Available entries in :menuselection:`Settings --> Appearance --> Keypad --> Zoom` are:
+    Available entries in :menuselection:`Settings... --> Keypad --> Zoom` are:
 
     * ``50%``
     * ``75%``
@@ -129,11 +131,11 @@ column order between launches, including for panels that are hidden.
     * ``200%``
 
     The zoom level scales the keypad buttons, including their text. Each window
-    keeps its own zoom level. The Zoom submenu is unavailable while the keypad
-    is disabled.
+    keeps its own zoom level. You can change it while the keypad is disabled,
+    and the keypad uses it when it shows again.
     You can also right-click the keypad and choose :menuselection:`Zoom`.
 
-    :menuselection:`Settings --> Edit Custom Keypad` opens a dialog where you
+    :menuselection:`Settings... --> Keypad --> Edit Custom Keypad...` opens a dialog where you
     can set the number of rows and columns and configure each button.
     For each position in the grid, you can set:
 
@@ -225,7 +227,7 @@ Choose :menuselection:`Edit --> Clear History` or press :kbd:`Ctrl+L`
 expression. Session variables, functions, and units are kept.
 The tab context menu's :menuselection:`Clear History` command does the same for that tab.
 SpeedCrunch asks for confirmation by default. To skip this dialog, check
-:menuselection:`Settings --> Results --> Skip Clear History Confirmation`.
+:menuselection:`Settings... --> Results --> Behavior --> Skip clear history confirmation`.
 Choose :menuselection:`Session --> Reset` to clear the calculation history, current
 expression, and session variables, functions, and units. Reset always asks for
 confirmation. Global user definitions are kept.
@@ -270,7 +272,7 @@ In the result display, open the :guilabel:`Session` submenu and choose
 Privacy belongs to the session, so renaming it does not change whether it is
 saved. Ordinary sessions can remain open alongside private ones.
 
-Enable :menuselection:`Settings --> Window --> Open a Private Tab on Startup`
+Enable :menuselection:`Settings... --> General --> Open a private tab on startup`
 to open and focus a fresh private tab whenever SpeedCrunch starts. This option
 is off by default. Saved ordinary sessions are restored as usual, with one new
 private tab in the active window, even when several windows are restored.
@@ -286,7 +288,7 @@ the app is running still creates an ordinary session.
 Expression Editor Features
 --------------------------
 
-Turn off :menuselection:`Settings --> Editing --> Automatic Input Adjustments`
+Turn off :menuselection:`Settings... --> Editing --> Input --> Automatic input adjustments`
 to enter text without automatic text adjustments or character restrictions.
 
 With automatic adjustments enabled, you can subtract a negative number by
@@ -323,7 +325,7 @@ The expression editor provides some advanced features:
     Alignment follows the visible text even when the expression wraps or scrolls. Press :kbd:`Tab` to insert the current
     suggestion. Pressing :kbd:`Enter` evaluates the expression by default. If you explicitly navigate the popup with arrow/page/home/end keys or click a
     suggestion with the mouse, then :kbd:`Enter` accepts that selected suggestion.
-    Enable :menuselection:`Settings --> Editing --> Autocomplete --> Accept with Enter`
+    Enable :menuselection:`Settings... --> Editing --> Autocomplete --> Accept with Enter`
     to accept the current suggestion with :kbd:`Enter` immediately, without
     first using the arrow keys. Pressing :kbd:`Escape` dismisses the autocomplete popup.
 
@@ -334,7 +336,7 @@ The expression editor provides some advanced features:
 * Quick constant insertion
     Press :kbd:`Ctrl+K` (:kbd:`Cmd+K` on macOS) to search the same constants as the constants widget (see above).
     If your system already uses that shortcut, choose another one for
-    :guilabel:`Search Constants` in :menuselection:`Settings --> Keyboard Shortcuts`.
+    :guilabel:`Search Constants` in :menuselection:`Settings... --> Shortcuts`.
     Type a name or unit to filter the list. Each result shows its unit beside the name using the theme's unit color.
     Press :kbd:`Up` and :kbd:`Down` to select a result. Press :kbd:`Tab` or :kbd:`Enter`, or click a result, to insert it and return to the editor.
     :kbd:`Shift+Tab` moves focus backward. With no matches, :kbd:`Tab` leaves the popup open.
@@ -350,7 +352,7 @@ The expression editor provides some advanced features:
     usage information for a function. Pressing :kbd:`Escape` will dismiss the manual window again.
 
 * Selection results
-    If :menuselection:`Settings --> Results --> Show Live Result Preview` is enabled, selecting a partial expression in the expression editor or in the result display will show you the result of the selected expression.
+    If :menuselection:`Settings... --> Results --> Behavior --> Show live result preview` is enabled, selecting a partial expression in the expression editor or in the result display will show you the result of the selected expression.
     You can dismiss this preview by pressing :kbd:`Escape` or by clicking the :guilabel:`×` button at the top-right corner of the preview.
 
 
@@ -394,36 +396,94 @@ User Definitions
 .. versionadded:: 1.0
 
 To define user variables, user functions and user units that are loaded globally, use
-:menuselection:`Settings --> User Definitions...`.
+:menuselection:`Settings... --> User Definitions`.
+:menuselection:`User Definitions...` opens the same section.
 
-This dialog provides:
+This section provides:
 
 * A multi-line editor (one definition per line), with syntax highlighting and line numbers.
-* A clear reminder that these definitions are global, loaded into every session and override same-name session definitions.
-* :guilabel:`Apply` to apply definitions immediately.
-* :guilabel:`Validate` to validate and preview results without applying.
+* A short note below the editor: all sessions load these definitions, and they
+  replace session definitions with the same name.
+* :guilabel:`Validate` to test the definitions without applying them.
 
-When applying or testing, SpeedCrunch reports:
+Like other settings, the definitions wait until you click :guilabel:`Apply` or
+:guilabel:`OK` in the Settings dialog. :guilabel:`Cancel` drops your changes.
+
+:guilabel:`Apply` and :guilabel:`OK` test the definitions first. If a line has
+an error, SpeedCrunch does not apply the definitions and the dialog stays open
+on this section. A message names the lines with errors, and the text cursor
+moves to the first one. The other changes in the dialog still apply. An invalid
+definition is an error, and so is a variable definition that evaluates to
+``NaN``.
+
+:guilabel:`Validate` reports:
 
 * Imported variable count
 * Imported function count
 * Imported unit count
 * Line numbers with errors
 
-Invalid definitions are ignored. Variable definitions that evaluate to ``NaN`` are also ignored.
+When SpeedCrunch loads saved definitions that have errors, for example from an
+older version, it ignores the lines with errors.
 
 
 Settings
 --------
 
-SpeedCrunch's behavior can be customized to a large degree using the configuration options in the
-:menuselection:`Settings` menu. This section explains the settings that are available.
+SpeedCrunch's behavior can be customized to a large degree in the Settings
+dialog. This section explains the settings that are available.
+
+The Settings Dialog
++++++++++++++++++++
+
+Choose :menuselection:`Edit --> Settings...` or press :kbd:`Ctrl+,` to open the
+Settings dialog. On macOS, the command is :menuselection:`SpeedCrunch -->
+Settings...` and the shortcut is :kbd:`Cmd+,`. The angle mode, the notation and
+the precision, which you may change often, are also in the status bar.
+
+The list on the left shows the sections of the dialog: :guilabel:`General`,
+:guilabel:`Numbers & Angles`, :guilabel:`User Definitions`, :guilabel:`Results`,
+:guilabel:`Editing`,
+:guilabel:`Keypad`, :guilabel:`Appearance`, and :guilabel:`Shortcuts`. Some
+sections have tabs. This manual writes the place of a setting as a path that
+starts with the command that opens the dialog, for example
+:menuselection:`Settings... --> Editing --> Input --> Auto-insert ans`. A
+section without tabs has no tab in the path, for example
+:menuselection:`Settings... --> Numbers & Angles --> Angle mode`.
+
+Type in the search field above the list to find a setting. Only the sections and
+tabs with a matching setting stay visible, and the matching settings are
+highlighted in bold. The search also finds keyboard shortcuts and themes by
+name. Press :kbd:`Enter` to move to the first match, and :kbd:`Esc` to clear
+the search.
+
+Changes wait until you click :guilabel:`Apply` or :guilabel:`OK`. This includes
+a new theme and new keyboard shortcuts. :guilabel:`Cancel` and :kbd:`Esc` drop
+the changes made since the last click on :guilabel:`Apply`. If you close the
+window in another way, for example with :kbd:`Ctrl+W` (:kbd:`Cmd+W` on macOS),
+SpeedCrunch asks whether to apply the waiting changes first.
+:guilabel:`Edit Custom Keypad...` opens its own dialog, which saves its changes
+when you close it with :guilabel:`OK`.
+
+Most settings apply to all windows. Settings marked
+:guilabel:`Current window only`, such as :guilabel:`Angle mode`, the keypad
+:guilabel:`Zoom`, and the main result line on the :guilabel:`Format` tab, belong
+to each window. The dialog can
+stay open while you work. It always shows the settings of the window you used
+last. A change to one of these settings stays with its window until you apply it
+or cancel it, even if you move to another window. The dialog then says that it
+still shows the other window.
+
+.. versionadded:: 1.3
+   The Settings dialog. The settings were in submenus of the
+   :menuselection:`Settings` menu before, and the theme and the keyboard
+   shortcuts had dialogs of their own.
 
 Resetting Settings
 ++++++++++++++++++
 
-Choose :menuselection:`Settings --> Reset All Settings...` to restore the default
-preferences. SpeedCrunch asks for confirmation before making any changes.
+Click :menuselection:`Settings... --> General --> Reset All Settings...` to
+restore the default preferences. SpeedCrunch asks for confirmation before making any changes.
 The reset applies to all open windows immediately and is saved for the next
 launch. It includes appearance, editing options, number and result formats,
 language, keyboard shortcuts, and window preferences, including dock visibility
@@ -482,7 +542,7 @@ The result display supports mouse-driven interactions for navigation and editing
     uses commands from the ``amsmath`` and ``amssymb`` packages.
 
 * Hover highlighting of calculation blocks
-    When :menuselection:`Settings --> Appearance --> Hover Highlighting` is enabled, moving the mouse over
+    When :menuselection:`Settings... --> Appearance --> History --> Hover highlighting` is enabled, moving the mouse over
     the result display highlights the calculation block under the cursor.
     The highlighted block also shows quick-action icons for deleting, editing, and copying.
 
@@ -507,7 +567,7 @@ Notation
 +++++++++++++
 
 This section allows selecting the result notation to use (for example in
-:menuselection:`Settings --> Results --> Notation & Precision...` or from the
+:menuselection:`Settings... --> Results --> Format` or from the
 status-bar notation selector). You can select one of the following options.
 On first launch, the default is :menuselection:`Automatic decimal`.
 
@@ -605,23 +665,23 @@ determines the angle format of the arguments.
 Complex Numbers
 +++++++++++++++
 
-Choose a result form via :menuselection:`Settings --> Results --> Complex Form`
-and a symbol via :menuselection:`Settings --> Results --> Imaginary Unit`.
+Choose a result form via :menuselection:`Settings... --> Results --> Complex Numbers --> Complex form`
+and a symbol via :menuselection:`Settings... --> Results --> Complex Numbers --> Imaginary unit`.
 Complex numbers are always enabled.
 
-* :menuselection:`Imaginary Unit --> i`
+* :menuselection:`Imaginary unit --> i`
     Use ``i`` as the imaginary unit symbol.
-* :menuselection:`Imaginary Unit --> j`
+* :menuselection:`Imaginary unit --> j`
     Use ``j`` as the imaginary unit symbol.
-* :menuselection:`Complex Form --> Rectangular`
+* :menuselection:`Complex form --> Rectangular`
     Display complex results in rectangular form.
-* :menuselection:`Complex Form --> Exponential`
+* :menuselection:`Complex form --> Exponential`
     Display complex results in exponential form.
-* :menuselection:`Complex Form --> Trigonometric`
+* :menuselection:`Complex form --> Trigonometric`
     Display complex results in trigonometric form.
-* :menuselection:`Complex Form --> Cis`
+* :menuselection:`Complex form --> Cis`
     Display complex results in cis form.
-* :menuselection:`Complex Form --> Phasor`
+* :menuselection:`Complex form --> Phasor`
     Display complex results in phasor form.
 
 When the angle mode is set to radians, simple phase multiples of ``pi`` are
@@ -634,10 +694,10 @@ Number Format
 +++++++++++++
 
 Choose how decimal numbers are displayed and interpreted via
-:menuselection:`Settings --> Number Format...`.
+:menuselection:`Settings... --> Numbers & Angles --> Number format`.
 
 This shared setting controls result formatting and, when
-:menuselection:`Settings --> Editing --> Group Digits in Input` is enabled,
+:menuselection:`Settings... --> Editing --> Input --> Group digits in input` is enabled,
 digit grouping in the input field.
 
 .. versionadded:: 1.0
@@ -754,12 +814,13 @@ to ``0`` to disable the limit for the active session.
 .. versionadded:: 1.0
 
 
-Window
-++++++
+General
++++++++
 
-This section contains settings that control window behavior.
+These settings are in :menuselection:`Settings... --> General`. They control
+the language, the start of SpeedCrunch and its windows.
 
-* :menuselection:`On Subsequent Launch`
+* :guilabel:`On subsequent launch`
     Choose what happens when you launch SpeedCrunch while it is already running.
     :menuselection:`Activate Existing Window` is the default.
     :menuselection:`Open New Window` opens a blank session in another window.
@@ -780,14 +841,14 @@ This section contains settings that control window behavior.
     wait until it finishes. If a modal dialog is open, finish or dismiss it
     before SpeedCrunch creates the requested window or tab. The desktop's
     focus policy still determines whether a window can come to the foreground.
-* :menuselection:`Open a Private Tab on Startup`
+* :guilabel:`Open a private tab on startup`
     Open and focus a fresh private tab after restoring saved sessions. If there
     are no sessions to restore, or the active session is an empty
     ``Untitled-XXX`` tab, start without an extra ordinary tab. This option is off
     by default.
-* :menuselection:`Save Window Position on Exit`
+* :guilabel:`Save window position on exit`
     Controls if the window position is saved and restored.
-* :menuselection:`Always on Top`
+* :guilabel:`Always on top`
     Keep the SpeedCrunch window on top of other windows. This option is hidden on
     Wayland (non-X11 Linux desktop sessions), because many Wayland compositors do
     not honor it reliably. It remains available on Windows, macOS, and Linux X11
@@ -797,23 +858,26 @@ This section contains settings that control window behavior.
 Results
 +++++++
 
-This section contains settings that control result output and post-evaluation behavior.
+These settings are in :menuselection:`Settings... --> Results`, on the
+:guilabel:`Format`, :guilabel:`Complex Numbers` and :guilabel:`Behavior` tabs.
+They control result output and post-evaluation behavior.
 
-* :menuselection:`Show Live Result Preview`
+* :guilabel:`Show live result preview`
     If set, SpeedCrunch will display partial results as you type your expression as well
     as results when selecting a partial expression in the editor.
 
-* :menuselection:`Notation & Precision...`
-    Open a tabular layout with one mandatory ``Main Line`` row and four
-    optional extra result-line rows. Each row has columns for enabling the
-    line, notation, and decimal places. Extra lines are ignored unless their
-    row is enabled.
+* Notation and precision
+    The table at the top of the :guilabel:`Format` tab has one mandatory
+    ``Main Line`` row and four optional extra result-line rows. Each row has
+    columns for enabling the line, notation, and decimal places. Extra lines
+    are ignored unless their row is enabled.
 
-    Applying changes from this dialog updates only the current editor previews
-    immediately (live/selection) without rewriting already displayed
-    calculation history.
+    The main line belongs to the current window, like the notation and
+    precision selectors in the status bar. All windows share the extra lines.
+    Applying a change updates the current editor previews (live/selection)
+    without rewriting already displayed calculation history.
 
-* :menuselection:`Remove Trailing Zeroes`
+* :guilabel:`Remove trailing zeroes`
     Hide trailing fractional zeroes after rounding to the selected decimal
     places. For example, at three decimal places, ``3.140`` becomes ``3.14``
     and ``12.000`` becomes ``12``. This option is off by default and applies
@@ -822,7 +886,7 @@ This section contains settings that control result output and post-evaluation be
 
     .. versionadded:: 1.1
 
-* :menuselection:`Rounding Mode`
+* :guilabel:`Rounding mode`
     Choose how displayed results are rounded when formatting to a finite number
     of digits. The default is :menuselection:`Nearest, Half Away (round)`.
     Available modes are:
@@ -862,21 +926,21 @@ This section contains settings that control result output and post-evaluation be
     result-format settings, changes apply to subsequent calculations and
     previews; already stored history entries keep their original display.
 
-* :menuselection:`Complex Form` and :menuselection:`Imaginary Unit`
+* :guilabel:`Complex form` and :guilabel:`Imaginary unit`
     Configure the complex result form and imaginary unit. See :ref:`complex_numbers`.
 
-* :menuselection:`Unit Notation`
+* :guilabel:`Unit notation`
     Configure whether unit results use exponential notation, such as
     ``m·s⁻¹``, or fractional notation, such as ``m/s``.
-* :menuselection:`Copy New Results Automatically`
+* :guilabel:`Copy new results automatically`
     Automatically copy each newly evaluated result to the clipboard.
-* :menuselection:`Skip Clear History Confirmation`
+* :guilabel:`Skip clear history confirmation`
     Clear the history and unfinished expression without asking for confirmation.
     Session variables, functions, and units are kept. This applies to
     :menuselection:`Edit --> Clear History`, :kbd:`Ctrl+L` (:kbd:`Cmd+L`
     on macOS), and the clear commands in the tab and result display context
     menus. This option is off by default and is shared by all windows.
-* :menuselection:`Simplify Displayed Expressions`
+* :guilabel:`Simplify displayed expressions`
     When enabled (default), SpeedCrunch adds an extra symbolic line before
     numeric results, simplifying the interpreted expression for readability
     (for example, combining repeated factors into powers, collecting like
@@ -904,7 +968,10 @@ This section contains settings that control result output and post-evaluation be
 Editing
 +++++++
 
-* :menuselection:`Automatic Input Adjustments`
+These settings are in :menuselection:`Settings... --> Editing`, on the
+:guilabel:`Input` and :guilabel:`Autocomplete` tabs.
+
+* :guilabel:`Automatic input adjustments`
     Automatically replace operators, adjust spacing, insert closing brackets,
     convert powers to superscripts, and restrict input to valid characters.
     Turn it off to keep typed and pasted characters as entered.
@@ -913,7 +980,7 @@ Editing
     several lines evaluates each expression as usual.
     Invalid expressions can be entered, but still report an error when evaluated.
 
-    This option is enabled by default. Changes apply immediately to all open
+    This option is enabled by default. Changes apply to all open
     editors and are saved between launches. Switching modes leaves existing
     text unchanged.
 
@@ -921,12 +988,12 @@ Editing
 
 .. _automatic_result_reuse:
 
-* :menuselection:`Auto-Insert ans`
+* :guilabel:`Auto-insert ans`
     If a new expression starts with ``+``, ``-``, ``*``, or ``/``, SpeedCrunch inserts ``ans`` first.
     For example, type ``+3`` and you get ``ans+3``. This option is off by default.
-* :menuselection:`Group Digits in Input`
+* :guilabel:`Group digits in input`
     Group digits as you type, using the separator and grouping pattern selected
-    in :menuselection:`Settings --> Number Format...`. For example, ``1000``
+    in :menuselection:`Settings... --> Numbers & Angles --> Number format`. For example, ``1000``
     appears as ``1 000`` with a space grouping format or ``1,000`` with a comma
     grouping format. This option is enabled by default. A number format with
     no grouping adds no separators.
@@ -942,15 +1009,15 @@ Editing
 
     .. versionadded:: 1.1
 
-* :menuselection:`Blinking Cursor`
+* :guilabel:`Blinking cursor`
     Make the cursor blink in the expression editor. This option is enabled
-    by default. Turn it off for a steady cursor. Changes apply immediately
+    by default. Turn it off for a steady cursor. Changes apply
     to all open session panes and windows, and the choice is saved between
     launches.
 
     .. versionadded:: 1.1
 
-* :menuselection:`Escape Clears Editor`
+* :guilabel:`Escape clears editor`
     Press :kbd:`Escape` to clear the focused expression editor. If a popup or
     result preview is open, Escape dismisses it first. Press Escape again to
     clear the expression. Cancelling a history edit still works as usual.
@@ -959,10 +1026,10 @@ Editing
 
     .. versionadded:: 1.1
 
-* :menuselection:`Keep Expression After Evaluation`
+* :guilabel:`Keep expression after evaluation`
     If selected, the entered expression remains in the editor after evaluating it.
 
-* :menuselection:`Autocomplete`
+* :guilabel:`Autocomplete`
     Controls how suggestions are accepted and which names appear in editor
     autocompletion.
 
@@ -988,7 +1055,7 @@ Editing
 
     .. versionadded:: 1.0
 
-* :menuselection:`Up/Down Arrow History`
+* :guilabel:`Up/down arrow history`
     Controls whether :kbd:`Up` and :kbd:`Down` in the editor navigate history:
 
     * ``Never`` always moves the cursor inside the editor.
@@ -1001,11 +1068,16 @@ Editing
 User Interface Settings
 +++++++++++++++++++++++
 
-* :menuselection:`Settings --> Appearance --> Theme...`
-    Open the theme dialog. Themes are listed in :guilabel:`Light Themes` and
+These settings are in :menuselection:`Settings... --> Appearance`, on the
+:guilabel:`Theme`, :guilabel:`Style` and :guilabel:`History` tabs.
+
+* :menuselection:`Settings... --> Appearance --> Theme`
+    Choose the theme. Themes are listed in :guilabel:`Light Themes` and
     :guilabel:`Dark Themes` groups. Selecting a theme updates the preview
-    immediately. When no saved theme preference exists, as on first launch,
-    SpeedCrunch uses the *One Dark* theme.
+    at once, and the new theme waits for :guilabel:`Apply` or :guilabel:`OK`
+    like the other settings. The preview also shows a new
+    :guilabel:`Font` before you apply it. When no saved theme preference
+    exists, as on first launch, SpeedCrunch uses the *One Dark* theme.
 
     The :guilabel:`Preview` area shows representative result-display and
     editor content so that syntax-highlighting, result, and background colors
@@ -1023,17 +1095,19 @@ User Interface Settings
 
     The :guilabel:`Colors` area provides per-role color selection buttons showing
     both the ``#RRGGBB`` value and the actual color. Changing any color creates a
-    custom theme based on the current selection.
+    custom theme based on the current selection. Apply it like any theme.
 
-    The dialog also includes:
+    The tab also includes:
 
     * :guilabel:`Import...` to copy a theme JSON file into SpeedCrunch's
       user theme directory and refresh the theme lists;
     * :guilabel:`Export...` to save the current theme as JSON in the same user
       theme directory.
 
-    Import and export refuse theme names that collide with built-in themes.
-    Import asks for confirmation before overwriting an existing custom theme.
+    Import and export write their files at once, even before you click
+    :guilabel:`Apply`. They refuse theme names that collide with built-in
+    themes. Import asks for confirmation before overwriting an existing custom
+    theme.
 
     SpeedCrunch also supports loading additional theme files from the following
     directory:
@@ -1055,7 +1129,10 @@ User Interface Settings
     .. versionadded:: 1.0
        The :menuselection:`Theme...` dialog, including live preview and JSON import/export.
 
-* :menuselection:`Settings --> Appearance --> Style Presets`
+    .. versionchanged:: 1.3
+       The theme dialog became the :guilabel:`Theme` tab of the Settings dialog.
+
+* :menuselection:`Settings... --> Appearance --> Style --> Style preset`
     Apply a set of appearance choices in one step:
 
     * :guilabel:`Classic` uses the system appearance for menus, docks, the
@@ -1066,25 +1143,26 @@ User Interface Settings
     * :guilabel:`Hybrid` matches :guilabel:`Classic`, except that docks use the
       SpeedCrunch theme.
 
-    The checkmark shows which preset matches these six settings.
-    :guilabel:`Custom` is checked when no preset matches. It is an
+    The list shows which preset matches these six settings, which are on the
+    :guilabel:`Window Parts` and :guilabel:`Keypad` tabs. It shows
+    :guilabel:`Custom` when no preset matches. :guilabel:`Custom` is an
     indicator, not a selectable preset. Changing an individual setting updates
-    the checkmark automatically, including when you restore a matching
+    the preset automatically, including when you restore a matching
     combination by hand.
 
-    Presets apply immediately to all windows. They keep the selected color
+    Presets apply to all windows. They keep the selected color
     theme, System Color Mode, fonts, keypad layouts and zoom levels, dock
     positions, and visibility choices.
 
     SpeedCrunch starts with :guilabel:`Classic` the first time it runs, and
-    :menuselection:`Reset All Settings...` applies it again. Existing settings
+    :guilabel:`Reset All Settings...` applies it again. Existing settings
     stay as they are when you upgrade, so earlier installations keep their
     appearance. SpeedCrunch identifies the matching preset without changing
     your appearance.
 
     .. versionadded:: 1.2
 
-* :menuselection:`Settings --> Appearance --> System Color Mode`
+* :menuselection:`Settings... --> Appearance --> Theme --> System color mode`
     Choose the light or dark appearance for controls that use the system style:
 
     * :guilabel:`Follow System` (the default) follows the operating system's
@@ -1106,7 +1184,7 @@ User Interface Settings
 
     .. versionadded:: 1.2
 
-* :menuselection:`Settings --> Appearance --> Menus`
+* :menuselection:`Settings... --> Appearance --> Style --> Menus`
     Choose how menus look:
 
     * :guilabel:`System` uses the system's menu colors and styling,
@@ -1132,7 +1210,7 @@ User Interface Settings
     Selections in the expression editor and result display use the SpeedCrunch
     theme. Dock list selections follow the :menuselection:`Docks` setting.
 
-* :menuselection:`Settings --> Appearance --> Docks`
+* :menuselection:`Settings... --> Appearance --> Style --> Docks`
     Choose how attached and floating docks look, including their title bars:
 
     * :guilabel:`System` uses the system's colors and widget styles for lists,
@@ -1147,14 +1225,14 @@ User Interface Settings
       theme for dock content, title bars, and tabs, including list selections and
       search fields.
 
-    The choice applies immediately to all SpeedCrunch windows and is saved
+    The choice applies to all SpeedCrunch windows and is saved
     between launches. With :guilabel:`Follow System` selected under
     :menuselection:`System Color Mode`, system colors follow changes to the
     system theme while SpeedCrunch is running.
 
     .. versionadded:: 1.1
 
-* :menuselection:`Settings --> Appearance --> Status Bar`
+* :menuselection:`Settings... --> Appearance --> Style --> Status bar`
     Choose how the status bar looks:
 
     * :guilabel:`System` uses the system's palette and widget styles for the
@@ -1164,13 +1242,13 @@ User Interface Settings
     * :guilabel:`SpeedCrunch Theme` uses the selected SpeedCrunch
       theme for the status bar background and text.
 
-    The choice applies immediately to all SpeedCrunch windows and is saved
+    The choice applies to all SpeedCrunch windows and is saved
     between launches. Popup menus follow the :menuselection:`Menus` setting.
     Show or hide the status bar with :menuselection:`View --> Status Bar`.
 
     .. versionadded:: 1.1
 
-* :menuselection:`Settings --> Appearance --> Tooltips`
+* :menuselection:`Settings... --> Appearance --> Style --> Tooltips`
     Choose how tooltips and popup lists look. This includes the current result,
     function hints, the function and constant lists in the input field, and the
     tooltips in the keypad, session tabs, results, and docks:
@@ -1180,12 +1258,12 @@ User Interface Settings
     * :guilabel:`SpeedCrunch Theme` uses the colors of the
       selected SpeedCrunch theme.
 
-    The change applies at once to all SpeedCrunch windows. SpeedCrunch keeps
+    The change applies to all SpeedCrunch windows. SpeedCrunch keeps
     it the next time it starts.
 
     .. versionadded:: 1.2
 
-* :menuselection:`Settings --> Appearance --> Input and Results`
+* :menuselection:`Settings... --> Appearance --> Style --> Input and results`
     Choose the layout of the expression editor and result display:
 
     * :guilabel:`Modern` uses a rounded input box with compact
@@ -1204,41 +1282,43 @@ User Interface Settings
     Both styles keep the same editing features, including input that grows as
     expressions wrap. The input grows to five visible lines, then scrolls to
     keep the cursor in view. Line spacing follows the selected font.
-    The choice applies immediately to every window and pane and is saved
+    The choice applies to every window and pane and is saved
     between launches.
 
     .. versionadded:: 1.1
 
-* :menuselection:`Settings --> Appearance --> Input and Results --> Font...`
+* :menuselection:`Settings... --> Appearance --> Theme --> Font`
     Select the font to use for the expression editor and result display.
-    On macOS 27 and later, SpeedCrunch uses Qt's font dialog.
+    The dialog shows the name of the font in the font itself. The macOS
+    system font shows as :guilabel:`System Font`. On macOS 27 and later,
+    SpeedCrunch uses Qt's font dialog.
 
-* :menuselection:`Settings --> Appearance --> Keypad`
+* :menuselection:`Settings... --> Appearance --> Style --> Keypad`
     Choose the shape and spacing of the keypad buttons:
 
     * :guilabel:`Classic` uses shallow rectangular buttons with smaller gaps,
       similar to the keypad in SpeedCrunch 0.12.
     * :guilabel:`Modern` keeps the larger square buttons.
 
-    The choice applies immediately to all windows and is saved between launches.
+    The choice applies to all windows and is saved between launches.
     It works with every preset and custom keypad. Each window keeps its own
     layout, selected from :menuselection:`View --> Keypad`, and zoom level,
-    selected from :menuselection:`Settings --> Appearance --> Keypad --> Zoom`.
+    selected from :menuselection:`Settings... --> Keypad --> Zoom`.
 
     .. versionadded:: 1.1
 
-* :menuselection:`Settings --> Appearance --> Syntax Highlighting`
+* :menuselection:`Settings... --> Appearance --> History --> Syntax highlighting`
     Enable or disable syntax highlighting.
-* :menuselection:`Settings --> Appearance --> Hover Highlighting`
+* :menuselection:`Settings... --> Appearance --> History --> Hover highlighting`
     Enable or disable hover highlighting.
-* :menuselection:`Settings --> Appearance --> Align Results to Bottom`
+* :menuselection:`Settings... --> Appearance --> History --> Align results to bottom`
     Show calculations just above the expression editor, so the latest result
     stays close to where you type. New calculations are still added below
     older ones, and the history moves up as it grows. When the result display
     is full, it scrolls as usual. The option is off by default.
 
     .. versionadded:: 1.3
-* :menuselection:`Settings --> Appearance --> Inline Results`
+* :menuselection:`Settings... --> Appearance --> History --> Inline results`
     Show each calculation on one row, for example ``120 / 8 = 15``. All
     results follow the expression, and a comment moves to the end of the row,
     unless :menuselection:`Comments Above Calculations` is on. A blank line
@@ -1249,7 +1329,7 @@ User Interface Settings
     and LaTeX exports do not change. The option is off by default.
 
     .. versionadded:: 1.3
-* :menuselection:`Settings --> Appearance --> Comments Above Calculations`
+* :menuselection:`Settings... --> Appearance --> History --> Comments above calculations`
     Show the comment of an expression on its own line above the calculation,
     so it reads like a heading. For example, ``120/8 ? rent per week`` shows
     ``? rent per week`` on the first line and ``120 / 8`` below it. This
@@ -1261,7 +1341,7 @@ User Interface Settings
     LaTeX exports do not change. The option is off by default.
 
     .. versionadded:: 1.3
-* :menuselection:`Settings --> Language`
+* :menuselection:`Settings... --> General --> Language`
     Select the user interface language.
 
 
@@ -1299,9 +1379,9 @@ Help
 Keyboard Shortcuts
 ------------------
 
-Choose :menuselection:`Settings --> Keyboard Shortcuts` to change keyboard
-shortcuts. Search by action name, menu category, or the shortcut shown in the
-list. Click an action's box in the :guilabel:`Custom` column, then press the keys
+Choose :menuselection:`Settings... --> Shortcuts` to change keyboard
+shortcuts. Type in the search field of the Settings dialog to find an action by
+its name, its menu category, or the shortcut shown in the list. Click an action's box in the :guilabel:`Custom` column, then press the keys
 you want to use. You can also double-click the action to focus its box.
 Recording finishes after a short pause or when you move to another box.
 Click :guilabel:`Apply` or :guilabel:`OK` to save your changes.
@@ -1310,7 +1390,7 @@ The :guilabel:`Default` column shows the original bindings. The
 :guilabel:`Custom` boxes show :guilabel:`Use default` until you change an action's
 shortcut. They show :guilabel:`Disabled` when you explicitly clear the binding.
 Notation and precision shortcuts are grouped under :guilabel:`Settings / Results`
-in the list.
+in the list. :guilabel:`Settings...` itself is under :guilabel:`Edit`.
 
 Each action can have one custom shortcut. A shortcut may be a single key
 combination or a sequence of up to four combinations, such as :kbd:`Ctrl+K`
@@ -1332,8 +1412,9 @@ also disables it. Use :guilabel:`Restore All Defaults` to restore every shortcut
 Changes take effect in all open windows when you click :guilabel:`Apply` or
 :guilabel:`OK`, and are
 saved for later launches. :guilabel:`Cancel` discards changes made since the last
-click on :guilabel:`Apply`. :menuselection:`Settings --> Reset All Settings`
-also restores the default shortcuts.
+click on :guilabel:`Apply`.
+:menuselection:`Settings... --> General --> Reset All Settings...` also
+restores the default shortcuts.
 
 The configurable actions include session commands, clipboard and editing
 commands, dock visibility, keypad presets and zoom, pane splitting, tab
@@ -1342,8 +1423,7 @@ The expression editor also provides these actions:
 
 * :guilabel:`Search Constants`.
 * :guilabel:`Previous History Expression` and :guilabel:`Next History Expression`.
-  Their default arrow keys follow :menuselection:`Settings --> Editing -->
-  Up/Down Arrow History`. A custom shortcut recalls history directly.
+  Their default arrow keys follow :menuselection:`Settings... --> Editing --> Input --> Up/down arrow history`. A custom shortcut recalls history directly.
 * :guilabel:`Zoom In` and :guilabel:`Zoom Out`, also available in the
   :menuselection:`View` menu.
 * Result scrolling by page or line, and scrolling to the first or last result.
@@ -1380,7 +1460,7 @@ Editing
 * :kbd:`Ctrl+L` (:kbd:`Cmd+L` on macOS)
     Clear the active session's history and unfinished expression, keeping its
     variables, functions, and units. Ask for confirmation unless
-    :menuselection:`Settings --> Results --> Skip Clear History Confirmation`
+    :menuselection:`Settings... --> Results --> Behavior --> Skip clear history confirmation`
     is checked.
 * :kbd:`Ctrl+C`
     Copy selected text to clipboard.
@@ -1424,9 +1504,9 @@ Widgets and Docks
     Show/hide units widget.
 * :kbd:`Ctrl+B`
     Show/hide the status bar.
-    The status bar provides quick selectors for :menuselection:`Angle Mode`,
-    :menuselection:`Results --> Notation`, and
-    :menuselection:`Results --> Precision`. On narrow windows, selectors that
+    The status bar provides quick selectors for the angle mode, the notation,
+    and the precision, which the Settings dialog also changes. On narrow
+    windows, selectors that
     do not fully fit are hidden automatically. Status bar visibility is set
     separately for each window; the main menu always shows and changes the
     setting for the active window. Angle mode, notation, and precision selections
@@ -1485,7 +1565,7 @@ Various
 * :kbd:`Ctrl` + mouse wheel, :kbd:`Shift` + mouse wheel, or :kbd:`Shift+Up` and :kbd:`Shift+Down`
     Change the font size.
     The keyboard bindings can be changed with :guilabel:`Zoom In` and
-    :guilabel:`Zoom Out` in :menuselection:`Settings --> Keyboard Shortcuts`.
+    :guilabel:`Zoom Out` in :menuselection:`Settings... --> Shortcuts`.
 * :kbd:`Ctrl+Shift` + mouse wheel
     Change the window opacity.
 

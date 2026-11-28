@@ -210,7 +210,7 @@ void TestDockAppearanceUi::themed_headers_keep_native_scrollbar_styles()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     for (int mode : {1, 0, 1}) {
         appearance->actions().at(mode)->trigger();
@@ -266,7 +266,7 @@ void TestDockAppearanceUi::macos_system_dock_search_fields_stay_rounded()
     window.activateWindow();
     QVERIFY(QTest::qWaitForWindowActive(&window));
     if (switchMode >= 0) {
-        QMenu* menu = window.findChild<QMenu*>(QStringLiteral("SystemColorModeMenu"));
+        QActionGroup* menu = window.findChild<QActionGroup*>(QStringLiteral("SystemColorModeActions"));
         QVERIFY(menu);
         QAction* selected = nullptr;
         for (QAction* action : menu->actions()) {
@@ -368,7 +368,7 @@ void TestDockAppearanceUi::system_dock_separators_use_thin_system_colors()
     first.addDockWidget(Qt::RightDockWidgetArea, functions);
     first.splitDockWidget(constants, functions, Qt::Vertical);
     functions->show();
-    QMenu* appearance = first.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = first.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     QCoreApplication::processEvents();
 
@@ -509,7 +509,7 @@ void TestDockAppearanceUi::units_checkbox_follows_dock_appearance()
     QVERIFY(checkBox);
     QVERIFY(checkBox->isVisible());
     const QRgb nativeText = checkBox->palette().color(QPalette::WindowText).rgba();
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     appearance->actions().at(1)->trigger();
     QCoreApplication::processEvents();
@@ -580,8 +580,8 @@ void TestDockAppearanceUi::dock_appearance_switches_all_windows()
     QVERIFY(QTest::qWaitForWindowExposed(&first));
     QVERIFY(QTest::qWaitForWindowExposed(&second));
     QCoreApplication::processEvents();
-    QMenu* firstAppearance = first.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
-    QMenu* secondAppearance = second.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* firstAppearance = first.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
+    QActionGroup* secondAppearance = second.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(firstAppearance);
     QVERIFY(secondAppearance);
     QVERIFY(firstAppearance->actions().size() >= 2);
@@ -705,7 +705,7 @@ void TestDockAppearanceUi::dock_appearance_switches_all_windows()
     }
     firstAppearance->actions().at(0)->trigger();
     MainWindow third(false);
-    QMenu* thirdAppearance = third.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* thirdAppearance = third.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(thirdAppearance);
     QVERIFY(thirdAppearance->actions().at(0)->isChecked());
     QDockWidget* thirdConstants = third.findChild<QDockWidget*>(QStringLiteral("ConstantsDock"));
@@ -730,7 +730,7 @@ void TestDockAppearanceUi::themed_dropdown_arrow_keeps_its_background()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* presets = window.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = window.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     presets->actions().at(preset)->trigger();
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("FunctionsDock"));
@@ -798,7 +798,7 @@ void TestDockAppearanceUi::dock_tabs_follow_appearance()
     second.show();
     QVERIFY(QTest::qWaitForWindowExposed(&first));
     QVERIFY(QTest::qWaitForWindowExposed(&second));
-    QMenu* appearance = first.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = first.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     const auto findTabs = [](MainWindow* window) -> QTabBar* {
         for (QTabBar* bar : window->findChildren<QTabBar*>()) {
@@ -957,7 +957,7 @@ void TestDockAppearanceUi::dock_headers_follow_appearance()
     second.show();
     QVERIFY(QTest::qWaitForWindowExposed(&first));
     QVERIFY(QTest::qWaitForWindowExposed(&second));
-    QMenu* appearance = first.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = first.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     QDockWidget* constants = first.findChild<QDockWidget*>(QStringLiteral("ConstantsDock"));
     QVERIFY(constants);
@@ -1123,7 +1123,7 @@ void TestDockAppearanceUi::system_dock_headers_paint_system_background()
     // Keep the background sample clear of native title text.
     dock->setWindowTitle(QString());
     if (switchFromTheme) {
-        QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+        QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
         QVERIFY(appearance);
         appearance->actions().first()->trigger();
     }
@@ -1214,7 +1214,7 @@ void TestDockAppearanceUi::system_dock_controls_keep_aligned_rows()
         window.setFont(font);
     }
     if (switchFromTheme) {
-        QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+        QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
         QVERIFY(appearance);
         appearance->actions().at(0)->trigger();
     }
@@ -1302,7 +1302,7 @@ void TestDockAppearanceUi::system_docks_follow_palette_and_theme_changes()
         }
         return noMatch != nullptr;
     })());
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     appearance->actions().at(0)->trigger();
     QVERIFY(!noMatch->styleSheet().contains(QStringLiteral("color:")));

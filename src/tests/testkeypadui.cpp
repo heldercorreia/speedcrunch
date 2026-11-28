@@ -84,7 +84,7 @@ void TestKeypadUi::classic_keypad_boundary_follows_bordering_panes()
     window.resize(1000, 900);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* styles = window.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    auto* styles = window.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(styles);
     const auto checkBoundary = [&window, &guard](int expectedCount) {
         QCoreApplication::processEvents();
@@ -325,22 +325,11 @@ void TestKeypadUi::custom_keypad_action_stays_checked_after_dialog_accepts()
 void TestKeypadUi::custom_keypad_editor_has_a_separate_settings_action()
 {
     MainWindow window(false);
-    auto* settingsMenu = menuWithTitle(window.menuBar(), QStringLiteral("Se&ttings"));
     auto* edit = window.findChild<QAction*>(QStringLiteral("EditCustomKeypadAction"));
-    QVERIFY(settingsMenu);
     QVERIFY(edit);
     QVERIFY(!edit->isCheckable());
-    const auto entries = settingsMenu->actions();
-    int shortcuts = -1;
-    for (int index = 0; index < entries.size(); ++index) {
-        if (entries.at(index)->property("keyBindingId").toString() == QLatin1String("settingsKeyBindings"))
-            shortcuts = index;
-    }
-    QVERIFY(shortcuts >= 0);
-    QCOMPARE(entries.indexOf(edit), shortcuts + 1);
-    QVERIFY(shortcuts + 2 < entries.size());
-    QVERIFY(entries.at(shortcuts + 2)->isSeparator());
-    auto* appearance = window.findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu"));
+    QCOMPARE(edit->text(), QStringLiteral("Edit &Custom Keypad..."));
+    auto* appearance = window.findChild<QActionGroup*>(QStringLiteral("KeypadAppearanceActions"));
     QVERIFY(appearance);
     QVERIFY(!appearance->actions().contains(edit));
     auto* custom = keypadModeAction(&window, Settings::KeypadModeCustom);
@@ -1133,8 +1122,8 @@ void TestKeypadUi::keypad_appearance_switches_all_windows()
     const QSize secondModernSize = secondButton->size();
     const QFont firstFont = firstButton->font();
     const QColor firstColor = firstButton->palette().color(QPalette::Button);
-    auto* menu = first.findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu"));
-    auto* secondMenu = second.findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu"));
+    auto* menu = first.findChild<QActionGroup*>(QStringLiteral("KeypadAppearanceActions"));
+    auto* secondMenu = second.findChild<QActionGroup*>(QStringLiteral("KeypadAppearanceActions"));
     QVERIFY(menu != nullptr);
     QVERIFY(secondMenu != nullptr);
     QVERIFY(menu->actions().size() >= 2);
@@ -1311,8 +1300,7 @@ void TestKeypadUi::keypad_fifty_percent_zoom_scales_and_restores()
     QVERIFY(button() != nullptr);
     const QSize originalSize = button()->size();
     const QFont originalFont = button()->font();
-    QMenu* zoomMenu = directSubmenuWithTitle(
-        window.findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu")), QStringLiteral("&Zoom"));
+    QMenu* zoomMenu = window.findChild<QMenu*>(QStringLiteral("KeypadZoomMenu"));
     QVERIFY(zoomMenu != nullptr);
     const QList<QAction*> zoomActions = zoomMenu->actions();
     QVERIFY(zoomActions.size() >= 4);
@@ -1387,8 +1375,7 @@ void TestKeypadUi::keypad_fifty_percent_zoom_survives_settings_reload()
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QMenu* zoomMenu = directSubmenuWithTitle(
-        window.findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu")), QStringLiteral("&Zoom"));
+    QMenu* zoomMenu = window.findChild<QMenu*>(QStringLiteral("KeypadZoomMenu"));
     QVERIFY(zoomMenu != nullptr);
     QVERIFY(!zoomMenu->actions().isEmpty());
     QVERIFY(zoomMenu->actions().first()->isChecked());
@@ -1446,10 +1433,8 @@ void TestKeypadUi::keypad_view_menu_tracks_and_changes_only_active_window()
     QMenu* secondKeypadMenu = directSubmenuWithTitle(secondViewMenu, QStringLiteral("&Keypad"));
     QVERIFY(firstKeypadMenu != nullptr);
     QVERIFY(secondKeypadMenu != nullptr);
-    QMenu* firstZoomMenu = directSubmenuWithTitle(
-        firstWindow.findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu")), QStringLiteral("&Zoom"));
-    QMenu* secondZoomMenu = directSubmenuWithTitle(
-        secondWindow.findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu")), QStringLiteral("&Zoom"));
+    QMenu* firstZoomMenu = firstWindow.findChild<QMenu*>(QStringLiteral("KeypadZoomMenu"));
+    QMenu* secondZoomMenu = secondWindow.findChild<QMenu*>(QStringLiteral("KeypadZoomMenu"));
     QVERIFY(firstZoomMenu != nullptr);
     QVERIFY(secondZoomMenu != nullptr);
     const auto actionForMode = [](QMenu* menu, Settings::KeypadMode mode) {

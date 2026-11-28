@@ -1884,7 +1884,7 @@ void TestDockLayoutUi::themed_dock_lists_use_compact_spacing()
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QDockWidget* dock = window.findChild<QDockWidget*>(dockName);
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(dock);
     QVERIFY(appearance);
     dock->setFloating(true);
@@ -2192,7 +2192,7 @@ void TestDockLayoutUi::formula_book_links_follow_dock_appearance()
     second.show();
     QVERIFY(QTest::qWaitForWindowExposed(&first));
     QVERIFY(QTest::qWaitForWindowExposed(&second));
-    QMenu* appearance = first.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = first.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     const auto verifyLinks = [&](BookDock* book, bool system, const QColor& nativeLink) {
         QTextBrowser* browser = book->findChild<QTextBrowser*>();

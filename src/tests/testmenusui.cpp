@@ -809,20 +809,22 @@ void TestMenusUi::menu_bar_restores_native_painting_after_theme_switch()
     QCoreApplication::processEvents();
     const bool nativeStyledBackground = bar->testAttribute(Qt::WA_StyledBackground);
     const QImage nativeRendering = bar->grab().toImage();
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("MenuAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("MenuAppearanceActions"));
+    QMenu* openMenu = menuWithTitle(bar, QStringLiteral("&View"));
     QVERIFY(appearance != nullptr);
+    QVERIFY(openMenu != nullptr);
     for (int cycle = 0; cycle < 2; ++cycle) {
         appearance->actions().at(1)->trigger();
         QCoreApplication::processEvents();
         QVERIFY(bar->testAttribute(Qt::WA_StyledBackground));
-        // Switch from an open menu, as users do, then let the style finish.
+        // Switch while a menu is open, then let the style finish.
         bool switched = false;
         QTimer::singleShot(0, &window, [&]() {
             appearance->actions().at(0)->trigger();
-            appearance->close();
+            openMenu->close();
             switched = true;
         });
-        appearance->exec(bar->mapToGlobal(QPoint(0, bar->height())));
+        openMenu->exec(bar->mapToGlobal(QPoint(0, bar->height())));
         QVERIFY(switched);
         QCoreApplication::processEvents();
         QVERIFY(bar->styleSheet().isEmpty());
@@ -883,7 +885,7 @@ void TestMenusUi::dock_dropdowns_follow_menu_appearance()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("MenuAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("MenuAppearanceActions"));
     QVERIFY(appearance != nullptr);
     for (const char* dockName : {"ConstantsDock", "FunctionsDock"}) {
         appearance->actions().at(0)->trigger();
@@ -1036,7 +1038,7 @@ void TestMenusUi::system_dropdowns_use_the_native_popup_selection_palette()
     option.editable = editable;
     const bool menuPopup = QApplication::style()->styleHint(QStyle::SH_ComboBox_Popup, &option, combo);
     const QPalette expected = menuPopup ? nativeMenu : nativeList;
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("MenuAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("MenuAppearanceActions"));
     QVERIFY(appearance != nullptr);
     for (const int mode : {0, 1, 0}) {
         appearance->actions().at(mode)->trigger();
@@ -1250,8 +1252,8 @@ void TestMenusUi::menu_appearance_switches_all_windows_without_changing_other_co
     QVERIFY(QTest::qWaitForWindowExposed(&first));
     QVERIFY(QTest::qWaitForWindowExposed(&second));
     MenuStyle::refresh();
-    QMenu* firstAppearance = first.findChild<QMenu*>(QStringLiteral("MenuAppearanceMenu"));
-    QMenu* secondAppearance = second.findChild<QMenu*>(QStringLiteral("MenuAppearanceMenu"));
+    QActionGroup* firstAppearance = first.findChild<QActionGroup*>(QStringLiteral("MenuAppearanceActions"));
+    QActionGroup* secondAppearance = second.findChild<QActionGroup*>(QStringLiteral("MenuAppearanceActions"));
     QVERIFY(firstAppearance != nullptr);
     QVERIFY(secondAppearance != nullptr);
     QVERIFY(firstAppearance->actions().size() >= 2);
@@ -1350,8 +1352,10 @@ void TestMenusUi::classic_preset_restores_nested_menu_colors()
     }
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* presets = window.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = window.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
+    QMenu* openMenu = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
     QVERIFY(presets);
+    QVERIFY(openMenu);
     const auto verifyMenus = [&]() {
         for (QMenu* menu : menus) {
             QVERIFY(menu->styleSheet().isEmpty());
@@ -1369,12 +1373,12 @@ void TestMenusUi::classic_preset_restores_nested_menu_colors()
     for (int cycle = 0; cycle < 3; ++cycle) {
         presets->actions().at(1)->trigger();
         QCoreApplication::processEvents();
-        // Keep the nested preset popup open while its action changes every menu.
-        presets->popup(window.mapToGlobal(QPoint(30, 30)));
+        // Keep a menu open while the preset changes every menu.
+        openMenu->popup(window.mapToGlobal(QPoint(30, 30)));
         QCoreApplication::processEvents();
         presets->actions().at(0)->trigger();
         verifyMenus();
-        presets->hide();
+        openMenu->hide();
         QCoreApplication::processEvents();
         verifyMenus();
     }
@@ -1415,7 +1419,7 @@ void TestMenusUi::system_menus_restore_style_polished_foreground_and_hover_color
     bar->setStyle(style);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("MenuAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("MenuAppearanceActions"));
     QVERIFY(appearance != nullptr);
     for (int cycle = 0; cycle < 3; ++cycle) {
         appearance->actions().at(1)->trigger();
@@ -1744,7 +1748,7 @@ void TestMenusUi::dock_context_menus_follow_menu_theme()
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QVERIFY(QTest::qWaitForWindowActive(&window));
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("MenuAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("MenuAppearanceActions"));
     QVERIFY(appearance != nullptr);
     Editor* editor = window.findChild<Editor*>();
     QVERIFY(editor != nullptr);

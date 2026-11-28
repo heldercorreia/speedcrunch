@@ -153,7 +153,7 @@ These functions only accept real, dimensionless integer arguments and also only 
     binpad(1536; 32)
     = 0b00000000000000000000011000000000
 
-To change the base that is used for displaying results, select one of the corresponding settings in :menuselection:`Settings --> Results --> Notation`.
+To change the base that is used for displaying results, select one of the corresponding settings in :menuselection:`Settings... --> Results --> Format`.
 This affects only subsequent calculations/results; existing history entries are not rewritten.
 
 SpeedCrunch stores integers with a precision of up to 256 bits. Since this would be unwieldy,
@@ -179,7 +179,7 @@ Sexagesimal Values
 
 Sexagesimal values in SpeedCrunch are angle degrees or time values represented with minutes and seconds.
 
-When sexagesimal mode is selected in :menuselection:`Settings --> Results --> Notation`, dimensionless and time results are displayed as sexagesimal values. All other results are displayed as fixed-point decimal values. Actual sexagesimal math depends on the result. Dimensionless results are handled as degrees with minutes and seconds generated from the decimal part. With time dimension results, base unit is second and the integer part is divided to minutes and hours.
+When sexagesimal mode is selected in :menuselection:`Settings... --> Results --> Format`, dimensionless and time results are displayed as sexagesimal values. All other results are displayed as fixed-point decimal values. Actual sexagesimal math depends on the result. Dimensionless results are handled as degrees with minutes and seconds generated from the decimal part. With time dimension results, base unit is second and the integer part is divided to minutes and hours.
 
 In input, characters ``°`` (degree), ``:`` (colon), ``′`` (prime) and ``″`` (double prime) can be used for entering sexagesimal values. Degree sign ``°`` separates degrees and minutes. First colon character ``:`` separates hours and minutes. Prime ``′`` or second colon character ``:`` separates minutes and seconds. Additionally, postfix double prime ``″`` can be used as an arc second unit. ASCII single quote ``'`` and double quote ``"`` are accepted as aliases and are normalized to ``′`` and ``″`` on editor insertion/paste. Because the degree sign is difficult to produce from keyboard, at sign ``@`` is automatically converted to it.
 
@@ -465,9 +465,9 @@ Syntax note: ``5j`` means ``5*j``, while ``j5`` is a variable named ``j5``.
 Write ``j*5`` explicitly if needed.
 
 The displayed imaginary-unit symbol is configurable in
-:menuselection:`Settings --> Results --> Imaginary Unit`.
+:menuselection:`Settings... --> Results --> Complex Numbers --> Imaginary unit`.
 The displayed complex form is configurable in
-:menuselection:`Settings --> Results --> Complex Form`.
+:menuselection:`Settings... --> Results --> Complex Numbers --> Complex form`.
 
 You can enter complex numbers in phasor notation with ``∠``. The expression
 ``r ∠ θ`` is interpreted as ``r * cis(θ)``. The phase follows the current angle

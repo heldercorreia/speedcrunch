@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "gui/settingsdialog.h"
 #include "core/numberformatter.h"
 #include "core/mathdsl.h"
 #include "core/processlaunch.h"
@@ -141,11 +142,6 @@ void TestSettingsUi::skip_clear_session_confirmation_is_shared_and_resets()
     QVERIFY(action && secondAction);
     QVERIFY(action->isCheckable());
     QVERIFY(!action->isChecked());
-    QMenu* settingsMenu = menuWithTitle(first.menuBar(), QStringLiteral("Se&ttings"));
-    QVERIFY(settingsMenu);
-    QMenu* resultsMenu = directSubmenuWithTitle(settingsMenu, QStringLiteral("&Results"));
-    QVERIFY(resultsMenu);
-    QVERIFY(resultsMenu->actions().contains(action));
     Editor* editor = first.findChild<Editor*>();
     QVERIFY(editor);
     editor->setText(QStringLiteral("unfinished expression"));
@@ -314,7 +310,7 @@ void TestSettingsUi::system_color_mode_actions_update_windows_and_preserve_theme
     const QStringList labels {QStringLiteral("Follow System"), QStringLiteral("Light"),
                               QStringLiteral("Dark")};
     for (int mode : {1, 2, 0}) {
-        auto* menu = first.findChild<QMenu*>(QStringLiteral("SystemColorModeMenu"));
+        auto* menu = first.findChild<QActionGroup*>(QStringLiteral("SystemColorModeActions"));
         QVERIFY(menu);
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
         QVERIFY(!menu->menuAction()->isVisible());
@@ -331,7 +327,7 @@ void TestSettingsUi::system_color_mode_actions_update_windows_and_preserve_theme
         QCoreApplication::processEvents();
         MainWindow third(false);
         for (MainWindow* window : {&first, &second, &third}) {
-            auto* choices = window->findChild<QMenu*>(QStringLiteral("SystemColorModeMenu"));
+            auto* choices = window->findChild<QActionGroup*>(QStringLiteral("SystemColorModeActions"));
             QVERIFY(choices);
             for (QAction* action : choices->actions())
                 QCOMPARE(action->isChecked(), action->data().toInt() == mode);
@@ -387,7 +383,7 @@ void TestSettingsUi::system_color_mode_updates_native_palettes()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* menu = window.findChild<QMenu*>(QStringLiteral("SystemColorModeMenu"));
+    auto* menu = window.findChild<QActionGroup*>(QStringLiteral("SystemColorModeActions"));
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ConstantsDock"));
     auto* status = window.findChild<QStatusBar*>();
     QVERIFY(menu);
@@ -475,7 +471,7 @@ void TestSettingsUi::system_color_mode_refreshes_controls_without_platform_notif
         source.setColor(QPalette::WindowText, mode == 1 ? Qt::black : Qt::white);
         QApplication::setPalette(source);
         QCoreApplication::processEvents();
-        auto* menu = first.findChild<QMenu*>(QStringLiteral("SystemColorModeMenu"));
+        auto* menu = first.findChild<QActionGroup*>(QStringLiteral("SystemColorModeActions"));
         QVERIFY(menu);
         for (QAction* action : menu->actions()) {
             if (action->data().toInt() == mode)
@@ -536,10 +532,12 @@ void TestSettingsUi::system_color_mode_replaces_stale_fusion_palette_and_release
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* menu = window.findChild<QMenu*>(QStringLiteral("SystemColorModeMenu"));
+    auto* menu = window.findChild<QActionGroup*>(QStringLiteral("SystemColorModeActions"));
+    QMenu* viewMenu = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ConstantsDock"));
     auto* status = window.findChild<QStatusBar*>();
     QVERIFY(menu);
+    QVERIFY(viewMenu);
     QVERIFY(dock);
     QVERIFY(status);
     auto* editor = window.findChild<Editor*>();
@@ -556,7 +554,7 @@ void TestSettingsUi::system_color_mode_replaces_stale_fusion_palette_and_release
         }
         const QColor expected = mode == 1 ? QColor("#eeeeee") : QColor("#202020");
         QTRY_COMPARE(QApplication::palette().color(QPalette::Window), expected);
-        QTRY_COMPARE(menu->palette().color(QPalette::Window), expected);
+        QTRY_COMPARE(viewMenu->palette().color(QPalette::Window), expected);
         QTRY_COMPARE(dock->palette().color(QPalette::Window), expected);
         QTRY_COMPARE(status->palette().color(QPalette::Window), expected);
         QCOMPARE(editor->palette().color(QPalette::Base), editorBackground);
@@ -1906,13 +1904,13 @@ void TestSettingsUi::appearance_defaults_select_classic_styles()
     QCOMPARE(settings->keypadAppearance, Settings::KeypadAppearanceClassic);
 
     MainWindow window(false);
-    for (const QString& name : {QStringLiteral("MenuAppearanceMenu"),
-                                QStringLiteral("DockAppearanceMenu"),
-                                QStringLiteral("StatusBarAppearanceMenu"),
-                                QStringLiteral("ToolTipAppearanceMenu"),
-                                QStringLiteral("EditorDisplayStyleMenu"),
-                                QStringLiteral("KeypadAppearanceMenu")}) {
-        auto* menu = window.findChild<QMenu*>(name);
+    for (const QString& name : {QStringLiteral("MenuAppearanceActions"),
+                                QStringLiteral("DockAppearanceActions"),
+                                QStringLiteral("StatusBarAppearanceActions"),
+                                QStringLiteral("ToolTipAppearanceActions"),
+                                QStringLiteral("EditorDisplayStyleActions"),
+                                QStringLiteral("KeypadAppearanceActions")}) {
+        auto* menu = window.findChild<QActionGroup*>(name);
         QVERIFY(menu);
         QVERIFY2(menu->actions().at(0)->isChecked(), qPrintable(name));
         QVERIFY2(!menu->actions().at(1)->isChecked(), qPrintable(name));
@@ -1947,7 +1945,7 @@ void TestSettingsUi::appearance_presets_identify_saved_combinations()
     settings->load();
 
     MainWindow window(false);
-    auto* presets = window.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = window.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     QCOMPARE(presets->actions().size(), 4);
     QCOMPARE(presets->actions().at(0)->isChecked(), combination == 63);
@@ -1964,14 +1962,6 @@ void TestSettingsUi::appearance_presets_identify_saved_combinations()
     QCOMPARE(settings->keypadAppearance, keypad);
     QCOMPARE(settings->toolTipAppearance, toolTips);
 
-    QMenu* appearance = nullptr;
-    for (QMenu* menu : window.findChildren<QMenu*>()) {
-        if (menu->actions().contains(presets->menuAction()))
-            appearance = menu;
-    }
-    QVERIFY(appearance);
-    QCOMPARE(appearance->actions().indexOf(presets->menuAction()), 1);
-    QVERIFY(appearance->actions().first()->text().contains(QStringLiteral("Theme")));
 }
 
 void TestSettingsUi::appearance_presets_apply_to_all_windows_and_preserve_preferences()
@@ -2003,28 +1993,26 @@ void TestSettingsUi::appearance_presets_apply_to_all_windows_and_preserve_prefer
     }
 
     for (int preset : {0, 1, 0, 1}) {
-        auto* presets = (preset == 0 ? &first : &second)->findChild<QMenu*>(
-            QStringLiteral("AppearancePresetMenu"));
+        auto* presets = (preset == 0 ? &first : &second)->findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
         QVERIFY(presets);
         presets->actions().at(preset)->trigger();
         for (MainWindow* window : {&first, &second}) {
-            auto* choices = window->findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+            auto* choices = window->findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
             QVERIFY(choices->actions().at(preset)->isChecked());
             QVERIFY(!choices->actions().at(2)->isChecked());
             QVERIFY(!choices->actions().at(3)->isChecked());
-            for (const QString& name : {QStringLiteral("MenuAppearanceMenu"),
-                                        QStringLiteral("DockAppearanceMenu"),
-                                        QStringLiteral("StatusBarAppearanceMenu"),
-                                        QStringLiteral("ToolTipAppearanceMenu"),
-                                        QStringLiteral("EditorDisplayStyleMenu"),
-                                        QStringLiteral("KeypadAppearanceMenu")}) {
-                auto* menu = window->findChild<QMenu*>(name);
+            for (const QString& name : {QStringLiteral("MenuAppearanceActions"),
+                                        QStringLiteral("DockAppearanceActions"),
+                                        QStringLiteral("StatusBarAppearanceActions"),
+                                        QStringLiteral("ToolTipAppearanceActions"),
+                                        QStringLiteral("EditorDisplayStyleActions"),
+                                        QStringLiteral("KeypadAppearanceActions")}) {
+                auto* menu = window->findChild<QActionGroup*>(name);
                 QVERIFY(menu);
                 QVERIFY2(menu->actions().at(preset)->isChecked(), qPrintable(name));
                 QVERIFY2(!menu->actions().at(1 - preset)->isChecked(), qPrintable(name));
             }
-            auto* keypadMenu = window->findChild<QMenu*>(QStringLiteral("KeypadAppearanceMenu"));
-            QMenu* zoom = keypadMenu->actions().last()->menu();
+            QMenu* zoom = window->findChild<QMenu*>(QStringLiteral("KeypadZoomMenu"));
             QVERIFY(zoom);
             // View actions mirror the active window into every menu copy.
             QEvent activation(QEvent::WindowActivate);
@@ -2051,7 +2039,7 @@ void TestSettingsUi::appearance_presets_apply_to_all_windows_and_preserve_prefer
     settings->save();
     settings->load();
     MainWindow third(false);
-    auto* presets = third.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = third.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     QVERIFY(presets->actions().at(1)->isChecked());
 }
@@ -2060,12 +2048,12 @@ void TestSettingsUi::appearance_presets_track_individual_changes_data()
 {
     QTest::addColumn<QString>("menuName");
     QTest::addColumn<int>("preset");
-    for (const QString& name : {QStringLiteral("MenuAppearanceMenu"),
-                                QStringLiteral("DockAppearanceMenu"),
-                                QStringLiteral("StatusBarAppearanceMenu"),
-                                QStringLiteral("ToolTipAppearanceMenu"),
-                                QStringLiteral("EditorDisplayStyleMenu"),
-                                QStringLiteral("KeypadAppearanceMenu")}) {
+    for (const QString& name : {QStringLiteral("MenuAppearanceActions"),
+                                QStringLiteral("DockAppearanceActions"),
+                                QStringLiteral("StatusBarAppearanceActions"),
+                                QStringLiteral("ToolTipAppearanceActions"),
+                                QStringLiteral("EditorDisplayStyleActions"),
+                                QStringLiteral("KeypadAppearanceActions")}) {
         for (int preset : {0, 1})
             QTest::newRow(qPrintable(name + QString::number(preset))) << name << preset;
     }
@@ -2078,16 +2066,16 @@ void TestSettingsUi::appearance_presets_track_individual_changes()
     MainWindowStateGuard guard;
     MainWindow first(false);
     MainWindow second(false);
-    auto* presets = first.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = first.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     presets->actions().at(preset)->trigger();
-    auto* individual = second.findChild<QMenu*>(menuName);
+    auto* individual = second.findChild<QActionGroup*>(menuName);
     QVERIFY(individual);
     individual->actions().at(1 - preset)->trigger();
     // Classic with SpeedCrunch-themed docks is the Hybrid preset.
-    const bool hybrid = preset == 0 && menuName == QLatin1String("DockAppearanceMenu");
+    const bool hybrid = preset == 0 && menuName == QLatin1String("DockAppearanceActions");
     for (MainWindow* window : {&first, &second}) {
-        auto* choices = window->findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+        auto* choices = window->findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
         QVERIFY(!choices->actions().at(0)->isChecked());
         QVERIFY(!choices->actions().at(1)->isChecked());
         QCOMPARE(choices->actions().at(2)->isChecked(), hybrid);
@@ -2095,7 +2083,7 @@ void TestSettingsUi::appearance_presets_track_individual_changes()
     }
     individual->actions().at(preset)->trigger();
     for (MainWindow* window : {&first, &second}) {
-        auto* choices = window->findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+        auto* choices = window->findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
         QVERIFY(choices->actions().at(preset)->isChecked());
         QVERIFY(!choices->actions().at(3)->isChecked());
     }
@@ -2147,7 +2135,7 @@ void TestSettingsUi::appearance_presets_follow_settings_reset()
     MainWindowStateGuard guard;
     MainWindow first(false);
     MainWindow second(false);
-    auto* presets = first.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = first.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     presets->actions().at(1)->trigger();
     auto* reset = first.findChild<QAction*>(QStringLiteral("ResetAllSettingsAction"));
@@ -2159,7 +2147,7 @@ void TestSettingsUi::appearance_presets_follow_settings_reset()
     });
     reset->trigger();
     for (MainWindow* window : {&first, &second}) {
-        auto* choices = window->findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+        auto* choices = window->findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
         // Reset applies the same Classic preset as a first launch.
         QVERIFY(choices->actions().at(0)->isChecked());
         QVERIFY(!choices->actions().at(1)->isChecked());
@@ -2216,7 +2204,7 @@ void TestSettingsUi::appearance_presets_default_to_classic_on_first_launch_only(
                  firstLaunch ? Settings::KeypadAppearanceClassic : Settings::KeypadAppearanceModern);
     }
     MainWindow window(false);
-    auto* presets = window.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = window.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     QCOMPARE(presets->actions().at(0)->isChecked(), firstLaunch);
     QCOMPARE(presets->actions().at(1)->isChecked(), !firstLaunch);
@@ -2228,7 +2216,7 @@ void TestSettingsUi::appearance_presets_hybrid_mixes_classic_and_modern_choices(
     Settings* settings = guard.settings;
     MainWindow first(false);
     MainWindow second(false);
-    auto* presets = first.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* presets = first.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     presets->actions().at(0)->trigger();
     presets->actions().at(2)->trigger();
@@ -2239,20 +2227,20 @@ void TestSettingsUi::appearance_presets_hybrid_mixes_classic_and_modern_choices(
     QCOMPARE(settings->editorDisplayStyle, Settings::EditorDisplayClassic);
     QCOMPARE(settings->keypadAppearance, Settings::KeypadAppearanceClassic);
     for (MainWindow* window : {&first, &second}) {
-        auto* choices = window->findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+        auto* choices = window->findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
         QVERIFY(!choices->actions().at(0)->isChecked());
         QVERIFY(!choices->actions().at(1)->isChecked());
         QVERIFY(choices->actions().at(2)->isChecked());
         QVERIFY(!choices->actions().at(3)->isChecked());
-        auto* docks = window->findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+        auto* docks = window->findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
         QVERIFY(docks);
         QVERIFY(docks->actions().at(1)->isChecked());
-        for (const QString& name : {QStringLiteral("MenuAppearanceMenu"),
-                                    QStringLiteral("StatusBarAppearanceMenu"),
-                                    QStringLiteral("ToolTipAppearanceMenu"),
-                                    QStringLiteral("EditorDisplayStyleMenu"),
-                                    QStringLiteral("KeypadAppearanceMenu")}) {
-            auto* menu = window->findChild<QMenu*>(name);
+        for (const QString& name : {QStringLiteral("MenuAppearanceActions"),
+                                    QStringLiteral("StatusBarAppearanceActions"),
+                                    QStringLiteral("ToolTipAppearanceActions"),
+                                    QStringLiteral("EditorDisplayStyleActions"),
+                                    QStringLiteral("KeypadAppearanceActions")}) {
+            auto* menu = window->findChild<QActionGroup*>(name);
             QVERIFY(menu);
             QVERIFY2(menu->actions().at(0)->isChecked(), qPrintable(name));
         }
@@ -2260,7 +2248,7 @@ void TestSettingsUi::appearance_presets_hybrid_mixes_classic_and_modern_choices(
     settings->save();
     settings->load();
     MainWindow third(false);
-    auto* restored = third.findChild<QMenu*>(QStringLiteral("AppearancePresetMenu"));
+    auto* restored = third.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(restored);
     QVERIFY(restored->actions().at(2)->isChecked());
 }
@@ -2271,7 +2259,7 @@ void TestSettingsUi::tooltip_appearance_switches_result_preview_colors()
     MainWindow window(false);
     auto* popup = window.findChild<QLabel*>(QStringLiteral("EditorStatePopup"));
     QVERIFY(popup);
-    auto* toolTips = window.findChild<QMenu*>(QStringLiteral("ToolTipAppearanceMenu"));
+    auto* toolTips = window.findChild<QActionGroup*>(QStringLiteral("ToolTipAppearanceActions"));
     QVERIFY(toolTips);
     QCOMPARE(toolTips->actions().size(), 2);
     QVERIFY(toolTips->actions().at(1)->isChecked());
@@ -2337,7 +2325,7 @@ void TestSettingsUi::tooltip_appearance_switches_completion_popup_colors()
     };
 #endif
 
-    auto* toolTips = window.findChild<QMenu*>(QStringLiteral("ToolTipAppearanceMenu"));
+    auto* toolTips = window.findChild<QActionGroup*>(QStringLiteral("ToolTipAppearanceActions"));
     QVERIFY(toolTips);
     toolTips->actions().at(0)->trigger();
     const QPalette system = QApplication::palette(functions);
@@ -2923,6 +2911,7 @@ void TestSettingsUi::user_definitions_menu_opens_working_dialog_data()
     QTest::newRow("validate") << QStringLiteral("Validate");
     QTest::newRow("apply") << QStringLiteral("Apply");
     QTest::newRow("ok") << QStringLiteral("OK");
+    QTest::newRow("ok-with-errors") << QStringLiteral("OK with errors");
 }
 
 void TestSettingsUi::user_definitions_menu_opens_working_dialog()
@@ -2955,7 +2944,10 @@ void TestSettingsUi::user_definitions_menu_opens_working_dialog()
     Q_UNUSED(restoreDefinitions);
 
     const QString original = QStringLiteral("dialogexisting=7");
-    const QString edited = QStringLiteral("dialogvalue=42\ndialogfunction(x)=x+1\n[dialogunit]=[metre]\n1+1");
+    // The last line has an error.
+    const QString withError = QStringLiteral("dialogvalue=42\ndialogfunction(x)=x+1\n[dialogunit]=[metre]\n1+1");
+    const bool keepsError = operation == QLatin1String("Validate") || operation == QLatin1String("OK with errors");
+    const QString edited = keepsError ? withError : withError.section(QLatin1Char('\n'), 0, 2);
     settings->startupUserDefinitions = original;
     UserDefinitions::saveFrom(settings);
     QVERIFY2(QFileInfo::exists(definitionsPath), qPrintable(definitionsPath));
@@ -2968,48 +2960,66 @@ void TestSettingsUi::user_definitions_menu_opens_working_dialog()
     const Evaluator* evaluator = display->session()->evaluator();
     QVERIFY(evaluator->hasVariable(QStringLiteral("dialogexisting")));
 
-    QMenu* settingsMenu = menuWithTitle(window.menuBar(), QStringLiteral("Se&ttings"));
-    QVERIFY(settingsMenu != nullptr);
-    QAction* action = directMenuActionWithText(settingsMenu, QStringLiteral("User &Definitions..."));
+    // The Settings dialog opens the editor through this action.
+    QAction* action = nullptr;
+    for (QAction* candidate : window.findChildren<QAction*>()) {
+        if (candidate->property("keyBindingId").toString() == QLatin1String("sessionImportUserDefinitions"))
+            action = candidate;
+    }
     QVERIFY(action != nullptr);
+    QCOMPARE(action->text(), QStringLiteral("User &Definitions..."));
 
-    bool visitedDialog = false;
+    // The action opens the User Definitions section of the Settings dialog.
+    action->trigger();
+    SettingsDialog* dialog = nullptr;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<SettingsDialog*>(widget); candidate && candidate->isVisible())
+            dialog = candidate;
+    }
+    QVERIFY(dialog != nullptr);
+    const auto closeDialog = qScopeGuard([dialog]() {
+        if (dialog->isVisible())
+            dialog->reject();
+    });
+    QPlainTextEdit* editor = dialog->findChild<QPlainTextEdit*>(QStringLiteral("UserDefinitionsEditor"));
+    QPlainTextEdit* lineNumbers = dialog->findChild<QPlainTextEdit*>(QStringLiteral("UserDefinitionsLineNumbers"));
+    QDialogButtonBox* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+    QVERIFY(editor != nullptr && editor->isVisible());
+    QVERIFY(lineNumbers != nullptr);
+    QVERIFY(buttons != nullptr);
+    QCOMPARE(editor->toPlainText(), original);
+    editor->setPlainText(edited);
+    QCOMPARE(lineNumbers->toPlainText(), keepsError ? QStringLiteral("1\n2\n3\n4") : QStringLiteral("1\n2\n3"));
+
     bool visitedResults = false;
-    QTimer::singleShot(0, &window, [&]() {
-        QDialog* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        QVERIFY(dialog != nullptr);
-        const auto closeDialog = qScopeGuard([dialog]() {
-            if (dialog->isVisible())
-                dialog->reject();
+    if (operation == QLatin1String("Cancel")) {
+        buttons->button(QDialogButtonBox::Cancel)->click();
+    } else if (operation == QLatin1String("OK")) {
+        buttons->button(QDialogButtonBox::Ok)->click();
+    } else if (operation == QLatin1String("OK with errors")) {
+        // OK checks the definitions first. Errors keep the dialog open.
+        QTimer::singleShot(0, dialog, [&]() {
+            QMessageBox* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(message != nullptr);
+            const auto closeMessage = qScopeGuard([message]() { message->accept(); });
+            Q_UNUSED(closeMessage);
+            QCOMPARE(message->icon(), QMessageBox::Warning);
+            QVERIFY(message->informativeText().contains(QLatin1Char('4')));
+            visitedResults = true;
         });
-        Q_UNUSED(closeDialog);
-        QCOMPARE(dialog->windowTitle(), QStringLiteral("User Definitions"));
-        QPlainTextEdit* editor = dialog->findChild<QPlainTextEdit*>(QStringLiteral("UserDefinitionsEditor"));
-        QPlainTextEdit* lineNumbers = dialog->findChild<QPlainTextEdit*>(QStringLiteral("UserDefinitionsLineNumbers"));
-        QDialogButtonBox* buttons = dialog->findChild<QDialogButtonBox*>();
-        QVERIFY(editor != nullptr);
-        QVERIFY(lineNumbers != nullptr);
-        QVERIFY(buttons != nullptr);
-        QCOMPARE(editor->toPlainText(), original);
-        editor->setPlainText(edited);
-        QCOMPARE(lineNumbers->toPlainText(), QStringLiteral("1\n2\n3\n4"));
-        visitedDialog = true;
-
-        if (operation == QLatin1String("Cancel")) {
-            buttons->button(QDialogButtonBox::Cancel)->click();
-            return;
-        }
-        if (operation == QLatin1String("OK")) {
-            buttons->button(QDialogButtonBox::Ok)->click();
-            return;
-        }
-
-        QPushButton* operationButton = nullptr;
-        for (QAbstractButton* button : buttons->buttons()) {
-            if (button->text() == operation)
-                operationButton = qobject_cast<QPushButton*>(button);
-        }
-        QVERIFY(operationButton != nullptr);
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QVERIFY(dialog->isVisible());
+        QVERIFY(dialog->hasPendingChanges());
+        QCOMPARE(editor->textCursor().blockNumber(), 3);
+        buttons->button(QDialogButtonBox::Cancel)->click();
+    } else if (operation == QLatin1String("Apply")) {
+        buttons->button(QDialogButtonBox::Apply)->click();
+        QVERIFY(dialog->isVisible());
+        QVERIFY(evaluator->hasVariable(QStringLiteral("dialogvalue")));
+        QCOMPARE(settings->startupUserDefinitions, edited);
+        buttons->button(QDialogButtonBox::Ok)->click();
+    } else {
+        // Validate tries the definitions without applying them.
         QTimer::singleShot(0, dialog, [&]() {
             QMessageBox* results = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
             QVERIFY(results != nullptr);
@@ -3021,16 +3031,15 @@ void TestSettingsUi::user_definitions_menu_opens_working_dialog()
             QVERIFY(results->text().contains(QStringLiteral("Line numbers with errors: 4")));
             visitedResults = true;
         });
-        operationButton->click();
+        QPushButton* validate = dialog->findChild<QPushButton*>(QStringLiteral("ValidateUserDefinitionsButton"));
+        QVERIFY(validate != nullptr);
+        validate->click();
         QVERIFY(dialog->isVisible());
-        const bool applied = operation == QLatin1String("Apply");
-        QCOMPARE(evaluator->hasVariable(QStringLiteral("dialogvalue")), applied);
-        QCOMPARE(settings->startupUserDefinitions, applied ? edited : original);
-        buttons->button(applied ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
-    });
-    action->trigger();
-    QVERIFY(visitedDialog);
-    QCOMPARE(visitedResults, operation == QLatin1String("Validate") || operation == QLatin1String("Apply"));
+        QVERIFY(!evaluator->hasVariable(QStringLiteral("dialogvalue")));
+        QCOMPARE(settings->startupUserDefinitions, original);
+        buttons->button(QDialogButtonBox::Cancel)->click();
+    }
+    QCOMPARE(visitedResults, keepsError);
 
     const bool saved = operation == QLatin1String("OK") || operation == QLatin1String("Apply");
     QCOMPARE(evaluator->hasVariable(QStringLiteral("dialogvalue")), saved);
@@ -3230,8 +3239,13 @@ void TestSettingsUi::user_definitions_hint_follows_theme_contrast()
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     bool visitedDialog = false;
-    QTimer::singleShot(0, &window, [&]() {
-        QDialog* dialog = window.findChild<QDialog*>(QStringLiteral("UserDefinitionsDialog"));
+    // The editor is a section of the Settings dialog, which does not block.
+    const auto checkEditor = [&]() {
+        SettingsDialog* dialog = nullptr;
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            if (auto* candidate = qobject_cast<SettingsDialog*>(widget); candidate && candidate->isVisible())
+                dialog = candidate;
+        }
         QVERIFY(dialog != nullptr);
         const auto closeDialog = qScopeGuard([dialog]() { dialog->reject(); });
         Q_UNUSED(closeDialog);
@@ -3281,8 +3295,9 @@ void TestSettingsUi::user_definitions_hint_follows_theme_contrast()
         QVERIFY(QMetaObject::invokeMethod(&window, "colorSchemeChanged", Qt::DirectConnection));
         verifyHint(changedBackground);
         visitedDialog = true;
-    });
+    };
     QVERIFY(QMetaObject::invokeMethod(&window, "showUserDefinitionsImportDialog", Qt::DirectConnection));
+    checkEditor();
     QVERIFY(visitedDialog);
 }
 

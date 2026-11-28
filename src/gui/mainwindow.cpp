@@ -28,7 +28,7 @@
 #include "gui/genericdock.h"
 #include "gui/constantswidget.h"
 #include "gui/customkeypaddialog.h"
-#include "gui/keybindingsdialog.h"
+#include "gui/keybindingspage.h"
 #include "gui/dockcomboboxchevron.h"
 #include "gui/dockliststyle.h"
 #include "gui/editorutils.h"
@@ -81,6 +81,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QCheckBox>
+#include <QFocusFrame>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QCursor>
@@ -122,6 +123,7 @@
 #include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPixmap>
+#include <QRadioButton>
 #include <QPointer>
 #include <QProxyStyle>
 #include <QStyleFactory>
@@ -144,6 +146,8 @@
 #include <QStyleOptionComboBox>
 #include <QStyleOption>
 #include <QTabBar>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QToolButton>
 #include <QToolTip>
 #include <QWindow>
@@ -1265,6 +1269,1022 @@ ThemeScrollBarColors scrollBarColorsForSurfaceIndex(const GeneratedThemeSurfaces
     };
 }
 
+#if defined(Q_OS_MACOS)
+// Qt names the items of the macOS application menu itself, with the names of
+// older macOS versions, such as Preferences. Qt translates them only with its
+// own translations, which SpeedCrunch does not load. This gives the items the
+// names of the current macOS, translated with the rest of SpeedCrunch.
+class MacApplicationMenuTranslator : public QTranslator {
+public:
+    using QTranslator::QTranslator;
+
+    void retranslate()
+    {
+        // Settings has been the name since macOS 13.
+        const char* settingsText =
+            QOperatingSystemVersion::current() >= QOperatingSystemVersion::MacOSVentura
+            ? QT_TRANSLATE_NOOP("MacApplicationMenu", "Settings...")
+            : QT_TRANSLATE_NOOP("MacApplicationMenu", "Preferences...");
+        const std::pair<const char*, const char*> texts[] = {
+            {"About %1", QT_TRANSLATE_NOOP("MacApplicationMenu", "About %1")},
+            {"Preferences...", settingsText},
+            {"Services", QT_TRANSLATE_NOOP("MacApplicationMenu", "Services")},
+            {"Hide %1", QT_TRANSLATE_NOOP("MacApplicationMenu", "Hide %1")},
+            {"Hide Others", QT_TRANSLATE_NOOP("MacApplicationMenu", "Hide Others")},
+            {"Show All", QT_TRANSLATE_NOOP("MacApplicationMenu", "Show All")},
+            {"Quit %1", QT_TRANSLATE_NOOP("MacApplicationMenu", "Quit %1")}
+        };
+        m_texts.clear();
+        for (const auto& [qtText, text] : texts) {
+            m_texts.insert(QByteArray(qtText), QCoreApplication::translate("MacApplicationMenu", text)
+                .replace(QLatin1String("..."), UnicodeChars::HorizontalEllipsis));
+        }
+    }
+
+    QString translate(const char* context, const char* sourceText, const char* disambiguation,
+                      int n) const override
+    {
+        Q_UNUSED(disambiguation);
+        Q_UNUSED(n);
+        if (qstrcmp(context, "MAC_APPLICATION_MENU") != 0)
+            return QString();
+        return m_texts.value(QByteArray(sourceText));
+    }
+
+    bool isEmpty() const override
+    {
+        return false;
+    }
+
+private:
+    QHash<QByteArray, QString> m_texts;
+};
+#endif
+
+// The theme page of the Settings dialog: lists of light and dark themes, a
+// preview, the colors of a custom theme, and Import and Export. Like the other
+// settings, a new theme waits for OK or Apply.
+class ThemeSettingsPage : public SettingsPageWidget {
+public:
+    struct PreviewMetrics {
+        int scrollBarWidth = 0;
+        // The space around the line of the expression editor.
+        int editorPadding = 0;
+    };
+
+    ThemeSettingsPage(const PreviewMetrics& metrics, std::function<void()> applyToWindows,
+                      QWidget* parent = nullptr)
+        : SettingsPageWidget(parent)
+        , m_metrics(metrics)
+        , m_applyToWindows(std::move(applyToWindows))
+        , m_roleEntries(ColorScheme::roleNames())
+    {
+        setObjectName(QStringLiteral("ThemeSettingsPage"));
+
+        auto* lightThemesGroup = new QGroupBox(MainWindow::tr("Light Themes"), this);
+        auto* lightThemesLayout = new QVBoxLayout(lightThemesGroup);
+        m_lightList = new QListWidget(lightThemesGroup);
+        m_lightList->setObjectName(QStringLiteral("LightThemeList"));
+        lightThemesLayout->addWidget(m_lightList);
+
+        auto* darkThemesGroup = new QGroupBox(MainWindow::tr("Dark Themes"), this);
+        auto* darkThemesLayout = new QVBoxLayout(darkThemesGroup);
+        m_darkList = new QListWidget(darkThemesGroup);
+        m_darkList->setObjectName(QStringLiteral("DarkThemeList"));
+        darkThemesLayout->addWidget(m_darkList);
+
+        auto* importButton = new QPushButton(MainWindow::tr("Import..."), this);
+        importButton->setObjectName(QStringLiteral("ImportThemeButton"));
+        importButton->setAutoDefault(false);
+        auto* exportButton = new QPushButton(MainWindow::tr("Export..."), this);
+        exportButton->setObjectName(QStringLiteral("ExportThemeButton"));
+        exportButton->setAutoDefault(false);
+        auto* fileButtons = new QHBoxLayout;
+        fileButtons->addWidget(importButton);
+        fileButtons->addWidget(exportButton);
+        fileButtons->addStretch();
+
+        auto* themesColumn = new QVBoxLayout;
+        themesColumn->addWidget(lightThemesGroup);
+        themesColumn->addWidget(darkThemesGroup);
+        themesColumn->addLayout(fileButtons);
+        themesColumn->addStretch();
+
+        auto* previewGroup = new QGroupBox(MainWindow::tr("Preview"), this);
+        auto* previewGroupLayout = new QVBoxLayout(previewGroup);
+        m_previewWidget = new QWidget(previewGroup);
+        m_previewWidget->setObjectName(QStringLiteral("ThemePreview"));
+        auto* previewLayout = new QVBoxLayout(m_previewWidget);
+        previewLayout->setContentsMargins(0, 0, 0, 0);
+        previewLayout->setSpacing(0);
+
+        auto* mainPreviewWidget = new QWidget(m_previewWidget);
+        auto* mainPreviewLayout = new QHBoxLayout(mainPreviewWidget);
+        mainPreviewLayout->setContentsMargins(0, 0, 0, 0);
+        mainPreviewLayout->setSpacing(0);
+        m_preview = new QPlainTextEdit(mainPreviewWidget);
+        m_preview->setReadOnly(true);
+        m_preview->setFrameShape(QFrame::NoFrame);
+        m_preview->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_preview->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_preview->setPlainText(
+            QStringLiteral("cos(2 · π + (3 / 2) · π)\n"
+                           "= 0.98512127610111389784\n"
+                           "\n"
+                           "average({1;2;3;4;5}) ? Calculate the average of the list\n"
+                           "= 3\n"
+                           "\n"
+                           "distance = 42 [km] + 195 [m] → [km] ? Marathon distance\n"
+                           "= 42.195 km"));
+        m_previewHighlighter = new SyntaxHighlighter(m_preview);
+        m_previewScrollbarTrack = new QWidget(mainPreviewWidget);
+        m_previewScrollbarTrack->setFixedWidth(m_metrics.scrollBarWidth > 0
+            ? m_metrics.scrollBarWidth
+            : m_previewScrollbarTrack->style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+        auto* previewScrollbarLayout = new QVBoxLayout(m_previewScrollbarTrack);
+        previewScrollbarLayout->setContentsMargins(0, 0, 0, 0);
+        previewScrollbarLayout->setSpacing(0);
+        m_previewScrollbar = new QWidget(m_previewScrollbarTrack);
+        m_previewScrollbar->setFixedHeight(28);
+        previewScrollbarLayout->addWidget(m_previewScrollbar);
+        previewScrollbarLayout->addStretch();
+        mainPreviewLayout->addWidget(m_preview);
+        mainPreviewLayout->addWidget(m_previewScrollbarTrack);
+        previewLayout->addWidget(mainPreviewWidget);
+
+        m_editorPreview = new Editor(m_previewWidget);
+        m_editorPreview->setReadOnly(true);
+        m_editorPreview->setFrameShape(QFrame::NoFrame);
+        m_editorPreview->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_editorPreview->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_editorPreview->setText(QStringLiteral("sqrt(144) + sin(π / 2)"));
+        m_editorPreview->setCustomCursorVisible(true);
+        previewLayout->addWidget(m_editorPreview);
+        previewGroupLayout->addWidget(m_previewWidget);
+
+        auto* rolesGroup = new QGroupBox(MainWindow::tr("Colors"), this);
+        auto* roleLayout = new QGridLayout(rolesGroup);
+        roleLayout->setHorizontalSpacing(10);
+        roleLayout->setVerticalSpacing(6);
+        int roleIndex = 0;
+        constexpr int roleRowsPerColumn = 6;
+        for (const auto& roleEntry : std::as_const(m_roleEntries)) {
+            const ColorScheme::Role role = roleEntry.second;
+            auto* roleLabel = new QLabel(colorSchemeRoleLabel(role), rolesGroup);
+            auto* colorButton = new QPushButton(rolesGroup);
+            colorButton->setObjectName(QStringLiteral("ThemeColorButton_%1").arg(roleEntry.first));
+            colorButton->setAutoDefault(false);
+            colorButton->setAccessibleName(colorSchemeRoleLabel(role));
+            m_roleButtons.insert(role, colorButton);
+            const int row = roleIndex % roleRowsPerColumn;
+            const int column = (roleIndex / roleRowsPerColumn) * 2;
+            roleLayout->addWidget(colorButton, row, column);
+            roleLayout->addWidget(roleLabel, row, column + 1);
+            connect(colorButton, &QPushButton::clicked, this, [this, role]() { chooseColor(role); });
+            ++roleIndex;
+        }
+        roleLayout->setColumnStretch(roleLayout->columnCount(), 1);
+
+        auto* previewColumn = new QVBoxLayout;
+        previewColumn->addWidget(previewGroup);
+        previewColumn->addWidget(rolesGroup);
+        previewColumn->addStretch();
+
+        auto* layout = new QHBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addLayout(themesColumn, 2);
+        layout->addLayout(previewColumn, 3);
+
+        for (QListWidget* list : {m_lightList, m_darkList}) {
+            connect(list, &QListWidget::itemPressed, this, [this, list](QListWidgetItem*) {
+                if (list->verticalScrollBar() != nullptr)
+                    m_pressedScrollValues.insert(list, list->verticalScrollBar()->value());
+            });
+            connect(list, &QListWidget::itemClicked, this, [this, list](QListWidgetItem*) {
+                restorePressedScroll(list);
+            });
+            // Clearing a selection leaves the current item in place, so selecting
+            // that same theme again must update the preview even when the
+            // current item stays.
+            connect(list, &QListWidget::itemSelectionChanged, this, [this, list]() {
+                QListWidget* other = list == m_lightList ? m_darkList : m_lightList;
+                handleThemeSelection(list, other, list->selectedItems().value(0));
+            });
+        }
+        connect(importButton, &QPushButton::clicked, this, [this]() { importTheme(); });
+        connect(exportButton, &QPushButton::clicked, this, [this]() { exportTheme(); });
+
+        loadFromSettings();
+    }
+
+    bool hasPendingChanges() const override
+    {
+        if (m_isCustomScheme || m_selectedSchemeName.isEmpty())
+            return m_customEdited || m_loadedChoice != QLatin1String("Custom");
+        return m_selectedSchemeName != m_loadedChoice;
+    }
+
+    bool applyChanges() override
+    {
+        Settings* settings = Settings::instance();
+        if (m_isCustomScheme || m_selectedSchemeName.isEmpty()) {
+            settings->customColorSchemeJson =
+                QString::fromUtf8(QJsonDocument(colorSchemeJsonObject()).toJson(QJsonDocument::Compact));
+            settings->colorScheme = QStringLiteral("Custom");
+        } else {
+            settings->colorScheme = m_selectedSchemeName;
+        }
+        m_loadedChoice = settings->colorScheme;
+        m_loadedCustomJson = settings->customColorSchemeJson;
+        m_customEdited = false;
+        if (m_applyToWindows)
+            m_applyToWindows();
+        emit pendingChangesChanged();
+        return true;
+    }
+
+    void discardChanges() override
+    {
+        loadFromSettings();
+        emit pendingChangesChanged();
+    }
+
+    void refresh() override
+    {
+        // Follow a theme changed elsewhere, such as by Reset All Settings.
+        const Settings* settings = Settings::instance();
+        if (hasPendingChanges())
+            return;
+        if (settings->colorScheme != m_loadedChoice
+                || (m_loadedChoice == QLatin1String("Custom")
+                    && settings->customColorSchemeJson != m_loadedCustomJson)) {
+            loadFromSettings();
+        }
+    }
+
+    void updateFromDialog(const SettingsDialog& dialog) override
+    {
+        // The preview shows the font that waits for Apply too.
+        const QString fontText = dialog.value(QStringLiteral("displayFont")).toString();
+        if (fontText.isEmpty() || fontText == m_previewFontText)
+            return;
+        m_previewFontText = fontText;
+        QFont font;
+        font.fromString(fontText);
+        m_preview->setFont(font);
+        m_editorPreview->setFont(font);
+        m_editorPreview->setFixedHeight(QFontMetrics(font).lineSpacing() + m_metrics.editorPadding);
+    }
+
+    bool search(const QStringList& words, const QString& context) override
+    {
+        bool found = false;
+        for (QListWidget* list : {m_lightList, m_darkList}) {
+            for (int row = 0; row < list->count(); ++row) {
+                QListWidgetItem* item = list->item(row);
+                const bool matches = matchesSearch(item->text(), words, context);
+                item->setHidden(!words.isEmpty() && !matches);
+                found = found || matches;
+            }
+        }
+        return found;
+    }
+
+    void focusFirstMatch() override
+    {
+        for (QListWidget* list : {m_lightList, m_darkList}) {
+            for (int row = 0; row < list->count(); ++row) {
+                if (!list->item(row)->isHidden()) {
+                    list->setCurrentRow(row, QItemSelectionModel::NoUpdate);
+                    list->setFocus(Qt::OtherFocusReason);
+                    return;
+                }
+            }
+        }
+    }
+
+private:
+    void loadFromSettings()
+    {
+        const Settings* settings = Settings::instance();
+        m_loadedChoice = settings->colorScheme;
+        m_loadedCustomJson = settings->customColorSchemeJson;
+        m_customEdited = false;
+        m_selectedSchemeName = settings->colorScheme == QLatin1String("Custom")
+            ? QString() : settings->colorScheme;
+        m_isCustomScheme = m_selectedSchemeName.isEmpty();
+        ColorScheme scheme = ColorScheme::loadByName(settings->colorScheme);
+        if (!scheme.isValid())
+            scheme = ColorScheme(QJsonDocument::fromJson(settings->customColorSchemeJson.toUtf8()));
+        if (!scheme.isValid())
+            scheme = ColorScheme::loadByName(QStringLiteral("Terminal"));
+        if (!scheme.isValid())
+            scheme = ColorScheme(QJsonDocument(QJsonObject()));
+        setColorsFromScheme(scheme);
+        applyColorsToControls();
+        applyPreview();
+        populateThemeLists();
+    }
+
+    void setColorsFromScheme(const ColorScheme& scheme)
+    {
+        for (const auto& roleEntry : std::as_const(m_roleEntries))
+            m_colorsByRole[roleEntry.second] = scheme.colorForRole(roleEntry.second);
+        m_primaryColorExplicit = scheme.hasColorForRole(ColorScheme::Primary);
+        if (!m_primaryColorExplicit) {
+            const QColor generatedPrimary =
+                generatePrimaryFromBackground(m_colorsByRole.value(ColorScheme::Background));
+            if (generatedPrimary.isValid())
+                m_colorsByRole[ColorScheme::Primary] = generatedPrimary;
+        }
+    }
+
+    QJsonObject colorSchemeJsonObject() const
+    {
+        QJsonObject object;
+        object.insert(QStringLiteral("$schema"), QString::fromLatin1(ColorScheme::SchemaDraft));
+        object.insert(QStringLiteral("$id"), QString::fromLatin1(ColorScheme::SchemaId));
+        for (const auto& roleEntry : std::as_const(m_roleEntries)) {
+            if (roleEntry.second == ColorScheme::Primary && !m_primaryColorExplicit)
+                continue;
+            object.insert(roleEntry.first, m_colorsByRole.value(roleEntry.second).name());
+        }
+        return object;
+    }
+
+    void applyColorsToControls()
+    {
+        for (const auto& roleEntry : std::as_const(m_roleEntries))
+            updateColorButtonStyle(m_roleButtons.value(roleEntry.second),
+                                   m_colorsByRole.value(roleEntry.second));
+    }
+
+    void applyPreview()
+    {
+        const ColorScheme scheme = ColorScheme::fromJsonObject(colorSchemeJsonObject());
+        const GeneratedThemeSurfaces surfaces = generatedSurfaceColorsForScheme(scheme);
+        m_previewWidget->setAutoFillBackground(true);
+        m_previewWidget->setAttribute(Qt::WA_StyledBackground, true);
+        m_previewWidget->setStyleSheet(QStringLiteral("QWidget#ThemePreview { background-color: %1; }")
+                                           .arg(surfaces.result.background.name()));
+        m_previewHighlighter->setColorScheme(ColorScheme::fromJsonObject(scheme.toJsonObject()));
+        const QPalette resultPalette = paletteForThemeSurface(m_preview->palette(), surfaces.result);
+        m_preview->setPalette(resultPalette);
+        m_preview->viewport()->setPalette(resultPalette);
+        m_preview->setStyleSheet(QStringLiteral("QPlainTextEdit { background-color: %1; color: %2; }")
+                                     .arg(surfaces.result.background.name(),
+                                          surfaces.result.foreground.name()));
+        m_previewHighlighter->rehighlight();
+        const ThemeScrollBarColors resultScrollBars = scrollBarColorsForSurfaceIndex(surfaces, 1);
+        m_previewScrollbarTrack->setStyleSheet(QStringLiteral("background-color: %1;")
+                                                   .arg(resultScrollBars.track.name()));
+        m_previewScrollbar->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 4px;")
+                                              .arg(resultScrollBars.thumb.name()));
+
+        m_editorPreview->setThemeSurfaceColor(surfaces.editorAndLists.background,
+                                              surfaces.result.background);
+        m_editorPreview->setThemePreviewColorScheme(scheme);
+        m_editorPreview->setThemePrimaryColor(surfaces.primary.background, true);
+        m_editorPreview->setCustomCursorVisible(true);
+        m_editorPreview->rehighlight();
+    }
+
+    void restoreScroll(QListWidget* list, int scrollValue)
+    {
+        if (list == nullptr || list->verticalScrollBar() == nullptr)
+            return;
+        list->verticalScrollBar()->setValue(scrollValue);
+        QPointer<QListWidget> guardedList(list);
+        QTimer::singleShot(0, this, [guardedList, scrollValue]() {
+            if (guardedList != nullptr && guardedList->verticalScrollBar() != nullptr)
+                guardedList->verticalScrollBar()->setValue(scrollValue);
+        });
+    }
+
+    void restorePressedScroll(QListWidget* list)
+    {
+        if (m_pressedScrollValues.contains(list))
+            restoreScroll(list, m_pressedScrollValues.take(list));
+    }
+
+    void clearSelection(QListWidget* list)
+    {
+        const int scrollValue = list->verticalScrollBar() ? list->verticalScrollBar()->value() : 0;
+        const QSignalBlocker blocker(list);
+        list->clearSelection();
+        restoreScroll(list, scrollValue);
+    }
+
+    void populateThemeList(QListWidget* list, ColorSchemeFilter filter, const QStringList& schemeNames)
+    {
+        const QSignalBlocker blocker(list);
+        list->clear();
+        for (const QString& schemeName : schemeNames) {
+            const ColorScheme scheme = ColorScheme::loadByName(schemeName);
+            if (!scheme.isValid() || !colorSchemeMatchesFilter(scheme, filter))
+                continue;
+            auto* item = new QListWidgetItem(colorSchemeDisplayName(schemeName, scheme), list);
+            item->setData(Qt::UserRole, schemeName);
+        }
+        const int visibleRows = qMin(list->count(), 7);
+        const int rowHeight = list->sizeHintForRow(0) > 0
+            ? list->sizeHintForRow(0) : list->fontMetrics().height() + 6;
+        list->setMaximumHeight(rowHeight * visibleRows + list->frameWidth() * 2);
+    }
+
+    bool showSelectedTheme(QListWidget* list)
+    {
+        if (m_selectedSchemeName.isEmpty())
+            return false;
+        for (int row = 0; row < list->count(); ++row) {
+            QListWidgetItem* item = list->item(row);
+            if (item->data(Qt::UserRole).toString() != m_selectedSchemeName)
+                continue;
+            const QSignalBlocker blocker(list);
+            list->setCurrentItem(item);
+            item->setSelected(true);
+            list->scrollToItem(item);
+            return true;
+        }
+        return false;
+    }
+
+    void populateThemeLists()
+    {
+        const QStringList schemeNames = ColorScheme::enumerate();
+        populateThemeList(m_lightList, ColorSchemeFilter::Light, schemeNames);
+        populateThemeList(m_darkList, ColorSchemeFilter::Dark, schemeNames);
+        if (showSelectedTheme(m_lightList))
+            clearSelection(m_darkList);
+        else if (showSelectedTheme(m_darkList))
+            clearSelection(m_lightList);
+    }
+
+    void handleThemeSelection(QListWidget* currentList, QListWidget* otherList, QListWidgetItem* current)
+    {
+        if (current == nullptr)
+            return;
+        clearSelection(otherList);
+        const QString schemeName = current->data(Qt::UserRole).toString();
+        const ColorScheme scheme = ColorScheme::loadByName(schemeName);
+        if (!scheme.isValid())
+            return;
+        m_selectedSchemeName = schemeName;
+        m_isCustomScheme = false;
+        m_customEdited = false;
+        setColorsFromScheme(scheme);
+        applyColorsToControls();
+        applyPreview();
+        restorePressedScroll(currentList);
+        emit pendingChangesChanged();
+    }
+
+    void chooseColor(ColorScheme::Role role)
+    {
+        const QColor chosen = QColorDialog::getColor(
+            m_colorsByRole.value(role), this,
+            MainWindow::tr("Select color for %1").arg(colorSchemeRoleLabel(role)));
+        if (!chosen.isValid())
+            return;
+        m_colorsByRole[role] = chosen;
+        if (role == ColorScheme::Primary)
+            m_primaryColorExplicit = true;
+        if (role == ColorScheme::Background && !m_primaryColorExplicit) {
+            const QColor generatedPrimary = generatePrimaryFromBackground(chosen);
+            if (generatedPrimary.isValid())
+                m_colorsByRole[ColorScheme::Primary] = generatedPrimary;
+        }
+        // Changing a color makes a custom theme from the shown one.
+        m_selectedSchemeName.clear();
+        m_isCustomScheme = true;
+        m_customEdited = true;
+        clearSelection(m_lightList);
+        clearSelection(m_darkList);
+        applyColorsToControls();
+        applyPreview();
+        emit pendingChangesChanged();
+    }
+
+    static QString writableColorSchemesPath()
+    {
+        const auto colorSchemePaths = ColorScheme::fileSystemSearchPaths();
+        const QString path = colorSchemePaths.isEmpty() ? QString() : colorSchemePaths.constFirst();
+        if (!path.isEmpty())
+            QDir().mkpath(path);
+        return path;
+    }
+
+    void importTheme()
+    {
+        const QString filePath = QFileDialog::getOpenFileName(
+            this, MainWindow::tr("Import Theme"),
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+            MainWindow::tr("Theme file (*.json);;All files (*)"));
+        if (filePath.isEmpty())
+            return;
+        QFile file(filePath);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QMessageBox::critical(this, MainWindow::tr("Error"),
+                                  MainWindow::tr("Can't read from file %1").arg(filePath));
+            return;
+        }
+        const ColorScheme importedScheme(QJsonDocument::fromJson(file.readAll()));
+        if (!importedScheme.isValid()) {
+            QMessageBox::critical(this, MainWindow::tr("Error"), MainWindow::tr("Invalid theme file."));
+            return;
+        }
+        const QFileInfo importFileInfo(filePath);
+        const QString themeName = importFileInfo.completeBaseName();
+        if (ColorScheme::isBuiltInName(themeName)) {
+            QMessageBox::critical(
+                this, MainWindow::tr("Error"),
+                MainWindow::tr("Can't import theme \"%1\" because it conflicts with a built-in theme.")
+                    .arg(themeName));
+            return;
+        }
+        const QString colorSchemesPath = writableColorSchemesPath();
+        if (colorSchemesPath.isEmpty()) {
+            QMessageBox::critical(this, MainWindow::tr("Error"),
+                                  MainWindow::tr("Can't find a writable theme folder."));
+            return;
+        }
+        const QString destinationPath = QDir(colorSchemesPath).filePath(themeName + QLatin1String(".json"));
+        if (QFileInfo::exists(destinationPath)) {
+            const QMessageBox::StandardButton answer = QMessageBox::question(
+                this, MainWindow::tr("Overwrite Theme"),
+                MainWindow::tr("A custom theme named \"%1\" already exists. Do you want to overwrite it?")
+                    .arg(themeName),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (answer != QMessageBox::Yes)
+                return;
+            const QFileInfo destinationFileInfo(destinationPath);
+            if (destinationFileInfo.absoluteFilePath() != importFileInfo.absoluteFilePath()
+                    && !QFile::remove(destinationPath)) {
+                QMessageBox::critical(this, MainWindow::tr("Error"),
+                                      MainWindow::tr("Can't overwrite theme file %1").arg(destinationPath));
+                return;
+            }
+        }
+        if (QFileInfo(destinationPath).absoluteFilePath() != importFileInfo.absoluteFilePath()
+                && !QFile::copy(filePath, destinationPath)) {
+            QMessageBox::critical(this, MainWindow::tr("Error"),
+                                  MainWindow::tr("Can't copy theme file to %1").arg(destinationPath));
+            return;
+        }
+        for (const auto& roleEntry : std::as_const(m_roleEntries))
+            m_colorsByRole[roleEntry.second] = importedScheme.colorForRole(roleEntry.second);
+        m_primaryColorExplicit = importedScheme.hasColorForRole(ColorScheme::Primary);
+        m_selectedSchemeName = themeName;
+        m_isCustomScheme = false;
+        m_customEdited = false;
+        applyColorsToControls();
+        populateThemeLists();
+        applyPreview();
+        emit pendingChangesChanged();
+    }
+
+    void exportTheme()
+    {
+        QString colorSchemesPath;
+        if (!m_selectedSchemeName.isEmpty()) {
+            const QString selectedSchemePath = ColorScheme::filePathForName(m_selectedSchemeName);
+            if (!selectedSchemePath.startsWith(QLatin1Char(':'))) {
+                const QFileInfo selectedSchemeInfo(selectedSchemePath);
+                if (selectedSchemeInfo.exists())
+                    colorSchemesPath = selectedSchemeInfo.absolutePath();
+            }
+        }
+        const auto colorSchemePaths = ColorScheme::fileSystemSearchPaths();
+        if (colorSchemesPath.isEmpty()) {
+            for (const auto& path : colorSchemePaths) {
+                if (QDir(path).exists()) {
+                    colorSchemesPath = path;
+                    break;
+                }
+            }
+        }
+        if (colorSchemesPath.isEmpty() && !colorSchemePaths.isEmpty())
+            colorSchemesPath = colorSchemePaths.constFirst();
+        if (!colorSchemesPath.isEmpty())
+            QDir().mkpath(colorSchemesPath);
+        QString filePath = QFileDialog::getSaveFileName(
+            this, MainWindow::tr("Export Theme"), colorSchemesPath,
+            MainWindow::tr("Theme file (*.json);;All files (*)"));
+        if (filePath.isEmpty())
+            return;
+        if (!filePath.endsWith(QLatin1String(".json"), Qt::CaseInsensitive))
+            filePath += QLatin1String(".json");
+        const QFileInfo exportFileInfo(filePath);
+        if (ColorScheme::isBuiltInName(exportFileInfo.completeBaseName())) {
+            QMessageBox::critical(
+                this, MainWindow::tr("Error"),
+                MainWindow::tr("Can't export theme as \"%1\" because it conflicts with a built-in theme.")
+                    .arg(exportFileInfo.completeBaseName()));
+            return;
+        }
+        QFile file(filePath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QMessageBox::critical(this, MainWindow::tr("Error"),
+                                  MainWindow::tr("Can't write to file %1").arg(filePath));
+            return;
+        }
+        file.write(QJsonDocument(colorSchemeJsonObject()).toJson(QJsonDocument::Indented));
+        file.close();
+        if (ColorScheme::loadFromFile(filePath).isValid()) {
+            m_selectedSchemeName = exportFileInfo.completeBaseName();
+            m_isCustomScheme = false;
+            m_customEdited = false;
+            populateThemeLists();
+            emit pendingChangesChanged();
+        }
+    }
+
+    PreviewMetrics m_metrics;
+    std::function<void()> m_applyToWindows;
+    QVector<QPair<QString, ColorScheme::Role>> m_roleEntries;
+    QMap<ColorScheme::Role, QColor> m_colorsByRole;
+    QMap<ColorScheme::Role, QPushButton*> m_roleButtons;
+    QHash<QListWidget*, int> m_pressedScrollValues;
+    bool m_primaryColorExplicit = false;
+    QString m_selectedSchemeName;
+    bool m_isCustomScheme = false;
+    // The colors changed since the custom theme was loaded or applied.
+    bool m_customEdited = false;
+    QString m_loadedChoice;
+    QString m_loadedCustomJson;
+    QString m_previewFontText;
+    QListWidget* m_lightList = nullptr;
+    QListWidget* m_darkList = nullptr;
+    QWidget* m_previewWidget = nullptr;
+    QPlainTextEdit* m_preview = nullptr;
+    SyntaxHighlighter* m_previewHighlighter = nullptr;
+    QWidget* m_previewScrollbarTrack = nullptr;
+    QWidget* m_previewScrollbar = nullptr;
+    Editor* m_editorPreview = nullptr;
+};
+
+// The result lines on the Format tab of the Settings dialog. Only the main
+// line belongs to each window. All windows share the extra lines.
+class ResultSlotsPage : public SettingsPageWidget {
+public:
+    explicit ResultSlotsPage(QWidget* parent = nullptr)
+        : SettingsPageWidget(parent)
+        , m_editor(new ResultSlotsEditor(this))
+    {
+        setObjectName(QStringLiteral("ResultSlotsPage"));
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        // Line the table up like the form below it, which is centered on macOS.
+        const auto formAlignment = Qt::Alignment(style()->styleHint(QStyle::SH_FormLayoutFormAlignment));
+        layout->addWidget(m_editor, 0, formAlignment & Qt::AlignHorizontal_Mask);
+        m_editor->addMainLineWidget(
+            SettingsDialog::createCurrentWindowHint(m_editor, m_editor->mainLineControls()));
+        connect(m_editor, &ResultSlotsEditor::changed, this, &SettingsPageWidget::pendingChangesChanged);
+    }
+
+    void setBindings(std::function<ResultSlots()> load, std::function<void(const ResultSlots&)> apply)
+    {
+        const bool first = !m_load;
+        m_load = std::move(load);
+        m_apply = std::move(apply);
+        if (first)
+            show(m_load());
+    }
+
+    bool hasPendingChanges() const override
+    {
+        return m_load && m_editor->resultSlots() != m_loaded;
+    }
+
+    bool hasPendingCurrentWindowChanges() const override
+    {
+        return m_load && !sameMainLine(m_editor->resultSlots(), m_loaded);
+    }
+
+    bool applyChanges() override
+    {
+        if (!m_apply)
+            return true;
+        m_apply(m_editor->resultSlots());
+        show(m_load());
+        emit pendingChangesChanged();
+        return true;
+    }
+
+    void discardChanges() override
+    {
+        if (!m_load)
+            return;
+        show(m_load());
+        emit pendingChangesChanged();
+    }
+
+    void refresh() override
+    {
+        // Follow changes from the status bar and the menus.
+        if (!m_load)
+            return;
+        const ResultSlots current = m_load();
+        if (!hasPendingChanges()) {
+            show(current);
+        } else if (!hasPendingCurrentWindowChanges()) {
+            replaceMainLine(current);
+        }
+    }
+
+    void targetChanged() override
+    {
+        // The extra lines keep their pending changes. The main line shows
+        // the other window's.
+        if (m_load)
+            replaceMainLine(m_load());
+    }
+
+    bool search(const QStringList& words, const QString& context) override
+    {
+        return matchesSearch(m_editor->searchText(), words, context);
+    }
+
+private:
+    static bool sameMainLine(const ResultSlots& first, const ResultSlots& second)
+    {
+        return first[0].notation == second[0].notation && first[0].precision == second[0].precision;
+    }
+
+    // The table can only show some values, so compare with what it shows.
+    void show(const ResultSlots& loaded)
+    {
+        m_editor->setResultSlots(loaded);
+        m_loaded = m_editor->resultSlots();
+    }
+
+    void replaceMainLine(const ResultSlots& current)
+    {
+        ResultSlots edited = m_editor->resultSlots();
+        edited[0] = current[0];
+        m_editor->setResultSlots(edited);
+        m_loaded[0] = m_editor->resultSlots()[0];
+        emit pendingChangesChanged();
+    }
+
+    ResultSlotsEditor* m_editor;
+    ResultSlots m_loaded;
+    std::function<ResultSlots()> m_load;
+    std::function<void(const ResultSlots&)> m_apply;
+};
+
+// What a check of the user definitions found.
+struct UserDefinitionsCheck {
+    int variables = 0;
+    int functions = 0;
+    int units = 0;
+    QList<int> errorLines;
+};
+
+// The user definitions, a section of the Settings dialog. All sessions load
+// them.
+class UserDefinitionsPage : public SettingsPageWidget {
+public:
+    explicit UserDefinitionsPage(QWidget* parent = nullptr)
+        : SettingsPageWidget(parent)
+    {
+        setObjectName(QStringLiteral("UserDefinitionsPage"));
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+
+        m_editor = new QPlainTextEdit(this);
+        m_editor->setObjectName(QStringLiteral("UserDefinitionsEditor"));
+        m_editor->setPlaceholderText(MainWindow::tr("Examples:\n"
+                                                    "my_rate=1.25\n"
+                                                    "f(x)=x^2+1\n"
+                                                    "[cm_s]=[centimetre/second]"));
+        m_editor->setAccessibleName(MainWindow::tr("User Definitions"));
+        m_highlighter = new SyntaxHighlighter(m_editor);
+
+        m_lineNumbers = new QPlainTextEdit(this);
+        m_lineNumbers->setObjectName(QStringLiteral("UserDefinitionsLineNumbers"));
+        m_lineNumbers->setReadOnly(true);
+        m_lineNumbers->setFrameStyle(QFrame::NoFrame);
+        m_lineNumbers->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_lineNumbers->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_lineNumbers->setWordWrapMode(QTextOption::NoWrap);
+        m_lineNumbers->setTextInteractionFlags(Qt::NoTextInteraction);
+        m_lineNumbers->setFocusPolicy(Qt::NoFocus);
+        m_lineNumbers->setFixedWidth(36);
+        m_lineNumbers->setFont(m_editor->font());
+
+        auto* editorRow = new QWidget(this);
+        auto* editorRowLayout = new QHBoxLayout(editorRow);
+        editorRowLayout->setContentsMargins(0, 0, 0, 0);
+        editorRowLayout->setSpacing(0);
+        editorRowLayout->addWidget(m_lineNumbers);
+        editorRowLayout->addWidget(m_editor);
+        layout->addWidget(editorRow, 1);
+
+        m_info = new QLabel(
+            MainWindow::tr("One definition per line. All sessions load these definitions, "
+                           "and they replace session definitions with the same name."),
+            this);
+        m_info->setObjectName(QStringLiteral("UserDefinitionsInfo"));
+        m_info->setWordWrap(true);
+        m_editor->setAccessibleDescription(m_info->text());
+
+        auto* validate = new QPushButton(MainWindow::tr("Validate"), this);
+        validate->setObjectName(QStringLiteral("ValidateUserDefinitionsButton"));
+        validate->setAutoDefault(false);
+        validate->setToolTip(MainWindow::tr("Try the definitions without applying them."));
+        auto* footer = new QHBoxLayout;
+        footer->addWidget(m_info, 1);
+        footer->addWidget(validate, 0, Qt::AlignTop);
+        layout->addLayout(footer);
+
+        connect(m_editor, &QPlainTextEdit::textChanged, this, [this]() {
+            updateLineNumbers();
+            emit pendingChangesChanged();
+        });
+        connect(m_editor->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+            m_lineNumbers->verticalScrollBar()->setValue(value);
+        });
+        connect(validate, &QPushButton::clicked, this, [this]() { showCheck(); });
+        load();
+        updateTheme();
+    }
+
+    // The window gives the theme, and checks and applies the definitions.
+    void setBindings(MainWindow* window, std::function<UserDefinitionsCheck(const QString&)> check,
+                     std::function<void(const QString&)> apply)
+    {
+        m_check = std::move(check);
+        m_apply = std::move(apply);
+        for (const QMetaObject::Connection& connection : std::as_const(m_windowConnections))
+            disconnect(connection);
+        m_windowConnections = {
+            connect(window, &MainWindow::colorSchemeChanged, this, [this]() { updateTheme(); }),
+            connect(window, &MainWindow::syntaxHighlightingChanged, this,
+                    [this]() { m_highlighter->rehighlight(); })
+        };
+    }
+
+    bool hasPendingChanges() const override
+    {
+        return m_editor->toPlainText() != m_loaded;
+    }
+
+    bool applyChanges() override
+    {
+        const QString text = m_editor->toPlainText();
+        // Definitions with errors stay here, so the user can correct them.
+        if (m_check) {
+            const UserDefinitionsCheck check = m_check(text);
+            if (!check.errorLines.isEmpty()) {
+                emit showRequested();
+                QMessageBox box(QMessageBox::Warning, MainWindow::tr("User Definitions"),
+                                MainWindow::tr("The user definitions have errors and were not applied."),
+                                QMessageBox::Ok, this);
+                box.setInformativeText(
+                    MainWindow::tr("Correct or remove these lines: %1").arg(lineList(check.errorLines)));
+                box.exec();
+                showLine(check.errorLines.constFirst());
+                return false;
+            }
+        }
+        if (m_apply)
+            m_apply(text);
+        m_loaded = text;
+        emit pendingChangesChanged();
+        return true;
+    }
+
+    void discardChanges() override
+    {
+        load();
+        emit pendingChangesChanged();
+    }
+
+    void refresh() override
+    {
+        // The dock style can change too.
+        updateLineNumberColors();
+        if (!hasPendingChanges() && Settings::instance()->startupUserDefinitions != m_loaded)
+            load();
+    }
+
+    bool search(const QStringList& words, const QString& context) override
+    {
+        return matchesSearch(m_info->text(), words, context);
+    }
+
+    void focusFirstMatch() override
+    {
+        m_editor->setFocus(Qt::OtherFocusReason);
+    }
+
+private:
+    static QString lineList(const QList<int>& lines)
+    {
+        QStringList numbers;
+        for (int line : lines)
+            numbers.append(QLocale().toString(line));
+        return QLocale().createSeparatedList(numbers);
+    }
+
+    void showCheck()
+    {
+        if (!m_check)
+            return;
+        const UserDefinitionsCheck check = m_check(m_editor->toPlainText());
+        QMessageBox::information(
+            this, MainWindow::tr("Test Results"),
+            MainWindow::tr("Imported variables: %1\nImported functions: %2\nImported units: %3\nLine numbers with errors: %4")
+                .arg(check.variables)
+                .arg(check.functions)
+                .arg(check.units)
+                .arg(check.errorLines.isEmpty() ? MainWindow::tr("none") : lineList(check.errorLines)));
+        if (!check.errorLines.isEmpty())
+            showLine(check.errorLines.constFirst());
+    }
+
+    // Puts the text cursor at the start of a line.
+    void showLine(int line)
+    {
+        const QTextBlock block = m_editor->document()->findBlockByNumber(line - 1);
+        if (!block.isValid())
+            return;
+        QTextCursor cursor(block);
+        m_editor->setTextCursor(cursor);
+        m_editor->ensureCursorVisible();
+        m_editor->setFocus(Qt::OtherFocusReason);
+    }
+
+    void load()
+    {
+        m_loaded = Settings::instance()->startupUserDefinitions;
+        m_editor->setPlainText(m_loaded);
+    }
+
+    void updateLineNumbers()
+    {
+        QStringList lines;
+        lines.reserve(m_editor->blockCount());
+        for (int line = 1; line <= m_editor->blockCount(); ++line)
+            lines.append(QString::number(line));
+        m_lineNumbers->setPlainText(lines.join(QLatin1Char('\n')));
+        m_lineNumbers->verticalScrollBar()->setValue(m_editor->verticalScrollBar()->value());
+    }
+
+    void updateLineNumberColors()
+    {
+        const Settings* settings = Settings::instance();
+        QColor background;
+        QColor text;
+        if (settings->dockAppearance == Settings::DockAppearanceSpeedCrunch) {
+            // The same shade as the docks.
+            const ThemeSurfaceColors dock =
+                themeSurfaceForShadeIndex(generatedSurfaceColors(settings), UiConfig::DockBackgroundShade);
+            background = dock.background;
+            text = dock.foreground;
+        } else {
+            background = m_editor->palette().color(QPalette::AlternateBase);
+            text = m_editor->palette().color(QPalette::Text);
+        }
+        // Dimmer than the definitions, but still readable.
+        const QColor mixed = QColor::fromRgbF((text.redF() * 2 + background.redF()) / 3,
+                                              (text.greenF() * 2 + background.greenF()) / 3,
+                                              (text.blueF() * 2 + background.blueF()) / 3);
+        const QColor foreground =
+            legibleForegroundForBackground(background, mixed, UiConfig::HintTextMinimumContrast);
+        const QString styleSheet = QStringLiteral("QPlainTextEdit { background: %1; color: %2; }")
+                                       .arg(background.name(), foreground.name());
+        if (m_lineNumbers->styleSheet() != styleSheet)
+            m_lineNumbers->setStyleSheet(styleSheet);
+    }
+
+    void updateTheme()
+    {
+        m_highlighter->update();
+        QPalette palette = m_editor->palette();
+        for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+            // The text cursor is painted with the Text color, so it must stay
+            // readable on the color scheme background, like the hint.
+            const QColor foreground = aaForegroundForBackground(palette.color(group, QPalette::Base));
+            palette.setColor(group, QPalette::Text, foreground);
+            palette.setColor(group, QPalette::PlaceholderText, foreground);
+        }
+        m_editor->setPalette(palette);
+        m_editor->viewport()->setPalette(palette);
+        updateLineNumberColors();
+    }
+
+    QLabel* m_info = nullptr;
+    QPlainTextEdit* m_editor = nullptr;
+    QPlainTextEdit* m_lineNumbers = nullptr;
+    SyntaxHighlighter* m_highlighter = nullptr;
+    QString m_loaded;
+    std::function<UserDefinitionsCheck(const QString&)> m_check;
+    std::function<void(const QString&)> m_apply;
+    QList<QMetaObject::Connection> m_windowConnections;
+};
+
 constexpr auto DockSeparatorNormalColorProperty = "speedcrunchDockSeparatorNormalColor";
 constexpr auto DockSeparatorActiveColorProperty = "speedcrunchDockSeparatorActiveColor";
 constexpr auto DockSeparatorBackgroundColorProperty = "speedcrunchDockSeparatorBackgroundColor";
@@ -1400,6 +2420,8 @@ public:
 #ifdef Q_OS_MACOS
         if (element == CE_FocusFrame && MacLineEditStyle::drawFocusFrame(option, painter, widget))
             return;
+        if (element == CE_FocusFrame && drawMirroredMacFocusRing(option, painter, widget))
+            return;
 #endif
         if (element == CE_CheckBox && widget && widget->property(ThemedDockCheckBoxProperty).toBool()) {
             if (const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option)) {
@@ -1427,6 +2449,8 @@ public:
 #endif
 #ifdef Q_OS_MACOS
         if (MacLineEditStyle::drawPrimitive(baseStyle(), element, option, painter, widget))
+            return;
+        if (drawMacIndicator(element, option, painter, widget))
             return;
 #endif
         if (element != PE_IndicatorDockWidgetResizeHandle || option == nullptr || widget == nullptr) {
@@ -1457,6 +2481,96 @@ public:
     }
 
 private:
+#ifdef Q_OS_MACOS
+    bool usesMacStyle() const
+    {
+        return baseStyle()->name().compare(QLatin1String("macos"), Qt::CaseInsensitive) == 0;
+    }
+
+    // The macOS style draws a native check box or radio button at the origin
+    // of the widget and ignores where the indicator should be. Left-to-right
+    // check boxes have their indicator there anyway. Right-to-left check boxes
+    // have it on the right, and item views have one in each row, so their
+    // indicators would cover other things. Draw the indicator at the origin of
+    // a pixmap, and put the pixmap where the indicator belongs.
+    bool drawMacIndicator(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
+                          const QWidget* widget) const
+    {
+        if ((element != PE_IndicatorCheckBox && element != PE_IndicatorRadioButton
+             && element != PE_IndicatorItemViewItemCheck)
+            || option == nullptr || option->rect.isEmpty() || !usesMacStyle()) {
+            return false;
+        }
+        const bool mirrored = element != PE_IndicatorItemViewItemCheck
+            && option->direction == Qt::RightToLeft;
+        if (option->rect.topLeft().isNull() && !mirrored)
+            return false;
+
+        const qreal ratio = painter->device() != nullptr ? painter->device()->devicePixelRatio()
+                                                         : qApp->devicePixelRatio();
+        QPixmap pixmap(option->rect.size() * ratio);
+        pixmap.setDevicePixelRatio(ratio);
+        pixmap.fill(Qt::transparent);
+        {
+            QPainter pixmapPainter(&pixmap);
+            const auto drawAtOrigin = [&](auto copy) {
+                copy.rect.moveTopLeft(QPoint());
+                baseStyle()->drawPrimitive(element, &copy, &pixmapPainter, widget);
+            };
+            if (const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option))
+                drawAtOrigin(*button);
+            else if (const auto* item = qstyleoption_cast<const QStyleOptionViewItem*>(option))
+                drawAtOrigin(*item);
+            else
+                drawAtOrigin(*option);
+        }
+
+        QPointF position = option->rect.topLeft();
+        if (mirrored) {
+            // The style draws the box at the leading edge of the indicator,
+            // with a margin to the left. Mirror that margin too, so the box
+            // sits where the mirrored focus ring expects it.
+            const QImage image = pixmap.toImage();
+            int first = image.width();
+            int last = -1;
+            for (int x = 0; x < image.width(); ++x) {
+                for (int y = 0; y < image.height(); ++y) {
+                    if (qAlpha(image.pixel(x, y)) != 0) {
+                        first = qMin(first, x);
+                        last = x;
+                        break;
+                    }
+                }
+            }
+            if (last >= first)
+                position.rx() += ((image.width() - 1 - last) - first) / ratio;
+        }
+        painter->drawPixmap(position, pixmap);
+        return true;
+    }
+
+    // The macOS style draws the focus ring of a check box or radio button at
+    // the left, where its indicator is from left to right. Mirror it for a
+    // right-to-left button, whose indicator is on the right.
+    bool drawMirroredMacFocusRing(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
+    {
+        const auto* focusFrame = qobject_cast<const QFocusFrame*>(widget);
+        const QWidget* button = focusFrame != nullptr ? focusFrame->widget() : nullptr;
+        if (option == nullptr || button == nullptr || button->layoutDirection() != Qt::RightToLeft
+            || (qobject_cast<const QCheckBox*>(button) == nullptr
+                && qobject_cast<const QRadioButton*>(button) == nullptr)
+            || !usesMacStyle()) {
+            return false;
+        }
+        painter->save();
+        painter->translate(option->rect.left() + option->rect.right() + 1, 0);
+        painter->scale(-1, 1);
+        QProxyStyle::drawControl(CE_FocusFrame, option, painter, widget);
+        painter->restore();
+        return true;
+    }
+#endif
+
     void drawDockCheckBox(const QStyleOptionButton* option, QPainter* painter, const QWidget* widget) const
     {
         const QColor foreground = option->palette.color(QPalette::WindowText);
@@ -2764,6 +3878,20 @@ QList<QPointer<MainWindow>>& allMainWindows()
     return windows;
 }
 
+// The Settings dialog is shared by all windows and shows the settings of the
+// window used last.
+QPointer<SettingsDialog>& settingsDialogInstance()
+{
+    static QPointer<SettingsDialog> dialog;
+    return dialog;
+}
+
+QPointer<MainWindow>& lastActiveMainWindow()
+{
+    static QPointer<MainWindow> window;
+    return window;
+}
+
 // closeEvent() removes a window from allMainWindows(). So every other window
 // in the list is still open.
 bool otherMainWindowIsOpen(const MainWindow* window)
@@ -2908,6 +4036,9 @@ MainWindow* activeMainWindowForMenuAction(MainWindow* fallback)
             return nullptr;
         if (auto* window = qobject_cast<MainWindow*>(widget->window()))
             return window;
+        // The Settings dialog acts for the window whose settings it shows.
+        if (auto* settings = qobject_cast<SettingsDialog*>(widget->window()))
+            return qobject_cast<MainWindow*>(settings->target());
         // Floating docks are windows too, but retain their MainWindow parent.
         for (QWidget* ancestor = widget; ancestor != nullptr; ancestor = ancestor->parentWidget()) {
             if (auto* dock = qobject_cast<QDockWidget*>(ancestor)) {
@@ -4335,6 +5466,10 @@ void MainWindow::createActions()
     m_actions.settingsBehaviorNumberFormat = createKeyBindingAction(QStringLiteral("settingsBehaviorNumberFormat"));
     m_actions.settingsResetAll = createKeyBindingAction(QStringLiteral("settingsResetAll"));
     m_actions.settingsResetAll->setObjectName(QStringLiteral("ResetAllSettingsAction"));
+    m_actions.settingsDialog = createKeyBindingAction(QStringLiteral("settingsDialog"));
+    m_actions.settingsDialog->setObjectName(QStringLiteral("SettingsDialogAction"));
+    // macOS shows it as Settings in the application menu.
+    m_actions.settingsDialog->setMenuRole(QAction::PreferencesRole);
     m_actions.settingsKeyBindings = createKeyBindingAction(QStringLiteral("settingsKeyBindings"));
     m_actions.settingsCustomKeypad = createKeyBindingAction(QStringLiteral("settingsCustomKeypad"));
     m_actions.settingsCustomKeypad->setObjectName(QStringLiteral("EditCustomKeypadAction"));
@@ -4344,7 +5479,6 @@ void MainWindow::createActions()
     m_actions.navigationPreviousTab = createKeyBindingAction(QStringLiteral("navigationPreviousTab"));
     m_actions.navigationNextFocus = createKeyBindingAction(QStringLiteral("navigationNextFocus"));
     m_actions.navigationPreviousFocus = createKeyBindingAction(QStringLiteral("navigationPreviousFocus"));
-    m_actions.settingsBehaviorResultSlots = createKeyBindingAction(QStringLiteral("settingsBehaviorResultSlots"));
     m_actions.settingsBehaviorUpDownArrowNever = createKeyBindingAction(QStringLiteral("settingsBehaviorUpDownArrowNever"));
     m_actions.settingsBehaviorUpDownArrowAlways = createKeyBindingAction(QStringLiteral("settingsBehaviorUpDownArrowAlways"));
     m_actions.settingsBehaviorUpDownArrowSingleLineOnly = createKeyBindingAction(QStringLiteral("settingsBehaviorUpDownArrowSingleLineOnly"));
@@ -4642,6 +5776,14 @@ void MainWindow::retranslateText()
         qApp->removeTranslator(m_translator);
         m_translator = 0;
     }
+#if defined(Q_OS_MACOS)
+    static MacApplicationMenuTranslator* applicationMenuTranslator = nullptr;
+    if (applicationMenuTranslator == nullptr) {
+        applicationMenuTranslator = new MacApplicationMenuTranslator(qApp);
+        qApp->installTranslator(applicationMenuTranslator);
+    }
+    applicationMenuTranslator->retranslate();
+#endif
 
     setMenusText();
     setActionsText();
@@ -4650,6 +5792,15 @@ void MainWindow::retranslateText()
             window->setStatusBarText();
     }
     setWidgetsDirection();
+    // The Settings dialog takes its texts from the menus and the actions. Wait
+    // until any change being applied from the dialog has finished.
+    if (settingsDialogInstance() != nullptr && settingsDialogInstance()->target() == this) {
+        QTimer::singleShot(0, settingsDialogInstance(), [window = QPointer<MainWindow>(this)]() {
+            SettingsDialog* dialog = settingsDialogInstance();
+            if (window != nullptr && dialog != nullptr && dialog->target() == window)
+                dialog->setContents(window, window->settingsDialogContents());
+        });
+    }
 }
 
 void MainWindow::setStatusBarText()
@@ -5212,7 +6363,6 @@ void MainWindow::setActionsText()
     m_actions.settingsBehaviorDigitGroupingIntegerPartOnly->setText(MainWindow::tr("Group Integer Part Only"));
     m_actions.settingsBehaviorLeaveLastExpression->setText(MainWindow::tr("Keep Expression After Evaluation"));
     m_actions.settingsBehaviorNumberFormat->setText(MainWindow::tr("Number Format..."));
-    m_actions.settingsBehaviorResultSlots->setText(MainWindow::tr("Notation && Precision..."));
     m_actions.settingsBehaviorLeaveLastExpression->setToolTip(MainWindow::tr("After pressing Enter, keep the entered expression selected in the editor."));
     m_actions.settingsBehaviorLeaveLastExpression->setStatusTip(MainWindow::tr("After pressing Enter, keep the entered expression selected in the editor."));
     m_actions.settingsBehaviorUpDownArrowNever->setText(MainWindow::tr("Never"));
@@ -5266,6 +6416,7 @@ void MainWindow::setActionsText()
     m_actions.settingsImaginaryUnitJ->setText(QStringLiteral("&j"));
     m_actions.settingsDisplayFont->setText(MainWindow::tr("&Font..."));
     m_actions.settingsResetAll->setText(MainWindow::tr("Reset All Settings..."));
+    m_actions.settingsDialog->setText(tr("&Settings..."));
     m_actions.settingsKeyBindings->setText(tr("&Keyboard Shortcuts..."));
     m_actions.settingsCustomKeypad->setText(tr("Edit &Custom Keypad..."));
     m_actions.settingsDisplayZoomIn->setText(tr("Zoom &In"));
@@ -5319,6 +6470,7 @@ void MainWindow::setActionsText()
 void MainWindow::createActionGroups()
 {
     m_actionGroups.subsequentLaunch = new QActionGroup(this);
+    m_actionGroups.subsequentLaunch->setObjectName(QStringLiteral("SubsequentLaunchActions"));
     m_actionGroups.subsequentLaunch->addAction(m_actions.settingsLaunchActivate);
     m_actionGroups.subsequentLaunch->addAction(m_actions.settingsLaunchNewWindow);
     m_actionGroups.subsequentLaunch->addAction(m_actions.settingsLaunchNewTab);
@@ -5378,30 +6530,38 @@ void MainWindow::createActionGroups()
 
     m_actionGroups.colorScheme = new QActionGroup(this);
     m_actionGroups.appearancePreset = new QActionGroup(this);
+    m_actionGroups.appearancePreset->setObjectName(QStringLiteral("AppearancePresetActions"));
     m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetClassic);
     m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetModern);
     m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetHybrid);
     m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetCustom);
     m_actionGroups.systemColorMode = new QActionGroup(this);
+    m_actionGroups.systemColorMode->setObjectName(QStringLiteral("SystemColorModeActions"));
     m_actionGroups.systemColorMode->addAction(m_actions.settingsSystemColorModeFollowSystem);
     m_actionGroups.systemColorMode->addAction(m_actions.settingsSystemColorModeLight);
     m_actionGroups.systemColorMode->addAction(m_actions.settingsSystemColorModeDark);
     m_actionGroups.menuAppearance = new QActionGroup(this);
+    m_actionGroups.menuAppearance->setObjectName(QStringLiteral("MenuAppearanceActions"));
     m_actionGroups.menuAppearance->addAction(m_actions.settingsMenuAppearanceSystem);
     m_actionGroups.menuAppearance->addAction(m_actions.settingsMenuAppearanceSpeedCrunch);
     m_actionGroups.dockAppearance = new QActionGroup(this);
+    m_actionGroups.dockAppearance->setObjectName(QStringLiteral("DockAppearanceActions"));
     m_actionGroups.dockAppearance->addAction(m_actions.settingsDockAppearanceSystem);
     m_actionGroups.dockAppearance->addAction(m_actions.settingsDockAppearanceSpeedCrunch);
     m_actionGroups.statusBarAppearance = new QActionGroup(this);
+    m_actionGroups.statusBarAppearance->setObjectName(QStringLiteral("StatusBarAppearanceActions"));
     m_actionGroups.statusBarAppearance->addAction(m_actions.settingsStatusBarAppearanceSystem);
     m_actionGroups.statusBarAppearance->addAction(m_actions.settingsStatusBarAppearanceSpeedCrunch);
     m_actionGroups.toolTipAppearance = new QActionGroup(this);
+    m_actionGroups.toolTipAppearance->setObjectName(QStringLiteral("ToolTipAppearanceActions"));
     m_actionGroups.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSystem);
     m_actionGroups.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSpeedCrunch);
     m_actionGroups.keypadAppearance = new QActionGroup(this);
+    m_actionGroups.keypadAppearance->setObjectName(QStringLiteral("KeypadAppearanceActions"));
     m_actionGroups.keypadAppearance->addAction(m_actions.settingsKeypadAppearanceClassic);
     m_actionGroups.keypadAppearance->addAction(m_actions.settingsKeypadAppearanceModern);
     m_actionGroups.editorDisplayStyle = new QActionGroup(this);
+    m_actionGroups.editorDisplayStyle->setObjectName(QStringLiteral("EditorDisplayStyleActions"));
     m_actionGroups.editorDisplayStyle->addAction(m_actions.settingsEditorDisplayClassic);
     m_actionGroups.editorDisplayStyle->addAction(m_actions.settingsEditorDisplayModern);
     const auto schemes = m_actions.settingsDisplayColorSchemes;
@@ -5488,6 +6648,8 @@ void MainWindow::createActionShortcuts()
     m_actions.settingsResultFormatSexagesimal->setShortcut(Qt::Key_F9);
     m_actions.settingsResultFormatBinary->setShortcut(Qt::Key_F10);
     m_actions.contextHelp->setShortcut(Qt::Key_F1);
+    // Cmd+, on macOS, as in other apps there.
+    m_actions.settingsDialog->setShortcut(Qt::CTRL | Qt::Key_Comma);
 
     m_actions.viewSplitRight->setShortcut(QKeySequence(QStringLiteral("Ctrl+\\")));
     m_actions.viewSplitDown->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+\\")));
@@ -5582,14 +6744,18 @@ QList<KeyBindings::Action> MainWindow::keyBindingDefinitions() const
             visitMenu(action->menu(), QString());
     }
     // These menus are used by context popups rather than the menu bar.
-    const QString resultsCategory = KeyBindings::plainText(m_menus.settings->title())
-        + QStringLiteral(" / ") + KeyBindings::plainText(m_menus.results->title());
+    const QString settingsCategory = KeyBindings::plainText(MainWindow::tr("Se&ttings"));
+    const QString resultsCategory = settingsCategory
+        + QStringLiteral(" / ") + KeyBindings::plainText(MainWindow::tr("&Results"));
+    visitMenu(m_menus.angleUnit, settingsCategory);
     visitMenu(m_menus.resultFormat, resultsCategory);
     visitMenu(m_menus.precision, resultsCategory);
     for (auto entry = m_keyBindingActions.cbegin(); entry != m_keyBindingActions.cend(); ++entry) {
+        // Most settings have no menu now. The Settings dialog shows them.
         const QString category = entry.key().startsWith(QLatin1String("navigation"))
             ? tr("Navigation") : entry.key().startsWith(QLatin1String("view"))
-            ? tr("View") : tr("Other");
+            ? tr("View") : entry.key().startsWith(QLatin1String("settings"))
+            ? settingsCategory : tr("Other");
         append(entry.value(), category);
     }
     for (const KeyBindings::Action& definition : KeyBindings::editorActions()) {
@@ -5601,16 +6767,707 @@ QList<KeyBindings::Action> MainWindow::keyBindingDefinitions() const
 
 void MainWindow::showKeyBindingsDialog()
 {
-    KeyBindingsDialog dialog(keyBindingDefinitions(), m_settings->keyBindings, this);
-    connect(&dialog, &KeyBindingsDialog::shortcutsApplied, this, [this](const KeyBindings::Overrides& overrides) {
-        m_settings->keyBindings = overrides;
-        m_settings->save();
-        for (const QPointer<MainWindow>& window : allMainWindows()) {
-            if (window)
-                window->applyKeyBindings();
+    showSettingsPage(QStringLiteral("shortcuts"));
+}
+
+void MainWindow::applyKeyBindingsToAllWindows(const KeyBindings::Overrides& overrides)
+{
+    Settings* settings = Settings::instance();
+    settings->keyBindings = overrides;
+    settings->save();
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (window)
+            window->applyKeyBindings();
+    }
+}
+
+// The translations as pairs of language name and locale name, in name order.
+static QList<QPair<QString, QString>> availableLanguages()
+{
+    QMap<QString, QString> map;
+
+    // List all available translations from the resource files
+    QDir localeDir(":/locale/", "*.qm");
+    QFileInfoList localeList = localeDir.entryInfoList();
+    for (int i = 0; i < localeList.size(); ++i) {
+        QFileInfo fileInfo = localeList.at(i);
+        QString localeName = fileInfo.baseName();
+        QString langName = QLocale(localeName).nativeLanguageName();
+
+        // Kludges for region-specific translations
+        if(localeName == "es") langName = QString::fromUtf8("Español (Latinoamérica)");
+        if(localeName == "es_ES") langName = QString::fromUtf8("Español (España)");
+        if(localeName == "pt_BR") langName = QString::fromUtf8("Português (Brasil)");
+        if(localeName == "pt_PT") langName = QString::fromUtf8("Português (Portugal)");
+
+        // The first letter is not always capitalized so force it
+        langName[0] = langName[0].toUpper();
+        map.insert(langName, localeName);
+    }
+
+    QList<QPair<QString, QString>> languages;
+    for (auto entry = map.cbegin(); entry != map.cend(); ++entry)
+        languages.append({entry.key(), entry.value()});
+    return languages;
+}
+
+// Returns false when the user cancels.
+static bool chooseDisplayFont(QWidget* parent, QFont* font)
+{
+    QFontDialog::FontDialogOptions options;
+#if defined(Q_OS_MACOS)
+    // QTBUG-151608: macOS 27 breaks the native font panel's OK/Cancel buttons.
+    // Revisit this workaround when https://bugreports.qt.io/browse/QTBUG-151608 is fixed upstream.
+    if (QOperatingSystemVersion::current()
+        >= QOperatingSystemVersion(QOperatingSystemVersion::MacOS, 27)) {
+        options |= QFontDialog::DontUseNativeDialog;
+    }
+#endif
+    QFontDialog dialog(parent);
+    dialog.setWindowTitle(MainWindow::tr("Editor and Results Font"));
+    dialog.setOptions(options);
+    FontDialogStyles::install(&dialog, *font);
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    *font = dialog.selectedFont();
+    return true;
+}
+
+void MainWindow::showSettingsDialog()
+{
+    QPointer<SettingsDialog>& dialog = settingsDialogInstance();
+    if (dialog == nullptr) {
+#if defined(Q_OS_MACOS)
+        // On macOS, Qt makes each dialog a panel, and a panel can never become
+        // the main window. When another window closes, such as the manual or
+        // a native file panel, macOS would then bring the calculator window to
+        // the front instead of this one. Like the settings windows of other
+        // Mac apps, it is a normal window without a parent.
+        dialog = new SettingsDialog;
+        dialog->setWindowFlags(Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint
+                               | Qt::WindowCloseButtonHint | Qt::WindowMinimizeButtonHint);
+#else
+        dialog = new SettingsDialog(this);
+#endif
+        // Closing the Settings dialog never quits SpeedCrunch.
+        dialog->setAttribute(Qt::WA_QuitOnClose, false);
+        connect(dialog, &QDialog::finished, dialog, [dialog = dialog.data()]() {
+            // A new request must not show this dialog while it waits for deletion.
+            if (settingsDialogInstance() == dialog)
+                settingsDialogInstance() = nullptr;
+            dialog->deleteLater();
+        });
+        connect(dialog, &SettingsDialog::pendingChangesCleared, dialog, []() {
+            // No change waits for another window now, so show the window used last.
+            if (MainWindow* window = lastActiveMainWindow())
+                window->retargetSettingsDialog();
+        });
+        bindSettingsDialog(dialog);
+        if (dialog->parentWidget() == nullptr) {
+            // Without a parent, it would open in the middle of the screen.
+            dialog->move(geometry().center() - dialog->rect().center());
         }
+    } else {
+        retargetSettingsDialog();
+    }
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+}
+
+void MainWindow::showSettingsPage(const QString& id)
+{
+    showSettingsDialog();
+    if (SettingsDialog* dialog = settingsDialogInstance())
+        dialog->showPage(id);
+}
+
+// Makes the Settings dialog show and change the settings of this window.
+void MainWindow::bindSettingsDialog(SettingsDialog* dialog)
+{
+    if (QObject* previous = dialog->target())
+        disconnect(previous, nullptr, dialog, nullptr);
+    dialog->setContents(this, settingsDialogContents());
+    // Settings can also change from the status bar, menus or shortcuts.
+    for (void (MainWindow::*signal)() : {&MainWindow::angleUnitChanged,
+                                         &MainWindow::complexNumbersChanged,
+                                         &MainWindow::colorSchemeChanged,
+                                         &MainWindow::menuAppearanceChanged,
+                                         &MainWindow::radixCharacterChanged,
+                                         &MainWindow::resultFormatChanged,
+                                         &MainWindow::resultPrecisionChanged,
+                                         &MainWindow::resultRoundingModeChanged,
+                                         &MainWindow::syntaxHighlightingChanged}) {
+        connect(this, signal, dialog, &SettingsDialog::scheduleRefresh);
+    }
+}
+
+void MainWindow::retargetSettingsDialog()
+{
+    SettingsDialog* dialog = settingsDialogInstance();
+    if (dialog == nullptr)
+        return;
+    if (dialog->target() == this) {
+        dialog->setOtherWindowNoteVisible(false);
+        return;
+    }
+    // A change that belongs to one window stays with it until OK, Apply or
+    // Cancel. Say so, because the dialog does not show this window.
+    if (dialog->hasPendingCurrentWindowChanges()) {
+        dialog->setOtherWindowNoteVisible(true);
+        return;
+    }
+    bindSettingsDialog(dialog);
+}
+
+// This window closes. Keep the Settings dialog open for the other windows.
+void MainWindow::handOverSettingsDialog()
+{
+    SettingsDialog* dialog = settingsDialogInstance();
+    if (dialog == nullptr)
+        return;
+    MainWindow* next = lastActiveMainWindow();
+    if (next == this)
+        next = nullptr;
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (next == nullptr && window != nullptr && window != this)
+            next = window;
+    }
+    if (next == nullptr)
+        return;
+    if (dialog->target() == this)
+        next->bindSettingsDialog(dialog);
+    if (dialog->parentWidget() == this) {
+        const QRect geometry = dialog->geometry();
+        const bool visible = dialog->isVisible();
+        dialog->setParent(next, dialog->windowFlags());
+        dialog->setGeometry(geometry);
+        if (visible)
+            dialog->show();
+    }
+}
+
+// Dialogs opened from the Settings dialog must stay in front of it.
+QWidget* MainWindow::dialogParent()
+{
+    SettingsDialog* dialog = settingsDialogInstance();
+    if (dialog != nullptr && dialog->target() == this && dialog->isActiveWindow())
+        return dialog;
+    return this;
+}
+
+SettingsDialog::Contents MainWindow::settingsDialogContents()
+{
+    using Option = SettingsDialog::Option;
+    using Kind = SettingsDialog::Option::Kind;
+    using Page = SettingsDialog::Page;
+    const auto plain = [](const QString& text) { return SettingsDialog::plainText(text); };
+
+    // Labels and check boxes use sentence case, as on every platform, but the
+    // menus use title case.
+
+    // A check box for a setting that all windows share.
+    const auto toggle = [this, plain](QAction* action, bool Settings::* setting,
+                                      const QString& label, bool startsGroup = false) {
+        Option option;
+        option.kind = Kind::Toggle;
+        option.id = action->property("keyBindingId").toString();
+        option.label = label;
+        // Without a tooltip of its own, an action uses its text.
+        if (plain(action->toolTip()) != plain(action->text()))
+            option.toolTip = action->toolTip();
+        option.startsGroup = startsGroup;
+        option.value = [this, setting]() { return QVariant(m_settings->*setting); };
+        option.apply = [this, action, setting](const QVariant& value) {
+            {
+                // Another window can have changed the setting without this action.
+                const QSignalBlocker blocker(action);
+                action->setChecked(m_settings->*setting);
+            }
+            action->setChecked(value.toBool());
+        };
+        return option;
+    };
+    // A combo box for exclusive actions. The value is the index of an action.
+    const auto choice = [plain](const QString& id, const QString& label,
+                                const QList<QAction*>& actions, std::function<int()> current) {
+        Option option;
+        option.kind = Kind::Choice;
+        option.id = id;
+        option.label = label;
+        for (QAction* action : actions)
+            option.choices.append(plain(action->text()));
+        option.value = [current]() { return QVariant(current()); };
+        option.apply = [actions](const QVariant& value) {
+            const int index = value.toInt();
+            if (index >= 0 && index < actions.size())
+                actions.at(index)->trigger();
+        };
+        return option;
+    };
+    // A choice whose actions hold the setting's values as their data.
+    const auto dataChoice = [choice](const QString& id, const QString& label,
+                                     const QList<QAction*>& actions, std::function<int()> current) {
+        return choice(id, label, actions, [actions, current]() {
+            const int value = current();
+            for (int index = 0; index < actions.size(); ++index) {
+                if (actions.at(index)->data().toInt() == value)
+                    return index;
+            }
+            return 0;
+        });
+    };
+    // A button that opens a dialog of its own.
+    const auto command = [](const QString& id, const QString& label, const QString& buttonText,
+                            std::function<void()> run) {
+        Option option;
+        option.kind = Kind::Command;
+        option.id = id;
+        option.label = label;
+        option.buttonText = buttonText;
+        option.run = run;
+        return option;
+    };
+
+    // General
+
+    const QList<QPair<QString, QString>> languages = availableLanguages();
+    Option language;
+    language.kind = Kind::Choice;
+    language.id = QStringLiteral("language");
+    language.label = tr("Language");
+    language.choices.append(tr("System Default"));
+    for (const auto& entry : languages)
+        language.choices.append(entry.first);
+    language.value = [this, languages]() {
+        for (int index = 0; index < languages.size(); ++index) {
+            if (languages.at(index).second == m_settings->language)
+                return QVariant(index + 1);
+        }
+        return QVariant(0);
+    };
+    language.apply = [this, languages](const QVariant& value) {
+        const int index = value.toInt();
+        setLanguage(index > 0 && index <= languages.size() ? languages.at(index - 1).second
+                                                           : QStringLiteral("C"));
+    };
+
+    Option alwaysOnTop;
+    alwaysOnTop.kind = Kind::Toggle;
+    alwaysOnTop.id = QStringLiteral("settingsBehaviorAlwaysOnTop");
+    alwaysOnTop.label = tr("Always on top");
+    alwaysOnTop.currentWindowOnly = true;
+    alwaysOnTop.value = [this]() {
+        return QVariant(m_actions.settingsBehaviorAlwaysOnTop->isChecked());
+    };
+    alwaysOnTop.apply = [this](const QVariant& value) {
+        m_actions.settingsBehaviorAlwaysOnTop->setChecked(value.toBool());
+    };
+
+    Option resetAll = command(QStringLiteral("settingsResetAll"), QString(),
+                              KeyBindings::plainText(m_actions.settingsResetAll->text()), [this]() {
+        if (!confirmAndResetAllSettings())
+            return;
+        // The pending changes would undo the reset.
+        if (SettingsDialog* dialog = settingsDialogInstance())
+            dialog->discardPendingChanges();
     });
-    dialog.exec();
+    resetAll.startsGroup = true;
+
+    Page generalPage{tr("General"), {
+        language,
+        dataChoice(QStringLiteral("subsequentLaunch"), tr("On subsequent launch"),
+                   m_actionGroups.subsequentLaunch->actions(),
+                   [this]() { return int(m_settings->subsequentLaunchAction); }),
+        toggle(m_actions.settingsOpenPrivateTabOnStartup, &Settings::openPrivateTabOnStartup,
+               tr("Open a private tab on startup")),
+        toggle(m_actions.settingsBehaviorSaveWindowPositionOnExit, &Settings::windowPositionSave,
+               tr("Save window position on exit"))
+    }};
+    if (!isWaylandPlatform())
+        generalPage.options.append(alwaysOnTop);
+    generalPage.options.append(resetAll);
+
+    // Numbers & Angles
+
+    Option angle = choice(QStringLiteral("angleUnit"), tr("Angle mode"),
+                          m_actionGroups.angle->actions(), [this]() {
+        return qMax(0, int(QByteArray("drgtv").indexOf(m_status.selectedAngleUnit)));
+    });
+    angle.currentWindowOnly = true;
+    angle.apply = [this](const QVariant& value) {
+        const QList<void (MainWindow::*)()> setters = {
+            &MainWindow::setAngleModeDegree, &MainWindow::setAngleModeRadian,
+            &MainWindow::setAngleModeGradian, &MainWindow::setAngleModeTurn,
+            &MainWindow::setAngleModeRevolution
+        };
+        const int index = value.toInt();
+        if (index >= 0 && index < setters.size())
+            (this->*setters.at(index))();
+    };
+
+    const QList<QPair<Settings::NumberFormatStyle, QString>> numberFormats =
+        NumberFormatDialog::styles();
+    Option numberFormat;
+    numberFormat.kind = Kind::Choice;
+    numberFormat.id = QStringLiteral("numberFormat");
+    numberFormat.label = tr("Number format");
+    numberFormat.toolTip = tr("The format of numbers in results, and of digit groups in input.");
+    for (const auto& entry : numberFormats)
+        numberFormat.choices.append(entry.second);
+    numberFormat.value = [this, numberFormats]() {
+        for (int index = 0; index < numberFormats.size(); ++index) {
+            if (numberFormats.at(index).first == m_settings->numberFormatStyle)
+                return QVariant(index);
+        }
+        return QVariant(0);
+    };
+    numberFormat.apply = [this, numberFormats](const QVariant& value) {
+        const int index = value.toInt();
+        if (index >= 0 && index < numberFormats.size())
+            setNumberFormatStyle(numberFormats.at(index).first);
+    };
+
+    // Both settings change how numbers are read and written.
+    const QString numbersTitle = tr("Numbers & Angles");
+    const Page numbersPage{numbersTitle, {angle, numberFormat}};
+
+    // User definitions
+
+    const QString userDefinitionsTitle = tr("User Definitions");
+    Page userDefinitionsPage;
+    userDefinitionsPage.title = userDefinitionsTitle;
+    userDefinitionsPage.id = QStringLiteral("userDefinitions");
+    // The editor scrolls itself and should fill the page.
+    userDefinitionsPage.scrolls = false;
+    userDefinitionsPage.widget = []() -> SettingsPageWidget* { return new UserDefinitionsPage; };
+    userDefinitionsPage.bind = [this](SettingsPageWidget* widget) {
+        static_cast<UserDefinitionsPage*>(widget)->setBindings(this,
+            [this](const QString& text) {
+                UserDefinitionsCheck check;
+                int ignoredLines = 0;
+                importUserDefinitionsFromText(text, true, &check.variables, &check.functions,
+                                              &check.units, &ignoredLines, &check.errorLines, true);
+                return check;
+            },
+            [this](const QString& text) {
+                m_settings->startupUserDefinitions = text;
+                applyUserDefinitions();
+                UserDefinitions::saveFrom(m_settings);
+                showStateLabel(tr("User definitions saved."));
+            });
+    };
+
+    // Results
+
+    // The notation and precision of each result line, above the other options.
+    Page formatPage{tr("Format"), {
+        dataChoice(QStringLiteral("resultRoundingMode"), tr("Rounding mode"),
+                   m_actionGroups.resultRoundingMode->actions(),
+                   [this]() { return int(m_settings->resultRoundingMode); }),
+        dataChoice(QStringLiteral("unitNegativeExponentStyle"), tr("Unit notation"),
+                   m_actionGroups.unitNegativeExponentStyle->actions(),
+                   [this]() { return int(m_settings->unitNegativeExponentStyle); }),
+        toggle(m_actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
+               tr("Remove trailing zeroes"), true)
+    }};
+    formatPage.id = QStringLiteral("format");
+    formatPage.widgetFirst = true;
+    formatPage.widget = []() -> SettingsPageWidget* { return new ResultSlotsPage; };
+    formatPage.bind = [this](SettingsPageWidget* widget) {
+        static_cast<ResultSlotsPage*>(widget)->setBindings(
+            [this]() {
+                // The main line is this window's. The status bar shows it.
+                ResultSlots lines = ResultSlotsEditor::fromSettings();
+                lines[0].notation = m_status.selectedResultFormat;
+                lines[0].precision = m_status.selectedResultPrecision;
+                return lines;
+            },
+            [this](const ResultSlots& resultSlots) { applyResultSlots(resultSlots); });
+    };
+    const Page complexPage{tr("Complex Numbers"), {
+        choice(QStringLiteral("resultComplexForm"), tr("Complex form"),
+               m_actionGroups.complexFormat->actions(), [this]() {
+            const QList<char> forms = {ComplexForm::Rectangular, ComplexForm::Exponential,
+                                       ComplexForm::Trigonometric, ComplexForm::Cis,
+                                       ComplexForm::Phasor};
+            return qMax(0, int(forms.indexOf(m_settings->resultComplexForm)));
+        }),
+        choice(QStringLiteral("imaginaryUnit"), tr("Imaginary unit"),
+               m_actionGroups.imaginaryUnit->actions(),
+               [this]() { return m_settings->imaginaryUnit == 'j' ? 1 : 0; })
+    }};
+    const Page behaviorPage{tr("Behavior"), {
+        toggle(m_actions.settingsBehaviorPartialResults, &Settings::autoCalc,
+               tr("Show live result preview")),
+        toggle(m_actions.settingsBehaviorSimplifyResultExpressions, &Settings::simplifyResultExpressions,
+               tr("Simplify displayed expressions")),
+        toggle(m_actions.settingsBehaviorAutoResultToClipboard, &Settings::autoResultToClipboard,
+               tr("Copy new results automatically")),
+        toggle(m_actions.settingsSkipClearSessionConfirmation, &Settings::skipClearSessionConfirmation,
+               tr("Skip clear history confirmation"))
+    }};
+
+    // Editing
+
+    Option upDownArrows = dataChoice(QStringLiteral("upDownArrowBehavior"),
+                                     tr("Up/down arrow history"),
+                                     m_actionGroups.upDownArrowBehavior->actions(),
+                                     [this]() { return int(m_settings->upDownArrowBehavior); });
+    upDownArrows.startsGroup = true;
+    const Page inputPage{tr("Input"), {
+        toggle(m_actions.settingsEditingAutomaticInputAdjustments, &Settings::automaticInputAdjustments,
+               tr("Automatic input adjustments")),
+        toggle(m_actions.settingsBehaviorAutoAns, &Settings::autoAns, tr("Auto-insert ans")),
+        toggle(m_actions.settingsEditingInputDigitGrouping, &Settings::inputDigitGrouping,
+               tr("Group digits in input")),
+        toggle(m_actions.settingsEditingCursorBlinking, &Settings::cursorBlinking,
+               tr("Blinking cursor")),
+        toggle(m_actions.settingsEditingEscapeClearsEditor, &Settings::escapeClearsEditor,
+               tr("Escape clears editor")),
+        toggle(m_actions.settingsBehaviorLeaveLastExpression, &Settings::leaveLastExpression,
+               tr("Keep expression after evaluation")),
+        upDownArrows
+    }};
+    const Page autoCompletionPage{tr("Autocomplete"), {
+        toggle(m_actions.settingsBehaviorAutoCompletionAcceptWithEnter,
+               &Settings::autoCompletionAcceptWithEnter, tr("Accept with Enter")),
+        toggle(m_actions.settingsBehaviorAutoCompletionBuiltInFunctions,
+               &Settings::autoCompletionBuiltInFunctions, tr("Built-in functions"), true),
+        toggle(m_actions.settingsBehaviorAutoCompletionBuiltInVariables,
+               &Settings::autoCompletionBuiltInVariables, tr("Built-in variables")),
+        toggle(m_actions.settingsBehaviorAutoCompletionLongFormUnits,
+               &Settings::autoCompletionLongFormUnits, tr("Units")),
+        toggle(m_actions.settingsBehaviorAutoCompletionUserFunctions,
+               &Settings::autoCompletionUserFunctions, tr("User functions")),
+        toggle(m_actions.settingsBehaviorAutoCompletionUserVariables,
+               &Settings::autoCompletionUserVariables, tr("User variables"))
+    }};
+
+    // Keypad
+
+    const QList<QAction*> zoomActions = m_actionGroups.keypadZoom->actions();
+    Option keypadZoom = dataChoice(QStringLiteral("keypadZoom"), tr("Zoom"),
+                                   zoomActions,
+                                   [this]() { return m_keypadZoomPercent; });
+    keypadZoom.currentWindowOnly = true;
+    // The keypad can be hidden, but it keeps its zoom for the next time it
+    // shows. The dialog does not show View > Keypad, so the zoom stays enabled.
+    keypadZoom.apply = [this, zoomActions](const QVariant& value) {
+        const int index = value.toInt();
+        if (index < 0 || index >= zoomActions.size())
+            return;
+        zoomActions.at(index)->setChecked(true);
+        keepWindowSize(KeptWindowSize::UndoOlderSizes);
+        setKeypadZoom(zoomActions.at(index));
+        syncViewMenuActionState();
+    };
+
+    Option customKeypad = command(QStringLiteral("settingsCustomKeypad"), QString(),
+                                  KeyBindings::plainText(m_actions.settingsCustomKeypad->text()),
+                                  [this]() { editCustomKeypad(); });
+    customKeypad.startsGroup = true;
+
+    const QString keypadTitle = tr("Keypad");
+    const Page keypadPage{keypadTitle, {keypadZoom, customKeypad}};
+
+    // Appearance
+
+    Option font;
+    font.kind = Kind::Picker;
+    font.id = QStringLiteral("displayFont");
+    font.label = tr("Font");
+    font.buttonText = tr("Change...");
+    font.value = [this]() {
+        return QVariant(m_widgets.display != nullptr ? m_widgets.display->font().toString()
+                                                     : m_settings->displayFont);
+    };
+    font.valueText = [](const QVariant& value) {
+        QFont font;
+        font.fromString(value.toString());
+        // macOS calls its system font ".AppleSystemUIFont". The dot marks a
+        // hidden name, which is not meant to be shown.
+        const QString family = font.family().startsWith(QLatin1Char('.'))
+            ? MainWindow::tr("System Font") : font.family();
+        if (font.pointSizeF() <= 0)
+            return MainWindow::tr("%1, %2 px").arg(family, QLocale().toString(font.pixelSize()));
+        return MainWindow::tr("%1, %2 pt").arg(family, QLocale().toString(font.pointSizeF()));
+    };
+    // Show the font in itself, at the size of the other texts.
+    font.valueFont = [](const QVariant& value) {
+        QFont font;
+        font.fromString(value.toString());
+        QFont shown = QApplication::font();
+        shown.setFamilies(font.families().isEmpty() ? QStringList{font.family()} : font.families());
+        shown.setStyleName(font.styleName());
+        shown.setWeight(font.weight());
+        shown.setItalic(font.italic());
+        return shown;
+    };
+    font.pick = [](QWidget* parent, const QVariant& current) -> QVariant {
+        QFont font;
+        font.fromString(current.toString());
+        if (!chooseDisplayFont(parent, &font))
+            return QVariant();
+        return font.toString();
+    };
+    font.apply = [this](const QVariant& value) {
+        QFont font;
+        font.fromString(value.toString());
+        setDisplayFont(font);
+    };
+
+    Page themePage;
+    themePage.title = tr("Theme");
+    themePage.id = QStringLiteral("theme");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    themePage.options.append(dataChoice(QStringLiteral("systemColorMode"), tr("System color mode"),
+                                        m_actionGroups.systemColorMode->actions(),
+                                        [this]() { return int(m_settings->systemColorMode); }));
+#endif
+    themePage.options.append(font);
+    ThemeSettingsPage::PreviewMetrics previewMetrics;
+    if (m_widgets.display != nullptr)
+        previewMetrics.scrollBarWidth = m_widgets.display->verticalScrollBar()->sizeHint().width();
+    previewMetrics.editorPadding = m_widgets.editor != nullptr
+        ? qBound(0, m_widgets.editor->height() - m_widgets.editor->fontMetrics().lineSpacing(), 60)
+        : 46;
+    themePage.widget = [previewMetrics]() -> SettingsPageWidget* {
+        return new ThemeSettingsPage(previewMetrics, []() { MainWindow::applyColorSchemeToAllWindows(); });
+    };
+
+    // The style parts of the presets. The first choice of each is the classic one.
+    static constexpr int DockStylePart = 1;
+    const QStringList styleParts = {
+        QStringLiteral("menuAppearance"), QStringLiteral("dockAppearance"),
+        QStringLiteral("statusBarAppearance"), QStringLiteral("toolTipAppearance"),
+        QStringLiteral("keypadAppearance"), QStringLiteral("editorDisplayStyle")
+    };
+    // Classic, Modern, Hybrid or Custom. Hybrid is Classic with modern docks.
+    const auto presetIndex = [](const QList<int>& parts) {
+        bool classicExceptDocks = true;
+        bool modernExceptDocks = true;
+        for (int part = 0; part < parts.size(); ++part) {
+            if (part == DockStylePart)
+                continue;
+            classicExceptDocks = classicExceptDocks && parts.at(part) == 0;
+            modernExceptDocks = modernExceptDocks && parts.at(part) == 1;
+        }
+        const bool systemDocks = parts.value(DockStylePart) == 0;
+        if (classicExceptDocks)
+            return systemDocks ? 0 : 2;
+        return modernExceptDocks && !systemDocks ? 1 : 3;
+    };
+    Option preset;
+    preset.kind = Kind::Choice;
+    preset.id = QStringLiteral("appearancePreset");
+    preset.label = tr("Style preset");
+    for (QAction* action : m_actionGroups.appearancePreset->actions())
+        preset.choices.append(plain(action->text()));
+    preset.unselectableChoices = {3};
+    preset.value = [this, presetIndex]() {
+        return QVariant(presetIndex({
+            m_settings->menuAppearance == Settings::MenuAppearanceSystem ? 0 : 1,
+            m_settings->dockAppearance == Settings::DockAppearanceSystem ? 0 : 1,
+            m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem ? 0 : 1,
+            m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem ? 0 : 1,
+            m_settings->keypadAppearance == Settings::KeypadAppearanceClassic ? 0 : 1,
+            m_settings->editorDisplayStyle == Settings::EditorDisplayClassic ? 0 : 1}));
+    };
+    // A preset sets the parts, which then apply the changes.
+    preset.edited = [styleParts](SettingsDialog* dialog, const QVariant& value) {
+        const int index = value.toInt();
+        if (index > 2)
+            return;
+        for (int part = 0; part < styleParts.size(); ++part) {
+            const bool modern = index == 1 || (index == 2 && part == DockStylePart);
+            dialog->setValue(styleParts.at(part), modern ? 1 : 0);
+        }
+    };
+    const auto updatePreset = [styleParts, presetIndex](SettingsDialog* dialog, const QVariant&) {
+        QList<int> parts;
+        for (const QString& part : styleParts)
+            parts.append(dialog->value(part).toInt());
+        dialog->setValue(QStringLiteral("appearancePreset"), presetIndex(parts));
+    };
+    const auto stylePart = [dataChoice, updatePreset](const QString& id, const QString& label,
+                                                      const QList<QAction*>& actions,
+                                                      std::function<int()> current) {
+        Option option = dataChoice(id, label, actions, current);
+        option.edited = updatePreset;
+        return option;
+    };
+    Option menuStyle = stylePart(styleParts.at(0), tr("Menus"), {m_actions.settingsMenuAppearanceSystem, m_actions.settingsMenuAppearanceSpeedCrunch},
+        [this]() { return int(m_settings->menuAppearance); });
+    menuStyle.startsGroup = true;
+    const Page stylePage{tr("Style"), {
+        preset,
+        menuStyle,
+        stylePart(styleParts.at(1), tr("Docks"), {m_actions.settingsDockAppearanceSystem, m_actions.settingsDockAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->dockAppearance); }),
+        stylePart(styleParts.at(5), tr("Input and results"), {m_actions.settingsEditorDisplayClassic, m_actions.settingsEditorDisplayModern},
+                  [this]() { return int(m_settings->editorDisplayStyle); }),
+        stylePart(styleParts.at(2), tr("Status bar"), {m_actions.settingsStatusBarAppearanceSystem,
+                   m_actions.settingsStatusBarAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->statusBarAppearance); }),
+        stylePart(styleParts.at(3), tr("Tooltips"), {m_actions.settingsToolTipAppearanceSystem,
+                   m_actions.settingsToolTipAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->toolTipAppearance); }),
+        stylePart(styleParts.at(4), tr("Keypad"), {m_actions.settingsKeypadAppearanceClassic, m_actions.settingsKeypadAppearanceModern},
+                  [this]() { return int(m_settings->keypadAppearance); })
+    }};
+    const Page historyPage{tr("History"), {
+        toggle(m_actions.settingsBehaviorSyntaxHighlighting, &Settings::syntaxHighlighting,
+               tr("Syntax highlighting")),
+        toggle(m_actions.settingsBehaviorHoverHighlightResults, &Settings::hoverHighlightResults,
+               tr("Hover highlighting")),
+        toggle(m_actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
+               tr("Align results to bottom")),
+        toggle(m_actions.settingsDisplayInlineResults, &Settings::inlineResults,
+               tr("Inline results")),
+        toggle(m_actions.settingsDisplayCommentsAbove, &Settings::commentsAbove,
+               tr("Comments above calculations"))
+    }};
+
+    // Shortcuts
+
+    const QString shortcutsTitle = tr("Shortcuts");
+    Page shortcutsPage;
+    shortcutsPage.title = shortcutsTitle;
+    shortcutsPage.id = QStringLiteral("shortcuts");
+    // The list scrolls itself and should fill the page.
+    shortcutsPage.scrolls = false;
+    const QList<KeyBindings::Action> definitions = keyBindingDefinitions();
+    shortcutsPage.widget = [definitions]() -> SettingsPageWidget* {
+        auto* page = new KeyBindingsPage(definitions, Settings::instance()->keyBindings);
+        page->setSavedOverrides([]() { return Settings::instance()->keyBindings; });
+        QObject::connect(page, &KeyBindingsPage::shortcutsApplied, page,
+                         [](const KeyBindings::Overrides& overrides) {
+            MainWindow::applyKeyBindingsToAllWindows(overrides);
+        });
+        return page;
+    };
+
+    SettingsDialog::Contents contents;
+    contents.title = tr("Settings");
+    contents.sections = {
+        {generalPage.title, {generalPage}},
+        {numbersTitle, {numbersPage}},
+        {userDefinitionsTitle, {userDefinitionsPage}},
+        {tr("Results"), {formatPage, complexPage, behaviorPage}},
+        {tr("Editing"), {inputPage, autoCompletionPage}},
+        {keypadTitle, {keypadPage}},
+        {tr("Appearance"), {themePage, stylePage, historyPage}},
+        {shortcutsTitle, {shortcutsPage}}
+    };
+    contents.showHelp = [this]() {
+        const QUrl url = m_manualServer->settingsPage();
+        if (!url.isValid())
+            return;
+        showManualWindow();
+        m_widgets.manual->openPage(url);
+    };
+    return contents;
 }
 
 void MainWindow::createMenus()
@@ -5670,6 +7527,11 @@ void MainWindow::createMenus()
     m_menus.edit->addAction(m_actions.editClearExpression);
     m_menus.edit->addSeparator();
     m_menus.edit->addAction(m_actions.sessionClear);
+    // On macOS, Qt moves Settings... to the application menu.
+#if !defined(Q_OS_MACOS)
+    m_menus.edit->addSeparator();
+#endif
+    m_menus.edit->addAction(m_actions.settingsDialog);
     connect(m_menus.edit, &QMenu::aboutToShow, this, &MainWindow::syncEditMenuActionState);
 
     m_menus.view = new QMenu("", this);
@@ -5682,6 +7544,13 @@ void MainWindow::createMenus()
     m_menus.keypad->addAction(m_actions.viewKeypadCustom);
     m_menus.view->addAction(m_actions.viewStatusBar);
     m_menus.view->addSeparator();
+    // The status bar shows this popup. The Settings dialog has the angle mode too.
+    m_menus.angleUnit = new QMenu("", this);
+    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitDegree);
+    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitRadian);
+    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitGradian);
+    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitTurn);
+    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitRevolution);
     m_menus.view->addAction(m_actions.viewFormulaBook);
     m_menus.view->addAction(m_actions.viewConstants);
     m_menus.view->addAction(m_actions.viewFunctions);
@@ -5709,114 +7578,15 @@ void MainWindow::createMenus()
     m_menus.view->addAction(m_actions.viewMenuBar);
     m_menus.view->addAction(m_actions.viewFullScreenMode);
 #endif
-    m_menus.settings = new QMenu("", this);
-    bar->addMenu(m_menus.settings);
-    m_menus.settings->addAction(m_actions.settingsBehaviorNumberFormat);
-    m_menus.settings->addAction(m_actions.settingsLanguage);
-    m_menus.settings->addSeparator();
-
-    m_menus.display = m_menus.settings->addMenu("");
-    m_menus.display->addAction(m_actions.settingsDisplayColorSchemeCustom);
-    m_menus.appearancePreset = m_menus.display->addMenu("");
-    m_menus.appearancePreset->setObjectName(QStringLiteral("AppearancePresetMenu"));
-    m_menus.appearancePreset->addActions(m_actionGroups.appearancePreset->actions());
-    m_menus.systemColorMode = m_menus.display->addMenu("");
-    m_menus.systemColorMode->setObjectName(QStringLiteral("SystemColorModeMenu"));
-    m_menus.systemColorMode->addActions(m_actionGroups.systemColorMode->actions());
-#if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
-    m_menus.systemColorMode->menuAction()->setVisible(false);
-#endif
-    m_menus.display->addSeparator();
-    m_menus.menuAppearance = m_menus.display->addMenu("");
-    m_menus.menuAppearance->setObjectName(QStringLiteral("MenuAppearanceMenu"));
-    m_menus.menuAppearance->addAction(m_actions.settingsMenuAppearanceSystem);
-    m_menus.menuAppearance->addAction(m_actions.settingsMenuAppearanceSpeedCrunch);
-    m_menus.dockAppearance = m_menus.display->addMenu("");
-    m_menus.dockAppearance->setObjectName(QStringLiteral("DockAppearanceMenu"));
-    m_menus.dockAppearance->addAction(m_actions.settingsDockAppearanceSystem);
-    m_menus.dockAppearance->addAction(m_actions.settingsDockAppearanceSpeedCrunch);
-    m_menus.editorDisplayStyle = m_menus.display->addMenu("");
-    m_menus.editorDisplayStyle->setObjectName(QStringLiteral("EditorDisplayStyleMenu"));
-    m_menus.editorDisplayStyle->addAction(m_actions.settingsEditorDisplayClassic);
-    m_menus.editorDisplayStyle->addAction(m_actions.settingsEditorDisplayModern);
-    m_menus.editorDisplayStyle->addSeparator();
-    m_menus.editorDisplayStyle->addAction(m_actions.settingsDisplayFont);
-    m_menus.keypadAppearance = m_menus.display->addMenu("");
-    m_menus.keypadAppearance->setObjectName(QStringLiteral("KeypadAppearanceMenu"));
-    m_menus.keypadAppearance->addAction(m_actions.settingsKeypadAppearanceClassic);
-    m_menus.keypadAppearance->addAction(m_actions.settingsKeypadAppearanceModern);
-    m_menus.keypadAppearance->addSeparator();
-    m_menus.keypadZoom = m_menus.keypadAppearance->addMenu("");
+    // These menus are popups of the keypad and of the status bar.
+    m_menus.keypadZoom = new QMenu("", this);
+    m_menus.keypadZoom->setObjectName(QStringLiteral("KeypadZoomMenu"));
     m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom50);
     m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom75);
     m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom100);
     m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom150);
     m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom200);
-    m_menus.statusBarAppearance = m_menus.display->addMenu("");
-    m_menus.statusBarAppearance->setObjectName(QStringLiteral("StatusBarAppearanceMenu"));
-    m_menus.statusBarAppearance->addAction(m_actions.settingsStatusBarAppearanceSystem);
-    m_menus.statusBarAppearance->addAction(m_actions.settingsStatusBarAppearanceSpeedCrunch);
-    m_menus.toolTipAppearance = m_menus.display->addMenu("");
-    m_menus.toolTipAppearance->setObjectName(QStringLiteral("ToolTipAppearanceMenu"));
-    m_menus.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSystem);
-    m_menus.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSpeedCrunch);
-    m_menus.display->addSeparator();
-    m_menus.display->addAction(m_actions.settingsBehaviorSyntaxHighlighting);
-    m_menus.display->addAction(m_actions.settingsBehaviorHoverHighlightResults);
-    m_menus.display->addAction(m_actions.settingsDisplayAlignResultsToBottom);
-    m_menus.display->addAction(m_actions.settingsDisplayInlineResults);
-    m_menus.display->addAction(m_actions.settingsDisplayCommentsAbove);
-    m_menus.editing = m_menus.settings->addMenu("");
-    m_menus.editing->addAction(m_actions.settingsEditingAutomaticInputAdjustments);
-    m_menus.editing->addAction(m_actions.settingsBehaviorAutoAns);
-    m_menus.editing->addAction(m_actions.settingsEditingInputDigitGrouping);
-    m_menus.editing->addAction(m_actions.settingsEditingCursorBlinking);
-    m_menus.editing->addAction(m_actions.settingsEditingEscapeClearsEditor);
-    m_menus.editing->addAction(m_actions.settingsBehaviorLeaveLastExpression);
-    m_menus.editing->setToolTipsVisible(true);
-    m_menus.editing->addSeparator();
-    m_menus.autoCompletion = m_menus.editing->addMenu("");
-    m_menus.autoCompletion->setToolTipsVisible(true);
-    m_menus.autoCompletion->addAction(m_actions.settingsBehaviorAutoCompletionAcceptWithEnter);
-    m_menus.autoCompletion->addSeparator();
-    m_menus.autoCompletion->addAction(m_actions.settingsBehaviorAutoCompletionBuiltInFunctions);
-    m_menus.autoCompletion->addAction(m_actions.settingsBehaviorAutoCompletionBuiltInVariables);
-    m_menus.autoCompletion->addAction(m_actions.settingsBehaviorAutoCompletionLongFormUnits);
-    m_menus.autoCompletion->addAction(m_actions.settingsBehaviorAutoCompletionUserFunctions);
-    m_menus.autoCompletion->addAction(m_actions.settingsBehaviorAutoCompletionUserVariables);
-    m_menus.upDownArrowBehavior = m_menus.editing->addMenu("");
-    m_menus.upDownArrowBehavior->addAction(m_actions.settingsBehaviorUpDownArrowNever);
-    m_menus.upDownArrowBehavior->addAction(m_actions.settingsBehaviorUpDownArrowAlways);
-    m_menus.upDownArrowBehavior->addAction(m_actions.settingsBehaviorUpDownArrowSingleLineOnly);
 
-    m_menus.results = m_menus.settings->addMenu("");
-    m_menus.results->addAction(m_actions.settingsBehaviorResultSlots);
-    m_menus.results->addAction(m_actions.settingsRemoveTrailingZeroes);
-    m_menus.results->addSeparator();
-    m_menus.resultRoundingMode = m_menus.results->addMenu("");
-    m_menus.resultRoundingMode->addAction(m_actions.settingsResultRoundingHalfAwayFromZero);
-    m_menus.resultRoundingMode->addAction(m_actions.settingsResultRoundingHalfEven);
-    m_menus.resultRoundingMode->addAction(m_actions.settingsResultRoundingTowardZero);
-    m_menus.resultRoundingMode->addAction(m_actions.settingsResultRoundingTowardPositiveInfinity);
-    m_menus.resultRoundingMode->addAction(m_actions.settingsResultRoundingTowardNegativeInfinity);
-    m_menus.complexForm = m_menus.results->addMenu("");
-    m_menus.complexForm->addAction(m_actions.settingsResultFormatCartesian);
-    m_menus.complexForm->addAction(m_actions.settingsResultFormatPolar);
-    m_menus.complexForm->addAction(m_actions.settingsResultFormatTrigonometric);
-    m_menus.complexForm->addAction(m_actions.settingsResultFormatCis);
-    m_menus.complexForm->addAction(m_actions.settingsResultFormatPolarAngle);
-    m_menus.imaginaryUnit = m_menus.results->addMenu("");
-    m_menus.imaginaryUnit->addAction(m_actions.settingsImaginaryUnitI);
-    m_menus.imaginaryUnit->addAction(m_actions.settingsImaginaryUnitJ);
-    m_menus.unitNegativeExponentStyle = m_menus.results->addMenu("");
-    m_menus.unitNegativeExponentStyle->addAction(
-        m_actions.settingsUnitNegativeExponentSuperscript);
-    m_menus.unitNegativeExponentStyle->addAction(
-        m_actions.settingsUnitNegativeExponentFraction);
-    m_menus.results->addSeparator();
-
-    // Deprecated direct menus kept as internal context menus only; users should
-    // configure these via "Notation & Precision...".
     m_menus.resultFormat = new QMenu("", this);
     m_menus.decimal = m_menus.resultFormat->addMenu("");
     m_menus.decimal->addAction(m_actions.settingsResultFormatGeneral);
@@ -5840,34 +7610,6 @@ void MainWindow::createMenus()
     m_menus.precision->addSeparator();
     m_menus.precision->addAction(m_actions.settingsResultFormatCustomDigits);
 
-    m_menus.results->addAction(m_actions.settingsBehaviorPartialResults);
-    m_menus.results->addAction(m_actions.settingsBehaviorSimplifyResultExpressions);
-    m_menus.results->addAction(m_actions.settingsBehaviorAutoResultToClipboard);
-    m_menus.results->addAction(m_actions.settingsSkipClearSessionConfirmation);
-
-    m_menus.angleUnit = m_menus.settings->addMenu("");
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitDegree);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitRadian);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitGradian);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitTurn);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitRevolution);
-
-    m_menus.window = m_menus.settings->addMenu("");
-    m_menus.subsequentLaunch = m_menus.window->addMenu("");
-    m_menus.subsequentLaunch->setObjectName(QStringLiteral("SubsequentLaunchMenu"));
-    m_menus.subsequentLaunch->addActions(m_actionGroups.subsequentLaunch->actions());
-    m_menus.window->addAction(m_actions.settingsOpenPrivateTabOnStartup);
-    m_menus.window->addAction(m_actions.settingsBehaviorSaveWindowPositionOnExit);
-    if (!isWaylandPlatform())
-        m_menus.window->addAction(m_actions.settingsBehaviorAlwaysOnTop);
-
-    m_menus.settings->addSeparator();
-    m_menus.settings->addAction(m_actions.sessionImportUserDefinitions);
-    m_menus.settings->addAction(m_actions.settingsKeyBindings);
-    m_menus.settings->addAction(m_actions.settingsCustomKeypad);
-    m_menus.settings->addSeparator();
-    m_menus.settings->addAction(m_actions.settingsResetAll);
-
     m_menus.help = new QMenu("", this);
     bar->addMenu(m_menus.help);
     m_menus.help->addAction(m_actions.helpFaq);
@@ -5890,7 +7632,6 @@ void MainWindow::createMenus()
 
 void MainWindow::setMenusText()
 {
-    MenuStyle::setTitle(m_menus.subsequentLaunch, tr("On Subsequent Launch"));
     MenuStyle::setTitle(m_menus.session, MainWindow::tr("&Session"));
     MenuStyle::setTitle(m_menus.sessionExport, MainWindow::tr("&Export"));
     MenuStyle::setTitle(m_menus.sessionExportMathMl, tr("&MathML"));
@@ -5899,29 +7640,10 @@ void MainWindow::setMenusText()
     MenuStyle::setTitle(m_menus.keypad, MainWindow::tr("&Keypad"));
     MenuStyle::setTitle(m_menus.split, tr("S&plit"));
     MenuStyle::setTitle(m_menus.keypadZoom, MainWindow::tr("&Zoom"));
-    MenuStyle::setTitle(m_menus.settings, MainWindow::tr("Se&ttings"));
-    MenuStyle::setTitle(m_menus.results, MainWindow::tr("&Results"));
-    MenuStyle::setTitle(m_menus.unitNegativeExponentStyle, MainWindow::tr("Unit Notation"));
-    MenuStyle::setTitle(m_menus.resultRoundingMode, MainWindow::tr("Rounding Mode"));
     MenuStyle::setTitle(m_menus.resultFormat, MainWindow::tr("&Notation"));
     MenuStyle::setTitle(m_menus.decimal, MainWindow::tr("&Decimal"));
     MenuStyle::setTitle(m_menus.precision, MainWindow::tr("&Precision"));
     MenuStyle::setTitle(m_menus.angleUnit, MainWindow::tr("Angle &Mode"));
-    MenuStyle::setTitle(m_menus.complexForm, MainWindow::tr("&Complex Form"));
-    MenuStyle::setTitle(m_menus.imaginaryUnit, MainWindow::tr("&Imaginary Unit"));
-    MenuStyle::setTitle(m_menus.window, MainWindow::tr("&Window"));
-    MenuStyle::setTitle(m_menus.editing, MainWindow::tr("&Editing"));
-    MenuStyle::setTitle(m_menus.autoCompletion, MainWindow::tr("A&utocomplete"));
-    MenuStyle::setTitle(m_menus.upDownArrowBehavior, MainWindow::tr("Up/Down Arrow History"));
-    MenuStyle::setTitle(m_menus.display, MainWindow::tr("&Appearance"));
-    MenuStyle::setTitle(m_menus.appearancePreset, MainWindow::tr("Style &Presets"));
-    MenuStyle::setTitle(m_menus.systemColorMode, MainWindow::tr("System &Color Mode"));
-    MenuStyle::setTitle(m_menus.menuAppearance, MainWindow::tr("&Menus"));
-    MenuStyle::setTitle(m_menus.dockAppearance, MainWindow::tr("&Docks"));
-    MenuStyle::setTitle(m_menus.statusBarAppearance, MainWindow::tr("&Status Bar"));
-    MenuStyle::setTitle(m_menus.toolTipAppearance, MainWindow::tr("&Tooltips"));
-    MenuStyle::setTitle(m_menus.keypadAppearance, MainWindow::tr("&Keypad"));
-    MenuStyle::setTitle(m_menus.editorDisplayStyle, MainWindow::tr("&Input and Results"));
     MenuStyle::setTitle(m_menus.help, MainWindow::tr("&Help"));
 }
 
@@ -9222,8 +10944,6 @@ void MainWindow::createFixedConnections()
             this, [this]() { setAppearancePreset(AppearancePreset::Modern); });
     connect(m_actions.settingsAppearancePresetHybrid, &QAction::triggered,
             this, [this]() { setAppearancePreset(AppearancePreset::Hybrid); });
-    connect(m_menus.appearancePreset, &QMenu::aboutToShow,
-            this, &MainWindow::updateAppearancePresetActions);
     connect(m_actionGroups.systemColorMode, &QActionGroup::triggered,
             this, &MainWindow::setSystemColorMode);
     connect(m_actionGroups.dockAppearance, &QActionGroup::triggered,
@@ -9492,7 +11212,6 @@ void MainWindow::createFixedConnections()
     connect(m_actions.settingsBehaviorDigitGroupingIntegerPartOnly, SIGNAL(toggled(bool)), SLOT(setDigitGroupingIntegerPartOnlyEnabled(bool)));
     connect(m_actions.settingsBehaviorLeaveLastExpression, SIGNAL(toggled(bool)), SLOT(setLeaveLastExpressionEnabled(bool)));
     connect(m_actions.settingsBehaviorNumberFormat, SIGNAL(triggered()), SLOT(showNumberFormatDialog()));
-    connectToActiveWindow(m_actions.settingsBehaviorResultSlots, &MainWindow::showResultSlotsDialog);
     connect(m_actionGroups.upDownArrowBehavior, SIGNAL(triggered(QAction*)), SLOT(setUpDownArrowBehavior(QAction*)));
     connect(m_actions.settingsBehaviorAutoResultToClipboard, SIGNAL(toggled(bool)), SLOT(setAutoResultToClipboardEnabled(bool)));
     connect(m_actions.settingsSkipClearSessionConfirmation, &QAction::toggled,
@@ -9538,6 +11257,7 @@ void MainWindow::createFixedConnections()
 
     connect(m_actions.settingsLanguage, SIGNAL(triggered()), SLOT(showLanguageChooserDialog()));
     connectToActiveWindow(m_actions.settingsResetAll, &MainWindow::resetAllSettings);
+    connectToActiveWindow(m_actions.settingsDialog, &MainWindow::showSettingsDialog);
     connectToActiveWindow(m_actions.settingsKeyBindings, &MainWindow::showKeyBindingsDialog);
     connectToActiveWindow(m_actions.settingsCustomKeypad, &MainWindow::editCustomKeypad);
     connectToActiveWindow(m_actions.settingsDisplayZoomIn, &MainWindow::increaseDisplayFontPointSize);
@@ -9907,7 +11627,12 @@ void MainWindow::applySettings(bool initializing)
 
 void MainWindow::resetAllSettings()
 {
-    QMessageBox confirmation(this);
+    confirmAndResetAllSettings();
+}
+
+bool MainWindow::confirmAndResetAllSettings()
+{
+    QMessageBox confirmation(dialogParent());
     confirmation.setIcon(QMessageBox::Question);
     confirmation.setWindowTitle(tr("Reset All Settings"));
     confirmation.setText(tr("Reset all settings to their default values?"));
@@ -9917,12 +11642,13 @@ void MainWindow::resetAllSettings()
     confirmation.setDefaultButton(QMessageBox::No);
     confirmation.setEscapeButton(QMessageBox::No);
     if (confirmation.exec() != QMessageBox::Yes)
-        return;
+        return false;
 
     saveSessionLayout(false);
     if (!m_settings->resetToDefaults()) {
-        QMessageBox::warning(this, tr("Reset All Settings"), tr("The settings file could not be written."));
-        return;
+        QMessageBox::warning(dialogParent(), tr("Reset All Settings"),
+                             tr("The settings file could not be written."));
+        return false;
     }
 
     DMath::complexMode = m_settings->complexNumbers;
@@ -10021,6 +11747,7 @@ void MainWindow::resetAllSettings()
     }
     saveSessionLayout(false);
     m_settings->save();
+    return true;
 }
 
 void MainWindow::showManualWindow()
@@ -11881,500 +13608,17 @@ void MainWindow::setResultPrecisionCustom()
 
 void MainWindow::showCustomThemeDialog()
 {
-    QDialog dialog(this);
-    dialog.setObjectName(QStringLiteral("ThemeDialog"));
-    dialog.setWindowTitle(tr("Theme"));
+    showSettingsPage(QStringLiteral("theme"));
+}
 
-    QVBoxLayout* layout = new QVBoxLayout(&dialog);
-
-    QWidget* themeWidget = new QWidget(&dialog);
-    QHBoxLayout* themeLayout = new QHBoxLayout(themeWidget);
-    themeLayout->setContentsMargins(0, 0, 0, 0);
-    themeLayout->setSpacing(10);
-
-    QGroupBox* lightThemesGroup = new QGroupBox(tr("Light Themes"), themeWidget);
-    QVBoxLayout* lightThemesLayout = new QVBoxLayout(lightThemesGroup);
-    QListWidget* lightThemeList = new QListWidget(lightThemesGroup);
-    lightThemeList->setObjectName(QStringLiteral("LightThemeList"));
-    lightThemesLayout->addWidget(lightThemeList);
-    themeLayout->addWidget(lightThemesGroup);
-
-    QGroupBox* darkThemesGroup = new QGroupBox(tr("Dark Themes"), themeWidget);
-    QVBoxLayout* darkThemesLayout = new QVBoxLayout(darkThemesGroup);
-    QListWidget* darkThemeList = new QListWidget(darkThemesGroup);
-    darkThemeList->setObjectName(QStringLiteral("DarkThemeList"));
-    darkThemesLayout->addWidget(darkThemeList);
-    themeLayout->addWidget(darkThemesGroup);
-    layout->addWidget(themeWidget);
-
-    QGroupBox* previewGroup = new QGroupBox(tr("Preview"), &dialog);
-    QVBoxLayout* previewGroupLayout = new QVBoxLayout(previewGroup);
-
-    QWidget* previewWidget = new QWidget(previewGroup);
-    previewWidget->setObjectName(QStringLiteral("ThemePreview"));
-    QVBoxLayout* previewLayout = new QVBoxLayout(previewWidget);
-    previewLayout->setContentsMargins(0, 0, 0, 0);
-    previewLayout->setSpacing(0);
-
-    QWidget* mainPreviewWidget = new QWidget(previewWidget);
-    QHBoxLayout* mainPreviewLayout = new QHBoxLayout(mainPreviewWidget);
-    mainPreviewLayout->setContentsMargins(0, 0, 0, 0);
-    mainPreviewLayout->setSpacing(0);
-    QPlainTextEdit* preview = new QPlainTextEdit(mainPreviewWidget);
-    preview->setReadOnly(true);
-    preview->setFrameShape(QFrame::NoFrame);
-    preview->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    preview->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    preview->setPlainText(
-        QStringLiteral("cos(2 · π + (3 / 2) · π)\n"
-                       "= 0.98512127610111389784\n"
-                       "\n"
-                       "average({1;2;3;4;5}) ? Calculate the average of the list\n"
-                       "= 3\n"
-                       "\n"
-                       "distance = 42 [km] + 195 [m] → [km] ? Marathon distance\n"
-                       "= 42.195 km"
-                    )
-                );
-    auto previewHighlighter = new SyntaxHighlighter(preview);
-    QWidget* previewScrollbarTrack = new QWidget(mainPreviewWidget);
-    const int previewScrollbarWidth = m_widgets.display
-        ? m_widgets.display->verticalScrollBar()->sizeHint().width()
-        : previewScrollbarTrack->style()->pixelMetric(QStyle::PM_ScrollBarExtent);
-    previewScrollbarTrack->setFixedWidth(previewScrollbarWidth);
-    QVBoxLayout* previewScrollbarLayout = new QVBoxLayout(previewScrollbarTrack);
-    previewScrollbarLayout->setContentsMargins(0, 0, 0, 0);
-    previewScrollbarLayout->setSpacing(0);
-    QWidget* previewScrollbar = new QWidget(previewScrollbarTrack);
-    previewScrollbar->setFixedHeight(28);
-    previewScrollbarLayout->addWidget(previewScrollbar);
-    previewScrollbarLayout->addStretch();
-    mainPreviewLayout->addWidget(preview);
-    mainPreviewLayout->addWidget(previewScrollbarTrack);
-
-    previewLayout->addWidget(mainPreviewWidget);
-
-    Editor* editorPreview = new Editor(previewWidget);
-    editorPreview->setReadOnly(true);
-    editorPreview->setFrameShape(QFrame::NoFrame);
-    editorPreview->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    editorPreview->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    editorPreview->setText(QStringLiteral("sqrt(144) + sin(π / 2)"));
-    editorPreview->setCustomCursorVisible(true);
-    const int editorPreviewHeight = m_widgets.editor
-        ? m_widgets.editor->height()
-        : editorPreview->fontMetrics().lineSpacing() + 46;
-    editorPreview->setFixedHeight(editorPreviewHeight);
-    previewLayout->addWidget(editorPreview);
-    previewGroupLayout->addWidget(previewWidget);
-    layout->addWidget(previewGroup);
-
-    QGroupBox* rolesGroup = new QGroupBox(tr("Colors"), &dialog);
-    QGridLayout* roleLayout = new QGridLayout(rolesGroup);
-    roleLayout->setHorizontalSpacing(10);
-    roleLayout->setVerticalSpacing(6);
-    layout->addWidget(rolesGroup);
-    QWidget* rolesWidget = rolesGroup;
-
-    QStringList schemeNames = ColorScheme::enumerate();
-    QString selectedSchemeName = m_settings->colorScheme == QLatin1String("Custom")
-        ? QString()
-        : m_settings->colorScheme;
-    bool isCustomScheme = selectedSchemeName.isEmpty();
-    auto currentScheme = ColorScheme::loadByName(m_settings->colorScheme);
-    if (!currentScheme.isValid()) {
-        const QJsonDocument customDoc = QJsonDocument::fromJson(m_settings->customColorSchemeJson.toUtf8());
-        currentScheme = ColorScheme(customDoc);
+void MainWindow::applyColorSchemeToAllWindows()
+{
+    for (const QPointer<MainWindow>& ptr : allMainWindows()) {
+        if (MainWindow* window = ptr.data()) {
+            window->updateColorSchemeActionState();
+            emit window->colorSchemeChanged();
+        }
     }
-    if (!currentScheme.isValid())
-        currentScheme = ColorScheme::loadByName(QStringLiteral("Terminal"));
-    if (!currentScheme.isValid())
-        currentScheme = ColorScheme(QJsonDocument(QJsonObject()));
-
-    QMap<ColorScheme::Role, QColor> colorsByRole;
-    const auto roleEntries = ColorScheme::roleNames();
-    bool primaryColorExplicit = false;
-
-    QMap<ColorScheme::Role, QPushButton*> roleButtons;
-    QPushButton* okButton = nullptr;
-    const auto applyColorsToControls = [&colorsByRole, &roleButtons, roleEntries]() {
-        for (const auto& roleEntry : roleEntries)
-            updateColorButtonStyle(roleButtons.value(roleEntry.second), colorsByRole.value(roleEntry.second));
-    };
-    const auto setColorsFromScheme =
-        [&colorsByRole, &primaryColorExplicit, roleEntries](const ColorScheme& scheme) {
-        for (const auto& roleEntry : roleEntries)
-            colorsByRole[roleEntry.second] = scheme.colorForRole(roleEntry.second);
-        primaryColorExplicit = scheme.hasColorForRole(ColorScheme::Primary);
-        if (!primaryColorExplicit) {
-            const QColor background = colorsByRole.value(ColorScheme::Background);
-            const QColor generatedPrimary = generatePrimaryFromBackground(background);
-            if (generatedPrimary.isValid())
-                colorsByRole[ColorScheme::Primary] = generatedPrimary;
-        }
-    };
-    setColorsFromScheme(currentScheme);
-    const auto colorSchemeJsonObject = [&colorsByRole, &primaryColorExplicit, roleEntries]() {
-        QJsonObject object;
-        object.insert(QStringLiteral("$schema"), QString::fromLatin1(ColorScheme::SchemaDraft));
-        object.insert(QStringLiteral("$id"), QString::fromLatin1(ColorScheme::SchemaId));
-        for (const auto& roleEntry : roleEntries) {
-            if (roleEntry.second == ColorScheme::Primary && !primaryColorExplicit)
-                continue;
-            object.insert(roleEntry.first, colorsByRole.value(roleEntry.second).name());
-        }
-        return object;
-    };
-    const auto applyPreview = [&colorSchemeJsonObject,
-                               preview,
-                               previewHighlighter,
-                               previewWidget,
-                               previewScrollbarTrack,
-                               previewScrollbar,
-                               editorPreview]() {
-        const QJsonObject object = colorSchemeJsonObject();
-        const ColorScheme scheme = ColorScheme::fromJsonObject(object);
-        const GeneratedThemeSurfaces surfaces = generatedSurfaceColorsForScheme(scheme);
-        previewWidget->setAutoFillBackground(true);
-        previewWidget->setAttribute(Qt::WA_StyledBackground, true);
-        previewWidget->setStyleSheet(QStringLiteral("QWidget#ThemePreview { background-color: %1; }")
-                                         .arg(surfaces.result.background.name()));
-        previewHighlighter->setColorScheme(ColorScheme::fromJsonObject(scheme.toJsonObject()));
-        const QPalette resultPalette = paletteForThemeSurface(preview->palette(), surfaces.result);
-        preview->setPalette(resultPalette);
-        preview->viewport()->setPalette(resultPalette);
-        preview->setStyleSheet(QStringLiteral("QPlainTextEdit { background-color: %1; color: %2; }")
-                                   .arg(surfaces.result.background.name(),
-                                        surfaces.result.foreground.name()));
-        previewHighlighter->rehighlight();
-        const ThemeScrollBarColors resultScrollBars = scrollBarColorsForSurfaceIndex(surfaces, 1);
-        previewScrollbarTrack->setStyleSheet(QStringLiteral("background-color: %1;")
-                                                 .arg(resultScrollBars.track.name()));
-        previewScrollbar->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 4px;")
-                                            .arg(resultScrollBars.thumb.name()));
-
-        editorPreview->setThemeSurfaceColor(surfaces.editorAndLists.background,
-                                            surfaces.result.background);
-        editorPreview->setThemePreviewColorScheme(scheme);
-        editorPreview->setThemePrimaryColor(surfaces.primary.background, true);
-        editorPreview->setCustomCursorVisible(true);
-        editorPreview->rehighlight();
-    };
-    const auto updateThemeListHeight = [](QListWidget* list) {
-        const int visibleRows = qMin(list->count(), 7);
-        const int rowHeight = list->sizeHintForRow(0) > 0 ? list->sizeHintForRow(0) : list->fontMetrics().height() + 6;
-        list->setMaximumHeight(rowHeight * visibleRows + list->frameWidth() * 2);
-    };
-    const auto restoreThemeListScroll = [&dialog](QListWidget* list, int scrollValue) {
-        if (list == nullptr || list->verticalScrollBar() == nullptr)
-            return;
-
-        list->verticalScrollBar()->setValue(scrollValue);
-        QPointer<QListWidget> guardedList(list);
-        QTimer::singleShot(0, &dialog, [guardedList, scrollValue]() {
-            if (guardedList != nullptr && guardedList->verticalScrollBar() != nullptr)
-                guardedList->verticalScrollBar()->setValue(scrollValue);
-        });
-    };
-    QHash<QListWidget*, int> pressedThemeListScrollValues;
-    const auto rememberThemeListScroll = [&](QListWidget* list) {
-        if (list != nullptr && list->verticalScrollBar() != nullptr)
-            pressedThemeListScrollValues.insert(list, list->verticalScrollBar()->value());
-    };
-    const auto restorePressedThemeListScroll = [&](QListWidget* list) {
-        if (!pressedThemeListScrollValues.contains(list))
-            return;
-
-        restoreThemeListScroll(list, pressedThemeListScrollValues.take(list));
-    };
-    const auto clearThemeListSelection = [&](QListWidget* list) {
-        if (list == nullptr)
-            return;
-
-        const int scrollValue = list->verticalScrollBar() ? list->verticalScrollBar()->value() : 0;
-        const QSignalBlocker blocker(list);
-        list->clearSelection();
-        restoreThemeListScroll(list, scrollValue);
-    };
-    connect(lightThemeList, &QListWidget::itemPressed, &dialog, [&, lightThemeList](QListWidgetItem*) {
-        rememberThemeListScroll(lightThemeList);
-    });
-    connect(darkThemeList, &QListWidget::itemPressed, &dialog, [&, darkThemeList](QListWidgetItem*) {
-        rememberThemeListScroll(darkThemeList);
-    });
-    connect(lightThemeList, &QListWidget::itemClicked, &dialog, [&, lightThemeList](QListWidgetItem*) {
-        restorePressedThemeListScroll(lightThemeList);
-    });
-    connect(darkThemeList, &QListWidget::itemClicked, &dialog, [&, darkThemeList](QListWidgetItem*) {
-        restorePressedThemeListScroll(darkThemeList);
-    });
-
-    const auto populateThemeList = [&](QListWidget* list, ColorSchemeFilter filter) {
-        const QSignalBlocker blocker(list);
-        list->clear();
-        for (const auto& schemeName : schemeNames) {
-            const ColorScheme scheme = ColorScheme::loadByName(schemeName);
-            if (!scheme.isValid() || !colorSchemeMatchesFilter(scheme, filter))
-                continue;
-            auto item = new QListWidgetItem(colorSchemeDisplayName(schemeName, scheme), list);
-            item->setData(Qt::UserRole, schemeName);
-        }
-        updateThemeListHeight(list);
-    };
-    const auto showSelectedTheme = [&](QListWidget* list) {
-        if (selectedSchemeName.isEmpty())
-            return false;
-        for (int row = 0; row < list->count(); ++row) {
-            QListWidgetItem* item = list->item(row);
-            if (item->data(Qt::UserRole).toString() != selectedSchemeName)
-                continue;
-            const QSignalBlocker blocker(list);
-            list->setCurrentItem(item);
-            item->setSelected(true);
-            list->setFocus(Qt::OtherFocusReason);
-            return true;
-        }
-        return false;
-    };
-    const auto populateThemeLists = [&]() {
-        schemeNames = ColorScheme::enumerate();
-        populateThemeList(lightThemeList, ColorSchemeFilter::Light);
-        populateThemeList(darkThemeList, ColorSchemeFilter::Dark);
-        if (showSelectedTheme(lightThemeList))
-            darkThemeList->clearSelection();
-        else if (showSelectedTheme(darkThemeList))
-            lightThemeList->clearSelection();
-    };
-
-    int roleIndex = 0;
-    constexpr int roleRowsPerColumn = 4;
-    for (const auto& roleEntry : roleEntries) {
-        const ColorScheme::Role role = roleEntry.second;
-        QLabel* roleLabel = new QLabel(colorSchemeRoleLabel(role), rolesWidget);
-        QPushButton* colorButton = new QPushButton(rolesWidget);
-        colorButton->setObjectName(QStringLiteral("ThemeColorButton_%1").arg(roleEntry.first));
-        updateColorButtonStyle(colorButton, colorsByRole.value(role));
-        roleButtons.insert(role, colorButton);
-        const int row = roleIndex % roleRowsPerColumn;
-        const int column = (roleIndex / roleRowsPerColumn) * 2;
-        roleLayout->addWidget(colorButton, row, column);
-        roleLayout->addWidget(roleLabel, row, column + 1);
-        connect(colorButton, &QPushButton::clicked, &dialog, [&, role]() {
-            const QColor initial = colorsByRole.value(role);
-            const QColor chosen = QColorDialog::getColor(initial, &dialog, tr("Select color for %1").arg(colorSchemeRoleLabel(role)));
-            if (!chosen.isValid())
-                return;
-            colorsByRole[role] = chosen;
-            if (role == ColorScheme::Primary)
-                primaryColorExplicit = true;
-            if (role == ColorScheme::Background && !primaryColorExplicit) {
-                const QColor generatedPrimary = generatePrimaryFromBackground(chosen);
-                if (generatedPrimary.isValid()) {
-                    colorsByRole[ColorScheme::Primary] = generatedPrimary;
-                    updateColorButtonStyle(roleButtons.value(ColorScheme::Primary), generatedPrimary);
-                }
-            }
-            selectedSchemeName.clear();
-            isCustomScheme = true;
-            lightThemeList->clearSelection();
-            darkThemeList->clearSelection();
-            updateColorButtonStyle(roleButtons.value(role), chosen);
-            if (okButton != nullptr)
-                okButton->setEnabled(false);
-            applyPreview();
-        });
-        ++roleIndex;
-    }
-
-    applyPreview();
-    populateThemeLists();
-
-    const auto handleThemeSelection = [&](QListWidget* currentList, QListWidget* otherList, QListWidgetItem* current) {
-        if (!current)
-            return;
-        clearThemeListSelection(otherList);
-        const QString schemeName = current->data(Qt::UserRole).toString();
-        const ColorScheme scheme = ColorScheme::loadByName(schemeName);
-        if (!scheme.isValid())
-            return;
-        selectedSchemeName = schemeName;
-        isCustomScheme = false;
-        setColorsFromScheme(scheme);
-        applyColorsToControls();
-        if (okButton != nullptr)
-            okButton->setEnabled(true);
-        applyPreview();
-        restorePressedThemeListScroll(currentList);
-    };
-    // Clearing a selection leaves the current item in place, so selecting that
-    // same theme again must update the preview even when the current item stays.
-    connect(lightThemeList, &QListWidget::itemSelectionChanged, &dialog, [&]() {
-        handleThemeSelection(lightThemeList, darkThemeList, lightThemeList->selectedItems().value(0));
-    });
-    connect(darkThemeList, &QListWidget::itemSelectionChanged, &dialog, [&]() {
-        handleThemeSelection(darkThemeList, lightThemeList, darkThemeList->selectedItems().value(0));
-    });
-
-    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    okButton = buttons->button(QDialogButtonBox::Ok);
-    QPushButton* importButton = buttons->addButton(tr("Import..."), QDialogButtonBox::ActionRole);
-    QPushButton* exportButton = buttons->addButton(tr("Export..."), QDialogButtonBox::ActionRole);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    const auto applyCurrentTheme = [&]() {
-        if (isCustomScheme || selectedSchemeName.isEmpty()) {
-            const QJsonObject object = colorSchemeJsonObject();
-            m_settings->customColorSchemeJson = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
-            m_settings->colorScheme = QStringLiteral("Custom");
-        } else {
-            m_settings->colorScheme = selectedSchemeName;
-        }
-        for (const QPointer<MainWindow>& ptr : allMainWindows()) {
-            if (MainWindow* window = ptr.data()) {
-                window->updateColorSchemeActionState();
-                emit window->colorSchemeChanged();
-            }
-        }
-    };
-    const auto writableColorSchemesPath = [&]() {
-        const auto colorSchemePaths = ColorScheme::fileSystemSearchPaths();
-        const QString path = colorSchemePaths.isEmpty() ? QString() : colorSchemePaths.constFirst();
-        if (!path.isEmpty())
-            QDir().mkpath(path);
-        return path;
-    };
-
-    connect(importButton, &QPushButton::clicked, this, [&, roleEntries]() {
-        const QString filePath = QFileDialog::getOpenFileName(
-            this, tr("Import Theme"), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
-            tr("Theme file (*.json);;All files (*)"));
-        if (filePath.isEmpty())
-            return;
-        QFile file(filePath);
-        if (!file.open(QIODevice::ReadOnly)) {
-            QMessageBox::critical(this, tr("Error"), tr("Can't read from file %1").arg(filePath));
-            return;
-        }
-        const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-        const ColorScheme importedScheme(doc);
-        if (!importedScheme.isValid()) {
-            QMessageBox::critical(this, tr("Error"), tr("Invalid theme file."));
-            return;
-        }
-        const QFileInfo importFileInfo(filePath);
-        const QString themeName = importFileInfo.completeBaseName();
-        if (ColorScheme::isBuiltInName(themeName)) {
-            QMessageBox::critical(
-                this,
-                tr("Error"),
-                tr("Can't import theme \"%1\" because it conflicts with a built-in theme.").arg(themeName));
-            return;
-        }
-        const QString colorSchemesPath = writableColorSchemesPath();
-        if (colorSchemesPath.isEmpty()) {
-            QMessageBox::critical(this, tr("Error"), tr("Can't find a writable theme folder."));
-            return;
-        }
-        const QString destinationPath = QDir(colorSchemesPath).filePath(themeName + QLatin1String(".json"));
-        if (QFileInfo::exists(destinationPath)) {
-            const QMessageBox::StandardButton answer = QMessageBox::question(
-                this,
-                tr("Overwrite Theme"),
-                tr("A custom theme named \"%1\" already exists. Do you want to overwrite it?").arg(themeName),
-                QMessageBox::Yes | QMessageBox::No,
-                QMessageBox::No);
-            if (answer != QMessageBox::Yes)
-                return;
-            const QFileInfo destinationFileInfo(destinationPath);
-            if (destinationFileInfo.absoluteFilePath() != importFileInfo.absoluteFilePath()
-                    && !QFile::remove(destinationPath)) {
-                QMessageBox::critical(this, tr("Error"), tr("Can't overwrite theme file %1").arg(destinationPath));
-                return;
-            }
-        }
-        if (QFileInfo(destinationPath).absoluteFilePath() != importFileInfo.absoluteFilePath()
-                && !QFile::copy(filePath, destinationPath)) {
-            QMessageBox::critical(this, tr("Error"), tr("Can't copy theme file to %1").arg(destinationPath));
-            return;
-        }
-        for (const auto& roleEntry : roleEntries) {
-            const QColor color = importedScheme.colorForRole(roleEntry.second);
-            colorsByRole[roleEntry.second] = color;
-        }
-        for (const auto& roleEntry : roleEntries)
-            updateColorButtonStyle(roleButtons.value(roleEntry.second),
-                                   colorsByRole.value(roleEntry.second));
-        selectedSchemeName = themeName;
-        isCustomScheme = false;
-        if (okButton != nullptr)
-            okButton->setEnabled(true);
-        populateThemeLists();
-        applyPreview();
-    });
-    connect(exportButton, &QPushButton::clicked, this, [&, roleEntries]() {
-        QString colorSchemesPath;
-        if (!selectedSchemeName.isEmpty()) {
-            const QString selectedSchemePath = ColorScheme::filePathForName(selectedSchemeName);
-            if (!selectedSchemePath.startsWith(QLatin1Char(':'))) {
-                const QFileInfo selectedSchemeInfo(selectedSchemePath);
-                if (selectedSchemeInfo.exists())
-                    colorSchemesPath = selectedSchemeInfo.absolutePath();
-            }
-        }
-        const auto colorSchemePaths = ColorScheme::fileSystemSearchPaths();
-        if (colorSchemesPath.isEmpty()) {
-            for (const auto& path : colorSchemePaths) {
-                if (QDir(path).exists()) {
-                    colorSchemesPath = path;
-                    break;
-                }
-            }
-        }
-        if (colorSchemesPath.isEmpty() && !colorSchemePaths.isEmpty())
-            colorSchemesPath = colorSchemePaths.constFirst();
-        if (!colorSchemesPath.isEmpty())
-            QDir().mkpath(colorSchemesPath);
-        QString filePath = QFileDialog::getSaveFileName(
-            this, tr("Export Theme"), colorSchemesPath,
-            tr("Theme file (*.json);;All files (*)"));
-        if (filePath.isEmpty())
-            return;
-        if (!filePath.endsWith(QLatin1String(".json"), Qt::CaseInsensitive))
-            filePath += QLatin1String(".json");
-        const QFileInfo exportFileInfo(filePath);
-        if (ColorScheme::isBuiltInName(exportFileInfo.completeBaseName())) {
-            QMessageBox::critical(
-                this,
-                tr("Error"),
-                tr("Can't export theme as \"%1\" because it conflicts with a built-in theme.").arg(exportFileInfo.completeBaseName()));
-            return;
-        }
-        QFile file(filePath);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(filePath));
-            return;
-        }
-        const QJsonObject object = colorSchemeJsonObject();
-        file.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
-        file.close();
-        const ColorScheme exportedScheme = ColorScheme::loadFromFile(filePath);
-        if (exportedScheme.isValid()) {
-            selectedSchemeName = exportFileInfo.completeBaseName();
-            isCustomScheme = false;
-            populateThemeLists();
-        }
-    });
-
-    dialog.setFixedSize(dialog.sizeHint().expandedTo(QSize(720, 560)));
-
-    if (dialog.exec() != QDialog::Accepted) {
-        m_actions.settingsDisplayColorSchemeCustom->setChecked(m_settings->colorScheme == QLatin1String("Custom"));
-        return;
-    }
-
-    applyCurrentTheme();
 }
 
 void MainWindow::selectEditorExpression()
@@ -12957,173 +14201,7 @@ void MainWindow::applyUserDefinitionsToSession(Session* session)
 
 void MainWindow::showUserDefinitionsImportDialog()
 {
-    QDialog dialog(this);
-    dialog.setObjectName(QStringLiteral("UserDefinitionsDialog"));
-    dialog.setWindowTitle(tr("User Definitions"));
-    dialog.setMinimumSize(640, 420);
-
-    QVBoxLayout* layout = new QVBoxLayout(&dialog);
-
-    QLabel* info = new QLabel(
-        tr("These definitions are global and are loaded into every session.\n"
-           "They are immutable for sessions and override same-name definitions from the session editor.\n"
-           "Enter one definition per line."),
-        &dialog);
-    info->setWordWrap(true);
-    layout->addWidget(info);
-
-    QPlainTextEdit* textEdit = new QPlainTextEdit(&dialog);
-    textEdit->setObjectName(QStringLiteral("UserDefinitionsEditor"));
-    textEdit->setPlainText(m_settings->startupUserDefinitions);
-    textEdit->setPlaceholderText(tr("Examples:\n"
-                                    "my_rate=1.25\n"
-                                    "f(x)=x^2+1\n"
-                                    "[cm_s]=[centimetre/second]"));
-    SyntaxHighlighter* startupDefinitionsHighlighter = new SyntaxHighlighter(textEdit);
-    const auto updateDefinitionsTheme = [textEdit, startupDefinitionsHighlighter]() {
-        startupDefinitionsHighlighter->update();
-        QPalette palette = textEdit->palette();
-        for (const QPalette::ColorGroup group : {QPalette::Active,
-                                                QPalette::Inactive,
-                                                QPalette::Disabled}) {
-            // The text cursor is painted with the Text color, so it must stay
-            // readable on the color scheme background, like the hint.
-            const QColor foreground = aaForegroundForBackground(palette.color(group, QPalette::Base));
-            palette.setColor(group, QPalette::Text, foreground);
-            palette.setColor(group, QPalette::PlaceholderText, foreground);
-        }
-        textEdit->setPalette(palette);
-        textEdit->viewport()->setPalette(palette);
-    };
-    updateDefinitionsTheme();
-    connect(this, &MainWindow::colorSchemeChanged, &dialog, updateDefinitionsTheme);
-    connect(this, &MainWindow::syntaxHighlightingChanged, &dialog, [startupDefinitionsHighlighter]() {
-        startupDefinitionsHighlighter->rehighlight();
-    });
-    QPlainTextEdit* lineNumbers = new QPlainTextEdit(&dialog);
-    lineNumbers->setObjectName(QStringLiteral("UserDefinitionsLineNumbers"));
-    lineNumbers->setReadOnly(true);
-    lineNumbers->setFrameStyle(QFrame::NoFrame);
-    lineNumbers->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    lineNumbers->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    lineNumbers->setWordWrapMode(QTextOption::NoWrap);
-    lineNumbers->setTextInteractionFlags(Qt::NoTextInteraction);
-    lineNumbers->setStyleSheet(QStringLiteral(
-        "QPlainTextEdit { background: palette(alternate-base); color: palette(mid); }"));
-    lineNumbers->setFixedWidth(36);
-    lineNumbers->setFont(textEdit->font());
-
-    QWidget* editorRow = new QWidget(&dialog);
-    QHBoxLayout* editorRowLayout = new QHBoxLayout(editorRow);
-    editorRowLayout->setContentsMargins(0, 0, 0, 0);
-    editorRowLayout->setSpacing(0);
-    editorRowLayout->addWidget(lineNumbers);
-    editorRowLayout->addWidget(textEdit);
-    layout->addWidget(editorRow);
-
-    const auto updateLineNumbers = [textEdit, lineNumbers]() {
-        QStringList lines;
-        lines.reserve(textEdit->blockCount());
-        for (int i = 1; i <= textEdit->blockCount(); ++i)
-            lines.append(QString::number(i));
-        lineNumbers->setPlainText(lines.join(QLatin1Char('\n')));
-        lineNumbers->verticalScrollBar()->setValue(textEdit->verticalScrollBar()->value());
-    };
-    connect(textEdit, &QPlainTextEdit::textChanged, &dialog, updateLineNumbers);
-    connect(textEdit->verticalScrollBar(), &QScrollBar::valueChanged, &dialog,
-            [textEdit, lineNumbers](int) {
-                lineNumbers->verticalScrollBar()->setValue(textEdit->verticalScrollBar()->value());
-            });
-    updateLineNumbers();
-
-    QDialogButtonBox* buttons = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-        Qt::Horizontal,
-        &dialog);
-    QPushButton* applyNowButton = buttons->addButton(tr("Apply"), QDialogButtonBox::ActionRole);
-    QPushButton* validateButton = buttons->addButton(tr("Validate"), QDialogButtonBox::ActionRole);
-    layout->addWidget(buttons);
-
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, [this, textEdit, &dialog]() {
-        m_settings->startupUserDefinitions = textEdit->toPlainText();
-        applyUserDefinitions();
-        dialog.accept();
-    });
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(validateButton, &QPushButton::clicked, this, [this, textEdit]() {
-        int importedVariables = 0;
-        int importedFunctions = 0;
-        int importedUnits = 0;
-        int ignoredLines = 0;
-        QList<int> ignoredLineNumbers;
-        importUserDefinitionsFromText(
-            textEdit->toPlainText(),
-            true,
-            &importedVariables,
-            &importedFunctions,
-            &importedUnits,
-            &ignoredLines,
-            &ignoredLineNumbers,
-            true);
-
-        QString ignoredLineNumbersText;
-        if (!ignoredLineNumbers.isEmpty()) {
-            QStringList values;
-            values.reserve(ignoredLineNumbers.size());
-            for (int line : ignoredLineNumbers)
-                values.append(QString::number(line));
-            ignoredLineNumbersText = values.join(QStringLiteral(", "));
-        }
-
-        QMessageBox::information(
-            this,
-            tr("Test Results"),
-            tr("Imported variables: %1\nImported functions: %2\nImported units: %3\nLine numbers with errors: %4")
-                .arg(importedVariables)
-                .arg(importedFunctions)
-                .arg(importedUnits)
-                .arg(ignoredLineNumbersText.isEmpty() ? tr("none") : ignoredLineNumbersText));
-    });
-    connect(applyNowButton, &QPushButton::clicked, this, [this, textEdit]() {
-        int importedVariables = 0;
-        int importedFunctions = 0;
-        int importedUnits = 0;
-        int ignoredLines = 0;
-        QList<int> ignoredLineNumbers;
-        m_settings->startupUserDefinitions = textEdit->toPlainText();
-        applyUserDefinitions(
-            &importedVariables,
-            &importedFunctions,
-            &importedUnits,
-            &ignoredLines,
-            &ignoredLineNumbers);
-
-        QString ignoredLineNumbersText;
-        if (!ignoredLineNumbers.isEmpty()) {
-            QStringList values;
-            values.reserve(ignoredLineNumbers.size());
-            for (int line : ignoredLineNumbers)
-                values.append(QString::number(line));
-            ignoredLineNumbersText = values.join(QStringLiteral(", "));
-        }
-
-        QMessageBox::information(
-            this,
-            tr("Apply Results"),
-            tr("Imported variables: %1\nImported functions: %2\nImported units: %3\nLine numbers with errors: %4")
-                .arg(importedVariables)
-                .arg(importedFunctions)
-                .arg(importedUnits)
-                .arg(ignoredLineNumbersText.isEmpty() ? tr("none") : ignoredLineNumbersText));
-    });
-
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-
-    m_settings->startupUserDefinitions = textEdit->toPlainText();
-    UserDefinitions::saveFrom(m_settings);
-
-    showStateLabel(tr("User definitions saved."));
+    showSettingsPage(QStringLiteral("userDefinitions"));
 }
 
 void MainWindow::setAlwaysOnTopEnabled(bool b)
@@ -13603,22 +14681,9 @@ void MainWindow::setWidgetsDirection()
 
 void MainWindow::showFontDialog()
 {
-    QFontDialog::FontDialogOptions options;
-#if defined(Q_OS_MACOS)
-    // QTBUG-151608: macOS 27 breaks the native font panel's OK/Cancel buttons.
-    // Revisit this workaround when https://bugreports.qt.io/browse/QTBUG-151608 is fixed upstream.
-    if (QOperatingSystemVersion::current()
-        >= QOperatingSystemVersion(QOperatingSystemVersion::MacOS, 27)) {
-        options |= QFontDialog::DontUseNativeDialog;
-    }
-#endif
-    QFontDialog dialog(this);
-    dialog.setWindowTitle(tr("Editor and Results Font"));
-    dialog.setOptions(options);
-    FontDialogStyles::install(&dialog, m_widgets.display->font());
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-    setDisplayFont(dialog.selectedFont());
+    QFont font = m_widgets.display->font();
+    if (chooseDisplayFont(this, &font))
+        setDisplayFont(font);
 }
 
 void MainWindow::setDisplayFont(const QFont& font)
@@ -14074,6 +15139,8 @@ bool MainWindow::event(QEvent* e)
     }
 
     if (e != nullptr && e->type() == QEvent::WindowActivate) {
+        lastActiveMainWindow() = this;
+        retargetSettingsDialog();
         // Restore the exact widget that had focus before the app lost focus.
         // On macOS the toolkit may later replay passive editor FocusIn events
         // in widget order, and the replay can otherwise promote the last pane.
@@ -14902,7 +15969,7 @@ void MainWindow::setKeypadZoom(QAction* action)
 
 void MainWindow::editCustomKeypad()
 {
-    CustomKeypadDialog dialog(m_settings->customKeypad, this);
+    CustomKeypadDialog dialog(m_settings->customKeypad, dialogParent());
     if (dialog.exec() != QDialog::Accepted)
         return;
 
@@ -16969,6 +18036,7 @@ void MainWindow::closeEvent(QCloseEvent* e)
         }
         updatePaneEditorCursorVisibility();
         saveSessionLayout(false);
+        handOverSettingsDialog();
     } else {
         // This is the last open window, so quit. Mark the shutdown first.
         // Then the close events that quit() sends do not save the layout
@@ -16977,6 +18045,10 @@ void MainWindow::closeEvent(QCloseEvent* e)
         qApp->setProperty("speedcrunchShutdownInProgress", true);
         appShutdownInProgress() = true;
         persistSessionAndSettingsForShutdown();
+        // The Settings dialog shows this window. It has no parent on macOS, so
+        // it would stay open.
+        if (SettingsDialog* dialog = settingsDialogInstance())
+            dialog->reject();
         qApp->quit();
     }
     e->accept();
@@ -17170,12 +18242,15 @@ void MainWindow::showNumberFormatDialog()
 
     if (dialog.exec() != QDialog::Accepted)
         return;
+    setNumberFormatStyle(dialog.selectedStyle());
+}
 
-    const Settings::NumberFormatStyle selectedStyle = dialog.selectedStyle();
-    if (m_settings->numberFormatStyle == selectedStyle)
+void MainWindow::setNumberFormatStyle(Settings::NumberFormatStyle style)
+{
+    if (m_settings->numberFormatStyle == style)
         return;
 
-    m_settings->numberFormatStyle = selectedStyle;
+    m_settings->numberFormatStyle = style;
     m_settings->applyNumberFormatStyle();
     // Number format changes from this dialog should not rewrite previous
     // history entries in Result Display. Only refresh live editor previews.
@@ -17188,26 +18263,28 @@ void MainWindow::showNumberFormatDialog()
     }
 }
 
-void MainWindow::showResultSlotsDialog()
+void MainWindow::applyResultSlots(const ResultSlots& resultSlots)
 {
-    ResultSlotsDialog dialog(this);
-    connect(&dialog, &ResultSlotsDialog::settingsApplied, this, [this]() {
-        DMath::complexMode = m_settings->complexNumbers;
-        if (m_settings->complexNumbers)
-            m_evaluator->initializeBuiltInVariables();
-        m_status.selectedResultFormat = m_settings->resultFormat;
-        m_status.selectedResultPrecision = m_settings->resultPrecision;
-        setStatusBarText();
-        syncStatusBarSelectionMenuActionState();
-        for (const QPointer<MainWindow>& ptr : allMainWindows()) {
-            MainWindow* window = ptr.data();
-            if (window == nullptr)
-                continue;
-            for (Editor* editor : window->splitPaneEditors())
-                editor->refreshAutoCalc();
-        }
-    });
-    dialog.exec();
+    ResultSlotsEditor::applyToSettings(resultSlots);
+    DMath::complexMode = m_settings->complexNumbers;
+    if (m_settings->complexNumbers)
+        m_evaluator->initializeBuiltInVariables();
+    m_status.selectedResultFormat = m_settings->resultFormat;
+    m_status.selectedResultPrecision = m_settings->resultPrecision;
+    setStatusBarText();
+    syncStatusBarSelectionMenuActionState();
+    // The shared settings hold the active window's main line. Give it back to
+    // the window used last, when the Settings dialog showed another one.
+    MainWindow* active = lastActiveMainWindow();
+    if (active != nullptr && active != this)
+        active->applyStatusBarSelectionState();
+    for (const QPointer<MainWindow>& ptr : allMainWindows()) {
+        MainWindow* window = ptr.data();
+        if (window == nullptr)
+            continue;
+        for (Editor* editor : window->splitPaneEditors())
+            editor->refreshAutoCalc();
+    }
 }
 
 void MainWindow::increaseDisplayFontPointSize()
@@ -17228,43 +18305,31 @@ void MainWindow::decreaseDisplayFontPointSize()
 
 void MainWindow::showLanguageChooserDialog()
 {
-    QMap<QString, QString> map;
-
-    // List all available translations from the resource files
-    QDir localeDir(":/locale/", "*.qm");
-    QFileInfoList localeList = localeDir.entryInfoList();
-    for (int i = 0; i < localeList.size(); ++i) {
-        QFileInfo fileInfo = localeList.at(i);
-        QString localeName = fileInfo.baseName();
-        QString langName = QLocale(localeName).nativeLanguageName();
-
-        // Kludges for region-specific translations
-        if(localeName == "es") langName = QString::fromUtf8("Español (Latinoamérica)");
-        if(localeName == "es_ES") langName = QString::fromUtf8("Español (España)");
-        if(localeName == "pt_BR") langName = QString::fromUtf8("Português (Brasil)");
-        if(localeName == "pt_PT") langName = QString::fromUtf8("Português (Portugal)");
-
-        // The first letter is not always capitalized so force it
-        langName[0] = langName[0].toUpper();
-        map.insert(langName, localeName);
-    }
-
-    const auto values = map.values();
-    int current = values.indexOf(m_settings->language) + 1;
-
+    const QList<QPair<QString, QString>> languages = availableLanguages();
     QString defaultKey = tr("System Default");
-    QStringList keys(QStringList() << defaultKey << map.keys());
+    QStringList keys(defaultKey);
+    int current = 0;
+    for (int i = 0; i < languages.size(); ++i) {
+        keys.append(languages.at(i).first);
+        if (languages.at(i).second == m_settings->language)
+            current = i + 1;
+    }
 
     bool ok;
     QString langName = QInputDialog::getItem(this, tr("Language"), tr("Select the language:"),
         keys, current, false, &ok);
     if (ok && !langName.isEmpty()) {
-        QString value = (langName == defaultKey) ? QLatin1String("C") : map.value(langName);
-        if (m_settings->language != value) {
-            m_settings->language = value;
-            emit languageChanged();
-        }
+        const int index = keys.indexOf(langName);
+        setLanguage(index > 0 ? languages.at(index - 1).second : QStringLiteral("C"));
     }
+}
+
+void MainWindow::setLanguage(const QString& language)
+{
+    if (m_settings->language == language)
+        return;
+    m_settings->language = language;
+    emit languageChanged();
 }
 
 void MainWindow::showResultFormatContextMenu(const QPoint& point)

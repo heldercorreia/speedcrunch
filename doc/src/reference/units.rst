@@ -41,8 +41,8 @@ render denominator form for readability:
 Unit Notation
 -------------
 
-In :menuselection:`Settings --> Results`, SpeedCrunch provides a
-``Unit Notation`` submenu with two display styles:
+In :menuselection:`Settings... --> Results --> Format`, the
+``Unit Notation`` setting has two display styles:
 
 * ``Exponential (m·s⁻¹)`` (default): keeps products with signed exponents,
   such as ``kg⋅m²⋅s⁻³``.

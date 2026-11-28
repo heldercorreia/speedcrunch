@@ -8,6 +8,8 @@
 #include "core/settings.h"
 
 #include <QDialog>
+#include <QList>
+#include <QPair>
 #include <QVector>
 
 class QComboBox;
@@ -17,6 +19,9 @@ class NumberFormatDialog : public QDialog {
 
 public:
     explicit NumberFormatDialog(QWidget* parent = nullptr);
+
+    // The styles in the order the dialog lists them, each with an example.
+    static QList<QPair<Settings::NumberFormatStyle, QString>> styles();
 
     void setSelection(Settings::NumberFormatStyle style);
     Settings::NumberFormatStyle selectedStyle() const;

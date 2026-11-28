@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "gui/notationandprecisiondialog.h"
+#include "gui/settingsdialog.h"
 
 using namespace MainWindowTestHelpers;
 
@@ -120,12 +122,12 @@ void TestStatusBarUi::status_bar_appearance_switches_all_windows()
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
     }
-    QMenu* appearance = first.findChild<QMenu*>(QStringLiteral("StatusBarAppearanceMenu"));
+    QActionGroup* appearance = first.findChild<QActionGroup*>(QStringLiteral("StatusBarAppearanceActions"));
     QVERIFY(appearance);
     QVERIFY(appearance->actions().size() >= 2);
     const auto docks = guard.settings->dockAppearance;
     const auto verify = [&](MainWindow* window, bool system) {
-        QMenu* menu = window->findChild<QMenu*>(QStringLiteral("StatusBarAppearanceMenu"));
+        QActionGroup* menu = window->findChild<QActionGroup*>(QStringLiteral("StatusBarAppearanceActions"));
         QVERIFY(menu);
         QVERIFY(menu->actions().at(system ? 0 : 1)->isChecked());
         QVERIFY(!menu->actions().at(system ? 1 : 0)->isChecked());
@@ -569,72 +571,56 @@ void TestStatusBarUi::status_bar_setting_selectors_update_only_active_window()
     firstWindow.setFocus(Qt::OtherFocusReason);
     QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(&firstWindow));
 
-    QMenu* secondSettingsMenu =
-        menuWithTitle(secondWindow.menuBar(), QStringLiteral("Se&ttings"));
-    QVERIFY(secondSettingsMenu != nullptr);
-    QMenu* secondAngleMenu =
-        directSubmenuWithTitle(secondSettingsMenu, QStringLiteral("Angle &Mode"));
-    QVERIFY(secondAngleMenu != nullptr);
-    QAction* staleRadianAction =
-        directMenuActionWithText(secondAngleMenu, QStringLiteral("&Radian"));
+    const auto secondWindowAction = [&secondWindow](const QString& id) {
+        for (QAction* action : secondWindow.findChildren<QAction*>()) {
+            if (action->property("keyBindingId").toString() == id)
+                return action;
+        }
+        return static_cast<QAction*>(nullptr);
+    };
+    QAction* staleRadianAction = secondWindowAction(QStringLiteral("settingsAngleUnitRadian"));
     QVERIFY(staleRadianAction != nullptr);
+    QAction* staleSettingsAction = secondWindowAction(QStringLiteral("settingsDialog"));
+    QVERIFY(staleSettingsAction != nullptr);
 
-    QMenu* secondResultsMenu =
-        directSubmenuWithTitle(secondSettingsMenu, QStringLiteral("&Results"));
-    QVERIFY(secondResultsMenu != nullptr);
-    QAction* staleResultSlotsAction =
-        directMenuActionWithText(secondResultsMenu,
-                                 QStringLiteral("Notation && Precision..."));
-    QVERIFY(staleResultSlotsAction != nullptr);
-
-    // Simulate native-menu dispatch through actions owned by the inactive window.
+    // Simulate native-menu and shortcut dispatch through actions owned by the
+    // inactive window.
     staleRadianAction->trigger();
     QCoreApplication::processEvents();
     QCOMPARE(firstAngle->text(), QStringLiteral("Radian"));
     QCOMPARE(secondAngle->text(), QStringLiteral("Degree"));
 
-    bool configuredActiveWindowDialog = false;
-    QTimer::singleShot(0, &firstWindow, [&]() {
-        ResultSlotsDialog* dialog =
-            qobject_cast<ResultSlotsDialog*>(QApplication::activeModalWidget());
-        if (dialog == nullptr)
-            return;
-        // Close a dialog opened for the wrong window so the test fails
-        // instead of blocking in its event loop until the ctest timeout.
-        auto rejectDialog = qScopeGuard([dialog]() { dialog->reject(); });
-        if (dialog->parentWidget() != &firstWindow)
-            return;
-
-        const QList<QComboBox*> notationCombos = dialog->findChildren<QComboBox*>();
-        const QList<QCheckBox*> checkBoxes = dialog->findChildren<QCheckBox*>();
-        const QList<QSpinBox*> precisionSpins = dialog->findChildren<QSpinBox*>();
-        QDialogButtonBox* buttons = dialog->findChild<QDialogButtonBox*>();
-        if (notationCombos.isEmpty() || precisionSpins.isEmpty() || buttons == nullptr)
-            return;
-
-        QCheckBox* mainAutoPrecision = nullptr;
-        for (QCheckBox* checkBox : checkBoxes) {
-            if (checkBox->text() == QStringLiteral("Auto")) {
-                mainAutoPrecision = checkBox;
-                break;
-            }
+    // The Settings dialog opens for the active window.
+    staleSettingsAction->trigger();
+    SettingsDialog* dialog = nullptr;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<SettingsDialog*>(widget); candidate && candidate->isVisible())
+            dialog = candidate;
+    }
+    QVERIFY(dialog != nullptr);
+    auto rejectDialog = qScopeGuard([dialog]() { dialog->reject(); });
+    QCOMPARE(dialog->target(), &firstWindow);
+    dialog->showPage(QStringLiteral("format"));
+    auto* editor = dialog->findChild<ResultSlotsEditor*>();
+    QVERIFY(editor != nullptr && editor->isVisible());
+    const QList<QComboBox*> notationCombos = editor->findChildren<QComboBox*>();
+    const QList<QSpinBox*> precisionSpins = editor->findChildren<QSpinBox*>();
+    QCheckBox* mainAutoPrecision = nullptr;
+    for (QCheckBox* checkBox : editor->findChildren<QCheckBox*>()) {
+        if (checkBox->text() == QStringLiteral("Auto")) {
+            mainAutoPrecision = checkBox;
+            break;
         }
-        if (mainAutoPrecision == nullptr)
-            return;
-
-        const int scientificIndex =
-            notationCombos.constFirst()->findData(QStringLiteral("e"));
-        if (scientificIndex < 0)
-            return;
-        notationCombos.constFirst()->setCurrentIndex(scientificIndex);
-        mainAutoPrecision->setChecked(false);
-        precisionSpins.constFirst()->setValue(3);
-        configuredActiveWindowDialog = true;
-        rejectDialog.dismiss();
-        buttons->button(QDialogButtonBox::Ok)->click();
-    });
-    staleResultSlotsAction->trigger();
-    QVERIFY(configuredActiveWindowDialog);
+    }
+    QVERIFY(!notationCombos.isEmpty() && !precisionSpins.isEmpty() && mainAutoPrecision != nullptr);
+    const int scientificIndex = notationCombos.constFirst()->findData(QStringLiteral("e"));
+    QVERIFY(scientificIndex >= 0);
+    notationCombos.constFirst()->setCurrentIndex(scientificIndex);
+    mainAutoPrecision->setChecked(false);
+    precisionSpins.constFirst()->setValue(3);
+    rejectDialog.dismiss();
+    dialog->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"))
+        ->button(QDialogButtonBox::Ok)->click();
 
     QCOMPARE(firstNotation->text(), QStringLiteral("Scientific decimal"));
     QCOMPARE(secondNotation->text(), QStringLiteral("Automatic decimal"));

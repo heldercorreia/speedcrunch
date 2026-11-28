@@ -3,6 +3,23 @@
 
 #include "mainwindowtesthelpers.h"
 #include "core/startupdiagnostics.h"
+#include "gui/settingsdialog.h"
+
+
+namespace {
+
+// The theme page is part of the Settings dialog, which does not block.
+SettingsDialog* visibleSettingsDialog()
+{
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        auto* dialog = qobject_cast<SettingsDialog*>(widget);
+        if (dialog != nullptr && dialog->isVisible())
+            return dialog;
+    }
+    return nullptr;
+}
+
+} // namespace
 
 using namespace MainWindowTestHelpers;
 
@@ -609,15 +626,17 @@ void TestThemesUi::theme_dialog_preserves_list_scroll_and_fills_role_color_butto
             failure = message;
     };
 
-    QTimer::singleShot(0, &window, [&]() {
-        QDialog* dialog = window.findChild<QDialog*>(QStringLiteral("ThemeDialog"));
-        if (dialog == nullptr) {
-            recordFailure(QStringLiteral("Theme dialog was not found."));
+    const auto checkThemePage = [&]() {
+        SettingsDialog* settingsDialog = visibleSettingsDialog();
+        QWidget* dialog = settingsDialog != nullptr
+            ? settingsDialog->findChild<QWidget*>(QStringLiteral("ThemeSettingsPage")) : nullptr;
+        if (dialog == nullptr || !dialog->isVisible()) {
+            recordFailure(QStringLiteral("Theme page was not found."));
             return;
         }
 
-        const auto finishDialog = qScopeGuard([dialog]() {
-            dialog->reject();
+        const auto finishDialog = qScopeGuard([settingsDialog]() {
+            settingsDialog->reject();
         });
         Q_UNUSED(finishDialog);
 
@@ -643,6 +662,7 @@ void TestThemesUi::theme_dialog_preserves_list_scroll_and_fills_role_color_butto
         constrainListHeight(darkList);
         if (dialog->layout() != nullptr)
             dialog->layout()->activate();
+        settingsDialog->layout()->activate();
         QCoreApplication::processEvents();
 
         const QColor initialBackgroundButtonColor(backgroundButton->text());
@@ -694,9 +714,10 @@ void TestThemesUi::theme_dialog_preserves_list_scroll_and_fills_role_color_butto
         const QImage buttonImage = backgroundButton->grab().toImage();
         backgroundButtonPixel = buttonImage.pixelColor(buttonImage.width() - 6,
                                                        buttonImage.height() / 2);
-    });
+    };
 
     QVERIFY(QMetaObject::invokeMethod(&window, "showCustomThemeDialog", Qt::DirectConnection));
+    checkThemePage();
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
     QCOMPARE(lightScrollAfter, lightScrollBefore);
     QCOMPARE(darkScrollAfter, darkScrollBefore);
@@ -729,10 +750,13 @@ void TestThemesUi::theme_dialog_repeatedly_previews_same_light_and_dark_themes()
 
     int previewsChecked = 0;
     QString lastSchemeName;
-    QTimer::singleShot(0, &window, [&]() {
-        QDialog* dialog = window.findChild<QDialog*>(QStringLiteral("ThemeDialog"));
+    const auto checkThemePage = [&]() {
+        SettingsDialog* settingsDialog = visibleSettingsDialog();
+        QVERIFY(settingsDialog != nullptr);
+        QWidget* dialog = settingsDialog->findChild<QWidget*>(QStringLiteral("ThemeSettingsPage"));
         QVERIFY(dialog != nullptr);
-        auto finishDialog = qScopeGuard([dialog]() { dialog->reject(); });
+        QVERIFY(dialog->isVisible());
+        auto finishDialog = qScopeGuard([settingsDialog]() { settingsDialog->reject(); });
         Q_UNUSED(finishDialog);
 
         QListWidget* lightList = dialog->findChild<QListWidget*>(QStringLiteral("LightThemeList"));
@@ -787,12 +811,13 @@ void TestThemesUi::theme_dialog_repeatedly_previews_same_light_and_dark_themes()
             }
         }
         if (acceptTheme) {
-            dialog->accept();
+            settingsDialog->accept();
             finishDialog.dismiss();
         }
-    });
+    };
 
     QVERIFY(QMetaObject::invokeMethod(&window, "showCustomThemeDialog", Qt::DirectConnection));
+    checkThemePage();
     QCOMPARE(previewsChecked, 8);
     QCOMPARE(settings->colorScheme, acceptTheme ? lastSchemeName : initialSchemeName);
 }

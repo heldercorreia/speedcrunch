@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "gui/keybindingsdialog.h"
+#include "gui/keybindingspage.h"
 
-#include <QDialogButtonBox>
 #include <QEvent>
 #include <QHeaderView>
 #include <QKeySequenceEdit>
@@ -13,7 +12,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScopedValueRollback>
-#include <QShortcut>
 #include <QSignalBlocker>
 #include <QStyleOptionToolButton>
 #include <QTimer>
@@ -38,34 +36,18 @@ protected:
 
 } // namespace
 
-KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
-                                   const KeyBindings::Overrides& overrides, QWidget* parent)
-    : QDialog(parent)
+KeyBindingsPage::KeyBindingsPage(const QList<KeyBindings::Action>& actions,
+                                 const KeyBindings::Overrides& overrides, QWidget* parent)
+    : SettingsPageWidget(parent)
     , m_actions(actions)
     , m_overrides(overrides)
     , m_appliedOverrides(overrides)
-    , m_search(new QLineEdit(this))
     , m_tree(new QTreeWidget(this))
     , m_hint(new QLabel(this))
     , m_restoreAll(new QPushButton(tr("Restore All Defaults"), this))
-    , m_buttons(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel
-                                    | QDialogButtonBox::Apply, this))
 {
-    setObjectName(QStringLiteral("KeyBindingsDialog"));
-    setWindowTitle(tr("Keyboard Shortcuts"));
-    resize(960, 640);
-    setMinimumSize(640, 420);
+    setObjectName(QStringLiteral("KeyBindingsPage"));
 
-    m_search->setObjectName(QStringLiteral("ShortcutSearch"));
-    m_search->setClearButtonEnabled(true);
-    m_search->setPlaceholderText(tr("Search by action, category, or shortcut"));
-    m_search->setAccessibleName(tr("Search actions"));
-    // The search field has no label, so give it the usual Find shortcut.
-    auto* findShortcut = new QShortcut(QKeySequence::Find, this);
-    connect(findShortcut, &QShortcut::activated, this, [this]() {
-        m_search->setFocus(Qt::ShortcutFocusReason);
-        m_search->selectAll();
-    });
     m_tree->setObjectName(QStringLiteral("ShortcutActions"));
     m_tree->setHeaderLabels({tr("Action"), tr("Default"), tr("Custom")});
     m_tree->headerItem()->setToolTip(2, tr("Click a box and press a shortcut. Use the row menu to disable it or restore its default."));
@@ -73,8 +55,9 @@ KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_tree->header()->setSectionResizeMode(1, QHeaderView::Interactive);
     m_tree->header()->setSectionResizeMode(2, QHeaderView::Interactive);
-    m_tree->setColumnWidth(1, 210);
-    m_tree->setColumnWidth(2, 270);
+    // Fit the page of the Settings dialog without a horizontal scroll bar.
+    m_tree->setColumnWidth(1, 180);
+    m_tree->setColumnWidth(2, 240);
 
     QMap<QString, QTreeWidgetItem*> groups;
     QWidget* previous = m_tree;
@@ -125,15 +108,15 @@ KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
         previous = options;
 
         const QString id = action.id;
-        connect(input, &QKeySequenceEdit::keySequenceChanged, this, &KeyBindingsDialog::updateButtons);
+        connect(input, &QKeySequenceEdit::keySequenceChanged, this, &KeyBindingsPage::updateButtons);
         connect(input, &QKeySequenceEdit::editingFinished, this, [this, id]() {
             // Let a clicked Cancel or Restore button run before finishing this edit.
             QTimer::singleShot(0, this, [this, id]() {
-                if (!m_closing)
+                if (!m_discarding)
                     commitShortcut(id);
             });
         });
-        connect(menu, &QMenu::aboutToShow, this, &KeyBindingsDialog::updateButtons);
+        connect(menu, &QMenu::aboutToShow, this, &KeyBindingsPage::updateButtons);
         connect(disable, &QAction::triggered, this, [this, id]() {
             assignShortcut(id, {});
             m_editors[id].original = m_editors[id].input->keySequence();
@@ -146,7 +129,6 @@ KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
             updateRows();
         });
     }
-    setTabOrder(m_search, m_tree);
     m_restoreAll->setObjectName(QStringLiteral("RestoreAllShortcutDefaults"));
     m_restoreAll->setAutoDefault(false);
     m_hint->setObjectName(QStringLiteral("ShortcutHint"));
@@ -157,14 +139,12 @@ KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
     auto* footer = new QHBoxLayout;
     footer->addWidget(m_restoreAll);
     footer->addStretch();
-    footer->addWidget(m_buttons);
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(m_search);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_tree, 1);
     layout->addWidget(m_hint);
     layout->addLayout(footer);
 
-    connect(m_search, &QLineEdit::textChanged, this, &KeyBindingsDialog::filterActions);
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
         const QString id = item ? item->data(0, Qt::UserRole).toString() : QString();
         // Native item views can restore focus after emitting doubleClicked.
@@ -177,20 +157,10 @@ KeyBindingsDialog::KeyBindingsDialog(const QList<KeyBindings::Action>& actions,
         m_overrides.clear();
         updateRows(true);
     });
-    connect(m_buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked,
-            this, [this]() { apply(); });
-    connect(m_buttons, &QDialogButtonBox::accepted, this, [this]() {
-        if (apply()) {
-            m_closing = true;
-            accept();
-        }
-    });
-    connect(m_buttons, &QDialogButtonBox::rejected, this, &KeyBindingsDialog::reject);
     updateRows(true);
-    m_search->setFocus();
 }
 
-KeyBindingsDialog::~KeyBindingsDialog()
+KeyBindingsPage::~KeyBindingsPage()
 {
     // Losing focus during child destruction can finish a recording.
     for (const ShortcutEditor& editor : m_editors) {
@@ -198,16 +168,80 @@ KeyBindingsDialog::~KeyBindingsDialog()
         disconnect(editor.input, nullptr, this, nullptr);
     }
     disconnect(m_tree, nullptr, this, nullptr);
-    disconnect(m_search, nullptr, this, nullptr);
 }
 
-void KeyBindingsDialog::reject()
+void KeyBindingsPage::setSavedOverrides(std::function<KeyBindings::Overrides()> savedOverrides)
 {
-    m_closing = true;
-    QDialog::reject();
+    m_savedOverrides = std::move(savedOverrides);
 }
 
-bool KeyBindingsDialog::eventFilter(QObject* watched, QEvent* event)
+bool KeyBindingsPage::hasPendingChanges() const
+{
+    return hasPendingShortcuts() || m_overrides != m_appliedOverrides;
+}
+
+bool KeyBindingsPage::applyChanges()
+{
+    if (!commitPendingShortcuts())
+        return false;
+    if (m_overrides != m_appliedOverrides) {
+        m_appliedOverrides = m_overrides;
+        emit shortcutsApplied(m_overrides);
+    }
+    updateButtons();
+    return true;
+}
+
+void KeyBindingsPage::discardChanges()
+{
+    // A recording that finishes later must not bring its change back.
+    const QScopedValueRollback<bool> guard(m_discarding, true);
+    m_overrides = m_appliedOverrides;
+    updateRows(true);
+}
+
+void KeyBindingsPage::refresh()
+{
+    if (!m_savedOverrides || hasPendingChanges())
+        return;
+    const KeyBindings::Overrides saved = m_savedOverrides();
+    if (saved == m_appliedOverrides)
+        return;
+    m_overrides = saved;
+    m_appliedOverrides = saved;
+    updateRows(true);
+}
+
+bool KeyBindingsPage::search(const QStringList& words, const QString& context)
+{
+    m_searchWords = words;
+    m_searchContext = context;
+    filterActions();
+    if (words.isEmpty())
+        return false;
+    for (const QTreeWidgetItem* item : std::as_const(m_items)) {
+        if (!item->isHidden())
+            return true;
+    }
+    return false;
+}
+
+void KeyBindingsPage::focusFirstMatch()
+{
+    for (int index = 0; index < m_tree->topLevelItemCount(); ++index) {
+        QTreeWidgetItem* group = m_tree->topLevelItem(index);
+        for (int child = 0; child < group->childCount(); ++child) {
+            QTreeWidgetItem* item = group->child(child);
+            if (item->isHidden())
+                continue;
+            m_tree->setCurrentItem(item);
+            m_tree->setFocus(Qt::OtherFocusReason);
+            return;
+        }
+    }
+}
+
+bool KeyBindingsPage::eventFilter(QObject* watched, QEvent* event)
 {
     auto* input = qobject_cast<QKeySequenceEdit*>(watched);
     if (input) {
@@ -217,13 +251,13 @@ bool KeyBindingsDialog::eventFilter(QObject* watched, QEvent* event)
             m_tree->scrollToItem(m_items.value(id));
             updatePlaceholder(id);
         } else if (event->type() == QEvent::KeyRelease) {
-            QTimer::singleShot(0, this, &KeyBindingsDialog::updateButtons);
+            QTimer::singleShot(0, this, &KeyBindingsPage::updateButtons);
         }
     }
-    return QDialog::eventFilter(watched, event);
+    return SettingsPageWidget::eventFilter(watched, event);
 }
 
-const KeyBindings::Action* KeyBindingsDialog::definition(const QString& id) const
+const KeyBindings::Action* KeyBindingsPage::definition(const QString& id) const
 {
     for (const KeyBindings::Action& action : m_actions) {
         if (action.id == id)
@@ -232,7 +266,7 @@ const KeyBindings::Action* KeyBindingsDialog::definition(const QString& id) cons
     return nullptr;
 }
 
-void KeyBindingsDialog::focusEditor(const QString& id)
+void KeyBindingsPage::focusEditor(const QString& id)
 {
     if (!m_editors.contains(id))
         return;
@@ -242,7 +276,7 @@ void KeyBindingsDialog::focusEditor(const QString& id)
         text->selectAll();
 }
 
-void KeyBindingsDialog::updatePlaceholder(const QString& id)
+void KeyBindingsPage::updatePlaceholder(const QString& id)
 {
     const ShortcutEditor& editor = m_editors[id];
     if (auto* text = editor.input->findChild<QLineEdit*>()) {
@@ -251,7 +285,7 @@ void KeyBindingsDialog::updatePlaceholder(const QString& id)
     }
 }
 
-void KeyBindingsDialog::updateRows(bool discardEdits)
+void KeyBindingsPage::updateRows(bool discardEdits)
 {
     for (const KeyBindings::Action& action : m_actions) {
         QTreeWidgetItem* item = m_items.value(action.id);
@@ -284,7 +318,7 @@ void KeyBindingsDialog::updateRows(bool discardEdits)
     updateButtons();
 }
 
-bool KeyBindingsDialog::hasPendingShortcuts() const
+bool KeyBindingsPage::hasPendingShortcuts() const
 {
     for (const ShortcutEditor& editor : m_editors) {
         if (editor.input->keySequence() != editor.original)
@@ -293,7 +327,7 @@ bool KeyBindingsDialog::hasPendingShortcuts() const
     return false;
 }
 
-void KeyBindingsDialog::updateButtons()
+void KeyBindingsPage::updateButtons()
 {
     for (const KeyBindings::Action& action : m_actions) {
         const ShortcutEditor& editor = m_editors[action.id];
@@ -303,12 +337,11 @@ void KeyBindingsDialog::updateButtons()
     }
     const bool pending = hasPendingShortcuts();
     m_restoreAll->setEnabled(pending || !m_overrides.isEmpty());
-    m_buttons->button(QDialogButtonBox::Apply)->setEnabled(pending || m_overrides != m_appliedOverrides);
+    emit pendingChangesChanged();
 }
 
-void KeyBindingsDialog::filterActions()
+void KeyBindingsPage::filterActions()
 {
-    const QString query = m_search->text().trimmed();
     for (int index = 0; index < m_tree->topLevelItemCount(); ++index) {
         QTreeWidgetItem* group = m_tree->topLevelItem(index);
         bool visible = false;
@@ -318,17 +351,18 @@ void KeyBindingsDialog::filterActions()
                 + QLatin1Char(' ') + item->text(1)
                 + QLatin1Char(' ') + KeyBindings::portableText(KeyBindings::shortcuts(
                     *definition(item->data(0, Qt::UserRole).toString()), m_overrides)).join(QLatin1Char(' '));
-            const bool matches = searchable.contains(query, Qt::CaseInsensitive);
+            const bool matches = m_searchWords.isEmpty()
+                || matchesSearch(searchable, m_searchWords, m_searchContext);
             item->setHidden(!matches);
             visible |= matches;
         }
         group->setHidden(!visible);
-        if (!query.isEmpty())
+        if (!m_searchWords.isEmpty())
             group->setExpanded(true);
     }
 }
 
-bool KeyBindingsDialog::assignShortcut(const QString& id, const QList<QKeySequence>& keys)
+bool KeyBindingsPage::assignShortcut(const QString& id, const QList<QKeySequence>& keys)
 {
     const KeyBindings::Action* selected = definition(id);
     if (!selected)
@@ -395,9 +429,9 @@ bool KeyBindingsDialog::assignShortcut(const QString& id, const QList<QKeySequen
     return true;
 }
 
-bool KeyBindingsDialog::commitShortcut(const QString& id)
+bool KeyBindingsPage::commitShortcut(const QString& id)
 {
-    if (m_committing || m_closing)
+    if (m_committing || m_discarding)
         return true;
     ShortcutEditor& editor = m_editors[id];
     const QKeySequence sequence = editor.input->keySequence();
@@ -412,23 +446,11 @@ bool KeyBindingsDialog::commitShortcut(const QString& id)
     return assigned;
 }
 
-bool KeyBindingsDialog::commitPendingShortcuts()
+bool KeyBindingsPage::commitPendingShortcuts()
 {
     for (const QString& id : m_editors.keys()) {
         if (!commitShortcut(id))
             return false;
     }
-    return true;
-}
-
-bool KeyBindingsDialog::apply()
-{
-    if (!commitPendingShortcuts())
-        return false;
-    if (m_overrides != m_appliedOverrides) {
-        emit shortcutsApplied(m_overrides);
-        m_appliedOverrides = m_overrides;
-    }
-    updateButtons();
     return true;
 }

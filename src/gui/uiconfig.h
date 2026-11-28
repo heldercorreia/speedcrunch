@@ -45,6 +45,10 @@ constexpr double GeneratedTextMinimumContrast = 10.0;
 // keeps at least this ratio when shown on a surface its color was not made for.
 constexpr double SecondaryTextMinimumContrast = 3.0;
 
+// Dimmed text that still carries meaning, such as a hint next to a setting,
+// keeps the WCAG AA ratio for normal text.
+constexpr double HintTextMinimumContrast = 4.5;
+
 // Enables the temporary OKLCH HTML diagnostics report in the system temp
 // directory. Keep disabled for normal builds; it is only useful while tuning
 // generated theme surfaces.

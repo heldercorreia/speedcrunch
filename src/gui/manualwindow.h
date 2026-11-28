@@ -26,6 +26,7 @@ public slots:
     void retranslateText();
 
 protected:
+    virtual bool event(QEvent*);
     virtual void changeEvent(QEvent*);
     virtual void keyPressEvent(QKeyEvent * ev);
     virtual void mouseReleaseEvent(QMouseEvent* ev);

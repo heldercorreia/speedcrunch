@@ -46,7 +46,7 @@ bool isDark(const QPalette& palette)
 
 bool chooseColorMode(MainWindow& window, Settings::SystemColorMode mode)
 {
-    auto* menu = window.findChild<QMenu*>(QStringLiteral("SystemColorModeMenu"));
+    auto* menu = window.findChild<QActionGroup*>(QStringLiteral("SystemColorModeActions"));
     if (menu == nullptr)
         return false;
     for (QAction* action : menu->actions()) {

@@ -416,7 +416,7 @@ void TestEditorAppearanceUi::editor_display_style_switches_all_windows_and_prese
         results.insert(display, display->toPlainText());
         modernGutters.insert(display, display->viewport()->x());
     }
-    QMenu* menu = first.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    QActionGroup* menu = first.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(menu);
     QVERIFY(menu->actions().size() >= 2);
     QVERIFY(menu->actions().at(1)->isChecked());
@@ -426,7 +426,7 @@ void TestEditorAppearanceUi::editor_display_style_switches_all_windows_and_prese
                  classic ? Settings::EditorDisplayClassic : Settings::EditorDisplayModern);
         QCoreApplication::processEvents();
         for (MainWindow* window : {&first, &second}) {
-            QMenu* windowMenu = window->findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+            QActionGroup* windowMenu = window->findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
             QVERIFY(windowMenu);
             QCOMPARE(windowMenu->actions().at(0)->isChecked(), classic);
             QCOMPARE(windowMenu->actions().at(1)->isChecked(), !classic);
@@ -468,7 +468,7 @@ void TestEditorAppearanceUi::editor_display_style_switches_all_windows_and_prese
     }
     MainWindow third(false);
     QCOMPARE(third.findChild<ResultDisplay*>()->viewport()->x(), 4);
-    QVERIFY(third.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"))->actions().at(0)->isChecked());
+    QVERIFY(third.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"))->actions().at(0)->isChecked());
     QTimer::singleShot(0, &first, []() {
         auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
         QVERIFY(dialog);
@@ -478,7 +478,7 @@ void TestEditorAppearanceUi::editor_display_style_switches_all_windows_and_prese
     // Reset applies the Classic style preset, like a first launch.
     QCOMPARE(settings->editorDisplayStyle, Settings::EditorDisplayClassic);
     for (MainWindow* window : {&first, &second, &third}) {
-        QVERIFY(window->findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"))->actions().at(0)->isChecked());
+        QVERIFY(window->findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"))->actions().at(0)->isChecked());
         for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
             QVERIFY(display->viewport()->x() > 0);
     }
@@ -502,10 +502,11 @@ void TestEditorAppearanceUi::editor_display_style_preserves_result_selection_and
     const QString selectedText = selection.selectedText();
     QVERIFY(!selectedText.isEmpty());
     QSignalSpy edits(editor, &Editor::textChanged);
-    QMenu* menu = window.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    QActionGroup* menu = window.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(menu);
-    QAction* classic = directMenuActionWithText(menu, QStringLiteral("&Classic"));
+    QAction* classic = menu->actions().value(0);
     QVERIFY(classic);
+    QCOMPARE(classic->text(), QStringLiteral("&Classic"));
     QActionGroup* styles = classic->actionGroup();
     QVERIFY(styles);
     for (QAction* action : styles->actions()) {
@@ -545,7 +546,7 @@ void TestEditorAppearanceUi::classic_editor_display_renders_and_tracks_active_pa
     QCoreApplication::processEvents();
     const auto displays = window.findChildren<ResultDisplay*>();
     QCOMPARE(displays.size(), 2);
-    QMenu* styles = window.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    QActionGroup* styles = window.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(styles);
     styles->actions().at(1)->trigger();
     QCoreApplication::processEvents();
@@ -642,7 +643,7 @@ void TestEditorAppearanceUi::classic_editor_display_restores_split_panes()
     QTRY_COMPARE(restored.findChildren<ResultDisplay*>().size(), 2);
     const auto displays = restored.findChildren<ResultDisplay*>();
     QCOMPARE(displays.size(), 2);
-    QMenu* menu = restored.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    QActionGroup* menu = restored.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(menu);
     QVERIFY(menu->actions().at(0)->isChecked());
     menu->actions().at(1)->trigger();
@@ -713,7 +714,7 @@ void TestEditorAppearanceUi::classic_focus_line_follows_open_windows_and_session
     QCOMPARE(editor->text(), draft);
 
     // Style changes keep the Modern outline and suppress the single Classic line.
-    QMenu* styles = window.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    QActionGroup* styles = window.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(styles);
     styles->actions().at(1)->trigger();
     QCoreApplication::processEvents();
@@ -815,7 +816,7 @@ void TestEditorAppearanceUi::classic_vertical_pane_dividers_contrast_with_input(
     QCOMPARE(root->orientation(), Qt::Horizontal);
     QSplitterHandle* divider = root->handle(1);
     QVERIFY(divider);
-    auto* styles = window.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    auto* styles = window.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(styles);
     const auto displays = window.findChildren<ResultDisplay*>();
     QCOMPARE(displays.size(), 3);
@@ -1041,7 +1042,7 @@ void TestEditorAppearanceUi::editor_popups_follow_style_padding()
     QCOMPARE(displays.size(), 3);
     auto* popup = window.findChild<QLabel*>(QStringLiteral("EditorStatePopup"));
     QVERIFY(popup);
-    auto* styles = window.findChild<QMenu*>(QStringLiteral("EditorDisplayStyleMenu"));
+    auto* styles = window.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(styles);
     int operand = 24;
     for (ResultDisplay* display : displays) {

@@ -426,10 +426,13 @@ void TestPrivateSessionsUi::startup_private_tab_setting_is_saved_and_reset()
     QVERIFY(!settings->openPrivateTabOnStartup);
     MainWindow first(false);
     MainWindow second(false);
+    // The Settings dialog changes the setting through this action.
     const auto startupAction = [](MainWindow& window) -> QAction* {
-        QMenu* menu = menuWithTitle(window.menuBar(), QStringLiteral("Se&ttings"));
-        QMenu* windowMenu = menu ? directSubmenuWithTitle(menu, QStringLiteral("&Window")) : nullptr;
-        return windowMenu ? directMenuActionWithText(windowMenu, QStringLiteral("Open a Private Tab on Startup")) : nullptr;
+        for (QAction* action : window.findChildren<QAction*>()) {
+            if (action->property("keyBindingId").toString() == QLatin1String("settingsOpenPrivateTabOnStartup"))
+                return action;
+        }
+        return nullptr;
     };
     QAction* firstAction = startupAction(first);
     QAction* secondAction = startupAction(second);

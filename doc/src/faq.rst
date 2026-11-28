@@ -168,7 +168,7 @@ Use ``ans``. It always holds the last result:
    ``7*ans``
    ``= 35``
 
-**Tip:** Turn on :menuselection:`Settings --> Editing --> Auto-Insert ans`.
+**Tip:** Turn on :menuselection:`Settings... --> Editing --> Input --> Auto-insert ans`.
 Then, if you start a new line with an operator such as ``+``, ``-``, ``*`` or ``/``,
 SpeedCrunch adds ``ans`` for you. Type ``+3`` and you get ``ans+3``.
 This option is off by default.
@@ -251,7 +251,7 @@ How do I change the number of decimal places?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Use the **precision selector** in the status bar (**View → Status Bar**, or
-**Ctrl+B**), or **Settings → Results → Notation & Precision...**.
+**Ctrl+B**), or **Settings... → Results → Format**.
 
 .. _faq-fractions:
 
@@ -259,7 +259,7 @@ How do I get results as fractions?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Choose **Rational** notation in the status bar or in
-**Settings → Results → Notation & Precision...**. Or use ``rat()`` for a single
+**Settings... → Results → Format**. Or use ``rat()`` for a single
 result:
 
 .. parsed-literal::
@@ -308,7 +308,7 @@ To format only one result, use ``sci()``, ``eng()``, ``hex()``, ``bin()``, ``oct
 Can I see the same result in two formats at once, for example decimal and hex?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes. Open **Settings → Results → Notation & Precision...** and turn on one or
+Yes. Open **Settings... → Results → Format** and turn on one or
 more of the four extra result lines. Each line can have its own notation and
 number of decimal places.
 
@@ -384,9 +384,10 @@ panel. Select the item and press **Delete**, or use the right-click menu.
 Can I have variables and functions in every session automatically?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes. Put them in **Settings → User Definitions...**, one per line. They are
-loaded into every session. Click **Validate** to test them and **Apply** to use
-them.
+Yes. Put them in **Settings... → User Definitions**, one per line. They are
+loaded into every session. Click **Validate** to test them, and **Apply** or
+**OK** to use them. If a line has an error, the definitions are not applied and
+the dialog stays open, so you can correct the line.
 
 .. _faq-enter-units:
 
@@ -443,7 +444,7 @@ Can I turn the brackets off and use the old 0.12 style?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 No, there is no option for this. But you can get close with your own
-variables. Open **Settings → User Definitions...** and add the units you use
+variables. Open **Settings... → User Definitions** and add the units you use
 often, one per line:
 
 .. parsed-literal::
@@ -515,7 +516,7 @@ convert car fuel use from miles per gallon to liters per 100 km:
    ``= 5.88036458333333333333 L100km``
 
 To keep your units in every session, add them to
-**Settings → User Definitions...**.
+**Settings... → User Definitions**.
 
 .. _faq-unit-list:
 
@@ -534,7 +535,7 @@ Advanced math
 How do I switch between degrees and radians?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use the angle selector in the status bar, or **Settings → Angle Mode**. You can
+Use the angle selector in the status bar, or **Settings... → Numbers & Angles → Angle mode**. You can
 also write the unit in the expression. Then the angle mode does not matter:
 
 .. parsed-literal::

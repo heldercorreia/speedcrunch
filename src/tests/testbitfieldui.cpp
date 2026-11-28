@@ -172,7 +172,7 @@ void TestBitfieldUi::system_bitfield_keeps_on_and_off_bits_distinct()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(appearance);
     if (switchFromTheme)
         appearance->actions().at(0)->trigger();
@@ -292,7 +292,7 @@ void TestBitfieldUi::system_bitfield_paints_background()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QDockWidget* dock = window.findChild<QDockWidget*>(QStringLiteral("BitfieldDock"));
     BitFieldWidget* field = window.findChild<BitFieldWidget*>();
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(dock);
     QVERIFY(field);
     QVERIFY(appearance);
@@ -351,7 +351,7 @@ void TestBitfieldUi::system_bitfield_background_is_visible_in_window()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QDockWidget* dock = window.findChild<QDockWidget*>(QStringLiteral("BitfieldDock"));
     BitFieldWidget* field = window.findChild<BitFieldWidget*>();
-    QMenu* appearance = window.findChild<QMenu*>(QStringLiteral("DockAppearanceMenu"));
+    QActionGroup* appearance = window.findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
     QVERIFY(dock);
     QVERIFY(field);
     QVERIFY(appearance);

@@ -1,0 +1,1299 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "mainwindowtesthelpers.h"
+#include "gui/keybindingspage.h"
+#include "gui/notationandprecisiondialog.h"
+#include "gui/settingsdialog.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDockWidget>
+#include <QFocusFrame>
+#include <QKeySequenceEdit>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QRegularExpression>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QStyleOption>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <cmath>
+
+using namespace MainWindowTestHelpers;
+
+namespace {
+
+SettingsDialog* visibleSettingsDialog()
+{
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        auto* dialog = qobject_cast<SettingsDialog*>(widget);
+        if (dialog != nullptr && dialog->isVisible())
+            return dialog;
+    }
+    return nullptr;
+}
+
+SettingsDialog* openSettingsDialog(MainWindow& window)
+{
+    QAction* action = window.findChild<QAction*>(QStringLiteral("SettingsDialogAction"));
+    if (action == nullptr)
+        return nullptr;
+    action->trigger();
+    return visibleSettingsDialog();
+}
+
+// Activation is asynchronous on some platforms.
+bool activate(MainWindow& window)
+{
+    if (!UiTestFixture::activateWindow(&window))
+        return false;
+    return QTest::qWaitFor([&window]() { return QApplication::activeWindow() == &window; }, 2000);
+}
+
+QString withoutEscapes(QString text)
+{
+    return text.replace(QLatin1String("&&"), QLatin1String("&"));
+}
+
+QLabel* labelWithText(SettingsDialog* dialog, const QString& label)
+{
+    for (QLabel* candidate : dialog->findChildren<QLabel*>()) {
+        if (withoutEscapes(candidate->text()) == label + QLatin1Char(':'))
+            return candidate;
+    }
+    return nullptr;
+}
+
+QComboBox* comboForLabel(SettingsDialog* dialog, const QString& label)
+{
+    QLabel* candidate = labelWithText(dialog, label);
+    return candidate ? qobject_cast<QComboBox*>(candidate->buddy()) : nullptr;
+}
+
+QCheckBox* checkBoxWithText(SettingsDialog* dialog, const QString& text)
+{
+    for (QCheckBox* candidate : dialog->findChildren<QCheckBox*>()) {
+        if (withoutEscapes(candidate->text()) == text)
+            return candidate;
+    }
+    return nullptr;
+}
+
+QPushButton* pushButtonWithText(QWidget* parent, const QString& text)
+{
+    for (QPushButton* candidate : parent->findChildren<QPushButton*>()) {
+        if (withoutEscapes(candidate->text()) == text)
+            return candidate;
+    }
+    return nullptr;
+}
+
+QPushButton* dialogButton(SettingsDialog* dialog, QDialogButtonBox::StandardButton button)
+{
+    auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+    return buttons ? buttons->button(button) : nullptr;
+}
+
+QStringList visibleSections(SettingsDialog* dialog)
+{
+    QStringList sections;
+    auto* list = dialog->findChild<QListWidget*>(QStringLiteral("SettingsSections"));
+    for (int row = 0; list != nullptr && row < list->count(); ++row) {
+        if (!list->item(row)->isHidden())
+            sections.append(list->item(row)->text());
+    }
+    return sections;
+}
+
+QStringList visibleTabs(QTabWidget* tabs)
+{
+    QStringList titles;
+    for (int index = 0; tabs != nullptr && index < tabs->count(); ++index) {
+        if (tabs->isTabVisible(index))
+            titles.append(withoutEscapes(tabs->tabText(index)));
+    }
+    return titles;
+}
+
+QTabWidget* currentTabs(SettingsDialog* dialog)
+{
+    auto* pages = dialog->findChild<QStackedWidget*>(QStringLiteral("SettingsPages"));
+    return pages ? qobject_cast<QTabWidget*>(pages->currentWidget()) : nullptr;
+}
+
+QString currentSection(SettingsDialog* dialog)
+{
+    auto* title = dialog->findChild<QLabel*>(QStringLiteral("SettingsSectionTitle"));
+    return title ? title->text() : QString();
+}
+
+QAction* actionWithId(MainWindow& window, const QString& id)
+{
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->property("keyBindingId").toString() == id)
+            return action;
+    }
+    return nullptr;
+}
+
+QFont fontWithSize(const QString& family, qreal pointSize)
+{
+    QFont font(family);
+    font.setPointSizeF(pointSize);
+    return font;
+}
+
+// A family that a person could choose. Hidden system fonts start with a dot.
+QString visibleFontFamily()
+{
+    for (const QString& family : QFontDatabase::families()) {
+        if (!family.startsWith(QLatin1Char('.')))
+            return family;
+    }
+    return QString();
+}
+
+double relativeLuminance(const QColor& color)
+{
+    const auto channel = [](double value) {
+        return value <= 0.03928 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF())
+        + 0.0722 * channel(color.blueF());
+}
+
+double contrastRatio(const QColor& first, const QColor& second)
+{
+    const double lighter = qMax(relativeLuminance(first), relativeLuminance(second));
+    const double darker = qMin(relativeLuminance(first), relativeLuminance(second));
+    return (lighter + 0.05) / (darker + 0.05);
+}
+
+// Closes the dialog as the user does. The close button of the title bar asks
+// the same way.
+void closeLikeTheUser(QWidget* widget)
+{
+    QTest::keySequence(widget, QKeySequence::Close);
+}
+
+// Answers the next message box with the given button.
+void answerMessageBox(QMessageBox::StandardButton answer, QString* text = nullptr)
+{
+    QTimer::singleShot(0, qApp, [answer, text]() {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(box);
+        if (text != nullptr)
+            *text = box->text();
+        box->button(answer)->click();
+    });
+}
+
+} // namespace
+
+class TestSettingsDialogUi : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        // Native macOS alerts are invisible to activeModalWidget().
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
+    }
+    void init() { UiTestFixture::resetSettings(); }
+    void menus_hold_settings_and_window_choices();
+    void dialog_lists_sections_and_tabs();
+    void labels_use_sentence_case();
+    void current_window_hints_are_readable_and_announced();
+    void changes_wait_for_apply_and_cancel_drops_them();
+    void ok_applies_shared_settings_to_all_windows();
+    void style_presets_and_window_parts_follow_each_other();
+    void keypad_section_changes_the_window_keypad();
+    void notation_and_precision_is_on_the_format_tab();
+    void user_definitions_have_a_section_of_their_own();
+    void user_definitions_line_numbers_match_the_docks();
+    void theme_page_waits_for_apply_and_previews_the_font();
+    void font_shows_a_readable_name_in_itself();
+    void shortcuts_page_follows_apply_and_cancel();
+    void current_window_options_follow_the_active_window();
+    void pending_window_change_stays_with_its_window();
+    void search_filters_sections_and_tabs_and_marks_matches();
+    void search_finds_shortcuts_and_themes();
+    void escape_clears_the_search_before_it_cancels();
+    void closing_with_pending_changes_asks_first();
+    void close_shortcut_closes_only_the_dialog();
+    void reset_all_settings_lives_on_the_general_page();
+    void closing_the_window_hands_the_dialog_over();
+    void right_to_left_languages_mirror_the_dialog();
+    void check_box_indicators_draw_where_the_layout_puts_them_data();
+    void check_box_indicators_draw_where_the_layout_puts_them();
+};
+
+void TestSettingsDialogUi::menus_hold_settings_and_window_choices()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    QVERIFY(!menuWithTitle(window.menuBar(), QStringLiteral("Se&ttings")));
+
+    // Settings... ends the Edit menu. On macOS, Qt moves it to the
+    // application menu.
+    QMenu* edit = menuWithTitle(window.menuBar(), QStringLiteral("&Edit"));
+    QVERIFY(edit);
+    QAction* settings = edit->actions().constLast();
+    QCOMPARE(settings->objectName(), QStringLiteral("SettingsDialogAction"));
+    QCOMPARE(settings->text(), QStringLiteral("&Settings..."));
+    QCOMPARE(settings->menuRole(), QAction::PreferencesRole);
+    QCOMPARE(settings->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_Comma));
+
+    // The status bar and the Settings dialog have the angle mode and the
+    // notation, so the View menu does not.
+    QMenu* view = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
+    QVERIFY(view);
+    const QList<QAction*> entries = view->actions();
+    const int statusBar = entries.indexOf(actionWithId(window, QStringLiteral("viewStatusBar")));
+    QVERIFY(statusBar >= 0);
+    QVERIFY(entries.value(statusBar + 1)->isSeparator());
+    QCOMPARE(entries.value(statusBar + 2), actionWithId(window, QStringLiteral("viewFormulaBook")));
+    for (QAction* entry : entries) {
+        QVERIFY(!entry->menu() || entry->menu()->title() != QStringLiteral("Angle &Mode"));
+        QVERIFY(!entry->text().contains(QStringLiteral("Precision")));
+    }
+
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->target(), &window);
+    QCOMPARE(dialog->windowTitle(), QStringLiteral("Settings"));
+    QVERIFY(!dialog->isModal());
+    QVERIFY(!dialog->testAttribute(Qt::WA_QuitOnClose));
+#if defined(Q_OS_MACOS)
+    // On macOS, it is a window of its own, like other settings windows. It is
+    // not a dialog, because Qt makes dialogs panels, and macOS would bring the
+    // calculator window back to the front after a file panel.
+    QCOMPARE(dialog->parentWidget(), nullptr);
+    QCOMPARE(dialog->windowType(), Qt::Window);
+    QVERIFY(dialog->windowFlags().testFlag(Qt::WindowCloseButtonHint));
+    QVERIFY(dialog->windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
+    QVERIFY(!dialog->windowFlags().testFlag(Qt::WindowMaximizeButtonHint));
+#else
+    QCOMPARE(dialog->parentWidget(), &window);
+#endif
+    // Opening it again shows the same dialog.
+    QCOMPARE(openSettingsDialog(window), dialog);
+    int dialogs = 0;
+    for (QWidget* widget : QApplication::allWidgets())
+        dialogs += qobject_cast<SettingsDialog*>(widget) != nullptr && widget->isVisible() ? 1 : 0;
+    QCOMPARE(dialogs, 1);
+    dialog->reject();
+}
+
+void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QCOMPARE(visibleSections(dialog), QStringList({QStringLiteral("General"),
+                                                   QStringLiteral("Numbers & Angles"),
+                                                   QStringLiteral("User Definitions"),
+                                                   QStringLiteral("Results"),
+                                                   QStringLiteral("Editing"),
+                                                   QStringLiteral("Keypad"),
+                                                   QStringLiteral("Appearance"),
+                                                   QStringLiteral("Shortcuts")}));
+    auto* list = dialog->findChild<QListWidget*>(QStringLiteral("SettingsSections"));
+    QVERIFY(list);
+    // A section with one page shows no tab, so no name shows twice.
+    const QList<QStringList> tabs = {
+        {QStringLiteral("General")},
+        {QStringLiteral("Numbers & Angles")},
+        {QStringLiteral("User Definitions")},
+        {QStringLiteral("Format"), QStringLiteral("Complex Numbers"), QStringLiteral("Behavior")},
+        {QStringLiteral("Input"), QStringLiteral("Autocomplete")},
+        {QStringLiteral("Keypad")},
+        {QStringLiteral("Theme"), QStringLiteral("Style"), QStringLiteral("History")},
+        {QStringLiteral("Shortcuts")}
+    };
+    const QString screenshots = qEnvironmentVariable("SPEEDCRUNCH_TEST_SETTINGS_SCREENSHOTS");
+    for (int section = 0; section < tabs.size(); ++section) {
+        list->setCurrentRow(section);
+        QCOMPARE(currentSection(dialog), list->item(section)->text());
+        QTabWidget* sectionTabs = currentTabs(dialog);
+        QCOMPARE(visibleTabs(sectionTabs), tabs.at(section));
+        QCOMPARE(sectionTabs->tabBar()->isVisibleTo(dialog), tabs.at(section).size() > 1);
+        for (int tab = 0; !screenshots.isEmpty() && tab < tabs.at(section).size(); ++tab) {
+            sectionTabs->setCurrentIndex(tab);
+            QCoreApplication::processEvents();
+            QVERIFY(dialog->grab().save(QDir(screenshots).filePath(
+                QStringLiteral("settings-%1-%2.png").arg(section).arg(tab))));
+        }
+    }
+    // The footer has only the dialog's own buttons.
+    auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+    QCOMPARE(buttons->buttons().size(), 4);
+    QVERIFY(dialogButton(dialog, QDialogButtonBox::Help)->isVisible());
+}
+
+void TestSettingsDialogUi::labels_use_sentence_case()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    for (const QString& label : {QStringLiteral("Angle mode"), QStringLiteral("Number format"),
+                                 QStringLiteral("On subsequent launch"), QStringLiteral("Rounding mode"),
+                                 QStringLiteral("Style preset"), QStringLiteral("Status bar"),
+                                 QStringLiteral("System color mode"), QStringLiteral("Zoom")}) {
+        QVERIFY2(labelWithText(dialog, label), qPrintable(label));
+    }
+    for (const QString& text : {QStringLiteral("Blinking cursor"), QStringLiteral("Auto-insert ans"),
+                                QStringLiteral("Always on top"), QStringLiteral("Accept with Enter"),
+                                QStringLiteral("Comments above calculations")}) {
+        if (text == QLatin1String("Always on top") && QGuiApplication::platformName() == QLatin1String("wayland"))
+            continue;
+        QVERIFY2(checkBoxWithText(dialog, text), qPrintable(text));
+    }
+}
+
+void TestSettingsDialogUi::current_window_hints_are_readable_and_announced()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    const QList<QLabel*> hints = dialog->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
+    // Always on top, angle mode, the main result line and keypad zoom.
+    QCOMPARE(hints.size(), QGuiApplication::platformName() == QLatin1String("wayland") ? 3 : 4);
+    for (QLabel* hint : hints) {
+        QCOMPARE(hint->text(), QStringLiteral("Current window only"));
+        // A disabled look would say that the option cannot change.
+        QVERIFY(hint->isEnabled());
+        QVERIFY(!hint->toolTip().isEmpty());
+        const QColor text = hint->palette().color(QPalette::WindowText);
+        const QColor background = hint->palette().color(QPalette::Window);
+        QVERIFY2(contrastRatio(text, background) >= 4.5,
+                 qPrintable(QStringLiteral("%1 on %2").arg(text.name(), background.name())));
+    }
+    // Screen readers read the explanation with the control.
+    QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
+    QVERIFY(angle);
+    QCOMPARE(angle->accessibleDescription(), hints.constFirst()->toolTip());
+}
+
+void TestSettingsDialogUi::changes_wait_for_apply_and_cancel_drops_them()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    QAction* action = window.findChild<QAction*>(QStringLiteral("CursorBlinkingAction"));
+    QVERIFY(action);
+    const bool blinking = settings->cursorBlinking;
+    QCOMPARE(action->isChecked(), blinking);
+
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    QCheckBox* check = checkBoxWithText(dialog, QStringLiteral("Blinking cursor"));
+    QPushButton* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(check && apply);
+    QCOMPARE(check->isChecked(), blinking);
+    QVERIFY(!apply->isEnabled());
+
+    check->setChecked(!blinking);
+    QVERIFY(apply->isEnabled());
+    QVERIFY(dialog->hasPendingChanges());
+    QCOMPARE(settings->cursorBlinking, blinking);
+    QCOMPARE(action->isChecked(), blinking);
+    // Undoing the change leaves nothing to apply.
+    check->setChecked(blinking);
+    QVERIFY(!apply->isEnabled());
+    check->setChecked(!blinking);
+
+    apply->click();
+    QCOMPARE(settings->cursorBlinking, !blinking);
+    QCOMPARE(action->isChecked(), !blinking);
+    QVERIFY(!apply->isEnabled());
+    QVERIFY(dialog->isVisible());
+
+    check->setChecked(blinking);
+    QPointer<SettingsDialog> guardDialog(dialog);
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(settings->cursorBlinking, !blinking);
+    QCOMPARE(action->isChecked(), !blinking);
+    QTRY_VERIFY(guardDialog.isNull());
+
+    // A new dialog starts from the applied settings.
+    dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    QCOMPARE(checkBoxWithText(dialog, QStringLiteral("Blinking cursor"))->isChecked(), !blinking);
+    dialog->reject();
+}
+
+void TestSettingsDialogUi::ok_applies_shared_settings_to_all_windows()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow first(false);
+    MainWindow second(false);
+    QCOMPARE(settings->resultRoundingMode, char(Settings::ResultRoundingHalfAwayFromZero));
+    SettingsDialog* dialog = openSettingsDialog(first);
+    QVERIFY(dialog);
+    QComboBox* rounding = comboForLabel(dialog, QStringLiteral("Rounding mode"));
+    QComboBox* language = comboForLabel(dialog, QStringLiteral("Language"));
+    QCheckBox* trailingZeroes = checkBoxWithText(dialog, QStringLiteral("Remove trailing zeroes"));
+    QVERIFY(rounding && language && trailingZeroes);
+    QCOMPARE(rounding->currentText(), QStringLiteral("Nearest, Half Away (round)"));
+    QCOMPARE(language->itemText(0), QStringLiteral("System Default"));
+    const bool removeTrailingZeroes = settings->removeTrailingZeroes;
+
+    rounding->setCurrentIndex(rounding->findText(QStringLiteral("Nearest, Half Even (roundeven)")));
+    trailingZeroes->setChecked(!removeTrailingZeroes);
+    QCOMPARE(settings->resultRoundingMode, char(Settings::ResultRoundingHalfAwayFromZero));
+    dialogButton(dialog, QDialogButtonBox::Ok)->click();
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(settings->resultRoundingMode, char(Settings::ResultRoundingHalfEven));
+    QCOMPARE(settings->removeTrailingZeroes, !removeTrailingZeroes);
+    QVERIFY(actionWithId(first, QStringLiteral("settingsResultRoundingHalfEven"))->isChecked());
+    QCOMPARE(second.findChild<QAction*>(QStringLiteral("RemoveTrailingZeroesAction"))->isChecked(),
+             !removeTrailingZeroes);
+}
+
+void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    settings->menuAppearance = Settings::MenuAppearanceSystem;
+    settings->dockAppearance = Settings::DockAppearanceSystem;
+    settings->statusBarAppearance = Settings::StatusBarAppearanceSystem;
+    settings->toolTipAppearance = Settings::ToolTipAppearanceSystem;
+    settings->keypadAppearance = Settings::KeypadAppearanceClassic;
+    settings->editorDisplayStyle = Settings::EditorDisplayClassic;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QComboBox* preset = comboForLabel(dialog, QStringLiteral("Style preset"));
+    QComboBox* menus = comboForLabel(dialog, QStringLiteral("Menus"));
+    QComboBox* docks = comboForLabel(dialog, QStringLiteral("Docks"));
+    QComboBox* keypad = comboForLabel(dialog, QStringLiteral("Keypad"));
+    QVERIFY(preset && menus && docks && keypad);
+    // The preset and all of its parts are on one tab.
+    for (QComboBox* combo : {menus, docks, keypad})
+        QCOMPARE(combo->parentWidget()->parentWidget(), preset->parentWidget()->parentWidget());
+    QCOMPARE(preset->currentText(), QStringLiteral("Classic"));
+    QCOMPARE(menus->currentText(), QStringLiteral("System"));
+
+    preset->setCurrentIndex(preset->findText(QStringLiteral("Modern")));
+    QCOMPARE(menus->currentText(), QStringLiteral("SpeedCrunch Theme"));
+    QCOMPARE(docks->currentText(), QStringLiteral("SpeedCrunch Theme"));
+    QCOMPARE(keypad->currentText(), QStringLiteral("Modern"));
+    QCOMPARE(settings->menuAppearance, Settings::MenuAppearanceSystem);
+
+    docks->setCurrentIndex(docks->findText(QStringLiteral("System")));
+    QCOMPARE(preset->currentText(), QStringLiteral("Custom"));
+    menus->setCurrentIndex(menus->findText(QStringLiteral("System")));
+    keypad->setCurrentIndex(keypad->findText(QStringLiteral("Classic")));
+    for (const QString& label : {QStringLiteral("Input and results"), QStringLiteral("Status bar"),
+                                 QStringLiteral("Tooltips")})
+        comboForLabel(dialog, label)->setCurrentIndex(0);
+    QCOMPARE(preset->currentText(), QStringLiteral("Classic"));
+    docks->setCurrentIndex(docks->findText(QStringLiteral("SpeedCrunch Theme")));
+    QCOMPARE(preset->currentText(), QStringLiteral("Hybrid"));
+
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSpeedCrunch);
+    QCOMPARE(settings->menuAppearance, Settings::MenuAppearanceSystem);
+    QVERIFY(actionWithId(window, QStringLiteral("settingsAppearancePresetHybrid"))->isChecked());
+    QCOMPARE(preset->currentText(), QStringLiteral("Hybrid"));
+}
+
+void TestSettingsDialogUi::keypad_section_changes_the_window_keypad()
+{
+    MainWindowStateGuard guard;
+    Settings::instance()->keypadVisible = false;
+    MainWindow window(false);
+    QAction* disabled = actionWithId(window, QStringLiteral("viewKeypadDisabled"));
+    QAction* basic = actionWithId(window, QStringLiteral("viewKeypadBasicWide"));
+    QVERIFY(disabled && basic);
+    if (!disabled->isChecked())
+        disabled->trigger();
+    QVERIFY(disabled->isChecked());
+
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    dialog->showOption(QStringLiteral("keypadZoom"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("Keypad"));
+    // View > Keypad chooses the layout.
+    QVERIFY(!labelWithText(dialog, QStringLiteral("Layout")));
+    QComboBox* zoom = comboForLabel(dialog, QStringLiteral("Zoom"));
+    QVERIFY(zoom);
+    QVERIFY(pushButtonWithText(dialog, QStringLiteral("Edit Custom Keypad...")));
+    // A hidden keypad keeps its zoom for the next time it shows.
+    QVERIFY(zoom->isEnabled());
+    zoom->setCurrentIndex(zoom->findText(QStringLiteral("150%")));
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(actionWithId(window, QStringLiteral("viewKeypadZoom150"))->isChecked());
+    QVERIFY(!dialog->hasPendingChanges());
+    QVERIFY(disabled->isChecked());
+
+    basic->trigger();
+    dialog->refresh();
+    QVERIFY(zoom->isEnabled());
+    QCOMPARE(zoom->currentText(), QStringLiteral("150%"));
+    zoom->setCurrentIndex(zoom->findText(QStringLiteral("75%")));
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(actionWithId(window, QStringLiteral("viewKeypadZoom75"))->isChecked());
+    QVERIFY(!dialog->hasPendingChanges());
+}
+
+void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    dialog->showPage(QStringLiteral("format"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("Results"));
+    QCOMPARE(currentTabs(dialog)->tabText(currentTabs(dialog)->currentIndex()), QStringLiteral("Format"));
+    auto* editor = dialog->findChild<ResultSlotsEditor*>();
+    QVERIFY(editor && editor->isVisible());
+
+    // The table comes first, and Remove trailing zeroes last.
+    const auto top = [dialog](QWidget* widget) { return widget->mapTo(dialog, QPoint()).y(); };
+    QLabel* rounding = labelWithText(dialog, QStringLiteral("Rounding mode"));
+    QLabel* units = labelWithText(dialog, QStringLiteral("Unit notation"));
+    QCheckBox* zeroes = checkBoxWithText(dialog, QStringLiteral("Remove trailing zeroes"));
+    QVERIFY(rounding && units && zeroes);
+    QVERIFY(top(editor) < top(rounding));
+    QVERIFY(top(rounding) < top(units));
+    QVERIFY(top(units) < top(zeroes));
+    // Only the main line belongs to the window.
+    const QList<QLabel*> hints = editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
+    QCOMPARE(hints.size(), 1);
+    QComboBox* mainNotation = editor->findChildren<QComboBox*>().value(0);
+    QVERIFY(mainNotation);
+    QCOMPARE(qAbs(top(hints.constFirst()) - top(mainNotation)) < mainNotation->height(), true);
+    QCOMPARE(mainNotation->accessibleDescription(), hints.constFirst()->toolTip());
+
+    // An extra line belongs to all windows.
+    QCheckBox* extraLine = editor->findChildren<QCheckBox*>().value(2);
+    QVERIFY(extraLine && extraLine->isEnabled());
+    const bool extraEnabled = settings->secondaryResultEnabled;
+    extraLine->setChecked(!extraEnabled);
+    QVERIFY(dialog->hasPendingChanges());
+    QVERIFY(!dialog->hasPendingCurrentWindowChanges());
+
+    // The main line waits for Apply, like the other settings.
+    mainNotation->setCurrentIndex(mainNotation->findData(QStringLiteral("e")));
+    QVERIFY(dialog->hasPendingCurrentWindowChanges());
+    QVERIFY(!actionWithId(window, QStringLiteral("settingsResultFormatScientific"))->isChecked());
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(!dialog->hasPendingChanges());
+    QCOMPARE(settings->resultFormat, 'e');
+    QCOMPARE(settings->secondaryResultEnabled, !extraEnabled);
+    QVERIFY(actionWithId(window, QStringLiteral("settingsResultFormatScientific"))->isChecked());
+
+    // Cancel drops a change that waits.
+    mainNotation->setCurrentIndex(mainNotation->findData(QStringLiteral("h")));
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QCOMPARE(settings->resultFormat, 'e');
+}
+
+void TestSettingsDialogUi::user_definitions_have_a_section_of_their_own()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    // Applying saves the definitions in their own file.
+    const QString path = QDir(Settings::getDataPath()).filePath(QStringLiteral("definitions.json"));
+    QFile file(path);
+    const bool hadFile = file.exists();
+    QByteArray contents;
+    if (hadFile && file.open(QIODevice::ReadOnly)) {
+        contents = file.readAll();
+        file.close();
+    }
+    const auto restoreFile = qScopeGuard([&]() {
+        if (!hadFile) {
+            QFile::remove(path);
+        } else if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            file.write(contents);
+            file.close();
+        }
+    });
+    MainWindow window(false);
+    // The window reads the definitions from their file when it starts.
+    settings->startupUserDefinitions = QStringLiteral("sectionvalue=3");
+    // The User Definitions... action opens the section.
+    actionWithId(window, QStringLiteral("sessionImportUserDefinitions"))->trigger();
+    SettingsDialog* dialog = visibleSettingsDialog();
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QCOMPARE(currentSection(dialog), QStringLiteral("User Definitions"));
+    auto* editor = dialog->findChild<QPlainTextEdit*>(QStringLiteral("UserDefinitionsEditor"));
+    QVERIFY(editor && editor->isVisible());
+    QCOMPARE(editor->toPlainText(), QStringLiteral("sectionvalue=3"));
+    // The editor fills the page.
+    QVERIFY(editor->height() > dialog->height() / 3);
+    QVERIFY(pushButtonWithText(dialog, QStringLiteral("Validate")));
+    // It has no Apply button of its own. The dialog's buttons apply it.
+    QVERIFY(!pushButtonWithText(dialog->findChild<QWidget*>(QStringLiteral("UserDefinitionsPage")),
+                                QStringLiteral("Apply")));
+    // The note about the definitions is below the editor.
+    QLabel* info = dialog->findChild<QLabel*>(QStringLiteral("UserDefinitionsInfo"));
+    QVERIFY(info && info->isVisible());
+    QVERIFY(info->mapTo(dialog, QPoint()).y() >= editor->mapTo(dialog, QPoint(0, editor->height())).y());
+    editor->setPlainText(QStringLiteral("sectionvalue=4"));
+    QVERIFY(dialog->hasPendingChanges());
+    QVERIFY(!dialog->hasPendingCurrentWindowChanges());
+    QCOMPARE(settings->startupUserDefinitions, QStringLiteral("sectionvalue=3"));
+    // Correct definitions apply without a message.
+    bool sawMessage = false;
+    QTimer::singleShot(0, dialog, [&sawMessage]() {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            sawMessage = true;
+            box->accept();
+        }
+    });
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QCoreApplication::processEvents();
+    QVERIFY(!sawMessage);
+    QCOMPARE(settings->startupUserDefinitions, QStringLiteral("sectionvalue=4"));
+    QVERIFY(!dialog->hasPendingChanges());
+
+    // Definitions with errors keep the dialog open on their section, and the
+    // other changes still apply.
+    editor->setPlainText(QStringLiteral("sectionvalue=5\n1+"));
+    const bool savePosition = settings->windowPositionSave;
+    dialog->showOption(QStringLiteral("settingsBehaviorSaveWindowPositionOnExit"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("General"));
+    QCheckBox* save = checkBoxWithText(dialog, QStringLiteral("Save window position on exit"));
+    QVERIFY(save);
+    save->click();
+    QString messageSection;
+    QString message;
+    QTimer::singleShot(0, dialog, [&]() {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            messageSection = currentSection(dialog);
+            message = box->informativeText();
+            box->accept();
+        }
+    });
+    dialogButton(dialog, QDialogButtonBox::Ok)->click();
+    QVERIFY(dialog->isVisible());
+    QCOMPARE(messageSection, QStringLiteral("User Definitions"));
+    QVERIFY2(message.contains(QLatin1Char('2')), qPrintable(message));
+    QCOMPARE(settings->windowPositionSave, !savePosition);
+    QCOMPARE(settings->startupUserDefinitions, QStringLiteral("sectionvalue=4"));
+    QVERIFY(dialog->hasPendingChanges());
+    // The text cursor is on the first line with an error.
+    QCOMPARE(editor->textCursor().blockNumber(), 1);
+}
+
+void TestSettingsDialogUi::user_definitions_line_numbers_match_the_docks()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    settings->constantsDockVisible = true;
+    settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
+    settings->sessionLayoutJson.clear();
+    settings->windowState.clear();
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+    auto* constants = window.findChild<QDockWidget*>(QStringLiteral("ConstantsDock"));
+    QVERIFY(constants && constants->widget());
+    const QColor dock = constants->widget()->palette().color(QPalette::Window);
+
+    actionWithId(window, QStringLiteral("sessionImportUserDefinitions"))->trigger();
+    SettingsDialog* dialog = visibleSettingsDialog();
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    auto* lineNumbers = dialog->findChild<QPlainTextEdit*>(QStringLiteral("UserDefinitionsLineNumbers"));
+    QVERIFY(lineNumbers);
+    const auto colors = [lineNumbers]() {
+        const QRegularExpression pattern(QStringLiteral("background: (#[0-9a-f]+); color: (#[0-9a-f]+)"));
+        const QRegularExpressionMatch match = pattern.match(lineNumbers->styleSheet());
+        return std::make_pair(QColor(match.captured(1)), QColor(match.captured(2)));
+    };
+    QCOMPARE(colors().first.rgb(), dock.rgb());
+    QVERIFY(contrastRatio(colors().second, colors().first) >= 4.5);
+
+    // With system docks, the column uses the system colors.
+    dialog->setValue(QStringLiteral("dockAppearance"), int(Settings::DockAppearanceSystem));
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSystem);
+    QVERIFY(colors().first.rgb() != dock.rgb());
+    QVERIFY(contrastRatio(colors().second, colors().first) >= 4.5);
+}
+
+void TestSettingsDialogUi::theme_page_waits_for_apply_and_previews_the_font()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    settings->colorScheme = QStringLiteral("Duskfox");
+    MainWindow window(false);
+    // The Theme... action opens the theme page of the dialog.
+    QVERIFY(QMetaObject::invokeMethod(&window, "showCustomThemeDialog", Qt::DirectConnection));
+    SettingsDialog* dialog = visibleSettingsDialog();
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QCOMPARE(currentSection(dialog), QStringLiteral("Appearance"));
+    QCOMPARE(currentTabs(dialog)->tabText(currentTabs(dialog)->currentIndex()), QStringLiteral("Theme"));
+    QWidget* page = dialog->findChild<QWidget*>(QStringLiteral("ThemeSettingsPage"));
+    QVERIFY(page && page->isVisible());
+    QVERIFY(labelWithText(dialog, QStringLiteral("Font")));
+    QVERIFY(pushButtonWithText(page, QStringLiteral("Import...")));
+    QVERIFY(pushButtonWithText(page, QStringLiteral("Export...")));
+
+    auto* lightList = page->findChild<QListWidget*>(QStringLiteral("LightThemeList"));
+    QVERIFY(lightList && lightList->count() > 0);
+    QListWidgetItem* item = lightList->item(0);
+    const QString scheme = item->data(Qt::UserRole).toString();
+    QVERIFY(scheme != settings->colorScheme);
+    lightList->setCurrentItem(item);
+    item->setSelected(true);
+    QVERIFY(dialog->hasPendingChanges());
+    QVERIFY(dialogButton(dialog, QDialogButtonBox::Apply)->isEnabled());
+    QCOMPARE(settings->colorScheme, QStringLiteral("Duskfox"));
+
+    // The preview uses the font that waits for Apply too.
+    const QString family = visibleFontFamily();
+    QVERIFY(!family.isEmpty());
+    dialog->setValue(QStringLiteral("displayFont"), QFont(family, 21).toString());
+    auto* preview = page->findChild<QWidget*>(QStringLiteral("ThemePreview"));
+    QVERIFY(preview);
+    QPlainTextEdit* resultPreview = nullptr;
+    for (QPlainTextEdit* edit : preview->findChildren<QPlainTextEdit*>()) {
+        if (qobject_cast<Editor*>(edit) == nullptr)
+            resultPreview = edit;
+    }
+    QVERIFY(resultPreview);
+    QCOMPARE(resultPreview->font().family(), family);
+    QCOMPARE(resultPreview->font().pointSizeF(), 21.0);
+
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QCOMPARE(settings->colorScheme, scheme);
+    QVERIFY(!dialog->hasPendingChanges());
+
+    // Cancel drops a theme that waits.
+    lightList->setCurrentItem(lightList->item(lightList->count() - 1));
+    lightList->item(lightList->count() - 1)->setSelected(true);
+    const QString pending = lightList->item(lightList->count() - 1)->data(Qt::UserRole).toString();
+    if (pending != scheme)
+        QVERIFY(dialog->hasPendingChanges());
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QCOMPARE(settings->colorScheme, scheme);
+}
+
+void TestSettingsDialogUi::font_shows_a_readable_name_in_itself()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    // The name macOS gives its system font.
+    settings->displayFont = QFont(QStringLiteral(".AppleSystemUIFont"), 17).toString();
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QLabel* label = labelWithText(dialog, QStringLiteral("Font"));
+    QVERIFY(label);
+    auto* value = qobject_cast<QLabel*>(label->buddy()->parentWidget()->findChild<QLabel*>());
+    QVERIFY(value);
+    QCOMPARE(value->text(), QStringLiteral("System Font, 17 pt"));
+
+    const QString family = visibleFontFamily();
+    QVERIFY(!family.isEmpty());
+    dialog->setValue(QStringLiteral("displayFont"), fontWithSize(family, 12.5).toString());
+    QCOMPARE(value->text(), QStringLiteral("%1, %2 pt").arg(family, QLocale().toString(12.5)));
+    // The name shows in its font, at the size of the other texts.
+    QCOMPARE(value->font().family(), family);
+    QCOMPARE(value->font().pointSizeF(), QApplication::font().pointSizeF());
+}
+
+void TestSettingsDialogUi::shortcuts_page_follows_apply_and_cancel()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    // The Keyboard Shortcuts... action opens the Shortcuts page.
+    actionWithId(window, QStringLiteral("settingsKeyBindings"))->trigger();
+    SettingsDialog* dialog = visibleSettingsDialog();
+    QVERIFY(dialog);
+    QCOMPARE(currentSection(dialog), QStringLiteral("Shortcuts"));
+    auto* page = dialog->findChild<KeyBindingsPage*>();
+    QVERIFY(page && page->isVisible());
+    // The list fills the page instead of scrolling inside it.
+    QVERIFY(page->height() > dialog->height() / 2);
+
+    auto* recorder = page->findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.editorConstants"));
+    QVERIFY(recorder);
+    recorder->setKeySequence(QKeySequence(QStringLiteral("Ctrl+Alt+K")));
+    QVERIFY(dialog->hasPendingChanges());
+    QVERIFY(dialogButton(dialog, QDialogButtonBox::Apply)->isEnabled());
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QVERIFY(settings->keyBindings.isEmpty());
+
+    actionWithId(window, QStringLiteral("settingsKeyBindings"))->trigger();
+    dialog = visibleSettingsDialog();
+    QVERIFY(dialog);
+    page = dialog->findChild<KeyBindingsPage*>();
+    QVERIFY(page);
+    recorder = page->findChild<QKeySequenceEdit*>(QStringLiteral("ShortcutSequence.editorConstants"));
+    QVERIFY(recorder->keySequence().isEmpty());
+    recorder->setKeySequence(QKeySequence(QStringLiteral("Ctrl+Alt+K")));
+    dialogButton(dialog, QDialogButtonBox::Ok)->click();
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(settings->keyBindings.value(QStringLiteral("editorConstants")),
+             QStringList{QStringLiteral("Ctrl+Alt+K")});
+}
+
+void TestSettingsDialogUi::current_window_options_follow_the_active_window()
+{
+    MainWindowStateGuard guard;
+    MainWindow first(false);
+    MainWindow second(false);
+    first.show();
+    second.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&first));
+    QVERIFY(QTest::qWaitForWindowExposed(&second));
+    if (!activate(second))
+        return;
+    actionWithId(second, QStringLiteral("settingsAngleUnitTurn"))->trigger();
+    if (!activate(first))
+        return;
+    actionWithId(first, QStringLiteral("settingsAngleUnitDegree"))->trigger();
+
+    SettingsDialog* dialog = openSettingsDialog(first);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QCOMPARE(dialog->target(), &first);
+    QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
+    QVERIFY(angle);
+    QCOMPARE(angle->currentText(), QStringLiteral("Degree"));
+
+    if (!activate(second))
+        return;
+    QTRY_COMPARE(dialog->target(), &second);
+    QCOMPARE(angle->currentText(), QStringLiteral("Turn"));
+    angle->setCurrentIndex(angle->findText(QStringLiteral("Gradian")));
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QCOMPARE(angle->currentText(), QStringLiteral("Gradian"));
+
+    if (!activate(first))
+        return;
+    QTRY_COMPARE(dialog->target(), &first);
+    QCOMPARE(angle->currentText(), QStringLiteral("Degree"));
+    if (!activate(second))
+        return;
+    QTRY_COMPARE(dialog->target(), &second);
+    QCOMPARE(angle->currentText(), QStringLiteral("Gradian"));
+}
+
+void TestSettingsDialogUi::pending_window_change_stays_with_its_window()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow first(false);
+    MainWindow second(false);
+    first.show();
+    second.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&first));
+    QVERIFY(QTest::qWaitForWindowExposed(&second));
+    if (!activate(first))
+        return;
+    SettingsDialog* dialog = openSettingsDialog(first);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
+    QCheckBox* autoAns = checkBoxWithText(dialog, QStringLiteral("Auto-insert ans"));
+    auto* note = dialog->findChild<QLabel*>(QStringLiteral("SettingsOtherWindowNote"));
+    QVERIFY(angle && autoAns && note);
+    QVERIFY(!dialog->isOtherWindowNoteVisible());
+    const QString startAngle = angle->currentText();
+    QVERIFY(startAngle != QStringLiteral("Turn"));
+    angle->setCurrentIndex(angle->findText(QStringLiteral("Turn")));
+    const bool insertAns = settings->autoAns;
+    autoAns->setChecked(!insertAns);
+    QVERIFY(dialog->hasPendingCurrentWindowChanges());
+
+    if (!activate(second))
+        return;
+    QTest::qWait(50);
+    QCOMPARE(dialog->target(), &first);
+    QCOMPARE(angle->currentText(), QStringLiteral("Turn"));
+    // The dialog says why it does not show the window used last.
+    QVERIFY(dialog->isOtherWindowNoteVisible());
+    QVERIFY(note->text().contains(QStringLiteral("another SpeedCrunch window")));
+
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QCOMPARE(settings->autoAns, !insertAns);
+    // Now the dialog shows the window used last, which kept its own angle mode.
+    QCOMPARE(dialog->target(), &second);
+    QCOMPARE(angle->currentText(), startAngle);
+    QVERIFY(!dialog->isOtherWindowNoteVisible());
+
+    // Shared changes stay pending when the window changes.
+    autoAns->setChecked(insertAns);
+    if (!activate(first))
+        return;
+    QTRY_COMPARE(dialog->target(), &first);
+    QCOMPARE(angle->currentText(), QStringLiteral("Turn"));
+    QCOMPARE(autoAns->isChecked(), insertAns);
+    QVERIFY(dialog->hasPendingChanges());
+    QVERIFY(!dialog->isOtherWindowNoteVisible());
+    dialog->reject();
+    QCOMPARE(settings->autoAns, !insertAns);
+}
+
+void TestSettingsDialogUi::search_filters_sections_and_tabs_and_marks_matches()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    auto* search = dialog->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));
+    QVERIFY(search);
+    QCOMPARE(search->placeholderText(), QStringLiteral("Search"));
+    QCOMPARE(search->accessibleName(), QStringLiteral("Search settings"));
+    QVERIFY(search->isClearButtonEnabled());
+
+    search->setText(QStringLiteral("tooltip"));
+    QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Appearance")));
+    QCOMPARE(currentSection(dialog), QStringLiteral("Appearance"));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Style")));
+    QLabel* tooltips = labelWithText(dialog, QStringLiteral("Tooltips"));
+    QLabel* menus = labelWithText(dialog, QStringLiteral("Menus"));
+    QVERIFY(tooltips->autoFillBackground());
+    // A second mark besides the color.
+    QVERIFY(tooltips->font().bold());
+    QVERIFY(!menus->autoFillBackground());
+    QVERIFY(!menus->font().bold());
+    const QString screenshots = qEnvironmentVariable("SPEEDCRUNCH_TEST_SETTINGS_SCREENSHOTS");
+    if (!screenshots.isEmpty()) {
+        QCoreApplication::processEvents();
+        QVERIFY(dialog->grab().save(QDir(screenshots).filePath(QStringLiteral("settings-search.png"))));
+    }
+
+    // Every word must match, but section and tab titles count too.
+    search->setText(QStringLiteral("results complex"));
+    QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Results")));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Complex Numbers")));
+    search->setText(QStringLiteral("autocomplete"));
+    QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Editing")));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Autocomplete")));
+
+    search->setText(QStringLiteral("no such setting"));
+    QVERIFY(visibleSections(dialog).isEmpty());
+    QCOMPARE(currentSection(dialog), QStringLiteral("No matching settings"));
+
+    search->clear();
+    QCOMPARE(visibleSections(dialog).size(), 8);
+    QVERIFY(!tooltips->autoFillBackground());
+    QVERIFY(!tooltips->font().bold());
+    QCOMPARE(visibleTabs(currentTabs(dialog)).size(), currentTabs(dialog)->count());
+
+    // Return in the search field moves to the first match instead of closing.
+    search->setText(QStringLiteral("blinking"));
+    search->setFocus();
+    QTest::keyClick(search, Qt::Key_Return);
+    QVERIFY(dialog->isVisible());
+}
+
+void TestSettingsDialogUi::search_finds_shortcuts_and_themes()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    auto* search = dialog->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));
+    auto* shortcuts = dialog->findChild<KeyBindingsPage*>();
+    QWidget* themes = dialog->findChild<QWidget*>(QStringLiteral("ThemeSettingsPage"));
+    QVERIFY(search && shortcuts && themes);
+
+    // Rows of the shortcut list match like options.
+    search->setText(QStringLiteral("zoom in"));
+    QVERIFY(visibleSections(dialog).contains(QStringLiteral("Shortcuts")));
+    auto* tree = shortcuts->findChild<QTreeWidget*>(QStringLiteral("ShortcutActions"));
+    int visibleRows = 0;
+    for (QTreeWidgetItemIterator it(tree); *it; ++it)
+        visibleRows += (*it)->parent() != nullptr && !(*it)->isHidden() ? 1 : 0;
+    QVERIFY(visibleRows >= 1);
+    QVERIFY(visibleRows < 5);
+
+    // The page title shows the whole list.
+    search->setText(QStringLiteral("shortcuts"));
+    QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Shortcuts")));
+    visibleRows = 0;
+    for (QTreeWidgetItemIterator it(tree); *it; ++it)
+        visibleRows += (*it)->parent() != nullptr && !(*it)->isHidden() ? 1 : 0;
+    QVERIFY(visibleRows > 20);
+
+    // Theme names match too.
+    auto* darkList = themes->findChild<QListWidget*>(QStringLiteral("DarkThemeList"));
+    QVERIFY(darkList && darkList->count() > 1);
+    const QString name = darkList->item(1)->text();
+    search->setText(name);
+    QVERIFY(visibleSections(dialog).contains(QStringLiteral("Appearance")));
+    QVERIFY(!darkList->item(1)->isHidden());
+    int hiddenThemes = 0;
+    for (int row = 0; row < darkList->count(); ++row)
+        hiddenThemes += darkList->item(row)->isHidden() ? 1 : 0;
+    QVERIFY(hiddenThemes > 0);
+    search->clear();
+    for (int row = 0; row < darkList->count(); ++row)
+        QVERIFY(!darkList->item(row)->isHidden());
+}
+
+void TestSettingsDialogUi::escape_clears_the_search_before_it_cancels()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    if (!UiTestFixture::activateWindow(dialog))
+        return;
+    QCheckBox* check = checkBoxWithText(dialog, QStringLiteral("Blinking cursor"));
+    const bool blinking = settings->cursorBlinking;
+    check->setChecked(!blinking);
+    auto* search = dialog->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));
+    search->setFocus();
+    search->setText(QStringLiteral("blinking"));
+    QTest::keyClick(search, Qt::Key_Escape);
+    QVERIFY(search->text().isEmpty());
+    QVERIFY(dialog->isVisible());
+    QVERIFY(dialog->hasPendingChanges());
+    // On an empty search, Escape cancels as in any dialog.
+    QTest::keyClick(search, Qt::Key_Escape);
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(settings->cursorBlinking, blinking);
+}
+
+void TestSettingsDialogUi::closing_with_pending_changes_asks_first()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    const bool blinking = settings->cursorBlinking;
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    checkBoxWithText(dialog, QStringLiteral("Blinking cursor"))->setChecked(!blinking);
+
+    // Closing the window asks. Cancel keeps it open with the change.
+    QString question;
+    answerMessageBox(QMessageBox::Cancel, &question);
+    closeLikeTheUser(dialog);
+    QCOMPARE(question, QStringLiteral("Apply the changes before closing?"));
+    QVERIFY(dialog->isVisible());
+    QVERIFY(dialog->hasPendingChanges());
+
+    answerMessageBox(QMessageBox::Apply);
+    closeLikeTheUser(dialog);
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(settings->cursorBlinking, !blinking);
+
+    // Discard drops the change.
+    dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    checkBoxWithText(dialog, QStringLiteral("Blinking cursor"))->setChecked(blinking);
+    answerMessageBox(QMessageBox::Discard);
+    closeLikeTheUser(dialog);
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(settings->cursorBlinking, !blinking);
+
+    // Without changes, and when the application closes it, nothing asks.
+    dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    checkBoxWithText(dialog, QStringLiteral("Blinking cursor"))->setChecked(blinking);
+    dialog->close();
+    QVERIFY(!dialog->isVisible());
+    QCOMPARE(settings->cursorBlinking, !blinking);
+}
+
+void TestSettingsDialogUi::close_shortcut_closes_only_the_dialog()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    // On macOS, the menu bar gives the key to Close Tab unless the dialog
+    // takes it first.
+    QKeyCombination close = QKeySequence(QKeySequence::Close)[0];
+    QKeyEvent override(QEvent::ShortcutOverride, close.key(), close.keyboardModifiers());
+    override.ignore();
+    QCoreApplication::sendEvent(dialog->findChild<QLineEdit*>(QStringLiteral("SettingsSearch")), &override);
+    QVERIFY(override.isAccepted());
+    QTest::keyClick(dialog, close.key(), close.keyboardModifiers());
+    QVERIFY(!dialog->isVisible());
+}
+
+void TestSettingsDialogUi::reset_all_settings_lives_on_the_general_page()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    const bool blinking = settings->cursorBlinking;
+    settings->autoAns = !settings->autoAns;
+    const bool changedAutoAns = settings->autoAns;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QPushButton* reset = pushButtonWithText(dialog, QStringLiteral("Reset All Settings..."));
+    QVERIFY(reset);
+    dialog->showOption(QStringLiteral("settingsResetAll"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("General"));
+    auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+    QVERIFY(!buttons->buttons().contains(reset));
+
+    // A reset also drops the changes that wait.
+    checkBoxWithText(dialog, QStringLiteral("Blinking cursor"))->setChecked(!blinking);
+    answerMessageBox(QMessageBox::Yes);
+    reset->click();
+    QVERIFY(!dialog->hasPendingChanges());
+    QCOMPARE(settings->autoAns, !changedAutoAns);
+    QCOMPARE(settings->cursorBlinking, blinking);
+}
+
+void TestSettingsDialogUi::closing_the_window_hands_the_dialog_over()
+{
+    MainWindowStateGuard guard;
+    MainWindow first(false);
+    MainWindow second(false);
+    SettingsDialog* dialog = openSettingsDialog(first);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QCOMPARE(dialog->target(), &first);
+    first.close();
+#if defined(Q_OS_MACOS)
+    QCOMPARE(dialog->parentWidget(), nullptr);
+#else
+    QCOMPARE(dialog->parentWidget(), &second);
+#endif
+    QCOMPARE(dialog->target(), &second);
+    QVERIFY(dialog->isVisible());
+}
+
+void TestSettingsDialogUi::right_to_left_languages_mirror_the_dialog()
+{
+    MainWindowStateGuard guard;
+    Settings::instance()->language = QStringLiteral("ar");
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QCOMPARE(dialog->layoutDirection(), Qt::RightToLeft);
+    QCoreApplication::processEvents();
+    auto* list = dialog->findChild<QListWidget*>(QStringLiteral("SettingsSections"));
+    auto* pages = dialog->findChild<QStackedWidget*>(QStringLiteral("SettingsPages"));
+    QVERIFY(list && pages);
+    // The section list moves to the right of the pages.
+    QVERIFY(list->mapTo(dialog, QPoint()).x() > pages->mapTo(dialog, QPoint()).x());
+    const QString screenshots = qEnvironmentVariable("SPEEDCRUNCH_TEST_SETTINGS_SCREENSHOTS");
+    if (!screenshots.isEmpty())
+        QVERIFY(dialog->grab().save(QDir(screenshots).filePath(QStringLiteral("settings-arabic.png"))));
+}
+
+void TestSettingsDialogUi::check_box_indicators_draw_where_the_layout_puts_them_data()
+{
+    QTest::addColumn<Qt::LayoutDirection>("direction");
+    QTest::newRow("left-to-right") << Qt::LeftToRight;
+    QTest::newRow("right-to-left") << Qt::RightToLeft;
+}
+
+void TestSettingsDialogUi::check_box_indicators_draw_where_the_layout_puts_them()
+{
+    // The macOS style draws native indicators at the origin of the widget,
+    // wherever Qt places them, for example on the right of a right-to-left
+    // check box.
+    QFETCH(Qt::LayoutDirection, direction);
+    MainWindowStateGuard guard;
+    // The window installs the application style.
+    MainWindow window(false);
+    QWidget host;
+    host.setLayoutDirection(direction);
+    auto* layout = new QVBoxLayout(&host);
+    auto* box = new QCheckBox(QStringLiteral("Always on top"), &host);
+    box->setChecked(true);
+    layout->addWidget(box);
+    auto* list = new QListWidget(&host);
+    for (int row = 0; row < 3; ++row) {
+        auto* item = new QListWidgetItem(list);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(row == 1 ? Qt::Unchecked : Qt::Checked);
+    }
+    layout->addWidget(list);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    // Whether anything other than the background was drawn in the rectangle.
+    const auto drawsIn = [](const QPixmap& pixmap, const QRect& rect, const QColor& background) {
+        const QImage image = pixmap.toImage();
+        const qreal ratio = pixmap.devicePixelRatio();
+        const QRect pixels(QPoint(qRound(rect.left() * ratio), qRound(rect.top() * ratio)),
+                           QPoint(qRound((rect.right() + 1) * ratio) - 1,
+                                  qRound((rect.bottom() + 1) * ratio) - 1));
+        for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+            for (int x = pixels.left(); x <= pixels.right(); ++x) {
+                const QColor color = image.pixelColor(x, y);
+                if (qAbs(color.red() - background.red()) + qAbs(color.green() - background.green())
+                        + qAbs(color.blue() - background.blue()) > 60) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    QStyleOptionButton option;
+    option.initFrom(box);
+    option.text = box->text();
+    option.state |= QStyle::State_On;
+    const QRect indicator = box->style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, box);
+    const QPixmap boxImage = box->grab();
+    QVERIFY2(drawsIn(boxImage, indicator, box->palette().color(QPalette::Window)),
+             qPrintable(QStringLiteral("No indicator in %1,%2 %3x%4 of a %5 wide check box")
+                            .arg(indicator.x()).arg(indicator.y())
+                            .arg(indicator.width()).arg(indicator.height()).arg(box->width())));
+
+    const QString screenshots = qEnvironmentVariable("SPEEDCRUNCH_TEST_SETTINGS_SCREENSHOTS");
+    if (!screenshots.isEmpty() && UiTestFixture::activateWindow(&host)) {
+        // Show the focus ring too. macOS shows it on check boxes only with
+        // keyboard navigation, so attach one.
+        box->setFocus(Qt::TabFocusReason);
+        auto* focusFrame = new QFocusFrame(&host);
+        focusFrame->setWidget(box);
+        focusFrame->show();
+        QTest::qWait(200);
+        QVERIFY(host.grab().save(QDir(screenshots).filePath(
+            QStringLiteral("indicators-%1.png").arg(QTest::currentDataTag()))));
+    }
+
+    // Items without text show only their indicator, in their own row.
+    const QPixmap listImage = list->viewport()->grab();
+    for (int row = 0; row < list->count(); ++row) {
+        const QRect rowRect = list->visualItemRect(list->item(row));
+        QVERIFY2(drawsIn(listImage, rowRect, list->palette().color(QPalette::Base)),
+                 qPrintable(QStringLiteral("No indicator in row %1").arg(row)));
+    }
+}
+
+int main(int argc, char** argv)
+{
+    return UiTestFixture::run<TestSettingsDialogUi>(argc, argv);
+}
+
+#include "testsettingsdialogui.moc"

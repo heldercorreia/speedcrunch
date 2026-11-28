@@ -24,26 +24,10 @@ NumberFormatDialog::NumberFormatDialog(QWidget* parent)
     layout->addWidget(intro);
     layout->setSizeConstraint(QLayout::SetFixedSize);
 
-    auto addStyle = [this](Settings::NumberFormatStyle style, const QString& example) {
-        m_styleItems.append(style);
-        m_styles->addItem(example);
-    };
-
-    addStyle(Settings::NumberFormatNoGroupingDot, QStringLiteral("1234567.12345"));
-    addStyle(Settings::NumberFormatNoGroupingComma, QStringLiteral("1234567,12345"));
-    addStyle(Settings::NumberFormatThreeDigitCommaDot, QStringLiteral("1,234,567.12345"));
-    addStyle(Settings::NumberFormatThreeDigitDotComma, QStringLiteral("1.234.567,12345"));
-    addStyle(Settings::NumberFormatThreeDigitSpaceDot, QStringLiteral("1 234 567.12345"));
-    addStyle(Settings::NumberFormatThreeDigitSpaceComma, QStringLiteral("1 234 567,12345"));
-    addStyle(Settings::NumberFormatSIDot, QStringLiteral("1 234 567.123 45"));
-    addStyle(Settings::NumberFormatSIComma, QStringLiteral("1 234 567,123 45"));
-    addStyle(Settings::NumberFormatThreeDigitCommaDotFraction, QStringLiteral("1,234,567.123,45"));
-    addStyle(Settings::NumberFormatThreeDigitDotCommaFraction, QStringLiteral("1.234.567,123.45"));
-    addStyle(Settings::NumberFormatThreeDigitUnderscoreDot, QStringLiteral("1_234_567.12345"));
-    addStyle(Settings::NumberFormatThreeDigitUnderscoreComma, QStringLiteral("1_234_567,12345"));
-    addStyle(Settings::NumberFormatThreeDigitUnderscoreDotFraction, QStringLiteral("1_234_567.123_45"));
-    addStyle(Settings::NumberFormatThreeDigitUnderscoreCommaFraction, QStringLiteral("1_234_567,123_45"));
-    addStyle(Settings::NumberFormatIndianCommaDot, QStringLiteral("12,34,567.12345"));
+    for (const auto& style : styles()) {
+        m_styleItems.append(style.first);
+        m_styles->addItem(style.second);
+    }
     layout->addWidget(m_styles);
 
     QDialogButtonBox* buttons =
@@ -57,6 +41,27 @@ NumberFormatDialog::NumberFormatDialog(QWidget* parent)
         if (index >= 0 && index < m_styleItems.size())
             emit selectionChanged(m_styleItems.at(index));
     });
+}
+
+QList<QPair<Settings::NumberFormatStyle, QString>> NumberFormatDialog::styles()
+{
+    return {
+        {Settings::NumberFormatNoGroupingDot, QStringLiteral("1234567.12345")},
+        {Settings::NumberFormatNoGroupingComma, QStringLiteral("1234567,12345")},
+        {Settings::NumberFormatThreeDigitCommaDot, QStringLiteral("1,234,567.12345")},
+        {Settings::NumberFormatThreeDigitDotComma, QStringLiteral("1.234.567,12345")},
+        {Settings::NumberFormatThreeDigitSpaceDot, QStringLiteral("1 234 567.12345")},
+        {Settings::NumberFormatThreeDigitSpaceComma, QStringLiteral("1 234 567,12345")},
+        {Settings::NumberFormatSIDot, QStringLiteral("1 234 567.123 45")},
+        {Settings::NumberFormatSIComma, QStringLiteral("1 234 567,123 45")},
+        {Settings::NumberFormatThreeDigitCommaDotFraction, QStringLiteral("1,234,567.123,45")},
+        {Settings::NumberFormatThreeDigitDotCommaFraction, QStringLiteral("1.234.567,123.45")},
+        {Settings::NumberFormatThreeDigitUnderscoreDot, QStringLiteral("1_234_567.12345")},
+        {Settings::NumberFormatThreeDigitUnderscoreComma, QStringLiteral("1_234_567,12345")},
+        {Settings::NumberFormatThreeDigitUnderscoreDotFraction, QStringLiteral("1_234_567.123_45")},
+        {Settings::NumberFormatThreeDigitUnderscoreCommaFraction, QStringLiteral("1_234_567,123_45")},
+        {Settings::NumberFormatIndianCommaDot, QStringLiteral("12,34,567.12345")}
+    };
 }
 
 void NumberFormatDialog::setSelection(Settings::NumberFormatStyle style)

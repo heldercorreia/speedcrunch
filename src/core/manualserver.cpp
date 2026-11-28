@@ -108,6 +108,17 @@ QUrl ManualServer::faqPage()
     return m_helpEngine->findFile(home.resolved(QUrl(QStringLiteral("faq.html"))));
 }
 
+QUrl ManualServer::settingsPage()
+{
+    const QUrl home = homePage();
+    if (!home.isValid())
+        return QUrl();
+    QUrl page = m_helpEngine->findFile(home.resolved(QUrl(QStringLiteral("userguide/interface.html"))));
+    if (page.isValid())
+        page.setFragment(QStringLiteral("settings"));
+    return page;
+}
+
 QUrl ManualServer::urlForKeyword(const QString& keyword)
 {
     ensureCorrectLanguage();

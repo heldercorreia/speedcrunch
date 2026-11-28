@@ -149,9 +149,8 @@ void TestLaunchUi::menu_is_exclusive_shared_and_resettable()
     PrivateSessionStorage storage;
     MainWindow first(false);
     MainWindow second(false);
-    QMenu* menu = first.findChild<QMenu*>(QStringLiteral("SubsequentLaunchMenu"));
+    QActionGroup* menu = first.findChild<QActionGroup*>(QStringLiteral("SubsequentLaunchActions"));
     QVERIFY(menu);
-    QCOMPARE(menu->title(), QStringLiteral("On Subsequent Launch"));
     QCOMPARE(menu->actions().size(), 3);
     QVERIFY(launchAction(first, 0)->isChecked());
     for (int choice : {1, 2, 0, 2}) {

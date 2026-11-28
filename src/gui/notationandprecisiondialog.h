@@ -8,32 +8,58 @@
 #include "core/sessionhistory.h"
 
 #include <QDialog>
+#include <QWidget>
 #include <array>
 
 class QCheckBox;
 class QComboBox;
+class QGridLayout;
 class QSpinBox;
-class QWidget;
 
-class ResultSlotsDialog : public QDialog {
+// The notation and precision of one result line.
+struct ResultSlot {
+    char notation = '\0';
+    int precision = -1;
+    char complexForm = ComplexForm::Default;
+    bool enabled = true;
+
+    bool operator==(const ResultSlot& other) const
+    {
+        return notation == other.notation && precision == other.precision
+            && complexForm == other.complexForm && enabled == other.enabled;
+    }
+    bool operator!=(const ResultSlot& other) const { return !(*this == other); }
+};
+
+// The main line, which is always enabled, and four extra lines.
+using ResultSlots = std::array<ResultSlot, 5>;
+
+// A table with a row for each result line.
+class ResultSlotsEditor : public QWidget {
     Q_OBJECT
 
 public:
-    explicit ResultSlotsDialog(QWidget* parent = nullptr);
-    ResultSlotsDialog(const QString& title, const EvaluationContext& context, QWidget* parent = nullptr);
-    EvaluationContext evaluationContext(const EvaluationContext& baseContext) const;
+    explicit ResultSlotsEditor(QWidget* parent = nullptr);
+
+    ResultSlots resultSlots() const;
+    void setResultSlots(const ResultSlots& resultSlots);
+    // Adds a widget at the end of the main line's row.
+    void addMainLineWidget(QWidget* widget);
+    // The controls of the main line's row.
+    QList<QWidget*> mainLineControls() const;
+    // The texts of the table, for a search.
+    QString searchText() const;
+
+    static ResultSlots fromSettings();
+    static void applyToSettings(const ResultSlots& resultSlots);
+    static ResultSlots fromEvaluationContext(const EvaluationContext& context);
+    static EvaluationContext evaluationContext(const EvaluationContext& baseContext,
+                                               const ResultSlots& resultSlots);
 
 signals:
-    void settingsApplied();
+    void changed();
 
 private:
-    struct SlotSettings {
-        char notation = '\0';
-        int precision = -1;
-        char complexForm = ComplexForm::Default;
-        bool enabled = true;
-    };
-
     struct RowWidgets {
         QCheckBox* enabled = nullptr;
         QComboBox* notation = nullptr;
@@ -41,20 +67,25 @@ private:
         QSpinBox* precision = nullptr;
     };
 
-    void buildDialog(const QString& title);
-    void finalizeSize();
-    void createTable();
-    void loadFromSettings();
-    void loadFromEvaluationContext(const EvaluationContext& context);
-    void loadRowsToUi();
-    void saveRowsToSlots();
-    void applyToSettings();
     void setRowControlsEnabled(int row, bool enabled);
 
-    QWidget* m_table;
-    bool m_applyToSettings = true;
-    std::array<SlotSettings, 5> m_slots;
+    QGridLayout* m_grid;
+    // Holds the complex forms, which the table does not show.
+    ResultSlots m_slots;
     std::array<RowWidgets, 5> m_rows;
+    bool m_loading = false;
+};
+
+// Changes the notation and precision of one calculation in the history.
+class ResultSlotsDialog : public QDialog {
+    Q_OBJECT
+
+public:
+    ResultSlotsDialog(const QString& title, const EvaluationContext& context, QWidget* parent = nullptr);
+    EvaluationContext evaluationContext(const EvaluationContext& baseContext) const;
+
+private:
+    ResultSlotsEditor* m_editor;
 };
 
 #endif // GUI_RESULTSLOTSDIALOG_H

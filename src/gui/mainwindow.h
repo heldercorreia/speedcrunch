@@ -8,6 +8,8 @@
 #include "core/settings.h"
 #include "gui/keypad.h"
 #include "gui/keybindings.h"
+#include "gui/notationandprecisiondialog.h"
+#include "gui/settingsdialog.h"
 #include "math/quantity.h"
 
 #include <QDeadlineTimer>
@@ -105,6 +107,7 @@ private slots:
     void clearSession();
     void resetAllSettings();
     void showKeyBindingsDialog();
+    void showSettingsDialog();
     void editCustomKeypad();
     void copyResultToClipboard();
     void decreaseDisplayFontPointSize();
@@ -278,7 +281,6 @@ private slots:
     void showLanguageChooserDialog();
     void showManualWindow();
     void showNumberFormatDialog();
-    void showResultSlotsDialog();
     void showCustomThemeDialog();
     void showContextHelp();
     void showAngleModeContextMenu(const QPoint&);
@@ -347,6 +349,20 @@ private:
     void createUserUnitsDock(bool takeFocus = true);
     void createFixedConnections();
     void applySettings(bool initializing = true);
+    SettingsDialog::Contents settingsDialogContents();
+    void bindSettingsDialog(SettingsDialog* dialog);
+    void retargetSettingsDialog();
+    void handOverSettingsDialog();
+    void showSettingsPage(const QString& id);
+    void applyResultSlots(const ResultSlots& resultSlots);
+    // The theme and shortcut pages apply their changes to all windows. They
+    // must not keep a window, which can close while the Settings dialog stays.
+    static void applyColorSchemeToAllWindows();
+    static void applyKeyBindingsToAllWindows(const KeyBindings::Overrides& overrides);
+    QWidget* dialogParent();
+    bool confirmAndResetAllSettings();
+    void setLanguage(const QString& language);
+    void setNumberFormatStyle(Settings::NumberFormatStyle style);
     void setDisplayFont(const QFont& font);
     void applyEditorDisplayStyle();
     void applyResultAlignment();
@@ -626,9 +642,9 @@ private:
         QAction* settingsBehaviorLeaveLastExpression;
         QAction* settingsBehaviorNumberFormat;
         QAction* settingsResetAll;
+        QAction* settingsDialog;
         QAction* settingsKeyBindings;
         QAction* settingsCustomKeypad;
-        QAction* settingsBehaviorResultSlots;
         QAction* settingsBehaviorUpDownArrowNever;
         QAction* settingsBehaviorUpDownArrowAlways;
         QAction* settingsBehaviorUpDownArrowSingleLineOnly;
@@ -715,42 +731,22 @@ private:
 
     struct {
         QMenu* angleUnit;
-        QMenu* complexForm;
-        QMenu* imaginaryUnit;
-        QMenu* editing;
-        QMenu* autoCompletion;
         QMenu* colorScheme;
         QMenu* decimal;
         QMenu* digitGrouping;
-        QMenu* display;
-        QMenu* appearancePreset;
-        QMenu* menuAppearance;
-        QMenu* systemColorMode;
-        QMenu* dockAppearance;
-        QMenu* statusBarAppearance;
-        QMenu* toolTipAppearance;
-        QMenu* keypadAppearance;
-        QMenu* editorDisplayStyle;
         QMenu* edit;
-        QMenu* results;
-        QMenu* unitNegativeExponentStyle;
-        QMenu* resultRoundingMode;
         QMenu* resultFormat;
         QMenu* inputFormat;
         QMenu* help;
         QMenu* precision;
         QMenu* radixChar;
-        QMenu* upDownArrowBehavior;
         QMenu* session;
         QMenu* sessionExport;
         QMenu* sessionExportMathMl;
-        QMenu* settings;
         QMenu* view;
         QMenu* split;
         QMenu* keypad;
         QMenu* keypadZoom;
-        QMenu* window;
-        QMenu* subsequentLaunch;
     } m_menus;
 
     struct {

@@ -54,7 +54,7 @@ gui/genericdock.h
 gui/gtkmenupalette.h
 gui/keypad.h
 gui/keybindings.h
-gui/keybindingsdialog.h
+gui/keybindingspage.h
 gui/scriptedtext.h
 gui/symbolfont.h
 gui/lineeditstyleutils.h
@@ -68,6 +68,7 @@ gui/numberformatdialog.h
     gui/notationandprecisiondialog.h
 gui/oklchutils.h
 gui/resultdisplay.h
+gui/settingsdialog.h
 gui/tooltipstyleutils.h
 gui/variablelistwidget.h
 gui/userfunctionlistwidget.h
@@ -151,7 +152,7 @@ gui/historywidget.cpp
 gui/genericdock.h
 gui/keypad.cpp
 gui/keybindings.cpp
-gui/keybindingsdialog.cpp
+gui/keybindingspage.cpp
 gui/mainwindow.cpp
 gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp
@@ -164,6 +165,7 @@ gui/numberformatdialog.cpp
 gui/notationandprecisiondialog.cpp
 gui/oklchutils.cpp
 gui/resultdisplay.cpp
+gui/settingsdialog.cpp
 gui/splittertreeutils.cpp
 gui/syntaxhighlighter.cpp
 gui/themedlineedit.cpp
@@ -500,7 +502,7 @@ tests/testdocksui.cpp
 
 set(mainwindowuitest_SOURCES
 gui/keybindings.cpp
-gui/keybindingsdialog.cpp
+gui/keybindingspage.cpp
 core/singleinstance.cpp
 core/processlaunch.cpp
 gui/launchcontroller.cpp
@@ -552,6 +554,7 @@ gui/numberformatdialog.cpp
 gui/notationandprecisiondialog.cpp
 gui/oklchutils.cpp
 gui/resultdisplay.cpp
+gui/settingsdialog.cpp
 gui/splittertreeutils.cpp
 gui/syntaxhighlighter.cpp
 gui/editor.cpp

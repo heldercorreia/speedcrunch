@@ -407,6 +407,7 @@ if(BUILD_TESTING)
         testkeypadui
         testeditorappearanceui
         testsettingsui
+        testsettingsdialogui
         teststatusbarui
         testmenusui
         testbitfieldui
