@@ -1,21 +1,15 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "gui/resultdisplay.h"
+#include "core/mathexport.h"
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
+#include "core/mathpreviewexpression.h"
 #include "core/regexpatterns.h"
-#include "core/session.h"
 #include "core/unicodechars.h"
-#include "gui/mathpreviewexpression.h"
-#include "gui/syntaxhighlighter.h"
 
-#include <QLocale>
-#include <QRegularExpression>
 #include <QXmlStreamWriter>
-
-#include <algorithm>
 
 namespace {
 
@@ -23,110 +17,59 @@ using namespace MathPreview;
 
 QString xmlText(QString text)
 {
-    static const QRegularExpression invalid(
-        QStringLiteral(R"([\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{FFFE}\x{FFFF}])"));
-    text.replace(invalid, QString(QChar::ReplacementCharacter));
+    text.replace(RegExpPatterns::invalidXmlCharacter(), QString(QChar::ReplacementCharacter));
     return text;
-}
-
-QString stylesheet(const SyntaxHighlighter* theme)
-{
-    QString css = QStringLiteral(R"CSS(
-body {
-    box-sizing: border-box;
-    max-width: 65rem;
-    margin: 0 auto;
-    padding: 1.5rem clamp(1rem, 4vw, 3rem);
-    background: var(--background, white);
-    color: var(--result, #181818);
-    font: 1rem/1.5 system-ui, sans-serif;
-}
-h1 { margin: 0 0 1.25rem; font-size: 1.4rem; overflow-wrap: anywhere; }
-article {
-    padding: .75rem 0;
-    border-block-start: 1px solid currentColor;
-    border-color: color-mix(in srgb, currentColor 25%, transparent);
-}
-math { margin: 0; font-size: 1.3em; }
-.math-line { overflow: auto hidden; padding-block: .35rem; }
-.comment { margin: .35rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media print {
-    body { max-width: none; padding: 0; }
-    article { break-inside: avoid; }
-    .math-line { overflow: visible; }
-}
-)CSS");
-    if (!theme)
-        return css;
-
-    css += QStringLiteral(":root {\n");
-    for (const auto& role : ColorScheme::roleNames())
-        css += QStringLiteral("    --") + role.first + QStringLiteral(": ")
-            + theme->colorForRole(role.second).name() + QStringLiteral(";\n");
-    css += QStringLiteral(R"CSS(}
-.expression mn { color: var(--number); }
-.expression mi { color: var(--variable); }
-.expression mo { color: var(--operator); }
-.expression .delimiter { color: var(--parens); }
-.expression .function { color: var(--function); }
-.expression .unit { color: var(--unit); }
-.comment { color: var(--comment); }
-)CSS");
-    return css;
-}
-
-QString commentText(const QString& line)
-{
-    const qsizetype start = line.indexOf(MathDsl::CommentSep);
-    return start < 0 ? QString() : line.mid(start);
-}
-
-QString withoutComment(const QString& line)
-{
-    return line.section(MathDsl::CommentSep, 0, 0).trimmed();
-}
-
-bool containsUnitName(const Expression& expr)
-{
-    return expr.kind == Expression::UnitName
-        || std::any_of(expr.children.begin(), expr.children.end(), containsUnitName);
-}
-
-Expression parsePrintedMath(QString text, const Evaluator& evaluator)
-{
-    // Printed symbolic results use compact roots such as √2 and √π.
-    static const QRegularExpression compactRoot(
-        QStringLiteral(R"(([%1%2])([\p{L}_][\p{L}\p{Nd}_]*|[0-9]+(?:[.,][0-9]+)?(?:[eE][+−-]?[0-9]+)?))")
-            .arg(QString(UnicodeChars::SquareRoot), QString(UnicodeChars::CubeRoot)));
-    text.replace(compactRoot, QStringLiteral(R"(\1(\2))"));
-    return parse(text, evaluator);
 }
 
 class MathWriter
 {
 public:
-    MathWriter(QXmlStreamWriter& writer, const Evaluator& evaluator)
-        : m_writer(writer), m_evaluator(evaluator)
+    // Without style classes, the markup is plain MathML for other programs.
+    MathWriter(QXmlStreamWriter& writer, const Evaluator& evaluator, bool styleClasses = true)
+        : m_writer(writer), m_evaluator(evaluator), m_styleClasses(styleClasses)
     {}
 
-    void line(QString text, bool result)
+    void styled(const QString& text, bool result)
     {
-        start("div");
-        attribute("class", QStringLiteral("math-line"));
-        start("math");
-        m_writer.writeDefaultNamespace(QStringLiteral("http://www.w3.org/1998/Math/MathML"));
-        attribute("display", QStringLiteral("block"));
+        startMath();
         attribute("dir", QStringLiteral("ltr"));
-        attribute("class", result ? QStringLiteral("result") : QStringLiteral("expression"));
+        className(result ? QStringLiteral("result") : QStringLiteral("expression"));
         start("mrow");
-        if (result && (text.front() == MathDsl::Equals || text.front() == MathDsl::Approximate)) {
-            op(QString(text.front()));
-            text = text.mid(1).trimmed();
+        printedLine(parsePrintedLine(text, result, m_evaluator));
+        end();
+        end();
+    }
+
+    // All lines follow one another in one row: expression = result ≈ result.
+    void calculation(const QList<PrintedLine>& lines)
+    {
+        startMath();
+        start("mrow");
+        for (const PrintedLine& line : lines)
+            printedLine(line);
+        end();
+        end();
+    }
+
+    void stack(const QList<Expression>& lines)
+    {
+        startMath();
+        if (lines.size() == 1) {
+            start("mrow");
+            render(lines.constFirst());
+            end();
+        } else {
+            start("mtable");
+            attribute("displaystyle", QStringLiteral("true"));
+            for (const Expression& line : lines) {
+                start("mtr");
+                start("mtd");
+                render(line);
+                end();
+                end();
+            }
+            end();
         }
-        if (!result || !renderResultWithUnit(text))
-            render(parsePrintedMath(text, m_evaluator));
-        end();
-        end();
         end();
     }
 
@@ -134,6 +77,26 @@ private:
     void start(const char* name) { m_writer.writeStartElement(QLatin1String(name)); }
     void end() { m_writer.writeEndElement(); }
     void attribute(const char* name, const QString& value) { m_writer.writeAttribute(QLatin1String(name), value); }
+
+    void className(const QString& name)
+    {
+        if (m_styleClasses)
+            attribute("class", name);
+    }
+
+    void startMath()
+    {
+        start("math");
+        m_writer.writeDefaultNamespace(QStringLiteral("http://www.w3.org/1998/Math/MathML"));
+        attribute("display", QStringLiteral("block"));
+    }
+
+    void printedLine(const PrintedLine& line)
+    {
+        if (!line.relation.isNull())
+            op(QString(line.relation));
+        render(line.math);
+    }
 
     void token(const char* name, const QString& text)
     {
@@ -147,7 +110,7 @@ private:
         start("mi");
         if (role) {
             attribute("mathvariant", QStringLiteral("normal"));
-            attribute("class", QLatin1String(role));
+            className(QLatin1String(role));
         }
         m_writer.writeCharacters(xmlText(text));
         end();
@@ -156,7 +119,7 @@ private:
     void fence(QChar symbol)
     {
         start("mo");
-        attribute("class", QStringLiteral("delimiter"));
+        className(QStringLiteral("delimiter"));
         attribute("fence", QStringLiteral("true"));
         attribute("stretchy", QStringLiteral("true"));
         m_writer.writeCharacters(QString(symbol));
@@ -297,24 +260,6 @@ private:
         op(symbol);
         render(right);
         end();
-    }
-
-    bool renderResultWithUnit(const QString& text)
-    {
-        const qsizetype split = text.lastIndexOf(MathDsl::QuantSp);
-        if (split <= 0 || split == text.size() - 1)
-            return false;
-        const QString suffix = text.mid(split + 1);
-        if (suffix.startsWith(MathDsl::UnitStart))
-            return false;
-        const Expression unit = parse(MathDsl::UnitStart + suffix + MathDsl::UnitEnd, m_evaluator);
-        if (unit.kind != Expression::Unit || !unit.closed || unit.children.size() != 1
-            || !containsUnitName(unit))
-            return false;
-        render(parsePrintedMath(text.left(split).trimmed(), m_evaluator));
-        space();
-        render(unit.children.constFirst());
-        return true;
     }
 
     void operatorBody(const Expression& body)
@@ -592,67 +537,58 @@ private:
 
     QXmlStreamWriter& m_writer;
     const Evaluator& m_evaluator;
+    bool m_styleClasses;
 };
+
+// The markup has no encoding declaration, and some programs read pasted text
+// with a legacy encoding. Characters outside ASCII only occur in text and
+// attribute values, so character references can replace them there.
+QString asciiXml(const QString& xml)
+{
+    QString ascii;
+    ascii.reserve(xml.size());
+    for (const char32_t code : xml.toUcs4()) {
+        if (code < 0x80)
+            ascii += QChar(code);
+        else
+            ascii += QStringLiteral("&#x%1;").arg(QString::number(code, 16).toUpper());
+    }
+    return ascii;
+}
+
+template<typename Lines, typename Write>
+QString mathElement(const Lines& lines, const Evaluator& evaluator, Write write)
+{
+    if (lines.isEmpty())
+        return {};
+    QString xml;
+    QXmlStreamWriter writer(&xml);
+    writer.setAutoFormatting(true);
+    MathWriter math(writer, evaluator, false);
+    write(math, lines);
+    return asciiXml(xml.trimmed());
+}
 
 } // namespace
 
-QString ResultDisplay::exportMathMl(bool useCurrentTheme) const
+QString MathExport::calculationMathMl(const QStringList& lines, const Evaluator& evaluator)
 {
-    if (!m_session)
-        return {};
+    return mathElement(parseCalculation(lines, evaluator), evaluator,
+                       [](MathWriter& math, const QList<PrintedLine>& calculation) {
+                           math.calculation(calculation);
+                       });
+}
 
-    QString html;
-    QXmlStreamWriter writer(&html);
-    writer.setAutoFormatting(true);
-    writer.writeDTD(QStringLiteral("<!DOCTYPE html>"));
-    writer.writeStartElement(QStringLiteral("html"));
-    writer.writeAttribute(QStringLiteral("lang"), QLocale().bcp47Name());
-    writer.writeStartElement(QStringLiteral("head"));
-    writer.writeEmptyElement(QStringLiteral("meta"));
-    writer.writeAttribute(QStringLiteral("charset"), QStringLiteral("utf-8"));
-    writer.writeEmptyElement(QStringLiteral("meta"));
-    writer.writeAttribute(QStringLiteral("name"), QStringLiteral("viewport"));
-    writer.writeAttribute(QStringLiteral("content"), QStringLiteral("width=device-width, initial-scale=1"));
-    const QString title = xmlText(m_session->name());
-    writer.writeTextElement(QStringLiteral("title"), title);
-    writer.writeTextElement(QStringLiteral("style"), stylesheet(useCurrentTheme ? m_highlighter : nullptr));
-    writer.writeEndElement();
-    writer.writeStartElement(QStringLiteral("body"));
-    writer.writeStartElement(QStringLiteral("main"));
-    writer.writeTextElement(QStringLiteral("h1"), title);
+QString MathExport::expressionMathMl(const QStringList& lines, const Evaluator& evaluator)
+{
+    return mathElement(parseLines(lines, evaluator), evaluator,
+                       [](MathWriter& math, const QList<Expression>& expressions) {
+                           math.stack(expressions);
+                       });
+}
 
-    MathWriter math(writer, *m_session->evaluator());
-    const int count = m_session->historySize();
-    for (int index = 0; index < count; ++index) {
-        const HistoryEntry& entry = m_session->historyEntryAtRef(index);
-        const QString source = entry.expr();
-        const QStringList lines = Evaluator::isCommentOnlyExpression(source)
-            ? QStringList{source} : historyLinesForExport(entry);
-        bool startedArticle = false;
-        for (qsizetype lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
-            const QString& line = lines[lineIndex];
-            const QString formula = withoutComment(line);
-            QString comment = lineIndex == 0 ? commentText(source) : QString();
-            if (comment.isEmpty())
-                comment = commentText(line);
-            if (formula.isEmpty() && comment.isEmpty())
-                continue;
-            if (!startedArticle) {
-                writer.writeStartElement(QStringLiteral("article"));
-                startedArticle = true;
-            }
-            if (!formula.isEmpty())
-                math.line(formula, lineIndex > 0);
-            if (!comment.isEmpty()) {
-                writer.writeStartElement(QStringLiteral("p"));
-                writer.writeAttribute(QStringLiteral("class"), QStringLiteral("comment"));
-                writer.writeCharacters(xmlText(comment));
-                writer.writeEndElement();
-            }
-        }
-        if (startedArticle)
-            writer.writeEndElement();
-    }
-    writer.writeEndDocument();
-    return html;
+void MathExport::writeStyledMathMl(QXmlStreamWriter& writer, const QString& line, bool result,
+                                   const Evaluator& evaluator)
+{
+    MathWriter(writer, evaluator).styled(line, result);
 }

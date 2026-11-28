@@ -5,6 +5,7 @@
 #include "gui/mathpreviewlayout.h"
 
 #include <QEventLoop>
+#include <QXmlStreamReader>
 #include <QSet>
 
 using namespace MainWindowTestHelpers;
@@ -161,6 +162,7 @@ private slots:
     void expression_preview_stacks_math();
     void expression_preview_typesets_hypot();
     void expression_preview_typesets_sums_and_products();
+    void expression_preview_copies_mathml_and_latex();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -931,6 +933,81 @@ void TestDockLayoutUi::expression_preview_typesets_sums_and_products()
     QVERIFY(height(QStringLiteral("prod(1;5;n)")) > height(QStringLiteral("prod({1;5})")));
     QVERIFY(height(QStringLiteral("prod({2;3})")) > height(QStringLiteral("max({2;3})")));
     QVERIFY(height(QStringLiteral("sum({2;3})")) > height(QStringLiteral("max({2;3})")));
+}
+
+
+void TestDockLayoutUi::expression_preview_copies_mathml_and_latex()
+{
+    const QString oldClipboard = QApplication::clipboard()->text();
+    const auto restoreClipboard = qScopeGuard([oldClipboard]() {
+        QApplication::clipboard()->setText(oldClipboard);
+    });
+    MainWindow window;
+    window.resize(920, 540);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("1/2 ? half"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "setExpressionPreviewDockVisible", Qt::DirectConnection,
+                                      Q_ARG(bool, true)));
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ExpressionPreviewDock"));
+    QVERIFY(dock);
+    auto* view = qobject_cast<QAbstractScrollArea*>(dock->widget());
+    QVERIFY(view);
+    QTRY_COMPARE(view->accessibleDescription(), QStringLiteral("1/2"));
+
+    // Open the menu over the preview and use one of its actions.
+    const auto useMenu = [&](const QString& text, bool trigger) {
+        bool opened = false;
+        bool enabled = false;
+        QTimer::singleShot(0, view, [&]() {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            const auto close = qScopeGuard([menu]() { menu->close(); });
+            opened = true;
+            QAction* action = directMenuActionWithText(menu, text);
+            enabled = action && action->isEnabled();
+            if (action && trigger)
+                action->trigger();
+        });
+        const QPoint center = view->viewport()->rect().center();
+        QContextMenuEvent event(QContextMenuEvent::Mouse, center, view->viewport()->mapToGlobal(center));
+        QCoreApplication::sendEvent(view->viewport(), &event);
+        return opened && enabled;
+    };
+
+    QApplication::clipboard()->setText(QStringLiteral("unchanged"));
+    QVERIFY(useMenu(QStringLiteral("Copy as LaTeX"), true));
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("\\frac{1}{2}"));
+
+    QVERIFY(useMenu(QStringLiteral("Copy as MathML"), true));
+    const QString mathMl = QApplication::clipboard()->text();
+    QXmlStreamReader reader(mathMl);
+    QVERIFY(reader.readNextStartElement());
+    QCOMPARE(reader.name(), QLatin1String("math"));
+    QCOMPARE(reader.namespaceUri(), QStringLiteral("http://www.w3.org/1998/Math/MathML"));
+    int fractions = 0;
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isStartElement())
+            fractions += reader.name() == QLatin1String("mfrac");
+    }
+    QVERIFY2(!reader.hasError(), qPrintable(reader.errorString()));
+    QCOMPARE(fractions, 1);
+    QVERIFY(!mathMl.contains(QStringLiteral("half")));
+
+    // The menu copies what the editor holds, even before the preview catches up.
+    editor->setText(QStringLiteral("x^2"));
+    QVERIFY(useMenu(QStringLiteral("Copy as LaTeX"), true));
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("x^{2}"));
+
+    editor->setText(QStringLiteral("? only a note"));
+    QApplication::clipboard()->setText(QStringLiteral("unchanged"));
+    QVERIFY(!useMenu(QStringLiteral("Copy as LaTeX"), true));
+    QVERIFY(!useMenu(QStringLiteral("Copy as MathML"), true));
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("unchanged"));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts()

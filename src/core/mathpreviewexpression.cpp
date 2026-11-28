@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "gui/mathpreviewexpression.h"
+#include "core/mathpreviewexpression.h"
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
@@ -272,6 +272,35 @@ Expression sumOfSquares(const QList<Expression>& args, qsizetype first, qsizetyp
             {std::move(base), {Expression::Number, QString(MathDsl::Dig2), {}}}};
 }
 
+bool containsUnitName(const Expression& expr)
+{
+    return expr.kind == Expression::UnitName
+        || std::any_of(expr.children.begin(), expr.children.end(), containsUnitName);
+}
+
+Expression parsePrintedMath(QString text, const Evaluator& evaluator)
+{
+    // Printed symbolic results use compact roots such as √2 and √π.
+    text.replace(RegExpPatterns::compactRootOperand(), QStringLiteral(R"(\1(\2))"));
+    return parse(text, evaluator);
+}
+
+std::optional<Expression> printedQuantity(const QString& text, const Evaluator& evaluator)
+{
+    const qsizetype split = text.lastIndexOf(MathDsl::QuantSp);
+    if (split <= 0 || split == text.size() - 1)
+        return std::nullopt;
+    const QString suffix = text.mid(split + 1);
+    if (suffix.startsWith(MathDsl::UnitStart))
+        return std::nullopt;
+    Expression unit = parse(MathDsl::UnitStart + suffix + MathDsl::UnitEnd, evaluator);
+    if (unit.kind != Expression::Unit || !unit.closed || unit.children.size() != 1
+        || !containsUnitName(unit))
+        return std::nullopt;
+    return Expression{Expression::Quantity, {},
+                      {parsePrintedMath(text.left(split).trimmed(), evaluator), unit.children.takeFirst()}};
+}
+
 } // namespace
 
 Expression parse(const QString& source, const Evaluator& evaluator)
@@ -279,6 +308,47 @@ Expression parse(const QString& source, const Evaluator& evaluator)
     if (source.size() > MaxSourceLength)
         return {Expression::Text, source, {}};
     return Parser(source, evaluator).parseLine(source);
+}
+
+QString withoutComment(const QString& line)
+{
+    return line.section(MathDsl::CommentSep, 0, 0).trimmed();
+}
+
+QList<Expression> parseLines(const QStringList& lines, const Evaluator& evaluator)
+{
+    QList<Expression> parsed;
+    for (const QString& line : lines) {
+        const QString formula = withoutComment(line);
+        if (!formula.isEmpty())
+            parsed.append(parse(formula, evaluator));
+    }
+    return parsed;
+}
+
+PrintedLine parsePrintedLine(const QString& line, bool result, const Evaluator& evaluator)
+{
+    QString text = withoutComment(line);
+    QChar relation;
+    if (result && !text.isEmpty() && (text.front() == MathDsl::Equals || text.front() == MathDsl::Approximate)) {
+        relation = text.front();
+        text = text.mid(1).trimmed();
+    }
+    if (result) {
+        if (auto quantity = printedQuantity(text, evaluator))
+            return {relation, std::move(*quantity)};
+    }
+    return {relation, parsePrintedMath(text, evaluator)};
+}
+
+QList<PrintedLine> parseCalculation(const QStringList& lines, const Evaluator& evaluator)
+{
+    QList<PrintedLine> parsed;
+    for (qsizetype index = 0; index < lines.size(); ++index) {
+        if (!withoutComment(lines[index]).isEmpty())
+            parsed.append(parsePrintedLine(lines[index], index > 0, evaluator));
+    }
+    return parsed;
 }
 
 const Expression& ungroup(const Expression& expr)

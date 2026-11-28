@@ -4,11 +4,17 @@
 #include "gui/expressionpreviewdock.h"
 
 #include "core/mathdsl.h"
+#include "core/mathexport.h"
 #include "core/regexpatterns.h"
 #include "gui/mathpreviewlayout.h"
+#include "gui/menustyleutils.h"
 
 #include <QAbstractScrollArea>
+#include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
 #include <QFontInfo>
+#include <QMenu>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QScrollBar>
@@ -16,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <utility>
 
 class ExpressionPreviewView : public QAbstractScrollArea
@@ -50,11 +57,29 @@ public:
             m_layout.reset();
         }
         setAccessibleDescription(lines.join(QLatin1Char('\n')));
+        m_lines = std::move(lines);
+        m_evaluator = evaluator;
         updateScrollBars();
         viewport()->update();
     }
 
+    bool hasMath() const { return m_evaluator != nullptr && !m_lines.isEmpty(); }
+    QString mathMl() const { return hasMath() ? MathExport::expressionMathMl(m_lines, *m_evaluator) : QString(); }
+    QString latex() const { return hasMath() ? MathExport::expressionLatex(m_lines, *m_evaluator) : QString(); }
+
+    std::function<void(const QPoint&)> contextMenuRequested;
+
 protected:
+    void contextMenuEvent(QContextMenuEvent* event) override
+    {
+        if (!contextMenuRequested) {
+            QAbstractScrollArea::contextMenuEvent(event);
+            return;
+        }
+        contextMenuRequested(event->globalPos());
+        event->accept();
+    }
+
     void resizeEvent(QResizeEvent* event) override
     {
         QAbstractScrollArea::resizeEvent(event);
@@ -100,6 +125,8 @@ private:
 
     static constexpr int Padding = 12;
     std::unique_ptr<MathPreview::Layout> m_layout;
+    QStringList m_lines;
+    const Evaluator* m_evaluator = nullptr;
 };
 
 ExpressionPreviewDock::ExpressionPreviewDock(QWidget* parent)
@@ -116,6 +143,26 @@ ExpressionPreviewDock::ExpressionPreviewDock(QWidget* parent)
             emit refreshRequested();
     });
     connect(this, &QDockWidget::visibilityChanged, this, &ExpressionPreviewDock::scheduleRefresh);
+    m_preview->contextMenuRequested = [this](const QPoint& globalPos) { showContextMenu(globalPos); };
+}
+
+void ExpressionPreviewDock::showContextMenu(const QPoint& globalPos)
+{
+    // Copy what the active editor holds now, with its session's definitions.
+    emit refreshRequested();
+    QMenu menu(m_preview);
+    QAction* copyMathMl = menu.addAction(tr("Copy as MathML"));
+    QAction* copyLatex = menu.addAction(tr("Copy as LaTeX"));
+    copyMathMl->setEnabled(m_preview->hasMath());
+    copyLatex->setEnabled(m_preview->hasMath());
+    connect(copyMathMl, &QAction::triggered, this, [this]() {
+        QApplication::clipboard()->setText(m_preview->mathMl(), QClipboard::Clipboard);
+    });
+    connect(copyLatex, &QAction::triggered, this, [this]() {
+        QApplication::clipboard()->setText(m_preview->latex(), QClipboard::Clipboard);
+    });
+    MenuStyle::apply(&menu);
+    menu.exec(globalPos);
 }
 
 void ExpressionPreviewDock::scheduleRefresh()

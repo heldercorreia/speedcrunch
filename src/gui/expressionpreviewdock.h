@@ -28,6 +28,8 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
+    void showContextMenu(const QPoint& globalPos);
+
     ExpressionPreviewView* m_preview;
     QTimer m_refresh;
 };

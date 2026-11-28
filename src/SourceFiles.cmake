@@ -11,6 +11,8 @@ core/colorscheme.h
 core/evaluator.h
 core/functions.h
 core/manualserver.h
+core/mathexport.h
+core/mathpreviewexpression.h
 core/session.h
 core/errors.h
 core/numberformatter.h
@@ -57,7 +59,6 @@ gui/scriptedtext.h
 gui/symbolfont.h
 gui/lineeditstyleutils.h
 gui/mainwindow.h
-gui/mathpreviewexpression.h
 gui/mathpreviewlayout.h
 gui/launchcontroller.h
 gui/platformactivation.h
@@ -113,6 +114,9 @@ core/functions.cpp
 core/geometrycoordinates.cpp
 core/geometryfunctions.cpp
 core/mathdsl.cpp
+core/latexexport.cpp
+core/mathmlexport.cpp
+core/mathpreviewexpression.cpp
 core/manualserver.cpp
 core/numberformatter.cpp
 core/pageserver.cpp
@@ -149,8 +153,7 @@ gui/keypad.cpp
 gui/keybindings.cpp
 gui/keybindingsdialog.cpp
 gui/mainwindow.cpp
-gui/mathmlexport.cpp
-gui/mathpreviewexpression.cpp
+gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
 gui/launchcontroller.cpp
 gui/platformactivation.cpp
@@ -243,6 +246,9 @@ core/functions.cpp
 core/geometrycoordinates.cpp
 core/geometryfunctions.cpp
 core/mathdsl.cpp
+core/latexexport.cpp
+core/mathmlexport.cpp
+core/mathpreviewexpression.cpp
 core/settings.cpp
 core/userfunction.cpp
 core/userunit.cpp
@@ -377,6 +383,9 @@ core/functions.cpp
 core/geometrycoordinates.cpp
 core/geometryfunctions.cpp
 core/mathdsl.cpp
+core/latexexport.cpp
+core/mathmlexport.cpp
+core/mathpreviewexpression.cpp
 core/settings.cpp
 core/userfunction.cpp
 core/userunit.cpp
@@ -436,6 +445,9 @@ core/functions.cpp
 core/geometrycoordinates.cpp
 core/geometryfunctions.cpp
 core/mathdsl.cpp
+core/latexexport.cpp
+core/mathmlexport.cpp
+core/mathpreviewexpression.cpp
 core/settings.cpp
 core/userfunction.cpp
 core/userunit.cpp
@@ -504,6 +516,9 @@ core/geometrycoordinates.cpp
 core/geometryfunctions.cpp
 core/manualserver.cpp
 core/mathdsl.cpp
+core/latexexport.cpp
+core/mathmlexport.cpp
+core/mathpreviewexpression.cpp
 core/pageserver.cpp
 core/settings.cpp
 core/userfunction.cpp
@@ -529,8 +544,7 @@ gui/keypad.cpp
 gui/dockcomboboxchevron.cpp
 gui/mainwindow.cpp
 gui/manualwindow.cpp
-gui/mathmlexport.cpp
-gui/mathpreviewexpression.cpp
+gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
 gui/numberformatdialog.cpp
 gui/notationandprecisiondialog.cpp

@@ -12,6 +12,8 @@
 #include "gui/resultlineformatutils.h"
 #include "gui/oklchutils.h"
 #include "core/functions.h"
+#include "core/mathexport.h"
+#include "core/mathpreviewexpression.h"
 #include "core/numberformatter.h"
 #include "core/regexpatterns.h"
 #include "core/settings.h"
@@ -1539,6 +1541,25 @@ QMenu* ResultDisplay::createContextMenu(const QPoint& pos)
             QString singleLineText = calculationText;
             singleLineText.replace(QLatin1Char('\n'), QLatin1Char(' '));
             QApplication::clipboard()->setText(singleLineText, QClipboard::Clipboard);
+        });
+        // Typeset the lines as the session export does, without comments.
+        QStringList printedLines;
+        if (historyIndex < session->historySize())
+            printedLines = historyLinesForExport(session->historyEntryAtRef(historyIndex));
+        const bool hasMath = std::any_of(printedLines.cbegin(), printedLines.cend(), [](const QString& line) {
+            return !MathPreview::withoutComment(line).isEmpty();
+        });
+        QAction* copyMathMlAction = copyMenu->addAction(tr("Calculation as MathML"));
+        copyMathMlAction->setEnabled(hasMath);
+        connect(copyMathMlAction, &QAction::triggered, this, [session, printedLines]() {
+            QApplication::clipboard()->setText(MathExport::calculationMathMl(printedLines, *session->evaluator()),
+                                               QClipboard::Clipboard);
+        });
+        QAction* copyLatexAction = copyMenu->addAction(tr("Calculation as LaTeX"));
+        copyLatexAction->setEnabled(hasMath);
+        connect(copyLatexAction, &QAction::triggered, this, [session, printedLines]() {
+            QApplication::clipboard()->setText(MathExport::calculationLatex(printedLines, *session->evaluator()),
+                                               QClipboard::Clipboard);
         });
         menu->addSeparator();
         QAction* editAction = menu->addAction(tr("Edit Expression"));

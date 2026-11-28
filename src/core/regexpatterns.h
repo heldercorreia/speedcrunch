@@ -44,6 +44,24 @@ inline const QRegularExpression& decimalScientificLiteral()
     return pattern;
 }
 
+// Matches one character that XML 1.0 does not allow in text.
+// Example input/output: "a\x01b" -> match "\x01"; "a\tb" -> no match.
+inline const QRegularExpression& invalidXmlCharacter()
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"([\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{FFFE}\x{FFFF}])"));
+    return pattern;
+}
+
+// Captures a compact root sign (√ or ∛) and the name or number it applies to.
+// Example input/output: "√2/3" -> captures "√" and "2"; "∛π" -> "∛" and "π".
+inline const QRegularExpression& compactRootOperand()
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"(([\x{221A}\x{221B}])([\p{L}_][\p{L}\p{Nd}_]*|[0-9]+(?:[.,][0-9]+)?(?:[eE][+−-]?[0-9]+)?))"));
+    return pattern;
+}
+
 // Matches radix separators accepted by parser helpers ('.' or ',').
 // Example input/output: "12,34" -> match ","; "1234" -> no match.
 inline const QRegularExpression& radixSeparator()

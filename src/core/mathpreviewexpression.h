@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef GUI_MATHPREVIEWEXPRESSION_H
-#define GUI_MATHPREVIEWEXPRESSION_H
+#ifndef CORE_MATHPREVIEWEXPRESSION_H
+#define CORE_MATHPREVIEWEXPRESSION_H
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 
@@ -27,6 +28,24 @@ struct Expression
 };
 
 Expression parse(const QString& source, const Evaluator& evaluator);
+QString withoutComment(const QString& line);
+// Parses typed lines and skips comments and empty lines.
+QList<Expression> parseLines(const QStringList& lines, const Evaluator&);
+
+struct PrintedLine
+{
+    // = or ≈ before a result, or null for an expression.
+    QChar relation;
+    Expression math;
+};
+
+// Parses a line of the result display without its comment. Printed roots can
+// be compact, as in √2, and a result can end with a unit, as in "3 m/s²".
+PrintedLine parsePrintedLine(const QString& line, bool result, const Evaluator&);
+// Parses the lines of a calculation and skips comments and empty lines. The
+// first line is the expression, and the later lines are its results.
+QList<PrintedLine> parseCalculation(const QStringList& lines, const Evaluator&);
+
 const Expression& ungroup(const Expression&);
 QString operatorText(const Expression&);
 bool needsOperatorBodyGrouping(const Expression&);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "core/mathexport.h"
 #include "core/numberformatter.h"
 #include "core/startupdiagnostics.h"
 #include "gui/resultlineformatutils.h"
@@ -44,6 +45,9 @@ private slots:
     void result_markers_follow_displayed_precision();
     void mathml_export_preserves_history_and_math();
     void mathml_export_typesets_hypot();
+    void latex_export_typesets_math_data();
+    void latex_export_typesets_math();
+    void math_export_stacks_expression_lines();
     void sums_and_products_are_displayed_and_exported();
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
@@ -69,6 +73,8 @@ private slots:
     void result_display_reduces_combinable_quotient_factors();
     void result_display_copies_calculation_as_single_line_data();
     void result_display_copies_calculation_as_single_line();
+    void result_display_copies_calculation_as_math_data();
+    void result_display_copies_calculation_as_math();
     void result_display_copies_expression_and_result_data();
     void result_display_copies_expression_and_result();
     void result_display_context_menu_tracks_session_state_data();
@@ -183,6 +189,107 @@ void TestDisplayUi::mathml_export_typesets_hypot()
     QVERIFY(html.contains(QStringLiteral("<msqrt>")));
     QCOMPARE(html.count(QStringLiteral("<msup>")), 3);
     QCOMPARE(html, exportSession(QStringLiteral("sqrt((-3)^2+4^2+12^2)")));
+}
+
+void TestDisplayUi::latex_export_typesets_math_data()
+{
+    QTest::addColumn<QString>("input");
+    QTest::addColumn<QString>("expected");
+    const auto row = [](const char* name, const char* input, const char* expected) {
+        QTest::newRow(name) << QString::fromUtf8(input) << QString::fromUtf8(expected);
+    };
+    row("fraction", "1/2", R"(\frac{1}{2})");
+    row("polynomial", "x^2 + 3x - 1", R"(x^{2} + 3 x - 1)");
+    row("nested-root", "sqrt(1/(1+x^2))", R"(\sqrt{\frac{1}{1 + x^{2}}})");
+    row("root", "root(5; 32)", R"(\sqrt[5]{32})");
+    row("cube-root", "cbrt(8)", R"(\sqrt[3]{8})");
+    row("hypot", "hypot(3;4)", R"(\sqrt{3^{2} + 4^{2}})");
+    row("exponential", "exp(-x)", R"(e^{-x})");
+    row("absolute", "abs(x-1)", R"(\lvert x - 1\rvert)");
+    row("tall-group", "(1/2)^2", R"(\left( \frac{1}{2} \right)^{2})");
+    row("integral", "integrate(x^2;x;0;inf)", R"(\int_{0}^{\infty} x^{2} \,\mathrm{d}x)");
+    row("derivative", "diff(x^3;x;2)", R"(\frac{\mathrm{d}^{2}}{\mathrm{d}x^{2}} x^{3})");
+    row("limit", "lim(sin(x)/x;0;-1)", R"(\lim_{x \to 0^{-}} \frac{\sin(x)}{x})");
+    row("sum", "sum(1;inf;1/n^2)", R"(\sum_{n = 1}^{\infty} \frac{1}{n^{2}})");
+    row("product", "prod(1;4;n)", R"(\prod_{n = 1}^{4} n)");
+    row("list-sum", "sum({1;2;3})", R"(\sum(\{1; 2; 3\}))");
+    row("log-base", "log(2;8)", R"(\log_{2}(8))");
+    row("log10", "log10(1000)", R"(\log_{10}(1000))");
+    row("other-function", "asin(1)", R"(\operatorname{asin}(1))");
+    row("user-function", "f(x) = x^2", R"(\operatorname{f}(x) = x^{2})");
+    row("matrix", "{{1;2};{3;4}}", R"(\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix})");
+    row("unit", "3[m/s^2]", R"(3\,\left[ \frac{\mathrm{m}}{\mathrm{s}^{2}} \right])");
+    row("conversion", "1[km] -> [m]", R"(1\,[\mathrm{km}] \to [\mathrm{m}])");
+    row("scientific", "1.5e-3", R"(1.5 \times 10^{-3})");
+    row("scientific-base", "1.5e3^2", R"((1.5 \times 10^{3})^{2})");
+    row("pi", "2pi", R"(2 \pi)");
+    row("greek", "α·β", R"(\alpha \cdot \beta)");
+    row("names", "x_1 * ab", R"(\mathit{x\_1} \cdot \mathit{ab})");
+    row("postfix", "5! + 10%", R"(5! + 10\%)");
+    row("hexadecimal", "0xFF", R"(\mathrm{0xFF})");
+    row("missing", "sqrt(1/", R"(\sqrt{\frac{1}{\square}})");
+    row("unclosed", "sin(1/2", R"(\sin\left( \frac{1}{2} \square \right.)");
+}
+
+void TestDisplayUi::latex_export_typesets_math()
+{
+    QFETCH(QString, input);
+    QFETCH(QString, expected);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    QCOMPARE(MathExport::expressionLatex({input}, evaluator), expected);
+}
+
+void TestDisplayUi::math_export_stacks_expression_lines()
+{
+    Evaluator evaluator;
+    const QStringList lines = {QStringLiteral("1/2 ? half"), QStringLiteral("? skipped"), QString(),
+                               QStringLiteral("x^2")};
+    QCOMPARE(MathExport::expressionLatex(lines, evaluator),
+             QStringLiteral("\\begin{gathered}\n\\frac{1}{2} \\\\\nx^{2}\n\\end{gathered}"));
+    QCOMPARE(MathExport::expressionLatex({QStringLiteral("1/2 ? half")}, evaluator), QStringLiteral("\\frac{1}{2}"));
+    QVERIFY(MathExport::expressionLatex({QStringLiteral("? only a note")}, evaluator).isEmpty());
+    QVERIFY(MathExport::expressionMathMl({QStringLiteral("? only a note")}, evaluator).isEmpty());
+
+    // One math element holds all lines, without the classes of the HTML export.
+    const QString mathMl = MathExport::expressionMathMl(lines, evaluator);
+    QXmlStreamReader reader(mathMl);
+    QVERIFY(reader.readNextStartElement());
+    QCOMPARE(reader.name(), QLatin1String("math"));
+    QCOMPARE(reader.namespaceUri(), QStringLiteral("http://www.w3.org/1998/Math/MathML"));
+    QCOMPARE(reader.attributes().value(QLatin1String("display")), QLatin1String("block"));
+    int rows = 0;
+    int fractions = 0;
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (!reader.isStartElement())
+            continue;
+        QVERIFY(reader.name() != QLatin1String("math"));
+        QVERIFY(!reader.attributes().hasAttribute(QLatin1String("class")));
+        rows += reader.name() == QLatin1String("mtr");
+        fractions += reader.name() == QLatin1String("mfrac");
+    }
+    QVERIFY2(!reader.hasError(), qPrintable(reader.errorString()));
+    QCOMPARE(rows, 2);
+    QCOMPARE(fractions, 1);
+    QVERIFY(!mathMl.contains(QStringLiteral("half")));
+
+    // Other characters become references, so a program that reads the text
+    // with another encoding still gets the same symbols.
+    const QString symbols = MathExport::expressionMathMl({QStringLiteral("2·π − x")}, evaluator);
+    QVERIFY(std::all_of(symbols.cbegin(), symbols.cend(), [](QChar ch) { return ch.unicode() < 0x80; }));
+    QVERIFY2(symbols.contains(QStringLiteral("<mi>&#x3C0;</mi>")), qPrintable(symbols));
+    QStringList tokens;
+    QXmlStreamReader symbolReader(symbols);
+    while (!symbolReader.atEnd()) {
+        symbolReader.readNext();
+        if (symbolReader.isStartElement() && symbolReader.name() != QLatin1String("math")
+            && symbolReader.name() != QLatin1String("mrow"))
+            tokens.append(symbolReader.readElementText());
+    }
+    QVERIFY2(!symbolReader.hasError(), qPrintable(symbolReader.errorString()));
+    QCOMPARE(tokens, QStringList({QStringLiteral("2"), QString(MathDsl::MulDotOp), QString(UnicodeChars::Pi),
+                                  QString(MathDsl::SubOp), QStringLiteral("x")}));
 }
 
 void TestDisplayUi::sums_and_products_are_displayed_and_exported()
@@ -1859,6 +1966,122 @@ void TestDisplayUi::result_display_copies_calculation_as_single_line()
         QCOMPARE(display.textCursor().selectionStart(), selectionStart);
         QCOMPARE(display.textCursor().selectionEnd(), selectionEnd);
     }
+}
+
+void TestDisplayUi::result_display_copies_calculation_as_math_data()
+{
+    QTest::addColumn<QStringList>("lines");
+    QTest::addColumn<QString>("latex");
+    QTest::addColumn<QStringList>("relations");
+    const QString equals(MathDsl::Equals);
+    const QString approximate(MathDsl::Approximate);
+    QTest::newRow("one-result")
+        << QStringList({QStringLiteral("120 / 8"), QStringLiteral("= 15")})
+        << QStringLiteral("\\frac{120}{8} = 15") << QStringList({equals});
+    QTest::newRow("several-results")
+        << QStringList({QStringLiteral("lim(sin(x)/x;0;-1) ? the note"), QStringLiteral("= √2/3"),
+                        QStringLiteral("≈ 0.4714")})
+        << QStringLiteral("\\lim_{x \\to 0^{-}} \\frac{\\sin(x)}{x} = \\frac{\\sqrt{2}}{3} \\approx 0.4714")
+        << QStringList({equals, approximate});
+    QTest::newRow("result-unit")
+        << QStringList({QStringLiteral("3[m/s²]"), QStringLiteral("= 3 m/s²")})
+        << QStringLiteral("3\\,\\left[ \\frac{\\mathrm{m}}{\\mathrm{s}^{2}} \\right] = 3\\,\\frac{\\mathrm{m}}{\\mathrm{s}^{2}}")
+        << QStringList({equals});
+    QTest::newRow("collected-terms")
+        << QStringList({QStringLiteral("(2 · cos(π) + sin(π) + 4 · cos(π) + 4 · sin(π)) / 2 − sin(3)"),
+                        QStringLiteral("= (6 · cos(π) + 5 · sin(π)) / 2 − sin(3)"),
+                        QStringLiteral("≈ −3.1411200080598672221")})
+        << QStringLiteral("\\frac{2 \\cdot \\cos(\\pi) + \\sin(\\pi) + 4 \\cdot \\cos(\\pi) + 4 \\cdot \\sin(\\pi)}{2}"
+                          " - \\sin(3) = \\frac{6 \\cdot \\cos(\\pi) + 5 \\cdot \\sin(\\pi)}{2} - \\sin(3)"
+                          " \\approx -3.1411200080598672221")
+        << QStringList({equals, approximate});
+    QTest::newRow("infinite-product")
+        << QStringList({QStringLiteral("∏(−∞;0;exp(2^n))"), QStringLiteral("= e²"),
+                        QStringLiteral("≈ 7.38905609893065022723")})
+        << QStringLiteral("\\prod_{n = -\\infty}^{0} e^{2^{n}} = e^{2} \\approx 7.38905609893065022723")
+        << QStringList({equals, approximate});
+    QTest::newRow("failed")
+        << QStringList({QStringLiteral("1 / 0")}) << QStringLiteral("\\frac{1}{0}") << QStringList();
+    QTest::newRow("comment-only")
+        << QStringList({QStringLiteral("? just a note")}) << QString() << QStringList();
+}
+
+void TestDisplayUi::result_display_copies_calculation_as_math()
+{
+    QFETCH(QStringList, lines);
+    QFETCH(QString, latex);
+    QFETCH(QStringList, relations);
+    const QString oldClipboard = QApplication::clipboard()->text();
+    const auto restoreClipboard = qScopeGuard([oldClipboard]() {
+        QApplication::clipboard()->setText(oldClipboard);
+    });
+
+    Session session;
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("2 + 3"), Quantity(5)));
+    HistoryEntry entry(lines.first(), lines.size() > 1 ? Quantity(1) : DMath::nan());
+    entry.setRenderedLines(lines);
+    session.addHistoryEntry(entry);
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("7 + 8"), Quantity(15)));
+
+    MenuTestResultDisplay display;
+    display.resize(400, 350);
+    display.setSession(&session);
+    display.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&display));
+    // Click the first line after the earlier calculation and its blank line.
+    const QTextCursor earlierResult = display.document()->find(QStringLiteral("= 5"));
+    QVERIFY(!earlierResult.isNull());
+    const QTextBlock firstLine = earlierResult.block().next().next();
+    QVERIFY(firstLine.isValid() && !firstLine.text().isEmpty());
+    QScopedPointer<QMenu> menu(display.createContextMenu(display.cursorRect(QTextCursor(firstLine)).center()));
+    QMenu* copyMenu = directSubmenuWithTitle(menu.data(), QStringLiteral("Copy"));
+    QVERIFY(copyMenu != nullptr);
+    QAction* copyMathMl = directMenuActionWithText(copyMenu, QStringLiteral("Calculation as MathML"));
+    QAction* copyLatex = directMenuActionWithText(copyMenu, QStringLiteral("Calculation as LaTeX"));
+    QVERIFY(copyMathMl != nullptr);
+    QVERIFY(copyLatex != nullptr);
+    QCOMPARE(copyMathMl->isEnabled(), !latex.isEmpty());
+    QCOMPARE(copyLatex->isEnabled(), !latex.isEmpty());
+    if (latex.isEmpty())
+        return;
+
+    copyLatex->trigger();
+    QCOMPARE(QApplication::clipboard()->text(), latex);
+
+    copyMathMl->trigger();
+    const QString mathMl = QApplication::clipboard()->text();
+    QVERIFY(std::all_of(mathMl.cbegin(), mathMl.cend(), [](QChar ch) { return ch.unicode() < 0x80; }));
+    QVERIFY(!mathMl.contains(QStringLiteral("note")));
+
+    // All lines share one row, with the relation signs between them.
+    QXmlStreamReader reader(mathMl);
+    QVERIFY(reader.readNextStartElement());
+    QCOMPARE(reader.name(), QLatin1String("math"));
+    QCOMPARE(reader.namespaceUri(), QStringLiteral("http://www.w3.org/1998/Math/MathML"));
+    QVERIFY(reader.readNextStartElement());
+    QCOMPARE(reader.name(), QLatin1String("mrow"));
+    QStringList rowOperators;
+    while (reader.readNextStartElement()) {
+        if (reader.name() == QLatin1String("mo"))
+            rowOperators.append(reader.readElementText());
+        else
+            reader.skipCurrentElement();
+    }
+    QVERIFY2(!reader.hasError(), qPrintable(reader.errorString()));
+    QCOMPARE(rowOperators, relations);
+
+    QXmlStreamReader scan(mathMl);
+    int mathElements = 0;
+    while (!scan.atEnd()) {
+        scan.readNext();
+        if (!scan.isStartElement())
+            continue;
+        mathElements += scan.name() == QLatin1String("math");
+        QVERIFY(scan.name() != QLatin1String("mtable"));
+        QVERIFY(!scan.attributes().hasAttribute(QLatin1String("class")));
+    }
+    QVERIFY2(!scan.hasError(), qPrintable(scan.errorString()));
+    QCOMPARE(mathElements, 1);
 }
 
 void TestDisplayUi::result_display_copies_expression_and_result_data()

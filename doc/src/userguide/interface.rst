@@ -34,7 +34,9 @@ column order between launches, including for panels that are hidden.
     Open this panel from :menuselection:`View --> Expression Preview`.
     It follows the active editor and formats fractions, powers, roots,
     calculus, units, and matrices as you type. Empty boxes mark missing parts.
-    Comments are skipped.
+    Comments are skipped. Right-click the preview and choose
+    :guilabel:`Copy as MathML` or :guilabel:`Copy as LaTeX` to copy the
+    formatted expression for a document or another program.
 
 * Formula Book
     The formula book provides access to commonly used formulas and calculations. Simply insert
@@ -464,6 +466,13 @@ The result display supports mouse-driven interactions for navigation and editing
     ``120 / 8 = 15``.
 
     .. versionadded:: 1.1
+
+    :guilabel:`Calculation as MathML` and :guilabel:`Calculation as LaTeX` copy
+    the calculation as formatted math, without its comments. For example,
+    ``120 / 8 = 15`` becomes ``\frac{120}{8} = 15`` in LaTeX. As with
+    :guilabel:`Calculation as Single Line`, all results follow the expression
+    on one line. LaTeX is copied without math delimiters such as ``$``, and
+    uses commands from the ``amsmath`` and ``amssymb`` packages.
 
 * Hover highlighting of calculation blocks
     When :menuselection:`Settings --> Appearance --> Hover Highlighting` is enabled, moving the mouse over

@@ -5,9 +5,9 @@
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
+#include "core/mathpreviewexpression.h"
 #include "core/regexpatterns.h"
 #include "core/unicodechars.h"
-#include "gui/mathpreviewexpression.h"
 
 #include <QFontDatabase>
 #include <QFontMetricsF>
