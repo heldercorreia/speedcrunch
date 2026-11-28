@@ -721,6 +721,11 @@ running CMake, in the form `cmake -S . -B build -Dvariable=value`.
   in its `Licenses` subdirectory.
 - **HTML_DOCS_DIR**: Change the path to the HTML manual that's embedded in the binary
   by the build. By default, a bundled prebuilt copy is used to minimize dependencies.
+- **SPEEDCRUNCH_BUNDLE_MATH_FONT**: Embed the STIX Two Math font used by the
+  expression preview in the binary. Defaults to `ON`. Set it to `OFF` to look up
+  the font installed on the system by its family name at run time. The bundled
+  font's license is then not installed either.
+  See [Unix installation and packaging](#unix-installation-and-packaging).
 
 Official SpeedCrunch builds use the release variant to enable update checks
 and apply the other release settings:
@@ -756,6 +761,17 @@ installed under `applications` and `metainfo` within the shared data root.
 With `INSTALL_LICENSES=ON`, SpeedCrunch's license and Qt usage notice are
 installed under `share/doc/speedcrunch/Licenses`, unless `CMAKE_INSTALL_DOCDIR`
 is overridden. License installation is disabled by default.
+
+The expression preview uses the STIX Two Math font, which is embedded in the
+binary by default. Distributions that package this font can use their copy
+instead:
+
+    cmake -S . -B build -DSPEEDCRUNCH_BUNDLE_MATH_FONT=OFF
+
+SpeedCrunch then finds the font by its family name, so the path where it is
+installed does not matter. The package must depend on the font package, such
+as Fedora's `stix-fonts`. Without the font, the preview still works, but uses
+the default font and simpler layout.
 
 Desktop icons are installed in the `hicolor` theme: the SVG in
 `icons/hicolor/scalable/apps` and PNGs in

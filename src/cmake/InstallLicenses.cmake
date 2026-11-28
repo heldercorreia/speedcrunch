@@ -1,8 +1,11 @@
 option(INSTALL_LICENSES "Install license texts and notices" OFF)
 
 set(speedcrunch_license_dir "${DOC_INSTALL_DIR}/Licenses")
-install(FILES "${CMAKE_CURRENT_LIST_DIR}/../resources/fonts/OFL.txt"
-    DESTINATION "${speedcrunch_license_dir}" RENAME STIX-Two-Math-OFL.txt)
+# A system font comes with its own license from its package.
+if(SPEEDCRUNCH_BUNDLE_MATH_FONT)
+    install(FILES "${CMAKE_CURRENT_LIST_DIR}/../resources/fonts/OFL.txt"
+        DESTINATION "${speedcrunch_license_dir}" RENAME STIX-Two-Math-OFL.txt)
+endif()
 
 if(NOT INSTALL_LICENSES)
     return()
@@ -64,6 +67,16 @@ with compatible builds, then start the application again.]])
 endif()
 
 string(STRIP "${speedcrunch_qt_notice}" speedcrunch_qt_notice)
+if(SPEEDCRUNCH_BUNDLE_MATH_FONT)
+    set(speedcrunch_math_font_notice [[
+The expression preview uses STIX Two Math 2.13 b171.
+See STIX-Two-Math-OFL.txt for the SIL Open Font License.
+https://github.com/stipub/stixfonts/releases/tag/v2.13b171]])
+else()
+    set(speedcrunch_math_font_notice [[
+The expression preview uses the STIX Two Math font installed on the system.
+Its license comes with the font package.]])
+endif()
 configure_file("${CMAKE_CURRENT_LIST_DIR}/LICENSES.txt.in"
     "${CMAKE_CURRENT_BINARY_DIR}/LICENSES.txt" @ONLY)
 install(FILES "${CMAKE_CURRENT_LIST_DIR}/../../LICENSE"

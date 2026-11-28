@@ -24,9 +24,7 @@ https://code.qt.io/cgit/qt/
 STIX Two Math
 =============
 
-The expression preview uses STIX Two Math 2.13 b171.
-See STIX-Two-Math-OFL.txt for the SIL Open Font License.
-https://github.com/stipub/stixfonts/releases/tag/v2.13b171
+@speedcrunch_math_font_notice@
 
 Source distribution
 ===================

@@ -10,6 +10,7 @@
 #include "core/unicodechars.h"
 
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QFontMetricsF>
 #include <QGlyphRun>
 #include <QPainter>
@@ -25,6 +26,32 @@
 
 namespace MathPreview {
 namespace {
+
+#ifdef SPEEDCRUNCH_SYSTEM_MATH_FONT
+// Builds without the bundled font look up the font installed on the system.
+QRawFont loadMathFont()
+{
+    const QLatin1String family("STIX Two Math");
+    QFont font(family);
+    font.setPixelSize(32);
+    font.setHintingPreference(QFont::PreferNoHinting);
+    // Font matching picks another family when this one is not installed.
+    if (QFontInfo(font).family().compare(family, Qt::CaseInsensitive) != 0)
+        return QRawFont();
+    return QRawFont::fromFont(font);
+}
+#else
+const QString& bundledMathFontPath()
+{
+    static const QString path = QStringLiteral(":/fonts/STIXTwoMath-Regular.otf");
+    return path;
+}
+
+QRawFont loadMathFont()
+{
+    return QRawFont(bundledMathFontPath(), 32, QFont::PreferNoHinting);
+}
+#endif
 
 struct Box
 {
@@ -110,15 +137,20 @@ class MathFace
 {
 public:
     MathFace()
-        : raw(QStringLiteral(":/fonts/STIXTwoMath-Regular.otf"), 32, QFont::PreferNoHinting)
+        : raw(loadMathFont())
         , table(raw.fontTable("MATH"))
         , constants(u16(4))
         , variants(u16(8))
     {
-        const int id = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/STIXTwoMath-Regular.otf"));
+#ifdef SPEEDCRUNCH_SYSTEM_MATH_FONT
+        if (raw.isValid())
+            family = raw.familyName();
+#else
+        const int id = QFontDatabase::addApplicationFont(bundledMathFontPath());
         const QStringList families = QFontDatabase::applicationFontFamilies(id);
         if (!families.isEmpty())
             family = families.constFirst();
+#endif
     }
 
     quint16 u16(int offset) const

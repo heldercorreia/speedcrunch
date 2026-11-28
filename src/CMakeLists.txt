@@ -205,6 +205,17 @@ set(HTML_DOCS_DIR
     "Path to the HTML manual. Defaults to the bundled prebuilt copy.")
 set(speedcrunch_RESOURCES ${speedcrunch_RESOURCES} ${HTML_DOCS_DIR}/manual.qrc)
 
+# Expression preview font. Distributions that package STIX Two Math can turn
+# this off, so that the app looks up the font installed on the system.
+option(SPEEDCRUNCH_BUNDLE_MATH_FONT "Embed the STIX Two Math font in the app" ON)
+if(SPEEDCRUNCH_BUNDLE_MATH_FONT)
+    list(APPEND speedcrunch_RESOURCES resources/mathfont.qrc)
+    list(APPEND mainwindowuitest_SOURCES resources/mathfont.qrc)
+else()
+    set_property(SOURCE gui/mathpreviewlayout.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS SPEEDCRUNCH_SYSTEM_MATH_FONT)
+endif()
+
 if(WIN32)
     add_executable(${APPLICATION_NAME} WIN32 ${speedcrunch_SOURCES} ${speedcrunch_RESOURCES} ${WIN32_RES_FILE})
 elseif(APPLE)
