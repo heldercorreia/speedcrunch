@@ -388,6 +388,7 @@ Settings::Settings()
     quaternaryResultComplexForm = ComplexForm::Default;
     quinaryComplexNumbers = true;
     quinaryResultComplexForm = ComplexForm::Default;
+    pdfResolution = 300;
 
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
     setRuntimeResultRoundingMode(resultRoundingMode);
@@ -747,6 +748,10 @@ void Settings::load()
     commentsAbove = settings->value(key + QLatin1String("CommentsAbove"), false).toBool();
     customColorSchemeJson = settings->value(key + QLatin1String("CustomColorSchemeJson"), QString()).toString();
 
+    key = KEY + QLatin1String("/Export/");
+    pdfPageSize = settings->value(key + QLatin1String("PdfPageSize"), QString()).toString();
+    pdfResolution = settings->value(key + QLatin1String("PdfResolution"), 300).toInt();
+
     keyBindings.clear();
     settings->beginGroup(QStringLiteral("SpeedCrunch/KeyBindings"));
     for (const QString& action : settings->childKeys())
@@ -893,6 +898,10 @@ void Settings::save()
     settings->setValue(key + QLatin1String("InlineResults"), inlineResults);
     settings->setValue(key + QLatin1String("CommentsAbove"), commentsAbove);
     settings->setValue(key + QLatin1String("CustomColorSchemeJson"), customColorSchemeJson);
+
+    key = KEY + QLatin1String("/Export/");
+    settings->setValue(key + QLatin1String("PdfPageSize"), pdfPageSize);
+    settings->setValue(key + QLatin1String("PdfResolution"), pdfResolution);
 
     settings->beginGroup(QStringLiteral("SpeedCrunch/KeyBindings"));
     settings->remove(QString());

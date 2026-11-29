@@ -215,6 +215,7 @@ private slots:
     void ok_applies_shared_settings_to_all_windows();
     void style_presets_and_window_parts_follow_each_other();
     void keypad_section_changes_the_window_keypad();
+    void export_section_sets_pdf_paper_size_and_resolution();
     void notation_and_precision_is_on_the_format_tab();
     void user_definitions_have_a_section_of_their_own();
     void user_definitions_line_numbers_match_the_docks();
@@ -306,10 +307,12 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
                                                    QStringLiteral("Editing"),
                                                    QStringLiteral("Keypad"),
                                                    QStringLiteral("Appearance"),
+                                                   QStringLiteral("Export"),
                                                    QStringLiteral("Shortcuts")}));
     auto* list = dialog->findChild<QListWidget*>(QStringLiteral("SettingsSections"));
     QVERIFY(list);
-    // A section with one page shows no tab, so no name shows twice.
+    // A section with one page of the same name shows no tab, so no name shows
+    // twice. A page with a name of its own shows its tab.
     const QList<QStringList> tabs = {
         {QStringLiteral("General")},
         {QStringLiteral("Numbers & Angles")},
@@ -318,6 +321,7 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
         {QStringLiteral("Input"), QStringLiteral("Autocomplete")},
         {QStringLiteral("Keypad")},
         {QStringLiteral("Theme"), QStringLiteral("Style"), QStringLiteral("History")},
+        {QStringLiteral("PDF")},
         {QStringLiteral("Shortcuts")}
     };
     const QString screenshots = qEnvironmentVariable("SPEEDCRUNCH_TEST_SETTINGS_SCREENSHOTS");
@@ -326,7 +330,8 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
         QCOMPARE(currentSection(dialog), list->item(section)->text());
         QTabWidget* sectionTabs = currentTabs(dialog);
         QCOMPARE(visibleTabs(sectionTabs), tabs.at(section));
-        QCOMPARE(sectionTabs->tabBar()->isVisibleTo(dialog), tabs.at(section).size() > 1);
+        QCOMPARE(sectionTabs->tabBar()->isVisibleTo(dialog),
+                 tabs.at(section).size() > 1 || tabs.at(section).constFirst() != currentSection(dialog));
         for (int tab = 0; !screenshots.isEmpty() && tab < tabs.at(section).size(); ++tab) {
             sectionTabs->setCurrentIndex(tab);
             QCoreApplication::processEvents();
@@ -553,6 +558,69 @@ void TestSettingsDialogUi::keypad_section_changes_the_window_keypad()
     dialogButton(dialog, QDialogButtonBox::Apply)->click();
     QVERIFY(actionWithId(window, QStringLiteral("viewKeypadZoom75"))->isChecked());
     QVERIFY(!dialog->hasPendingChanges());
+}
+
+void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    QVERIFY(settings->pdfPageSize.isEmpty());
+    QCOMPARE(settings->pdfResolution, 300);
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    dialog->showPage(QStringLiteral("pdf"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("Export"));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("PDF")));
+    QVERIFY(currentTabs(dialog)->tabBar()->isVisibleTo(dialog));
+    QComboBox* paper = comboForLabel(dialog, QStringLiteral("Paper size"));
+    QComboBox* resolution = comboForLabel(dialog, QStringLiteral("Resolution"));
+    QVERIFY(paper && resolution);
+
+    // Without a setting, the paper size is the usual one of the system locale.
+    const QLocale locale;
+    const auto paperName = [&locale](const QString& name, double width, double height, const QString& unit) {
+        return QStringLiteral("%1 (%2 × %3 %4)")
+            .arg(name, locale.toString(width), locale.toString(height), unit);
+    };
+    const QString a4 = paperName(QStringLiteral("A4"), 210, 297, QStringLiteral("mm"));
+    const QString letter = paperName(QStringLiteral("Letter / ANSI A"), 8.5, 11, QStringLiteral("in"));
+    QCOMPARE(paper->currentText(),
+             QLocale::system().measurementSystem() == QLocale::ImperialUSSystem ? letter : a4);
+    QStringList papers;
+    for (int index = 0; index < paper->count(); ++index)
+        papers.append(paper->itemText(index));
+    QCOMPARE(papers, QStringList({paperName(QStringLiteral("A3"), 297, 420, QStringLiteral("mm")), a4,
+                                  paperName(QStringLiteral("A5"), 148, 210, QStringLiteral("mm")), letter,
+                                  paperName(QStringLiteral("Legal"), 8.5, 14, QStringLiteral("in")),
+                                  paperName(QStringLiteral("Tabloid / ANSI B"), 11, 17, QStringLiteral("in"))}));
+    QCOMPARE(resolution->currentText(), QStringLiteral("300 dpi"));
+    QStringList resolutions;
+    for (int index = 0; index < resolution->count(); ++index)
+        resolutions.append(resolution->itemText(index));
+    QCOMPARE(resolutions, QStringList({QStringLiteral("72 dpi"), QStringLiteral("96 dpi"),
+                                       QStringLiteral("150 dpi"), QStringLiteral("300 dpi"),
+                                       QStringLiteral("600 dpi"), QStringLiteral("1200 dpi")}));
+
+    // The changes wait for Apply, and then they are saved.
+    paper->setCurrentIndex(papers.indexOf(paperName(QStringLiteral("Legal"), 8.5, 14, QStringLiteral("in"))));
+    resolution->setCurrentIndex(resolutions.indexOf(QStringLiteral("1200 dpi")));
+    QVERIFY(settings->pdfPageSize.isEmpty());
+    QCOMPARE(settings->pdfResolution, 300);
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(!dialog->hasPendingChanges());
+    QCOMPARE(settings->pdfPageSize, QStringLiteral("Legal"));
+    QCOMPARE(settings->pdfResolution, 1200);
+    QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"), QSettings::IniFormat);
+    QCOMPARE(persisted.value(QStringLiteral("SpeedCrunch/Export/PdfPageSize")).toString(), QStringLiteral("Legal"));
+    QCOMPARE(persisted.value(QStringLiteral("SpeedCrunch/Export/PdfResolution")).toInt(), 1200);
+
+    // A value that the dialog does not offer shows the default.
+    settings->pdfResolution = 123;
+    dialog->refresh();
+    QCOMPARE(resolution->currentText(), QStringLiteral("300 dpi"));
+    QCOMPARE(paper->currentText(), paperName(QStringLiteral("Legal"), 8.5, 14, QStringLiteral("in")));
 }
 
 void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
@@ -1000,7 +1068,7 @@ void TestSettingsDialogUi::search_filters_sections_and_tabs_and_marks_matches()
     QCOMPARE(currentSection(dialog), QStringLiteral("No matching settings"));
 
     search->clear();
-    QCOMPARE(visibleSections(dialog).size(), 8);
+    QCOMPARE(visibleSections(dialog).size(), 9);
     QVERIFY(!tooltips->autoFillBackground());
     QVERIFY(!tooltips->font().bold());
     QCOMPARE(visibleTabs(currentTabs(dialog)).size(), currentTabs(dialog)->count());

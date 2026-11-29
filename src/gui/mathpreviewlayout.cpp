@@ -332,6 +332,30 @@ public:
         Q_UNREACHABLE();
     }
 
+    // The expression, then its results. The first result follows the
+    // expression, and each later result starts a new row, aligned at its sign.
+    std::vector<Box> calculation(const QList<PrintedLine>& lines) const
+    {
+        const Style style;
+        // A thick space around each sign, as in TeX.
+        const qreal space = em(style) * 5 / 18;
+        std::vector<Box> rows;
+        qsizetype next = 0;
+        if (!lines.isEmpty() && lines.constFirst().relation.isNull()) {
+            rows.push_back(render(lines.constFirst().math, style));
+            next = 1;
+        }
+        const qreal signX = rows.empty() ? 0 : rows.front().width + space;
+        for (qsizetype index = next; index < lines.size(); ++index) {
+            Box result = text(QString(lines[index].relation), style);
+            result.add(render(lines[index].math, style), result.width + space);
+            if (index > next || rows.empty())
+                rows.emplace_back();
+            rows.back().add(std::move(result), signX);
+        }
+        return rows;
+    }
+
 private:
     qreal em(Style style) const { return m_textFonts[style.script].pixelSize(); }
 
@@ -911,21 +935,27 @@ struct Layout::Data
     Box box;
 };
 
-Layout::Layout(const QStringList& lines, const Evaluator& evaluator, const QFont& fallback, int pixelSize)
+Layout::Layout(const QStringList& lines, const Evaluator& evaluator, const QFont& fallback, int pixelSize,
+               Lines kind)
     : m_data(std::make_unique<Data>())
 {
     if (lines.isEmpty())
         return;
     const Typesetter typesetter(evaluator, fallback, pixelSize);
     std::vector<Box> rows;
-    qreal width = 0;
-    for (const QString& line : lines) {
-        Box row = typesetter.render(parse(line, evaluator));
-        width = std::max(width, row.width);
-        rows.push_back(std::move(row));
+    if (kind == Lines::Calculation) {
+        rows = typesetter.calculation(parseCalculation(lines, evaluator));
+    } else {
+        for (const QString& line : lines)
+            rows.push_back(typesetter.render(parse(line, evaluator)));
     }
+    qreal width = 0;
+    for (const Box& row : rows)
+        width = std::max(width, row.width);
     for (Box& row : rows) {
-        const qreal x = (width - row.width) / 2;
+        // Typed lines are centered. The rows of a calculation start at the
+        // left, so that their signs line up.
+        const qreal x = kind == Lines::Typed ? (width - row.width) / 2 : 0;
         const qreal gap = m_data->box.children.empty() ? 0 : pixelSize * 0.35;
         const qreal baseline = m_data->box.descent + gap + row.ascent;
         m_data->box.add(std::move(row), x, baseline);
@@ -942,6 +972,11 @@ QSizeF Layout::size() const
 void Layout::paint(QPainter& painter, QPointF topLeft) const
 {
     m_data->box.paint(painter, topLeft + QPointF(0, m_data->box.ascent));
+}
+
+bool hasMathFont()
+{
+    return mathFace().raw.isValid();
 }
 
 } // namespace MathPreview

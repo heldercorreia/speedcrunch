@@ -156,6 +156,7 @@ private slots:
     void session_export_mathml_writes_selected_style_data();
     void session_export_mathml_writes_selected_style();
     void session_export_latex_writes_document();
+    void session_export_pdf_uses_pdf_settings();
     void session_export_dialog_prefills_session_name_data();
     void session_export_dialog_prefills_session_name();
     void restore_closed_tab_shortcut_restores_last_closed_session_tab();
@@ -3510,6 +3511,7 @@ void TestSessionsUi::session_export_dialog_prefills_session_name_data()
     for (const auto& format : {qMakePair(QStringLiteral("exportJson"), QStringLiteral("json")),
                                qMakePair(QStringLiteral("exportHtml"), QStringLiteral("html")),
                                qMakePair(QStringLiteral("exportLatex"), QStringLiteral("tex")),
+                               qMakePair(QStringLiteral("exportPdf"), QStringLiteral("pdf")),
                                qMakePair(QStringLiteral("exportPlainText"), QStringLiteral("txt"))}) {
         QTest::newRow(qPrintable(format.second + QStringLiteral("-named")))
             << format.first << format.second << QStringLiteral("Project notes") << QStringLiteral("Project notes");
@@ -3616,6 +3618,64 @@ void TestSessionsUi::session_export_latex_writes_document()
     QVERIFY2(latex.contains(QStringLiteral("\\frac{1}{4}")), qPrintable(latex));
     QVERIFY(latex.contains(QStringLiteral("\nkeep \\& escape\n")));
     QVERIFY(latex.endsWith(QStringLiteral("\\end{document}\n")));
+}
+
+void TestSessionsUi::session_export_pdf_uses_pdf_settings()
+{
+    Settings* settings = Settings::instance();
+    const QString oldPageSize = settings->pdfPageSize;
+    const int oldResolution = settings->pdfResolution;
+    const auto restore = qScopeGuard([&]() {
+        settings->pdfPageSize = oldPageSize;
+        settings->pdfResolution = oldResolution;
+    });
+    settings->pdfPageSize = QStringLiteral("Legal");
+    settings->pdfResolution = 600;
+
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("1 / 4 ? keep & escape"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+
+    QMenu* sessionMenu = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
+    QVERIFY(sessionMenu);
+    QMenu* exportMenu = directSubmenuWithTitle(sessionMenu, QStringLiteral("&Export"));
+    QVERIFY(exportMenu);
+    // PDF follows the other formats.
+    QCOMPARE(exportMenu->actions().constLast()->text(), QStringLiteral("&PDF"));
+    QAction* action = directMenuActionWithText(exportMenu, QStringLiteral("&PDF"));
+    QVERIFY(action);
+
+    QTemporaryDir output;
+    QVERIFY(output.isValid());
+    const QString path = output.filePath(QStringLiteral("PDF export.pdf"));
+    bool sawDialog = false;
+    QString defaultSuffix;
+    QTimer driver;
+    connect(&driver, &QTimer::timeout, &window, [&]() {
+        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            driver.stop();
+            sawDialog = true;
+            defaultSuffix = dialog->defaultSuffix();
+            dialog->selectFile(path);
+            QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
+        }
+    });
+    driver.start(20);
+    action->trigger();
+    QVERIFY(sawDialog);
+    QCOMPARE(defaultSuffix, QStringLiteral("pdf"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray pdf = file.readAll();
+    QVERIFY(pdf.startsWith("%PDF-"));
+    QVERIFY(pdf.contains("/BaseFont /STIXTwoMath-Regular"));
+    // Legal paper is 8.5 by 14 inches.
+    const QRegularExpression legal(QStringLiteral(R"(/MediaBox \[0 0 612(\.0+)? 1008(\.0+)?\])"));
+    QVERIFY(QString::fromLatin1(pdf).contains(legal));
 }
 
 void TestSessionsUi::session_export_dialog_prefills_session_name()

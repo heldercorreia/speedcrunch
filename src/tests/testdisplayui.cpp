@@ -5,8 +5,11 @@
 #include "core/mathexport.h"
 #include "core/numberformatter.h"
 #include "core/startupdiagnostics.h"
+#include "gui/mathpreviewlayout.h"
 #include "gui/resultlineformatutils.h"
 
+#include <QBuffer>
+#include <QPageSize>
 #include <QTextDocumentFragment>
 #include <QXmlStreamReader>
 
@@ -49,6 +52,7 @@ private slots:
     void latex_export_typesets_math_data();
     void latex_export_typesets_math();
     void latex_session_export_writes_document();
+    void pdf_session_export_writes_typeset_pages();
     void math_export_stacks_expression_lines();
     void sums_and_products_are_displayed_and_exported();
     void initTestCase();
@@ -302,6 +306,88 @@ void TestDisplayUi::latex_session_export_writes_document()
     empty.setName(QStringLiteral("Empty"));
     display.setSession(&empty);
     QVERIFY(display.exportLatex().endsWith(QStringLiteral("\\maketitle\n\n\\end{document}\n")));
+}
+
+void TestDisplayUi::pdf_session_export_writes_typeset_pages()
+{
+    QVERIFY(MathPreview::hasMathFont());
+    Session session;
+    session.setName(QStringLiteral("Notes & <ideas>"));
+    const auto addCalculation = [&session](const QString& source, const QStringList& lines) {
+        HistoryEntry entry(source, Quantity(1));
+        entry.setRenderedLines(lines);
+        session.addHistoryEntry(entry);
+    };
+    const QString limit = QStringLiteral("lim(sin(x)/x;0;-1)");
+    addCalculation(limit + QStringLiteral(" ? limit & 50%"),
+                   {limit, QStringLiteral("= √2/3"), QStringLiteral("≈ 0.4714")});
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("?  just a note"), EvaluationContext{}));
+    addCalculation(QStringLiteral("integrate(x^2;x;0;1)"),
+                   {QStringLiteral("integrate(x^2;x;0;1)"), QStringLiteral("= 1/3"),
+                    QStringLiteral("≈ 0.333333333333333")});
+    addCalculation(QStringLiteral("sum(1;inf;1/n^2)"),
+                   {QStringLiteral("sum(1;inf;1/n^2)"), QStringLiteral("= π²/6")});
+    addCalculation(QStringLiteral("{{1;2};{3;4}} * 2"),
+                   {QStringLiteral("{{1;2};{3;4}} * 2"), QStringLiteral("= {{2;4};{6;8}}")});
+    addCalculation(QStringLiteral("3[m/s^2] * 2[s]"),
+                   {QStringLiteral("3[m/s^2] * 2[s]"), QStringLiteral("= 6 m/s")});
+    HistoryEntry failed(QStringLiteral("1 / 0"), DMath::nan());
+    failed.setRenderedLines({QStringLiteral("1 / 0")});
+    session.addHistoryEntry(failed);
+
+    ResultDisplay display;
+    display.setSession(&session);
+    const QString output = qEnvironmentVariable("SPEEDCRUNCH_TEST_PDF_OUTPUT");
+    const auto exportPdf = [&display, &output](QPageSize::PageSizeId size, int resolution) {
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        if (!display.exportPdf(&buffer, QPageSize(size), resolution))
+            return QByteArray();
+        if (!output.isEmpty()) {
+            QFile file(QDir(output).filePath(QStringLiteral("session-%1-%2.pdf")
+                .arg(QPageSize::key(size)).arg(resolution)));
+            if (file.open(QIODevice::WriteOnly))
+                file.write(buffer.data());
+        }
+        return buffer.data();
+    };
+    const auto pageCount = [](const QByteArray& pdf) {
+        const QRegularExpression count(QStringLiteral(R"(/Type /Pages\s.*?/Count (\d+))"),
+                                       QRegularExpression::DotMatchesEverythingOption);
+        return count.match(QString::fromLatin1(pdf)).captured(1).toInt();
+    };
+    // The size of the first page in points.
+    const auto paperSize = [](const QByteArray& pdf) {
+        const QRegularExpression box(QStringLiteral(R"(/MediaBox \[0 0 ([\d.]+) ([\d.]+)\])"));
+        const QRegularExpressionMatch match = box.match(QString::fromLatin1(pdf));
+        return QSize(qRound(match.captured(1).toDouble()), qRound(match.captured(2).toDouble()));
+    };
+
+    // The math font goes into the file, so the math looks the same everywhere.
+    const QByteArray a4 = exportPdf(QPageSize::A4, 300);
+    QVERIFY(a4.startsWith("%PDF-"));
+    QVERIFY(a4.contains("/BaseFont /STIXTwoMath-Regular"));
+    QVERIFY(a4.contains("/FontFile2"));
+    QCOMPARE(pageCount(a4), 1);
+    QCOMPARE(paperSize(a4), QSize(595, 842));
+
+    // The resolution does not change the size of the paper.
+    const QByteArray letter = exportPdf(QPageSize::Letter, 72);
+    QVERIFY(letter.startsWith("%PDF-"));
+    QCOMPARE(paperSize(letter), QSize(612, 792));
+    QVERIFY(!exportPdf(QPageSize::Letter, 1200).isEmpty());
+
+    // Long sessions go on to more pages.
+    for (int index = 0; index < 60; ++index) {
+        const QString expression = QStringLiteral("sqrt(%1)/(1+%1^2)").arg(index + 2);
+        addCalculation(expression, {expression, QStringLiteral("≈ 0.1")});
+    }
+    display.setSession(&session);
+    QVERIFY(pageCount(exportPdf(QPageSize::A4, 300)) > 1);
+
+    // A closed device cannot take the document.
+    QBuffer closed;
+    QVERIFY(!display.exportPdf(&closed, QPageSize(QPageSize::A4), 300));
 }
 
 void TestDisplayUi::math_export_stacks_expression_lines()
@@ -2514,6 +2600,7 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     QSignalSpy exportHtmlSpy(display, &ResultDisplay::exportSessionHtmlRequested);
     QSignalSpy exportMathMlSpy(display, &ResultDisplay::exportSessionMathMlRequested);
     QSignalSpy exportLatexSpy(display, &ResultDisplay::exportSessionLatexRequested);
+    QSignalSpy exportPdfSpy(display, &ResultDisplay::exportSessionPdfRequested);
 
     QMenu* menu = display->createContextMenu(display->rect().center());
     QMenu* sessionMenu = directSubmenuWithTitle(menu, QStringLiteral("Session"));
@@ -2532,6 +2619,8 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     QVERIFY(printAction && themeAction);
     QAction* latexAction = directMenuActionWithText(exportMenu, QStringLiteral("&LaTeX"));
     QVERIFY(latexAction != nullptr);
+    QAction* pdfAction = directMenuActionWithText(exportMenu, QStringLiteral("&PDF"));
+    QVERIFY(pdfAction != nullptr);
 
     importAction->trigger();
     directMenuActionWithText(exportMenu, QStringLiteral("JSON"))->trigger();
@@ -2540,8 +2629,10 @@ void TestDisplayUi::result_display_context_menu_hides_main_menu_when_menu_bar_vi
     printAction->trigger();
     themeAction->trigger();
     latexAction->trigger();
+    pdfAction->trigger();
     QCOMPARE(importSessionSpy.size(), 1);
     QCOMPARE(exportLatexSpy.size(), 1);
+    QCOMPARE(exportPdfSpy.size(), 1);
     QCOMPARE(exportJsonSpy.size(), 1);
     QCOMPARE(exportPlainTextSpy.size(), 1);
     QCOMPARE(exportHtmlSpy.size(), 1);

@@ -24,7 +24,9 @@ class QPoint;
 class QMouseEvent;
 class QEvent;
 class QFrame;
+class QIODevice;
 class QLabel;
+class QPageSize;
 class QPaintEvent;
 class QRect;
 class QResizeEvent;
@@ -45,6 +47,9 @@ public:
     QString exportHtml() const;
     QString exportMathMl(bool useCurrentTheme) const;
     QString exportLatex() const;
+    // Writes the session as a PDF document with typeset math to an open
+    // device. Returns false when the document cannot be written.
+    bool exportPdf(QIODevice* device, const QPageSize& pageSize, int resolution) const;
     void setHoverHighlightEnabled(bool enabled);
     // Show short history just above the editor instead of at the top.
     void setBottomAligned(bool enabled);
@@ -109,6 +114,7 @@ signals:
     void exportSessionHtmlRequested();
     void exportSessionMathMlRequested(bool useCurrentTheme);
     void exportSessionLatexRequested();
+    void exportSessionPdfRequested();
     void duplicateSessionRequested();
     void splitLeftRequested();
     void splitRightRequested();

@@ -31,6 +31,9 @@ Expression parse(const QString& source, const Evaluator& evaluator);
 QString withoutComment(const QString& line);
 // The comment of a line, from its ? on, or an empty string.
 QString commentText(const QString& line);
+// A comment without its ? and the spaces around it, to read as plain text in
+// a document.
+QString noteText(const QString& comment);
 // Parses typed lines and skips comments and empty lines.
 QList<Expression> parseLines(const QStringList& lines, const Evaluator&);
 

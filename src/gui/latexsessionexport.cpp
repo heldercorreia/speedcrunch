@@ -4,23 +4,9 @@
 #include "gui/resultdisplay.h"
 
 #include "core/evaluator.h"
-#include "core/mathdsl.h"
 #include "core/mathexport.h"
 #include "core/mathpreviewexpression.h"
 #include "core/session.h"
-
-namespace {
-
-// A note without its ? reads as plain text in a document.
-QString noteText(const QString& comment)
-{
-    QString note = comment.trimmed();
-    if (note.startsWith(MathDsl::CommentSep))
-        note.remove(0, 1);
-    return note.trimmed();
-}
-
-} // namespace
 
 QString ResultDisplay::exportLatex() const
 {
@@ -42,7 +28,7 @@ QString ResultDisplay::exportLatex() const
             QString comment = lineIndex == 0 ? MathPreview::commentText(source) : QString();
             if (comment.isEmpty())
                 comment = MathPreview::commentText(lines[lineIndex]);
-            const QString note = noteText(comment);
+            const QString note = MathPreview::noteText(comment);
             if (!note.isEmpty())
                 blocks.append(MathExport::latexText(note));
         }

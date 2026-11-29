@@ -608,8 +608,11 @@ void SettingsDialog::rebuild()
         m_sectionList->addItem(item);
         auto* tabs = new QTabWidget(m_sectionPages);
         tabs->setObjectName(QStringLiteral("SettingsTabs"));
-        // A section with one page shows no tab, so its name shows only once.
-        tabs->setTabBarAutoHide(true);
+        // A section with one page of the same name shows no tab, so the name
+        // shows only once. A page with a name of its own shows its tab.
+        const bool ownPageName = section.pages.size() == 1
+            && withoutMnemonics(section.pages.constFirst().title) != withoutMnemonics(section.title);
+        tabs->setTabBarAutoHide(!ownPageName);
         for (int pageIndex = 0; pageIndex < section.pages.size(); ++pageIndex)
             tabs->addTab(createPage(sectionIndex, pageIndex),
                          withoutMnemonics(section.pages.at(pageIndex).title));

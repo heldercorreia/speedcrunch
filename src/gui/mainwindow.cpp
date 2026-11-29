@@ -46,9 +46,11 @@
 #include "gui/expressionpreviewdock.h"
 #include "gui/historywidget.h"
 #include "gui/manualwindow.h"
+#include "gui/mathpreviewlayout.h"
 #include "gui/numberformatdialog.h"
 #include "gui/notationandprecisiondialog.h"
 #include "gui/oklchutils.h"
+#include "gui/pdfsessionexport.h"
 #include "gui/splittertreeutils.h"
 #include "core/manualserver.h"
 #include "gui/resultdisplay.h"
@@ -5379,6 +5381,7 @@ void MainWindow::createActions()
     m_actions.sessionExportMathMlPrint = new QAction(this);
     m_actions.sessionExportMathMlTheme = new QAction(this);
     m_actions.sessionExportLatex = new QAction(this);
+    m_actions.sessionExportPdf = new QAction(this);
     m_actions.sessionExportJson = createKeyBindingAction(QStringLiteral("sessionExportJson"));
     m_actions.sessionExportPlainText = createKeyBindingAction(QStringLiteral("sessionExportPlainText"));
     m_actions.sessionImport = createKeyBindingAction(QStringLiteral("sessionImport"));
@@ -6259,6 +6262,7 @@ void MainWindow::setActionsText()
     m_actions.sessionExportMathMlPrint->setText(tr("&Print-friendly"));
     m_actions.sessionExportMathMlTheme->setText(tr("&Current Theme"));
     m_actions.sessionExportLatex->setText(QStringLiteral("&LaTeX"));
+    m_actions.sessionExportPdf->setText(QStringLiteral("&PDF"));
     m_actions.sessionExportJson->setText(QStringLiteral("JSON"));
     m_actions.sessionExportPlainText->setText(MainWindow::tr("Plain &text"));
     m_actions.sessionImport->setText(MainWindow::tr("&Import..."));
@@ -7448,6 +7452,51 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
         return page;
     };
 
+    // Export
+
+    const QList<QPageSize::PageSizeId> paperSizes = PdfExport::paperSizes();
+    Option paperSize;
+    paperSize.kind = Kind::Choice;
+    paperSize.id = QStringLiteral("pdfPaperSize");
+    paperSize.label = tr("Paper size");
+    for (const QPageSize::PageSizeId id : paperSizes)
+        paperSize.choices.append(PdfExport::paperSizeName(id));
+    paperSize.value = [this, paperSizes]() {
+        return QVariant(qMax(0, int(paperSizes.indexOf(PdfExport::paperSize(m_settings->pdfPageSize)))));
+    };
+    paperSize.apply = [this, paperSizes](const QVariant& value) {
+        const int index = value.toInt();
+        if (index < 0 || index >= paperSizes.size())
+            return;
+        m_settings->pdfPageSize = PdfExport::paperSizeSetting(paperSizes.at(index));
+        m_settings->save();
+    };
+
+    const QList<int> resolutions = PdfExport::resolutions();
+    Option resolution;
+    resolution.kind = Kind::Choice;
+    resolution.id = QStringLiteral("pdfResolution");
+    resolution.label = tr("Resolution");
+    resolution.toolTip = tr("Text and math stay sharp at any resolution. "
+                            "A higher resolution places them more exactly.");
+    QLocale resolutionLocale;
+    resolutionLocale.setNumberOptions(QLocale::OmitGroupSeparator);
+    for (const int dotsPerInch : resolutions)
+        resolution.choices.append(tr("%1 dpi").arg(resolutionLocale.toString(dotsPerInch)));
+    resolution.value = [this, resolutions]() {
+        return QVariant(qMax(0, int(resolutions.indexOf(PdfExport::resolution(m_settings->pdfResolution)))));
+    };
+    resolution.apply = [this, resolutions](const QVariant& value) {
+        const int index = value.toInt();
+        if (index < 0 || index >= resolutions.size())
+            return;
+        m_settings->pdfResolution = resolutions.at(index);
+        m_settings->save();
+    };
+
+    Page pdfPage{QStringLiteral("PDF"), {paperSize, resolution}};
+    pdfPage.id = QStringLiteral("pdf");
+
     SettingsDialog::Contents contents;
     contents.title = tr("Settings");
     contents.sections = {
@@ -7458,6 +7507,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
         {tr("Editing"), {inputPage, autoCompletionPage}},
         {keypadTitle, {keypadPage}},
         {tr("Appearance"), {themePage, stylePage, historyPage}},
+        {tr("Export"), {pdfPage}},
         {shortcutsTitle, {shortcutsPage}}
     };
     contents.showHelp = [this]() {
@@ -7500,6 +7550,7 @@ void MainWindow::createMenus()
     m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlPrint);
     m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlTheme);
     m_menus.sessionExport->addAction(m_actions.sessionExportLatex);
+    m_menus.sessionExport->addAction(m_actions.sessionExportPdf);
     m_menus.session->addAction(m_actions.sessionOpenSessionsFolder);
     m_menus.session->addSeparator();
     m_menus.session->addAction(m_actions.settingsBehaviorHistorySizeLimit);
@@ -8000,6 +8051,7 @@ QWidget* MainWindow::createEditorDisplayPane(ResultDisplay* display, Editor* edi
         mathMlMenu->addAction(m_actions.sessionExportMathMlPrint);
         mathMlMenu->addAction(m_actions.sessionExportMathMlTheme);
         exportMenu->addAction(m_actions.sessionExportLatex);
+        exportMenu->addAction(m_actions.sessionExportPdf);
         menu.addSeparator();
         QMenu* splitMenu = menu.addMenu(tr("Split"));
         QAction* splitLeftAction = splitMenu->addAction(tr("Left"));
@@ -8582,6 +8634,9 @@ void MainWindow::configureEditorDisplayPane(ResultDisplay* display, Editor* edit
     });
     connect(display, &ResultDisplay::exportSessionLatexRequested, this, [this, display]() {
         exportDocument(display, DocumentExport::Latex);
+    });
+    connect(display, &ResultDisplay::exportSessionPdfRequested, this, [this, display]() {
+        exportDocument(display, DocumentExport::Pdf);
     });
     connect(display, &ResultDisplay::duplicateSessionRequested, this, &MainWindow::showDuplicateSessionDialog);
     connect(display, &ResultDisplay::splitLeftRequested, this, &MainWindow::splitActivePaneLeft);
@@ -10971,6 +11026,9 @@ void MainWindow::createFixedConnections()
     connect(m_actions.sessionExportLatex, &QAction::triggered, this, [this]() {
         activeMainWindowForMenuAction(this)->exportLatex();
     });
+    connect(m_actions.sessionExportPdf, &QAction::triggered, this, [this]() {
+        activeMainWindowForMenuAction(this)->exportPdf();
+    });
     connect(m_actions.sessionExportPlainText, SIGNAL(triggered()), SLOT(exportPlainText()));
     connect(m_actions.sessionImport, SIGNAL(triggered()), SLOT(showSessionImportDialog()));
     connect(m_actions.sessionImportUserDefinitions, &QAction::triggered,
@@ -11336,6 +11394,10 @@ void MainWindow::createFixedConnections()
     connect(m_widgets.display, &ResultDisplay::exportSessionLatexRequested, this,
             [this, display = m_widgets.display]() {
         exportDocument(display, DocumentExport::Latex);
+    });
+    connect(m_widgets.display, &ResultDisplay::exportSessionPdfRequested, this,
+            [this, display = m_widgets.display]() {
+        exportDocument(display, DocumentExport::Pdf);
     });
     connect(m_widgets.display, SIGNAL(duplicateSessionRequested()), SLOT(showDuplicateSessionDialog()));
     connect(m_widgets.display, SIGNAL(splitLeftRequested()), SLOT(splitActivePaneLeft()));
@@ -14568,6 +14630,11 @@ void MainWindow::exportLatex()
     exportDocument(m_widgets.display, DocumentExport::Latex);
 }
 
+void MainWindow::exportPdf()
+{
+    exportDocument(m_widgets.display, DocumentExport::Pdf);
+}
+
 void MainWindow::exportMathMl(const ResultDisplay* display, bool useCurrentTheme)
 {
     exportDocument(display, useCurrentTheme ? DocumentExport::MathMlTheme : DocumentExport::MathMlPrint);
@@ -14579,17 +14646,31 @@ void MainWindow::exportDocument(const ResultDisplay* display, DocumentExport for
     if (!session)
         return;
 
+    // The PDF typesets the math in STIX Two Math, like the Expression Preview
+    // dock. Without that font, the math would look wrong.
+    if (format == DocumentExport::Pdf && !MathPreview::hasMathFont()) {
+        QMessageBox::critical(this, tr("Error"),
+                              tr("PDF export needs the STIX Two Math font. Install it and try again."));
+        return;
+    }
+
     const QPointer<const ResultDisplay> source(display);
     const QString sessionBaseName = sessionFileBaseName(session->name());
-    const bool latex = format == DocumentExport::Latex;
     QString title = tr("Export session as HTML with MathML");
-    if (format == DocumentExport::Html)
+    QString suffix = QStringLiteral("html");
+    QString filter = tr("HTML file (*.html)");
+    if (format == DocumentExport::Html) {
         title = tr("Export session as HTML");
-    else if (latex)
+    } else if (format == DocumentExport::Latex) {
         title = tr("Export session as LaTeX");
-    const QString suffix = latex ? QStringLiteral("tex") : QStringLiteral("html");
-    QFileDialog dialog(this, title, documentsLocation(),
-                       latex ? tr("LaTeX file (*.tex)") : tr("HTML file (*.html)"));
+        suffix = QStringLiteral("tex");
+        filter = tr("LaTeX file (*.tex)");
+    } else if (format == DocumentExport::Pdf) {
+        title = tr("Export session as PDF");
+        suffix = QStringLiteral("pdf");
+        filter = tr("PDF file (*.pdf)");
+    }
+    QFileDialog dialog(this, title, documentsLocation(), filter);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setDefaultSuffix(suffix);
     dialog.selectFile(sessionBaseName + QLatin1Char('.') + suffix);
@@ -14609,18 +14690,24 @@ void MainWindow::exportDocument(const ResultDisplay* display, DocumentExport for
     if (fname.isEmpty())
         return;
 
-    QString text;
-    if (format == DocumentExport::Html)
-        text = source->exportHtml();
-    else if (latex)
-        text = source->exportLatex();
-    else
-        text = source->exportMathMl(format == DocumentExport::MathMlTheme);
-    const QByteArray data = text.toUtf8();
     QSaveFile file(fname);
-    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) {
-        QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));
+    bool written = file.open(QIODevice::WriteOnly);
+    if (written && format == DocumentExport::Pdf) {
+        const QPageSize pageSize(PdfExport::paperSize(m_settings->pdfPageSize));
+        written = source->exportPdf(&file, pageSize, PdfExport::resolution(m_settings->pdfResolution));
+    } else if (written) {
+        QString text;
+        if (format == DocumentExport::Html)
+            text = source->exportHtml();
+        else if (format == DocumentExport::Latex)
+            text = source->exportLatex();
+        else
+            text = source->exportMathMl(format == DocumentExport::MathMlTheme);
+        const QByteArray data = text.toUtf8();
+        written = file.write(data) == data.size();
     }
+    if (!written || !file.commit())
+        QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));
 }
 
 void MainWindow::exportPlainText()

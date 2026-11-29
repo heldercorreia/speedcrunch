@@ -60,6 +60,7 @@ gui/symbolfont.h
 gui/lineeditstyleutils.h
 gui/mainwindow.h
 gui/mathpreviewlayout.h
+gui/pdfsessionexport.h
 gui/launchcontroller.h
 gui/platformactivation.h
 gui/menustyleutils.h
@@ -157,6 +158,7 @@ gui/mainwindow.cpp
 gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
+gui/pdfsessionexport.cpp
 gui/launchcontroller.cpp
 gui/platformactivation.cpp
 gui/menustyleutils.cpp
@@ -550,6 +552,7 @@ gui/manualwindow.cpp
 gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
+gui/pdfsessionexport.cpp
 gui/numberformatdialog.cpp
 gui/notationandprecisiondialog.cpp
 gui/oklchutils.cpp

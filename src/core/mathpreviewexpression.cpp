@@ -321,6 +321,14 @@ QString commentText(const QString& line)
     return start < 0 ? QString() : line.mid(start);
 }
 
+QString noteText(const QString& comment)
+{
+    QString note = comment.trimmed();
+    if (note.startsWith(MathDsl::CommentSep))
+        note.remove(0, 1);
+    return note.trimmed();
+}
+
 QList<Expression> parseLines(const QStringList& lines, const Evaluator& evaluator)
 {
     QList<Expression> parsed;

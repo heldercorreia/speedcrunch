@@ -122,6 +122,7 @@ private slots:
     void exportJson();
     void exportHtml();
     void exportLatex();
+    void exportPdf();
     void exportPlainText();
     void handleAutoCalcMessageAvailable(const QString&);
     void handleAutoCalcQuantityAvailable(const Quantity&);
@@ -310,7 +311,7 @@ private:
 #endif
     Q_DISABLE_COPY(MainWindow)
 
-    enum class DocumentExport { Html, MathMlPrint, MathMlTheme, Latex };
+    enum class DocumentExport { Html, MathMlPrint, MathMlTheme, Latex, Pdf };
     void exportDocument(const ResultDisplay* display, DocumentExport format);
     void exportMathMl(const ResultDisplay* display, bool useCurrentTheme);
 
@@ -533,6 +534,7 @@ private:
         QAction* sessionExportMathMlPrint;
         QAction* sessionExportMathMlTheme;
         QAction* sessionExportLatex;
+        QAction* sessionExportPdf;
         QAction* sessionExportPlainText;
         QAction* sessionQuit;
         QAction* editUndo;
