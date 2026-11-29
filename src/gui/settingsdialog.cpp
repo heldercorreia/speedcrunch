@@ -14,6 +14,7 @@
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -642,12 +643,7 @@ QWidget* SettingsDialog::createPage(int sectionIndex, int pageIndex)
     const Page& page = m_contents.sections.at(sectionIndex).pages.at(pageIndex);
     auto* content = new QWidget;
     auto* contentLayout = new QVBoxLayout(content);
-    auto* form = new QFormLayout;
-    form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
-
-    const int groupSpacing = form->verticalSpacing() > 0
-        ? form->verticalSpacing() * 2
-        : style()->pixelMetric(QStyle::PM_LayoutVerticalSpacing) * 2;
+    const int groupSpacing = style()->pixelMetric(QStyle::PM_LayoutVerticalSpacing) * 2;
 
     SettingsPageWidget* pageWidget = nullptr;
     if (page.widget) {
@@ -666,13 +662,23 @@ QWidget* SettingsDialog::createPage(int sectionIndex, int pageIndex)
         if (!page.options.isEmpty())
             contentLayout->addSpacing(groupSpacing);
     }
-    contentLayout->addLayout(form);
-
+    QFormLayout* form = nullptr;
     for (int optionIndex = 0; optionIndex < page.options.size(); ++optionIndex) {
         const Option& option = page.options.at(optionIndex);
+        if (form == nullptr || !option.groupTitle.isEmpty()) {
+            form = new QFormLayout;
+            form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
+            if (option.groupTitle.isEmpty()) {
+                contentLayout->addLayout(form);
+            } else {
+                auto* group = new QGroupBox(withoutMnemonics(option.groupTitle), content);
+                group->setLayout(form);
+                contentLayout->addWidget(group);
+            }
+        }
         m_positions.insert(option.id, {sectionIndex, pageIndex, optionIndex});
         OptionWidgets widgets;
-        auto* field = new QWidget(content);
+        auto* field = new QWidget(form->parentWidget());
         auto* fieldLayout = new QHBoxLayout(field);
         fieldLayout->setContentsMargins(0, 0, 0, 0);
         widgets.field = field;
@@ -758,13 +764,13 @@ QWidget* SettingsDialog::createPage(int sectionIndex, int pageIndex)
         }
         fieldLayout->addStretch();
 
-        if (option.startsGroup && optionIndex > 0)
+        if (option.startsGroup && form->rowCount() > 0)
             form->addItem(new QSpacerItem(0, groupSpacing, QSizePolicy::Minimum, QSizePolicy::Fixed));
         if (option.kind == Option::Kind::Toggle || option.label.isEmpty()) {
             // Without a label, check boxes and buttons line up with the fields.
             form->addRow(QString(), field);
         } else {
-            widgets.label = new QLabel(tr("%1:").arg(withoutMnemonics(option.label)), content);
+            widgets.label = new QLabel(tr("%1:").arg(withoutMnemonics(option.label)), form->parentWidget());
             widgets.label->setToolTip(option.toolTip);
             widgets.label->setBuddy(focusTarget);
             form->addRow(widgets.label, field);
@@ -818,10 +824,15 @@ void SettingsDialog::applySearch()
         for (int pageIndex = 0; pageIndex < section.pages.size(); ++pageIndex) {
             const Page& page = section.pages.at(pageIndex);
             const QString pageText = section.title + UnicodeChars::Space + page.title;
-            const bool titleMatches = !words.isEmpty() && containsAllWords(pageText, words);
-            bool pageMatches = words.isEmpty() || titleMatches;
+            const bool pageTextMatches = !words.isEmpty() && containsAllWords(pageText, words);
+            bool pageMatches = words.isEmpty() || pageTextMatches;
+            QString optionContext = pageText;
             for (const Option& option : page.options) {
-                const bool matches = SettingsPageWidget::matchesSearch(optionText(option), words, pageText);
+                if (!option.groupTitle.isEmpty()) {
+                    optionContext = pageText + UnicodeChars::Space + option.groupTitle;
+                    pageMatches |= !words.isEmpty() && containsAllWords(optionContext, words);
+                }
+                const bool matches = SettingsPageWidget::matchesSearch(optionText(option), words, optionContext);
                 const OptionWidgets widgets = m_widgets.value(option.id);
                 setHighlighted(widgets.label ? static_cast<QWidget*>(widgets.label)
                                              : widgets.check, matches);
@@ -835,8 +846,8 @@ void SettingsDialog::applySearch()
                         || !pageWidget.widget) {
                     continue;
                 }
-                // When the page title matches, show all of the page.
-                if (titleMatches || words.isEmpty())
+                // Show the whole page when its title matches.
+                if (pageTextMatches || words.isEmpty())
                     pageWidget.widget->search({}, pageText);
                 else if (pageWidget.widget->search(words, pageText))
                     pageMatches = true;

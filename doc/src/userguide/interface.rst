@@ -381,20 +381,20 @@ as an HTML file with formatted math and plain-text comments. Pick
 your SpeedCrunch colors.
 
 :menuselection:`Session --> Export --> LaTeX` saves the full calculation history
-as a LaTeX document that you can compile or paste into your own documents. Each
-calculation becomes a display with its results aligned at their ``=`` and ``≈``
-signs, and comments become text paragraphs. The document uses the ``amsmath``
-and ``amssymb`` packages. Comments with uncommon symbols, or written in some
-alphabets, may need XeLaTeX or LuaLaTeX.
+as a LaTeX document that you can compile or paste into your own documents.
+The document uses the ``amsmath`` and ``amssymb`` packages. Comments with
+uncommon symbols or in some alphabets may need XeLaTeX or LuaLaTeX.
 
 :menuselection:`Session --> Export --> PDF` saves the full calculation history
-as a PDF document, ready to print or share. Each calculation is typeset as in
-the Expression Preview dock, with its results aligned at their ``=`` and ``≈``
-signs, and comments become text paragraphs. The math uses the STIX Two Math
-font, which goes into the file. Choose the paper size and the resolution in
-:menuselection:`Settings... --> Export --> PDF`. Some Linux distributions build
+as a PDF document, ready to print or share. The math uses the STIX Two Math
+font, like the Expression Preview dock. The font goes into the file. Choose
+the paper size and resolution in the :guilabel:`PDF` group under
+:menuselection:`Settings... --> Export --> Layout`. Some Linux distributions build
 SpeedCrunch to use the STIX Two Math font of the system. If that font is not
 installed, SpeedCrunch says so and does not export.
+
+Use :menuselection:`Settings... --> Export --> Layout` to change the layout of
+PDF, MathML, and LaTeX exports.
 
 The final, most basic option is to export your session as a plain text file (:menuselection:`Session --> Export --> Plain text`).
 In contrast to the HTML export option, the syntax highlighting will be lost.
@@ -1354,16 +1354,30 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
 Export Settings
 +++++++++++++++
 
-These settings are in :menuselection:`Settings... --> Export`, on the
-:guilabel:`PDF` tab. They apply to :menuselection:`Session --> Export --> PDF`.
+In :menuselection:`Settings... --> Export --> Layout`, the
+:guilabel:`PDF, MathML, and LaTeX` group has these settings.
 
-* :menuselection:`Settings... --> Export --> PDF --> Paper size`
+* :guilabel:`Show title` shows the session name at the top. It is on by default.
+* :guilabel:`Comments` appear above the calculation by default. You can put
+  them below the calculation or hide them.
+* :guilabel:`Separator` adds a line before each entry. It is on by default.
+* :guilabel:`Calculations` puts the expression and its results on one line by
+  default. Choose :guilabel:`Multiline` to use more than one line.
+
+:guilabel:`Show page numbers` is in the :guilabel:`PDF and LaTeX` group.
+It is on by default.
+
+.. versionadded:: 1.3
+
+The :guilabel:`PDF` group on the :guilabel:`Layout` tab has two settings.
+
+* :guilabel:`Paper size`
     The paper size of the PDF: A3, A4, A5, Letter, Legal or Tabloid. By
     default, SpeedCrunch uses Letter when the system uses US units, and A4
     in other places.
 
     .. versionadded:: 1.3
-* :menuselection:`Settings... --> Export --> PDF --> Resolution`
+* :guilabel:`Resolution`
     The resolution of the PDF, from 72 to 1200 dpi. The PDF keeps text and
     math as text and lines, not as pixels, so they stay sharp at any
     resolution. A higher resolution places them more exactly. The default is

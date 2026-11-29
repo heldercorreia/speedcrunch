@@ -333,8 +333,8 @@ public:
     }
 
     // The expression, then its results. The first result follows the
-    // expression, and each later result starts a new row, aligned at its sign.
-    std::vector<Box> calculation(const QList<PrintedLine>& lines) const
+    // expression. With several rows, the signs line up.
+    std::vector<Box> calculation(const QList<PrintedLine>& lines, bool singleLine) const
     {
         const Style style;
         // A thick space around each sign, as in TeX.
@@ -349,9 +349,10 @@ public:
         for (qsizetype index = next; index < lines.size(); ++index) {
             Box result = text(QString(lines[index].relation), style);
             result.add(render(lines[index].math, style), result.width + space);
-            if (index > next || rows.empty())
+            if (rows.empty() || (!singleLine && index > next))
                 rows.emplace_back();
-            rows.back().add(std::move(result), signX);
+            const qreal x = singleLine && index > next ? rows.back().width + space : signX;
+            rows.back().add(std::move(result), x);
         }
         return rows;
     }
@@ -943,11 +944,11 @@ Layout::Layout(const QStringList& lines, const Evaluator& evaluator, const QFont
         return;
     const Typesetter typesetter(evaluator, fallback, pixelSize);
     std::vector<Box> rows;
-    if (kind == Lines::Calculation) {
-        rows = typesetter.calculation(parseCalculation(lines, evaluator));
-    } else {
+    if (kind == Lines::Typed) {
         for (const QString& line : lines)
             rows.push_back(typesetter.render(parse(line, evaluator)));
+    } else {
+        rows = typesetter.calculation(parseCalculation(lines, evaluator), kind == Lines::InlineCalculation);
     }
     qreal width = 0;
     for (const Box& row : rows)

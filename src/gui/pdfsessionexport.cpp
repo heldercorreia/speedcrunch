@@ -3,9 +3,9 @@
 
 #include "gui/pdfsessionexport.h"
 
-#include "core/evaluator.h"
 #include "core/mathpreviewexpression.h"
 #include "core/session.h"
+#include "core/settings.h"
 #include "core/unicodechars.h"
 #include "gui/mathpreviewlayout.h"
 #include "gui/resultdisplay.h"
@@ -130,14 +130,15 @@ Piece rulePiece(qreal thickness)
     }};
 }
 
-// Puts pieces one below the other, and starts a new page when a piece does
-// not fit. Each page gets its number in the bottom margin.
+// Puts pieces one below the other and starts a new page when a piece does
+// not fit. Page numbers go in the bottom margin.
 class Pages
 {
 public:
-    Pages(QPdfWriter& writer, QPainter& painter)
+    Pages(QPdfWriter& writer, QPainter& painter, bool showPageNumbers)
         : m_writer(writer)
         , m_painter(painter)
+        , m_showPageNumbers(showPageNumbers)
         , m_margin(points(MarginPoints))
         , m_top(m_margin)
         , m_bottom(writer.height() - m_margin)
@@ -192,6 +193,8 @@ private:
 
     void paintPageNumber()
     {
+        if (!m_showPageNumbers)
+            return;
         QFont font = QApplication::font();
         font.setPointSizeF(PageNumberPoints);
         m_painter.save();
@@ -204,6 +207,7 @@ private:
 
     QPdfWriter& m_writer;
     QPainter& m_painter;
+    const bool m_showPageNumbers;
     const qreal m_margin;
     const qreal m_top;
     const qreal m_bottom;
@@ -264,6 +268,13 @@ bool ResultDisplay::exportPdf(QIODevice* device, const QPageSize& pageSize, int 
     if (!m_session || device == nullptr || !device->isWritable())
         return false;
 
+    const Settings& settings = *Settings::instance();
+    const bool showComments = settings.exportComments != Settings::ExportComments::Hidden;
+    const bool commentsAbove = settings.exportComments == Settings::ExportComments::Above;
+    const bool showSeparator = settings.exportSeparator == Settings::ExportSeparator::On;
+    const auto mathLines = settings.exportSingleLine
+        ? MathPreview::Layout::Lines::InlineCalculation : MathPreview::Layout::Lines::Calculation;
+
     QPdfWriter writer(device);
     writer.setResolution(resolution);
     // The export draws its own margins, so that the page numbers can go into
@@ -277,14 +288,16 @@ bool ResultDisplay::exportPdf(QIODevice* device, const QPageSize& pageSize, int 
     if (!painter.begin(&writer))
         return false;
     painter.setPen(inkColor());
-    Pages pages(writer, painter);
+    Pages pages(writer, painter, settings.exportPageNumbers);
 
-    QFont titleFont = QApplication::font();
-    titleFont.setPointSizeF(TitlePoints);
-    titleFont.setBold(true);
-    for (const Piece& piece : textPieces(m_session->name(), titleFont, &writer, pages.width()))
-        pages.place(piece);
-    pages.place(space(pages.points(TitleGapPoints)));
+    if (settings.exportTitle) {
+        QFont titleFont = QApplication::font();
+        titleFont.setPointSizeF(TitlePoints);
+        titleFont.setBold(true);
+        for (const Piece& piece : textPieces(m_session->name(), titleFont, &writer, pages.width()))
+            pages.place(piece);
+        pages.place(space(pages.points(TitleGapPoints)));
+    }
 
     QFont textFont = QApplication::font();
     textFont.setPointSizeF(TextPoints);
@@ -295,30 +308,26 @@ bool ResultDisplay::exportPdf(QIODevice* device, const QPageSize& pageSize, int 
     const Evaluator& evaluator = *m_session->evaluator();
     const int count = m_session->historySize();
     for (int index = 0; index < count; ++index) {
-        const HistoryEntry& entry = m_session->historyEntryAtRef(index);
-        const QString source = entry.expr();
-        const QStringList lines = Evaluator::isCommentOnlyExpression(source)
-            ? QStringList{source} : historyLinesForExport(entry);
-
-        // The calculation, then its comments, as in the LaTeX export.
+        const SessionExportEntry entry = sessionExportEntry(m_session->historyEntryAtRef(index), showComments);
         std::vector<std::vector<Piece>> parts;
-        auto math = std::make_shared<const MathPreview::Layout>(
-            lines, evaluator, fallback, layoutPixels, MathPreview::Layout::Lines::Calculation);
-        if (!math->size().isEmpty())
-            parts.push_back({mathPiece(math, mathScale, pages.width(), pages.height())});
-        for (qsizetype lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
-            QString comment = lineIndex == 0 ? MathPreview::commentText(source) : QString();
-            if (comment.isEmpty())
-                comment = MathPreview::commentText(lines[lineIndex]);
+        for (const QString& comment : entry.comments) {
             const QString note = MathPreview::noteText(comment);
             if (!note.isEmpty())
                 parts.push_back(textPieces(note, textFont, &writer, pages.width()));
         }
+        auto math = std::make_shared<const MathPreview::Layout>(
+            entry.lines, evaluator, fallback, layoutPixels, mathLines);
+        if (!math->size().isEmpty()) {
+            parts.insert(commentsAbove ? parts.end() : parts.begin(),
+                         std::vector<Piece>{mathPiece(math, mathScale, pages.width(), pages.height())});
+        }
         if (parts.empty())
             continue;
 
-        std::vector<Piece> pieces = {rulePiece(pages.points(RulePoints)),
-                                     space(pages.points(EntryPaddingPoints))};
+        std::vector<Piece> pieces;
+        if (showSeparator)
+            pieces.push_back(rulePiece(pages.points(RulePoints)));
+        pieces.push_back(space(pages.points(EntryPaddingPoints)));
         for (const std::vector<Piece>& part : parts) {
             if (&part != &parts.front())
                 pieces.push_back(space(pages.points(PartGapPoints)));

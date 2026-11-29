@@ -51,6 +51,27 @@ public:
         end();
     }
 
+    void styledCalculation(const QStringList& lines)
+    {
+        startMath();
+        attribute("dir", QStringLiteral("ltr"));
+        start("mrow");
+        for (qsizetype index = 0; index < lines.size(); ++index) {
+            const QString formula = withoutComment(lines.at(index));
+            if (formula.isEmpty())
+                continue;
+            const PrintedLine line = parsePrintedLine(formula, index > 0, m_evaluator);
+            if (!line.relation.isNull())
+                op(QString(line.relation));
+            start("mrow");
+            className(index == 0 ? QStringLiteral("expression") : QStringLiteral("result"));
+            render(line.math);
+            end();
+        }
+        end();
+        end();
+    }
+
     void stack(const QList<Expression>& lines)
     {
         startMath();
@@ -591,4 +612,10 @@ void MathExport::writeStyledMathMl(QXmlStreamWriter& writer, const QString& line
                                    const Evaluator& evaluator)
 {
     MathWriter(writer, evaluator).styled(line, result);
+}
+
+void MathExport::writeStyledCalculationMathMl(QXmlStreamWriter& writer, const QStringList& lines,
+                                              const Evaluator& evaluator)
+{
+    MathWriter(writer, evaluator).styledCalculation(lines);
 }

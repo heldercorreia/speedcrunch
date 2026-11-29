@@ -85,6 +85,9 @@ public:
         KeypadAppearanceClassic = 1
     };
 
+    enum class ExportComments { Hidden = 1, Above = 2, Below = 3 };
+    enum class ExportSeparator { On = 1, Off = 2 };
+
     enum NumberFormatStyle {
         NumberFormatSystem = 0, // Legacy value kept for migration compatibility.
         NumberFormatNoGroupingDot = 1,
@@ -266,6 +269,12 @@ public:
     QString customColorSchemeJson;
     QString displayFont;
     QString sessionLayoutJson;
+
+    bool exportTitle;
+    ExportComments exportComments;
+    ExportSeparator exportSeparator;
+    bool exportSingleLine;
+    bool exportPageNumbers;
 
     // The paper size of PDF exports, as a QPageSize key such as "A4". Empty
     // for the usual paper size of the system locale.

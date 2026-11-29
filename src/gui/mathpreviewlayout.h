@@ -26,7 +26,9 @@ public:
         // expression, then results that start with = or ≈. The first result
         // follows the expression, and each later result starts a new row,
         // aligned at its sign.
-        Calculation
+        Calculation,
+        // The expression and all its results on one row.
+        InlineCalculation
     };
 
     Layout(const QStringList& lines, const Evaluator&, const QFont& fallback, int pixelSize,

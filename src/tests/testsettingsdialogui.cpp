@@ -219,6 +219,8 @@ private slots:
     void number_format_is_shared_and_refreshes_all_input_panes();
     void style_presets_and_window_parts_follow_each_other();
     void keypad_section_changes_the_window_keypad();
+    void export_layout_settings_apply_and_reload_data();
+    void export_layout_settings_apply_and_reload();
     void export_section_sets_pdf_paper_size_and_resolution();
     void notation_and_precision_is_on_the_format_tab();
     void user_definitions_have_a_section_of_their_own();
@@ -325,7 +327,7 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
         {QStringLiteral("Input"), QStringLiteral("Autocomplete")},
         {QStringLiteral("Keypad")},
         {QStringLiteral("Theme"), QStringLiteral("Style"), QStringLiteral("History")},
-        {QStringLiteral("PDF")},
+        {QStringLiteral("Layout")},
         {QStringLiteral("Shortcuts")}
     };
     const QString screenshots = qEnvironmentVariable("SPEEDCRUNCH_TEST_SETTINGS_SCREENSHOTS");
@@ -663,6 +665,78 @@ void TestSettingsDialogUi::keypad_section_changes_the_window_keypad()
     QVERIFY(!dialog->hasPendingChanges());
 }
 
+void TestSettingsDialogUi::export_layout_settings_apply_and_reload_data()
+{
+    QTest::addColumn<bool>("savedOldDefaults");
+    QTest::newRow("fresh") << false;
+    QTest::newRow("saved-old-defaults") << true;
+}
+
+void TestSettingsDialogUi::export_layout_settings_apply_and_reload()
+{
+    QFETCH(bool, savedOldDefaults);
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    if (savedOldDefaults) {
+        QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"), QSettings::IniFormat);
+        persisted.setValue(QStringLiteral("SpeedCrunch/Export/Comments"), 0);
+        persisted.setValue(QStringLiteral("SpeedCrunch/Export/Separator"), 0);
+        persisted.setValue(QStringLiteral("SpeedCrunch/Export/SingleLine"), false);
+        persisted.sync();
+        settings->load();
+    }
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    dialog->showPage(QStringLiteral("exportLayout"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("Export"));
+    QCheckBox* title = checkBoxWithText(dialog, QStringLiteral("Show title"));
+    QComboBox* comments = comboForLabel(dialog, QStringLiteral("Comments"));
+    QComboBox* separator = comboForLabel(dialog, QStringLiteral("Separator"));
+    QComboBox* calculations = comboForLabel(dialog, QStringLiteral("Calculations"));
+    QCheckBox* numbers = checkBoxWithText(dialog, QStringLiteral("Show page numbers"));
+    QVERIFY(title && comments && separator && calculations && numbers);
+    QVERIFY(title->isChecked());
+    QCOMPARE(comments->count(), 3);
+    QCOMPARE(comments->currentText(), QStringLiteral("Above calculations"));
+    QCOMPARE(separator->count(), 2);
+    QCOMPARE(separator->currentText(), QStringLiteral("On"));
+    QCOMPARE(calculations->currentText(), QStringLiteral("Single line"));
+    QVERIFY(numbers->isChecked());
+
+    title->click();
+    comments->setCurrentIndex(comments->findText(QStringLiteral("Below calculations")));
+    separator->setCurrentIndex(separator->findText(QStringLiteral("Off")));
+    calculations->setCurrentIndex(calculations->findText(QStringLiteral("Multiline")));
+    numbers->click();
+    QVERIFY(settings->exportTitle);
+    QCOMPARE(settings->exportComments, Settings::ExportComments::Above);
+    QCOMPARE(settings->exportSeparator, Settings::ExportSeparator::On);
+    QVERIFY(settings->exportSingleLine);
+    QVERIFY(settings->exportPageNumbers);
+
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(!dialog->hasPendingChanges());
+    QVERIFY(!settings->exportTitle);
+    QCOMPARE(settings->exportComments, Settings::ExportComments::Below);
+    QCOMPARE(settings->exportSeparator, Settings::ExportSeparator::Off);
+    QVERIFY(!settings->exportSingleLine);
+    QVERIFY(!settings->exportPageNumbers);
+
+    settings->exportTitle = true;
+    settings->exportComments = Settings::ExportComments::Above;
+    settings->exportSeparator = Settings::ExportSeparator::On;
+    settings->exportSingleLine = true;
+    settings->exportPageNumbers = true;
+    settings->load();
+    QVERIFY(!settings->exportTitle);
+    QCOMPARE(settings->exportComments, Settings::ExportComments::Below);
+    QCOMPARE(settings->exportSeparator, Settings::ExportSeparator::Off);
+    QVERIFY(!settings->exportSingleLine);
+    QVERIFY(!settings->exportPageNumbers);
+}
+
 void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
 {
     MainWindowStateGuard guard;
@@ -673,10 +747,10 @@ void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
     SettingsDialog* dialog = openSettingsDialog(window);
     QVERIFY(dialog);
     const auto close = qScopeGuard([dialog]() { dialog->reject(); });
-    dialog->showPage(QStringLiteral("pdf"));
+    dialog->showPage(QStringLiteral("exportLayout"));
     QCOMPARE(currentSection(dialog), QStringLiteral("Export"));
-    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("PDF")));
-    QVERIFY(currentTabs(dialog)->tabBar()->isVisibleTo(dialog));
+    QTabWidget* tabs = currentTabs(dialog);
+    QCOMPARE(tabs->tabText(tabs->currentIndex()), QStringLiteral("Layout"));
     QComboBox* paper = comboForLabel(dialog, QStringLiteral("Paper size"));
     QComboBox* resolution = comboForLabel(dialog, QStringLiteral("Resolution"));
     QVERIFY(paper && resolution);
@@ -689,8 +763,8 @@ void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
     };
     const QString a4 = paperName(QStringLiteral("A4"), 210, 297, QStringLiteral("mm"));
     const QString letter = paperName(QStringLiteral("Letter / ANSI A"), 8.5, 11, QStringLiteral("in"));
-    QCOMPARE(paper->currentText(),
-             QLocale::system().measurementSystem() == QLocale::ImperialUSSystem ? letter : a4);
+    const QString defaultPaper = QLocale::system().measurementSystem() == QLocale::ImperialUSSystem ? letter : a4;
+    QCOMPARE(paper->currentText(), defaultPaper);
     QStringList papers;
     for (int index = 0; index < paper->count(); ++index)
         papers.append(paper->itemText(index));
@@ -719,10 +793,15 @@ void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
     QCOMPARE(persisted.value(QStringLiteral("SpeedCrunch/Export/PdfPageSize")).toString(), QStringLiteral("Legal"));
     QCOMPARE(persisted.value(QStringLiteral("SpeedCrunch/Export/PdfResolution")).toInt(), 1200);
 
-    // A value that the dialog does not offer shows the default.
+    // Missing or unsupported values show the defaults.
+    settings->pdfPageSize.clear();
     settings->pdfResolution = 123;
     dialog->refresh();
     QCOMPARE(resolution->currentText(), QStringLiteral("300 dpi"));
+    QCOMPARE(paper->currentText(), defaultPaper);
+    settings->load();
+    dialog->refresh();
+    QCOMPARE(resolution->currentText(), QStringLiteral("1200 dpi"));
     QCOMPARE(paper->currentText(), paperName(QStringLiteral("Legal"), 8.5, 14, QStringLiteral("in")));
 }
 
@@ -1165,6 +1244,15 @@ void TestSettingsDialogUi::search_filters_sections_and_tabs_and_marks_matches()
     search->setText(QStringLiteral("autocomplete"));
     QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Editing")));
     QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Autocomplete")));
+
+    search->setText(QStringLiteral("MathML comments"));
+    QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Export")));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Layout")));
+    search->setText(QStringLiteral("LaTeX page numbers"));
+    QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Export")));
+    QVERIFY(checkBoxWithText(dialog, QStringLiteral("Show page numbers"))->autoFillBackground());
+    search->setText(QStringLiteral("MathML page numbers"));
+    QVERIFY(visibleSections(dialog).isEmpty());
 
     search->setText(QStringLiteral("no such setting"));
     QVERIFY(visibleSections(dialog).isEmpty());

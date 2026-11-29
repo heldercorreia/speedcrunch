@@ -97,6 +97,8 @@ public:
         bool currentWindowOnly = false;
         // Adds space above the option, to separate it from the options above.
         bool startsGroup = false;
+        // Starts a named group for this option and the ones below it.
+        QString groupTitle;
         QStringList choices;
         // Choices that only describe a state, such as a custom mix of styles.
         QList<int> unselectableChoices;

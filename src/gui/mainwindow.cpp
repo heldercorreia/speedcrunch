@@ -166,6 +166,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <type_traits>
 #include <vector>
 #ifdef Q_OS_WIN32
 #ifndef NOMINMAX
@@ -7514,11 +7515,35 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
 
     // Export
 
+    const auto exportOption = [this](const QString& id, const QString& label, auto setting,
+                                     const QStringList& choices = QStringList(), int firstValue = 0) {
+        using Value = std::decay_t<decltype(m_settings->*setting)>;
+        Option option;
+        option.kind = choices.isEmpty() ? Kind::Toggle : Kind::Choice;
+        option.id = id;
+        option.label = label;
+        option.choices = choices;
+        option.value = [this, setting, kind = option.kind, firstValue]() {
+            const int index = static_cast<int>(m_settings->*setting) - firstValue;
+            return kind == Kind::Toggle ? QVariant(index != 0) : QVariant(index);
+        };
+        option.apply = [this, setting, firstValue](const QVariant& value) {
+            m_settings->*setting = static_cast<Value>(firstValue + value.toInt());
+            m_settings->save();
+        };
+        return option;
+    };
+    Option exportTitle = exportOption(QStringLiteral("exportTitle"), tr("Show title"), &Settings::exportTitle);
+    exportTitle.groupTitle = tr("PDF, MathML, and LaTeX");
+    Option exportPageNumbers = exportOption(QStringLiteral("exportPageNumbers"), tr("Show page numbers"),
+                                            &Settings::exportPageNumbers);
+    exportPageNumbers.groupTitle = tr("PDF and LaTeX");
     const QList<QPageSize::PageSizeId> paperSizes = PdfExport::paperSizes();
     Option paperSize;
     paperSize.kind = Kind::Choice;
     paperSize.id = QStringLiteral("pdfPaperSize");
     paperSize.label = tr("Paper size");
+    paperSize.groupTitle = QStringLiteral("PDF");
     for (const QPageSize::PageSizeId id : paperSizes)
         paperSize.choices.append(PdfExport::paperSizeName(id));
     paperSize.value = [this, paperSizes]() {
@@ -7554,8 +7579,20 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
         m_settings->save();
     };
 
-    Page pdfPage{QStringLiteral("PDF"), {paperSize, resolution}};
-    pdfPage.id = QStringLiteral("pdf");
+    Page exportLayoutPage{tr("Layout"), {
+        exportTitle,
+        exportOption(QStringLiteral("exportComments"), tr("Comments"), &Settings::exportComments,
+                     {tr("Hidden"), tr("Above calculations"), tr("Below calculations")},
+                     int(Settings::ExportComments::Hidden)),
+        exportOption(QStringLiteral("exportSeparator"), tr("Separator"), &Settings::exportSeparator,
+                     {tr("On"), tr("Off")}, int(Settings::ExportSeparator::On)),
+        exportOption(QStringLiteral("exportSingleLine"), tr("Calculations"), &Settings::exportSingleLine,
+                     {tr("Multiline"), tr("Single line")}),
+        exportPageNumbers,
+        paperSize,
+        resolution
+    }};
+    exportLayoutPage.id = QStringLiteral("exportLayout");
 
     SettingsDialog::Contents contents;
     contents.title = tr("Settings");
@@ -7567,7 +7604,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
         {tr("Editing"), {inputPage, autoCompletionPage}},
         {keypadTitle, {keypadPage}},
         {tr("Appearance"), {themePage, stylePage, historyPage}},
-        {tr("Export"), {pdfPage}},
+        {tr("Export"), {exportLayoutPage}},
         {shortcutsTitle, {shortcutsPage}}
     };
     contents.showHelp = [this]() {

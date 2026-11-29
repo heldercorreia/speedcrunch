@@ -52,6 +52,7 @@ private slots:
     void latex_export_typesets_math_data();
     void latex_export_typesets_math();
     void latex_session_export_writes_document();
+    void mathml_and_latex_follow_export_layout_settings();
     void pdf_session_export_writes_typeset_pages();
     void math_export_stacks_expression_lines();
     void sums_and_products_are_displayed_and_exported();
@@ -102,6 +103,7 @@ private slots:
 void TestDisplayUi::mathml_export_preserves_history_and_math()
 {
     Settings* settings = Settings::instance();
+    settings->exportSingleLine = false;
     settings->colorScheme = QStringLiteral("Custom");
     settings->customColorSchemeJson = themeJsonString(QJsonObject{
         {QStringLiteral("background"), QStringLiteral("#263236")},
@@ -178,6 +180,7 @@ void TestDisplayUi::mathml_export_preserves_history_and_math()
     QCOMPARE(results, 4);
     QCOMPARE(comments, 801);
     QVERIFY(keptNote);
+    QVERIFY(print.indexOf(QStringLiteral("Keep this")) < print.indexOf(QStringLiteral("<math ")));
     QVERIFY(keptApproximateMarker);
     QVERIFY(structuredRootInResult);
     QVERIFY(unitInResult);
@@ -260,6 +263,11 @@ void TestDisplayUi::latex_export_typesets_math()
 
 void TestDisplayUi::latex_session_export_writes_document()
 {
+    Settings* settings = Settings::instance();
+    settings->exportComments = Settings::ExportComments::Below;
+    settings->exportSeparator = Settings::ExportSeparator::Off;
+    settings->exportSingleLine = false;
+
     Session session;
     session.setName(QStringLiteral("Notes & <ideas>"));
     const QString limit = QStringLiteral("lim(sin(x)/x;0;-1)");
@@ -308,6 +316,65 @@ void TestDisplayUi::latex_session_export_writes_document()
     QVERIFY(display.exportLatex().endsWith(QStringLiteral("\\maketitle\n\n\\end{document}\n")));
 }
 
+void TestDisplayUi::mathml_and_latex_follow_export_layout_settings()
+{
+    Session session;
+    session.setName(QStringLiteral("Session title"));
+    const QString source = QStringLiteral("1 / 2");
+    HistoryEntry calculation(source + QStringLiteral(" ? half & half"), Quantity(1));
+    calculation.setRenderedLines({source, QStringLiteral("= 1/2"), QStringLiteral("≈ 0.5")});
+    session.addHistoryEntry(calculation);
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("? just a note"), EvaluationContext{}));
+
+    ResultDisplay display;
+    display.setSession(&session);
+    const QString html = display.exportMathMl(true);
+    const QString latex = display.exportLatex();
+    QCOMPARE(html.count(QStringLiteral("<math ")), 1);
+    QVERIFY(html.contains(QStringLiteral("<h1>Session title</h1>")));
+    QVERIFY(html.contains(QStringLiteral("border-block-start:")));
+    QVERIFY(html.contains(QStringLiteral("class=\"expression\"")));
+    QVERIFY(html.contains(QStringLiteral("<mo>≈</mo>")));
+    const qsizetype htmlComment = html.indexOf(QStringLiteral("half &amp; half"));
+    QVERIFY(htmlComment >= 0 && htmlComment < html.indexOf(QStringLiteral("<math ")));
+    QVERIFY(html.contains(QStringLiteral("just a note")));
+    const QString inlineMath = QStringLiteral("\\frac{1}{2} = \\frac{1}{2} \\approx 0.5");
+    QVERIFY(latex.contains(inlineMath));
+    QCOMPARE(latex.count(QStringLiteral("\\hrule")), 2);
+    QVERIFY(latex.contains(QStringLiteral("\\begin{document}\n\\maketitle\n")));
+    const qsizetype latexComment = latex.indexOf(QStringLiteral("half \\& half"));
+    QVERIFY(latexComment >= 0 && latexComment < latex.indexOf(inlineMath));
+    QVERIFY(latex.contains(QStringLiteral("just a note")));
+
+    Settings* settings = Settings::instance();
+    settings->exportPageNumbers = false;
+    QVERIFY(display.exportLatex().contains(
+        QStringLiteral("\\pagestyle{empty}\n\\maketitle\n\\thispagestyle{empty}\n")));
+
+    settings->exportComments = Settings::ExportComments::Below;
+    settings->exportSingleLine = false;
+    const QString belowMathMl = display.exportMathMl(false);
+    QCOMPARE(belowMathMl.count(QStringLiteral("<math ")), 3);
+    QVERIFY(belowMathMl.indexOf(QStringLiteral("half &amp; half")) > belowMathMl.lastIndexOf(QStringLiteral("</math>")));
+    const QString belowLatex = display.exportLatex();
+    QVERIFY(belowLatex.contains(QStringLiteral("\\end{align*}\n\nhalf \\& half")));
+
+    settings->exportTitle = false;
+    settings->exportComments = Settings::ExportComments::Hidden;
+    settings->exportSeparator = Settings::ExportSeparator::Off;
+    const QString hiddenMathMl = display.exportMathMl(false);
+    QVERIFY(!hiddenMathMl.contains(QStringLiteral("<h1>")));
+    QVERIFY(!hiddenMathMl.contains(QStringLiteral("border-block-start:")));
+    QCOMPARE(hiddenMathMl.count(QStringLiteral("<article>")), 1);
+    QCOMPARE(hiddenMathMl.count(QStringLiteral("class=\"comment\"")), 0);
+    const QString hiddenLatex = display.exportLatex();
+    QVERIFY(!hiddenLatex.contains(QStringLiteral("\\title{")));
+    QVERIFY(!hiddenLatex.contains(QStringLiteral("\\maketitle")));
+    QVERIFY(!hiddenLatex.contains(QStringLiteral("\\hrule")));
+    QVERIFY(!hiddenLatex.contains(QStringLiteral("half")));
+    QVERIFY(!hiddenLatex.contains(QStringLiteral("just a note")));
+}
+
 void TestDisplayUi::pdf_session_export_writes_typeset_pages()
 {
     QVERIFY(MathPreview::hasMathFont());
@@ -338,14 +405,15 @@ void TestDisplayUi::pdf_session_export_writes_typeset_pages()
     ResultDisplay display;
     display.setSession(&session);
     const QString output = qEnvironmentVariable("SPEEDCRUNCH_TEST_PDF_OUTPUT");
-    const auto exportPdf = [&display, &output](QPageSize::PageSizeId size, int resolution) {
+    const auto exportPdf = [&display, &output](QPageSize::PageSizeId size, int resolution,
+                                              const QString& variant = QString()) {
         QBuffer buffer;
         buffer.open(QIODevice::WriteOnly);
         if (!display.exportPdf(&buffer, QPageSize(size), resolution))
             return QByteArray();
         if (!output.isEmpty()) {
-            QFile file(QDir(output).filePath(QStringLiteral("session-%1-%2.pdf")
-                .arg(QPageSize::key(size)).arg(resolution)));
+            QFile file(QDir(output).filePath(QStringLiteral("session-%1-%2%3.pdf")
+                .arg(QPageSize::key(size)).arg(resolution).arg(variant)));
             if (file.open(QIODevice::WriteOnly))
                 file.write(buffer.data());
         }
@@ -377,13 +445,29 @@ void TestDisplayUi::pdf_session_export_writes_typeset_pages()
     QCOMPARE(paperSize(letter), QSize(612, 792));
     QVERIFY(!exportPdf(QPageSize::Letter, 1200).isEmpty());
 
+    Settings* settings = Settings::instance();
+    if (!output.isEmpty()) {
+        settings->exportTitle = false;
+        settings->exportSeparator = Settings::ExportSeparator::Off;
+        settings->exportPageNumbers = false;
+        QVERIFY(!exportPdf(QPageSize::A4, 300, QStringLiteral("-compact")).isEmpty());
+        settings->exportTitle = true;
+        settings->exportSeparator = Settings::ExportSeparator::On;
+        settings->exportPageNumbers = true;
+    }
+
     // Long sessions go on to more pages.
     for (int index = 0; index < 60; ++index) {
         const QString expression = QStringLiteral("sqrt(%1)/(1+%1^2)").arg(index + 2);
-        addCalculation(expression, {expression, QStringLiteral("≈ 0.1")});
+        addCalculation(expression, {expression, QStringLiteral("= 1/3"), QStringLiteral("≈ 0.1")});
     }
     display.setSession(&session);
-    QVERIFY(pageCount(exportPdf(QPageSize::A4, 300)) > 1);
+    settings->exportSingleLine = false;
+    const int multilinePages = pageCount(exportPdf(QPageSize::A4, 300, QStringLiteral("-multiline")));
+    QVERIFY(multilinePages > 1);
+    settings->exportSingleLine = true;
+    const int singleLinePages = pageCount(exportPdf(QPageSize::A4, 300, QStringLiteral("-single-line")));
+    QVERIFY(singleLinePages > 0 && singleLinePages < multilinePages);
 
     // A closed device cannot take the document.
     QBuffer closed;

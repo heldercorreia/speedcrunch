@@ -199,7 +199,12 @@ protected:
     void ensureHistoryBlockIndexCache() const;
 
 private:
+    struct SessionExportEntry {
+        QStringList lines;
+        QStringList comments;
+    };
     QStringList historyLinesForExport(const HistoryEntry&) const;
+    SessionExportEntry sessionExportEntry(const HistoryEntry&, bool includeComments) const;
     Q_DISABLE_COPY(ResultDisplay)
 
     enum HoveredActionBadge {

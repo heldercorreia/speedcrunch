@@ -366,10 +366,10 @@ public:
 
     // A display of its own, for a document: each result starts a new row,
     // aligned at its sign.
-    QString display(const QList<PrintedLine>& lines) const
+    QString display(const QList<PrintedLine>& lines, bool singleLine) const
     {
-        if (lines.size() == 1 && lines.constFirst().relation.isNull())
-            return QStringLiteral("\\[\n") + render(lines.constFirst().math) + QStringLiteral("\n\\]");
+        if (singleLine || (lines.size() == 1 && lines.constFirst().relation.isNull()))
+            return QStringLiteral("\\[\n") + calculation(lines) + QStringLiteral("\n\\]");
         QStringList rows;
         qsizetype next = 0;
         QString left = lines.constFirst().relation.isNull() ? render(lines[next++].math) : QString();
@@ -711,10 +711,10 @@ QString MathExport::expressionLatex(const QStringList& lines, const Evaluator& e
     return expressions.isEmpty() ? QString() : LatexWriter(evaluator).stack(expressions);
 }
 
-QString MathExport::displayedCalculationLatex(const QStringList& lines, const Evaluator& evaluator)
+QString MathExport::displayedCalculationLatex(const QStringList& lines, const Evaluator& evaluator, bool singleLine)
 {
     const QList<PrintedLine> calculation = parseCalculation(lines, evaluator);
-    return calculation.isEmpty() ? QString() : LatexWriter(evaluator).display(calculation);
+    return calculation.isEmpty() ? QString() : LatexWriter(evaluator).display(calculation, singleLine);
 }
 
 QString MathExport::latexText(const QString& text)

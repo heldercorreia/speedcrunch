@@ -387,6 +387,11 @@ Settings::Settings()
     quaternaryResultComplexForm = ComplexForm::Default;
     quinaryComplexNumbers = true;
     quinaryResultComplexForm = ComplexForm::Default;
+    exportTitle = true;
+    exportComments = ExportComments::Above;
+    exportSeparator = ExportSeparator::On;
+    exportSingleLine = true;
+    exportPageNumbers = true;
     pdfResolution = 300;
 
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
@@ -755,6 +760,16 @@ void Settings::load()
     customColorSchemeJson = settings->value(key + QLatin1String("CustomColorSchemeJson"), QString()).toString();
 
     key = KEY + QLatin1String("/Export/");
+    exportTitle = settings->value(key + QLatin1String("ShowTitle"), true).toBool();
+    const int comments = settings->value(key + QLatin1String("Comments"), int(ExportComments::Above)).toInt();
+    exportComments = comments >= int(ExportComments::Hidden) && comments <= int(ExportComments::Below)
+        ? static_cast<ExportComments>(comments) : ExportComments::Above;
+    const int separator = settings->value(key + QLatin1String("Separator"), int(ExportSeparator::On)).toInt();
+    exportSeparator = separator == int(ExportSeparator::Off) ? ExportSeparator::Off : ExportSeparator::On;
+    // The old layout defaults were saved as 0 for comments and separators.
+    const bool oldLayoutDefaults = comments == 0 && separator == 0;
+    exportSingleLine = oldLayoutDefaults || settings->value(key + QLatin1String("SingleLine"), true).toBool();
+    exportPageNumbers = settings->value(key + QLatin1String("ShowPageNumbers"), true).toBool();
     pdfPageSize = settings->value(key + QLatin1String("PdfPageSize"), QString()).toString();
     pdfResolution = settings->value(key + QLatin1String("PdfResolution"), 300).toInt();
 
@@ -907,6 +922,11 @@ void Settings::save()
     settings->setValue(key + QLatin1String("CustomColorSchemeJson"), customColorSchemeJson);
 
     key = KEY + QLatin1String("/Export/");
+    settings->setValue(key + QLatin1String("ShowTitle"), exportTitle);
+    settings->setValue(key + QLatin1String("Comments"), int(exportComments));
+    settings->setValue(key + QLatin1String("Separator"), int(exportSeparator));
+    settings->setValue(key + QLatin1String("SingleLine"), exportSingleLine);
+    settings->setValue(key + QLatin1String("ShowPageNumbers"), exportPageNumbers);
     settings->setValue(key + QLatin1String("PdfPageSize"), pdfPageSize);
     settings->setValue(key + QLatin1String("PdfResolution"), pdfResolution);
 

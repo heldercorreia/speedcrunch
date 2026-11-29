@@ -1000,6 +1000,25 @@ QStringList ResultDisplay::historyLinesForExport(const HistoryEntry& entry) cons
     return renderedHistoryLinesForDisplay(entry, m_session->evaluator());
 }
 
+ResultDisplay::SessionExportEntry ResultDisplay::sessionExportEntry(const HistoryEntry& entry,
+                                                                  bool includeComments) const
+{
+    const QString source = entry.expr();
+    SessionExportEntry result;
+    result.lines = Evaluator::isCommentOnlyExpression(source)
+        ? QStringList{source} : historyLinesForExport(entry);
+    if (includeComments) {
+        for (qsizetype index = 0; index < result.lines.size(); ++index) {
+            QString comment = index == 0 ? MathPreview::commentText(source) : QString();
+            if (comment.isEmpty())
+                comment = MathPreview::commentText(result.lines.at(index));
+            if (!comment.isEmpty())
+                result.comments.append(std::move(comment));
+        }
+    }
+    return result;
+}
+
 void ResultDisplay::rehighlight()
 {
     StartupDiagnostics::AppearanceScope timing("Refresh result highlighting and appearance", this);
