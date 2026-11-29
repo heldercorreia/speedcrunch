@@ -1,0 +1,5 @@
+[theme]
+inherit = "basic"
+stylesheets = ["manual.css"]
+sidebars = []
+pygments_style = { default = "none" }

@@ -721,12 +721,14 @@ void Settings::load()
         editorDisplayStyle = EditorDisplayClassic;
         keypadAppearance = KeypadAppearanceClassic;
         toolTipAppearance = ToolTipAppearanceSystem;
+        manualAppearance = ManualAppearanceSystem;
         // Store the preset now, so that a later launch cannot mistake this
         // file for an existing installation and fall back to Modern.
         settings->setValue(key + QLatin1String("MenuAppearance"), static_cast<int>(menuAppearance));
         settings->setValue(key + QLatin1String("DockAppearance"), static_cast<int>(dockAppearance));
         settings->setValue(key + QLatin1String("StatusBarAppearance"), static_cast<int>(statusBarAppearance));
         settings->setValue(key + QLatin1String("ToolTipAppearance"), static_cast<int>(toolTipAppearance));
+        settings->setValue(key + QLatin1String("ManualAppearance"), static_cast<int>(manualAppearance));
         settings->setValue(key + QLatin1String("EditorDisplayStyle"), static_cast<int>(editorDisplayStyle));
         settings->setValue(key + QLatin1String("KeypadAppearance"), static_cast<int>(keypadAppearance));
     } else {
@@ -742,6 +744,12 @@ void Settings::load()
             == KeypadAppearanceClassic ? KeypadAppearanceClassic : KeypadAppearanceModern;
         toolTipAppearance = settings->value(key + QLatin1String("ToolTipAppearance"), ToolTipAppearanceSpeedCrunch).toInt()
             == ToolTipAppearanceSystem ? ToolTipAppearanceSystem : ToolTipAppearanceSpeedCrunch;
+        // Older settings have no manual style. Follow the docks, so the
+        // Classic, Modern and Hybrid presets stay as they were.
+        const int defaultManualAppearance = dockAppearance == DockAppearanceSystem
+            ? ManualAppearanceSystem : ManualAppearanceSpeedCrunch;
+        manualAppearance = settings->value(key + QLatin1String("ManualAppearance"), defaultManualAppearance).toInt()
+            == ManualAppearanceSystem ? ManualAppearanceSystem : ManualAppearanceSpeedCrunch;
     }
     alignResultsToBottom = settings->value(key + QLatin1String("AlignResultsToBottom"), false).toBool();
     inlineResults = settings->value(key + QLatin1String("InlineResults"), false).toBool();
@@ -892,6 +900,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("DockAppearance"), static_cast<int>(dockAppearance));
     settings->setValue(key + QLatin1String("StatusBarAppearance"), static_cast<int>(statusBarAppearance));
     settings->setValue(key + QLatin1String("ToolTipAppearance"), static_cast<int>(toolTipAppearance));
+    settings->setValue(key + QLatin1String("ManualAppearance"), static_cast<int>(manualAppearance));
     settings->setValue(key + QLatin1String("EditorDisplayStyle"), static_cast<int>(editorDisplayStyle));
     settings->setValue(key + QLatin1String("KeypadAppearance"), static_cast<int>(keypadAppearance));
     settings->setValue(key + QLatin1String("AlignResultsToBottom"), alignResultsToBottom);

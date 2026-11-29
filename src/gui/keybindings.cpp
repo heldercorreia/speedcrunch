@@ -86,6 +86,8 @@ bool isConfigurable(const QString& id)
         QStringLiteral("settingsStatusBarAppearanceSpeedCrunch"),
         QStringLiteral("settingsToolTipAppearanceSystem"),
         QStringLiteral("settingsToolTipAppearanceSpeedCrunch"),
+        QStringLiteral("settingsManualAppearanceSystem"),
+        QStringLiteral("settingsManualAppearanceSpeedCrunch"),
         QStringLiteral("settingsKeypadAppearanceClassic"),
         QStringLiteral("settingsKeypadAppearanceModern"),
         QStringLiteral("settingsEditorDisplayClassic"),

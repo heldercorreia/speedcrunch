@@ -1,0 +1,51 @@
+{#- Layout for the manual that is bundled with SpeedCrunch. QTextBrowser
+    lays out tables well, so the navigation uses them. -#}
+{% extends 'basic/layout.html' %}
+
+{%- block htmltitle %}<title>{{ title|striptags|e }}</title>{%- endblock %}
+{%- block scripts %}{%- endblock %}
+{%- block linktags %}{%- endblock %}
+
+{%- block relbar1 %}
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="{{ pathto(master_doc) }}">{{ shorttitle|e }}</a>
+        {%- for parent in parents %} &#8250; <a href="{{ parent.link|e }}">{{ parent.title }}</a>{% endfor %}
+      </td>
+      <td width="40%" align="right">
+        {%- if prev %}<a href="{{ prev.link|e }}" title="{{ prev.title|striptags|e }}">&#8249; {{ _('Previous') }}</a>&#160;&#160;&#160;{% endif %}
+        {%- if next %}<a href="{{ next.link|e }}" title="{{ next.title|striptags|e }}">{{ _('Next') }} &#8250;</a>&#160;&#160;&#160;{% endif %}
+        <a href="{{ pathto('genindex') }}">{{ _('Index') }}</a>
+      </td>
+    </tr>
+  </table>
+{%- endblock %}
+
+{%- block sidebar1 %}{% endblock %}
+{%- block sidebar2 %}{% endblock %}
+
+{%- block relbar2 %}
+  {%- if prev or next %}
+  <table class="sc-pager" width="100%" cellspacing="0">
+    <tr>
+      <td width="50%" valign="top">
+        {%- if prev %}
+        <span class="sc-pager-label">&#8249; {{ _('Previous') }}</span><br/>
+        <a href="{{ prev.link|e }}">{{ prev.title }}</a>
+        {%- endif %}
+      </td>
+      <td width="50%" align="right" valign="top">
+        {%- if next %}
+        <span class="sc-pager-label">{{ _('Next') }} &#8250;</span><br/>
+        <a href="{{ next.link|e }}">{{ next.title }}</a>
+        {%- endif %}
+      </td>
+    </tr>
+  </table>
+  {%- endif %}
+{%- endblock %}
+
+{%- block footer %}
+  <p class="footer">&#169; {{ copyright }}</p>
+{%- endblock %}

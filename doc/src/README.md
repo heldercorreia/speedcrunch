@@ -1,7 +1,14 @@
 # HTML Manual
 The SpeedCrunch manual and website is made using [Sphinx](http://sphinx-doc.org). It can be built either as a manual bundled
-with the application, using a stripped-down theme for use with QtHelp and QTextBrowser, or as the full website with a more
-complete theme.
+with the application, using the theme in `themes/speedcrunch` for use with QtHelp and QTextBrowser, or as the full website
+with a more complete theme.
+
+## Bundled manual theme
+QTextBrowser supports only part of HTML and CSS. The `sc_manual_html` extension puts examples, notes and function
+signatures in one-cell tables, because only table cells can have padding, borders and backgrounds. The style sheet in
+`themes/speedcrunch/static/manual.css` writes colors as `var(--name)`. The manual window replaces each name with a color
+from the app's palette and color scheme, so the manual follows the app's theme. The `:root` rule holds light colors for
+web browsers.
 
 ## Important Tasks
 * `build-bundled` - build all language versions of the bundled manual in the `_build-bundled` directory. This build can
@@ -13,11 +20,10 @@ complete theme.
 
 ## Dependencies
 Building the docs requires additional dependencies:
-- [Sphinx](http://sphinx-doc.org) 3.0 or later
+- [Sphinx](http://sphinx-doc.org) 7.3 or later
 - [the Qt help builder extension](https://github.com/sphinx-doc/sphinxcontrib-qthelp) 1.0 or later
 
 Building the bundled docs requires:
-- the Quark theme (already bundled as an extension for convenience)
 - [qhelpgenerator](https://doc.qt.io/qt-6/qthelp-framework.html) matching the Qt version used to build SpeedCrunch
 
 Building the website requires:

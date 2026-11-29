@@ -544,6 +544,8 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("settingsStatusBarAppearanceSpeedCrunch"),
              QStringLiteral("settingsToolTipAppearanceSystem"),
              QStringLiteral("settingsToolTipAppearanceSpeedCrunch"),
+             QStringLiteral("settingsManualAppearanceSystem"),
+             QStringLiteral("settingsManualAppearanceSpeedCrunch"),
              QStringLiteral("settingsKeypadAppearanceClassic"),
              QStringLiteral("settingsKeypadAppearanceModern"),
              QStringLiteral("settingsEditorDisplayClassic"),

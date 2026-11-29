@@ -99,6 +99,8 @@ inline void resetSettings()
                        int(Settings::StatusBarAppearanceSpeedCrunch));
     persisted.setValue(display + QStringLiteral("ToolTipAppearance"),
                        int(Settings::ToolTipAppearanceSpeedCrunch));
+    persisted.setValue(display + QStringLiteral("ManualAppearance"),
+                       int(Settings::ManualAppearanceSpeedCrunch));
     persisted.setValue(display + QStringLiteral("EditorDisplayStyle"), int(Settings::EditorDisplayModern));
     persisted.setValue(display + QStringLiteral("KeypadAppearance"), int(Settings::KeypadAppearanceModern));
     persisted.sync();

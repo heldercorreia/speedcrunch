@@ -70,6 +70,11 @@ public:
         ToolTipAppearanceSpeedCrunch = 1
     };
 
+    enum ManualAppearance {
+        ManualAppearanceSystem = 0,
+        ManualAppearanceSpeedCrunch = 1
+    };
+
     enum EditorDisplayStyle {
         EditorDisplayModern = 0,
         EditorDisplayClassic = 1
@@ -253,6 +258,7 @@ public:
     DockAppearance dockAppearance;
     StatusBarAppearance statusBarAppearance;
     ToolTipAppearance toolTipAppearance;
+    ManualAppearance manualAppearance;
     EditorDisplayStyle editorDisplayStyle;
     bool alignResultsToBottom; // Keep short history just above the editor.
     bool inlineResults; // Show each calculation on one row.

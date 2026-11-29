@@ -66,13 +66,19 @@ class SpeedCrunchLexer(RegexLexer):
             (r'(\*\*|<<|>>|->|[+\-*/%=^!~\\&|:\'"°⋅⁻])', Operator),
             # keyword operators
             (words(['in']), Operator.Word),
+            # units, like the editor colours them
+            (r'\[', Name.Other, 'unit'),
+            # argument separators
+            (r';', Punctuation.Marker),
             # additional punctuation
-            (r'[\[\]();]', Punctuation),
+            (r'[\]()]', Punctuation),
 
             # built-in constants
             (words(CONSTANTS), Name.Constant),
             # built-in functions
             # (words(FUNCTIONS), Name.Builtin),
+            # identifiers followed by a parenthesis are function calls
+            (r'([^\W\d]|\$)([\w$⁻⁰¹²³⁴⁵⁶⁷⁸⁹])*(?=\s*\()', Name.Function),
             # any other identifiers
             (r'([^\W\d]|\$)([\w$⁻⁰¹²³⁴⁵⁶⁷⁸⁹])*', Name),
 
@@ -96,6 +102,11 @@ class SpeedCrunchLexer(RegexLexer):
             (r'\s+', Text),
             # keep docs builds resilient when examples contain newer symbols.
             (r'.', Text),
+        ],
+        str('unit'): [
+            (r'\]', Name.Other, '#pop'),
+            (r'\n', Text, '#pop'),
+            (r'[^\]\n]+', Name.Other),
         ],
     }
 

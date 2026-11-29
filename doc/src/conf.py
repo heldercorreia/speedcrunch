@@ -19,7 +19,6 @@ import re
 
 DOC_ROOT = os.path.abspath(os.path.dirname(__file__))
 EXTENSIONS_DIR = os.path.join(DOC_ROOT, 'extensions')
-VENDORED_QUARK_DIR = os.path.join(EXTENSIONS_DIR, 'quark-sphinx-theme-0.6.0')
 
 LANGUAGES = {
     'en_US': 'English'
@@ -38,19 +37,19 @@ gettext_additional_targets = ['index']
 gettext_compact = True
 
 # If your documentation needs a minimal Sphinx version, state it here.
-needs_sphinx = '3.0'
+# The bundled manual's theme uses a theme.toml file.
+needs_sphinx = '7.3'
 
 # Add any Sphinx extension module names here, as strings. They can be
 # extensions coming with Sphinx (named 'sphinx.ext.*') or your custom
 # ones.
-sys.path.insert(0, VENDORED_QUARK_DIR)
 sys.path.insert(0, EXTENSIONS_DIR)
 
 extensions = ['speedcrunch_domain', 'sc_lexer']
 primary_domain = 'sc'
 
 if bundled:
-    extensions.append('quark_sphinx_theme.ext.html_compat')
+    extensions.append('sc_manual_html')
 
 
 # The suffix(es) of source filenames.
@@ -136,12 +135,10 @@ todo_include_todos = True
 # a list of builtin themes.
 
 if bundled:
-    import quark_sphinx_theme
-    html_theme_path = [quark_sphinx_theme.get_path()]
-    html_theme = qthelp_theme = 'quark'
-    html_theme_options = qthelp_theme_options = {
-        'headerlink_color': 'transparent',
-    }
+    html_theme_path = ['themes']
+    html_theme = qthelp_theme = 'speedcrunch'
+    html_short_title = 'SpeedCrunch Manual'
+    html_permalinks = False
 else:
     import sphinx_bootstrap_theme
     html_baseurl = 'https://www.speedcrunch.org/'

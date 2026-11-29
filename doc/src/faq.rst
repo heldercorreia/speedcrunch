@@ -133,24 +133,20 @@ Basic calculations
 How do I calculate something?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Type the expression and press **Enter**. For example:
+Type the expression and press **Enter**. For example::
 
-.. parsed-literal::
-
-   ``54*(4.514 - 5.7)``
-   ``= -64.044``
+   54*(4.514 - 5.7)
+   = -64.044
 
 .. _faq-function-arguments:
 
 Why do I get an error when I use a comma between function arguments?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-SpeedCrunch uses a **semicolon** (``;``) to separate arguments, not a comma:
+SpeedCrunch uses a **semicolon** (``;``) to separate arguments, not a comma::
 
-.. parsed-literal::
-
-   ``average(12; 34; 56)``
-   ``= 34``
+   average(12; 34; 56)
+   = 34
 
 The comma can be a decimal separator, so it cannot also separate arguments.
 
@@ -159,14 +155,12 @@ The comma can be a decimal separator, so it cannot also separate arguments.
 How do I use the previous result?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use ``ans``. It always holds the last result:
+Use ``ans``. It always holds the last result::
 
-.. parsed-literal::
-
-   ``2+3``
-   ``= 5``
-   ``7*ans``
-   ``= 35``
+   2+3
+   = 5
+   7*ans
+   = 35
 
 **Tip:** Turn on :menuselection:`Settings... --> Editing --> Input --> Auto-insert ans`.
 Then, if you start a new line with an operator such as ``+``, ``-``, ``*`` or ``/``,
@@ -205,25 +199,21 @@ How does percent work?
 ~~~~~~~~~~~~~~~~~~~~~~
 
 ``%`` divides by 100. With ``+`` and ``-``, the percentage is taken from the number
-on the left:
+on the left::
 
-.. parsed-literal::
-
-   ``1000 + 12%   = 1120``
-   ``1000 - 12%   = 880``
-   ``1000 * 12%   = 120``
+   1000 + 12%   = 1120
+   1000 - 12%   = 880
+   1000 * 12%   = 120
 
 .. _faq-comments:
 
 How do I write a comment?
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use a question mark. Everything after ``?`` is ignored:
+Use a question mark. Everything after ``?`` is ignored::
 
-.. parsed-literal::
-
-   ``1 + 2 ? simple sum``
-   ``? this whole line is a comment``
+   1 + 2 ? simple sum
+   ? this whole line is a comment
 
 .. _faq-large-and-small-numbers:
 
@@ -260,12 +250,10 @@ How do I get results as fractions?
 
 Choose **Rational** notation in the status bar or in
 **Settings... → Results → Format**. Or use ``rat()`` for a single
-result:
+result::
 
-.. parsed-literal::
-
-   ``rat(0.75)``
-   ``= 3/4``
+   rat(0.75)
+   = 3/4
 
 In Rational mode, common trigonometric results are shown in exact form, such
 as ``pi/2`` or ``√(2)/2``.
@@ -347,14 +335,12 @@ Variables, functions and units
 How do I save a value in a variable?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use ``name = value``:
+Use ``name = value``::
 
-.. parsed-literal::
-
-   ``mass = 120``
-   ``g = 9.81``
-   ``weight = mass*g``
-   ``= 1177.2``
+   mass = 120
+   g = 9.81
+   weight = mass*g
+   = 1177.2
 
 You can add a description with ``?``: ``g = 9.81 ? gravity``.
 
@@ -363,11 +349,11 @@ You can add a description with ``?``: ``g = 9.81 ? gravity``.
 How do I create my own function?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. parsed-literal::
+::
 
-   ``f(x) = 5*x + 8``
-   ``f(5)``
-   ``= 33``
+   f(x) = 5*x + 8
+   f(5)
+   = 33
 
 For more parameters, use semicolons: ``f(x; y) = x*y + x``.
 
@@ -394,12 +380,10 @@ the dialog stays open, so you can correct the line.
 How do I use units?
 ~~~~~~~~~~~~~~~~~~~
 
-Put units in square brackets after a number:
+Put units in square brackets after a number::
 
-.. parsed-literal::
-
-   ``5[ft]``
-   ``= 1.524 m``
+   5[ft]
+   = 1.524 m
 
 .. _faq-unit-brackets:
 
@@ -445,13 +429,11 @@ Can I turn the brackets off and use the old 0.12 style?
 
 No, there is no option for this. But you can get close with your own
 variables. Open **Settings... → User Definitions** and add the units you use
-often, one per line:
+often, one per line::
 
-.. parsed-literal::
-
-   ``km = 1[km]``
-   ``h = 1[h]``
-   ``kg = 1[kg]``
+   km = 1[km]
+   h = 1[h]
+   kg = 1[kg]
 
 Now ``100 km / (2 h)`` works without brackets. Results are shown in SI units,
 so this gives ``13.8888… m/s``. To get another unit, you still need brackets
@@ -467,15 +449,13 @@ new features or fixes.
 How do I convert between units?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use ``->`` or ``in``:
+Use ``->`` or ``in``::
 
-.. parsed-literal::
+   10[kn] -> [km/h]
+   = 18.52 km/h
 
-   ``10[kn] -> [km/h]``
-   ``= 18.52 km/h``
-
-   ``77[°F] in [°C]``
-   ``= 25 °C``
+   77[°F] in [°C]
+   = 25 °C
 
 .. _faq-incompatible-units:
 
@@ -498,22 +478,18 @@ meters, write ``2[m^2]``. SpeedCrunch rejects ``2[m]^2`` because it is not clear
 Can I create my own units?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes. Put the new name in brackets on the left:
+Yes. Put the new name in brackets on the left::
 
-.. parsed-literal::
-
-   ``[earth_radius] = 6371[km]``
-   ``1[au] in [earth_radius]``
+   [earth_radius] = 6371[km]
+   1[au] in [earth_radius]
 
 This is very useful for units that SpeedCrunch does not have. For example, to
-convert car fuel use from miles per gallon to liters per 100 km:
+convert car fuel use from miles per gallon to liters per 100 km::
 
-.. parsed-literal::
-
-   ``[mpg] = 1[mi/gal_us]``
-   ``[L100km] = 1[L] / 100[km]``
-   ``1 / (40[mpg]) -> [L100km]``
-   ``= 5.88036458333333333333 L100km``
+   [mpg] = 1[mi/gal_us]
+   [L100km] = 1[L] / 100[km]
+   1 / (40[mpg]) -> [L100km]
+   = 5.88036458333333333333 L100km
 
 To keep your units in every session, add them to
 **Settings... → User Definitions**.
@@ -536,24 +512,20 @@ How do I switch between degrees and radians?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Use the angle selector in the status bar, or **Settings... → Numbers & Angles → Angle mode**. You can
-also write the unit in the expression. Then the angle mode does not matter:
+also write the unit in the expression. Then the angle mode does not matter::
 
-.. parsed-literal::
-
-   ``cos(180[deg])``
-   ``= -1``
+   cos(180[deg])
+   = -1
 
 .. _faq-complex-numbers:
 
 Does SpeedCrunch support complex numbers?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes, always. Use ``i`` or ``j``:
+Yes, always. Use ``i`` or ``j``::
 
-.. parsed-literal::
-
-   ``(5+3j)/(8-2j)``
-   ``= 0.5+0.5j``
+   (5+3j)/(8-2j)
+   = 0.5+0.5j
 
 Note: ``5j`` means ``5*j``, but ``j5`` is a variable name. You can change the
 symbol and the display form (rectangular, polar, and so on) in
@@ -574,34 +546,28 @@ Why does ``mod()`` give a wrong result with a large power?
 
 The power is calculated first, and it can have more digits than SpeedCrunch
 can store (see :ref:`faq-precision`). For example, ``3^233`` has 112 digits, so
-the last digits are lost and the remainder is wrong:
+the last digits are lost and the remainder is wrong::
 
-.. parsed-literal::
-
-   ``mod(3^233; 353)``
-   ``= 99``
+   mod(3^233; 353)
+   = 99
 
 Use ``powmod(base; exponent; modulo)`` instead. It never builds the full power,
-so the result is exact:
+so the result is exact::
 
-.. parsed-literal::
-
-   ``powmod(3; 233; 353)``
-   ``= 248``
+   powmod(3; 233; 353)
+   = 248
 
 .. _faq-number-bases:
 
 How do I use binary, octal and hexadecimal numbers?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use a prefix: ``0b`` for binary, ``0o`` for octal, and ``0x`` or ``#`` for hex:
+Use a prefix: ``0b`` for binary, ``0o`` for octal, and ``0x`` or ``#`` for hex::
 
-.. parsed-literal::
-
-   ``0xFF + 0b101``
-   ``= 260``
-   ``hex(255)``
-   ``= 0xFF``
+   0xFF + 0b101
+   = 260
+   hex(255)
+   = 0xFF
 
 Bitwise operators also work: ``&`` (and), ``|`` (or), ``~`` (not), ``<<`` and ``>>``
 (shifts). The **Bit Field** panel (**Ctrl+8**) lets you click single bits.
@@ -620,12 +586,10 @@ complement. Use ``mask()`` to get the two's complement form, for example
 Can I calculate with time and angles in minutes and seconds?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes. Use ``:`` for time and ``°`` for angles. Minutes can be more than 60:
+Yes. Use ``:`` for time and ``°`` for angles. Minutes can be more than 60::
 
-.. parsed-literal::
-
-   ``12:90``
-   ``= 13:30:00``
+   12:90
+   = 13:30:00
 
 **Tip:** Type ``@`` to get the ``°`` sign.
 
@@ -635,26 +599,22 @@ Does it have statistics functions?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Yes, for example ``average``, ``median``, ``stdevs``, ``stdevp``, ``vars``, ``ncr``,
-``npr``, ``binompmf`` and ``poicdf``. To sum an expression, use ``sum``:
+``npr``, ``binompmf`` and ``poicdf``. To sum an expression, use ``sum``::
 
-.. parsed-literal::
-
-   ``sum(1; 10; 2+n)``
-   ``= 75``
+   sum(1; 10; 2+n)
+   = 75
 
 .. _faq-lists-and-matrices:
 
 Can I work with lists and matrices?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes. Use braces and semicolons:
+Yes. Use braces and semicolons::
 
-.. parsed-literal::
-
-   ``det({{1; 2}; {3; 4}})``
-   ``= -2``
-   ``{1; 2; 3} + {4; 5; 6}``
-   ``= {5; 7; 9}``
+   det({{1; 2}; {3; 4}})
+   = -2
+   {1; 2; 3} + {4; 5; 6}
+   = {5; 7; 9}
 
 Other functions include ``dot``, ``cross``, ``inv``, ``transpose`` and ``rank``.
 

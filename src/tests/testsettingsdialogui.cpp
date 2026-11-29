@@ -479,6 +479,7 @@ void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()
     settings->dockAppearance = Settings::DockAppearanceSystem;
     settings->statusBarAppearance = Settings::StatusBarAppearanceSystem;
     settings->toolTipAppearance = Settings::ToolTipAppearanceSystem;
+    settings->manualAppearance = Settings::ManualAppearanceSystem;
     settings->keypadAppearance = Settings::KeypadAppearanceClassic;
     settings->editorDisplayStyle = Settings::EditorDisplayClassic;
     MainWindow window(false);
@@ -489,9 +490,13 @@ void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()
     QComboBox* menus = comboForLabel(dialog, QStringLiteral("Menus"));
     QComboBox* docks = comboForLabel(dialog, QStringLiteral("Docks"));
     QComboBox* keypad = comboForLabel(dialog, QStringLiteral("Keypad"));
-    QVERIFY(preset && menus && docks && keypad);
+    QComboBox* manual = comboForLabel(dialog, QStringLiteral("User manual"));
+    QVERIFY(preset && menus && docks && keypad && manual);
+    QCOMPARE(manual->count(), 2);
+    QCOMPARE(manual->itemText(0), QStringLiteral("System"));
+    QCOMPARE(manual->itemText(1), QStringLiteral("SpeedCrunch Theme"));
     // The preset and all of its parts are on one tab.
-    for (QComboBox* combo : {menus, docks, keypad})
+    for (QComboBox* combo : {menus, docks, keypad, manual})
         QCOMPARE(combo->parentWidget()->parentWidget(), preset->parentWidget()->parentWidget());
     QCOMPARE(preset->currentText(), QStringLiteral("Classic"));
     QCOMPARE(menus->currentText(), QStringLiteral("System"));
@@ -499,6 +504,7 @@ void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()
     preset->setCurrentIndex(preset->findText(QStringLiteral("Modern")));
     QCOMPARE(menus->currentText(), QStringLiteral("SpeedCrunch Theme"));
     QCOMPARE(docks->currentText(), QStringLiteral("SpeedCrunch Theme"));
+    QCOMPARE(manual->currentText(), QStringLiteral("SpeedCrunch Theme"));
     QCOMPARE(keypad->currentText(), QStringLiteral("Modern"));
     QCOMPARE(settings->menuAppearance, Settings::MenuAppearanceSystem);
 
@@ -506,15 +512,25 @@ void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()
     QCOMPARE(preset->currentText(), QStringLiteral("Custom"));
     menus->setCurrentIndex(menus->findText(QStringLiteral("System")));
     keypad->setCurrentIndex(keypad->findText(QStringLiteral("Classic")));
+    manual->setCurrentIndex(manual->findText(QStringLiteral("System")));
     for (const QString& label : {QStringLiteral("Input and results"), QStringLiteral("Status bar"),
                                  QStringLiteral("Tooltips")})
         comboForLabel(dialog, label)->setCurrentIndex(0);
     QCOMPARE(preset->currentText(), QStringLiteral("Classic"));
+    // Hybrid themes the docks and the user manual.
     docks->setCurrentIndex(docks->findText(QStringLiteral("SpeedCrunch Theme")));
+    QCOMPARE(preset->currentText(), QStringLiteral("Custom"));
+    manual->setCurrentIndex(manual->findText(QStringLiteral("SpeedCrunch Theme")));
     QCOMPARE(preset->currentText(), QStringLiteral("Hybrid"));
+    preset->setCurrentIndex(preset->findText(QStringLiteral("Classic")));
+    QCOMPARE(manual->currentText(), QStringLiteral("System"));
+    preset->setCurrentIndex(preset->findText(QStringLiteral("Hybrid")));
+    QCOMPARE(manual->currentText(), QStringLiteral("SpeedCrunch Theme"));
+    QCOMPARE(menus->currentText(), QStringLiteral("System"));
 
     dialogButton(dialog, QDialogButtonBox::Apply)->click();
     QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSpeedCrunch);
+    QCOMPARE(settings->manualAppearance, Settings::ManualAppearanceSpeedCrunch);
     QCOMPARE(settings->menuAppearance, Settings::MenuAppearanceSystem);
     QVERIFY(actionWithId(window, QStringLiteral("settingsAppearancePresetHybrid"))->isChecked());
     QCOMPARE(preset->currentText(), QStringLiteral("Hybrid"));

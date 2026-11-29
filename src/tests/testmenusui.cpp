@@ -2,8 +2,75 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "core/manualserver.h"
+
+#include <QRegularExpression>
+#include <QScrollBar>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTextTable>
 
 using namespace MainWindowTestHelpers;
+
+namespace {
+
+ManualWindow* openManual(MainWindow& window)
+{
+    if (!QMetaObject::invokeMethod(&window, "showManualWindow"))
+        return nullptr;
+    // A closed manual stays a top-level widget until its deferred delete.
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        auto* manual = qobject_cast<ManualWindow*>(widget);
+        if (manual != nullptr && manual->isVisible())
+            return manual;
+    }
+    return nullptr;
+}
+
+struct ManualExampleColors {
+    bool foundExample = false;
+    bool foundResultColor = false;
+};
+
+// Looks for an example box with the given fill, and for result text in it.
+ManualExampleColors manualExampleColors(const ManualWindow* manual, const QColor& fill,
+                                        const QColor& resultColor)
+{
+    ManualExampleColors found;
+    const QTextDocument* document = manual->document();
+    for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
+        QTextCursor cursor(block);
+        QTextTable* table = cursor.currentTable();
+        if (table == nullptr
+            || table->cellAt(cursor).format().background().color().name() != fill.name())
+            continue;
+        found.foundExample = true;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().foreground().color().name() == resultColor.name())
+                found.foundResultColor = true;
+        }
+    }
+    return found;
+}
+
+QAction* manualTestAction(MainWindow& window, const QString& id)
+{
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->property("keyBindingId").toString() == id)
+            return action;
+    }
+    return nullptr;
+}
+
+QColor schemeShade(const QString& schemeName, int shade)
+{
+    const QColor base = ColorScheme::loadByName(schemeName).colorForRole(ColorScheme::Background);
+    return generateOklchShades(base, UiConfig::Shade600 + 1, themePolarityForBackground(base))
+        .value(shade);
+}
+
+} // namespace
 
 class TestMenusUi : public QObject {
     Q_OBJECT
@@ -12,6 +79,13 @@ private slots:
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
     void help_menu_opens_manual_faq();
+    void manual_style_variables_fall_back_to_style_sheet_defaults();
+    void manual_style_sheet_gets_every_color_from_the_app();
+    void manual_follows_color_scheme_and_manual_appearance_data();
+    void manual_follows_color_scheme_and_manual_appearance();
+    void manual_follows_color_scheme_changes();
+    void manual_follows_style_presets_not_docks();
+    void manual_window_fits_its_text_column();
     void menu_title_changes_keep_overflow_receivers_valid();
     void menu_bar_keeps_themed_contrast_with_platform_palette_data();
     void menu_bar_keeps_themed_contrast_with_platform_palette();
@@ -86,6 +160,212 @@ void TestMenusUi::help_menu_opens_manual_faq()
     faq->trigger();
     QVERIFY(manual);
     QCOMPARE(manual->source().fileName(), QStringLiteral("faq.html"));
+}
+
+void TestMenusUi::manual_style_variables_fall_back_to_style_sheet_defaults()
+{
+    const QString styleSheet = QStringLiteral(
+        ":root {\n"
+        "    --text: #111111;\n"
+        "    --link: #0000ff;\n"
+        "}\n"
+        "body { color: var(--text); }\n"
+        "a { color: var( --link ); }\n"
+        "p { color: var(--missing); }\n");
+    const QString resolved = ManualWindow::resolveStyleVariables(
+        styleSheet, {{QStringLiteral("link"), QStringLiteral("#ff0000")}});
+    QVERIFY(!resolved.contains(QStringLiteral(":root")));
+    QVERIFY(!resolved.contains(QStringLiteral("var(")));
+    QVERIFY(resolved.contains(QStringLiteral("body { color: #111111; }")));
+    QVERIFY(resolved.contains(QStringLiteral("a { color: #ff0000; }")));
+    QVERIFY(resolved.contains(QStringLiteral("p { color: ; }")));
+}
+
+void TestMenusUi::manual_style_sheet_gets_every_color_from_the_app()
+{
+    ManualServer* server = ManualServer::instance();
+    const QUrl home = server->homePage();
+    QVERIFY(home.isValid());
+    const QString styleSheet =
+        QString::fromUtf8(server->fileData(home.resolved(QUrl(QStringLiteral("_static/manual.css")))));
+    QVERIFY(styleSheet.contains(QStringLiteral("var(--page-bg)")));
+
+    ManualWindow::ThemeColors colors;
+    colors.background = QColor(QStringLiteral("#20242b"));
+    colors.foreground = QColor(QStringLiteral("#e6e6e6"));
+    colors.link = QColor(QStringLiteral("#61afef"));
+    colors.exampleBackground = QColor(QStringLiteral("#282c34"));
+    colors.exampleForeground = QColor(QStringLiteral("#abb2bf"));
+    const QHash<QString, QString> variables = ManualWindow::styleVariables(colors, QApplication::font());
+    // Skip the comment at the top, which mentions var(--name).
+    const QString rules = styleSheet.mid(styleSheet.indexOf(QStringLiteral("*/")));
+    static const QRegularExpression reference(QStringLiteral(R"(var\(--([a-z0-9-]+)\))"));
+    QStringList names;
+    for (auto it = reference.globalMatch(rules); it.hasNext();)
+        names.append(it.next().captured(1));
+    QVERIFY(names.contains(QStringLiteral("sc-result")));
+    for (const QString& name : names)
+        QVERIFY2(!variables.value(name).isEmpty(), qPrintable(name));
+}
+
+void TestMenusUi::manual_follows_color_scheme_and_manual_appearance_data()
+{
+    QTest::addColumn<QString>("schemeName");
+    QTest::addColumn<int>("manualAppearance");
+    QTest::newRow("One Dark, SpeedCrunch Theme")
+        << QStringLiteral("One Dark") << int(Settings::ManualAppearanceSpeedCrunch);
+    QTest::newRow("Solarized Light, SpeedCrunch Theme")
+        << QStringLiteral("Solarized Light") << int(Settings::ManualAppearanceSpeedCrunch);
+    QTest::newRow("One Dark, System")
+        << QStringLiteral("One Dark") << int(Settings::ManualAppearanceSystem);
+}
+
+void TestMenusUi::manual_follows_color_scheme_and_manual_appearance()
+{
+    QFETCH(QString, schemeName);
+    QFETCH(int, manualAppearance);
+    Settings* settings = Settings::instance();
+    settings->colorScheme = schemeName;
+    settings->manualAppearance = static_cast<Settings::ManualAppearance>(manualAppearance);
+    const bool systemDocks = settings->manualAppearance == Settings::ManualAppearanceSystem;
+
+    MainWindow window;
+    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(manual);
+    const auto closeManual = qScopeGuard([&manual]() {
+        if (manual)
+            manual->close();
+    });
+
+    const QColor pageFill = systemDocks
+        ? MenuStyle::systemPalette(manual).color(QPalette::Base)
+        : schemeShade(schemeName, UiConfig::DockBackgroundShade);
+    QCOMPARE(manual->palette().color(QPalette::Base).name(), pageFill.name());
+    QCOMPARE(manual->themeColors().background.name(), pageFill.name());
+    const QString scrollBarStyle = manual->verticalScrollBar()->styleSheet();
+    if (systemDocks)
+        QVERIFY(scrollBarStyle.isEmpty());
+    else
+        QVERIFY(scrollBarStyle.contains(pageFill.name()));
+
+    // Examples look like the result display with every manual appearance.
+    manual->openPage(manual->source().resolved(QUrl(QStringLiteral("userguide/first_steps.html"))));
+    QCOMPARE(manual->source().fileName(), QStringLiteral("first_steps.html"));
+    const QColor exampleFill = schemeShade(schemeName, UiConfig::ResultDisplayShade);
+    const QColor resultColor = ColorScheme::loadByName(schemeName).colorForRole(ColorScheme::Result);
+    const ManualExampleColors examples = manualExampleColors(manual, exampleFill, resultColor);
+    QVERIFY(examples.foundExample);
+    QVERIFY(examples.foundResultColor);
+}
+
+void TestMenusUi::manual_follows_color_scheme_changes()
+{
+    Settings* settings = Settings::instance();
+    settings->colorScheme = QStringLiteral("One Dark");
+    settings->manualAppearance = Settings::ManualAppearanceSpeedCrunch;
+
+    MainWindow window;
+    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(manual);
+    const auto closeManual = qScopeGuard([&manual]() {
+        if (manual)
+            manual->close();
+    });
+    manual->openPage(manual->source().resolved(QUrl(QStringLiteral("userguide/first_steps.html"))));
+    QVERIFY(manualExampleColors(manual, schemeShade(QStringLiteral("One Dark"), UiConfig::ResultDisplayShade),
+                                QColor(QStringLiteral("#98c379"))).foundExample);
+
+    const QString lightScheme = QStringLiteral("Solarized Light");
+    settings->colorScheme = lightScheme;
+    window.colorSchemeChanged();
+    QCOMPARE(manual->palette().color(QPalette::Base).name(),
+             schemeShade(lightScheme, UiConfig::DockBackgroundShade).name());
+    // The page loads its style sheet again with the new colors.
+    QCOMPARE(manual->source().fileName(), QStringLiteral("first_steps.html"));
+    const ManualExampleColors examples = manualExampleColors(
+        manual, schemeShade(lightScheme, UiConfig::ResultDisplayShade),
+        ColorScheme::loadByName(lightScheme).colorForRole(ColorScheme::Result));
+    QVERIFY(examples.foundExample);
+    QVERIFY(examples.foundResultColor);
+}
+
+void TestMenusUi::manual_follows_style_presets_not_docks()
+{
+    const QString schemeName = QStringLiteral("One Dark");
+    Settings* settings = Settings::instance();
+    settings->colorScheme = schemeName;
+    MainWindow window;
+    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(manual);
+    const auto closeManual = qScopeGuard([&manual]() {
+        if (manual)
+            manual->close();
+    });
+    const QColor themedPage = schemeShade(schemeName, UiConfig::DockBackgroundShade);
+    const auto presetAction = [&window](const char* id) {
+        QAction* action = manualTestAction(window, QString::fromLatin1(id));
+        if (action == nullptr)
+            qFatal("Missing action %s", id);
+        return action;
+    };
+    QVERIFY(presetAction("settingsAppearancePresetModern")->isChecked());
+    QCOMPARE(manual->palette().color(QPalette::Base).name(), themedPage.name());
+
+    // Classic uses the system colors for the page.
+    presetAction("settingsAppearancePresetClassic")->trigger();
+    QCOMPARE(settings->manualAppearance, Settings::ManualAppearanceSystem);
+    QCOMPARE(manual->palette().color(QPalette::Base).name(),
+             MenuStyle::systemPalette(manual).color(QPalette::Base).name());
+    QVERIFY(manual->verticalScrollBar()->styleSheet().isEmpty());
+
+    // Hybrid keeps the SpeedCrunch theme for the user manual.
+    presetAction("settingsAppearancePresetHybrid")->trigger();
+    QCOMPARE(settings->manualAppearance, Settings::ManualAppearanceSpeedCrunch);
+    QCOMPARE(manual->palette().color(QPalette::Base).name(), themedPage.name());
+
+    // The docks have their own choice now.
+    presetAction("settingsDockAppearanceSystem")->trigger();
+    QCOMPARE(manual->palette().color(QPalette::Base).name(), themedPage.name());
+    presetAction("settingsManualAppearanceSystem")->trigger();
+    QCOMPARE(manual->palette().color(QPalette::Base).name(),
+             MenuStyle::systemPalette(manual).color(QPalette::Base).name());
+    QVERIFY(presetAction("settingsAppearancePresetClassic")->isChecked());
+}
+
+void TestMenusUi::manual_window_fits_its_text_column()
+{
+    Settings* settings = Settings::instance();
+    const auto restoreSettings = qScopeGuard([settings]() {
+        settings->windowPositionSave = false;
+        settings->manualWindowGeometry.clear();
+    });
+    // Remember the manual's size when it closes.
+    settings->windowPositionSave = true;
+    settings->manualWindowGeometry.clear();
+    MainWindow window;
+    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(manual);
+    const auto closeManual = qScopeGuard([&manual]() {
+        if (manual)
+            manual->close();
+    });
+    const int preferred = manual->preferredWidth();
+    QCOMPARE(manual->width(), preferred);
+    QVERIFY(preferred < 900);
+    // The text column fills the window, with only a small margin. Until the
+    // scroll bar shows, its space adds to the margins.
+    const qreal margin = manual->document()->rootFrame()->frameFormat().leftMargin();
+    QVERIFY(margin <= QFontMetricsF(manual->font()).averageCharWidth() * 2.5
+                          + manual->verticalScrollBar()->sizeHint().width());
+
+    // A saved window that is wider than the text column opens narrower.
+    manual->resize(preferred + 400, 500);
+    QCOMPARE(manual->width(), preferred + 400);
+    manual->close();
+    QTRY_VERIFY(!manual);
+    manual = openManual(window);
+    QVERIFY(manual);
+    QCOMPARE(manual->width(), preferred);
 }
 
 void TestMenusUi::menu_title_changes_keep_overflow_receivers_valid()

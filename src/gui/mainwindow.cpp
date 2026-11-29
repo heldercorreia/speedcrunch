@@ -5558,6 +5558,12 @@ void MainWindow::createActions()
     m_actions.settingsToolTipAppearanceSystem->setData(Settings::ToolTipAppearanceSystem);
     m_actions.settingsToolTipAppearanceSpeedCrunch->setCheckable(true);
     m_actions.settingsToolTipAppearanceSpeedCrunch->setData(Settings::ToolTipAppearanceSpeedCrunch);
+    m_actions.settingsManualAppearanceSystem = createKeyBindingAction(QStringLiteral("settingsManualAppearanceSystem"));
+    m_actions.settingsManualAppearanceSpeedCrunch = createKeyBindingAction(QStringLiteral("settingsManualAppearanceSpeedCrunch"));
+    m_actions.settingsManualAppearanceSystem->setCheckable(true);
+    m_actions.settingsManualAppearanceSystem->setData(Settings::ManualAppearanceSystem);
+    m_actions.settingsManualAppearanceSpeedCrunch->setCheckable(true);
+    m_actions.settingsManualAppearanceSpeedCrunch->setData(Settings::ManualAppearanceSpeedCrunch);
     m_actions.settingsKeypadAppearanceClassic = createKeyBindingAction(QStringLiteral("settingsKeypadAppearanceClassic"));
     m_actions.settingsKeypadAppearanceClassic->setCheckable(true);
     m_actions.settingsKeypadAppearanceClassic->setData(Settings::KeypadAppearanceClassic);
@@ -5961,7 +5967,8 @@ void MainWindow::setSystemColorMode(QAction* action)
 
 void MainWindow::setAppearancePreset(AppearancePreset preset)
 {
-    // Hybrid is Classic except for the docks, which keep the SpeedCrunch theme.
+    // Hybrid is Classic except for the docks and the user manual, which keep
+    // the SpeedCrunch theme.
     const bool classic = preset != AppearancePreset::Modern;
     const bool systemDocks = preset == AppearancePreset::Classic;
     setMenuAppearance(classic ? m_actions.settingsMenuAppearanceSystem
@@ -5972,6 +5979,8 @@ void MainWindow::setAppearancePreset(AppearancePreset preset)
                                    : m_actions.settingsStatusBarAppearanceSpeedCrunch);
     setToolTipAppearance(classic ? m_actions.settingsToolTipAppearanceSystem
                                  : m_actions.settingsToolTipAppearanceSpeedCrunch);
+    setManualAppearance(systemDocks ? m_actions.settingsManualAppearanceSystem
+                                    : m_actions.settingsManualAppearanceSpeedCrunch);
     setKeypadAppearance(classic ? m_actions.settingsKeypadAppearanceClassic
                                 : m_actions.settingsKeypadAppearanceModern);
     setEditorDisplayStyle(classic ? m_actions.settingsEditorDisplayClassic
@@ -5980,7 +5989,8 @@ void MainWindow::setAppearancePreset(AppearancePreset preset)
 
 void MainWindow::updateAppearancePresetActions()
 {
-    // Every setting except the docks; Classic and Hybrid differ only there.
+    // Every setting except the docks and the user manual; Classic and Hybrid
+    // differ only there.
     const bool classicExceptDocks = m_settings->menuAppearance == Settings::MenuAppearanceSystem
         && m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem
         && m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem
@@ -5992,9 +6002,10 @@ void MainWindow::updateAppearancePresetActions()
         && m_settings->keypadAppearance == Settings::KeypadAppearanceModern
         && m_settings->editorDisplayStyle == Settings::EditorDisplayModern;
     const bool systemDocks = m_settings->dockAppearance == Settings::DockAppearanceSystem;
-    const bool classic = classicExceptDocks && systemDocks;
-    const bool modern = modernExceptDocks && !systemDocks;
-    const bool hybrid = classicExceptDocks && !systemDocks;
+    const bool systemManual = m_settings->manualAppearance == Settings::ManualAppearanceSystem;
+    const bool classic = classicExceptDocks && systemDocks && systemManual;
+    const bool modern = modernExceptDocks && !systemDocks && !systemManual;
+    const bool hybrid = classicExceptDocks && !systemDocks && !systemManual;
     m_actions.settingsAppearancePresetClassic->setChecked(classic);
     m_actions.settingsAppearancePresetModern->setChecked(modern);
     m_actions.settingsAppearancePresetHybrid->setChecked(hybrid);
@@ -6080,6 +6091,24 @@ void MainWindow::setToolTipAppearance(QAction* action)
             m_settings->toolTipAppearance == Settings::ToolTipAppearanceSpeedCrunch);
         window->updateAppearancePresetActions();
         window->applyToolTipAppearance();
+    }
+}
+
+void MainWindow::setManualAppearance(QAction* action)
+{
+    if (action == nullptr)
+        return;
+    m_settings->manualAppearance = action->data().toInt() == Settings::ManualAppearanceSystem
+        ? Settings::ManualAppearanceSystem : Settings::ManualAppearanceSpeedCrunch;
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (!window)
+            continue;
+        window->m_actions.settingsManualAppearanceSystem->setChecked(
+            m_settings->manualAppearance == Settings::ManualAppearanceSystem);
+        window->m_actions.settingsManualAppearanceSpeedCrunch->setChecked(
+            m_settings->manualAppearance == Settings::ManualAppearanceSpeedCrunch);
+        window->updateAppearancePresetActions();
+        window->applyManualWindowAppearance();
     }
 }
 
@@ -6451,6 +6480,8 @@ void MainWindow::setActionsText()
     m_actions.settingsStatusBarAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
     m_actions.settingsToolTipAppearanceSystem->setText(MainWindow::tr("&System"));
     m_actions.settingsToolTipAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
+    m_actions.settingsManualAppearanceSystem->setText(MainWindow::tr("&System"));
+    m_actions.settingsManualAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
     m_actions.settingsKeypadAppearanceClassic->setText(MainWindow::tr("&Classic"));
     m_actions.settingsKeypadAppearanceModern->setText(MainWindow::tr("&Modern"));
     m_actions.settingsEditorDisplayClassic->setText(MainWindow::tr("&Classic"));
@@ -6560,6 +6591,10 @@ void MainWindow::createActionGroups()
     m_actionGroups.toolTipAppearance->setObjectName(QStringLiteral("ToolTipAppearanceActions"));
     m_actionGroups.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSystem);
     m_actionGroups.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSpeedCrunch);
+    m_actionGroups.manualAppearance = new QActionGroup(this);
+    m_actionGroups.manualAppearance->setObjectName(QStringLiteral("ManualAppearanceActions"));
+    m_actionGroups.manualAppearance->addAction(m_actions.settingsManualAppearanceSystem);
+    m_actionGroups.manualAppearance->addAction(m_actions.settingsManualAppearanceSpeedCrunch);
     m_actionGroups.keypadAppearance = new QActionGroup(this);
     m_actionGroups.keypadAppearance->setObjectName(QStringLiteral("KeypadAppearanceActions"));
     m_actionGroups.keypadAppearance->addAction(m_actions.settingsKeypadAppearanceClassic);
@@ -7342,25 +7377,34 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
 
     // The style parts of the presets. The first choice of each is the classic one.
     static constexpr int DockStylePart = 1;
+    static constexpr int ManualStylePart = 6;
     const QStringList styleParts = {
         QStringLiteral("menuAppearance"), QStringLiteral("dockAppearance"),
         QStringLiteral("statusBarAppearance"), QStringLiteral("toolTipAppearance"),
-        QStringLiteral("keypadAppearance"), QStringLiteral("editorDisplayStyle")
+        QStringLiteral("keypadAppearance"), QStringLiteral("editorDisplayStyle"),
+        QStringLiteral("manualAppearance")
     };
-    // Classic, Modern, Hybrid or Custom. Hybrid is Classic with modern docks.
-    const auto presetIndex = [](const QList<int>& parts) {
-        bool classicExceptDocks = true;
-        bool modernExceptDocks = true;
+    // Hybrid is Classic except for these parts, which are modern.
+    const auto isHybridPart = [](int part) {
+        return part == DockStylePart || part == ManualStylePart;
+    };
+    // Classic, Modern, Hybrid or Custom.
+    const auto presetIndex = [isHybridPart](const QList<int>& parts) {
+        bool classicOtherParts = true;
+        bool modernOtherParts = true;
+        bool classicHybridParts = true;
+        bool modernHybridParts = true;
         for (int part = 0; part < parts.size(); ++part) {
-            if (part == DockStylePart)
-                continue;
-            classicExceptDocks = classicExceptDocks && parts.at(part) == 0;
-            modernExceptDocks = modernExceptDocks && parts.at(part) == 1;
+            bool& classic = isHybridPart(part) ? classicHybridParts : classicOtherParts;
+            bool& modern = isHybridPart(part) ? modernHybridParts : modernOtherParts;
+            classic = classic && parts.at(part) == 0;
+            modern = modern && parts.at(part) == 1;
         }
-        const bool systemDocks = parts.value(DockStylePart) == 0;
-        if (classicExceptDocks)
-            return systemDocks ? 0 : 2;
-        return modernExceptDocks && !systemDocks ? 1 : 3;
+        if (classicOtherParts && classicHybridParts)
+            return 0;
+        if (modernOtherParts && modernHybridParts)
+            return 1;
+        return classicOtherParts && modernHybridParts ? 2 : 3;
     };
     Option preset;
     preset.kind = Kind::Choice;
@@ -7376,15 +7420,16 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
             m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem ? 0 : 1,
             m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem ? 0 : 1,
             m_settings->keypadAppearance == Settings::KeypadAppearanceClassic ? 0 : 1,
-            m_settings->editorDisplayStyle == Settings::EditorDisplayClassic ? 0 : 1}));
+            m_settings->editorDisplayStyle == Settings::EditorDisplayClassic ? 0 : 1,
+            m_settings->manualAppearance == Settings::ManualAppearanceSystem ? 0 : 1}));
     };
     // A preset sets the parts, which then apply the changes.
-    preset.edited = [styleParts](SettingsDialog* dialog, const QVariant& value) {
+    preset.edited = [styleParts, isHybridPart](SettingsDialog* dialog, const QVariant& value) {
         const int index = value.toInt();
         if (index > 2)
             return;
         for (int part = 0; part < styleParts.size(); ++part) {
-            const bool modern = index == 1 || (index == 2 && part == DockStylePart);
+            const bool modern = index == 1 || (index == 2 && isHybridPart(part));
             dialog->setValue(styleParts.at(part), modern ? 1 : 0);
         }
     };
@@ -7418,7 +7463,10 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
                    m_actions.settingsToolTipAppearanceSpeedCrunch},
                   [this]() { return int(m_settings->toolTipAppearance); }),
         stylePart(styleParts.at(4), tr("Keypad"), {m_actions.settingsKeypadAppearanceClassic, m_actions.settingsKeypadAppearanceModern},
-                  [this]() { return int(m_settings->keypadAppearance); })
+                  [this]() { return int(m_settings->keypadAppearance); }),
+        stylePart(styleParts.at(ManualStylePart), tr("User manual"), {m_actions.settingsManualAppearanceSystem,
+                   m_actions.settingsManualAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->manualAppearance); })
     }};
     const Page historyPage{tr("History"), {
         toggle(m_actions.settingsBehaviorSyntaxHighlighting, &Settings::syntaxHighlighting,
@@ -10044,6 +10092,7 @@ void MainWindow::applyThemeSurfacePalette()
             applyDockAppearance(this, dock, surfaces);
     }
     applyDockTabBarAppearance();
+    applyManualWindowAppearance();
     // The direct pass has already polished the controls for the current style.
     m_dockNativePolishPending = false;
     scheduleDockAppearanceRefresh();
@@ -10086,6 +10135,8 @@ void MainWindow::scheduleDockAppearanceRefresh(bool forceNativePolish)
             applyDockAppearanceWhenOnScreen(this, dock, surfaces, forceNativePolish, false);
         }
         applyDockTabBarAppearance();
+        // System colors can change without a theme change.
+        applyManualWindowAppearance();
         updateSplitterStyleSheet();
         m_dockAppearanceRefreshPending = false;
         if (m_dockNativePolishPending)
@@ -10100,6 +10151,61 @@ void MainWindow::applyPendingDockAppearance(QDockWidget* dock)
     StartupDiagnostics::AppearanceContext context("Dock coming on screen");
     dock->setProperty(DockAppearancePendingProperty, QVariant());
     applyDockAppearance(this, dock, generatedSurfaceColors(m_settings));
+}
+
+void MainWindow::applyManualWindowAppearance()
+{
+    ManualWindow* manual = m_widgets.manual;
+    if (manual == nullptr)
+        return;
+
+    // With the SpeedCrunch theme, the manual page uses the formula book's
+    // colors. Its examples always use the result display's colors, so they
+    // look like calculations in the app.
+    const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
+    ManualWindow::ThemeColors colors;
+    QString scrollBarStyle;
+    if (m_settings->manualAppearance == Settings::ManualAppearanceSystem) {
+        const QPalette palette = MenuStyle::systemPalette(manual);
+        colors.background = palette.color(QPalette::Base);
+        colors.foreground = palette.color(QPalette::Text);
+        colors.link = palette.color(QPalette::Link);
+    } else {
+        const ThemeSurfaceColors page =
+            themeSurfaceForShadeIndex(surfaces, UiConfig::DockBackgroundShade);
+        colors.background = page.background;
+        colors.foreground = page.foreground;
+        colors.link = surfaces.primary.background;
+        scrollBarStyle = scrollBarStyleSheet(
+            scrollBarColorsForSurfaceIndex(surfaces, UiConfig::DockBackgroundShade));
+    }
+    colors.exampleBackground = surfaces.result.background;
+    colors.exampleForeground = surfaces.result.foreground;
+
+    const ColorScheme scheme = activeColorScheme(m_settings);
+    const QList<QPair<QString, ColorScheme::Role>> syntaxRoles {
+        {QStringLiteral("number"), ColorScheme::Number},
+        {QStringLiteral("function"), ColorScheme::Function},
+        {QStringLiteral("variable"), ColorScheme::Variable},
+        {QStringLiteral("operator"), ColorScheme::Operator},
+        {QStringLiteral("parens"), ColorScheme::Parens},
+        {QStringLiteral("separator"), ColorScheme::Separator},
+        {QStringLiteral("unit"), ColorScheme::Unit},
+        {QStringLiteral("result"), ColorScheme::Result},
+        {QStringLiteral("comment"), ColorScheme::Comment},
+    };
+    if (scheme.isValid()) {
+        for (const auto& role : syntaxRoles) {
+            if (scheme.hasColorForRole(role.second))
+                colors.syntax.insert(role.first, scheme.colorForRole(role.second));
+        }
+    }
+
+    for (QScrollBar* bar : {manual->verticalScrollBar(), manual->horizontalScrollBar()}) {
+        if (bar != nullptr)
+            setStyleSheetIfChanged(bar, scrollBarStyle);
+    }
+    manual->setThemeColors(colors);
 }
 
 void MainWindow::applyKeypadThemeSurfacePalette()
@@ -11007,6 +11113,8 @@ void MainWindow::createFixedConnections()
             this, &MainWindow::setStatusBarAppearance);
     connect(m_actionGroups.toolTipAppearance, &QActionGroup::triggered,
             this, &MainWindow::setToolTipAppearance);
+    connect(m_actionGroups.manualAppearance, &QActionGroup::triggered,
+            this, &MainWindow::setManualAppearance);
     connect(m_actionGroups.keypadAppearance, &QActionGroup::triggered,
             this, &MainWindow::setKeypadAppearance);
     connect(m_actionGroups.editorDisplayStyle, &QActionGroup::triggered,
@@ -11467,6 +11575,10 @@ void MainWindow::applySettings(bool initializing)
         m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem);
     m_actions.settingsToolTipAppearanceSpeedCrunch->setChecked(
         m_settings->toolTipAppearance == Settings::ToolTipAppearanceSpeedCrunch);
+    m_actions.settingsManualAppearanceSystem->setChecked(
+        m_settings->manualAppearance == Settings::ManualAppearanceSystem);
+    m_actions.settingsManualAppearanceSpeedCrunch->setChecked(
+        m_settings->manualAppearance == Settings::ManualAppearanceSpeedCrunch);
     applyEditorDisplayStyle();
     m_actions.settingsMenuAppearanceSystem->setChecked(
         m_settings->menuAppearance == Settings::MenuAppearanceSystem);
@@ -11787,7 +11899,7 @@ bool MainWindow::confirmAndResetAllSettings()
         if (window->m_docks.book)
             window->m_docks.book->openPage(QUrl(m_settings->formulaBookActivePage));
         if (window->m_widgets.manual)
-            window->m_widgets.manual->resize(640, 480);
+            window->m_widgets.manual->resize(window->m_widgets.manual->defaultSize());
 
         for (ResultDisplay* display : window->splitPaneDisplays())
             display->setHoverHighlightEnabled(m_settings->hoverHighlightResults);
@@ -11821,8 +11933,11 @@ void MainWindow::showManualWindow()
     }
 
     m_widgets.manual = new ManualWindow();
+    applyManualWindowAppearance();
     if (!m_widgets.manual->restoreGeometry(m_settings->manualWindowGeometry))
-        m_widgets.manual->resize(640, 480);
+        m_widgets.manual->resize(m_widgets.manual->defaultSize());
+    else
+        m_widgets.manual->fitToTextColumn();
     m_widgets.manual->show();
     connect(m_widgets.manual, SIGNAL(windowClosed()), SLOT(handleManualClosed()));
 }

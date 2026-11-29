@@ -363,6 +363,7 @@ struct MainWindowStateGuard {
     Settings::DockAppearance oldDockAppearance = settings->dockAppearance;
     Settings::StatusBarAppearance oldStatusBarAppearance = settings->statusBarAppearance;
     Settings::ToolTipAppearance oldToolTipAppearance = settings->toolTipAppearance;
+    Settings::ManualAppearance oldManualAppearance = settings->manualAppearance;
     QString oldSessionLayoutJson = settings->sessionLayoutJson;
     QString oldConstantsDockDomain = settings->constantsDockDomain;
     QString oldConstantsDockSubdomain = settings->constantsDockSubdomain;
@@ -407,6 +408,7 @@ struct MainWindowStateGuard {
         settings->dockAppearance = oldDockAppearance;
         settings->statusBarAppearance = oldStatusBarAppearance;
         settings->toolTipAppearance = oldToolTipAppearance;
+        settings->manualAppearance = oldManualAppearance;
         settings->sessionLayoutJson = oldSessionLayoutJson;
         settings->constantsDockDomain = oldConstantsDockDomain;
         settings->constantsDockSubdomain = oldConstantsDockSubdomain;

@@ -212,6 +212,7 @@ private slots:
     void setDockAppearance(QAction*);
     void setStatusBarAppearance(QAction*);
     void setToolTipAppearance(QAction*);
+    void setManualAppearance(QAction*);
     void setKeypadAppearance(QAction*);
     void applyKeypadAppearance();
     void setEditorDisplayStyle(QAction*);
@@ -453,6 +454,7 @@ private:
     void scheduleDockAppearanceRefresh(bool forceNativePolish = false);
     void applyPendingDockAppearance(QDockWidget* dock);
     void applyDockTabBarAppearance();
+    void applyManualWindowAppearance();
     QStringList openDockNames() const;
     QStringList configuredOpenDockNames() const;
     void applyOpenDocks(const QStringList& names);
@@ -679,6 +681,8 @@ private:
         QAction* settingsStatusBarAppearanceSpeedCrunch;
         QAction* settingsToolTipAppearanceSystem;
         QAction* settingsToolTipAppearanceSpeedCrunch;
+        QAction* settingsManualAppearanceSystem;
+        QAction* settingsManualAppearanceSpeedCrunch;
         QAction* settingsKeypadAppearanceClassic;
         QAction* settingsKeypadAppearanceModern;
         QAction* settingsEditorDisplayClassic;
@@ -715,6 +719,7 @@ private:
         QActionGroup* dockAppearance;
         QActionGroup* statusBarAppearance;
         QActionGroup* toolTipAppearance;
+        QActionGroup* manualAppearance;
         QActionGroup* keypadAppearance;
         QActionGroup* editorDisplayStyle;
         QActionGroup* digits;
