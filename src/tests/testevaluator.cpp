@@ -5369,6 +5369,132 @@ void test_geometry_functions()
                     "{{1;2;3};{1;2;4};{1;4;3};{2;3;4}})");
 }
 
+void test_perimeter_functions()
+{
+    const struct {
+        const char* expression;
+        const char* expected;
+    } examples[] = {
+        {"perimeter_square(4)", "16"},
+        {"perimeter_rectangle(2[m]; 30[cm]) / [cm]", "460"},
+        {"perimeter_triangle(5; 3; 4)", "12"},
+        {"(perimeter_triangle(1; 1; 1e-40) - 2)*1e40", "1"},
+        {"perimeter_triangle_from_angle(3; 4; 90[deg])", "12"},
+        {"perimeter_right_triangle(30[cm]; 400[mm]) / [cm]", "120"},
+        {"perimeter_parallelogram(5; 3)", "16"},
+        {"perimeter_trapezoid(3; 9; 4; 5)", "21"},
+        {"perimeter_trapezoid(3; 3; 4; 4)", "14"},
+        {"perimeter_rhombus(5)", "20"},
+        {"perimeter_rhombus_from_diagonals(6; 8)", "20"},
+        {"perimeter_kite(3; 4)", "14"},
+        {"perimeter_regular_polygon(6; 3[cm]) / [cm]", "18"},
+        {"perimeter_polygon({{-1; 0}; {2; 0}; {2; 4}}; 2[cm]) / [cm]", "24"},
+        {"perimeter_polygon({{0;0};{0;3};{2;1};{4;3};{4;0};{0;0}})", "10 + 4*sqrt(2)"},
+        {"perimeter_circle(2)", "4*pi"},
+        {"perimeter_circular_sector(2; 90[deg])", "4 + pi"},
+        {"perimeter_circular_sector(2; 360[deg])", "4*pi"},
+        {"perimeter_circular_sector(2; 0)", "4"},
+        {"perimeter_circular_segment(2; 2)", "4 + 2*pi"},
+        {"perimeter_circular_segment(2; 3)", "8*pi/3 + 2*sqrt(3)"},
+        {"perimeter_circular_segment(2; 4)", "4*pi"},
+        {"perimeter_circular_segment(2; 0)", "0"},
+        {"perimeter_circular_segment(1; 1e-40)*1e20", "4*sqrt(2)"},
+        {"perimeter_circular_segment_from_angle(2; 270[deg])", "3*pi + 2*sqrt(2)"},
+        {"perimeter_circular_segment_from_angle(2; 360[deg])", "4*pi"},
+        {"perimeter_circular_segment_from_angle(2; 0)", "0"},
+        {"perimeter_ellipse(3; 3)", "6*pi"},
+        {"perimeter_ellipse(1e-80; 1)", "4"},
+        {"perimeter_annulus(3; 2)", "10*pi"},
+        {"perimeter_annulus(3; 3)", "12*pi"},
+        {"perimeter_annulus(3; 0)", "6*pi"},
+        {"perimeter_annular_sector(3[m]; 200[cm]; 180[deg]) / [m]", "2 + 5*pi"},
+        {"perimeter_annular_sector(3; 2; 360[deg])", "10*pi"},
+        {"perimeter_annular_sector(3; 2; 0)", "2"},
+        {"perimeter_rounded_rectangle(4; 2; 1)", "4 + 2*pi"},
+        {"perimeter_rounded_rectangle(4; 2; 0)", "12"},
+        {"perimeter_stadium(3; 1)", "6 + 2*pi"},
+        {"perimeter_stadium(0; 1)", "2*pi"},
+        {"perimeter_parabolic_segment(6; 0)", "12"},
+        {"perimeter_circle_overlap(1; 1; 1)", "4*pi/3"},
+        {"perimeter_circle_overlap(2; 1; 1)", "2*pi"},
+        {"perimeter_circle_overlap(1; 2; 0)", "2*pi"},
+        {"perimeter_circle_overlap(2; 2; 0)", "4*pi"},
+        {"perimeter_circle_overlap(2; 1; 3)", "0"},
+        {"perimeter_circle_overlap(2; 1; 4)", "0"},
+    };
+    for (const auto& example : examples) {
+        const QString comparison = QStringLiteral("round((%1)-(%2); 35)")
+                                       .arg(QLatin1String(example.expression), QLatin1String(example.expected));
+        checkEval(__FILE__, __LINE__, example.expression, comparison, "0");
+    }
+    CHECK_EVAL_PRECISE("perimeter_ellipse(2; 3)", "15.86543958929058979133166302778307249673008284832650");
+    CHECK_EVAL_PRECISE("perimeter_parabolic_segment(4; 1)",
+                       "8.59117429878527614806859609837898077519566440727717");
+    CHECK_EVAL_FORMAT("perimeter_rectangle(2[m]; 30[cm]) -> [cm]", "460[cm]");
+    CHECK_EVAL_FORMAT("perimeter_circle_overlap(1[m]; 1[m]; 2[m]) -> [cm]", "0[cm]");
+
+    const char previousAngleMode = Settings::instance()->angleUnit;
+    Settings::instance()->angleUnit = 'd';
+    eval->initializeAngleUnits();
+    CHECK_EVAL("round(perimeter_circular_sector(2; 90) - (4 + pi); 35)", "0");
+    CHECK_EVAL("round(perimeter_circular_segment_from_angle(2; pi[rad]) - (4 + 2*pi); 35)", "0");
+    CHECK_EVAL("round(perimeter_circle_overlap(sqrt(7); 2; 1)"
+               " - (2*sqrt(7)*arctan(sqrt(3)/2)*pi/180 + 8*pi/3); 35)", "0");
+    Settings::instance()->angleUnit = 't';
+    eval->initializeAngleUnits();
+    CHECK_EVAL("round(perimeter_annular_sector(3; 2; 1) - 10*pi; 35)", "0");
+    Settings::instance()->angleUnit = previousAngleMode;
+    eval->initializeAngleUnits();
+
+    const struct {
+        const char* expression;
+        Error error;
+    } invalid[] = {
+        {"perimeter_square()", InvalidParamCount},
+        {"perimeter_square(0)", OutOfDomain},
+        {"perimeter_square({2; 3})", OutOfDomain},
+        {"perimeter_circle(-1)", OutOfDomain},
+        {"perimeter_circle(2[s])", InvalidDimension},
+        {"perimeter_rectangle(2[m]; 3)", InvalidDimension},
+        {"perimeter_triangle(1; 2; 3)", OutOfDomain},
+        {"perimeter_triangle_from_angle(3; 4; 180[deg])", OutOfDomain},
+        {"perimeter_trapezoid(3; 9; 4; 2)", OutOfDomain},
+        {"perimeter_trapezoid(3; 3; 4; 5)", OutOfDomain},
+        {"perimeter_regular_polygon(2; 4)", OutOfDomain},
+        {"perimeter_regular_polygon(3.5; 4)", OutOfDomain},
+        {"perimeter_regular_polygon(4[m]; 3[m])", InvalidDimension},
+        {"perimeter_circular_sector(2; 90[m])", InvalidDimension},
+        {"perimeter_circular_sector(2; 361[deg])", OutOfDomain},
+        {"perimeter_circular_segment_from_angle(2; -1[deg])", OutOfDomain},
+        {"perimeter_circular_segment(2; 5)", OutOfDomain},
+        {"perimeter_annulus(2; 3)", OutOfDomain},
+        {"perimeter_annular_sector(2; 3; 180[deg])", OutOfDomain},
+        {"perimeter_rounded_rectangle(4; 2; 2)", OutOfDomain},
+        {"perimeter_parabolic_segment(4; -1)", OutOfDomain},
+        {"perimeter_circle_overlap(2; 1; -1)", OutOfDomain},
+        {"perimeter_polygon({{0;0};{1;0}})", OutOfDomain},
+        {"perimeter_polygon({{0;0};{1;0};{2;0}})", OutOfDomain},
+        {"perimeter_polygon({{0;0};{2;2};{0;2};{2;0}})", OutOfDomain},
+        {"perimeter_polygon({{0;0};{1;0};{1;0};{1;1}})", OutOfDomain},
+        {"perimeter_polygon({{0;0;0};{1;0;0};{1;1;0}})", OutOfDomain},
+        {"perimeter_polygon({{0;0};{1;0};{1;1}}; 0)", OutOfDomain},
+        {"perimeter_polygon({{0;0};{1;0};{1;1}}; 1[s])", InvalidDimension},
+    };
+    for (const auto& example : invalid) {
+        const QString expression = QString::fromLatin1(example.expression);
+        const Function* function = FunctionRepo::instance()->find(expression.section(MathDsl::GroupStart, 0, 0));
+        eval->setExpression(expression);
+        const Quantity result = eval->evalUpdateAns();
+        ++eval_total_tests;
+        if (!result.isNan() || eval->error().isEmpty() || !function || function->error() != example.error) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << '[' << __LINE__ << "]\t" << example.expression << "\t[NEW]"
+                 << "\n\tError: " << qPrintable(eval->error()) << endl;
+        }
+    }
+}
+
 void test_function_basic()
 {
     CHECK_EVAL("ABS(0)", "0");
@@ -14099,6 +14225,7 @@ int main(int argc, char* argv[])
     test_simplified_line_signs_and_fractions();
     test_simplified_line_collects_terms_in_groups();
     test_geometry_functions();
+    test_perimeter_functions();
     test_function_trig();
     test_function_tanh_range();
     test_function_stat();

@@ -12,6 +12,7 @@ void registerFunctions(FunctionRepo& repo);
 void retranslateFunctions(FunctionRepo& repo);
 
 Quantity areaPolygon(Function*, const Function::ArgumentList& args);
+Quantity perimeterPolygon(Function*, const Function::ArgumentList& args);
 Quantity surfaceAreaTetrahedron(Function*, const Function::ArgumentList& args);
 Quantity volumeTetrahedron(Function*, const Function::ArgumentList& args);
 Quantity surfaceAreaParallelepiped(Function*, const Function::ArgumentList& args);

@@ -3,6 +3,8 @@
 
 #include "gui/bookgeometrydiagrams.h"
 
+#include "core/unicodechars.h"
+
 #include <QFont>
 #include <QPainter>
 #include <QPainterPath>
@@ -356,13 +358,6 @@ void drawStadium(Diagram& diagram)
     diagram.arrow({rightCenter, bounds.center().y()}, {bounds.right(), bounds.center().y()}, u"r", {0, -8});
 }
 
-void drawDiagonals(Diagram& diagram, qreal shoulder, qreal halfWidth)
-{
-    diagram.solid(polygon({{60, 9}, {60 + halfWidth, shoulder}, {60, 81}, {60 - halfWidth, shoulder}}));
-    diagram.dimension({60, 9}, {60, 81}, u"d₁", {}, {-10, 12});
-    diagram.dimension({60 - halfWidth, shoulder}, {60 + halfWidth, shoulder}, u"d₂", {}, {13, -8});
-}
-
 void drawTriangle(Diagram& diagram)
 {
     const QPointF left(16, 73), right(104, 73), apex(46, 14);
@@ -532,6 +527,19 @@ void markEdge(Diagram& diagram, const QPointF& first, const QPointF& second, QSt
     if (QPointF::dotProduct(normal, inside - midpoint) > 0)
         normal = -normal;
     diagram.dimension(first, second, symbol, normal * (9 / qHypot(delta.x(), delta.y())));
+}
+
+void drawKite(Diagram& diagram, qreal shoulder, qreal halfWidth, QStringView upperSide,
+              QStringView lowerSide = {})
+{
+    const QPointF top(60, 9), right(60 + halfWidth, shoulder);
+    const QPointF bottom(60, 81), left(60 - halfWidth, shoulder);
+    diagram.solid(polygon({top, right, bottom, left}));
+    diagram.dimension(top, bottom, u"d₁", {}, {-9, 6});
+    diagram.dimension(left, right, u"d₂", {}, {10, -7});
+    markEdge(diagram, top, right, upperSide);
+    if (!lowerSide.isEmpty())
+        markEdge(diagram, right, bottom, lowerSide);
 }
 
 void drawBox(Diagram& diagram, qreal length, qreal depth, float height, bool cube)
@@ -1163,7 +1171,11 @@ constexpr Drawing drawings[] = {
         d.arrow(bounds.center(), ellipsePoint(bounds, 0), u"a", {0, -8});
         d.arrow(bounds.center(), ellipsePoint(bounds, 90), u"b", {-8, 0});
     }},
-    {"kite", [](Diagram& d) { drawDiagonals(d, 37, 28); }},
+    {"kite", [](Diagram& d) {
+        const QString upperSide = QStringLiteral("s") + UnicodeChars::SubscriptOne;
+        const QString lowerSide = QStringLiteral("s") + UnicodeChars::SubscriptTwo;
+        drawKite(d, 37, 28, upperSide, lowerSide);
+    }},
     {"parabolic-segment", [](Diagram& d) {
         constexpr qreal chord = 86;
         constexpr qreal rise = 41;
@@ -1179,9 +1191,12 @@ constexpr Drawing drawings[] = {
         d.dimension(center, center - QPointF(0, rise), u"h", {}, {8, 0});
     }},
     {"parallelogram", [](Diagram& d) {
-        d.solid(polygon({{32, 20}, {107, 20}, {88, 70}, {13, 70}}));
-        d.dimension({13, 70}, {88, 70}, u"b", {0, 13});
-        d.dimension({32, 20}, {32, 70}, u"h", {}, {8, 0});
+        const QPointF topLeft(32, 20), topRight(107, 20);
+        const QPointF bottomLeft(13, 70), bottomRight(88, 70);
+        d.solid(polygon({topLeft, topRight, bottomRight, bottomLeft}));
+        d.dimension(bottomLeft, bottomRight, u"b", {0, 13});
+        d.dimension(topLeft, {topLeft.x(), bottomLeft.y()}, u"h", {}, {8, 0});
+        markEdge(d, topRight, bottomRight, u"s");
     }},
     {"polygon", [](Diagram& d) {
         const QPointF first(31, 19), second(74, 14);
@@ -1196,7 +1211,7 @@ constexpr Drawing drawings[] = {
         markEdge(d, vertices[2], vertices[3], u"s");
         d.label({60, 45}, u"n = 6");
     }},
-    {"rhombus", [](Diagram& d) { drawDiagonals(d, 45, 45); }},
+    {"rhombus", [](Diagram& d) { drawKite(d, 45, 45, u"s"); }},
     {"right-triangle", [](Diagram& d) {
         const QPointF corner(28, 74), right(98, 74), top(28, 18);
         const QPointF inside = (corner + right + top) / 3;
@@ -1216,10 +1231,16 @@ constexpr Drawing drawings[] = {
     }},
     {"stadium", drawStadium},
     {"trapezoid", [](Diagram& d) {
-        d.solid(polygon({{34, 20}, {79, 20}, {106, 70}, {14, 70}}));
-        d.dimension({34, 20}, {79, 20}, u"b₁", {0, -13});
-        d.dimension({14, 70}, {106, 70}, u"b₂", {0, 13});
-        d.dimension({51, 20}, {51, 70}, u"h", {}, {8, 0});
+        const QPointF topLeft(34, 20), topRight(79, 20);
+        const QPointF bottomLeft(14, 70), bottomRight(106, 70);
+        const QString leftLeg = QStringLiteral("l") + UnicodeChars::SubscriptOne;
+        const QString rightLeg = QStringLiteral("l") + UnicodeChars::SubscriptTwo;
+        d.solid(polygon({topLeft, topRight, bottomRight, bottomLeft}));
+        d.dimension(topLeft, topRight, u"b₁", {0, -13});
+        d.dimension(bottomLeft, bottomRight, u"b₂", {0, 13});
+        d.dimension({51, topLeft.y()}, {51, bottomLeft.y()}, u"h", {}, {8, 0});
+        markEdge(d, topLeft, bottomLeft, leftLeg);
+        markEdge(d, topRight, bottomRight, rightLeg);
     }},
     {"triangle", drawTriangle},
     {"cube", [](Diagram& d) { drawBox(d, 42, 42, 42, true); }},

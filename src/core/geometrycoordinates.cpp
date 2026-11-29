@@ -139,6 +139,19 @@ Quantity scaled(const HNumber& value, const Quantity& scale, int power)
     return DMath::raise(scale, power) * value;
 }
 
+Error readPolygon(const Function::ArgumentList& args, QVector<Point>& points, Quantity& scale)
+{
+    if (const Error error = readScale(args, 1, scale))
+        return error;
+    if (const Error error = readPoints(args[0], 2, 3, points))
+        return error;
+    if (points.front() == points.back())
+        points.removeLast();
+    if (points.size() < 3 || !isSimplePolygon(points))
+        return OutOfDomain;
+    return Success;
+}
+
 template<bool Volume, bool Tetrahedron>
 Quantity coordinateSolid(const Function::ArgumentList& args)
 {
@@ -429,16 +442,9 @@ namespace GeometryFunctions {
 Quantity areaPolygon(Function*, const Function::ArgumentList& args)
 {
     Quantity scale(1);
-    if (const Error error = readScale(args, 1, scale))
-        return DMath::nan(error);
-
     QVector<Point> points;
-    if (const Error error = readPoints(args[0], 2, 3, points))
+    if (const Error error = readPolygon(args, points, scale))
         return DMath::nan(error);
-    if (points.front() == points.back())
-        points.removeLast();
-    if (points.size() < 3 || !isSimplePolygon(points))
-        return DMath::nan(OutOfDomain);
 
     // Use the first vertex as the origin to avoid large terms that cancel.
     HNumber sum = 0;
@@ -447,6 +453,21 @@ Quantity areaPolygon(Function*, const Function::ArgumentList& args)
     if (sum.isZero())
         return DMath::nan(OutOfDomain);
     return scaled(HMath::abs(sum) / HNumber(2), scale, 2);
+}
+
+Quantity perimeterPolygon(Function*, const Function::ArgumentList& args)
+{
+    Quantity scale(1);
+    QVector<Point> points;
+    if (const Error error = readPolygon(args, points, scale))
+        return DMath::nan(error);
+
+    HNumber perimeter = 0;
+    for (Index i = 0; i < points.size(); ++i) {
+        const Point edge = difference(points[(i + 1) % points.size()], points[i]);
+        perimeter += DMath::hypot({edge[0], edge[1]}).numericValue().real;
+    }
+    return scale * perimeter;
 }
 
 Quantity surfaceAreaTetrahedron(Function*, const Function::ArgumentList& args)

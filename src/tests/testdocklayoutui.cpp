@@ -3500,6 +3500,27 @@ void TestDockLayoutUi::formula_book_inserts_geometry_function_calls()
     QCOMPARE(editor->text(), QStringLiteral("5 + volume_cylinder()"));
     QCOMPARE(editor->textCursor().position(), editor->text().size() - 1);
     QCOMPARE(dock->currentPage(), QStringLiteral("geometry/cylinder"));
+
+    const struct {
+        const char* page;
+        const char* function;
+    } perimeters[] = {
+        {"geometry/circle", "perimeter_circle"},
+        {"geometry/annular-sector", "perimeter_annular_sector"},
+        {"geometry/polygon", "perimeter_polygon"},
+        {"geometry/circular-segment", "perimeter_circular_segment_from_angle"},
+    };
+    for (const auto& example : perimeters) {
+        const QString page = QString::fromLatin1(example.page);
+        const QString function = QString::fromLatin1(example.function);
+        dock->openPage(QUrl(page));
+        editor->setText(QStringLiteral("5 + "));
+        editor->moveCursor(QTextCursor::End);
+        clickLink(QStringLiteral("function:") + function);
+        QCOMPARE(editor->text(), QStringLiteral("5 + %1()").arg(function));
+        QCOMPARE(editor->textCursor().position(), editor->text().size() - 1);
+        QCOMPARE(dock->currentPage(), page);
+    }
 }
 
 void TestDockLayoutUi::formula_book_searches_across_pages()

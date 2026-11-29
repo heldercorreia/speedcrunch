@@ -203,13 +203,6 @@ const auto makeElectronicsResonancePage = []() -> QString
         END;
 };
 
-QString circlePerimeters()
-{
-    return
-        FORMULA(P = 2 * π * r, P = 2&middot;π&middot;r)
-        FORMULA(P = π * d, P = π&middot;d);
-}
-
 QString cubeDiagonals()
 {
     return
@@ -252,6 +245,7 @@ struct GeometryChapter {
 };
 
 constexpr GeometrySymbol area{"A", QT_TRANSLATE_NOOP("Book", "area")};
+constexpr GeometrySymbol perimeter{"P", QT_TRANSLATE_NOOP("Book", "perimeter")};
 constexpr GeometrySymbol surfaceArea{"A", QT_TRANSLATE_NOOP("Book", "surface area")};
 constexpr GeometrySymbol lateralArea{"Aₗ", QT_TRANSLATE_NOOP("Book", "lateral area")};
 constexpr GeometrySymbol curvedArea{"Aₗ", QT_TRANSLATE_NOOP("Book", "curved area")};
@@ -275,84 +269,111 @@ constexpr GeometrySymbol diagonals{"d₁, d₂", QT_TRANSLATE_NOOP("Book", "diag
 constexpr GeometrySymbol segmentDepth{"d", QT_TRANSLATE_NOOP("Book", "depth from the chord to the arc")};
 constexpr GeometrySymbol straightLength{"L", QT_TRANSLATE_NOOP("Book", "straight length")};
 constexpr GeometrySymbol coordinateScale{"k", QT_TRANSLATE_NOOP("Book", "coordinate scale (defaults to 1)")};
+constexpr GeometrySymbol ellipticIntegral{"Rɢ", QT_TRANSLATE_NOOP("Book", "Carlson's elliptic integral")};
 
 const std::initializer_list<GeometryShape> planeShapes = {
     {"geometry/annular-sector", QT_TRANSLATE_NOOP("Book", "Annular Sector"),
-     {{"area_annular_sector", "A = (R² − r²)θ / 2"}},
-     {area, outerRadius, innerRadius, sweep}},
+     {{"area_annular_sector", "A = (R² − r²)θ / 2"},
+      {"perimeter_annular_sector", "P = (R + r)θ + 2(R − r)"}},
+     {area, perimeter, outerRadius, innerRadius, sweep, {"θ = 2π", "P = 2π(R + r)"}}},
     {"geometry/annulus", QT_TRANSLATE_NOOP("Book", "Annulus"),
-     {{"area_annulus", "A = π(R² − r²)"}},
-     {area, outerRadius, innerRadius}},
+     {{"area_annulus", "A = π(R² − r²)"},
+      {"perimeter_annulus", "P = 2π(R + r)"}},
+     {area, perimeter, outerRadius, innerRadius}},
     {"geometry/circle", QT_TRANSLATE_NOOP("Book", "Circle"),
-     {{"area_circle", "A = πr² = π(d / 2)²"}},
-     {area, radius, diameter, {"P", QT_TRANSLATE_NOOP("Book", "perimeter")}},
-     circlePerimeters},
+     {{"area_circle", "A = πr² = π(d / 2)²"},
+      {"perimeter_circle", "P = 2πr = πd"}},
+     {area, perimeter, radius, diameter}},
     {"geometry/circle-overlap", QT_TRANSLATE_NOOP("Book", "Circle Overlap"),
-     {{"area_circle_overlap", "A = S(r₁, h₁) + S(r₂, h₂)"}},
-     {area, {"r₁, r₂", QT_TRANSLATE_NOOP("Book", "circle radii")},
+     {{"area_circle_overlap", "A = S(r₁, h₁) + S(r₂, h₂)"},
+      {"perimeter_circle_overlap", "P = L(r₁, h₁) + L(r₂, h₂)"}},
+     {area, perimeter, {"r₁, r₂", QT_TRANSLATE_NOOP("Book", "circle radii")},
       {"d", QT_TRANSLATE_NOOP("Book", "distance between centers")},
       {"S(r, h)", "r²(θ − sin(θ)) / 2"},
+      {"L(r, h)", "rθ"},
       {"θ", "4 arcsin(√(h / (2r)))"},
       {"h₁", "r₁ − (d² + r₁² − r₂²) / (2d)"},
       {"h₂", "r₁ + r₂ − d − h₁"},
-      {"d ≥ r₁ + r₂", "A = 0"},
-      {"d ≤ |r₁ − r₂|", "A = π min(r₁, r₂)²"}}},
+      {"d ≥ r₁ + r₂", "A = P = 0"},
+      {"d ≤ |r₁ − r₂|", "A = π min(r₁, r₂)², P = 2π min(r₁, r₂)"}}},
     {"geometry/sector", QT_TRANSLATE_NOOP("Book", "Circular Sector"),
-     {{"area_circular_sector", "A = r²θ / 2 = rL / 2"}},
-     {area, radius, sweep, {"L", QT_TRANSLATE_NOOP("Book", "arc length")},
+     {{"area_circular_sector", "A = r²θ / 2 = rL / 2"},
+      {"perimeter_circular_sector", "P = rθ + 2r"}},
+     {area, perimeter, radius, sweep, {"θ = 2π", "P = 2πr"},
+      {"L", QT_TRANSLATE_NOOP("Book", "arc length")},
       {"θ°", QT_TRANSLATE_NOOP("Book", "central angle (degrees)")}},
      sectorArcLength},
     {"geometry/circular-segment", QT_TRANSLATE_NOOP("Book", "Circular Segment"),
      {{"area_circular_segment", "A = r² arccos(x / r) − x√(r² − x²)"},
-      {"area_circular_segment_from_angle", "A = r²(θ − sin(θ)) / 2"}},
-     {area, radius, segmentDepth, {"x", "r − d"}, sweep}},
+      {"area_circular_segment_from_angle", "A = r²(θ − sin(θ)) / 2"},
+      {"perimeter_circular_segment", "P = 4r arcsin(√(d / (2r))) + 2√(d(2r − d))"},
+      {"perimeter_circular_segment_from_angle", "P = r(θ + 2 sin(θ / 2))"}},
+     {area, perimeter, radius, segmentDepth, {"x", "r − d"}, sweep}},
     {"geometry/ellipse", QT_TRANSLATE_NOOP("Book", "Ellipse"),
-     {{"area_ellipse", "A = πab"}},
-     {area, semiaxes}},
+     {{"area_ellipse", "A = πab"},
+      {"perimeter_ellipse", "P = 8a Rɢ(0, (b / a)², 1)"}},
+     {area, perimeter, {"a ≥ b", QT_TRANSLATE_NOOP("Book", "semiaxes")}, ellipticIntegral}},
     {"geometry/kite", QT_TRANSLATE_NOOP("Book", "Kite"),
-     {{"area_kite", "A = d₁d₂ / 2"}},
-     {area, diagonals}},
+     {{"area_kite", "A = d₁d₂ / 2"},
+      {"perimeter_kite", "P = 2(s₁ + s₂)"}},
+     {area, perimeter, diagonals, {"s₁, s₂", QT_TRANSLATE_NOOP("Book", "one side length from each pair")}}},
     {"geometry/parabolic-segment", QT_TRANSLATE_NOOP("Book", "Parabolic Segment"),
-     {{"area_parabolic_segment", "A = 2bh / 3"}},
-     {area, {"b", QT_TRANSLATE_NOOP("Book", "chord length")},
-      {"h", QT_TRANSLATE_NOOP("Book", "rise from the chord to the vertex")}}},
+     {{"area_parabolic_segment", "A = 2bh / 3"},
+      {"perimeter_parabolic_segment", "P = b + b(√(1 + t²) + arsinh(t) / t) / 2"}},
+     {area, perimeter, {"b", QT_TRANSLATE_NOOP("Book", "chord length")},
+      {"h", QT_TRANSLATE_NOOP("Book", "rise from the chord to the vertex")},
+      {"t", "4h / b"}, {"h = 0", "P = 2b"}}},
     {"geometry/parallelogram", QT_TRANSLATE_NOOP("Book", "Parallelogram"),
-     {{"area_parallelogram", "A = bh"}},
-     {area, base, height}},
+     {{"area_parallelogram", "A = bh"},
+      {"perimeter_parallelogram", "P = 2(b + s)"}},
+     {area, perimeter, base, height, {"s", QT_TRANSLATE_NOOP("Book", "adjacent side length")}}},
     {"geometry/polygon", QT_TRANSLATE_NOOP("Book", "Polygon"),
-     {{"area_polygon", "A = k² |Σ (x₁y₂ − y₁x₂)| / 2"}},
-     {area, {"(x₁, y₁), (x₂, y₂)", QT_TRANSLATE_NOOP("Book", "ends of each edge in order")},
+     {{"area_polygon", "A = k² |Σ (x₁y₂ − y₁x₂)| / 2"},
+      {"perimeter_polygon", "P = k Σ √((x₂ − x₁)² + (y₂ − y₁)²)"}},
+     {area, perimeter, {"(x₁, y₁), (x₂, y₂)", QT_TRANSLATE_NOOP("Book", "ends of each edge in order")},
       {"Σ", QT_TRANSLATE_NOOP("Book", "sum over all edges")}, coordinateScale}},
     {"geometry/rectangle", QT_TRANSLATE_NOOP("Book", "Rectangle"),
-     {{"area_rectangle", "A = lw"}},
-     {area, length, width}},
+     {{"area_rectangle", "A = lw"},
+      {"perimeter_rectangle", "P = 2(l + w)"}},
+     {area, perimeter, length, width}},
     {"geometry/regular-polygon", QT_TRANSLATE_NOOP("Book", "Regular Polygon"),
-     {{"area_regular_polygon", "A = ns² / (4 tan(π / n))"}},
-     {area, sideCount, side}},
+     {{"area_regular_polygon", "A = ns² / (4 tan(π / n))"},
+      {"perimeter_regular_polygon", "P = ns"}},
+     {area, perimeter, sideCount, side}},
     {"geometry/rhombus", QT_TRANSLATE_NOOP("Book", "Rhombus"),
-     {{"area_rhombus", "A = d₁d₂ / 2"}},
-     {area, diagonals}},
+     {{"area_rhombus", "A = d₁d₂ / 2"},
+      {"perimeter_rhombus", "P = 4s"},
+      {"perimeter_rhombus_from_diagonals", "P = 2√(d₁² + d₂²)"}},
+     {area, perimeter, side, diagonals}},
     {"geometry/right-triangle", QT_TRANSLATE_NOOP("Book", "Right Triangle"),
-     {{"hypot", "c = √(a² + b²)"}},
-     {{"a, b", QT_TRANSLATE_NOOP("Book", "leg lengths")},
+     {{"hypot", "c = √(a² + b²)"},
+      {"perimeter_right_triangle", "P = a + b + √(a² + b²)"}},
+     {perimeter, {"a, b", QT_TRANSLATE_NOOP("Book", "leg lengths")},
       {"c", QT_TRANSLATE_NOOP("Book", "hypotenuse length")}}},
     {"geometry/rounded-rectangle", QT_TRANSLATE_NOOP("Book", "Rounded Rectangle"),
-     {{"area_rounded_rectangle", "A = lw − (4 − π)r²"}},
-     {area, length, width, {"r", QT_TRANSLATE_NOOP("Book", "corner radius")}}},
+     {{"area_rounded_rectangle", "A = lw − (4 − π)r²"},
+      {"perimeter_rounded_rectangle", "P = 2(l + w − 4r) + 2πr"}},
+     {area, perimeter, length, width, {"r", QT_TRANSLATE_NOOP("Book", "corner radius")}}},
     {"geometry/square", QT_TRANSLATE_NOOP("Book", "Square"),
-     {{"area_square", "A = s²"}},
-     {area, side}},
+     {{"area_square", "A = s²"},
+      {"perimeter_square", "P = 4s"}},
+     {area, perimeter, side}},
     {"geometry/stadium", QT_TRANSLATE_NOOP("Book", "Stadium"),
-     {{"area_stadium", "A = 2rL + πr²"}},
-     {area, straightLength, radius}},
+     {{"area_stadium", "A = 2rL + πr²"},
+      {"perimeter_stadium", "P = 2L + 2πr"}},
+     {area, perimeter, straightLength, radius}},
     {"geometry/trapezoid", QT_TRANSLATE_NOOP("Book", "Trapezoid"),
-     {{"area_trapezoid", "A = (b₁ + b₂)h / 2"}},
-     {area, {"b₁, b₂", QT_TRANSLATE_NOOP("Book", "parallel base lengths")}, height}},
+     {{"area_trapezoid", "A = (b₁ + b₂)h / 2"},
+      {"perimeter_trapezoid", "P = b₁ + b₂ + l₁ + l₂"}},
+     {area, perimeter, {"b₁, b₂", QT_TRANSLATE_NOOP("Book", "parallel base lengths")},
+      height, {"l₁, l₂", QT_TRANSLATE_NOOP("Book", "side lengths between the bases")}}},
     {"geometry/triangle", QT_TRANSLATE_NOOP("Book", "Triangle"),
      {{"area_triangle", "A = bh / 2"},
       {"area_triangle_from_sides", "A = √(s(s − a)(s − b)(s − c))"},
-      {"area_triangle_from_angle", "A = ab sin(θ) / 2"}},
-     {area, base, height, {"a, b, c", QT_TRANSLATE_NOOP("Book", "side lengths")},
+      {"area_triangle_from_angle", "A = ab sin(θ) / 2"},
+      {"perimeter_triangle", "P = a + b + c"},
+      {"perimeter_triangle_from_angle", "P = a + b + √(a² + b² − 2ab cos(θ))"}},
+     {area, perimeter, base, height, {"a, b, c", QT_TRANSLATE_NOOP("Book", "side lengths")},
       {"s", "(a + b + c) / 2"}, {"θ", QT_TRANSLATE_NOOP("Book", "angle between sides a and b")}}},
 };
 
@@ -425,8 +446,6 @@ const std::initializer_list<GeometryShape> prismsAndPyramids = {
       {"a, b, c", QT_TRANSLATE_NOOP("Book", "base side lengths")}, height,
       {"s", "(a + b + c) / 2"}, {"B", "√(s(s − a)(s − b)(s − c))"}}},
 };
-
-constexpr GeometrySymbol ellipticIntegral{"Rɢ", QT_TRANSLATE_NOOP("Book", "Carlson's elliptic integral")};
 
 const std::initializer_list<GeometryShape> roundedSolids = {
     {"geometry/capsule", QT_TRANSLATE_NOOP("Book", "Capsule"),

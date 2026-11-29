@@ -1,19 +1,21 @@
 .. meta::
-   :description: Calculate hypotenuses, areas, and volumes for polygons,
-                 solids, tanks, and triangle meshes in SpeedCrunch.
+   :description: Calculate lengths, perimeters, areas, and volumes for plane
+                 shapes, solids, and triangle meshes in SpeedCrunch.
 
 Geometry
 ========
 
-Use ``area_`` for flat shapes and for the total surface area of solids.
+Use ``perimeter_`` for the length around a flat shape, including any inner
+boundary. Use ``area_`` for flat shapes and for the total surface area of solids.
 Use ``volume_`` for volume. The ``_lateral`` suffix gives the side or curved
 area. For a composite solid, add the volumes of its non-overlapping
 parts and count only its exposed faces for surface area.
 
 Enter measurements as plain numbers in a common unit, or give each
 measurement a unit. Physical lengths can use different units, such as
-meters and centimeters. Results have square or cubic units when the
-inputs carry units. Angles without units follow the current angle mode.
+meters and centimeters. With units, perimeter, area, and volume results have
+length, square, and cubic units, respectively. Angles without units follow the
+current angle mode.
 An explicit unit such as ``[deg]`` works in any mode. Heights are
 perpendicular to the base. Use positive lengths and areas unless the
 function gives a range that includes zero or negative values.
@@ -292,6 +294,292 @@ Plane shapes
 
         area_circle_overlap(2; 1; 1)
         = pi
+
+Perimeters
+----------
+
+.. function:: perimeter_square(side)
+
+    .. versionadded:: 1.3
+
+    Multiply the side length by 4.
+
+    Example::
+
+        perimeter_square(4)
+        = 16
+
+.. function:: perimeter_rectangle(length; width)
+
+    .. versionadded:: 1.3
+
+    Add the length and width, then double the sum.
+
+    Example::
+
+        perimeter_rectangle(2[m]; 30[cm]) -> [cm]
+        = 460 cm
+
+.. function:: perimeter_triangle(a; b; c)
+
+    .. versionadded:: 1.3
+
+    Add the three side lengths. The longest side must be shorter than the
+    sum of the other two sides.
+
+    Example::
+
+        perimeter_triangle(3; 4; 5)
+        = 12
+
+.. function:: perimeter_triangle_from_angle(a; b; angle)
+
+    .. versionadded:: 1.3
+
+    Give two side lengths and the angle between them. The angle must be
+    greater than 0 and less than 180 degrees. The law of cosines gives the
+    third side.
+
+    Example::
+
+        perimeter_triangle_from_angle(3; 4; 90[deg])
+        = 12
+
+.. function:: perimeter_right_triangle(leg_1; leg_2)
+
+    .. versionadded:: 1.3
+
+    Give the lengths of the two legs that meet at the right angle. The
+    perimeter includes the hypotenuse.
+
+    Example::
+
+        perimeter_right_triangle(3; 4)
+        = 12
+
+.. function:: perimeter_parallelogram(base; side)
+
+    .. versionadded:: 1.3
+
+    Add the base length and the length of an adjacent side, then double the sum.
+
+    Example::
+
+        perimeter_parallelogram(5; 3)
+        = 16
+
+.. function:: perimeter_trapezoid(base_1; base_2; leg_1; leg_2)
+
+    .. versionadded:: 1.3
+
+    Add the two parallel base lengths and the two leg lengths. When the bases
+    differ, the difference in their lengths and the two legs must form a
+    triangle. When the bases are equal, the legs must also be equal.
+
+    Example::
+
+        perimeter_trapezoid(3; 9; 4; 4)
+        = 20
+
+.. function:: perimeter_rhombus(side)
+
+    .. versionadded:: 1.3
+
+    Multiply the side length by 4.
+
+    Example::
+
+        perimeter_rhombus(5)
+        = 20
+
+.. function:: perimeter_rhombus_from_diagonals(diagonal_1; diagonal_2)
+
+    .. versionadded:: 1.3
+
+    Give the full lengths of both diagonals. Each side is the hypotenuse of a
+    right triangle formed by half of each diagonal.
+
+    Example::
+
+        perimeter_rhombus_from_diagonals(6; 8)
+        = 20
+
+.. function:: perimeter_kite(side_1; side_2)
+
+    .. versionadded:: 1.3
+
+    Give one side length from each pair of equal adjacent sides. Add the two
+    lengths and double the sum.
+
+    Example::
+
+        perimeter_kite(3; 4)
+        = 14
+
+.. function:: perimeter_regular_polygon(n; side)
+
+    .. versionadded:: 1.3
+
+    Multiply the side length by the number of sides. Use a whole number of
+    sides of at least 3.
+
+    Example::
+
+        perimeter_regular_polygon(6; 3)
+        = 18
+
+.. function:: perimeter_polygon(vertices [; scale])
+
+    .. versionadded:: 1.3
+
+    Give at least three vertices as ``{x; y}`` rows in boundary order.
+    The last vertex connects to the first. You can repeat the first vertex
+    at the end. Edges may meet only at their shared endpoints. The optional
+    scale is the length of one coordinate unit and defaults to 1.
+
+    Example::
+
+        perimeter_polygon({{0; 0}; {4; 0}; {4; 3}; {0; 3}}; 1[cm]) -> [cm]
+        = 14 cm
+
+.. function:: perimeter_circle(radius)
+
+    .. versionadded:: 1.3
+
+    Use 2πr for radius r. For a diameter, pass half of it as the radius.
+
+    Example::
+
+        perimeter_circle(2)
+        = 4pi
+
+.. function:: perimeter_circular_sector(radius; angle)
+
+    .. versionadded:: 1.3
+
+    Add the arc and both straight edges. The sweep angle ranges from 0 to
+    360 degrees. A zero sweep counts both straight edges. A full turn gives
+    the circle's circumference.
+
+    Example::
+
+        perimeter_circular_sector(2; 90[deg])
+        = 4 + pi
+
+.. function:: perimeter_circular_segment(radius; depth)
+
+    .. versionadded:: 1.3
+
+    Add the arc length and the chord length. Measure the depth from the chord
+    to the arc along the perpendicular through the center. The depth ranges
+    from zero to the diameter.
+
+    Example::
+
+        perimeter_circular_segment(2; 2)
+        = 4 + 2pi
+
+.. function:: perimeter_circular_segment_from_angle(radius; angle)
+
+    .. versionadded:: 1.3
+
+    Add the arc and its chord using r(θ + 2 sin(θ / 2)), with the sweep angle θ
+    in radians. The sweep ranges from 0 to 360 degrees.
+
+    Example::
+
+        perimeter_circular_segment_from_angle(2; 180[deg])
+        = 4 + 2pi
+
+.. function:: perimeter_ellipse(semi_axis_1; semi_axis_2)
+
+    .. versionadded:: 1.3
+
+    Give half of each axis length, in either order. The perimeter uses a
+    complete elliptic integral. Equal semiaxes give a circle.
+
+    Example::
+
+        perimeter_ellipse(3; 2)
+        ≈ 15.8654395893
+
+.. function:: perimeter_annulus(outer_radius; inner_radius)
+
+    .. versionadded:: 1.3
+
+    Add the outer and inner circumferences. The inner radius can range from
+    zero to the outer radius. Equal radii count both rims.
+
+    Example::
+
+        perimeter_annulus(3; 2)
+        = 10pi
+
+.. function:: perimeter_annular_sector(outer_radius; inner_radius; angle)
+
+    .. versionadded:: 1.3
+
+    Add both arcs and both straight edges. The inner radius can range from
+    zero to the outer radius. The sweep angle ranges from 0 to 360 degrees.
+    At zero sweep, count both straight edges. At a full turn, count only the
+    two circumferences.
+
+    Example::
+
+        perimeter_annular_sector(3; 2; 180[deg])
+        = 2 + 5pi
+
+.. function:: perimeter_rounded_rectangle(length; width; corner_radius)
+
+    .. versionadded:: 1.3
+
+    Give the overall length and width and the radius of all four corners.
+    The radius can range from zero to half of the shorter side. The perimeter
+    includes the remaining straight sides and the four arcs.
+
+    Example::
+
+        perimeter_rounded_rectangle(4; 2; 1)
+        = 4 + 2pi
+
+.. function:: perimeter_stadium(straight_length; radius)
+
+    .. versionadded:: 1.3
+
+    Add two straight sides and two semicircles. The straight length is the
+    distance between the arc centers. It can be zero, which gives a circle.
+
+    Example::
+
+        perimeter_stadium(3; 1)
+        = 6 + 2pi
+
+.. function:: perimeter_parabolic_segment(chord; rise)
+
+    .. versionadded:: 1.3
+
+    Give the length of the chord perpendicular to the symmetry axis and the
+    rise from the chord to the vertex. Add the chord to the length of the
+    parabolic arc. A rise of zero gives twice the chord length.
+
+    Example::
+
+        perimeter_parabolic_segment(4; 1)
+        ≈ 8.5911742988
+
+.. function:: perimeter_circle_overlap(radius_1; radius_2; center_distance)
+
+    .. versionadded:: 1.3
+
+    Give two radii and the distance between their centers. For a partial
+    overlap, add the lengths of the two arcs along the overlap. If one circle
+    contains the other, use the smaller circle's circumference. Circles that
+    are disjoint or touch only on the outside give zero.
+
+    Example::
+
+        perimeter_circle_overlap(1; 1; 1)
+        = 4pi / 3
 
 Prisms and pyramids
 -------------------

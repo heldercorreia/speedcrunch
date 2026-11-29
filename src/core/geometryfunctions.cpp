@@ -75,6 +75,8 @@ Quantity evaluate(Function*, const Function::ArgumentList& args)
     const Quantity result(std::apply(formula, numbers));
     if (!hasPhysicalMeasurement || result.isNan())
         return result;
+    if constexpr (Power == 1)
+        return result * Units::metre();
     return result * (Power == 2 ? Units::square_metre() : Units::cubic_metre());
 }
 
@@ -152,6 +154,11 @@ HNumber ellipse(const HNumber& a, const HNumber& b)
     return HMath::pi() * a * b;
 }
 
+HNumber perimeterCircle(const HNumber& radius)
+{
+    return HMath::pi() * radius * HNumber(2);
+}
+
 HNumber annulus(const HNumber& outer, const HNumber& inner)
 {
     if (inner > outer)
@@ -206,6 +213,11 @@ HNumber circularSegmentFromAngle(const HNumber& radius, const HNumber& angle)
     return smallSegment(radius, angle);
 }
 
+HNumber smallSegmentSweep(const HNumber& depth, const HNumber& remaining)
+{
+    return HMath::arctan(HMath::sqrt(depth) / HMath::sqrt(remaining)) * HNumber(4);
+}
+
 HNumber circularSegment(const HNumber& radius, const HNumber& depth)
 {
     const HNumber diameter = radius * HNumber(2);
@@ -216,17 +228,29 @@ HNumber circularSegment(const HNumber& radius, const HNumber& depth)
     if (depth == radius)
         return circle(radius) / HNumber(2);
 
-    const HNumber halfChordRatio = HMath::sqrt(depth) / HMath::sqrt(diameter - depth);
-    return smallSegment(radius, HMath::arctan(halfChordRatio) * HNumber(4));
+    return smallSegment(radius, smallSegmentSweep(depth, diameter - depth));
 }
 
+HNumber segmentArcLength(const HNumber& radius, const HNumber& depth)
+{
+    const HNumber remaining = radius * HNumber(2) - depth;
+    if (remaining.isZero())
+        return perimeterCircle(radius);
+    if (depth > remaining)
+        return perimeterCircle(radius) - radius * smallSegmentSweep(remaining, depth);
+    return radius * smallSegmentSweep(depth, remaining);
+}
+
+template<bool Perimeter>
 HNumber circleOverlap(const HNumber& r1, const HNumber& r2, const HNumber& distance)
 {
+    constexpr auto measureCircle = Perimeter ? perimeterCircle : circle;
+    constexpr auto measureSegment = Perimeter ? segmentArcLength : circularSegment;
     const HNumber outer = HMath::max(r1, r2);
     const HNumber inner = HMath::min(r1, r2);
     const HNumber difference = outer - inner;
     if (distance <= difference)
-        return circle(inner);
+        return measureCircle(inner);
 
     const HNumber overlap = inner - (distance - outer);
     if (!overlap.isPositive())
@@ -234,7 +258,7 @@ HNumber circleOverlap(const HNumber& r1, const HNumber& r2, const HNumber& dista
 
     const HNumber outerDepth = overlap * ((distance - difference) / distance) / HNumber(2);
     const HNumber innerDepth = overlap - outerDepth;
-    return circularSegment(outer, outerDepth) + circularSegment(inner, innerDepth);
+    return measureSegment(outer, outerDepth) + measureSegment(inner, innerDepth);
 }
 
 HNumber roundedRectangle(const HNumber& length, const HNumber& width, const HNumber& radius)
@@ -252,6 +276,125 @@ HNumber stadium(const HNumber& straightLength, const HNumber& radius)
 HNumber parabolicSegment(const HNumber& chord, const HNumber& rise)
 {
     return chord * rise * HNumber(2) / HNumber(3);
+}
+
+HNumber perimeterSquare(const HNumber& side)
+{
+    return side * HNumber(4);
+}
+
+HNumber perimeterRectangle(const HNumber& a, const HNumber& b)
+{
+    return (a + b) * HNumber(2);
+}
+
+HNumber perimeterTriangle(const HNumber& side1, const HNumber& side2, const HNumber& side3)
+{
+    const auto [a, b, c] = orderedTriangleSides(side1, side2, side3);
+    if (c <= a - b)
+        return HMath::nan(OutOfDomain);
+    return a + b + c;
+}
+
+HNumber perimeterTriangleFromAngle(const HNumber& a, const HNumber& b, const HNumber& angle)
+{
+    if (!angle.isPositive() || !(HMath::pi() - angle).isPositive())
+        return HMath::nan(OutOfDomain);
+
+    // The half angle keeps the third side accurate for nearly flat triangles.
+    const HNumber halfAngle = angle / HNumber(2);
+    const HNumber opposite = HMath::sin(halfAngle) * HNumber(2) * HMath::sqrt(a) * HMath::sqrt(b);
+    return a + b + DMath::hypot({a - b, opposite}).numericValue().real;
+}
+
+HNumber perimeterRightTriangle(const HNumber& a, const HNumber& b)
+{
+    return a + b + DMath::hypot({a, b}).numericValue().real;
+}
+
+HNumber perimeterTrapezoid(const HNumber& base1, const HNumber& base2,
+                           const HNumber& leg1, const HNumber& leg2)
+{
+    const HNumber difference = HMath::abs(base1 - base2);
+    // With unequal bases, their difference and the legs must form a triangle.
+    const auto [a, b, c] = orderedTriangleSides(difference, leg1, leg2);
+    if (difference.isZero() ? leg1 != leg2 : c <= a - b)
+        return HMath::nan(OutOfDomain);
+    return base1 + base2 + leg1 + leg2;
+}
+
+HNumber perimeterRhombusFromDiagonals(const HNumber& a, const HNumber& b)
+{
+    return DMath::hypot({a, b}).numericValue().real * HNumber(2);
+}
+
+HNumber perimeterRegularPolygon(const HNumber& n, const HNumber& side)
+{
+    return n * side;
+}
+
+HNumber perimeterAnnulus(const HNumber& outer, const HNumber& inner)
+{
+    if (inner > outer)
+        return HMath::nan(OutOfDomain);
+    return perimeterCircle(outer + inner);
+}
+
+HNumber perimeterAnnularSector(const HNumber& outer, const HNumber& inner, const HNumber& angle)
+{
+    if (inner > outer || !isSweepAngle(angle))
+        return HMath::nan(OutOfDomain);
+    if ((HMath::pi() * HNumber(2) - angle).isZero())
+        return perimeterCircle(outer + inner);
+    return (outer + inner) * angle + (outer - inner) * HNumber(2);
+}
+
+HNumber perimeterCircularSector(const HNumber& radius, const HNumber& angle)
+{
+    return perimeterAnnularSector(radius, 0, angle);
+}
+
+HNumber perimeterCircularSegment(const HNumber& radius, const HNumber& depth)
+{
+    const HNumber remaining = radius * HNumber(2) - depth;
+    if (remaining.isNegative())
+        return HMath::nan(OutOfDomain);
+    const HNumber chord = HMath::sqrt(depth) * HMath::sqrt(remaining) * HNumber(2);
+    return segmentArcLength(radius, depth) + chord;
+}
+
+HNumber perimeterCircularSegmentFromAngle(const HNumber& radius, const HNumber& angle)
+{
+    if (!isSweepAngle(angle))
+        return HMath::nan(OutOfDomain);
+    const HNumber chordAngle = HMath::min(angle, HMath::pi() * HNumber(2) - angle);
+    return radius * (angle + HMath::sin(chordAngle / HNumber(2)) * HNumber(2));
+}
+
+HNumber perimeterRoundedRectangle(const HNumber& length, const HNumber& width, const HNumber& radius)
+{
+    const HNumber diameter = radius * HNumber(2);
+    if (diameter > HMath::min(length, width))
+        return HMath::nan(OutOfDomain);
+    return perimeterRectangle(length - diameter, width - diameter) + perimeterCircle(radius);
+}
+
+HNumber perimeterStadium(const HNumber& straightLength, const HNumber& radius)
+{
+    return straightLength * HNumber(2) + perimeterCircle(radius);
+}
+
+HNumber perimeterParabolicSegment(const HNumber& chord, const HNumber& rise)
+{
+    const HNumber halfChord = chord / HNumber(2);
+    const HNumber twiceRise = rise * HNumber(2);
+    const HNumber slope = twiceRise / halfChord;
+    if (slope.isZero())
+        return chord * HNumber(2);
+
+    // Integrate the arc length from the vertex to both ends of the chord.
+    return chord + DMath::hypot({halfChord, twiceRise}).numericValue().real
+         + halfChord * (HMath::arsinh(slope) / slope);
 }
 
 HNumber volumeCuboid(const HNumber& length, const HNumber& width, const HNumber& height)
@@ -670,12 +813,22 @@ HNumber volumeSpheroid(const HNumber& equatorial, const HNumber& polar)
     return volumeEllipsoid(equatorial, equatorial, polar);
 }
 
-HNumber lateralEllipticalCylinder(const HNumber& axis1, const HNumber& axis2, const HNumber& height)
+HNumber scaledEllipsePerimeter(const HNumber& axis1, const HNumber& axis2, const HNumber& scale)
 {
     const HNumber a = HMath::max(axis1, axis2);
     const HNumber b = HMath::min(axis1, axis2);
     // DLMF 19.30.5 for the perimeter of the ellipse.
-    return a * height * HNumber(8) * ellipticRg(0, ellipticRatioSquared(b, a));
+    return a * scale * HNumber(8) * ellipticRg(0, ellipticRatioSquared(b, a));
+}
+
+HNumber perimeterEllipse(const HNumber& axis1, const HNumber& axis2)
+{
+    return scaledEllipsePerimeter(axis1, axis2, 1);
+}
+
+HNumber lateralEllipticalCylinder(const HNumber& axis1, const HNumber& axis2, const HNumber& height)
+{
+    return scaledEllipsePerimeter(axis1, axis2, height);
 }
 
 HNumber surfaceEllipticalCylinder(const HNumber& a, const HNumber& b, const HNumber& height)
@@ -740,6 +893,7 @@ struct Entry {
     Function::FunctionImpl evaluate;
 };
 
+#define PERIMETER(formula, ...) evaluate<1, formula, __VA_ARGS__>
 #define AREA(formula, ...) evaluate<2, formula, __VA_ARGS__>
 #define VOLUME(formula, ...) evaluate<3, formula, __VA_ARGS__>
 
@@ -811,7 +965,76 @@ const Entry entries[] = {
      AREA(parabolicSegment, Length, NonnegativeLength)},
     {"area_circle_overlap", "radius_1; radius_2; center_distance",
      QT_TRANSLATE_NOOP("FunctionRepo", "Area Shared by Two Circles"),
-     AREA(circleOverlap, Length, Length, NonnegativeLength)},
+     AREA(circleOverlap<false>, Length, Length, NonnegativeLength)},
+    {"perimeter_square", "side",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Square"),
+     PERIMETER(perimeterSquare, Length)},
+    {"perimeter_rectangle", "length; width",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Rectangle"),
+     PERIMETER(perimeterRectangle, Length, Length)},
+    {"perimeter_triangle", "a; b; c",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Triangle from Three Sides"),
+     PERIMETER(perimeterTriangle, Length, Length, Length)},
+    {"perimeter_triangle_from_angle", "a; b; angle",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Triangle from Two Sides and an Angle"),
+     PERIMETER(perimeterTriangleFromAngle, Length, Length, Angle)},
+    {"perimeter_right_triangle", "leg_1; leg_2",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Right Triangle"),
+     PERIMETER(perimeterRightTriangle, Length, Length)},
+    {"perimeter_parallelogram", "base; side",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Parallelogram"),
+     PERIMETER(perimeterRectangle, Length, Length)},
+    {"perimeter_trapezoid", "base_1; base_2; leg_1; leg_2",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Trapezoid"),
+     PERIMETER(perimeterTrapezoid, Length, Length, Length, Length)},
+    {"perimeter_rhombus", "side",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Rhombus"),
+     PERIMETER(perimeterSquare, Length)},
+    {"perimeter_rhombus_from_diagonals", "diagonal_1; diagonal_2",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Rhombus from Diagonals"),
+     PERIMETER(perimeterRhombusFromDiagonals, Length, Length)},
+    {"perimeter_kite", "side_1; side_2",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Kite"),
+     PERIMETER(perimeterRectangle, Length, Length)},
+    {"perimeter_regular_polygon", "n; side",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Regular Polygon"),
+     PERIMETER(perimeterRegularPolygon, Sides, Length)},
+    {"perimeter_polygon", "vertices [; scale]",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Polygon"),
+     GeometryFunctions::perimeterPolygon},
+    {"perimeter_circle", "radius",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Circumference of a Circle"),
+     PERIMETER(perimeterCircle, Length)},
+    {"perimeter_circular_sector", "radius; angle",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Circular Sector"),
+     PERIMETER(perimeterCircularSector, Length, Angle)},
+    {"perimeter_circular_segment", "radius; depth",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Circular Segment from Depth"),
+     PERIMETER(perimeterCircularSegment, Length, NonnegativeLength)},
+    {"perimeter_circular_segment_from_angle", "radius; angle",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Circular Segment from an Angle"),
+     PERIMETER(perimeterCircularSegmentFromAngle, Length, Angle)},
+    {"perimeter_ellipse", "semi_axis_1; semi_axis_2",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of an Ellipse"),
+     PERIMETER(perimeterEllipse, Length, Length)},
+    {"perimeter_annulus", "outer_radius; inner_radius",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of an Annulus"),
+     PERIMETER(perimeterAnnulus, Length, NonnegativeLength)},
+    {"perimeter_annular_sector", "outer_radius; inner_radius; angle",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of an Annular Sector"),
+     PERIMETER(perimeterAnnularSector, Length, NonnegativeLength, Angle)},
+    {"perimeter_rounded_rectangle", "length; width; corner_radius",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Rounded Rectangle"),
+     PERIMETER(perimeterRoundedRectangle, Length, Length, NonnegativeLength)},
+    {"perimeter_stadium", "straight_length; radius",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Stadium"),
+     PERIMETER(perimeterStadium, NonnegativeLength, Length)},
+    {"perimeter_parabolic_segment", "chord; rise",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of a Parabolic Segment"),
+     PERIMETER(perimeterParabolicSegment, Length, NonnegativeLength)},
+    {"perimeter_circle_overlap", "radius_1; radius_2; center_distance",
+     QT_TRANSLATE_NOOP("FunctionRepo", "Perimeter of the Overlap of Two Circles"),
+     PERIMETER(circleOverlap<true>, Length, Length, NonnegativeLength)},
     {"area_cube", "edge",
      QT_TRANSLATE_NOOP("FunctionRepo", "Surface Area of a Cube"),
      AREA(surfaceCube, Length)},
@@ -1059,6 +1282,7 @@ const Entry entries[] = {
 
 #undef VOLUME
 #undef AREA
+#undef PERIMETER
 
 }
 
