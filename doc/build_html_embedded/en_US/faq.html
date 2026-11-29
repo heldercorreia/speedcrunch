@@ -5,52 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta content="Answers to common SpeedCrunch questions about installation, calculations, precision, units, sessions, customization and troubleshooting." name="description" />
-
-    <title>Frequently Asked Questions</title>
-    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=0fbef478" />
-    <link rel="stylesheet" type="text/css" href="_static/quark.css?v=b0b2863f" />
-    <link rel="index" title="Index" href="genindex.html" />
-    <link rel="next" title="User Guide" href="userguide/index.html" />
-    <link rel="prev" title="Introduction" href="introduction.html" />
-    <link rel="stylesheet" href="./" type="text/css" />
-
+<title>Frequently Asked Questions</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="_static/manual.css?v=c5b35394" /> 
   </head><body>
-  <table class="navbar navbar-top">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="contents.html">SpeedCrunch 1.2.0 documentation</a>
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="introduction.html"
-           title="Introduction"
-           accesskey="P">previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="userguide/index.html"
-           title="User Guide"
-           accesskey="N">next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="genindex.html"
-           title="General Index"
-           accesskey="I">index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="contents.html">SpeedCrunch Manual</a>
+      </td>
+      <td width="40%" align="right"><a href="introduction.html" title="Introduction">&#8249; Previous</a>&#160;&#160;&#160;<a href="userguide/index.html" title="User Guide">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="genindex.html">Index</a>
+      </td>
+    </tr>
   </table>
-
 
     <div class="document">
       <div class="documentwrapper">
@@ -62,11 +30,11 @@
 In the app, choose <span class="menuselection">Help ‣ FAQ</span> to open this page.
 For more detail, see the <a class="reference internal" href="userguide/index.html"><span class="doc">User Guide</span></a>. You can open the manual in the
 app by pressing <strong>F1</strong> or choosing <span class="menuselection">Help ‣ User Manual</span>.</p>
-<table class="-x-quark-box -x-quark-admonition -x-quark-note"><tbody><tr><td width="100%" class="-x-quark-box-td"><div class="admonition note">
+<table class="sc-box sc-note sc-note-note" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>On macOS, use <strong>Cmd</strong> where this page says <strong>Ctrl</strong>.</p>
 </div>
-</td></tr></tbody></table><table class="-x-quark-box -x-quark-topic"><tbody><tr><td width="100%" class="-x-quark-box-td"><nav class="contents local" id="questions">
+</td></tr></tbody></table><table class="sc-box sc-note sc-note-topic" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><nav class="contents local" id="questions">
 <p class="topic-title">Questions</p>
 <ul class="simple">
 <li><p><a class="reference internal" href="#general" id="id1">General</a></p>
@@ -263,24 +231,27 @@ manager or Flathub usually handles updates.</p>
 <section id="how-do-i-calculate-something">
 <span id="faq-enter-calculation"></span><h3>How do I calculate something?</h3>
 <p>Type the expression and press <strong>Enter</strong>. For example:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">54*(4.514</span> <span class="pre">-</span> <span class="pre">5.7)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">-64.044</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">54</span><span class="o">*</span><span class="p">(</span><span class="mf">4.514 </span><span class="o">-</span> <span class="mf">5.7</span><span class="p">)</span>
+<span class="ge">= -64.044</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="why-do-i-get-an-error-when-i-use-a-comma-between-function-arguments">
 <span id="faq-function-arguments"></span><h3>Why do I get an error when I use a comma between function arguments?</h3>
 <p>SpeedCrunch uses a <strong>semicolon</strong> (<code class="docutils literal notranslate"><span class="pre">;</span></code>) to separate arguments, not a comma:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">average(12;</span> <span class="pre">34;</span> <span class="pre">56)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">34</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">average</span><span class="p">(</span><span class="mi">12</span><span class="pm">;</span> <span class="mi">34</span><span class="pm">;</span> <span class="mi">56</span><span class="p">)</span>
+<span class="ge">= 34</span></pre></div>
+</div>
 </td></tr></tbody></table><p>The comma can be a decimal separator, so it cannot also separate arguments.</p>
 </section>
 <section id="how-do-i-use-the-previous-result">
 <span id="faq-previous-result"></span><h3>How do I use the previous result?</h3>
 <p>Use <code class="docutils literal notranslate"><span class="pre">ans</span></code>. It always holds the last result:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">2+3</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">5</span></code>
-<code class="docutils literal notranslate"><span class="pre">7*ans</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">35</span></code></pre>
-</td></tr></tbody></table><p><strong>Tip:</strong> Turn on <span class="menuselection">Settings ‣ Editing ‣ Auto-Insert ans</span>.
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">2</span><span class="o">+</span><span class="mi">3</span>
+<span class="ge">= 5</span>
+<span class="mi">7</span><span class="o">*</span><span class="no">ans</span>
+<span class="ge">= 35</span></pre></div>
+</div>
+</td></tr></tbody></table><p><strong>Tip:</strong> Turn on <span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Auto-insert ans</span>.
 Then, if you start a new line with an operator such as <code class="docutils literal notranslate"><span class="pre">+</span></code>, <code class="docutils literal notranslate"><span class="pre">-</span></code>, <code class="docutils literal notranslate"><span class="pre">*</span></code> or <code class="docutils literal notranslate"><span class="pre">/</span></code>,
 SpeedCrunch adds <code class="docutils literal notranslate"><span class="pre">ans</span></code> for you. Type <code class="docutils literal notranslate"><span class="pre">+3</span></code> and you get <code class="docutils literal notranslate"><span class="pre">ans+3</span></code>.
 This option is off by default.</p>
@@ -308,15 +279,17 @@ check it. Use parentheses if you mean something else: <code class="docutils lite
 <span id="faq-percent"></span><h3>How does percent work?</h3>
 <p><code class="docutils literal notranslate"><span class="pre">%</span></code> divides by 100. With <code class="docutils literal notranslate"><span class="pre">+</span></code> and <code class="docutils literal notranslate"><span class="pre">-</span></code>, the percentage is taken from the number
 on the left:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">1000</span> <span class="pre">+</span> <span class="pre">12%</span>&#160;&#160; <span class="pre">=</span> <span class="pre">1120</span></code>
-<code class="docutils literal notranslate"><span class="pre">1000</span> <span class="pre">-</span> <span class="pre">12%</span>&#160;&#160; <span class="pre">=</span> <span class="pre">880</span></code>
-<code class="docutils literal notranslate"><span class="pre">1000</span> <span class="pre">*</span> <span class="pre">12%</span>&#160;&#160; <span class="pre">=</span> <span class="pre">120</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">1000 </span><span class="o">+</span> <span class="mi">12</span><span class="o">%</span>   <span class="o">=</span> <span class="mi">1120</span>
+<span class="mi">1000 </span><span class="o">-</span> <span class="mi">12</span><span class="o">%</span>   <span class="o">=</span> <span class="mi">880</span>
+<span class="mi">1000 </span><span class="o">*</span> <span class="mi">12</span><span class="o">%</span>   <span class="o">=</span> <span class="mi">120</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="how-do-i-write-a-comment">
 <span id="faq-comments"></span><h3>How do I write a comment?</h3>
 <p>Use a question mark. Everything after <code class="docutils literal notranslate"><span class="pre">?</span></code> is ignored:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">+</span> <span class="pre">2</span> <span class="pre">?</span> <span class="pre">simple</span> <span class="pre">sum</span></code>
-<code class="docutils literal notranslate"><span class="pre">?</span> <span class="pre">this</span> <span class="pre">whole</span> <span class="pre">line</span> <span class="pre">is</span> <span class="pre">a</span> <span class="pre">comment</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">1 </span><span class="o">+</span> <span class="mi">2 </span><span class="c">? simple sum</span>
+<span class="c">? this whole line is a comment</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="how-do-i-enter-very-large-or-very-small-numbers">
 <span id="faq-large-and-small-numbers"></span><h3>How do I enter very large or very small numbers?</h3>
@@ -334,15 +307,16 @@ most calculators. You can show up to 50 decimal places.</p>
 <section id="how-do-i-change-the-number-of-decimal-places">
 <span id="faq-decimal-places"></span><h3>How do I change the number of decimal places?</h3>
 <p>Use the <strong>precision selector</strong> in the status bar (<strong>View → Status Bar</strong>, or
-<strong>Ctrl+B</strong>), or <strong>Settings → Results → Notation &amp; Precision…</strong>.</p>
+<strong>Ctrl+B</strong>), or <strong>Settings… → Results → Format</strong>.</p>
 </section>
 <section id="how-do-i-get-results-as-fractions">
 <span id="faq-fractions"></span><h3>How do I get results as fractions?</h3>
 <p>Choose <strong>Rational</strong> notation in the status bar or in
-<strong>Settings → Results → Notation &amp; Precision…</strong>. Or use <code class="docutils literal notranslate"><span class="pre">rat()</span></code> for a single
+<strong>Settings… → Results → Format</strong>. Or use <code class="docutils literal notranslate"><span class="pre">rat()</span></code> for a single
 result:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">rat(0.75)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">3/4</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">rat</span><span class="p">(</span><span class="mf">0.75</span><span class="p">)</span>
+<span class="ge">= 3/4</span></pre></div>
+</div>
 </td></tr></tbody></table><p>In Rational mode, common trigonometric results are shown in exact form, such
 as <code class="docutils literal notranslate"><span class="pre">pi/2</span></code> or <code class="docutils literal notranslate"><span class="pre">√(2)/2</span></code>.</p>
 </section>
@@ -391,7 +365,7 @@ as <code class="docutils literal notranslate"><span class="pre">pi/2</span></cod
 </section>
 <section id="can-i-see-the-same-result-in-two-formats-at-once-for-example-decimal-and-hex">
 <span id="faq-extra-result-lines"></span><h3>Can I see the same result in two formats at once, for example decimal and hex?</h3>
-<p>Yes. Open <strong>Settings → Results → Notation &amp; Precision…</strong> and turn on one or
+<p>Yes. Open <strong>Settings… → Results → Format</strong> and turn on one or
 more of the four extra result lines. Each line can have its own notation and
 number of decimal places.</p>
 </section>
@@ -418,17 +392,19 @@ changes how results look. To round a value inside a calculation, use
 <section id="how-do-i-save-a-value-in-a-variable">
 <span id="faq-variables"></span><h3>How do I save a value in a variable?</h3>
 <p>Use <code class="docutils literal notranslate"><span class="pre">name</span> <span class="pre">=</span> <span class="pre">value</span></code>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">mass</span> <span class="pre">=</span> <span class="pre">120</span></code>
-<code class="docutils literal notranslate"><span class="pre">g</span> <span class="pre">=</span> <span class="pre">9.81</span></code>
-<code class="docutils literal notranslate"><span class="pre">weight</span> <span class="pre">=</span> <span class="pre">mass*g</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">1177.2</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">mass</span> <span class="o">=</span> <span class="mi">120</span>
+<span class="n">g</span> <span class="o">=</span> <span class="mf">9.81</span>
+<span class="n">weight</span> <span class="o">=</span> <span class="n">mass</span><span class="o">*</span><span class="n">g</span>
+<span class="ge">= 1177.2</span></pre></div>
+</div>
 </td></tr></tbody></table><p>You can add a description with <code class="docutils literal notranslate"><span class="pre">?</span></code>: <code class="docutils literal notranslate"><span class="pre">g</span> <span class="pre">=</span> <span class="pre">9.81</span> <span class="pre">?</span> <span class="pre">gravity</span></code>.</p>
 </section>
 <section id="how-do-i-create-my-own-function">
 <span id="faq-custom-functions"></span><h3>How do I create my own function?</h3>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">f(x)</span> <span class="pre">=</span> <span class="pre">5*x</span> <span class="pre">+</span> <span class="pre">8</span></code>
-<code class="docutils literal notranslate"><span class="pre">f(5)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">33</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">f</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="o">=</span> <span class="mi">5</span><span class="o">*</span><span class="n">x</span> <span class="o">+</span> <span class="mi">8</span>
+<span class="nf">f</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
+<span class="ge">= 33</span></pre></div>
+</div>
 </td></tr></tbody></table><p>For more parameters, use semicolons: <code class="docutils literal notranslate"><span class="pre">f(x;</span> <span class="pre">y)</span> <span class="pre">=</span> <span class="pre">x*y</span> <span class="pre">+</span> <span class="pre">x</span></code>.</p>
 </section>
 <section id="how-do-i-delete-a-variable-or-function">
@@ -438,15 +414,17 @@ panel. Select the item and press <strong>Delete</strong>, or use the right-click
 </section>
 <section id="can-i-have-variables-and-functions-in-every-session-automatically">
 <span id="faq-global-definitions"></span><h3>Can I have variables and functions in every session automatically?</h3>
-<p>Yes. Put them in <strong>Settings → User Definitions…</strong>, one per line. They are
-loaded into every session. Click <strong>Validate</strong> to test them and <strong>Apply</strong> to use
-them.</p>
+<p>Yes. Put them in <strong>Settings… → User Definitions</strong>, one per line. They are
+loaded into every session. Click <strong>Validate</strong> to test them, and <strong>Apply</strong> or
+<strong>OK</strong> to use them. If a line has an error, the definitions are not applied and
+the dialog stays open, so you can correct the line.</p>
 </section>
 <section id="how-do-i-use-units">
 <span id="faq-enter-units"></span><h3>How do I use units?</h3>
 <p>Put units in square brackets after a number:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">5[ft]</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">1.524</span> <span class="pre">m</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">5</span><span class="nx">[ft]</span>
+<span class="ge">= 1.524 m</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="why-do-units-need-square-brackets">
 <span id="faq-unit-brackets"></span><h3>Why do units need square brackets?</h3>
@@ -483,11 +461,12 @@ variables.</p>
 <section id="can-i-turn-the-brackets-off-and-use-the-old-0-12-style">
 <span id="faq-units-without-brackets"></span><h3>Can I turn the brackets off and use the old 0.12 style?</h3>
 <p>No, there is no option for this. But you can get close with your own
-variables. Open <strong>Settings → User Definitions…</strong> and add the units you use
+variables. Open <strong>Settings… → User Definitions</strong> and add the units you use
 often, one per line:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">km</span> <span class="pre">=</span> <span class="pre">1[km]</span></code>
-<code class="docutils literal notranslate"><span class="pre">h</span> <span class="pre">=</span> <span class="pre">1[h]</span></code>
-<code class="docutils literal notranslate"><span class="pre">kg</span> <span class="pre">=</span> <span class="pre">1[kg]</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">km</span> <span class="o">=</span> <span class="mi">1</span><span class="nx">[km]</span>
+<span class="n">h</span> <span class="o">=</span> <span class="mi">1</span><span class="nx">[h]</span>
+<span class="n">kg</span> <span class="o">=</span> <span class="mi">1</span><span class="nx">[kg]</span></pre></div>
+</div>
 </td></tr></tbody></table><p>Now <code class="docutils literal notranslate"><span class="pre">100</span> <span class="pre">km</span> <span class="pre">/</span> <span class="pre">(2</span> <span class="pre">h)</span></code> works without brackets. Results are shown in SI units,
 so this gives <code class="docutils literal notranslate"><span class="pre">13.8888…</span> <span class="pre">m/s</span></code>. To get another unit, you still need brackets
 for the conversion target: <code class="docutils literal notranslate"><span class="pre">100</span> <span class="pre">km</span> <span class="pre">/</span> <span class="pre">(2</span> <span class="pre">h)</span> <span class="pre">-&gt;</span> <span class="pre">[km/h]</span></code> gives <code class="docutils literal notranslate"><span class="pre">50</span> <span class="pre">km/h</span></code>.</p>
@@ -499,11 +478,12 @@ new features or fixes.</p>
 <section id="how-do-i-convert-between-units">
 <span id="faq-unit-conversion"></span><h3>How do I convert between units?</h3>
 <p>Use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">in</span></code>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">10[kn]</span> <span class="pre">-&gt;</span> <span class="pre">[km/h]</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">18.52</span> <span class="pre">km/h</span></code>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">10</span><span class="nx">[kn]</span> <span class="o">-&gt;</span> <span class="nx">[km/h]</span>
+<span class="ge">= 18.52 km/h</span>
 
-<code class="docutils literal notranslate"><span class="pre">77[°F]</span> <span class="pre">in</span> <span class="pre">[°C]</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">25</span> <span class="pre">°C</span></code></pre>
+<span class="mi">77</span><span class="nx">[°F]</span> <span class="ow">in</span> <span class="nx">[°C]</span>
+<span class="ge">= 25 °C</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="why-do-i-get-an-error-when-i-convert-seconds-to-meters">
 <span id="faq-incompatible-units"></span><h3>Why do I get an error when I convert seconds to meters?</h3>
@@ -518,16 +498,18 @@ meters, write <code class="docutils literal notranslate"><span class="pre">2[m^2
 <section id="can-i-create-my-own-units">
 <span id="faq-custom-units"></span><h3>Can I create my own units?</h3>
 <p>Yes. Put the new name in brackets on the left:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">[earth_radius]</span> <span class="pre">=</span> <span class="pre">6371[km]</span></code>
-<code class="docutils literal notranslate"><span class="pre">1[au]</span> <span class="pre">in</span> <span class="pre">[earth_radius]</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nx">[earth_radius]</span> <span class="o">=</span> <span class="mi">6371</span><span class="nx">[km]</span>
+<span class="mi">1</span><span class="nx">[au]</span> <span class="ow">in</span> <span class="nx">[earth_radius]</span></pre></div>
+</div>
 </td></tr></tbody></table><p>This is very useful for units that SpeedCrunch does not have. For example, to
 convert car fuel use from miles per gallon to liters per 100 km:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">[mpg]</span> <span class="pre">=</span> <span class="pre">1[mi/gal_us]</span></code>
-<code class="docutils literal notranslate"><span class="pre">[L100km]</span> <span class="pre">=</span> <span class="pre">1[L]</span> <span class="pre">/</span> <span class="pre">100[km]</span></code>
-<code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">(40[mpg])</span> <span class="pre">-&gt;</span> <span class="pre">[L100km]</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">5.88036458333333333333</span> <span class="pre">L100km</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nx">[mpg]</span> <span class="o">=</span> <span class="mi">1</span><span class="nx">[mi/gal_us]</span>
+<span class="nx">[L100km]</span> <span class="o">=</span> <span class="mi">1</span><span class="nx">[L]</span> <span class="o">/</span> <span class="mi">100</span><span class="nx">[km]</span>
+<span class="mi">1 </span><span class="o">/</span> <span class="p">(</span><span class="mi">40</span><span class="nx">[mpg]</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nx">[L100km]</span>
+<span class="ge">= 5.88036458333333333333 L100km</span></pre></div>
+</div>
 </td></tr></tbody></table><p>To keep your units in every session, add them to
-<strong>Settings → User Definitions…</strong>.</p>
+<strong>Settings… → User Definitions</strong>.</p>
 </section>
 <section id="where-can-i-find-the-list-of-units">
 <span id="faq-unit-list"></span><h3>Where can I find the list of units?</h3>
@@ -539,16 +521,18 @@ American English and the singular form, for example <code class="docutils litera
 <h2>Advanced math</h2>
 <section id="how-do-i-switch-between-degrees-and-radians">
 <span id="faq-angle-mode"></span><h3>How do I switch between degrees and radians?</h3>
-<p>Use the angle selector in the status bar, or <strong>Settings → Angle Mode</strong>. You can
+<p>Use the angle selector in the status bar, or <strong>Settings… → Numbers &amp; Angles → Angle mode</strong>. You can
 also write the unit in the expression. Then the angle mode does not matter:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">cos(180[deg])</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">-1</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">cos</span><span class="p">(</span><span class="mi">180</span><span class="nx">[deg]</span><span class="p">)</span>
+<span class="ge">= -1</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="does-speedcrunch-support-complex-numbers">
 <span id="faq-complex-numbers"></span><h3>Does SpeedCrunch support complex numbers?</h3>
 <p>Yes, always. Use <code class="docutils literal notranslate"><span class="pre">i</span></code> or <code class="docutils literal notranslate"><span class="pre">j</span></code>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">(5+3j)/(8-2j)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">0.5+0.5j</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="p">(</span><span class="mi">5</span><span class="o">+</span><span class="mi">3</span><span class="no">j</span><span class="p">)</span><span class="o">/</span><span class="p">(</span><span class="mi">8</span><span class="o">-</span><span class="mi">2</span><span class="no">j</span><span class="p">)</span>
+<span class="ge">= 0.5+0.5j</span></pre></div>
+</div>
 </td></tr></tbody></table><p>Note: <code class="docutils literal notranslate"><span class="pre">5j</span></code> means <code class="docutils literal notranslate"><span class="pre">5*j</span></code>, but <code class="docutils literal notranslate"><span class="pre">j5</span></code> is a variable name. You can change the
 symbol and the display form (rectangular, polar, and so on) in
 <strong>Settings → Results</strong>.</p>
@@ -563,20 +547,23 @@ symbol and the display form (rectangular, polar, and so on) in
 <p>The power is calculated first, and it can have more digits than SpeedCrunch
 can store (see <a class="reference internal" href="#faq-precision"><span class="std std-ref">How precise is SpeedCrunch?</span></a>). For example, <code class="docutils literal notranslate"><span class="pre">3^233</span></code> has 112 digits, so
 the last digits are lost and the remainder is wrong:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">mod(3^233;</span> <span class="pre">353)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">99</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">mod</span><span class="p">(</span><span class="mi">3</span><span class="o">^</span><span class="mi">233</span><span class="pm">;</span> <span class="mi">353</span><span class="p">)</span>
+<span class="ge">= 99</span></pre></div>
+</div>
 </td></tr></tbody></table><p>Use <code class="docutils literal notranslate"><span class="pre">powmod(base;</span> <span class="pre">exponent;</span> <span class="pre">modulo)</span></code> instead. It never builds the full power,
 so the result is exact:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">powmod(3;</span> <span class="pre">233;</span> <span class="pre">353)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">248</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">powmod</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">233</span><span class="pm">;</span> <span class="mi">353</span><span class="p">)</span>
+<span class="ge">= 248</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="how-do-i-use-binary-octal-and-hexadecimal-numbers">
 <span id="faq-number-bases"></span><h3>How do I use binary, octal and hexadecimal numbers?</h3>
 <p>Use a prefix: <code class="docutils literal notranslate"><span class="pre">0b</span></code> for binary, <code class="docutils literal notranslate"><span class="pre">0o</span></code> for octal, and <code class="docutils literal notranslate"><span class="pre">0x</span></code> or <code class="docutils literal notranslate"><span class="pre">#</span></code> for hex:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">0xFF</span> <span class="pre">+</span> <span class="pre">0b101</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">260</span></code>
-<code class="docutils literal notranslate"><span class="pre">hex(255)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">0xFF</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mh">0xFF </span><span class="o">+</span> <span class="mb">0b101</span>
+<span class="ge">= 260</span>
+<span class="nf">hex</span><span class="p">(</span><span class="mi">255</span><span class="p">)</span>
+<span class="ge">= 0xFF</span></pre></div>
+</div>
 </td></tr></tbody></table><p>Bitwise operators also work: <code class="docutils literal notranslate"><span class="pre">&amp;</span></code> (and), <code class="docutils literal notranslate"><span class="pre">|</span></code> (or), <code class="docutils literal notranslate"><span class="pre">~</span></code> (not), <code class="docutils literal notranslate"><span class="pre">&lt;&lt;</span></code> and <code class="docutils literal notranslate"><span class="pre">&gt;&gt;</span></code>
 (shifts). The <strong>Bit Field</strong> panel (<strong>Ctrl+8</strong>) lets you click single bits.</p>
 </section>
@@ -589,24 +576,27 @@ complement. Use <code class="docutils literal notranslate"><span class="pre">mas
 <section id="can-i-calculate-with-time-and-angles-in-minutes-and-seconds">
 <span id="faq-time-and-angles"></span><h3>Can I calculate with time and angles in minutes and seconds?</h3>
 <p>Yes. Use <code class="docutils literal notranslate"><span class="pre">:</span></code> for time and <code class="docutils literal notranslate"><span class="pre">°</span></code> for angles. Minutes can be more than 60:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">12:90</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">13:30:00</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">12</span><span class="o">:</span><span class="mi">90</span>
+<span class="ge">= 13:30:00</span></pre></div>
+</div>
 </td></tr></tbody></table><p><strong>Tip:</strong> Type <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> to get the <code class="docutils literal notranslate"><span class="pre">°</span></code> sign.</p>
 </section>
 <section id="does-it-have-statistics-functions">
 <span id="faq-statistics"></span><h3>Does it have statistics functions?</h3>
 <p>Yes, for example <code class="docutils literal notranslate"><span class="pre">average</span></code>, <code class="docutils literal notranslate"><span class="pre">median</span></code>, <code class="docutils literal notranslate"><span class="pre">stdevs</span></code>, <code class="docutils literal notranslate"><span class="pre">stdevp</span></code>, <code class="docutils literal notranslate"><span class="pre">vars</span></code>, <code class="docutils literal notranslate"><span class="pre">ncr</span></code>,
-<code class="docutils literal notranslate"><span class="pre">npr</span></code>, <code class="docutils literal notranslate"><span class="pre">binompmf</span></code> and <code class="docutils literal notranslate"><span class="pre">poicdf</span></code>. To sum an expression, use <code class="docutils literal notranslate"><span class="pre">summation</span></code>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">summation(1;</span> <span class="pre">10;</span> <span class="pre">2+n)</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">75</span></code></pre>
+<code class="docutils literal notranslate"><span class="pre">npr</span></code>, <code class="docutils literal notranslate"><span class="pre">binompmf</span></code> and <code class="docutils literal notranslate"><span class="pre">poicdf</span></code>. To sum an expression, use <code class="docutils literal notranslate"><span class="pre">sum</span></code>:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">sum</span><span class="p">(</span><span class="mi">1</span><span class="pm">;</span> <span class="mi">10</span><span class="pm">;</span> <span class="mi">2</span><span class="o">+</span><span class="n">n</span><span class="p">)</span>
+<span class="ge">= 75</span></pre></div>
+</div>
 </td></tr></tbody></table></section>
 <section id="can-i-work-with-lists-and-matrices">
 <span id="faq-lists-and-matrices"></span><h3>Can I work with lists and matrices?</h3>
 <p>Yes. Use braces and semicolons:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><pre class="literal-block"><code class="docutils literal notranslate"><span class="pre">det({{1;</span> <span class="pre">2};</span> <span class="pre">{3;</span> <span class="pre">4}})</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">-2</span></code>
-<code class="docutils literal notranslate"><span class="pre">{1;</span> <span class="pre">2;</span> <span class="pre">3}</span> <span class="pre">+</span> <span class="pre">{4;</span> <span class="pre">5;</span> <span class="pre">6}</span></code>
-<code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">{5;</span> <span class="pre">7;</span> <span class="pre">9}</span></code></pre>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">det</span><span class="p">(</span>{{<span class="mi">1</span><span class="pm">;</span> <span class="mi">2</span>}<span class="pm">;</span> {<span class="mi">3</span><span class="pm">;</span> <span class="mi">4</span>}}<span class="p">)</span>
+<span class="ge">= -2</span>
+{<span class="mi">1</span><span class="pm">;</span> <span class="mi">2</span><span class="pm">;</span> <span class="mi">3</span>} <span class="o">+</span> {<span class="mi">4</span><span class="pm">;</span> <span class="mi">5</span><span class="pm">;</span> <span class="mi">6</span>}
+<span class="ge">= {5; 7; 9}</span></pre></div>
+</div>
 </td></tr></tbody></table><p>Other functions include <code class="docutils literal notranslate"><span class="pre">dot</span></code>, <code class="docutils literal notranslate"><span class="pre">cross</span></code>, <code class="docutils literal notranslate"><span class="pre">inv</span></code>, <code class="docutils literal notranslate"><span class="pre">transpose</span></code> and <code class="docutils literal notranslate"><span class="pre">rank</span></code>.</p>
 </section>
 <section id="what-other-special-functions-are-there">
@@ -830,50 +820,18 @@ Formula Book.</p>
       </div>
       <div class="clearer"></div>
     </div>
-  <table class="navbar navbar-bottom">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="contents.html">SpeedCrunch 1.2.0 documentation</a>
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="introduction.html"
-           title="Introduction"
-           >previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="userguide/index.html"
-           title="User Guide"
-           >next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="genindex.html"
-           title="General Index"
-           >index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-pager" width="100%" cellspacing="0">
     <tr>
-      <td colspan="2" align="center">
-        
-    <div class="footer" role="contentinfo">
-    &#169; Copyright 2026, The SpeedCrunch Developers.
-      Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.0.
-    </div>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="introduction.html">Introduction</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="userguide/index.html">User Guide</a>
       </td>
     </tr>
   </table>
-
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
   </body>
 </html>

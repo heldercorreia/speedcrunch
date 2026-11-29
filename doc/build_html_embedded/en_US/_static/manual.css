@@ -1,0 +1,351 @@
+/*
+ * Stylesheet for the manual that is bundled with SpeedCrunch.
+ *
+ * QTextBrowser supports only part of CSS: no custom properties, no rounded
+ * corners, and padding, borders and backgrounds only on table cells. The
+ * manual window replaces each var(--name) with a colour from the app's
+ * palette and colour scheme before Qt reads this file. The values below are
+ * only for web browsers and for a light page.
+ */
+
+:root {
+    --page-bg: #ffffff;
+    --text: #1f2328;
+    --muted: #656d76;
+    --rule: #d8dee4;
+    --link: #0969da;
+    --chip-bg: #eff2f5;
+    --signature-bg: #f3f5f7;
+    --note-bg: #f3f5f7;
+    --note-accent: #0969da;
+    --warning-bg: #fff1f0;
+    --warning-accent: #cf222e;
+    --code-font: monospace;
+    --code-size: 0.92em;
+    --example-bg: #282c34;
+    --example-text: #abb2bf;
+    --sc-number: #e5c07b;
+    --sc-function: #61afef;
+    --sc-variable: #e06c75;
+    --sc-operator: #abb2bf;
+    --sc-parens: #b1b8c5;
+    --sc-separator: #e3ad7a;
+    --sc-unit: #f0f0f0;
+    --sc-result: #98c379;
+    --sc-comment: #5c6370;
+}
+
+body {
+    color: var(--text);
+    background-color: var(--page-bg);
+}
+
+p {
+    line-height: 135%;
+    margin-top: 0;
+    margin-bottom: 0.75em;
+}
+
+/* Headings */
+
+h1, h2, h3, h4 {
+    color: var(--text);
+    font-weight: 600;
+}
+
+h1 {
+    font-size: xx-large;
+    margin-top: 0.4em;
+    margin-bottom: 0.5em;
+}
+
+h2 {
+    font-size: x-large;
+    margin-top: 1.4em;
+    margin-bottom: 0.4em;
+}
+
+h3 {
+    font-size: large;
+    margin-top: 1.3em;
+    margin-bottom: 0.3em;
+}
+
+h4 {
+    font-size: medium;
+    margin-top: 1.2em;
+    margin-bottom: 0.3em;
+}
+
+/* Links */
+
+a {
+    color: var(--link);
+    text-decoration: none;
+}
+
+/* Lists */
+
+ul, ol {
+    margin-top: 0;
+    margin-bottom: 0.75em;
+}
+
+li {
+    line-height: 135%;
+    margin-top: 0.2em;
+    margin-bottom: 0.2em;
+}
+
+li > p {
+    margin-bottom: 0.3em;
+}
+
+dl {
+    margin-top: 0;
+    margin-bottom: 0.75em;
+}
+
+dt {
+    font-weight: 600;
+    margin-top: 0.6em;
+}
+
+dd {
+    margin-left: 1.2em;
+}
+
+/* Table of contents */
+
+li.toctree-l1 {
+    font-weight: 600;
+    margin-top: 0.7em;
+}
+
+li.toctree-l2, li.toctree-l3, li.toctree-l4 {
+    font-weight: normal;
+    margin-top: 0.15em;
+    margin-bottom: 0.15em;
+}
+
+/* Inline code, keys and menu paths */
+
+code, kbd, pre {
+    font-family: var(--code-font);
+}
+
+code, kbd {
+    font-size: var(--code-size);
+    background-color: var(--chip-bg);
+}
+
+a code, h1 code, h2 code, h3 code {
+    background-color: transparent;
+}
+
+a code {
+    color: var(--link);
+}
+
+.menuselection, .guilabel {
+    font-weight: 600;
+}
+
+/* Examples */
+
+table.sc-example {
+    margin-top: 0.25em;
+    margin-bottom: 1em;
+    border-collapse: collapse;
+}
+
+td.sc-example-td {
+    background-color: var(--example-bg);
+    /* line-height adds space below the last line, so less padding there. */
+    padding-top: 0.7em;
+    padding-bottom: 0.4em;
+    padding-left: 0.9em;
+    padding-right: 0.9em;
+}
+
+td.sc-example-td div {
+    background-color: var(--example-bg);
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+td.sc-example-td pre {
+    color: var(--example-text);
+    font-size: var(--code-size);
+    margin-top: 0;
+    margin-bottom: 0;
+    margin-left: 0;
+    margin-right: 0;
+    line-height: 130%;
+}
+
+.highlight .m, .highlight .mb, .highlight .mf, .highlight .mh,
+.highlight .mi, .highlight .mo { color: var(--sc-number); }
+.highlight .nf { color: var(--sc-function); }
+.highlight .n, .highlight .no { color: var(--sc-variable); }
+.highlight .nx { color: var(--sc-unit); }
+.highlight .o, .highlight .ow { color: var(--sc-operator); }
+.highlight .p { color: var(--sc-parens); }
+.highlight .pm { color: var(--sc-separator); }
+.highlight .ge { color: var(--sc-result); }
+.highlight .c { color: var(--sc-comment); }
+
+/* Function and constant entries */
+
+dl.function, dl.constant {
+    margin-top: 1.6em;
+    margin-bottom: 0.5em;
+}
+
+dl.function > dt, dl.constant > dt {
+    margin-top: 0;
+}
+
+table.sc-signature {
+    margin-bottom: 0.5em;
+    border-collapse: collapse;
+}
+
+td.sc-signature-td {
+    background-color: var(--signature-bg);
+    padding-top: 0.35em;
+    padding-bottom: 0.35em;
+    padding-left: 0.7em;
+    padding-right: 0.7em;
+    border-left-width: 3px;
+    border-left-style: solid;
+    border-left-color: var(--link);
+}
+
+.sig-name {
+    font-family: var(--code-font);
+    font-weight: 600;
+    color: var(--text);
+}
+
+.sig-paren, .sig-param {
+    font-family: var(--code-font);
+    font-weight: normal;
+    color: var(--muted);
+}
+
+dl.function > dd, dl.constant > dd {
+    margin-left: 0;
+}
+
+.versionmodified {
+    color: var(--muted);
+    font-style: normal;
+    font-size: small;
+}
+
+/* Notes, warnings and "see also" */
+
+table.sc-note {
+    margin-top: 0.5em;
+    margin-bottom: 1em;
+    border-collapse: collapse;
+}
+
+td.sc-note-td {
+    background-color: var(--note-bg);
+    padding-top: 0.6em;
+    padding-bottom: 0.5em;
+    padding-left: 0.9em;
+    padding-right: 0.9em;
+    border-left-width: 3px;
+    border-left-style: solid;
+    border-left-color: var(--note-accent);
+}
+
+.admonition-title, .topic-title {
+    font-weight: 600;
+    color: var(--note-accent);
+    margin-bottom: 0.3em;
+}
+
+table.sc-note-warning td.sc-note-td, table.sc-note-caution td.sc-note-td {
+    background-color: var(--warning-bg);
+    border-left-color: var(--warning-accent);
+}
+
+table.sc-note-warning .admonition-title,
+table.sc-note-caution .admonition-title {
+    color: var(--warning-accent);
+}
+
+table.sc-note-seealso .admonition-title {
+    color: var(--muted);
+}
+
+/* Tables */
+
+table.docutils {
+    margin-top: 0.5em;
+    margin-bottom: 1em;
+    border-collapse: collapse;
+}
+
+table.docutils th {
+    background-color: var(--signature-bg);
+    font-weight: 600;
+    text-align: left;
+}
+
+table.docutils td, table.docutils th {
+    padding-top: 0.3em;
+    padding-bottom: 0.3em;
+    padding-left: 0.6em;
+    padding-right: 0.6em;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+    border-bottom-color: var(--rule);
+}
+
+/* Navigation */
+
+table.sc-topbar {
+    margin-bottom: 0.8em;
+    border-collapse: collapse;
+}
+
+table.sc-topbar td {
+    padding-bottom: 0.5em;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+    border-bottom-color: var(--rule);
+    font-size: small;
+    color: var(--muted);
+}
+
+table.sc-topbar a {
+    color: var(--muted);
+}
+
+table.sc-pager {
+    margin-top: 2.5em;
+    border-collapse: collapse;
+}
+
+table.sc-pager td {
+    padding-top: 0.8em;
+    border-top-width: 1px;
+    border-top-style: solid;
+    border-top-color: var(--rule);
+}
+
+.sc-pager-label {
+    font-size: small;
+    color: var(--muted);
+}
+
+.footer {
+    margin-top: 1.5em;
+    font-size: small;
+    color: var(--muted);
+}

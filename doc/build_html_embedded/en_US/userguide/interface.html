@@ -5,54 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta content="Explore SpeedCrunch's interface, session tabs and panes, calculation history, result formats, complex numbers, keyboard shortcuts and appearance settings." name="description" />
-
-    <title>User Interface</title>
-    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=0fbef478" />
-    <link rel="stylesheet" type="text/css" href="../_static/quark.css?v=b0b2863f" />
-    <link rel="index" title="Index" href="../genindex.html" />
-    <link rel="next" title="Session JSON Schema" href="session_json_schema.html" />
-    <link rel="prev" title="User-Defined Variables, Functions and Units" href="advanced.html" />
-    <link rel="stylesheet" href="../" type="text/css" />
-
+<title>User Interface</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
   </head><body>
-  <table class="navbar navbar-top">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="advanced.html"
-           title="User-Defined Variables, Functions and Units"
-           accesskey="P">previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="session_json_schema.html"
-           title="Session JSON Schema"
-           accesskey="N">next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           accesskey="I">index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">User Guide</a>
+      </td>
+      <td width="40%" align="right"><a href="advanced.html" title="User-Defined Variables, Functions and Units">&#8249; Previous</a>&#160;&#160;&#160;<a href="session_json_schema.html" title="Session JSON Schema">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
   </table>
-
 
     <div class="document">
       <div class="documentwrapper">
@@ -80,6 +46,16 @@ main window again.</p>
 <p>Drag a table’s column headers to change their order. Each window keeps its
 column order between launches, including for panels that are hidden.</p>
 <ul>
+<li><dl class="simple">
+<dt>Expression Preview</dt><dd><p>Open this panel from <span class="menuselection">View ‣ Expression Preview</span>.
+It follows the active editor and formats fractions, powers, roots,
+calculus, units, and matrices as you type. Empty boxes mark missing parts.
+Comments are skipped. Right-click the preview and choose
+<span class="guilabel">Copy as MathML</span> or <span class="guilabel">Copy as LaTeX</span> to copy the
+formatted expression for a document or another program.</p>
+</dd>
+</dl>
+</li>
 <li><dl>
 <dt>Formula Book</dt><dd><p>The formula book provides access to commonly used formulas and calculations. Simply insert
 a formula into the expression editor by clicking on it.</p>
@@ -146,8 +122,9 @@ readability or touch area on touchscreens. For fast and full-featured input, Spe
 <li><p><code class="docutils literal notranslate"><span class="pre">Custom</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Disable</span></code> (shown as <code class="docutils literal notranslate"><span class="pre">Disabled</span></code> when selected)</p></li>
 </ul>
+<p>Each window keeps its own layout.</p>
 <p><span class="guilabel">Custom</span> selects your saved custom layout. To create or edit
-that layout, choose <span class="menuselection">Settings ‣ Edit Custom Keypad</span>.
+that layout, choose <span class="menuselection">Settings… ‣ Keypad ‣ Edit Custom Keypad…</span>.
 You can open the editor while any keypad layout is selected, even when
 the keypad is disabled.</p>
 <p><code class="docutils literal notranslate"><span class="pre">DEL</span></code> deletes the character before the cursor. Both scientific layouts
@@ -167,7 +144,7 @@ scientific preset into a custom layout includes this button.</p>
 shortcuts in version 1.1. Related buttons sit together: <code class="docutils literal notranslate"><span class="pre">√</span></code> and <code class="docutils literal notranslate"><span class="pre">x²</span></code>,
 <code class="docutils literal notranslate"><span class="pre">x^y</span></code> and <code class="docutils literal notranslate"><span class="pre">root</span></code>, <code class="docutils literal notranslate"><span class="pre">E</span></code> and <code class="docutils literal notranslate"><span class="pre">exp</span></code>, <code class="docutils literal notranslate"><span class="pre">ln</span></code> and <code class="docutils literal notranslate"><span class="pre">log10</span></code>, and each
 trigonometric function with its inverse.</p>
-<p>Available entries in <span class="menuselection">Settings ‣ Appearance ‣ Keypad ‣ Zoom</span> are:</p>
+<p>Available entries in <span class="menuselection">Settings… ‣ Keypad ‣ Zoom</span> are:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">50%</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">75%</span></code></p></li>
@@ -176,10 +153,10 @@ trigonometric function with its inverse.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">200%</span></code></p></li>
 </ul>
 <p>The zoom level scales the keypad buttons, including their text. Each window
-keeps its own zoom level. The Zoom submenu is unavailable while the keypad
-is disabled.
+keeps its own zoom level. You can change it while the keypad is disabled,
+and the keypad uses it when it shows again.
 You can also right-click the keypad and choose <span class="menuselection">Zoom</span>.</p>
-<p><span class="menuselection">Settings ‣ Edit Custom Keypad</span> opens a dialog where you
+<p><span class="menuselection">Settings… ‣ Keypad ‣ Edit Custom Keypad…</span> opens a dialog where you
 can set the number of rows and columns and configure each button.
 For each position in the grid, you can set:</p>
 <ul class="simple">
@@ -272,7 +249,7 @@ The tab context menu also provides <span class="menuselection">Split</span> and
 expression. Session variables, functions, and units are kept.
 The tab context menu’s <span class="menuselection">Clear History</span> command does the same for that tab.
 SpeedCrunch asks for confirmation by default. To skip this dialog, check
-<span class="menuselection">Settings ‣ Results ‣ Skip Clear History Confirmation</span>.
+<span class="menuselection">Settings… ‣ Results ‣ Behavior ‣ Skip clear history confirmation</span>.
 Choose <span class="menuselection">Session ‣ Reset</span> to clear the calculation history, current
 expression, and session variables, functions, and units. Reset always asks for
 confirmation. Global user definitions are kept.
@@ -310,7 +287,7 @@ In the result display, open the <span class="guilabel">Session</span> submenu an
 <span class="guilabel">Keep</span> or <span class="guilabel">Make Private…</span>.
 Privacy belongs to the session, so renaming it does not change whether it is
 saved. Ordinary sessions can remain open alongside private ones.</p>
-<p>Enable <span class="menuselection">Settings ‣ Window ‣ Open a Private Tab on Startup</span>
+<p>Enable <span class="menuselection">Settings… ‣ General ‣ Open a private tab on startup</span>
 to open and focus a fresh private tab whenever SpeedCrunch starts. This option
 is off by default. Saved ordinary sessions are restored as usual, with one new
 private tab in the active window, even when several windows are restored.
@@ -325,7 +302,7 @@ the app is running still creates an ordinary session.</p>
 </section>
 <section id="expression-editor-features">
 <h2>Expression Editor Features</h2>
-<p>Turn off <span class="menuselection">Settings ‣ Editing ‣ Automatic Input Adjustments</span>
+<p>Turn off <span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Automatic input adjustments</span>
 to enter text without automatic text adjustments or character restrictions.</p>
 <p>With automatic adjustments enabled, you can subtract a negative number by
 typing <code class="docutils literal notranslate"><span class="pre">3--2</span></code>, which gives <code class="docutils literal notranslate"><span class="pre">5</span></code>. For unit conversion, use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">in</span></code>.</p>
@@ -363,7 +340,7 @@ With older Qt versions on Wayland, the list stays within the application window.
 Alignment follows the visible text even when the expression wraps or scrolls. Press <kbd class="kbd docutils literal notranslate">Tab</kbd> to insert the current
 suggestion. Pressing <kbd class="kbd docutils literal notranslate">Enter</kbd> evaluates the expression by default. If you explicitly navigate the popup with arrow/page/home/end keys or click a
 suggestion with the mouse, then <kbd class="kbd docutils literal notranslate">Enter</kbd> accepts that selected suggestion.
-Enable <span class="menuselection">Settings ‣ Editing ‣ Autocomplete ‣ Accept with Enter</span>
+Enable <span class="menuselection">Settings… ‣ Editing ‣ Autocomplete ‣ Accept with Enter</span>
 to accept the current suggestion with <kbd class="kbd docutils literal notranslate">Enter</kbd> immediately, without
 first using the arrow keys. Pressing <kbd class="kbd docutils literal notranslate">Escape</kbd> dismisses the autocomplete popup.</p>
 </dd>
@@ -378,7 +355,7 @@ This also works for user-defined functions. Pressing <kbd class="kbd docutils li
 <li><dl>
 <dt>Quick constant insertion</dt><dd><p>Press <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">K</kbd> (<kbd class="kbd docutils literal notranslate">Cmd</kbd>+<kbd class="kbd docutils literal notranslate">K</kbd> on macOS) to search the same constants as the constants widget (see above).
 If your system already uses that shortcut, choose another one for
-<span class="guilabel">Search Constants</span> in <span class="menuselection">Settings ‣ Keyboard Shortcuts</span>.
+<span class="guilabel">Search Constants</span> in <span class="menuselection">Settings… ‣ Shortcuts</span>.
 Type a name or unit to filter the list. Each result shows its unit beside the name using the theme’s unit color.
 Press <kbd class="kbd docutils literal notranslate">Up</kbd> and <kbd class="kbd docutils literal notranslate">Down</kbd> to select a result. Press <kbd class="kbd docutils literal notranslate">Tab</kbd> or <kbd class="kbd docutils literal notranslate">Enter</kbd>, or click a result, to insert it and return to the editor.
 <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">Tab</kbd> moves focus backward. With no matches, <kbd class="kbd docutils literal notranslate">Tab</kbd> leaves the popup open.
@@ -397,7 +374,7 @@ usage information for a function. Pressing <kbd class="kbd docutils literal notr
 </dl>
 </li>
 <li><dl class="simple">
-<dt>Selection results</dt><dd><p>If <span class="menuselection">Settings ‣ Results ‣ Show Live Result Preview</span> is enabled, selecting a partial expression in the expression editor or in the result display will show you the result of the selected expression.
+<dt>Selection results</dt><dd><p>If <span class="menuselection">Settings… ‣ Results ‣ Behavior ‣ Show live result preview</span> is enabled, selecting a partial expression in the expression editor or in the result display will show you the result of the selected expression.
 You can dismiss this preview by pressing <kbd class="kbd docutils literal notranslate">Escape</kbd> or by clicking the <span class="guilabel">×</span> button at the top-right corner of the preview.</p>
 </dd>
 </dl>
@@ -419,6 +396,24 @@ SpeedCrunch session JSON, SpeedCrunch shows an error and leaves the current sess
 display and can be viewed in any web browser. This feature can also be used to print a SpeedCrunch session by printing the exported
 HTML document. Since the syntax highlighting and color scheme are maintained in the HTML output, it is recommended to select a color scheme
 with a white background (e.g. <em>Standard</em>) prior to exporting if you intend to print the document.</p>
+<p><span class="menuselection">Session ‣ Export ‣ MathML</span> saves the full calculation history
+as an HTML file with formatted math and plain-text comments. Pick
+<span class="guilabel">Print-friendly</span> for a white page or <span class="guilabel">Current Theme</span> to use
+your SpeedCrunch colors.</p>
+<p><span class="menuselection">Session ‣ Export ‣ LaTeX</span> saves the full calculation history
+as a LaTeX document that you can compile or paste into your own documents. Each
+calculation becomes a display with its results aligned at their <code class="docutils literal notranslate"><span class="pre">=</span></code> and <code class="docutils literal notranslate"><span class="pre">≈</span></code>
+signs, and comments become text paragraphs. The document uses the <code class="docutils literal notranslate"><span class="pre">amsmath</span></code>
+and <code class="docutils literal notranslate"><span class="pre">amssymb</span></code> packages. Comments with uncommon symbols, or written in some
+alphabets, may need XeLaTeX or LuaLaTeX.</p>
+<p><span class="menuselection">Session ‣ Export ‣ PDF</span> saves the full calculation history
+as a PDF document, ready to print or share. Each calculation is typeset as in
+the Expression Preview dock, with its results aligned at their <code class="docutils literal notranslate"><span class="pre">=</span></code> and <code class="docutils literal notranslate"><span class="pre">≈</span></code>
+signs, and comments become text paragraphs. The math uses the STIX Two Math
+font, which goes into the file. Choose the paper size and the resolution in
+<span class="menuselection">Settings… ‣ Export ‣ PDF</span>. Some Linux distributions build
+SpeedCrunch to use the STIX Two Math font of the system. If that font is not
+installed, SpeedCrunch says so and does not export.</p>
 <p>The final, most basic option is to export your session as a plain text file (<span class="menuselection">Session ‣ Export ‣ Plain text</span>).
 In contrast to the HTML export option, the syntax highlighting will be lost.</p>
 <section id="user-definitions">
@@ -427,32 +422,84 @@ In contrast to the HTML export option, the syntax highlighting will be lost.</p>
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
 <p>To define user variables, user functions and user units that are loaded globally, use
-<span class="menuselection">Settings ‣ User Definitions…</span>.</p>
-<p>This dialog provides:</p>
+<span class="menuselection">Settings… ‣ User Definitions</span>.
+<span class="menuselection">User Definitions…</span> opens the same section.</p>
+<p>This section provides:</p>
 <ul class="simple">
 <li><p>A multi-line editor (one definition per line), with syntax highlighting and line numbers.</p></li>
-<li><p>A clear reminder that these definitions are global, loaded into every session and override same-name session definitions.</p></li>
-<li><p><span class="guilabel">Apply</span> to apply definitions immediately.</p></li>
-<li><p><span class="guilabel">Validate</span> to validate and preview results without applying.</p></li>
+<li><p>A short note below the editor: all sessions load these definitions, and they
+replace session definitions with the same name.</p></li>
+<li><p><span class="guilabel">Validate</span> to test the definitions without applying them.</p></li>
 </ul>
-<p>When applying or testing, SpeedCrunch reports:</p>
+<p>Like other settings, the definitions wait until you click <span class="guilabel">Apply</span> or
+<span class="guilabel">OK</span> in the Settings dialog. <span class="guilabel">Cancel</span> drops your changes.</p>
+<p><span class="guilabel">Apply</span> and <span class="guilabel">OK</span> test the definitions first. If a line has
+an error, SpeedCrunch does not apply the definitions and the dialog stays open
+on this section. A message names the lines with errors, and the text cursor
+moves to the first one. The other changes in the dialog still apply. An invalid
+definition is an error, and so is a variable definition that evaluates to
+<code class="docutils literal notranslate"><span class="pre">NaN</span></code>.</p>
+<p><span class="guilabel">Validate</span> reports:</p>
 <ul class="simple">
 <li><p>Imported variable count</p></li>
 <li><p>Imported function count</p></li>
 <li><p>Imported unit count</p></li>
 <li><p>Line numbers with errors</p></li>
 </ul>
-<p>Invalid definitions are ignored. Variable definitions that evaluate to <code class="docutils literal notranslate"><span class="pre">NaN</span></code> are also ignored.</p>
+<p>When SpeedCrunch loads saved definitions that have errors, for example from an
+older version, it ignores the lines with errors.</p>
 </section>
 </section>
 <section id="settings">
 <h2>Settings</h2>
-<p>SpeedCrunch’s behavior can be customized to a large degree using the configuration options in the
-<span class="menuselection">Settings</span> menu. This section explains the settings that are available.</p>
+<p>SpeedCrunch’s behavior can be customized to a large degree in the Settings
+dialog. This section explains the settings that are available.</p>
+<section id="the-settings-dialog">
+<h3>The Settings Dialog</h3>
+<p>Choose <span class="menuselection">Edit ‣ Settings…</span> or press <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">,</kbd> to open the
+Settings dialog. On macOS, the command is <span class="menuselection">SpeedCrunch ‣
+Settings…</span> and the shortcut is <kbd class="kbd docutils literal notranslate">Cmd</kbd>+<kbd class="kbd docutils literal notranslate">,</kbd>. The angle mode, the notation and
+the precision, which you may change often, are also in the status bar.</p>
+<p>The list on the left shows the sections of the dialog: <span class="guilabel">General</span>,
+<span class="guilabel">Numbers &amp; Angles</span>, <span class="guilabel">User Definitions</span>, <span class="guilabel">Results</span>,
+<span class="guilabel">Editing</span>,
+<span class="guilabel">Keypad</span>, <span class="guilabel">Appearance</span>, <span class="guilabel">Export</span>, and
+<span class="guilabel">Shortcuts</span>. Some
+sections have tabs. This manual writes the place of a setting as a path that
+starts with the command that opens the dialog, for example
+<span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Auto-insert ans</span>. A
+section without tabs has no tab in the path, for example
+<span class="menuselection">Settings… ‣ Numbers &amp; Angles ‣ Angle mode</span>.</p>
+<p>Type in the search field above the list to find a setting. Only the sections and
+tabs with a matching setting stay visible, and the matching settings are
+highlighted in bold. The search also finds keyboard shortcuts and themes by
+name. Press <kbd class="kbd docutils literal notranslate">Enter</kbd> to move to the first match, and <kbd class="kbd docutils literal notranslate">Esc</kbd> to clear
+the search.</p>
+<p>Changes wait until you click <span class="guilabel">Apply</span> or <span class="guilabel">OK</span>. This includes
+a new theme and new keyboard shortcuts. <span class="guilabel">Cancel</span> and <kbd class="kbd docutils literal notranslate">Esc</kbd> drop
+the changes made since the last click on <span class="guilabel">Apply</span>. If you close the
+window in another way, for example with <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">W</kbd> (<kbd class="kbd docutils literal notranslate">Cmd</kbd>+<kbd class="kbd docutils literal notranslate">W</kbd> on macOS),
+SpeedCrunch asks whether to apply the waiting changes first.
+<span class="guilabel">Edit Custom Keypad…</span> opens its own dialog, which saves its changes
+when you close it with <span class="guilabel">OK</span>.</p>
+<p>Most settings apply to all windows. Settings marked
+<span class="guilabel">Current window only</span>, such as <span class="guilabel">Angle mode</span>, the keypad
+<span class="guilabel">Zoom</span>, and the main result line on the <span class="guilabel">Format</span> tab, belong
+to each window. The dialog can
+stay open while you work. It always shows the settings of the window you used
+last. A change to one of these settings stays with its window until you apply it
+or cancel it, even if you move to another window. The dialog then says that it
+still shows the other window.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3: </span>The Settings dialog. The settings were in submenus of the
+<span class="menuselection">Settings</span> menu before, and the theme and the keyboard
+shortcuts had dialogs of their own.</p>
+</div>
+</section>
 <section id="resetting-settings">
 <h3>Resetting Settings</h3>
-<p>Choose <span class="menuselection">Settings ‣ Reset All Settings…</span> to restore the default
-preferences. SpeedCrunch asks for confirmation before making any changes.
+<p>Click <span class="menuselection">Settings… ‣ General ‣ Reset All Settings…</span> to
+restore the default preferences. SpeedCrunch asks for confirmation before making any changes.
 The reset applies to all open windows immediately and is saved for the next
 launch. It includes appearance, editing options, number and result formats,
 language, keyboard shortcuts, and window preferences, including dock visibility
@@ -504,11 +551,17 @@ join all displayed lines of the calculation with spaces, for example
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
 </div>
+<p><span class="guilabel">Calculation as MathML</span> and <span class="guilabel">Calculation as LaTeX</span> copy
+the calculation as formatted math, without its comments. For example,
+<code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span> <span class="pre">=</span> <span class="pre">15</span></code> becomes <code class="docutils literal notranslate"><span class="pre">\frac{120}{8}</span> <span class="pre">=</span> <span class="pre">15</span></code> in LaTeX. As with
+<span class="guilabel">Calculation as Single Line</span>, all results follow the expression
+on one line. LaTeX is copied without math delimiters such as <code class="docutils literal notranslate"><span class="pre">$</span></code>, and
+uses commands from the <code class="docutils literal notranslate"><span class="pre">amsmath</span></code> and <code class="docutils literal notranslate"><span class="pre">amssymb</span></code> packages.</p>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt>Hover highlighting of calculation blocks</dt><dd><p>When <span class="menuselection">Settings ‣ Appearance ‣ Hover Highlighting</span> is enabled, moving the mouse over
+<dt>Hover highlighting of calculation blocks</dt><dd><p>When <span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Hover highlighting</span> is enabled, moving the mouse over
 the result display highlights the calculation block under the cursor.
 The highlighted block also shows quick-action icons for deleting, editing, and copying.</p>
 <div class="versionadded">
@@ -540,7 +593,7 @@ recalculates the affected history.</p>
 <section id="notation">
 <span id="result-format"></span><h3>Notation</h3>
 <p>This section allows selecting the result notation to use (for example in
-<span class="menuselection">Settings ‣ Results ‣ Notation &amp; Precision…</span> or from the
+<span class="menuselection">Settings… ‣ Results ‣ Format</span> or from the
 status-bar notation selector). You can select one of the following options.
 On first launch, the default is <span class="menuselection">Automatic decimal</span>.</p>
 <ul>
@@ -573,15 +626,14 @@ For common trigonometric and inverse-trigonometric results, SpeedCrunch prefers
 symbolic exact forms such as <code class="docutils literal notranslate"><span class="pre">pi/2</span></code>, <code class="docutils literal notranslate"><span class="pre">7⋅pi/6</span></code>, <code class="docutils literal notranslate"><span class="pre">1/2</span></code>, <code class="docutils literal notranslate"><span class="pre">sqrt(2)/2</span></code>,
 and <code class="docutils literal notranslate"><span class="pre">sqrt(3)/3</span></code>.
 Example:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">arcsin</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">arcsin</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
 <span class="ge">= pi/2</span>
 
-<span class="n">sin</span><span class="p">(</span><span class="mi">45</span><span class="p">)</span>    <span class="p">(</span><span class="n">angle</span> <span class="n">mode</span> <span class="o">=</span> <span class="n">degree</span><span class="p">)</span>
+<span class="nf">sin</span><span class="p">(</span><span class="mi">45</span><span class="p">)</span>    <span class="p">(</span><span class="n">angle</span> <span class="n">mode</span> <span class="o">=</span> <span class="n">degree</span><span class="p">)</span>
 <span class="ge">= √(2)/2</span>
 
-<span class="n">arcsin</span><span class="p">(</span><span class="n">sqrt</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">/</span><span class="mi">22</span><span class="p">)</span>
-<span class="ge">= 0.07881114207211010205</span>
-</pre></div>
+<span class="nf">arcsin</span><span class="p">(</span><span class="nf">sqrt</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">/</span><span class="mi">22</span><span class="p">)</span>
+≈ <span class="mf">0.07881114207211010205</span></pre></div>
 </div>
 </td></tr></tbody></table><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
@@ -613,9 +665,25 @@ Example:</p>
 </dl>
 </li>
 </ul>
-<p><a class="reference internal" href="../reference/geometry.html#geometry-exact-results"><span class="std std-ref">Geometry calculations</span></a> can show a simple
-exact form below the result in any decimal notation.
-In <span class="menuselection">Rational</span>, SpeedCrunch uses that form for the result
+<p id="result-markers">A result line starts with <code class="docutils literal notranslate"><span class="pre">=</span></code> when it shows the value exactly. It starts
+with <code class="docutils literal notranslate"><span class="pre">≈</span></code> when the shown digits are rounded or the value is a numerical
+estimate. The notation and the number of decimal places can change the sign.
+For example, <code class="docutils literal notranslate"><span class="pre">1/4</span></code> shows <code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">0.25</span></code> with two decimal places and <code class="docutils literal notranslate"><span class="pre">≈</span> <span class="pre">0.3</span></code>
+with one.</p>
+<p>In any decimal notation, SpeedCrunch adds a line with an exact form when it
+finds one for common trigonometric results, <a class="reference internal" href="../reference/geometry.html#geometry-exact-results"><span class="std std-ref">Geometry calculations</span></a>, sums and products. The exact form comes before
+a rounded decimal result. For example, in radian mode:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">cos</span><span class="p">(</span><span class="no">pi</span><span class="o">/</span><span class="mi">6</span><span class="p">)</span>
+<span class="ge">= √(3) / 2</span>
+≈ <span class="mf">0.86602540378443864676</span>
+
+<span class="nf">arctan</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="ge">= π / 4 rad</span>
+≈ <span class="mf">0.78539816339744830962</span></pre></div>
+</div>
+</td></tr></tbody></table><p>If the result itself is a numerical estimate, the exact form also starts
+with <code class="docutils literal notranslate"><span class="pre">≈</span></code> and comes after the estimate.
+In <span class="menuselection">Rational</span>, SpeedCrunch uses the exact form for the result
 line when one is available.</p>
 </section>
 <section id="angle-mode">
@@ -660,42 +728,42 @@ determines the angle format of the arguments.</p>
 </section>
 <section id="complex-numbers">
 <span id="id2"></span><h3>Complex Numbers</h3>
-<p>Choose a result form via <span class="menuselection">Settings ‣ Results ‣ Complex Form</span>
-and a symbol via <span class="menuselection">Settings ‣ Results ‣ Imaginary Unit</span>.
+<p>Choose a result form via <span class="menuselection">Settings… ‣ Results ‣ Complex Numbers ‣ Complex form</span>
+and a symbol via <span class="menuselection">Settings… ‣ Results ‣ Complex Numbers ‣ Imaginary unit</span>.
 Complex numbers are always enabled.</p>
 <ul class="simple">
 <li><dl class="simple">
-<dt><span class="menuselection">Imaginary Unit ‣ i</span></dt><dd><p>Use <code class="docutils literal notranslate"><span class="pre">i</span></code> as the imaginary unit symbol.</p>
+<dt><span class="menuselection">Imaginary unit ‣ i</span></dt><dd><p>Use <code class="docutils literal notranslate"><span class="pre">i</span></code> as the imaginary unit symbol.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Imaginary Unit ‣ j</span></dt><dd><p>Use <code class="docutils literal notranslate"><span class="pre">j</span></code> as the imaginary unit symbol.</p>
+<dt><span class="menuselection">Imaginary unit ‣ j</span></dt><dd><p>Use <code class="docutils literal notranslate"><span class="pre">j</span></code> as the imaginary unit symbol.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Complex Form ‣ Rectangular</span></dt><dd><p>Display complex results in rectangular form.</p>
+<dt><span class="menuselection">Complex form ‣ Rectangular</span></dt><dd><p>Display complex results in rectangular form.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Complex Form ‣ Exponential</span></dt><dd><p>Display complex results in exponential form.</p>
+<dt><span class="menuselection">Complex form ‣ Exponential</span></dt><dd><p>Display complex results in exponential form.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Complex Form ‣ Trigonometric</span></dt><dd><p>Display complex results in trigonometric form.</p>
+<dt><span class="menuselection">Complex form ‣ Trigonometric</span></dt><dd><p>Display complex results in trigonometric form.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Complex Form ‣ Cis</span></dt><dd><p>Display complex results in cis form.</p>
+<dt><span class="menuselection">Complex form ‣ Cis</span></dt><dd><p>Display complex results in cis form.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Complex Form ‣ Phasor</span></dt><dd><p>Display complex results in phasor form.</p>
+<dt><span class="menuselection">Complex form ‣ Phasor</span></dt><dd><p>Display complex results in phasor form.</p>
 </dd>
 </dl>
 </li>
@@ -707,9 +775,9 @@ phase values.</p>
 <section id="number-format">
 <span id="radix-character"></span><h3>Number Format</h3>
 <p>Choose how decimal numbers are displayed and interpreted via
-<span class="menuselection">Settings ‣ Number Format…</span>.</p>
+<span class="menuselection">Settings… ‣ Numbers &amp; Angles ‣ Number format</span>.</p>
 <p>This shared setting controls result formatting and, when
-<span class="menuselection">Settings ‣ Editing ‣ Group Digits in Input</span> is enabled,
+<span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Group digits in input</span> is enabled,
 digit grouping in the input field.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
@@ -811,12 +879,13 @@ to <code class="docutils literal notranslate"><span class="pre">0</span></code> 
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
 </section>
-<section id="window">
-<h3>Window</h3>
-<p>This section contains settings that control window behavior.</p>
+<section id="general">
+<h3>General</h3>
+<p>These settings are in <span class="menuselection">Settings… ‣ General</span>. They control
+the language, the start of SpeedCrunch and its windows.</p>
 <ul>
 <li><dl>
-<dt><span class="menuselection">On Subsequent Launch</span></dt><dd><p>Choose what happens when you launch SpeedCrunch while it is already running.
+<dt><span class="guilabel">On subsequent launch</span></dt><dd><p>Choose what happens when you launch SpeedCrunch while it is already running.
 <span class="menuselection">Activate Existing Window</span> is the default.
 <span class="menuselection">Open New Window</span> opens a blank session in another window.
 Each window closes on its own, and SpeedCrunch keeps running until you
@@ -838,7 +907,7 @@ focus policy still determines whether a window can come to the foreground.</p>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Open a Private Tab on Startup</span></dt><dd><p>Open and focus a fresh private tab after restoring saved sessions. If there
+<dt><span class="guilabel">Open a private tab on startup</span></dt><dd><p>Open and focus a fresh private tab after restoring saved sessions. If there
 are no sessions to restore, or the active session is an empty
 <code class="docutils literal notranslate"><span class="pre">Untitled-XXX</span></code> tab, start without an extra ordinary tab. This option is off
 by default.</p>
@@ -846,12 +915,12 @@ by default.</p>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Save Window Position on Exit</span></dt><dd><p>Controls if the window position is saved and restored.</p>
+<dt><span class="guilabel">Save window position on exit</span></dt><dd><p>Controls if the window position is saved and restored.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Always on Top</span></dt><dd><p>Keep the SpeedCrunch window on top of other windows. This option is hidden on
+<dt><span class="guilabel">Always on top</span></dt><dd><p>Keep the SpeedCrunch window on top of other windows. This option is hidden on
 Wayland (non-X11 Linux desktop sessions), because many Wayland compositors do
 not honor it reliably. It remains available on Windows, macOS, and Linux X11
 sessions.</p>
@@ -862,27 +931,30 @@ sessions.</p>
 </section>
 <section id="results">
 <h3>Results</h3>
-<p>This section contains settings that control result output and post-evaluation behavior.</p>
+<p>These settings are in <span class="menuselection">Settings… ‣ Results</span>, on the
+<span class="guilabel">Format</span>, <span class="guilabel">Complex Numbers</span> and <span class="guilabel">Behavior</span> tabs.
+They control result output and post-evaluation behavior.</p>
 <ul>
 <li><dl class="simple">
-<dt><span class="menuselection">Show Live Result Preview</span></dt><dd><p>If set, SpeedCrunch will display partial results as you type your expression as well
+<dt><span class="guilabel">Show live result preview</span></dt><dd><p>If set, SpeedCrunch will display partial results as you type your expression as well
 as results when selecting a partial expression in the editor.</p>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Notation &amp; Precision…</span></dt><dd><p>Open a tabular layout with one mandatory <code class="docutils literal notranslate"><span class="pre">Main</span> <span class="pre">Line</span></code> row and four
-optional extra result-line rows. Each row has columns for enabling the
-line, notation, and decimal places. Extra lines are ignored unless their
-row is enabled.</p>
-<p>Applying changes from this dialog updates only the current editor previews
-immediately (live/selection) without rewriting already displayed
-calculation history.</p>
+<dt>Notation and precision</dt><dd><p>The table at the top of the <span class="guilabel">Format</span> tab has one mandatory
+<code class="docutils literal notranslate"><span class="pre">Main</span> <span class="pre">Line</span></code> row and four optional extra result-line rows. Each row has
+columns for enabling the line, notation, and decimal places. Extra lines
+are ignored unless their row is enabled.</p>
+<p>The main line belongs to the current window, like the notation and
+precision selectors in the status bar. All windows share the extra lines.
+Applying a change updates the current editor previews (live/selection)
+without rewriting already displayed calculation history.</p>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Remove Trailing Zeroes</span></dt><dd><p>Hide trailing fractional zeroes after rounding to the selected decimal
+<dt><span class="guilabel">Remove trailing zeroes</span></dt><dd><p>Hide trailing fractional zeroes after rounding to the selected decimal
 places. For example, at three decimal places, <code class="docutils literal notranslate"><span class="pre">3.140</span></code> becomes <code class="docutils literal notranslate"><span class="pre">3.14</span></code>
 and <code class="docutils literal notranslate"><span class="pre">12.000</span></code> becomes <code class="docutils literal notranslate"><span class="pre">12</span></code>. This option is off by default and applies
 to the main and extra result lines. Changing it refreshes editor previews
@@ -894,7 +966,7 @@ without rewriting displayed history.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Rounding Mode</span></dt><dd><p>Choose how displayed results are rounded when formatting to a finite number
+<dt><span class="guilabel">Rounding mode</span></dt><dd><p>Choose how displayed results are rounded when formatting to a finite number
 of digits. The default is <span class="menuselection">Nearest, Half Away (round)</span>.
 Available modes are:
 <span class="menuselection">Nearest, Half Away (round)</span>,
@@ -951,23 +1023,23 @@ previews; already stored history entries keep their original display.</p>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Complex Form</span> and <span class="menuselection">Imaginary Unit</span></dt><dd><p>Configure the complex result form and imaginary unit. See <a class="reference internal" href="#complex-numbers"><span class="std std-ref">Complex Numbers</span></a>.</p>
+<dt><span class="guilabel">Complex form</span> and <span class="guilabel">Imaginary unit</span></dt><dd><p>Configure the complex result form and imaginary unit. See <a class="reference internal" href="#complex-numbers"><span class="std std-ref">Complex Numbers</span></a>.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Unit Notation</span></dt><dd><p>Configure whether unit results use exponential notation, such as
+<dt><span class="guilabel">Unit notation</span></dt><dd><p>Configure whether unit results use exponential notation, such as
 <code class="docutils literal notranslate"><span class="pre">m·s⁻¹</span></code>, or fractional notation, such as <code class="docutils literal notranslate"><span class="pre">m/s</span></code>.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Copy New Results Automatically</span></dt><dd><p>Automatically copy each newly evaluated result to the clipboard.</p>
+<dt><span class="guilabel">Copy new results automatically</span></dt><dd><p>Automatically copy each newly evaluated result to the clipboard.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Skip Clear History Confirmation</span></dt><dd><p>Clear the history and unfinished expression without asking for confirmation.
+<dt><span class="guilabel">Skip clear history confirmation</span></dt><dd><p>Clear the history and unfinished expression without asking for confirmation.
 Session variables, functions, and units are kept. This applies to
 <span class="menuselection">Edit ‣ Clear History</span>, <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">L</kbd> (<kbd class="kbd docutils literal notranslate">Cmd</kbd>+<kbd class="kbd docutils literal notranslate">L</kbd>
 on macOS), and the clear commands in the tab and result display context
@@ -976,20 +1048,21 @@ menus. This option is off by default and is shared by all windows.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Simplify Displayed Expressions</span></dt><dd><p>When enabled (default), SpeedCrunch adds an extra symbolic line before
+<dt><span class="guilabel">Simplify displayed expressions</span></dt><dd><p>When enabled (default), SpeedCrunch adds an extra symbolic line before
 numeric results, simplifying the interpreted expression for readability
-(for example, combining repeated factors into powers and folding simple
-constant terms). This interpreted line also makes implicit-multiplication
+(for example, combining repeated factors into powers, collecting like
+terms, also inside parentheses, and folding simple constant terms). For
+example, <code class="docutils literal notranslate"><span class="pre">(2</span> <span class="pre">cos(pi)</span> <span class="pre">+</span> <span class="pre">4</span> <span class="pre">cos(pi))</span> <span class="pre">/</span> <span class="pre">2</span></code> simplifies to <code class="docutils literal notranslate"><span class="pre">3</span> <span class="pre">·</span> <span class="pre">cos(π)</span></code>.
+This interpreted line also makes implicit-multiplication
 association explicit. Disable this option to keep only the unsimplified
 interpreted expression and numeric results.</p>
 <p>An extra line appears only when there is a useful reduction. For example,
 <code class="docutils literal notranslate"><span class="pre">ans</span> <span class="pre">/</span> <span class="pre">9</span></code> stays as written instead of becoming <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">9</span> <span class="pre">·</span> <span class="pre">ans</span></code>.</p>
 <p>Entering the expression <code class="docutils literal notranslate"><span class="pre">2.1</span> <span class="pre">−</span> <span class="pre">1</span> <span class="pre">cos(pi)^2</span> <span class="pre">cos(pi)</span> <span class="pre">5</span> <span class="pre">cos</span> <span class="pre">pi</span>&#160; <span class="pre">/</span> <span class="pre">−cos^2(pi)</span> <span class="pre">+</span> <span class="pre">3.4</span></code>
 gives the following interpretation and simplification:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span>2.1 − 1 ⋅ cos²(π) ⋅ cos(π) ⋅ 5 ⋅ cos(π) / (−cos²(π)) + 3.4
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span>2.1 − 1 ⋅ cos²(π) ⋅ cos(π) ⋅ 5 ⋅ cos(π) / (−cos²(π)) + 3.4
 = 5 ⋅ cos²(π) + 5.5
-= 10.5
-</pre></div>
+= 10.5</pre></div>
 </div>
 </td></tr></tbody></table><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
@@ -1001,16 +1074,18 @@ gives the following interpretation and simplification:</p>
 </section>
 <section id="editing">
 <h3>Editing</h3>
+<p>These settings are in <span class="menuselection">Settings… ‣ Editing</span>, on the
+<span class="guilabel">Input</span> and <span class="guilabel">Autocomplete</span> tabs.</p>
 <ul>
 <li><dl>
-<dt><span class="menuselection">Automatic Input Adjustments</span></dt><dd><p>Automatically replace operators, adjust spacing, insert closing brackets,
+<dt><span class="guilabel">Automatic input adjustments</span></dt><dd><p>Automatically replace operators, adjust spacing, insert closing brackets,
 convert powers to superscripts, and restrict input to valid characters.
 Turn it off to keep typed and pasted characters as entered.
 Tab still accepts the selected completion. Digit grouping
 and automatic insertion of <code class="docutils literal notranslate"><span class="pre">ans</span></code> follow their own settings. Pasting
 several lines evaluates each expression as usual.
 Invalid expressions can be entered, but still report an error when evaluated.</p>
-<p>This option is enabled by default. Changes apply immediately to all open
+<p>This option is enabled by default. Changes apply to all open
 editors and are saved between launches. Switching modes leaves existing
 text unchanged.</p>
 <div class="versionadded">
@@ -1022,14 +1097,14 @@ text unchanged.</p>
 </ul>
 <ul id="automatic-result-reuse">
 <li><dl class="simple">
-<dt><span class="menuselection">Auto-Insert ans</span></dt><dd><p>If a new expression starts with <code class="docutils literal notranslate"><span class="pre">+</span></code>, <code class="docutils literal notranslate"><span class="pre">-</span></code>, <code class="docutils literal notranslate"><span class="pre">*</span></code>, or <code class="docutils literal notranslate"><span class="pre">/</span></code>, SpeedCrunch inserts <code class="docutils literal notranslate"><span class="pre">ans</span></code> first.
+<dt><span class="guilabel">Auto-insert ans</span></dt><dd><p>If a new expression starts with <code class="docutils literal notranslate"><span class="pre">+</span></code>, <code class="docutils literal notranslate"><span class="pre">-</span></code>, <code class="docutils literal notranslate"><span class="pre">*</span></code>, or <code class="docutils literal notranslate"><span class="pre">/</span></code>, SpeedCrunch inserts <code class="docutils literal notranslate"><span class="pre">ans</span></code> first.
 For example, type <code class="docutils literal notranslate"><span class="pre">+3</span></code> and you get <code class="docutils literal notranslate"><span class="pre">ans+3</span></code>. This option is off by default.</p>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Group Digits in Input</span></dt><dd><p>Group digits as you type, using the separator and grouping pattern selected
-in <span class="menuselection">Settings ‣ Number Format…</span>. For example, <code class="docutils literal notranslate"><span class="pre">1000</span></code>
+<dt><span class="guilabel">Group digits in input</span></dt><dd><p>Group digits as you type, using the separator and grouping pattern selected
+in <span class="menuselection">Settings… ‣ Numbers &amp; Angles ‣ Number format</span>. For example, <code class="docutils literal notranslate"><span class="pre">1000</span></code>
 appears as <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">000</span></code> with a space grouping format or <code class="docutils literal notranslate"><span class="pre">1,000</span></code> with a comma
 grouping format. This option is enabled by default. A number format with
 no grouping adds no separators.</p>
@@ -1047,8 +1122,8 @@ keeps the original text.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Blinking Cursor</span></dt><dd><p>Make the cursor blink in the expression editor. This option is enabled
-by default. Turn it off for a steady cursor. Changes apply immediately
+<dt><span class="guilabel">Blinking cursor</span></dt><dd><p>Make the cursor blink in the expression editor. This option is enabled
+by default. Turn it off for a steady cursor. Changes apply
 to all open session panes and windows, and the choice is saved between
 launches.</p>
 <div class="versionadded">
@@ -1058,7 +1133,7 @@ launches.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Escape Clears Editor</span></dt><dd><p>Press <kbd class="kbd docutils literal notranslate">Escape</kbd> to clear the focused expression editor. If a popup or
+<dt><span class="guilabel">Escape clears editor</span></dt><dd><p>Press <kbd class="kbd docutils literal notranslate">Escape</kbd> to clear the focused expression editor. If a popup or
 result preview is open, Escape dismisses it first. Press Escape again to
 clear the expression. Cancelling a history edit still works as usual.
 This option is off by default and is saved between launches. Changes apply
@@ -1070,12 +1145,12 @@ to all session panes and windows.</p>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Keep Expression After Evaluation</span></dt><dd><p>If selected, the entered expression remains in the editor after evaluating it.</p>
+<dt><span class="guilabel">Keep expression after evaluation</span></dt><dd><p>If selected, the entered expression remains in the editor after evaluating it.</p>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Autocomplete</span></dt><dd><p>Controls how suggestions are accepted and which names appear in editor
+<dt><span class="guilabel">Autocomplete</span></dt><dd><p>Controls how suggestions are accepted and which names appear in editor
 autocompletion.</p>
 <ul>
 <li><p><code class="docutils literal notranslate"><span class="pre">Accept</span> <span class="pre">with</span> <span class="pre">Enter</span></code> lets <kbd class="kbd docutils literal notranslate">Enter</kbd> insert the current suggestion
@@ -1106,7 +1181,7 @@ constants. Unit suggestions inside <code class="docutils literal notranslate"><s
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Up/Down Arrow History</span></dt><dd><p>Controls whether <kbd class="kbd docutils literal notranslate">Up</kbd> and <kbd class="kbd docutils literal notranslate">Down</kbd> in the editor navigate history:</p>
+<dt><span class="guilabel">Up/down arrow history</span></dt><dd><p>Controls whether <kbd class="kbd docutils literal notranslate">Up</kbd> and <kbd class="kbd docutils literal notranslate">Down</kbd> in the editor navigate history:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">Never</span></code> always moves the cursor inside the editor.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Always</span></code> (default) always navigates history.</p></li>
@@ -1123,12 +1198,16 @@ expression fits in one visual line; otherwise, it moves the cursor.</p></li>
 </section>
 <section id="user-interface-settings">
 <h3>User Interface Settings</h3>
+<p>These settings are in <span class="menuselection">Settings… ‣ Appearance</span>, on the
+<span class="guilabel">Theme</span>, <span class="guilabel">Style</span> and <span class="guilabel">History</span> tabs.</p>
 <ul>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Theme…</span></dt><dd><p>Open the theme dialog. Themes are listed in <span class="guilabel">Light Themes</span> and
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Theme</span></dt><dd><p>Choose the theme. Themes are listed in <span class="guilabel">Light Themes</span> and
 <span class="guilabel">Dark Themes</span> groups. Selecting a theme updates the preview
-immediately. When no saved theme preference exists, as on first launch,
-SpeedCrunch uses the <em>One Dark</em> theme.</p>
+at once, and the new theme waits for <span class="guilabel">Apply</span> or <span class="guilabel">OK</span>
+like the other settings. The preview also shows a new
+<span class="guilabel">Font</span> before you apply it. When no saved theme preference
+exists, as on first launch, SpeedCrunch uses the <em>One Dark</em> theme.</p>
 <p>The <span class="guilabel">Preview</span> area shows representative result-display and
 editor content so that syntax-highlighting, result, and background colors
 are visible while editing. The selected <code class="docutils literal notranslate"><span class="pre">background</span></code> color generates
@@ -1143,16 +1222,18 @@ from the theme where possible. If a surface cannot reach that ratio, it
 uses black or white, whichever gives better contrast.</p>
 <p>The <span class="guilabel">Colors</span> area provides per-role color selection buttons showing
 both the <code class="docutils literal notranslate"><span class="pre">#RRGGBB</span></code> value and the actual color. Changing any color creates a
-custom theme based on the current selection.</p>
-<p>The dialog also includes:</p>
+custom theme based on the current selection. Apply it like any theme.</p>
+<p>The tab also includes:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Import…</span> to copy a theme JSON file into SpeedCrunch’s
 user theme directory and refresh the theme lists;</p></li>
 <li><p><span class="guilabel">Export…</span> to save the current theme as JSON in the same user
 theme directory.</p></li>
 </ul>
-<p>Import and export refuse theme names that collide with built-in themes.
-Import asks for confirmation before overwriting an existing custom theme.</p>
+<p>Import and export write their files at once, even before you click
+<span class="guilabel">Apply</span>. They refuse theme names that collide with built-in
+themes. Import asks for confirmation before overwriting an existing custom
+theme.</p>
 <p>SpeedCrunch also supports loading additional theme files from the following
 directory:</p>
 <ul class="simple">
@@ -1172,11 +1253,14 @@ For the full schema, see <a class="reference internal" href="theme_json_schema.h
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0: </span>The <span class="menuselection">Theme…</span> dialog, including live preview and JSON import/export.</p>
 </div>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 1.3: </span>The theme dialog became the <span class="guilabel">Theme</span> tab of the Settings dialog.</p>
+</div>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Style Presets</span></dt><dd><p>Apply a set of appearance choices in one step:</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Style preset</span></dt><dd><p>Apply a set of appearance choices in one step:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Classic</span> uses the system appearance for menus, docks, the
 status bar, and tooltips, with Classic input, results, and keypad styles.
@@ -1186,16 +1270,17 @@ status bar, and tooltips, with Modern input, results, and keypad styles.</p></li
 <li><p><span class="guilabel">Hybrid</span> matches <span class="guilabel">Classic</span>, except that docks use the
 SpeedCrunch theme.</p></li>
 </ul>
-<p>The checkmark shows which preset matches these six settings.
-<span class="guilabel">Custom</span> is checked when no preset matches. It is an
+<p>The list shows which preset matches these six settings, which are on the
+<span class="guilabel">Window Parts</span> and <span class="guilabel">Keypad</span> tabs. It shows
+<span class="guilabel">Custom</span> when no preset matches. <span class="guilabel">Custom</span> is an
 indicator, not a selectable preset. Changing an individual setting updates
-the checkmark automatically, including when you restore a matching
+the preset automatically, including when you restore a matching
 combination by hand.</p>
-<p>Presets apply immediately to all windows. They keep the selected color
+<p>Presets apply to all windows. They keep the selected color
 theme, System Color Mode, fonts, keypad layouts and zoom levels, dock
 positions, and visibility choices.</p>
 <p>SpeedCrunch starts with <span class="guilabel">Classic</span> the first time it runs, and
-<span class="menuselection">Reset All Settings…</span> applies it again. Existing settings
+<span class="guilabel">Reset All Settings…</span> applies it again. Existing settings
 stay as they are when you upgrade, so earlier installations keep their
 appearance. SpeedCrunch identifies the matching preset without changing
 your appearance.</p>
@@ -1206,7 +1291,7 @@ your appearance.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ System Color Mode</span></dt><dd><p>Choose the light or dark appearance for controls that use the system style:</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Theme ‣ System color mode</span></dt><dd><p>Choose the light or dark appearance for controls that use the system style:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Follow System</span> (the default) follows the operating system’s
 current appearance, including automatic light and dark changes.</p></li>
@@ -1229,7 +1314,7 @@ selected light or dark mode, depending on platform support.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Menus</span></dt><dd><p>Choose how menus look:</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Menus</span></dt><dd><p>Choose how menus look:</p>
 <ul class="simple">
 <li><p><span class="guilabel">System</span> uses the system’s menu colors and styling,
 including highlighted and disabled items. With <span class="guilabel">Follow System</span>
@@ -1256,7 +1341,7 @@ theme. Dock list selections follow the <span class="menuselection">Docks</span> 
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Docks</span></dt><dd><p>Choose how attached and floating docks look, including their title bars:</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Docks</span></dt><dd><p>Choose how attached and floating docks look, including their title bars:</p>
 <ul class="simple">
 <li><p><span class="guilabel">System</span> uses the system’s colors and widget styles for lists,
 search fields, dropdown controls, scrollbars, dock title bars, and the tabs
@@ -1270,7 +1355,7 @@ selection colors, with a separate hover color for off bits.</p></li>
 theme for dock content, title bars, and tabs, including list selections and
 search fields.</p></li>
 </ul>
-<p>The choice applies immediately to all SpeedCrunch windows and is saved
+<p>The choice applies to all SpeedCrunch windows and is saved
 between launches. With <span class="guilabel">Follow System</span> selected under
 <span class="menuselection">System Color Mode</span>, system colors follow changes to the
 system theme while SpeedCrunch is running.</p>
@@ -1281,7 +1366,7 @@ system theme while SpeedCrunch is running.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Status Bar</span></dt><dd><p>Choose how the status bar looks:</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Status bar</span></dt><dd><p>Choose how the status bar looks:</p>
 <ul class="simple">
 <li><p><span class="guilabel">System</span> uses the system’s palette and widget styles for the
 status bar, its labels, and its buttons. With <span class="guilabel">Follow System</span>
@@ -1290,7 +1375,7 @@ to the system theme while SpeedCrunch is running.</p></li>
 <li><p><span class="guilabel">SpeedCrunch Theme</span> uses the selected SpeedCrunch
 theme for the status bar background and text.</p></li>
 </ul>
-<p>The choice applies immediately to all SpeedCrunch windows and is saved
+<p>The choice applies to all SpeedCrunch windows and is saved
 between launches. Popup menus follow the <span class="menuselection">Menus</span> setting.
 Show or hide the status bar with <span class="menuselection">View ‣ Status Bar</span>.</p>
 <div class="versionadded">
@@ -1300,7 +1385,7 @@ Show or hide the status bar with <span class="menuselection">View ‣ Status Bar
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Tooltips</span></dt><dd><p>Choose how tooltips and popup lists look. This includes the current result,
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Tooltips</span></dt><dd><p>Choose how tooltips and popup lists look. This includes the current result,
 function hints, the function and constant lists in the input field, and the
 tooltips in the keypad, session tabs, results, and docks:</p>
 <ul class="simple">
@@ -1309,7 +1394,7 @@ like those in other apps, and they change when the system theme changes.</p></li
 <li><p><span class="guilabel">SpeedCrunch Theme</span> uses the colors of the
 selected SpeedCrunch theme.</p></li>
 </ul>
-<p>The change applies at once to all SpeedCrunch windows. SpeedCrunch keeps
+<p>The change applies to all SpeedCrunch windows. SpeedCrunch keeps
 it the next time it starts.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.2.</span></p>
@@ -1318,7 +1403,7 @@ it the next time it starts.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Input and Results</span></dt><dd><p>Choose the layout of the expression editor and result display:</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Input and results</span></dt><dd><p>Choose the layout of the expression editor and result display:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Modern</span> uses a rounded input box with compact
 padding and a small gap around it. History aligns with the left edge of
@@ -1336,7 +1421,7 @@ Vertical pane dividers remain visible through the input area.</p></li>
 <p>Both styles keep the same editing features, including input that grows as
 expressions wrap. The input grows to five visible lines, then scrolls to
 keep the cursor in view. Line spacing follows the selected font.
-The choice applies immediately to every window and pane and is saved
+The choice applies to every window and pane and is saved
 between launches.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
@@ -1345,22 +1430,24 @@ between launches.</p>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Input and Results ‣ Font…</span></dt><dd><p>Select the font to use for the expression editor and result display.
-On macOS 27 and later, SpeedCrunch uses Qt’s font dialog.</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Theme ‣ Font</span></dt><dd><p>Select the font to use for the expression editor and result display.
+The dialog shows the name of the font in the font itself. The macOS
+system font shows as <span class="guilabel">System Font</span>. On macOS 27 and later,
+SpeedCrunch uses Qt’s font dialog.</p>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Keypad</span></dt><dd><p>Choose the shape and spacing of the keypad buttons:</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Keypad</span></dt><dd><p>Choose the shape and spacing of the keypad buttons:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Classic</span> uses shallow rectangular buttons with smaller gaps,
 similar to the keypad in SpeedCrunch 0.12.</p></li>
 <li><p><span class="guilabel">Modern</span> keeps the larger square buttons.</p></li>
 </ul>
-<p>The choice applies immediately to all windows and is saved between launches.
+<p>The choice applies to all windows and is saved between launches.
 It works with every preset and custom keypad. Each window keeps its own
 layout, selected from <span class="menuselection">View ‣ Keypad</span>, and zoom level,
-selected from <span class="menuselection">Settings ‣ Appearance ‣ Keypad ‣ Zoom</span>.</p>
+selected from <span class="menuselection">Settings… ‣ Keypad ‣ Zoom</span>.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
 </div>
@@ -1368,17 +1455,17 @@ selected from <span class="menuselection">Settings ‣ Appearance ‣ Keypad ‣
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Syntax Highlighting</span></dt><dd><p>Enable or disable syntax highlighting.</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Syntax highlighting</span></dt><dd><p>Enable or disable syntax highlighting.</p>
 </dd>
 </dl>
 </li>
 <li><dl class="simple">
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Hover Highlighting</span></dt><dd><p>Enable or disable hover highlighting.</p>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Hover highlighting</span></dt><dd><p>Enable or disable hover highlighting.</p>
 </dd>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings ‣ Appearance ‣ Align Results to Bottom</span></dt><dd><p>Show calculations just above the expression editor, so the latest result
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Align results to bottom</span></dt><dd><p>Show calculations just above the expression editor, so the latest result
 stays close to where you type. New calculations are still added below
 older ones, and the history moves up as it grows. When the result display
 is full, it scrolls as usual. The option is off by default.</p>
@@ -1388,8 +1475,67 @@ is full, it scrolls as usual. The option is off by default.</p>
 </dd>
 </dl>
 </li>
+<li><dl>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Inline results</span></dt><dd><p>Show each calculation on one row, for example <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span> <span class="pre">=</span> <span class="pre">15</span></code>. All
+results follow the expression, and a comment moves to the end of the row,
+unless <span class="menuselection">Comments Above Calculations</span> is on. A blank line
+still separates the calculations, and a long row wraps like any other
+line. Double-click a part of the row to use it, as you would double-click
+a line. <span class="menuselection">Copy ‣ Calculation</span> in the context menu and the
+HTML and plain text exports use the rows. Saved sessions and the MathML,
+LaTeX and PDF exports do not change. The option is off by default.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Comments above calculations</span></dt><dd><p>Show the comment of an expression on its own line above the calculation,
+so it reads like a heading. For example, <code class="docutils literal notranslate"><span class="pre">120/8</span> <span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> shows
+<code class="docutils literal notranslate"><span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> on the first line and <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span></code> below it. This
+works with and without <span class="menuselection">Inline Results</span>. A calculation
+that is only a comment does not change. Double-click the comment line to
+use the whole expression with its comment, as you would double-click the
+expression. <span class="menuselection">Copy ‣ Calculation</span> and the HTML and plain
+text exports include the comment line. Saved sessions and the MathML,
+LaTeX and PDF exports do not change. The option is off by default.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
 <li><dl class="simple">
-<dt><span class="menuselection">Settings ‣ Language</span></dt><dd><p>Select the user interface language.</p>
+<dt><span class="menuselection">Settings… ‣ General ‣ Language</span></dt><dd><p>Select the user interface language.</p>
+</dd>
+</dl>
+</li>
+</ul>
+</section>
+<section id="export-settings">
+<h3>Export Settings</h3>
+<p>These settings are in <span class="menuselection">Settings… ‣ Export</span>, on the
+<span class="guilabel">PDF</span> tab. They apply to <span class="menuselection">Session ‣ Export ‣ PDF</span>.</p>
+<ul>
+<li><dl>
+<dt><span class="menuselection">Settings… ‣ Export ‣ PDF ‣ Paper size</span></dt><dd><p>The paper size of the PDF: A3, A4, A5, Letter, Legal or Tabloid. By
+default, SpeedCrunch uses Letter when the system uses US units, and A4
+in other places.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="menuselection">Settings… ‣ Export ‣ PDF ‣ Resolution</span></dt><dd><p>The resolution of the PDF, from 72 to 1200 dpi. The PDF keeps text and
+math as text and lines, not as pixels, so they stay sharp at any
+resolution. A higher resolution places them more exactly. The default is
+300 dpi.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
 </dd>
 </dl>
 </li>
@@ -1437,9 +1583,9 @@ package provider guidance.</p>
 </section>
 <section id="keyboard-shortcuts">
 <h2>Keyboard Shortcuts</h2>
-<p>Choose <span class="menuselection">Settings ‣ Keyboard Shortcuts</span> to change keyboard
-shortcuts. Search by action name, menu category, or the shortcut shown in the
-list. Click an action’s box in the <span class="guilabel">Custom</span> column, then press the keys
+<p>Choose <span class="menuselection">Settings… ‣ Shortcuts</span> to change keyboard
+shortcuts. Type in the search field of the Settings dialog to find an action by
+its name, its menu category, or the shortcut shown in the list. Click an action’s box in the <span class="guilabel">Custom</span> column, then press the keys
 you want to use. You can also double-click the action to focus its box.
 Recording finishes after a short pause or when you move to another box.
 Click <span class="guilabel">Apply</span> or <span class="guilabel">OK</span> to save your changes.</p>
@@ -1447,7 +1593,7 @@ Click <span class="guilabel">Apply</span> or <span class="guilabel">OK</span> to
 <span class="guilabel">Custom</span> boxes show <span class="guilabel">Use default</span> until you change an action’s
 shortcut. They show <span class="guilabel">Disabled</span> when you explicitly clear the binding.
 Notation and precision shortcuts are grouped under <span class="guilabel">Settings / Results</span>
-in the list.</p>
+in the list. <span class="guilabel">Settings…</span> itself is under <span class="guilabel">Edit</span>.</p>
 <p>Each action can have one custom shortcut. A shortcut may be a single key
 combination or a sequence of up to four combinations, such as <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">K</kbd>
 followed by <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">C</kbd>. Some existing defaults have alternatives, such as
@@ -1466,8 +1612,9 @@ also disables it. Use <span class="guilabel">Restore All Defaults</span> to rest
 Changes take effect in all open windows when you click <span class="guilabel">Apply</span> or
 <span class="guilabel">OK</span>, and are
 saved for later launches. <span class="guilabel">Cancel</span> discards changes made since the last
-click on <span class="guilabel">Apply</span>. <span class="menuselection">Settings ‣ Reset All Settings</span>
-also restores the default shortcuts.</p>
+click on <span class="guilabel">Apply</span>.
+<span class="menuselection">Settings… ‣ General ‣ Reset All Settings…</span> also
+restores the default shortcuts.</p>
 <p>The configurable actions include session commands, clipboard and editing
 commands, dock visibility, keypad presets and zoom, pane splitting, tab
 navigation, focus navigation, selected calculation settings, and manual help.
@@ -1475,8 +1622,7 @@ The expression editor also provides these actions:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Search Constants</span>.</p></li>
 <li><p><span class="guilabel">Previous History Expression</span> and <span class="guilabel">Next History Expression</span>.
-Their default arrow keys follow <span class="menuselection">Settings ‣ Editing ‣
-Up/Down Arrow History</span>. A custom shortcut recalls history directly.</p></li>
+Their default arrow keys follow <span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Up/down arrow history</span>. A custom shortcut recalls history directly.</p></li>
 <li><p><span class="guilabel">Zoom In</span> and <span class="guilabel">Zoom Out</span>, also available in the
 <span class="menuselection">View</span> menu.</p></li>
 <li><p>Result scrolling by page or line, and scrolling to the first or last result.</p></li>
@@ -1533,7 +1679,7 @@ the native Command and other modifier symbols.</p>
 <li><dl class="simple">
 <dt><kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">L</kbd> (<kbd class="kbd docutils literal notranslate">Cmd</kbd>+<kbd class="kbd docutils literal notranslate">L</kbd> on macOS)</dt><dd><p>Clear the active session’s history and unfinished expression, keeping its
 variables, functions, and units. Ask for confirmation unless
-<span class="menuselection">Settings ‣ Results ‣ Skip Clear History Confirmation</span>
+<span class="menuselection">Settings… ‣ Results ‣ Behavior ‣ Skip clear history confirmation</span>
 is checked.</p>
 </dd>
 </dl>
@@ -1630,9 +1776,9 @@ is checked.</p>
 </li>
 <li><dl class="simple">
 <dt><kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">B</kbd></dt><dd><p>Show/hide the status bar.
-The status bar provides quick selectors for <span class="menuselection">Angle Mode</span>,
-<span class="menuselection">Results ‣ Notation</span>, and
-<span class="menuselection">Results ‣ Precision</span>. On narrow windows, selectors that
+The status bar provides quick selectors for the angle mode, the notation,
+and the precision, which the Settings dialog also changes. On narrow
+windows, selectors that
 do not fully fit are hidden automatically. Status bar visibility is set
 separately for each window; the main menu always shows and changes the
 setting for the active window. Angle mode, notation, and precision selections
@@ -1740,7 +1886,7 @@ Focus navigation applies to the current window, including its floating docks.</p
 <li><dl class="simple">
 <dt><kbd class="kbd docutils literal notranslate">Ctrl</kbd> + mouse wheel, <kbd class="kbd docutils literal notranslate">Shift</kbd> + mouse wheel, or <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">Up</kbd> and <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">Down</kbd></dt><dd><p>Change the font size.
 The keyboard bindings can be changed with <span class="guilabel">Zoom In</span> and
-<span class="guilabel">Zoom Out</span> in <span class="menuselection">Settings ‣ Keyboard Shortcuts</span>.</p>
+<span class="guilabel">Zoom Out</span> in <span class="menuselection">Settings… ‣ Shortcuts</span>.</p>
 </dd>
 </dl>
 </li>
@@ -1754,14 +1900,14 @@ The keyboard bindings can be changed with <span class="guilabel">Zoom In</span> 
 </li>
 </ul>
 <p class="rubric">Footnotes</p>
-<div id="f1" class="-x-quark-footnote-wrapper"><aside class="footnote-list brackets">
-<aside class="footnote brackets" role="doc-footnote">
+<aside class="footnote-list brackets">
+<aside class="footnote brackets" id="f1" role="doc-footnote">
 <span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id1">1</a><span class="fn-bracket">]</span></span>
 <p>Starting with SpeedCrunch 0.12, the session format is based on <a class="reference external" href="http://json.org/">JSON</a>. Previous
 versions used a simple custom text format.</p>
 </aside>
 </aside>
-</div></section>
+</section>
 </section>
 </section>
 
@@ -1771,52 +1917,18 @@ versions used a simple custom text format.</p>
       </div>
       <div class="clearer"></div>
     </div>
-  <table class="navbar navbar-bottom">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="advanced.html"
-           title="User-Defined Variables, Functions and Units"
-           >previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="session_json_schema.html"
-           title="Session JSON Schema"
-           >next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           >index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-pager" width="100%" cellspacing="0">
     <tr>
-      <td colspan="2" align="center">
-        
-    <div class="footer" role="contentinfo">
-    &#169; Copyright 2026, The SpeedCrunch Developers.
-      Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.0.
-    </div>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="advanced.html">User-Defined Variables, Functions and Units</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="session_json_schema.html">Session JSON Schema</a>
       </td>
     </tr>
   </table>
-
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
   </body>
 </html>

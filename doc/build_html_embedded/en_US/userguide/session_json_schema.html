@@ -5,54 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta content="Understand the SpeedCrunch session JSON schema for calculation history, variables, user functions, custom units and startup definitions." name="description" />
-
-    <title>Session JSON Schema</title>
-    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=0fbef478" />
-    <link rel="stylesheet" type="text/css" href="../_static/quark.css?v=b0b2863f" />
-    <link rel="index" title="Index" href="../genindex.html" />
-    <link rel="next" title="Theme JSON Schema" href="theme_json_schema.html" />
-    <link rel="prev" title="User Interface" href="interface.html" />
-    <link rel="stylesheet" href="../" type="text/css" />
-
+<title>Session JSON Schema</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
   </head><body>
-  <table class="navbar navbar-top">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="interface.html"
-           title="User Interface"
-           accesskey="P">previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="theme_json_schema.html"
-           title="Theme JSON Schema"
-           accesskey="N">next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           accesskey="I">index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">User Guide</a>
+      </td>
+      <td width="40%" align="right"><a href="interface.html" title="User Interface">&#8249; Previous</a>&#160;&#160;&#160;<a href="theme_json_schema.html" title="Theme JSON Schema">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
   </table>
-
 
     <div class="document">
       <div class="documentwrapper">
@@ -66,7 +32,7 @@ startup lines. Session files include a schema identifier so JSON editors and
 SpeedCrunch can associate them with the current SpeedCrunch session format.</p>
 <section id="schema">
 <h2>Schema</h2>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
 <span class="w">  </span><span class="nt">"$schema"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://json-schema.org/draft/2020-12/schema"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"$id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://speedcrunch.org/schemas/session-v1.schema.json"</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">"title"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SpeedCrunch Session"</span><span class="p">,</span>
@@ -415,8 +381,7 @@ SpeedCrunch can associate them with the current SpeedCrunch session format.</p>
 <span class="w">      </span><span class="p">}</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
+<span class="p">}</span></pre></div>
 </div>
 </td></tr></tbody></table></section>
 <section id="notes">
@@ -447,52 +412,18 @@ definitions. Definitions from global startup user definitions are stored in
       </div>
       <div class="clearer"></div>
     </div>
-  <table class="navbar navbar-bottom">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="interface.html"
-           title="User Interface"
-           >previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="theme_json_schema.html"
-           title="Theme JSON Schema"
-           >next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           >index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-pager" width="100%" cellspacing="0">
     <tr>
-      <td colspan="2" align="center">
-        
-    <div class="footer" role="contentinfo">
-    &#169; Copyright 2026, The SpeedCrunch Developers.
-      Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.0.
-    </div>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="interface.html">User Interface</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="theme_json_schema.html">Theme JSON Schema</a>
       </td>
     </tr>
   </table>
-
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
   </body>
 </html>

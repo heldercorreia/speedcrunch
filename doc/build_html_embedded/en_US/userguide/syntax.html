@@ -5,54 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta content="Learn SpeedCrunch expression syntax, number notation, arithmetic operators, complex numbers and unit conversions, with worked calculation examples." name="description" />
-
-    <title>Syntax</title>
-    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=0fbef478" />
-    <link rel="stylesheet" type="text/css" href="../_static/quark.css?v=b0b2863f" />
-    <link rel="index" title="Index" href="../genindex.html" />
-    <link rel="next" title="User-Defined Variables, Functions and Units" href="advanced.html" />
-    <link rel="prev" title="First Steps" href="first_steps.html" />
-    <link rel="stylesheet" href="../" type="text/css" />
-
+<title>Syntax</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
   </head><body>
-  <table class="navbar navbar-top">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="first_steps.html"
-           title="First Steps"
-           accesskey="P">previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="advanced.html"
-           title="User-Defined Variables, Functions and Units"
-           accesskey="N">next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           accesskey="I">index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">User Guide</a>
+      </td>
+      <td width="40%" align="right"><a href="first_steps.html" title="First Steps">&#8249; Previous</a>&#160;&#160;&#160;<a href="advanced.html" title="User-Defined Variables, Functions and Units">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
   </table>
-
 
     <div class="document">
       <div class="documentwrapper">
@@ -116,10 +82,9 @@ between digits, so <code class="docutils literal notranslate"><span class="pre">
 <p>When dealing with very small or very large numbers (think the size of an atom or of a galaxy) the notation above is inconvenient. These are more commonly expressed in scientific notation; for instance, 1.234*10<sup>-9</sup> is preferable to 0.000000001234.</p>
 <p>Naturally, in SpeedCrunch this could be written as <code class="docutils literal notranslate"><span class="pre">1.234*10^-9</span></code>, but there’s also a shorthand notation: <code class="docutils literal notranslate"><span class="pre">1.234e-9</span></code>. Here, the <code class="docutils literal notranslate"><span class="pre">e</span></code> represents <code class="docutils literal notranslate"><span class="pre">*10^</span></code>, but it is considered a part of the number literal and treated with higher precedence. For example, <code class="docutils literal notranslate"><span class="pre">1e2^3</span></code> is equivalent to <code class="docutils literal notranslate"><span class="pre">(1e2)^3</span> <span class="pre">=</span> <span class="pre">100^3</span></code>. The scale of a number (sometimes called its exponent) always begins with the scale character <code class="docutils literal notranslate"><span class="pre">E</span></code> or <code class="docutils literal notranslate"><span class="pre">e</span></code> followed by a signed integer. So <code class="docutils literal notranslate"><span class="pre">e+10</span></code>, <code class="docutils literal notranslate"><span class="pre">e-4</span></code>, <code class="docutils literal notranslate"><span class="pre">E-0</span></code> are all valid scale expressions. If the sign is ‘+’, you may simply omit it: <code class="docutils literal notranslate"><span class="pre">e0</span></code>, <code class="docutils literal notranslate"><span class="pre">E10</span></code>. The significand (i.e. the part preceding the exponent) is required; exactly one exponent must be specified.</p>
 <p>Equivalent examples:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">98e3</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">98e3</span>
 <span class="mi">98</span><span class="o">*</span><span class="mi">10</span><span class="o">^</span><span class="mi">3</span>
-<span class="mi">98</span><span class="n">x10³</span>
-</pre></div>
+<span class="mi">98</span><span class="n">x10³</span></pre></div>
 </div>
 </td></tr></tbody></table><p>Compared to most calculators, SpeedCrunch can accept very large numbers without overflowing (e.g. both <code class="docutils literal notranslate"><span class="pre">1e+536870911</span></code> and <code class="docutils literal notranslate"><span class="pre">1e-536870911</span></code> are still valid). However, only about 78 significant digits are stored at any point. Any digits beyond that are lost.</p>
 </section>
@@ -137,68 +102,60 @@ You can enter a number in any of these bases by marking it with the correspondin
 of letters. For example, <code class="docutils literal notranslate"><span class="pre">0xAB</span> <span class="pre">CD</span></code> has the same value as <code class="docutils literal notranslate"><span class="pre">0xABCD</span></code> (43981).</p>
 <p>You may even enter fractional values in any of these bases. Note that scientific notation is not
 supported for non-decimal bases, however. Examples:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mb">0b1.01</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mb">0b1.01</span>
 <span class="ge">= 1.25</span>
 
 <span class="mh">0xf.a</span>
-<span class="ge">= 15.625</span>
-</pre></div>
+<span class="ge">= 15.625</span></pre></div>
 </div>
 </td></tr></tbody></table><p>To have SpeedCrunch output its results in a base other than decimal, you may use one of the functions <a class="reference internal" href="../reference/integer.html#sc.bin" title="bin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">bin()</span></code></a>, <a class="reference internal" href="../reference/integer.html#sc.oct" title="oct"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">oct()</span></code></a>, <a class="reference internal" href="../reference/integer.html#sc.dec" title="dec"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">dec()</span></code></a>, or <a class="reference internal" href="../reference/integer.html#sc.hex" title="hex"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">hex()</span></code></a>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">hex</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
-<span class="ge">= 0x3035</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">hex</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
+<span class="ge">= 0x3035</span></pre></div>
 </div>
 </td></tr></tbody></table><p>The effect of these functions only applies to the immediate result and doesn’t carry to future
 operations:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mh">0x2 </span><span class="o">*</span> <span class="n">hex</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
-<span class="ge">= 24682</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mh">0x2 </span><span class="o">*</span> <span class="nf">hex</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
+<span class="ge">= 24682</span></pre></div>
 </div>
 </td></tr></tbody></table><p>The same applies to <a class="reference internal" href="../reference/integer.html#sc.sci" title="sci"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sci()</span></code></a> and <a class="reference internal" href="../reference/integer.html#sc.eng" title="eng"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">eng()</span></code></a>: they only affect the formatted display of the immediate value, not the numeric value used in later arithmetic. In particular, operand order does not matter:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">1 </span><span class="o">+</span> <span class="n">sci</span><span class="p">(</span><span class="mf">123456.789</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">1 </span><span class="o">+</span> <span class="nf">sci</span><span class="p">(</span><span class="mf">123456.789</span><span class="p">)</span>
 <span class="ge">= 123457.789</span>
 
-<span class="n">sci</span><span class="p">(</span><span class="mf">123456.789</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
-<span class="ge">= 123457.789</span>
-</pre></div>
+<span class="nf">sci</span><span class="p">(</span><span class="mf">123456.789</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="ge">= 123457.789</span></pre></div>
 </div>
 </td></tr></tbody></table><p>For explicit decimal exponent notations, use <a class="reference internal" href="../reference/integer.html#sc.sci" title="sci"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sci()</span></code></a> (scientific notation) or <a class="reference internal" href="../reference/integer.html#sc.eng" title="eng"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">eng()</span></code></a> (engineering notation):</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">sci</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">sci</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
 <span class="ge">= 1.2341e4</span>
 
-<span class="n">eng</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
-<span class="ge">= 12.341e3</span>
-</pre></div>
+<span class="nf">eng</span><span class="p">(</span><span class="mi">12341</span><span class="p">)</span>
+<span class="ge">= 12.341e3</span></pre></div>
 </div>
 </td></tr></tbody></table><p>To force the exponent used by <a class="reference internal" href="../reference/integer.html#sc.eng" title="eng"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">eng()</span></code></a>, pass an optional second argument. It can be an exponent that is a multiple of 3, or the matching power of ten:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">eng</span><span class="p">(</span><span class="mf">0.000123456</span><span class="p">;</span> <span class="o">-</span><span class="mi">3</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">eng</span><span class="p">(</span><span class="mf">0.000123456</span><span class="pm">;</span> <span class="o">-</span><span class="mi">3</span><span class="p">)</span>
 <span class="ge">= 0.123456e-3</span>
 
-<span class="n">eng</span><span class="p">(</span><span class="mf">0.000123456</span><span class="p">;</span> <span class="o">-</span><span class="mi">6</span><span class="p">)</span>
+<span class="nf">eng</span><span class="p">(</span><span class="mf">0.000123456</span><span class="pm">;</span> <span class="o">-</span><span class="mi">6</span><span class="p">)</span>
 <span class="ge">= 123.456e-6</span>
 
-<span class="n">eng</span><span class="p">(</span><span class="mf">123456789.123456789</span><span class="p">;</span> <span class="mi">1e6</span><span class="p">)</span>
-<span class="ge">= 123.456789123456789e6</span>
-</pre></div>
+<span class="nf">eng</span><span class="p">(</span><span class="mf">123456789.123456789</span><span class="pm">;</span> <span class="mi">1e6</span><span class="p">)</span>
+<span class="ge">= 123.456789123456789e6</span></pre></div>
 </div>
 </td></tr></tbody></table><p>For assembly-style fixed-width formatting, use <a class="reference internal" href="../reference/integer.html#sc.binpad" title="binpad"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">binpad()</span></code></a>, <a class="reference internal" href="../reference/integer.html#sc.octpad" title="octpad"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">octpad()</span></code></a>, or <a class="reference internal" href="../reference/integer.html#sc.hexpad" title="hexpad"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">hexpad()</span></code></a>.
 These functions only accept real, dimensionless integer arguments and also only affect the immediate result:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">hexpad</span><span class="p">(</span><span class="mi">15</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">hexpad</span><span class="p">(</span><span class="mi">15</span><span class="p">)</span>
 <span class="ge">= 0x0F</span>
 
-<span class="n">binpad</span><span class="p">(</span><span class="mi">1536</span><span class="p">;</span> <span class="mi">32</span><span class="p">)</span>
-<span class="ge">= 0b00000000000000000000011000000000</span>
-</pre></div>
+<span class="nf">binpad</span><span class="p">(</span><span class="mi">1536</span><span class="pm">;</span> <span class="mi">32</span><span class="p">)</span>
+<span class="ge">= 0b00000000000000000000011000000000</span></pre></div>
 </div>
-</td></tr></tbody></table><p>To change the base that is used for displaying results, select one of the corresponding settings in <span class="menuselection">Settings ‣ Results ‣ Notation</span>.
+</td></tr></tbody></table><p>To change the base that is used for displaying results, select one of the corresponding settings in <span class="menuselection">Settings… ‣ Results ‣ Format</span>.
 This affects only subsequent calculations/results; existing history entries are not rewritten.</p>
 <p>SpeedCrunch stores integers with a precision of up to 256 bits. Since this would be unwieldy,
 the binary representation of a negative number in SpeedCrunch is <em>not</em> its two’s complement.
 Instead, like with other bases, the value and the sign are represented separately:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">bin</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
-<span class="ge">= -0b1</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">bin</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+<span class="ge">= -0b1</span></pre></div>
 </div>
 </td></tr></tbody></table><p>See <a class="reference internal" href="../reference/integer.html#sc.mask" title="mask"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">mask()</span></code></a> and <a class="reference internal" href="../reference/integer.html#sc.unmask" title="unmask"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">unmask()</span></code></a> to convert a negative number into the two’s complement form.</p>
 <p>Any integer larger than the 256-bit limit will be silently converted into a floating point number, making it susceptible to rounding errors.
@@ -213,17 +170,15 @@ calculations and thus susceptible to rounding errors.</p>
 </div>
 </div></blockquote>
 <p>Sexagesimal values in SpeedCrunch are angle degrees or time values represented with minutes and seconds.</p>
-<p>When sexagesimal mode is selected in <span class="menuselection">Settings ‣ Results ‣ Notation</span>, dimensionless and time results are displayed as sexagesimal values. All other results are displayed as fixed-point decimal values. Actual sexagesimal math depends on the result. Dimensionless results are handled as degrees with minutes and seconds generated from the decimal part. With time dimension results, base unit is second and the integer part is divided to minutes and hours.</p>
+<p>When sexagesimal mode is selected in <span class="menuselection">Settings… ‣ Results ‣ Format</span>, dimensionless and time results are displayed as sexagesimal values. All other results are displayed as fixed-point decimal values. Actual sexagesimal math depends on the result. Dimensionless results are handled as degrees with minutes and seconds generated from the decimal part. With time dimension results, base unit is second and the integer part is divided to minutes and hours.</p>
 <p>In input, characters <code class="docutils literal notranslate"><span class="pre">°</span></code> (degree), <code class="docutils literal notranslate"><span class="pre">:</span></code> (colon), <code class="docutils literal notranslate"><span class="pre">′</span></code> (prime) and <code class="docutils literal notranslate"><span class="pre">″</span></code> (double prime) can be used for entering sexagesimal values. Degree sign <code class="docutils literal notranslate"><span class="pre">°</span></code> separates degrees and minutes. First colon character <code class="docutils literal notranslate"><span class="pre">:</span></code> separates hours and minutes. Prime <code class="docutils literal notranslate"><span class="pre">′</span></code> or second colon character <code class="docutils literal notranslate"><span class="pre">:</span></code> separates minutes and seconds. Additionally, postfix double prime <code class="docutils literal notranslate"><span class="pre">″</span></code> can be used as an arc second unit. ASCII single quote <code class="docutils literal notranslate"><span class="pre">'</span></code> and double quote <code class="docutils literal notranslate"><span class="pre">&quot;</span></code> are accepted as aliases and are normalized to <code class="docutils literal notranslate"><span class="pre">′</span></code> and <code class="docutils literal notranslate"><span class="pre">″</span></code> on editor insertion/paste. Because the degree sign is difficult to produce from keyboard, at sign <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> is automatically converted to it.</p>
 <p>Amount of minutes or seconds is not limited to values below 60. It is possible to input time 90 minutes after noon:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">12</span><span class="o">:</span><span class="mi">90</span>
-<span class="ge">= 13:30:00</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">12</span><span class="o">:</span><span class="mi">90</span>
+<span class="ge">= 13:30:00</span></pre></div>
 </div>
 </td></tr></tbody></table><p>Dimensionless input values are automatically considered to be in current angle mode. For example, in radian mode:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="no">pi</span>
-<span class="ge">= 180°00'00</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="no">pi</span>
+≈ <span class="mi">180</span><span class="o">°</span><span class="mi">00</span>′<span class="mi">00</span>″</pre></div>
 </div>
 </td></tr></tbody></table><p>For trigonometric input, explicit angle units override angle mode. For example,
 <code class="docutils literal notranslate"><span class="pre">cos(pi*[rad])</span></code>, <code class="docutils literal notranslate"><span class="pre">cos(180*[deg])</span></code>, <code class="docutils literal notranslate"><span class="pre">cos(200*[gon])</span></code> and
@@ -366,19 +321,17 @@ or the aliases <code class="docutils literal notranslate"><span class="pre">arcm
 <section id="comments">
 <h2>Comments</h2>
 <p>The question mark character <code class="docutils literal notranslate"><span class="pre">?</span></code> starts a comment. Everything from <code class="docutils literal notranslate"><span class="pre">?</span></code> to the end of the line is ignored by the evaluator:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">1 </span><span class="o">+</span> <span class="mi">2 </span><span class="c">? simple sum</span>
-<span class="o">=</span> <span class="mi">3</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">1 </span><span class="o">+</span> <span class="mi">2 </span><span class="c">? simple sum</span>
+<span class="o">=</span> <span class="mi">3</span></pre></div>
 </div>
 </td></tr></tbody></table><p>Comment text is kept as written, including in the result window and when editing
 user definitions. For example, <code class="docutils literal notranslate"><span class="pre">examplevar</span> <span class="pre">=</span> <span class="pre">4</span> <span class="pre">?</span> <span class="pre">2*2</span></code> keeps <code class="docutils literal notranslate"><span class="pre">2*2</span></code> in the
 Description column of the User Variables dock, without changing it to <code class="docutils literal notranslate"><span class="pre">2×2</span></code>.
 The same rule applies to user functions and user units.</p>
 <p>A line can also be comment-only. If the first non-space character is <code class="docutils literal notranslate"><span class="pre">?</span></code>, the whole line is treated as a comment:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="c">? start algorithm</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="c">? start algorithm</span>
 
-  <span class="c">? this is also a comment-only line</span>
-</pre></div>
+  <span class="c">? this is also a comment-only line</span></pre></div>
 </div>
 </td></tr></tbody></table></section>
 <section id="operators-and-precedence">
@@ -593,28 +546,26 @@ negative value, or <a class="reference internal" href="../reference/basic.html#s
 </div>
 <p>SpeedCrunch supports complex-number expressions by default. Enter the imaginary
 unit as <code class="docutils literal notranslate"><span class="pre">i</span></code> or <code class="docutils literal notranslate"><span class="pre">j</span></code>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="no">j</span><span class="o">^</span><span class="mi">2</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="no">j</span><span class="o">^</span><span class="mi">2</span>
 <span class="ge">= -1</span>
 
 <span class="p">(</span><span class="mi">5</span><span class="o">+</span><span class="mi">3</span><span class="no">j</span><span class="p">)</span><span class="o">/</span><span class="p">(</span><span class="mi">8</span><span class="o">-</span><span class="mi">2</span><span class="no">j</span><span class="p">)</span>
-<span class="ge">= 0.5+0.5j</span>
-</pre></div>
+<span class="ge">= 0.5+0.5j</span></pre></div>
 </div>
 </td></tr></tbody></table><p>Syntax note: <code class="docutils literal notranslate"><span class="pre">5j</span></code> means <code class="docutils literal notranslate"><span class="pre">5*j</span></code>, while <code class="docutils literal notranslate"><span class="pre">j5</span></code> is a variable named <code class="docutils literal notranslate"><span class="pre">j5</span></code>.
 Write <code class="docutils literal notranslate"><span class="pre">j*5</span></code> explicitly if needed.</p>
 <p>The displayed imaginary-unit symbol is configurable in
-<span class="menuselection">Settings ‣ Results ‣ Imaginary Unit</span>.
+<span class="menuselection">Settings… ‣ Results ‣ Complex Numbers ‣ Imaginary unit</span>.
 The displayed complex form is configurable in
-<span class="menuselection">Settings ‣ Results ‣ Complex Form</span>.</p>
+<span class="menuselection">Settings… ‣ Results ‣ Complex Numbers ‣ Complex form</span>.</p>
 <p>You can enter complex numbers in phasor notation with <code class="docutils literal notranslate"><span class="pre">∠</span></code>. The expression
 <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">∠</span> <span class="pre">θ</span></code> is interpreted as <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">*</span> <span class="pre">cis(θ)</span></code>. The phase follows the current angle
 mode unless it has an explicit angle unit:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">3 </span>∠ <span class="mi">90</span><span class="o">°</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">3 </span>∠ <span class="mi">90</span><span class="o">°</span>
 <span class="ge">= 3j</span>
 
-<span class="mi">3 </span>∠ <span class="mi">200 </span><span class="p">[</span><span class="n">gon</span><span class="p">]</span>
-<span class="ge">= -3</span>
-</pre></div>
+<span class="mi">3 </span>∠ <span class="mi">200 </span><span class="nx">[gon]</span>
+<span class="ge">= -3</span></pre></div>
 </div>
 </td></tr></tbody></table><p>Not every function accepts complex arguments. Refer to each function entry in
 the reference.</p>
@@ -634,52 +585,18 @@ inputs with an even index return the principal complex root.</p>
       </div>
       <div class="clearer"></div>
     </div>
-  <table class="navbar navbar-bottom">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="first_steps.html"
-           title="First Steps"
-           >previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="advanced.html"
-           title="User-Defined Variables, Functions and Units"
-           >next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           >index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-pager" width="100%" cellspacing="0">
     <tr>
-      <td colspan="2" align="center">
-        
-    <div class="footer" role="contentinfo">
-    &#169; Copyright 2026, The SpeedCrunch Developers.
-      Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.0.
-    </div>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="first_steps.html">First Steps</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="advanced.html">User-Defined Variables, Functions and Units</a>
       </td>
     </tr>
   </table>
-
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
   </body>
 </html>

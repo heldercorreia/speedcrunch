@@ -5,54 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta content="Get started with SpeedCrunch: enter calculations, recall results, use the keyboard interface, and explore built-in functions and variables." name="description" />
-
-    <title>First Steps</title>
-    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=0fbef478" />
-    <link rel="stylesheet" type="text/css" href="../_static/quark.css?v=b0b2863f" />
-    <link rel="index" title="Index" href="../genindex.html" />
-    <link rel="next" title="Syntax" href="syntax.html" />
-    <link rel="prev" title="Installation" href="installation.html" />
-    <link rel="stylesheet" href="../" type="text/css" />
-
+<title>First Steps</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
   </head><body>
-  <table class="navbar navbar-top">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="installation.html"
-           title="Installation"
-           accesskey="P">previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="syntax.html"
-           title="Syntax"
-           accesskey="N">next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           accesskey="I">index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">User Guide</a>
+      </td>
+      <td width="40%" align="right"><a href="installation.html" title="Installation">&#8249; Previous</a>&#160;&#160;&#160;<a href="syntax.html" title="Syntax">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
   </table>
-
 
     <div class="document">
       <div class="documentwrapper">
@@ -64,7 +30,7 @@
 it defaults to the <strong>Scientific (wide)</strong> layout. The powerful keyboard interface is the recommended way to
 use SpeedCrunch to get the most out of it. The keypad layout can be configured from:
 <span class="menuselection">View ‣ Keypad</span>.</p>
-<table class="-x-quark-box -x-quark-admonition -x-quark-note"><tbody><tr><td width="100%" class="-x-quark-box-td"><div class="admonition note">
+<table class="sc-box sc-note sc-note-note" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>All examples in this manual use a period (<code class="docutils literal notranslate"><span class="pre">.</span></code>) as the decimal separator. By default,
 SpeedCrunch will use your system’s default decimal separator for output and will
@@ -73,86 +39,80 @@ Depending on your settings, it may be necessary to replace the periods with the
 appropriate decimal separator when entering these examples into SpeedCrunch.</p>
 </div>
 </td></tr></tbody></table><p>When starting SpeedCrunch for the first time, the interface may thus seem a little plain. Don’t be fooled, it can easily be customized. At the bottom edge of the window, you see the the <strong>input bar</strong>, also called the <strong>editor</strong>, with a blinking cursor showing that it is ready to accept keystrokes. To try out SpeedCrunch, type:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mf">1.234 </span><span class="o">+</span> <span class="mf">7.89</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mf">1.234 </span><span class="o">+</span> <span class="mf">7.89</span></pre></div>
 </div>
 </td></tr></tbody></table><p>then hit <kbd class="kbd docutils literal notranslate">Enter</kbd> to evaluate the expression. The result (along with the expression you just entered) will be displayed at the top of window:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mf">1.234 </span><span class="o">+</span> <span class="mf">7.89</span>
-<span class="ge">= 9.124</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mf">1.234 </span><span class="o">+</span> <span class="mf">7.89</span>
+<span class="ge">= 9.124</span></pre></div>
 </div>
 </td></tr></tbody></table><p>This region (called the <strong>result window</strong>) not only shows the result of your last calculation, it is a complete browsable history. Any previous input or result can be recalled by double-clicking the corresponding line.</p>
 <p>Let’s try this out. First, perform some more calculations so that more than one entry is displayed in the result window:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">54</span><span class="o">*</span><span class="mf">4.514 </span><span class="o">+</span> <span class="mi">57</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">54</span><span class="o">*</span><span class="mf">4.514 </span><span class="o">+</span> <span class="mi">57</span>
 <span class="ge">= 300.756</span>
 
 <span class="mi">54</span><span class="o">*</span><span class="p">(</span><span class="mf">4.514 </span><span class="o">-</span> <span class="mf">5.7</span><span class="p">)</span>
-<span class="ge">= -64.044</span>
-</pre></div>
+<span class="ge">= -64.044</span></pre></div>
 </div>
-</td></tr></tbody></table><p>Note how multiplication (<code class="docutils literal notranslate"><span class="pre">*</span></code>) takes precedence over addition (<code class="docutils literal notranslate"><span class="pre">+</span></code>) unless parentheses are used to specify a particular order of evaluation. If you now wish to continue working with one of the results, double-click e.g. the line <code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">300.756</span></code>. The input bar will be populated with this result. Similarly, you can also quickly recall previous input by double-clicking them in the result history. Alternatively, depending on <span class="menuselection">Settings ‣ Editing ‣ Up/Down Arrow History</span>, you can use the <kbd class="kbd docutils literal notranslate">Up</kbd> and <kbd class="kbd docutils literal notranslate">Down</kbd> arrow keys on your keyboard to recall previous expressions, or use the mouse wheel for the same effect (the mouse cursor must be hovering over the editor for this to work, otherwise the result window will be scrolled).</p>
+</td></tr></tbody></table><p>Note how multiplication (<code class="docutils literal notranslate"><span class="pre">*</span></code>) takes precedence over addition (<code class="docutils literal notranslate"><span class="pre">+</span></code>) unless parentheses are used to specify a particular order of evaluation. If you now wish to continue working with one of the results, double-click e.g. the line <code class="docutils literal notranslate"><span class="pre">=</span> <span class="pre">300.756</span></code>. The input bar will be populated with this result. Similarly, you can also quickly recall previous input by double-clicking them in the result history. Alternatively, depending on <span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Up/down arrow history</span>, you can use the <kbd class="kbd docutils literal notranslate">Up</kbd> and <kbd class="kbd docutils literal notranslate">Down</kbd> arrow keys on your keyboard to recall previous expressions, or use the mouse wheel for the same effect (the mouse cursor must be hovering over the editor for this to work, otherwise the result window will be scrolled).</p>
 <p>To continue the computation directly from the previous result, you can use the special variable <code class="docutils literal notranslate"><span class="pre">ans</span></code> which always holds the result of the last entry in the history. Try this:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">2</span><span class="o">+</span><span class="mi">3         </span><span class="c">? By the way, you can use question marks for comments.</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">2</span><span class="o">+</span><span class="mi">3         </span><span class="c">? By the way, you can use question marks for comments.</span>
 <span class="o">=</span> <span class="mi">5</span>
 
 <span class="mi">7</span><span class="o">*</span><span class="no">ans</span>       <span class="c">? 'ans' is now equal to 5</span>
 <span class="o">=</span> <span class="mi">35</span>
 
 <span class="no">ans</span> <span class="o">+</span> <span class="mi">3</span>
-<span class="ge">= 38</span>
-</pre></div>
+<span class="ge">= 38</span></pre></div>
 </div>
 </td></tr></tbody></table><p>You can also write comment-only entries. Any line whose first non-space character is <code class="docutils literal notranslate"><span class="pre">?</span></code> is treated as a comment and stored in the history:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="c">? start algorithm</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="c">? start algorithm</span>
 
-  <span class="c">? this comment is also valid</span>
-</pre></div>
+  <span class="c">? this comment is also valid</span></pre></div>
 </div>
 </td></tr></tbody></table><p>As you can see, <code class="docutils literal notranslate"><span class="pre">ans</span></code> provides a quick and easy way to access the previous result. Sometimes,
 SpeedCrunch can even insert <code class="docutils literal notranslate"><span class="pre">ans</span></code> for you: When you start a new expression with an operator (e.g. <code class="docutils literal notranslate"><span class="pre">+</span></code>, <code class="docutils literal notranslate"><span class="pre">-</span></code>, <code class="docutils literal notranslate"><span class="pre">*</span></code>, <code class="docutils literal notranslate"><span class="pre">/</span></code>, <code class="docutils literal notranslate"><span class="pre">^</span></code>), <code class="docutils literal notranslate"><span class="pre">ans</span></code> will be prepended automatically. <a class="footnote-reference brackets" href="#f1" id="id1" role="doc-noteref"><span class="fn-bracket">[</span>1<span class="fn-bracket">]</span></a> To try it out, type <code class="docutils literal notranslate"><span class="pre">7</span></code> <kbd class="kbd docutils literal notranslate">Enter</kbd> <code class="docutils literal notranslate"><span class="pre">+3</span></code> <kbd class="kbd docutils literal notranslate">Enter</kbd>.
 SpeedCrunch expands this as follows:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">7</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">7</span>
 <span class="ge">= 7</span>
 
 <span class="no">ans</span><span class="o">+</span><span class="mi">3</span>
-<span class="ge">= 10</span>
-</pre></div>
+<span class="ge">= 10</span></pre></div>
 </div>
 </td></tr></tbody></table><p>SpeedCrunch comes with a number of <a class="reference internal" href="../reference/constants.html#constants"><span class="std std-ref">mathematical constants</span></a> like π that are available by typing their name:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="no">pi</span>
-<span class="ge">= 3.14159265358979323846</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="no">pi</span>
+≈ <span class="mf">3.14159265358979323846</span>
 
 <span class="no">pi</span><span class="o">*</span><span class="mf">1.2</span><span class="o">^</span><span class="mi">2</span>
-<span class="ge">= 4.52389342116930226339</span>
-</pre></div>
+≈ <span class="mf">4.52389342116930226339</span></pre></div>
 </div>
-</td></tr></tbody></table><p>Let us finish this short introduction with a word about functions. SpeedCrunch comes with an extensive list of built-in mathematical functions which can be accessed by simply typing their name in the editor followed by any parameters (also called arguments) in parentheses:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">sqrt</span><span class="p">(</span><span class="mi">144</span><span class="p">)</span>
-<span class="ge">= 12</span>
-</pre></div>
+</td></tr></tbody></table><p>The <code class="docutils literal notranslate"><span class="pre">≈</span></code> sign shows that the result is rounded: π has more digits than
+SpeedCrunch can show. A result that starts with <code class="docutils literal notranslate"><span class="pre">=</span></code> is exact. See
+<a class="reference internal" href="interface.html#result-markers"><span class="std std-ref">how results are marked</span></a> for details.</p>
+<p>Let us finish this short introduction with a word about functions. SpeedCrunch comes with an extensive list of built-in mathematical functions which can be accessed by simply typing their name in the editor followed by any parameters (also called arguments) in parentheses:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">sqrt</span><span class="p">(</span><span class="mi">144</span><span class="p">)</span>
+<span class="ge">= 12</span></pre></div>
 </div>
 </td></tr></tbody></table><p>The function <a class="reference internal" href="../reference/basic.html#sc.sqrt" title="sqrt"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sqrt()</span></code></a> calculates the square root of its argument. Some functions require or accept more than one argument. In that case, separate them with a semicolon (<code class="docutils literal notranslate"><span class="pre">;</span></code>).
 If you leave a trailing semicolon while typing, SpeedCrunch treats it as an incomplete final argument and still evaluates the expression (for example <code class="docutils literal notranslate"><span class="pre">average(2;3;4;)</span></code> and <code class="docutils literal notranslate"><span class="pre">average(2;3;4;</span></code>).</p>
-<table class="-x-quark-box -x-quark-admonition -x-quark-warning"><tbody><tr><td width="100%" class="-x-quark-box-td"><div class="admonition warning">
+<table class="sc-box sc-note sc-note-warning" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>To repeat: In contrast to many programming languages, parameters in SpeedCrunch are separated by a <strong>semicolon</strong>!</p>
 </div>
 </td></tr></tbody></table><p>An example is the <a class="reference internal" href="../reference/statistical.html#sc.average" title="average"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">average()</span></code></a> function:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">average</span><span class="p">(</span><span class="mi">12</span><span class="p">;</span><span class="mi">34</span><span class="p">;</span><span class="mi">56</span><span class="p">)</span>
-<span class="ge">= 34</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">average</span><span class="p">(</span><span class="mi">12</span><span class="pm">;</span><span class="mi">34</span><span class="pm">;</span><span class="mi">56</span><span class="p">)</span>
+<span class="ge">= 34</span></pre></div>
 </div>
 </td></tr></tbody></table><p>This is already enough to use SpeedCrunch effectively. Try it out for yourself! Alternatively,
 read on to learn about its more advanced features.</p>
 <p class="rubric">Footnotes</p>
-<div id="f1" class="-x-quark-footnote-wrapper"><aside class="footnote-list brackets">
-<aside class="footnote brackets" role="doc-footnote">
+<aside class="footnote-list brackets">
+<aside class="footnote brackets" id="f1" role="doc-footnote">
 <span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id1">1</a><span class="fn-bracket">]</span></span>
 <p>This requires that the <a class="reference internal" href="interface.html#automatic-result-reuse"><span class="std std-ref">Auto-Insert ans</span></a> setting
 is enabled.</p>
 </aside>
 </aside>
-</div></section>
+</section>
 
 
             <div class="clearer"></div>
@@ -160,52 +120,18 @@ is enabled.</p>
       </div>
       <div class="clearer"></div>
     </div>
-  <table class="navbar navbar-bottom">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">User Guide</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="installation.html"
-           title="Installation"
-           >previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="syntax.html"
-           title="Syntax"
-           >next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           >index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-pager" width="100%" cellspacing="0">
     <tr>
-      <td colspan="2" align="center">
-        
-    <div class="footer" role="contentinfo">
-    &#169; Copyright 2026, The SpeedCrunch Developers.
-      Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.0.
-    </div>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="installation.html">Installation</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="syntax.html">Syntax</a>
       </td>
     </tr>
   </table>
-
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
   </body>
 </html>

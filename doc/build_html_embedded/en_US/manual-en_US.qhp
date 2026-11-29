@@ -67,6 +67,7 @@
                             <section title="User Definitions" ref="userguide/interface.html#user-definitions"/>
                         </section>
                         <section title="Settings" ref="userguide/interface.html#settings">
+                            <section title="The Settings Dialog" ref="userguide/interface.html#the-settings-dialog"/>
                             <section title="Resetting Settings" ref="userguide/interface.html#resetting-settings"/>
                             <section title="Result Display Interactions" ref="userguide/interface.html#result-display-interactions"/>
                             <section title="Notation" ref="userguide/interface.html#notation"/>
@@ -74,10 +75,11 @@
                             <section title="Complex Numbers" ref="userguide/interface.html#complex-numbers"/>
                             <section title="Number Format" ref="userguide/interface.html#number-format"/>
                             <section title="History Size Limit" ref="userguide/interface.html#history-size-limit"/>
-                            <section title="Window" ref="userguide/interface.html#window"/>
+                            <section title="General" ref="userguide/interface.html#general"/>
                             <section title="Results" ref="userguide/interface.html#results"/>
                             <section title="Editing" ref="userguide/interface.html#editing"/>
                             <section title="User Interface Settings" ref="userguide/interface.html#user-interface-settings"/>
+                            <section title="Export Settings" ref="userguide/interface.html#export-settings"/>
                         </section>
                         <section title="Help" ref="userguide/interface.html#help"/>
                         <section title="Keyboard Shortcuts" ref="userguide/interface.html#keyboard-shortcuts">
@@ -378,7 +380,7 @@
             <keyword name="poivar() (function)" id="function.poivar" ref="reference/statistical.html#sc.poivar"/>
             <keyword name="popcount() (function)" id="function.popcount" ref="reference/integer.html#sc.popcount"/>
             <keyword name="powmod() (function)" id="function.powmod" ref="reference/integer.html#sc.powmod"/>
-            <keyword name="product() (function)" id="function.product" ref="reference/statistical.html#sc.product"/>
+            <keyword name="prod() (function)" id="function.prod" ref="reference/statistical.html#sc.prod"/>
             <keyword name="radians() (function)" id="function.radians" ref="reference/basic.html#sc.radians"/>
             <keyword name="rand() (function)" id="function.rand" ref="reference/statistical.html#sc.rand"/>
             <keyword name="randint() (function)" id="function.randint" ref="reference/statistical.html#sc.randint"/>
@@ -407,7 +409,6 @@
             <keyword name="stdevp() (function)" id="function.stdevp" ref="reference/statistical.html#sc.stdevp"/>
             <keyword name="stdevs() (function)" id="function.stdevs" ref="reference/statistical.html#sc.stdevs"/>
             <keyword name="sum() (function)" id="function.sum" ref="reference/statistical.html#sc.sum"/>
-            <keyword name="summation() (function)" id="function.summation" ref="reference/statistical.html#sc.summation"/>
             <keyword name="tan() (function)" id="function.tan" ref="reference/basic.html#sc.tan"/>
             <keyword name="tanh() (function)" id="function.tanh" ref="reference/basic.html#sc.tanh"/>
             <keyword name="trace() (function)" id="function.trace" ref="reference/basic.html#sc.trace"/>
@@ -464,10 +465,10 @@
             <file>sc-functionindex.html</file>
             <file>_static/basic.css</file>
             <file>_static/file.png</file>
+            <file>_static/manual.css</file>
             <file>_static/minus.png</file>
             <file>_static/plus.png</file>
             <file>_static/pygments.css</file>
-            <file>_static/quark.css</file>
             <file>userguide/advanced.html</file>
             <file>userguide/first_steps.html</file>
             <file>userguide/index.html</file>

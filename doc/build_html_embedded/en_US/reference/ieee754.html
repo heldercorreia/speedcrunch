@@ -5,54 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta content="Use SpeedCrunch's IEEE 754 functions to encode and decode binary floating-point values, round to standard formats and inspect rounding residuals." name="description" />
-
-    <title>IEEE-754 Functions</title>
-    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=0fbef478" />
-    <link rel="stylesheet" type="text/css" href="../_static/quark.css?v=b0b2863f" />
-    <link rel="index" title="Index" href="../genindex.html" />
-    <link rel="next" title="Constants" href="constants.html" />
-    <link rel="prev" title="Statistical Functions" href="statistical.html" />
-    <link rel="stylesheet" href="../" type="text/css" />
-
+<title>IEEE-754 Functions</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
   </head><body>
-  <table class="navbar navbar-top">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">Reference</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="statistical.html"
-           title="Statistical Functions"
-           accesskey="P">previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="constants.html"
-           title="Constants"
-           accesskey="N">next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           accesskey="I">index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">Reference</a>
+      </td>
+      <td width="40%" align="right"><a href="statistical.html" title="Statistical Functions">&#8249; Previous</a>&#160;&#160;&#160;<a href="constants.html" title="Constants">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
   </table>
-
 
     <div class="document">
       <div class="documentwrapper">
@@ -115,13 +81,12 @@ payloads and the distinction between quiet and signaling NaNs are not preserved.
 <p>Very small finite values can appear as <code class="docutils literal notranslate"><span class="pre">0</span></code> in fixed-point notation because
 the displayed result is rounded. The stored value is still nonzero. Use
 <a class="reference internal" href="integer.html#sc.sci" title="sci"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sci()</span></code></a> or select scientific notation to see these values, for example:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">sci</span><span class="p">(</span><span class="n">ieee754_double_decode</span><span class="p">(</span><span class="mh">0x0000000000000001</span><span class="p">))</span>
-<span class="ge">= 4.94065645841246544177e-324</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">sci</span><span class="p">(</span><span class="nf">ieee754_double_decode</span><span class="p">(</span><span class="mh">0x0000000000000001</span><span class="p">))</span>
+≈ <span class="mf">4.94065645841246544177e-324</span></pre></div>
 </div>
 </td></tr></tbody></table><dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_encode">
-<span class="sig-name descname"><span class="pre">ieee754_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">exponent_bits</span></em>; <em class="sig-param"><span class="pre">significand_bits</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">exponent_bias</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">exponent_bits</span></em>; <em class="sig-param"><span class="pre">significand_bits</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">exponent_bias</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Encode a floating point number into a IEEE-754 binary representation.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -138,7 +103,7 @@ exponent if not specified.</p></li>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_decode">
-<span class="sig-name descname"><span class="pre">ieee754_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">exponent_bits</span></em>; <em class="sig-param"><span class="pre">significand_bits</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">exponent_bias</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">exponent_bits</span></em>; <em class="sig-param"><span class="pre">significand_bits</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">exponent_bias</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Calculate the value of an IEEE-754 binary float.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -155,73 +120,73 @@ exponent if not specified.</p></li>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_half_encode">
-<span class="sig-name descname"><span class="pre">ieee754_half_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_half_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Encode <code class="docutils literal notranslate"><span class="pre">x</span></code> in the half-precision binary format.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_half_decode">
-<span class="sig-name descname"><span class="pre">ieee754_half_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_half_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Decode the half-precision binary float <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_single_encode">
-<span class="sig-name descname"><span class="pre">ieee754_single_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_single_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Encode <code class="docutils literal notranslate"><span class="pre">x</span></code> in the single-precision binary format.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_single_decode">
-<span class="sig-name descname"><span class="pre">ieee754_single_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_single_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Decode the single-precision binary float <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_double_encode">
-<span class="sig-name descname"><span class="pre">ieee754_double_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_double_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Encode <code class="docutils literal notranslate"><span class="pre">x</span></code> in the double-precision binary format.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_double_decode">
-<span class="sig-name descname"><span class="pre">ieee754_double_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_double_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Decode the double-precision binary float <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_quad_encode">
-<span class="sig-name descname"><span class="pre">ieee754_quad_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_quad_encode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Encode <code class="docutils literal notranslate"><span class="pre">x</span></code> in the quad-precision binary format.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_quad_decode">
-<span class="sig-name descname"><span class="pre">ieee754_quad_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_quad_decode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Decode the quad-precision binary float <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_round_half">
-<span class="sig-name descname"><span class="pre">ieee754_round_half</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_round_half</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> to the nearest representable half-precision value.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_round_float">
-<span class="sig-name descname"><span class="pre">ieee754_round_float</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_round_float</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> to the nearest representable single-precision value.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_round_double">
-<span class="sig-name descname"><span class="pre">ieee754_round_double</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_round_double</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> to the nearest representable double-precision value.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_round_quad">
-<span class="sig-name descname"><span class="pre">ieee754_round_quad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_round_quad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> to the nearest representable quad-precision value.</p>
 </dd></dl>
 
@@ -235,25 +200,25 @@ exponent if not specified.</p></li>
 <p>That is, residual uses the <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">rounded</span></code> sign convention (not <code class="docutils literal notranslate"><span class="pre">rounded</span> <span class="pre">-</span> <span class="pre">x</span></code>).</p>
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_half_residual">
-<span class="sig-name descname"><span class="pre">ieee754_half_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_half_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">ieee754_round_half(x)</span></code>.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_float_residual">
-<span class="sig-name descname"><span class="pre">ieee754_float_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_float_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">ieee754_round_float(x)</span></code>.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_double_residual">
-<span class="sig-name descname"><span class="pre">ieee754_double_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_double_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">ieee754_round_double(x)</span></code>.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ieee754_quad_residual">
-<span class="sig-name descname"><span class="pre">ieee754_quad_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ieee754_quad_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">ieee754_round_quad(x)</span></code>.</p>
 </dd></dl>
 
@@ -267,52 +232,18 @@ exponent if not specified.</p></li>
       </div>
       <div class="clearer"></div>
     </div>
-  <table class="navbar navbar-bottom">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">Reference</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="statistical.html"
-           title="Statistical Functions"
-           >previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="constants.html"
-           title="Constants"
-           >next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           >index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-pager" width="100%" cellspacing="0">
     <tr>
-      <td colspan="2" align="center">
-        
-    <div class="footer" role="contentinfo">
-    &#169; Copyright 2026, The SpeedCrunch Developers.
-      Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.0.
-    </div>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="statistical.html">Statistical Functions</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="constants.html">Constants</a>
       </td>
     </tr>
   </table>
-
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
   </body>
 </html>

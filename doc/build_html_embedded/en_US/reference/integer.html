@@ -5,54 +5,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta content="Find SpeedCrunch integer and bitwise functions for binary arithmetic, modular operations, numeral bases and number formatting, with examples." name="description" />
-
-    <title>Integer &amp; Bitwise Arithmetic Functions</title>
-    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=0fbef478" />
-    <link rel="stylesheet" type="text/css" href="../_static/quark.css?v=b0b2863f" />
-    <link rel="index" title="Index" href="../genindex.html" />
-    <link rel="next" title="Statistical Functions" href="statistical.html" />
-    <link rel="prev" title="Geometry" href="geometry.html" />
-    <link rel="stylesheet" href="../" type="text/css" />
-
+<title>Integer &amp; Bitwise Arithmetic Functions</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
   </head><body>
-  <table class="navbar navbar-top">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">Reference</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="geometry.html"
-           title="Geometry"
-           accesskey="P">previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="statistical.html"
-           title="Statistical Functions"
-           accesskey="N">next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           accesskey="I">index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">Reference</a>
+      </td>
+      <td width="40%" align="right"><a href="geometry.html" title="Geometry">&#8249; Previous</a>&#160;&#160;&#160;<a href="statistical.html" title="Statistical Functions">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
   </table>
-
 
     <div class="document">
       <div class="documentwrapper">
@@ -64,25 +30,25 @@
 <h2>Bitwise Operations</h2>
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.and">
-<span class="sig-name descname"><span class="pre">and</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x1</span></em>; <em class="sig-param"><span class="pre">x2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">and</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x1</span></em>; <em class="sig-param"><span class="pre">x2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Performs a bitwise logical AND on the submitted parameters (at least two). All parameters have to be real integers from the range -2<sup>255</sup> to +2<sup>255</sup>-1 (signed or unsigned 256 bit integers), non integer arguments are rounded toward zero. The result ranges from -2<sup>255</sup> to +2<sup>255</sup>-1 (signed integer).</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.or">
-<span class="sig-name descname"><span class="pre">or</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x1</span></em>; <em class="sig-param"><span class="pre">x2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">or</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x1</span></em>; <em class="sig-param"><span class="pre">x2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Performs a bitwise logical OR on the submitted parameters (at least two). All parameters have to be integers from the range -2<sup>255</sup> to +2<sup>255</sup>-1 (signed integer), non integer arguments are rounded toward zero.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.xor">
-<span class="sig-name descname"><span class="pre">xor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x1</span></em>; <em class="sig-param"><span class="pre">x2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">xor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x1</span></em>; <em class="sig-param"><span class="pre">x2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Performs a bitwise logical XOR on the submitted parameters (at least two). All parameters have to be integers from the range -2<sup>255</sup> to +2<sup>255</sup>-1  (signed integer), non integer arguments are rounded toward zero.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.popcount">
-<span class="sig-name descname"><span class="pre">popcount</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">popcount</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -94,23 +60,22 @@ the bitwise functions. Non-integer arguments are rounded toward zero.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.not">
-<span class="sig-name descname"><span class="pre">not</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">not</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>The <a class="reference internal" href="#sc.not" title="not"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">not()</span></code></a> function is defined by <code class="docutils literal notranslate"><span class="pre">not(x)</span> <span class="pre">=</span> <span class="pre">-x-1</span></code>, giving the same result as the one’s complement operator <code class="docutils literal notranslate"><span class="pre">~</span></code> in C/C++.</p>
-<table class="-x-quark-box -x-quark-admonition -x-quark-warning"><tbody><tr><td width="100%" class="-x-quark-box-td"><div class="admonition warning">
+<table class="sc-box sc-note sc-note-warning" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>This function does <em>not</em> simply flip the bits!</p>
 </div>
 </td></tr></tbody></table><p>The unary prefix operator <code class="docutils literal notranslate"><span class="pre">~</span></code> is equivalent to <a class="reference internal" href="#sc.not" title="not"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">not()</span></code></a>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="o">~</span><span class="mi">5</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="o">~</span><span class="mi">5</span>
 <span class="ge">= -6</span>
-<span class="n">not</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
+<span class="nf">not</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
 <span class="ge">= -6</span>
 
 <span class="o">-~</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
 <span class="ge">= 0</span>
-<span class="o">-</span><span class="n">not</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
-<span class="ge">= 0</span>
-</pre></div>
+<span class="o">-</span><span class="nf">not</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+<span class="ge">= 0</span></pre></div>
 </div>
 </td></tr></tbody></table><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
@@ -119,7 +84,7 @@ the bitwise functions. Non-integer arguments are rounded toward zero.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.shl">
-<span class="sig-name descname"><span class="pre">shl</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">shl</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Performs an arithmetic left shift.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -135,7 +100,7 @@ the bitwise functions. Non-integer arguments are rounded toward zero.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.shr">
-<span class="sig-name descname"><span class="pre">shr</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">shr</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Performs an arithmetic right shift.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -151,27 +116,25 @@ the bitwise functions. Non-integer arguments are rounded toward zero.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.mask">
-<span class="sig-name descname"><span class="pre">mask</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">mask</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Returns the lowest <code class="docutils literal notranslate"><span class="pre">n</span></code> bits from <code class="docutils literal notranslate"><span class="pre">x</span></code>. For this, <code class="docutils literal notranslate"><span class="pre">x</span></code> must be in the range -2<sup>255</sup> &lt;= <code class="docutils literal notranslate"><span class="pre">x</span></code> &lt;= +2<sup>256</sup>-1, and <code class="docutils literal notranslate"><span class="pre">n</span></code> must be an integer, 1 &lt;= <code class="docutils literal notranslate"><span class="pre">n</span></code> &lt;= 255. <code class="docutils literal notranslate"><span class="pre">x</span></code> is rounded toward zero.</p>
 <p>The result is always unsigned.</p>
 <p>Example: Getting the two’s complement of -1 in a 16-bit system:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">hex</span><span class="p">(</span><span class="n">mask</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">;</span> <span class="mi">16</span><span class="p">))</span>
-<span class="ge">= 0xFFFF</span>
-</pre></div>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">hex</span><span class="p">(</span><span class="nf">mask</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="pm">;</span> <span class="mi">16</span><span class="p">))</span>
+<span class="ge">= 0xFFFF</span></pre></div>
 </div>
 </td></tr></tbody></table></dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.unmask">
-<span class="sig-name descname"><span class="pre">unmask</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">unmask</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em>; <em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Takes the lower <code class="docutils literal notranslate"><span class="pre">n</span></code> bits from <code class="docutils literal notranslate"><span class="pre">x</span></code> and sign-extends them to full 256 bits. This means that bit at position <em>n-1</em> is copied to all upper bits.</p>
 <p>The value of <code class="docutils literal notranslate"><span class="pre">x</span></code> must be in the range <em>-2</em> <sup>255</sup> <em>&lt;= x &lt;= +2</em> <sup>256</sup> <em>-1</em>, and <code class="docutils literal notranslate"><span class="pre">n</span></code> must be an integer, <em>1 &lt;= n &lt;= 255</em>. <code class="docutils literal notranslate"><span class="pre">x</span></code> is rounded toward zero.</p>
 <p>Example: Converting a number in two’s complement representation to a signed number:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">unmask</span><span class="p">(</span><span class="mh">0xFFFF</span><span class="p">;</span> <span class="mi">16</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">unmask</span><span class="p">(</span><span class="mh">0xFFFF</span><span class="pm">;</span> <span class="mi">16</span><span class="p">)</span>
 <span class="ge">= -1</span>
-<span class="n">unmask</span><span class="p">(</span><span class="mh">0x1FFF</span><span class="p">;</span> <span class="mi">16</span><span class="p">)</span>
-<span class="ge">= 0x1FFF</span>
-</pre></div>
+<span class="nf">unmask</span><span class="p">(</span><span class="mh">0x1FFF</span><span class="pm">;</span> <span class="mi">16</span><span class="p">)</span>
+<span class="ge">= 0x1FFF</span></pre></div>
 </div>
 </td></tr></tbody></table></dd></dl>
 
@@ -179,34 +142,34 @@ the bitwise functions. Non-integer arguments are rounded toward zero.</p>
 <section id="numeral-bases">
 <h2>Numeral Bases</h2>
 <p>The following functions only change the format for the current result. To change the base
-that is used for displaying results, select one of the corresponding settings in <span class="menuselection">Settings ‣ Results ‣ Format</span>.</p>
+that is used for displaying results, select one of the corresponding settings in <span class="menuselection">Settings… ‣ Results ‣ Format</span>.</p>
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.bin">
-<span class="sig-name descname"><span class="pre">bin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">bin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> as binary (base-2).</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.oct">
-<span class="sig-name descname"><span class="pre">oct</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">oct</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> as octal (base-8).</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.dec">
-<span class="sig-name descname"><span class="pre">dec</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">dec</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> as decimal (base-10).</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.sci">
-<span class="sig-name descname"><span class="pre">sci</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">sci</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> in scientific notation.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.dms">
-<span class="sig-name descname"><span class="pre">dms</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">dms</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> in sexagesimal notation, using the same convention as the
 Sexagesimal notation setting. Time quantities display as <code class="docutils literal notranslate"><span class="pre">h:mm:ss</span></code>;
 angles and dimensionless values display as degrees, minutes, and seconds.</p>
@@ -214,7 +177,7 @@ angles and dimensionless values display as degrees, minutes, and seconds.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.eng">
-<span class="sig-name descname"><span class="pre">eng</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">exponent</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">eng</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">exponent</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> in engineering notation.</p>
 <p>If <code class="docutils literal notranslate"><span class="pre">exponent</span></code> is provided, force the <code class="docutils literal notranslate"><span class="pre">e</span></code> exponent suffix to that value.
 <code class="docutils literal notranslate"><span class="pre">exponent</span></code> can be:</p>
@@ -224,35 +187,34 @@ angles and dimensionless values display as degrees, minutes, and seconds.</p>
 </ul>
 <p>Other values are rejected. <code class="docutils literal notranslate"><span class="pre">eng(0.000123456;</span> <span class="pre">1e-3)</span></code> is the same as
 <code class="docutils literal notranslate"><span class="pre">eng(0.000123456;</span> <span class="pre">-3)</span></code>:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">eng</span><span class="p">(</span><span class="mf">0.000123456</span><span class="p">;</span> <span class="o">-</span><span class="mi">3</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">eng</span><span class="p">(</span><span class="mf">0.000123456</span><span class="pm">;</span> <span class="o">-</span><span class="mi">3</span><span class="p">)</span>
 <span class="ge">= 0.123456e-3</span>
 
-<span class="n">eng</span><span class="p">(</span><span class="mf">123456789.123456789</span><span class="p">;</span> <span class="mi">1e-6</span><span class="p">)</span>
-<span class="ge">= 123456789123456.789e-6</span>
-</pre></div>
+<span class="nf">eng</span><span class="p">(</span><span class="mf">123456789.123456789</span><span class="pm">;</span> <span class="mi">1e-6</span><span class="p">)</span>
+<span class="ge">= 123456789123456.789e-6</span></pre></div>
 </div>
 </td></tr></tbody></table></dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.rat">
-<span class="sig-name descname"><span class="pre">rat</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">rat</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dt class="sig sig-object sc" id="sc.ratio">
-<span class="sig-name descname"><span class="pre">ratio</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ratio</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dt class="sig sig-object sc" id="sc.rational">
-<span class="sig-name descname"><span class="pre">rational</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">rational</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> in rational form when possible. If a suitable rational form is not found,
 the result falls back to decimal automatic formatting.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.hex">
-<span class="sig-name descname"><span class="pre">hex</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">hex</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Format <code class="docutils literal notranslate"><span class="pre">n</span></code> as hexadecimal (base-16).</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.binpad">
-<span class="sig-name descname"><span class="pre">binpad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">bits</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">binpad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">bits</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -264,7 +226,7 @@ If <code class="docutils literal notranslate"><span class="pre">bits</span></cod
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.octpad">
-<span class="sig-name descname"><span class="pre">octpad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">bits</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">octpad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">bits</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -276,7 +238,7 @@ If <code class="docutils literal notranslate"><span class="pre">bits</span></cod
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.hexpad">
-<span class="sig-name descname"><span class="pre">hexpad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">bits</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">hexpad</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">bits</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -291,7 +253,7 @@ If <code class="docutils literal notranslate"><span class="pre">bits</span></cod
 <h2>Rounding</h2>
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.ceil">
-<span class="sig-name descname"><span class="pre">ceil</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ceil</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> upward to the least integer value greater than or equal to
 <code class="docutils literal notranslate"><span class="pre">x</span></code>. For quantities with dimensions, the numeric value is rounded and the
 original dimensions are preserved.</p>
@@ -301,7 +263,7 @@ rounding mode. Only real arguments are allowed.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.floor">
-<span class="sig-name descname"><span class="pre">floor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">floor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> downward to the greatest integer value less than or equal to
 <code class="docutils literal notranslate"><span class="pre">x</span></code>. For quantities with dimensions, the numeric value is rounded and the
 original dimensions are preserved.</p>
@@ -311,7 +273,7 @@ rounding mode. Only real arguments are allowed.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.round">
-<span class="sig-name descname"><span class="pre">round</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">n</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">round</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">n</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> to the nearest value with <code class="docutils literal notranslate"><span class="pre">n</span></code> fractional digits using
 half-away-from-zero rounding; <code class="docutils literal notranslate"><span class="pre">n</span></code> may be omitted, in which case <code class="docutils literal notranslate"><span class="pre">x</span></code> is
 rounded to the closest integer. When a value is exactly halfway between two
@@ -321,28 +283,27 @@ original dimensions are preserved.</p>
 <p>This is the expression-level counterpart to the <code class="docutils literal notranslate"><span class="pre">Nearest,</span> <span class="pre">Half</span> <span class="pre">Away</span>
 <span class="pre">(round)</span></code> rounding mode. It does not depend on the global rounding mode.</p>
 <p>Example:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">round</span><span class="p">(</span><span class="mf">0.5</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">round</span><span class="p">(</span><span class="mf">0.5</span><span class="p">)</span>
 <span class="ge">= 1</span>
 
-<span class="n">round</span><span class="p">(</span><span class="o">-</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="nf">round</span><span class="p">(</span><span class="o">-</span><span class="mf">0.5</span><span class="p">)</span>
 <span class="ge">= -1</span>
 
-<span class="n">round</span><span class="p">(</span><span class="mf">1.5</span><span class="p">)</span>
+<span class="nf">round</span><span class="p">(</span><span class="mf">1.5</span><span class="p">)</span>
 <span class="ge">= 2</span>
 
-<span class="n">round</span><span class="p">(</span><span class="mf">12.345</span><span class="p">;</span> <span class="mi">2</span><span class="p">)</span>
-<span class="ge">= 12.34</span>
+<span class="nf">round</span><span class="p">(</span><span class="mf">12.345</span><span class="pm">;</span> <span class="mi">2</span><span class="p">)</span>
+<span class="ge">= 12.35</span>
 
-<span class="n">round</span><span class="p">(</span><span class="mi">12345</span><span class="p">;</span> <span class="o">-</span><span class="mi">2</span><span class="p">)</span>
-<span class="ge">= 12300</span>
-</pre></div>
+<span class="nf">round</span><span class="p">(</span><span class="mi">12345</span><span class="pm">;</span> <span class="o">-</span><span class="mi">2</span><span class="p">)</span>
+<span class="ge">= 12300</span></pre></div>
 </div>
 </td></tr></tbody></table><p><code class="docutils literal notranslate"><span class="pre">x</span></code> must be real. <code class="docutils literal notranslate"><span class="pre">n</span></code> must be a real, dimensionless integer.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.roundeven">
-<span class="sig-name descname"><span class="pre">roundeven</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">n</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">roundeven</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">n</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> to the nearest value with <code class="docutils literal notranslate"><span class="pre">n</span></code> fractional digits using
 half-even, also known as banker’s rounding; <code class="docutils literal notranslate"><span class="pre">n</span></code> may be omitted, in which
 case <code class="docutils literal notranslate"><span class="pre">x</span></code> is rounded to the closest integer.</p>
@@ -353,25 +314,24 @@ expression-level counterpart to the <code class="docutils literal notranslate"><
 rounding mode. This strategy is commonly known as Banker’s rounding. It
 does not depend on the global rounding mode.</p>
 <p>Example:</p>
-<table class="-x-quark-literal-block"><tbody><tr><td width="100%" class="-x-quark-literal-block-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">roundeven</span><span class="p">(</span><span class="mf">0.5</span><span class="p">)</span>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">roundeven</span><span class="p">(</span><span class="mf">0.5</span><span class="p">)</span>
 <span class="ge">= 0</span>
 
-<span class="n">roundeven</span><span class="p">(</span><span class="mf">1.5</span><span class="p">)</span>
+<span class="nf">roundeven</span><span class="p">(</span><span class="mf">1.5</span><span class="p">)</span>
 <span class="ge">= 2</span>
 
-<span class="n">roundeven</span><span class="p">(</span><span class="mf">2.5</span><span class="p">)</span>
+<span class="nf">roundeven</span><span class="p">(</span><span class="mf">2.5</span><span class="p">)</span>
 <span class="ge">= 2</span>
 
-<span class="n">roundeven</span><span class="p">(</span><span class="mf">12.345</span><span class="p">;</span> <span class="mi">2</span><span class="p">)</span>
-<span class="ge">= 12.34</span>
-</pre></div>
+<span class="nf">roundeven</span><span class="p">(</span><span class="mf">12.345</span><span class="pm">;</span> <span class="mi">2</span><span class="p">)</span>
+<span class="ge">= 12.34</span></pre></div>
 </div>
 </td></tr></tbody></table><p><code class="docutils literal notranslate"><span class="pre">x</span></code> must be real. <code class="docutils literal notranslate"><span class="pre">n</span></code> must be a real, dimensionless integer.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.trunc">
-<span class="sig-name descname"><span class="pre">trunc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">n</span></em><span class="optional">]</span><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">trunc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">n</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Truncate <code class="docutils literal notranslate"><span class="pre">x</span></code> toward zero to the next value with <code class="docutils literal notranslate"><span class="pre">n</span></code> fractional digits;
 <code class="docutils literal notranslate"><span class="pre">n</span></code> may be omitted, in which case <code class="docutils literal notranslate"><span class="pre">x</span></code> is rounded to an integer. This
 discards extra digits without increasing the absolute value.</p>
@@ -380,7 +340,7 @@ original dimensions are preserved.</p>
 <p>This is the expression-level counterpart to the <code class="docutils literal notranslate"><span class="pre">Toward</span> <span class="pre">Zero</span> <span class="pre">(trunc)</span></code>
 rounding mode. <code class="docutils literal notranslate"><span class="pre">x</span></code> must be real. <code class="docutils literal notranslate"><span class="pre">n</span></code> must be a real, dimensionless
 integer.</p>
-<table class="-x-quark-box -x-quark-admonition -x-quark-seealso"><tbody><tr><td width="100%" class="-x-quark-box-td"><div class="admonition seealso">
+<table class="sc-box sc-note sc-note-seealso" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition seealso">
 <p class="admonition-title">See also</p>
 <div class="line-block">
 <div class="line"><a class="reference internal" href="basic.html#sc.int" title="int"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">int()</span></code></a></div>
@@ -398,7 +358,7 @@ integer.</p>
 <h2>Integer Division</h2>
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.idiv">
-<span class="sig-name descname"><span class="pre">idiv</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">idiv</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Compute the integer part of the division <code class="docutils literal notranslate"><span class="pre">a/b</span></code>. The result is guaranteed to be exact. While <code class="docutils literal notranslate"><span class="pre">int(a/b)</span></code> covers a larger range of arguments, the result is computed via floating point arithmetics and may be subject to rounding errors. This function will instead yield an error if the parameters exceed the safe bounds.</p>
 <p>It is possible to apply <a class="reference internal" href="#sc.idiv" title="idiv"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">idiv()</span></code></a> to non-integers as well, but be aware that rounding errors might be lead to off-by-one errors. If the result depends on the validity of the guard digits, <em>NaN</em> is returned.</p>
 <p>Only real, dimensionless arguments are allowed.</p>
@@ -406,7 +366,7 @@ integer.</p>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.mod">
-<span class="sig-name descname"><span class="pre">mod</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">mod</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Compute the remainder of the integer division <code class="docutils literal notranslate"><span class="pre">a/b</span></code>. The divisor <code class="docutils literal notranslate"><span class="pre">b</span></code> must be non-zero. The result takes the sign of <code class="docutils literal notranslate"><span class="pre">a</span></code>.</p>
 <p>This function is paired with <a class="reference internal" href="#sc.idiv" title="idiv"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">idiv()</span></code></a> (truncating integer quotient), so
 <code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">=</span> <span class="pre">idiv(a;</span> <span class="pre">b)</span> <span class="pre">*</span> <span class="pre">b</span> <span class="pre">+</span> <span class="pre">mod(a;</span> <span class="pre">b)</span></code>.</p>
@@ -423,7 +383,7 @@ Use <a class="reference internal" href="#sc.powmod" title="powmod"><code class="
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.emod">
-<span class="sig-name descname"><span class="pre">emod</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">emod</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -439,7 +399,7 @@ smaller than the absolute value of <code class="docutils literal notranslate"><s
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.powmod">
-<span class="sig-name descname"><span class="pre">powmod</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">base</span></em>; <em class="sig-param"><span class="pre">exponent</span></em>; <em class="sig-param"><span class="pre">modulo</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">powmod</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">base</span></em>; <em class="sig-param"><span class="pre">exponent</span></em>; <em class="sig-param"><span class="pre">modulo</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -454,7 +414,7 @@ Example: <code class="docutils literal notranslate"><span class="pre">powmod(3;<
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.gcd">
-<span class="sig-name descname"><span class="pre">gcd</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n1</span></em>; <em class="sig-param"><span class="pre">n2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">gcd</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n1</span></em>; <em class="sig-param"><span class="pre">n2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Returns the greatest common divisor of the arguments (at least two must be given). You can use this function to reduce a rational number.
 If a rational number is given as <code class="docutils literal notranslate"><span class="pre">p/q</span></code>, its reduced form is <code class="docutils literal notranslate"><span class="pre">(p</span> <span class="pre">/</span> <span class="pre">gcd(p;</span> <span class="pre">q))</span> <span class="pre">/</span> <span class="pre">(q</span> <span class="pre">/</span> <span class="pre">gcd(p;</span> <span class="pre">q))</span></code>.</p>
 <p>Only real, integer arguments are allowed.</p>
@@ -462,7 +422,7 @@ If a rational number is given as <code class="docutils literal notranslate"><spa
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.lcm">
-<span class="sig-name descname"><span class="pre">lcm</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n1</span></em>; <em class="sig-param"><span class="pre">n2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></dt>
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">lcm</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n1</span></em>; <em class="sig-param"><span class="pre">n2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -482,52 +442,18 @@ by their greatest common divisor to get the least common multiple.</p>
       </div>
       <div class="clearer"></div>
     </div>
-  <table class="navbar navbar-bottom">
-    
-  <tr>
-    <td width="50%">
-      <a class="nav-item nav-item-0"
-         href="../contents.html">SpeedCrunch 1.2.0 documentation</a> &#187; <a class="nav-item nav-item-1"
-             href="index.html">Reference</a>
-          
-    </td>
-
-    <td align="right" width="50%">
-      <a class="rel-item rel-item-1"
-           href="geometry.html"
-           title="Geometry"
-           >previous</a>
-         | 
-      <a class="rel-item rel-item-2"
-           href="statistical.html"
-           title="Statistical Functions"
-           >next</a>
-         | 
-      <a class="rel-item rel-item-3"
-           href="../sc-functionindex.html"
-           title="Function Index"
-           >functions</a>
-         | 
-      <a class="rel-item rel-item-4"
-           href="../genindex.html"
-           title="General Index"
-           >index</a>
-        
-      
-    </td>
-
-  </tr>
-
+  <table class="sc-pager" width="100%" cellspacing="0">
     <tr>
-      <td colspan="2" align="center">
-        
-    <div class="footer" role="contentinfo">
-    &#169; Copyright 2026, The SpeedCrunch Developers.
-      Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.1.0.
-    </div>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="geometry.html">Geometry</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="statistical.html">Statistical Functions</a>
       </td>
     </tr>
   </table>
-
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
   </body>
 </html>
