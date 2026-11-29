@@ -15,6 +15,8 @@
 #include <QFontDatabase>
 #include <QListView>
 #include <QOperatingSystemVersion>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStyleHints>
 #include <QStringListModel>
 #include <QTabBar>
@@ -48,6 +50,7 @@ private slots:
     void init() { UiTestFixture::resetSettings(); }
     void about_box_shows_version_commit_qt_and_os_in_order();
     void about_box_identifies_source_commit();
+    void about_box_keeps_credit_columns_and_scrolls_with_keyboard();
     void diagnostics_identifies_source_commit();
     void diagnostics_reports_process_launch_and_fonts();
     void update_checks_follow_build_option();
@@ -846,44 +849,142 @@ static QString expectedAboutCommitLine()
     return line;
 }
 
+static QStringList aboutBuildLines(const AboutBox& dialog)
+{
+    const auto* header = dialog.findChild<QWidget*>(QStringLiteral("AboutBuildInfo"));
+    QStringList lines;
+    if (header) {
+        for (int i = 0; i < header->layout()->count(); ++i) {
+            const auto* label = qobject_cast<QLabel*>(header->layout()->itemAt(i)->widget());
+            if (label)
+                lines.append(label->text());
+        }
+    }
+    return lines;
+}
+
 void TestSettingsUi::about_box_shows_version_commit_qt_and_os_in_order()
 {
     AboutBox dialog;
-    const QTextEdit* textEdit = dialog.findChild<QTextEdit*>();
-    QVERIFY(textEdit);
-
     QString applicationVersion = QStringLiteral("SpeedCrunch " SPEEDCRUNCH_VERSION);
 #ifdef SPEEDCRUNCH_PORTABLE
     applicationVersion += QStringLiteral(" Portable");
-#else
-    QVERIFY(!textEdit->toPlainText().contains(QStringLiteral("Portable")));
 #endif
-    const QStringList lines = textEdit->toPlainText().split(QLatin1Char('\n'));
-    const int versionLine = lines.indexOf(applicationVersion);
-    QVERIFY(versionLine >= 0);
-    QStringList expected;
+#ifdef SPEEDCRUNCH_MICROSOFT_STORE
+    applicationVersion += QStringLiteral(" (Microsoft Store)");
+#endif
+    QStringList expected{applicationVersion};
     const QString commitLine = expectedAboutCommitLine();
     if (!commitLine.isEmpty())
         expected << commitLine;
     const QString osName = QSysInfo::prettyProductName()
         .remove(QLatin1Char('(')).remove(QLatin1Char(')'));
     expected << QStringLiteral("Qt " QT_VERSION_STR) << osName;
-    QCOMPARE(lines.mid(versionLine + 1, expected.size()), expected);
+    QCOMPARE(aboutBuildLines(dialog), expected);
 }
 
 void TestSettingsUi::about_box_identifies_source_commit()
 {
     AboutBox dialog;
-    const QTextEdit* textEdit = dialog.findChild<QTextEdit*>();
-    QVERIFY(textEdit);
-    const QString text = textEdit->toPlainText();
+    const QStringList lines = aboutBuildLines(dialog);
+    QVERIFY(!lines.isEmpty());
+    const QString text = lines.join(QLatin1Char('\n'));
     const QString commitLine = expectedAboutCommitLine();
     if (commitLine.isEmpty())
         QVERIFY(!text.contains(QStringLiteral("(unknown)")));
     else
-        QVERIFY(text.split(QLatin1Char('\n')).contains(commitLine));
+        QVERIFY(lines.contains(commitLine));
     QVERIFY(!text.contains(QStringLiteral("Commit: ")));
     QVERIFY(!text.contains(QStringLiteral(SPEEDCRUNCH_VERSION "-dev")));
+}
+
+void TestSettingsUi::about_box_keeps_credit_columns_and_scrolls_with_keyboard()
+{
+    AboutBox dialog;
+    QFont font = dialog.font();
+    font.setPixelSize(13);
+    dialog.setFont(font);
+    auto* scrollArea = dialog.findChild<QScrollArea*>(QStringLiteral("AboutContributors"));
+    auto* header = dialog.findChild<QWidget*>(QStringLiteral("AboutBuildInfo"));
+    auto* buttons = dialog.findChild<QDialogButtonBox*>();
+    QVERIFY(scrollArea);
+    QVERIFY(header);
+    QVERIFY(buttons);
+    const auto labels = scrollArea->findChildren<QLabel*>();
+    const auto credit = [&labels](const QString& name) -> QLabel* {
+        for (QLabel* label : labels) {
+            if (label->text() == name)
+                return label;
+        }
+        return nullptr;
+    };
+    const auto* first = credit(QStringLiteral("Alan Birtles"));
+    const auto* second = credit(QStringLiteral("Alan Davies"));
+    const auto* third = credit(QStringLiteral("Alejandro Villarreal"));
+    const auto* last = credit(QStringLiteral("1100101"));
+    QVERIFY(first && second && third && last);
+    const auto position = [scrollArea](const QLabel* label) {
+        return label->mapTo(scrollArea->widget(), QPoint());
+    };
+    const auto* helder = credit(QStringLiteral("Helder Correia"));
+    const auto* helderYears = credit(QStringLiteral("2007-2026 (v0.8+)"));
+    const auto* ariya = credit(QStringLiteral("Ariya Hidayat"));
+    const auto* ariyaYears = credit(QStringLiteral("2004–2011 (v0.1-0.6)"));
+    const auto* friendsHeading = credit(QStringLiteral("Friends"));
+    const auto* coreHeading = credit(QStringLiteral("Core contributors"));
+    QVERIFY(helder && helderYears && ariya && ariyaYears && friendsHeading && coreHeading);
+    const auto labelRect = [&position](const QLabel* label) {
+        return QRect(position(label), label->size());
+    };
+    const auto* felix = credit(QStringLiteral("Felix Krull"));
+    const auto* felixYears = credit(QStringLiteral("2014–2023"));
+    const auto* hadrien = credit(QStringLiteral("Hadrien Theveneau"));
+    const auto* hadrienYears = credit(QStringLiteral("2015–2020"));
+    const auto* alessandro = credit(QStringLiteral("Alessandro Portale"));
+    const auto* alessandroYears = credit(QStringLiteral("2008–2014"));
+    QVERIFY(felix && felixYears && hadrien && hadrienYears && alessandro && alessandroYears);
+
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    for (const int width : {dialog.width(), 360, 840}) {
+        dialog.resize(width, dialog.height());
+        QTRY_COMPARE(scrollArea->widget()->width(), scrollArea->viewport()->width());
+        QCOMPARE(position(first).y(), position(second).y());
+        QCOMPARE(position(second).y(), position(third).y());
+        QVERIFY(position(first).x() < position(second).x());
+        QVERIFY(position(second).x() < position(third).x());
+        QCOMPARE(position(felix).y(), position(hadrienYears).y());
+        QVERIFY(position(felix).x() < position(felixYears).x());
+        QVERIFY(position(felixYears).x() < position(hadrien).x());
+        QVERIFY(position(hadrien).x() < position(hadrienYears).x());
+        const int center = scrollArea->widget()->rect().center().x();
+        QVERIFY(qAbs(labelRect(helder).united(labelRect(helderYears)).center().x() - center) <= 1);
+        QVERIFY(qAbs(labelRect(ariya).united(labelRect(ariyaYears)).center().x() - center) <= 1);
+        QVERIFY(qAbs(labelRect(coreHeading).center().x() - center) <= 1);
+        QVERIFY(qAbs(labelRect(friendsHeading).center().x() - center) <= 1);
+        for (const QLabel* label : labels)
+            QVERIFY2(label->width() >= label->sizeHint().width(), qPrintable(label->text()));
+        QCOMPARE(position(felix).x(), position(alessandro).x());
+        QCOMPARE(position(felixYears).x(), position(alessandroYears).x());
+        QCOMPARE(scrollArea->horizontalScrollBar()->maximum(), 0);
+    }
+
+    const QRect headerGeometry = header->geometry();
+    const QRect buttonsGeometry = buttons->geometry();
+    auto* scrollBar = scrollArea->verticalScrollBar();
+    QVERIFY(scrollBar->maximum() > 0);
+    QTest::keyClick(scrollArea, Qt::Key_PageDown);
+    QTRY_VERIFY(scrollBar->value() > 0);
+    QTest::keyClick(scrollArea, Qt::Key_End);
+    QTRY_COMPARE(scrollBar->value(), scrollBar->maximum());
+    QVERIFY(scrollArea->viewport()->rect().contains(
+        QRect(last->mapTo(scrollArea->viewport(), QPoint()), last->size())));
+    QCOMPARE(header->geometry(), headerGeometry);
+    QCOMPARE(buttons->geometry(), buttonsGeometry);
+    QTest::keyClick(scrollArea, Qt::Key_Home);
+    QCOMPARE(scrollBar->value(), 0);
+    QTest::keyClick(scrollArea, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog.isVisible());
 }
 
 void TestSettingsUi::diagnostics_identifies_source_commit()
