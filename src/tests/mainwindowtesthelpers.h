@@ -390,7 +390,6 @@ struct MainWindowStateGuard {
     char oldAngleUnit = settings->angleUnit;
     char oldResultFormat = settings->resultFormat;
     int oldResultPrecision = settings->resultPrecision;
-    bool oldHasNumberFormatStyleSetting = settings->hasNumberFormatStyleSetting;
     QByteArray oldSkipUpdateCheck = qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK");
     bool hadSkipUpdateCheck = qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK");
 
@@ -435,7 +434,6 @@ struct MainWindowStateGuard {
         settings->angleUnit = oldAngleUnit;
         settings->resultFormat = oldResultFormat;
         settings->resultPrecision = oldResultPrecision;
-        settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
         if (hadSkipUpdateCheck)
             qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
         else

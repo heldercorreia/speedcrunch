@@ -752,7 +752,6 @@ void TestBitfieldUi::opened_bitfield_uses_minimum_height()
         QCOMPARE(persisted.status(), QSettings::NoError);
     }
     settings->load();
-    settings->hasNumberFormatStyleSetting = true;
 
     const auto bitfieldAction = [](MainWindow& window) -> QAction* {
         QMenu* viewMenu = menuWithTitle(window.menuBar(), QStringLiteral("&View"));

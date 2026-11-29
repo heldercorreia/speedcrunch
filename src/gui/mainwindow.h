@@ -282,7 +282,6 @@ private slots:
     void showFontDialog();
     void showLanguageChooserDialog();
     void showManualWindow();
-    void showNumberFormatDialog();
     void showCustomThemeDialog();
     void showContextHelp();
     void showAngleModeContextMenu(const QPoint&);
@@ -644,7 +643,6 @@ private:
         QAction* settingsBehaviorDigitGroupingIntegerPartOnly;
         QAction* settingsBehaviorAutoAns;
         QAction* settingsBehaviorLeaveLastExpression;
-        QAction* settingsBehaviorNumberFormat;
         QAction* settingsResetAll;
         QAction* settingsDialog;
         QAction* settingsKeyBindings;

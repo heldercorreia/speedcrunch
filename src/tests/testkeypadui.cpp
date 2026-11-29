@@ -266,7 +266,6 @@ void TestKeypadUi::custom_keypad_action_stays_checked_after_dialog_accepts()
         Settings::KeypadMode oldKeypadMode;
         bool oldKeypadVisible;
         Settings::CustomKeypad oldCustomKeypad;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -275,7 +274,6 @@ void TestKeypadUi::custom_keypad_action_stays_checked_after_dialog_accepts()
             settings->keypadMode = oldKeypadMode;
             settings->keypadVisible = oldKeypadVisible;
             settings->customKeypad = oldCustomKeypad;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -286,7 +284,6 @@ void TestKeypadUi::custom_keypad_action_stays_checked_after_dialog_accepts()
         settings->keypadMode,
         settings->keypadVisible,
         settings->customKeypad,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -294,7 +291,6 @@ void TestKeypadUi::custom_keypad_action_stays_checked_after_dialog_accepts()
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
     settings->keypadMode = Settings::KeypadModeBasicWide;
     settings->keypadVisible = true;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.show();
@@ -650,7 +646,6 @@ void TestKeypadUi::keypad_power_button_uses_exponent_label_but_inserts_caret()
     Settings* settings = Settings::instance();
     settings->keypadMode = Settings::KeypadModeScientificWide;
     settings->keypadVisible = true;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.show();
@@ -790,7 +785,6 @@ void TestKeypadUi::keypad_nth_root_button_inserts_root()
     settings->windowState.clear();
     settings->windowGeometry.clear();
     settings->keypadVisible = true;
-    settings->hasNumberFormatStyleSetting = true;
 
     const auto layout = static_cast<Keypad::LayoutMode>(layoutMode);
     const bool wide = layout == Keypad::LayoutModeScientificWide;
@@ -964,7 +958,6 @@ void TestKeypadUi::keypad_input_stays_in_own_window()
     settings->windowGeometry.clear();
     settings->keypadMode = static_cast<Settings::KeypadMode>(mode);
     settings->keypadVisible = true;
-    settings->hasNumberFormatStyleSetting = true;
     if (mode == Settings::KeypadModeCustom) {
         settings->customKeypad.rows = 1;
         settings->customKeypad.columns = 3;
@@ -1403,7 +1396,6 @@ void TestKeypadUi::keypad_view_menu_tracks_and_changes_only_active_window()
     settings->bitfieldVisible = false;
     settings->statusBarVisible = true;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow firstWindow;
     firstWindow.resize(800, 500);

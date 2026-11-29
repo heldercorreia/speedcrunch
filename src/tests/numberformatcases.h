@@ -11,7 +11,7 @@
 namespace NumberFormatCases {
 
 // Keep these expectations literal so parsing and formatting cannot define
-// their own expected results. The rows follow the Number Format dialog.
+// their own expected results. The rows follow the Number format list in Settings.
 inline constexpr std::array<const char*, 11> inputs = {
     "1,000 × 2",
     "1.000 × 2",

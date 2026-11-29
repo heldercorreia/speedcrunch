@@ -44,8 +44,6 @@ private slots:
     void system_dock_controls_keep_aligned_rows();
     void dock_header_buttons_render_full_size_data();
     void dock_header_buttons_render_full_size();
-    void dock_header_buttons_render_full_size_on_first_run_data();
-    void dock_header_buttons_render_full_size_on_first_run();
     void dock_header_buttons_stay_centered_in_title_bar_data();
     void dock_header_buttons_stay_centered_in_title_bar();
     void dock_header_buttons_keep_theme_after_redocking_data();
@@ -1403,28 +1401,6 @@ void TestDockAppearanceUi::dock_header_buttons_render_full_size()
     QTRY_VERIFY(closeButton->isVisible());
     QTest::mouseClick(closeButton, Qt::LeftButton);
     QTRY_VERIFY(!dock->isVisible());
-}
-
-void TestDockAppearanceUi::dock_header_buttons_render_full_size_on_first_run_data()
-{
-    dock_header_buttons_render_full_size_data();
-}
-
-void TestDockAppearanceUi::dock_header_buttons_render_full_size_on_first_run()
-{
-    Settings* settings = Settings::instance();
-    const bool oldHasNumberFormatStyleSetting = settings->hasNumberFormatStyleSetting;
-    const auto restoreSettings = qScopeGuard([&]() {
-        settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
-    });
-    settings->hasNumberFormatStyleSetting = false;
-    // Exercise the shared fixture with fresh first-run settings; no window
-    // guard should need to suppress this dialog on its own.
-    UiTestFixture::resetSettings();
-    QVERIFY(settings->hasNumberFormatStyleSetting);
-    dock_header_buttons_render_full_size();
-    QVERIFY(QApplication::activeModalWidget() == nullptr);
-    QVERIFY(settings->hasNumberFormatStyleSetting);
 }
 
 void TestDockAppearanceUi::dock_header_buttons_stay_centered_in_title_bar_data()

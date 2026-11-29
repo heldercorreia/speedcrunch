@@ -307,7 +307,7 @@ My computer uses a comma as the decimal separator. Does that work?
 
 Yes. When you type, SpeedCrunch accepts both a dot and a comma as the decimal
 point. To choose how results look (decimal mark and digit grouping), use
-**Settings → Number Format...**.
+**Settings... → Numbers & Angles → Number format**.
 
 .. _faq-trailing-zeroes:
 

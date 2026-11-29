@@ -165,7 +165,6 @@ bool prepareWorkload(const QString& root)
     {
         QSettings settings(QDir(root).filePath(QStringLiteral("config/SpeedCrunch.ini")), QSettings::IniFormat);
         settings.setValue(QStringLiteral("ConfigVersion"), 1200);
-        settings.setValue(QStringLiteral("SpeedCrunch/General/NumberFormatStyle"), 0);
         settings.sync();
         if (settings.status() != QSettings::NoError)
             return false;

@@ -7646,12 +7646,6 @@
         <translation>முழு எண் பகுதியை மட்டும் குழுவாக்கு</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>எண் வடிவம்...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>குறியீட்டுமுறை &amp;&amp; துல்லியம்...</translation>
@@ -8608,19 +8602,6 @@ Line numbers with errors: %4</source>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - SpeedCrunch கையேடு</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>எண் வடிவம்</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;முடிவுகளுக்கும் உள்ளீட்டு இலக்கக் குழுவாக்கத்திற்குமான எண் வடிவத்தைத் தேர்ந்தெடுக்கவும்.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;குறிப்பு: உள்ளிடும் எண்களின் தெளிவான வடிவங்கள் தேர்ந்தெடுத்த காட்சி வடிவத்திலிருந்து மாறுபட்டாலும் ஏற்கப்படும்.&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

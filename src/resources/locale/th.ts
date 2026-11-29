@@ -7690,12 +7690,6 @@
         <translation>จัดกลุ่มเฉพาะส่วนจำนวนเต็ม</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>รูปแบบตัวเลข...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>สัญกรณ์และความละเอียด...</translation>
@@ -8608,19 +8602,6 @@ Line numbers with errors: %4</source>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - คู่มือ SpeedCrunch</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>รูปแบบตัวเลข</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;เลือกรูปแบบตัวเลขสำหรับผลลัพธ์และการจัดกลุ่มหลักของตัวเลขที่ป้อน&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;หมายเหตุ: ยอมรับรูปแบบที่ชัดเจนสำหรับตัวเลขที่ป้อน แม้จะแตกต่างจากรูปแบบการแสดงผลที่เลือกไว้&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

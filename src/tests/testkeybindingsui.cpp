@@ -566,7 +566,6 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("settingsDisplayColorSchemeCustom"),
              QStringLiteral("settingsResetAll"),
              QStringLiteral("settingsLanguage"),
-             QStringLiteral("settingsBehaviorNumberFormat"),
              QStringLiteral("sessionExportHtml"),
              QStringLiteral("sessionExportJson"),
              QStringLiteral("sessionExportPlainText")})

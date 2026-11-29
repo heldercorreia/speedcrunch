@@ -7646,12 +7646,6 @@
         <translation>Gruppér kun heltalsdelen</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>Talformat...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>Notation og præcision...</translation>
@@ -8608,19 +8602,6 @@ Linjenumre med fejl: %4</translation>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - SpeedCrunch brugervejledning</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>Talformat</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;Vælg talformat til resultater og gruppering af indtastede cifre.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Bemærk: entydige formater accepteres for indtastede tal, selv når de afviger fra det valgte visningsformat.&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

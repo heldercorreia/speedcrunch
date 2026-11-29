@@ -261,7 +261,6 @@ void TestStatusBarUi::status_bar_menu_tracks_and_changes_only_active_window()
     settings->bitfieldVisible = false;
     settings->statusBarVisible = true;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow firstWindow;
     firstWindow.resize(800, 500);
@@ -378,7 +377,6 @@ void TestStatusBarUi::status_bar_visibility_persists_for_every_window_during_shu
     settings->resultFormat = 'g';
     settings->resultPrecision = -1;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     const auto statusBarIsVisible = [](const MainWindow* window) {
         const QStatusBar* bar = window != nullptr
@@ -524,7 +522,6 @@ void TestStatusBarUi::status_bar_setting_selectors_update_only_active_window()
     settings->resultFormat = 'g';
     settings->resultPrecision = -1;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow firstWindow;
     firstWindow.resize(900, 500);

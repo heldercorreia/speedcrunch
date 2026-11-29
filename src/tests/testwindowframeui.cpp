@@ -5,7 +5,6 @@
 // once per native style, because each style gives Qt a different palette.
 
 #include "mainwindowtesthelpers.h"
-#include "gui/numberformatdialog.h"
 
 #include <QHeaderView>
 #include <QProxyStyle>
@@ -136,7 +135,7 @@ void TestWindowFrameUi::title_bars_follow_color_mode_and_theme()
 
     MainWindow first(false);
     MainWindow second(false);
-    NumberFormatDialog dialog(&first);
+    QDialog dialog(&first);
 
     const std::optional<bool> firstDark = hasDarkTitleBar(first);
     QVERIFY(firstDark.has_value());
@@ -163,7 +162,7 @@ void TestWindowFrameUi::open_dialogs_follow_color_mode_changes()
     MainWindow::initializeApplicationStyle();
 
     MainWindow window(false);
-    NumberFormatDialog dialog(&window);
+    QDialog dialog(&window);
     QVERIFY(chooseColorMode(window, Settings::SystemColorModeLight));
 
     for (const bool dark : {true, false}) {

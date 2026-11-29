@@ -1042,7 +1042,6 @@ void TestSessionsUi::startup_numeric_history_keeps_unit_registry_unloaded()
     QVERIFY(QDir().mkpath(QFileInfo(storage.path(name)).path()));
     writeFile(storage.path(name), QJsonDocument(sessionJson(name)).toJson());
     guard.settings->autoCalc = false;
-    guard.settings->hasNumberFormatStyleSetting = true;
     guard.settings->sessionLayoutJson = QString::fromUtf8(QJsonDocument(QJsonObject {
         { QStringLiteral("scheme"), 1 },
         { QStringLiteral("kind"), QStringLiteral("session-layout") },
@@ -1329,7 +1328,6 @@ void TestSessionsUi::startup_shows_restored_session_on_first_show()
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
     Settings* settings = guard.settings;
-    settings->hasNumberFormatStyleSetting = true;
     settings->openPrivateTabOnStartup = false;
     settings->windowAlwaysOnTop = alwaysOnTop;
     settings->windowOnfullScreen = false;
@@ -1425,7 +1423,6 @@ void TestSessionsUi::startup_reads_hidden_tab_file_when_opened()
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
     Settings* settings = guard.settings;
-    settings->hasNumberFormatStyleSetting = true;
     settings->openPrivateTabOnStartup = false;
     settings->windowState.clear();
     settings->windowGeometry.clear();
@@ -1496,7 +1493,6 @@ void TestSessionsUi::startup_keeps_unread_session_files_unchanged()
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
     Settings* settings = guard.settings;
-    settings->hasNumberFormatStyleSetting = true;
     settings->openPrivateTabOnStartup = false;
     settings->windowState.clear();
     settings->windowGeometry.clear();
@@ -1565,7 +1561,6 @@ void TestSessionsUi::startup_hide_cancels_pending_show()
 {
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    guard.settings->hasNumberFormatStyleSetting = true;
     guard.settings->sessionLayoutJson.clear();
     MainWindow window;
     window.showWhenReady();
@@ -1585,7 +1580,6 @@ void TestSessionsUi::startup_reuses_initial_pane()
     Settings* settings = guard.settings;
     settings->editorDisplayStyle = classic ? Settings::EditorDisplayClassic : Settings::EditorDisplayModern;
     settings->openPrivateTabOnStartup = false;
-    settings->hasNumberFormatStyleSetting = true;
     settings->windowState.clear();
     settings->windowGeometry.clear();
     const QString activeName = QStringLiteral("Saved-Active");
@@ -1700,7 +1694,6 @@ void TestSessionsUi::always_on_top_toggles_preserve_window_geometry()
     });
     settings->windowAlwaysOnTop = false;
     settings->windowOnfullScreen = false;
-    settings->hasNumberFormatStyleSetting = true;
     settings->sessionLayoutJson.clear();
     settings->windowState.clear();
     settings->windowGeometry.clear();
@@ -1769,7 +1762,6 @@ void TestSessionsUi::saved_window_ui_state_overrides_defaults_before_show()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->statusBarVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     QByteArray docklessWindowState;
     {
@@ -1851,7 +1843,6 @@ void TestSessionsUi::visible_window_applies_restored_dock_and_keypad_layout()
     settings->userFunctionsDockVisible = false;
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     QByteArray docklessWindowState;
     {
@@ -2027,7 +2018,6 @@ void TestSessionsUi::persisting_layout_captures_visible_scroll_positions_for_all
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -2042,7 +2032,6 @@ void TestSessionsUi::persisting_layout_captures_visible_scroll_positions_for_all
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -2062,8 +2051,7 @@ void TestSessionsUi::persisting_layout_captures_visible_scroll_positions_for_all
         appSettings->userFunctionsDockVisible,
         appSettings->userUnitsDockVisible,
         appSettings->bitfieldVisible,
-        appSettings->windowPositionSave,
-        appSettings->hasNumberFormatStyleSetting
+        appSettings->windowPositionSave
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -2079,7 +2067,6 @@ void TestSessionsUi::persisting_layout_captures_visible_scroll_positions_for_all
     appSettings->userUnitsDockVisible = false;
     appSettings->bitfieldVisible = false;
     appSettings->windowPositionSave = false;
-    appSettings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -2168,7 +2155,6 @@ void TestSessionsUi::switching_session_tabs_preserves_each_editor_text()
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -2187,7 +2173,6 @@ void TestSessionsUi::switching_session_tabs_preserves_each_editor_text()
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
         }
     } guard {
         appSettings,
@@ -2203,8 +2188,7 @@ void TestSessionsUi::switching_session_tabs_preserves_each_editor_text()
         appSettings->userFunctionsDockVisible,
         appSettings->userUnitsDockVisible,
         appSettings->bitfieldVisible,
-        appSettings->windowPositionSave,
-        appSettings->hasNumberFormatStyleSetting
+        appSettings->windowPositionSave
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -2219,7 +2203,6 @@ void TestSessionsUi::switching_session_tabs_preserves_each_editor_text()
     appSettings->userUnitsDockVisible = false;
     appSettings->bitfieldVisible = false;
     appSettings->windowPositionSave = false;
-    appSettings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.show();
@@ -2792,7 +2775,6 @@ void TestSessionsUi::session_tab_context_menu_opens_on_right_click()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->statusBarVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -2845,7 +2827,6 @@ void TestSessionsUi::session_tab_navigation_shortcuts_switch_tabs()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->statusBarVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -2902,7 +2883,6 @@ void TestSessionsUi::new_tab_menu_action_and_shortcut_create_session_in_active_p
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -2921,7 +2901,6 @@ void TestSessionsUi::new_tab_menu_action_and_shortcut_create_session_in_active_p
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
         }
     } guard {
         appSettings,
@@ -2937,8 +2916,7 @@ void TestSessionsUi::new_tab_menu_action_and_shortcut_create_session_in_active_p
         appSettings->userFunctionsDockVisible,
         appSettings->userUnitsDockVisible,
         appSettings->bitfieldVisible,
-        appSettings->windowPositionSave,
-        appSettings->hasNumberFormatStyleSetting
+        appSettings->windowPositionSave
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -2953,7 +2931,6 @@ void TestSessionsUi::new_tab_menu_action_and_shortcut_create_session_in_active_p
     appSettings->userUnitsDockVisible = false;
     appSettings->bitfieldVisible = false;
     appSettings->windowPositionSave = false;
-    appSettings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -3025,7 +3002,6 @@ void TestSessionsUi::new_tab_menu_action_targets_focused_window_when_native_menu
     settings->bitfieldVisible = false;
     settings->statusBarVisible = true;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow firstWindow;
     firstWindow.resize(800, 500);
@@ -3111,7 +3087,6 @@ void TestSessionsUi::new_session_window_menu_action_copies_layout_with_single_fr
     settings->bitfieldVisible = true;
     settings->statusBarVisible = true;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(1000, 700);
@@ -3204,7 +3179,6 @@ void TestSessionsUi::session_open_menu_action_uses_open_dialog()
     settings->userFunctionsDockVisible = false;
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -3253,7 +3227,6 @@ void TestSessionsUi::session_open_sessions_folder_menu_action_opens_session_stor
     settings->userFunctionsDockVisible = false;
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -3302,7 +3275,6 @@ void TestSessionsUi::session_import_dialog_opens_valid_json_as_new_tab()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->statusBarVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     QTemporaryDir temporaryDirectory;
     QVERIFY(temporaryDirectory.isValid());
@@ -3385,7 +3357,6 @@ void TestSessionsUi::session_import_rejects_invalid_json_without_new_tab()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->statusBarVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     QTemporaryDir temporaryDirectory;
     QVERIFY(temporaryDirectory.isValid());
@@ -3464,7 +3435,6 @@ void TestSessionsUi::session_export_json_action_opens_dialog()
     settings->userFunctionsDockVisible = false;
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -3884,7 +3854,6 @@ void TestSessionsUi::restore_closed_tab_shortcut_restores_last_closed_session_ta
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -3903,7 +3872,6 @@ void TestSessionsUi::restore_closed_tab_shortcut_restores_last_closed_session_ta
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
         }
     } guard {
         appSettings,
@@ -3919,8 +3887,7 @@ void TestSessionsUi::restore_closed_tab_shortcut_restores_last_closed_session_ta
         appSettings->userFunctionsDockVisible,
         appSettings->userUnitsDockVisible,
         appSettings->bitfieldVisible,
-        appSettings->windowPositionSave,
-        appSettings->hasNumberFormatStyleSetting
+        appSettings->windowPositionSave
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -3935,7 +3902,6 @@ void TestSessionsUi::restore_closed_tab_shortcut_restores_last_closed_session_ta
     appSettings->userUnitsDockVisible = false;
     appSettings->bitfieldVisible = false;
     appSettings->windowPositionSave = false;
-    appSettings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -4005,7 +3971,6 @@ void TestSessionsUi::session_tabs_reorder_with_horizontal_drag()
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -4020,7 +3985,6 @@ void TestSessionsUi::session_tabs_reorder_with_horizontal_drag()
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -4040,8 +4004,7 @@ void TestSessionsUi::session_tabs_reorder_with_horizontal_drag()
         appSettings->userFunctionsDockVisible,
         appSettings->userUnitsDockVisible,
         appSettings->bitfieldVisible,
-        appSettings->windowPositionSave,
-        appSettings->hasNumberFormatStyleSetting
+        appSettings->windowPositionSave
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -4057,7 +4020,6 @@ void TestSessionsUi::session_tabs_reorder_with_horizontal_drag()
     appSettings->userUnitsDockVisible = false;
     appSettings->bitfieldVisible = false;
     appSettings->windowPositionSave = false;
-    appSettings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);

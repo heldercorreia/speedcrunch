@@ -108,7 +108,6 @@ bool isConfigurable(const QString& id)
         QStringLiteral("settingsDisplayColorSchemeCustom"),
         QStringLiteral("settingsResetAll"),
         QStringLiteral("settingsLanguage"),
-        QStringLiteral("settingsBehaviorNumberFormat"),
         QStringLiteral("sessionExportHtml"),
         QStringLiteral("sessionExportJson"),
         QStringLiteral("sessionExportPlainText")

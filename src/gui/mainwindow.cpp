@@ -47,7 +47,6 @@
 #include "gui/historywidget.h"
 #include "gui/manualwindow.h"
 #include "gui/mathpreviewlayout.h"
-#include "gui/numberformatdialog.h"
 #include "gui/notationandprecisiondialog.h"
 #include "gui/oklchutils.h"
 #include "gui/pdfsessionexport.h"
@@ -5466,7 +5465,6 @@ void MainWindow::createActions()
     m_actions.settingsBehaviorAutoCompletionUserFunctions = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionUserFunctions"));
     m_actions.settingsBehaviorAutoCompletionUserVariables = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionUserVariables"));
     m_actions.settingsBehaviorLeaveLastExpression = createKeyBindingAction(QStringLiteral("settingsBehaviorLeaveLastExpression"));
-    m_actions.settingsBehaviorNumberFormat = createKeyBindingAction(QStringLiteral("settingsBehaviorNumberFormat"));
     m_actions.settingsResetAll = createKeyBindingAction(QStringLiteral("settingsResetAll"));
     m_actions.settingsResetAll->setObjectName(QStringLiteral("ResetAllSettingsAction"));
     m_actions.settingsDialog = createKeyBindingAction(QStringLiteral("settingsDialog"));
@@ -6395,7 +6393,6 @@ void MainWindow::setActionsText()
     m_actions.settingsBehaviorDigitGroupingThreeSpaces->setText(MainWindow::tr("Large Space"));
     m_actions.settingsBehaviorDigitGroupingIntegerPartOnly->setText(MainWindow::tr("Group Integer Part Only"));
     m_actions.settingsBehaviorLeaveLastExpression->setText(MainWindow::tr("Keep Expression After Evaluation"));
-    m_actions.settingsBehaviorNumberFormat->setText(MainWindow::tr("Number Format..."));
     m_actions.settingsBehaviorLeaveLastExpression->setToolTip(MainWindow::tr("After pressing Enter, keep the entered expression selected in the editor."));
     m_actions.settingsBehaviorLeaveLastExpression->setStatusTip(MainWindow::tr("After pressing Enter, keep the entered expression selected in the editor."));
     m_actions.settingsBehaviorUpDownArrowNever->setText(MainWindow::tr("Never"));
@@ -7145,8 +7142,23 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
             (this->*setters.at(index))();
     };
 
-    const QList<QPair<Settings::NumberFormatStyle, QString>> numberFormats =
-        NumberFormatDialog::styles();
+    static const QList<QPair<Settings::NumberFormatStyle, QString>> numberFormats = {
+        {Settings::NumberFormatNoGroupingDot, QStringLiteral("1234567.12345")},
+        {Settings::NumberFormatNoGroupingComma, QStringLiteral("1234567,12345")},
+        {Settings::NumberFormatThreeDigitCommaDot, QStringLiteral("1,234,567.12345")},
+        {Settings::NumberFormatThreeDigitDotComma, QStringLiteral("1.234.567,12345")},
+        {Settings::NumberFormatThreeDigitSpaceDot, QStringLiteral("1 234 567.12345")},
+        {Settings::NumberFormatThreeDigitSpaceComma, QStringLiteral("1 234 567,12345")},
+        {Settings::NumberFormatSIDot, QStringLiteral("1 234 567.123 45")},
+        {Settings::NumberFormatSIComma, QStringLiteral("1 234 567,123 45")},
+        {Settings::NumberFormatThreeDigitCommaDotFraction, QStringLiteral("1,234,567.123,45")},
+        {Settings::NumberFormatThreeDigitDotCommaFraction, QStringLiteral("1.234.567,123.45")},
+        {Settings::NumberFormatThreeDigitUnderscoreDot, QStringLiteral("1_234_567.12345")},
+        {Settings::NumberFormatThreeDigitUnderscoreComma, QStringLiteral("1_234_567,12345")},
+        {Settings::NumberFormatThreeDigitUnderscoreDotFraction, QStringLiteral("1_234_567.123_45")},
+        {Settings::NumberFormatThreeDigitUnderscoreCommaFraction, QStringLiteral("1_234_567,123_45")},
+        {Settings::NumberFormatIndianCommaDot, QStringLiteral("12,34,567.12345")}
+    };
     Option numberFormat;
     numberFormat.kind = Kind::Choice;
     numberFormat.id = QStringLiteral("numberFormat");
@@ -7154,14 +7166,14 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     numberFormat.toolTip = tr("The format of numbers in results, and of digit groups in input.");
     for (const auto& entry : numberFormats)
         numberFormat.choices.append(entry.second);
-    numberFormat.value = [this, numberFormats]() {
+    numberFormat.value = [this]() {
         for (int index = 0; index < numberFormats.size(); ++index) {
             if (numberFormats.at(index).first == m_settings->numberFormatStyle)
                 return QVariant(index);
         }
         return QVariant(0);
     };
-    numberFormat.apply = [this, numberFormats](const QVariant& value) {
+    numberFormat.apply = [this](const QVariant& value) {
         const int index = value.toInt();
         if (index >= 0 && index < numberFormats.size())
             setNumberFormatStyle(numberFormats.at(index).first);
@@ -11377,7 +11389,6 @@ void MainWindow::createFixedConnections()
     connect(m_actionGroups.digitGrouping, SIGNAL(triggered(QAction*)), SLOT(setDigitGrouping(QAction*)));
     connect(m_actions.settingsBehaviorDigitGroupingIntegerPartOnly, SIGNAL(toggled(bool)), SLOT(setDigitGroupingIntegerPartOnlyEnabled(bool)));
     connect(m_actions.settingsBehaviorLeaveLastExpression, SIGNAL(toggled(bool)), SLOT(setLeaveLastExpressionEnabled(bool)));
-    connect(m_actions.settingsBehaviorNumberFormat, SIGNAL(triggered()), SLOT(showNumberFormatDialog()));
     connect(m_actionGroups.upDownArrowBehavior, SIGNAL(triggered(QAction*)), SLOT(setUpDownArrowBehavior(QAction*)));
     connect(m_actions.settingsBehaviorAutoResultToClipboard, SIGNAL(toggled(bool)), SLOT(setAutoResultToClipboardEnabled(bool)));
     connect(m_actions.settingsSkipClearSessionConfirmation, &QAction::toggled,
@@ -12641,9 +12652,6 @@ MainWindow::MainWindow(bool restorePreviousSession)
     updatePaneLoadedSessionCounts();
     // Set the initial focus after parenting the editor and restoring the docks.
     m_widgets.editor->setFocus(Qt::OtherFocusReason);
-
-    if (!m_settings->hasNumberFormatStyleSetting)
-        QTimer::singleShot(0, this, SLOT(showNumberFormatDialog()));
 
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
     timing.next("Initialize update checker");
@@ -18437,16 +18445,6 @@ void MainWindow::setRadixCharacter(char c)
     emit radixCharacterChanged();
 }
 
-void MainWindow::showNumberFormatDialog()
-{
-    NumberFormatDialog dialog(this);
-    dialog.setSelection(m_settings->numberFormatStyle);
-
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-    setNumberFormatStyle(dialog.selectedStyle());
-}
-
 void MainWindow::setNumberFormatStyle(Settings::NumberFormatStyle style)
 {
     if (m_settings->numberFormatStyle == style)
@@ -18454,8 +18452,7 @@ void MainWindow::setNumberFormatStyle(Settings::NumberFormatStyle style)
 
     m_settings->numberFormatStyle = style;
     m_settings->applyNumberFormatStyle();
-    // Number format changes from this dialog should not rewrite previous
-    // history entries in Result Display. Only refresh live editor previews.
+    // Keep saved results as shown and refresh the live editor previews.
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;

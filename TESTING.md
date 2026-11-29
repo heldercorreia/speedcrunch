@@ -15,8 +15,7 @@ commands from the repository root:
     ctest --test-dir build -C Release -L "^ui$" --parallel 1 --output-on-failure
 
 The UI test suites use temporary configuration, session and cache directories,
-and reset settings before each test case. They suppress the first-run number
-format prompt. An unexpected prompt fails the test instead of blocking the suite.
+and reset settings before each test case.
 They use Qt's offscreen platform unless `QT_QPA_PLATFORM` is already set.
 
 Run non-UI tests in parallel and UI tests one at a time so focus and the clipboard

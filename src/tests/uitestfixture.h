@@ -11,14 +11,12 @@
 #include "core/settings.h"
 
 #include <QApplication>
-#include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QTimer>
 
 namespace UiTestFixture {
 
@@ -108,7 +106,6 @@ inline void resetSettings()
         qFatal("Cannot reset isolated UI test settings.");
     Settings* settings = Settings::instance();
     settings->load();
-    settings->hasNumberFormatStyleSetting = true;
     settings->windowPositionSave = false;
 }
 
@@ -147,18 +144,6 @@ int run(int argc, char** argv)
     }
     resetSettings();
 
-    // A test that accidentally enables the first-run prompt should fail
-    // instead of blocking forever in its nested event loop.
-    QTimer startupDialogWatchdog;
-    QObject::connect(&startupDialogWatchdog, &QTimer::timeout, &app, []() {
-        QDialog* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        if (dialog && dialog->inherits("NumberFormatDialog")
-            && !qApp->property("speedcrunchExpectedNumberFormatDialog").toBool()) {
-            QTest::qFail("Unexpected first-run number format dialog", __FILE__, __LINE__);
-            dialog->reject();
-        }
-    });
-    startupDialogWatchdog.start(50);
     Test test;
     return QTest::qExec(&test, argc, argv);
 }

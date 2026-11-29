@@ -712,11 +712,8 @@ digit grouping in the input field.
 
 .. versionadded:: 1.0
 
-This dialog replaces the older separate Radix Character and Digit Grouping
-menus with a single combined Number Format selection.
-
-The default option is no digit grouping with dot decimal separator
-(``1234567.12345``).
+On first launch, SpeedCrunch opens the main window and uses a dot decimal
+separator with no digit grouping (``1234567.12345``).
 
 A manually entered grouped number such as ``1,234,567`` keeps its grouping
 marks in the input field, even with this default format selected.

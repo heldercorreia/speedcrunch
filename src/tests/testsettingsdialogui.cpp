@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "numberformatcases.h"
+#include "core/numberformatter.h"
+#include "gui/displayformatutils.h"
 #include "gui/keybindingspage.h"
 #include "gui/notationandprecisiondialog.h"
 #include "gui/settingsdialog.h"
@@ -213,6 +216,7 @@ private slots:
     void current_window_hints_are_readable_and_announced();
     void changes_wait_for_apply_and_cancel_drops_them();
     void ok_applies_shared_settings_to_all_windows();
+    void number_format_is_shared_and_refreshes_all_input_panes();
     void style_presets_and_window_parts_follow_each_other();
     void keypad_section_changes_the_window_keypad();
     void export_section_sets_pdf_paper_size_and_resolution();
@@ -469,6 +473,89 @@ void TestSettingsDialogUi::ok_applies_shared_settings_to_all_windows()
     QVERIFY(actionWithId(first, QStringLiteral("settingsResultRoundingHalfEven"))->isChecked());
     QCOMPARE(second.findChild<QAction*>(QStringLiteral("RemoveTrailingZeroesAction"))->isChecked(),
              !removeTrailingZeroes);
+}
+
+void TestSettingsDialogUi::number_format_is_shared_and_refreshes_all_input_panes()
+{
+    PrivateSessionStorage storage;
+    Settings* settings = Settings::instance();
+    const QString key = QStringLiteral("SpeedCrunch/General/NumberFormatStyle");
+    QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"),
+                        QSettings::IniFormat);
+    persisted.setValue(key, int(Settings::NumberFormatNoGroupingComma));
+    persisted.sync();
+    settings->load();
+    QCOMPARE(settings->numberFormatStyle, Settings::NumberFormatNoGroupingComma);
+    settings->inputDigitGrouping = true;
+
+    MainWindow first(false);
+    MainWindow second(false);
+    QVERIFY(QMetaObject::invokeMethod(&first, "splitActivePaneRight", Qt::DirectConnection));
+    const QList<Editor*> editors = first.findChildren<Editor*>() + second.findChildren<Editor*>();
+    QCOMPARE(editors.size(), 3);
+    const QString input = QStringLiteral("12345678.1234567");
+    for (Editor* editor : editors)
+        editor->setText(input);
+
+    QPointer<SettingsDialog> dialog = openSettingsDialog(first);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([&dialog]() {
+        if (dialog && dialog->isVisible())
+            dialog->reject();
+    });
+    auto* sections = dialog->findChild<QListWidget*>(QStringLiteral("SettingsSections"));
+    QVERIFY(sections);
+    const auto matches = sections->findItems(QStringLiteral("Numbers & Angles"), Qt::MatchExactly);
+    QCOMPARE(matches.size(), 1);
+    sections->setCurrentItem(matches.constFirst());
+    QComboBox* combo = comboForLabel(dialog, QStringLiteral("Number format"));
+    QPushButton* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(combo && combo->isVisible() && apply);
+    QCOMPARE(combo->currentText(), QStringLiteral("1234567,12345"));
+
+    const Quantity sample(HNumber("1234567.12345"));
+    for (const auto& format : NumberFormatCases::formats) {
+        const QString example = QString::fromLatin1(format.example);
+        const int index = combo->findText(example);
+        QVERIFY2(index >= 0, format.example);
+        const auto previous = settings->numberFormatStyle;
+        combo->setCurrentIndex(index);
+        QCOMPARE(settings->numberFormatStyle, previous);
+        apply->click();
+        QCOMPARE(settings->numberFormatStyle, format.style);
+        QCOMPARE(DisplayFormatUtils::applyDigitGroupingForDisplay(NumberFormatter::format(sample, 'g')),
+                 example);
+    }
+
+    const auto checkGrouping = [&](const QList<int>& expected) {
+        for (Editor* editor : editors) {
+            QList<int> positions;
+            for (const auto& range : editor->document()->firstBlock().layout()->formats()) {
+                if (range.format.hasProperty(SyntaxHighlighter::InputDigitSeparator)) {
+                    for (int pos = range.start; pos < range.start + range.length; ++pos)
+                        positions.append(pos);
+                }
+            }
+            QCOMPARE(positions, expected);
+            QCOMPARE(editor->text(), input);
+        }
+    };
+    checkGrouping({0, 2, 4});
+    combo->setCurrentIndex(combo->findText(QStringLiteral("1234567.12345")));
+    apply->click();
+    checkGrouping({});
+    combo->setCurrentIndex(combo->findText(QStringLiteral("1_234_567.123_45")));
+    apply->click();
+    checkGrouping({1, 4, 11, 14});
+
+    combo->setCurrentIndex(combo->findText(QStringLiteral("1234567.12345")));
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QCOMPARE(settings->numberFormatStyle, Settings::NumberFormatThreeDigitUnderscoreDotFraction);
+    first.persistSessionAndSettingsForShutdown();
+    persisted.sync();
+    QCOMPARE(persisted.value(key).toInt(), int(Settings::NumberFormatThreeDigitUnderscoreDotFraction));
+    settings->load();
+    QCOMPARE(settings->numberFormatStyle, Settings::NumberFormatThreeDigitUnderscoreDotFraction);
 }
 
 void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()

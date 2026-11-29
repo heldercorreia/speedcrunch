@@ -65,7 +65,6 @@ gui/launchcontroller.h
 gui/platformactivation.h
 gui/menustyleutils.h
 gui/manualwindow.h
-gui/numberformatdialog.h
     gui/notationandprecisiondialog.h
 gui/oklchutils.h
 gui/resultdisplay.h
@@ -163,7 +162,6 @@ gui/launchcontroller.cpp
 gui/platformactivation.cpp
 gui/menustyleutils.cpp
 gui/manualwindow.cpp
-gui/numberformatdialog.cpp
 gui/notationandprecisiondialog.cpp
 gui/oklchutils.cpp
 gui/resultdisplay.cpp
@@ -553,7 +551,6 @@ gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
 gui/pdfsessionexport.cpp
-gui/numberformatdialog.cpp
 gui/notationandprecisiondialog.cpp
 gui/oklchutils.cpp
 gui/resultdisplay.cpp

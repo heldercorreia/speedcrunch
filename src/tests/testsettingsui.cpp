@@ -51,7 +51,7 @@ private slots:
     void diagnostics_identifies_source_commit();
     void diagnostics_reports_process_launch_and_fonts();
     void update_checks_follow_build_option();
-    void ui_test_fixture_resets_persisted_layout_and_first_run_preference();
+    void ui_test_fixture_resets_persisted_layout();
     void editing_input_digit_grouping_updates_all_open_editors();
     void editing_automatic_input_adjustments_updates_all_open_editors();
     void raw_input_preserves_auto_ans_setting_data();
@@ -66,7 +66,6 @@ private slots:
     void comments_above_is_shared_and_resets_to_off();
     void accept_completion_with_enter_is_shared_and_resets_to_off();
     void accept_completion_with_enter_survives_settings_reload();
-    void number_format_is_shared_and_refreshes_all_input_panes();
     void display_font_changes_update_all_sessions_and_windows_data();
     void display_font_changes_update_all_sessions_and_windows();
     void font_dialog_uses_platform_appropriate_options();
@@ -1564,71 +1563,6 @@ void TestSettingsUi::accept_completion_with_enter_survives_settings_reload()
     }
 }
 
-void TestSettingsUi::number_format_is_shared_and_refreshes_all_input_panes()
-{
-    const QVariant previousExpected = qApp->property("speedcrunchExpectedNumberFormatDialog");
-    qApp->setProperty("speedcrunchExpectedNumberFormatDialog", true);
-    const auto restoreExpected = qScopeGuard([previousExpected]() {
-        qApp->setProperty("speedcrunchExpectedNumberFormatDialog", previousExpected);
-    });
-    Settings::instance()->inputDigitGrouping = true;
-    MainWindow first;
-    MainWindow second;
-    QAction* numberFormatAction = nullptr;
-    for (QAction* action : first.findChildren<QAction*>()) {
-        if (action->text() == MainWindow::tr("Number Format..."))
-            numberFormatAction = action;
-    }
-    QVERIFY(numberFormatAction);
-    QVERIFY(QMetaObject::invokeMethod(&first, "splitActivePaneRight", Qt::DirectConnection));
-    const QList<Editor*> editors = first.findChildren<Editor*>() + second.findChildren<Editor*>();
-    QVERIFY(editors.size() >= 3);
-    for (Editor* editor : editors)
-        editor->setText(QStringLiteral("12345678.1234567"));
-    for (auto style : {Settings::NumberFormatIndianCommaDot,
-                       Settings::NumberFormatThreeDigitUnderscoreDotFraction,
-                       Settings::NumberFormatNoGroupingDot}) {
-        QTimer dialogTimer;
-        dialogTimer.setInterval(20);
-        connect(&dialogTimer, &QTimer::timeout, &first, [style, &dialogTimer]() {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog || !dialog->isVisible())
-                return;
-            dialogTimer.stop();
-            auto* combo = dialog->findChild<QComboBox*>();
-            QVERIFY(combo);
-            // Select by example because the dialog's ordering differs from the enum.
-            const QString example = style == Settings::NumberFormatIndianCommaDot
-                ? QStringLiteral("12,34,567.12345")
-                : style == Settings::NumberFormatThreeDigitUnderscoreDotFraction
-                    ? QStringLiteral("1_234_567.123_45") : QStringLiteral("1234567.12345");
-            const int index = combo->findText(example);
-            QVERIFY(index >= 0);
-            combo->setCurrentIndex(index);
-            dialog->accept();
-        });
-        dialogTimer.start();
-        numberFormatAction->trigger();
-        dialogTimer.stop();
-        QCOMPARE(Settings::instance()->numberFormatStyle, style);
-        const QList<int> expected = style == Settings::NumberFormatIndianCommaDot
-            ? QList<int>{0, 2, 4}
-            : style == Settings::NumberFormatThreeDigitUnderscoreDotFraction
-                ? QList<int>{1, 4, 11, 14} : QList<int>{};
-        for (Editor* editor : editors) {
-            QList<int> positions;
-            for (const auto& range : editor->document()->firstBlock().layout()->formats()) {
-                if (range.format.hasProperty(SyntaxHighlighter::InputDigitSeparator)) {
-                    for (int pos = range.start; pos < range.start + range.length; ++pos)
-                        positions.append(pos);
-                }
-            }
-            QCOMPARE(positions, expected);
-            QCOMPARE(editor->text(), QStringLiteral("12345678.1234567"));
-        }
-    }
-}
-
 void TestSettingsUi::font_dialog_uses_platform_appropriate_options()
 {
     const bool nativeDialogsDisabled = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
@@ -2667,7 +2601,6 @@ void TestSettingsUi::settings_reset_restores_persisted_defaults()
 
     QVERIFY(settings->resetToDefaults());
     settings->load();
-    QVERIFY(settings->hasNumberFormatStyleSetting);
     QCOMPARE(settings->startupUserDefinitions, QStringLiteral("saved_variable=7"));
     QCOMPARE(runtimeResultRoundingMode(), char(Settings::ResultRoundingHalfAwayFromZero));
     QCOMPARE(runtimeUnitNegativeExponentStyle(), char(Settings::UnitNegativeExponentSuperscript));
@@ -2863,19 +2796,17 @@ void TestSettingsUi::settings_reset_updates_all_windows_and_preserves_sessions()
     QCOMPARE(settings->keypadMode, Settings::KeypadModeScientificWide);
     QCOMPARE(settings->keypadZoomPercent, 100);
     QCOMPARE(settings->numberFormatStyle, Settings::NumberFormatNoGroupingDot);
-    QVERIFY(settings->hasNumberFormatStyleSetting);
     QVERIFY(!settings->sessionLayoutJson.isEmpty());
     QVERIFY(QApplication::activeModalWidget() == nullptr);
     QCOMPARE(first.findChildren<Editor*>().size() + second.findChildren<Editor*>().size(), editors.size());
 }
 
-void TestSettingsUi::ui_test_fixture_resets_persisted_layout_and_first_run_preference()
+void TestSettingsUi::ui_test_fixture_resets_persisted_layout()
 {
     Settings* settings = Settings::instance();
     settings->sessionLayoutJson = QStringLiteral("{\"windows\":[{\"id\":\"stale-window\"}]}");
     settings->windowState = QByteArray("stale dock state");
     settings->keypadMode = Settings::KeypadModeScientificNarrow;
-    settings->hasNumberFormatStyleSetting = false;
     settings->save();
 
     const QString root = QString::fromUtf8(qgetenv("SPEEDCRUNCH_UI_TEST_STORAGE"));
@@ -2887,11 +2818,10 @@ void TestSettingsUi::ui_test_fixture_resets_persisted_layout_and_first_run_prefe
     UiTestFixture::resetSettings();
     QVERIFY(settings->sessionLayoutJson.isEmpty());
     QVERIFY(settings->windowState.isEmpty());
-    QVERIFY(settings->hasNumberFormatStyleSetting);
     QVERIFY(!settings->windowPositionSave);
     QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"),
                         QSettings::IniFormat);
-    QVERIFY(!persisted.contains(QStringLiteral("SpeedCrunch/General/SessionLayoutJson")));
+    QVERIFY(!persisted.contains(QStringLiteral("SpeedCrunch/Layout/SessionLayoutJson")));
 
     MainWindow window;
     window.show();
@@ -2974,7 +2904,6 @@ void TestSettingsUi::user_definitions_menu_opens_working_dialog()
     settings->sessionLayoutJson.clear();
     settings->windowState.clear();
     settings->windowGeometry.clear();
-    settings->hasNumberFormatStyleSetting = true;
 
     const QString oldDefinitions = settings->startupUserDefinitions;
     const QString definitionsPath = QDir(Settings::getDataPath()).filePath(QStringLiteral("definitions.json"));
@@ -3281,7 +3210,6 @@ void TestSettingsUi::user_definitions_hint_follows_theme_contrast()
     settings->sessionLayoutJson.clear();
     settings->windowState.clear();
     settings->windowGeometry.clear();
-    settings->hasNumberFormatStyleSetting = true;
     settings->colorScheme = QStringLiteral("Custom");
     settings->customColorSchemeJson = themeJsonString(QJsonObject{
         {QStringLiteral("background"), background.name()}
@@ -3412,7 +3340,6 @@ void TestSettingsUi::quit_shortcut_triggers_menu_action_from_editor_and_window()
     guard.settings->sessionLayoutJson.clear();
     guard.settings->windowState.clear();
     guard.settings->windowGeometry.clear();
-    guard.settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.show();

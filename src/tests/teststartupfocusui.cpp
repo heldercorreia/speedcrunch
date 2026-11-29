@@ -76,7 +76,6 @@ void TestStartupFocusUi::startup_focuses_editor_with_visible_dock_input()
     settings->formulaBookDockVisible = false;
     settings->bitfieldVisible = false;
     settings->keypadVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     const bool savedLayout = startupMode == QLatin1String("tabs")
         || startupMode == QLatin1String("split");

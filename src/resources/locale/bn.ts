@@ -7690,12 +7690,6 @@
         <translation>শুধু পূর্ণসংখ্যা অংশ গ্রুপ করুন</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>সংখ্যা বিন্যাস...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>নোটেশন &amp;&amp; নির্ভুলতা...</translation>
@@ -8608,19 +8602,6 @@ Line numbers with errors: %4</source>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - SpeedCrunch ম্যানুয়াল</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>সংখ্যা বিন্যাস</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;ফলাফল ও ইনপুটের অঙ্ক গুচ্ছবদ্ধ করার সংখ্যা বিন্যাস বেছে নিন।&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;দ্রষ্টব্য: ইনপুট সংখ্যার দ্ব্যর্থহীন বিন্যাস নির্বাচিত প্রদর্শন বিন্যাস থেকে ভিন্ন হলেও গ্রহণ করা হয়।&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

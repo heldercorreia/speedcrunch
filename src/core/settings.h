@@ -204,7 +204,6 @@ public:
     int digitGrouping;
     bool digitGroupingIntegerPartOnly;
     NumberFormatStyle numberFormatStyle;
-    bool hasNumberFormatStyleSetting;
     bool leaveLastExpression;
     bool syntaxHighlighting;
     bool automaticInputAdjustments;

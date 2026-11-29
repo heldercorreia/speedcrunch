@@ -2159,7 +2159,6 @@ void TestMenusUi::precision_menu_editor_uses_themed_colors()
     });
     settings->statusBarVisible = true;
     settings->resultPrecision = 8;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.show();

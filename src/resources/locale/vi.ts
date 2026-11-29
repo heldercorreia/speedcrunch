@@ -7646,12 +7646,6 @@
         <translation>Chỉ nhóm phần nguyên</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>Định dạng số...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>Ký hiệu và độ chính xác...</translation>
@@ -8608,19 +8602,6 @@ Số dòng có lỗi: %4</translation>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - Hướng dẫn sử dụng SpeedCrunch</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>Định dạng số</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;Chọn định dạng số cho kết quả và cách nhóm chữ số đầu vào.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Lưu ý: số nhập vào có định dạng rõ ràng vẫn được chấp nhận dù khác định dạng hiển thị đã chọn.&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

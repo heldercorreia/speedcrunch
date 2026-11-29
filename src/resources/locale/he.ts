@@ -7646,12 +7646,6 @@
         <translation>קבץ את החלק השלם בלבד</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>תבנית מספר...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>סימון &amp;&amp; דיוק...</translation>
@@ -8608,19 +8602,6 @@ Line numbers with errors: %4</source>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - מדריך SpeedCrunch</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>תבנית מספר</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;יש לבחור את תבנית המספרים לתוצאות ולקיבוץ ספרות הקלט.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;הערה: בקלט מספרים מתקבלות תבניות חד־משמעיות גם אם הן שונות מתבנית התצוגה שנבחרה.&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

@@ -816,7 +816,6 @@ void TestDockLayoutUi::lazy_docks_restore_saved_layouts_data()
 void TestDockLayoutUi::expression_preview_follows_active_editor()
 {
     MainWindowStateGuard guard;
-    guard.settings->hasNumberFormatStyleSetting = true;
     guard.settings->autoCalc = false;
     guard.settings->automaticInputAdjustments = false;
 
@@ -2374,7 +2373,6 @@ void TestDockLayoutUi::restored_constants_dock_empty_filter_fills_header()
     settings->keypadMode = Settings::KeypadModeDisabled;
     settings->keypadVisible = false;
     settings->statusBarVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
     settings->constantsDockDomain.clear();
     settings->constantsDockSubdomain.clear();
     settings->constantsDockSearchText = QStringLiteral("no-such-constant-filter-value");
@@ -2423,7 +2421,6 @@ void TestDockLayoutUi::dock_scroll_corner_uses_scrollbar_track_fill()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     const QColor base(QStringLiteral("#1f3229"));
     const QVector<QColor> shades = generateOklchShades(base, 6, ThemePolarity::Dark);
@@ -2485,7 +2482,6 @@ void TestDockLayoutUi::dock_scroll_corner_uses_scrollbar_track_fill()
 void TestDockLayoutUi::dock_separator_style_uses_primary_while_hovered_or_dragged()
 {
     MainWindowStateGuard guard;
-    guard.settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.show();
@@ -2586,7 +2582,6 @@ void TestDockLayoutUi::constants_dock_uses_configured_narrow_minimum_width()
         bool oldBitfieldVisible;
         Settings::KeypadMode oldKeypadMode;
         bool oldKeypadVisible;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -2602,7 +2597,6 @@ void TestDockLayoutUi::constants_dock_uses_configured_narrow_minimum_width()
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->keypadMode = oldKeypadMode;
             settings->keypadVisible = oldKeypadVisible;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -2620,7 +2614,6 @@ void TestDockLayoutUi::constants_dock_uses_configured_narrow_minimum_width()
         settings->bitfieldVisible,
         settings->keypadMode,
         settings->keypadVisible,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -2636,7 +2629,6 @@ void TestDockLayoutUi::constants_dock_uses_configured_narrow_minimum_width()
     settings->bitfieldVisible = false;
     settings->keypadMode = Settings::KeypadModeDisabled;
     settings->keypadVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -3025,7 +3017,6 @@ void TestDockLayoutUi::view_dock_menu_tracks_and_changes_only_active_window()
     settings->bitfieldVisible = false;
     settings->statusBarVisible = true;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow firstWindow;
     firstWindow.resize(800, 500);
@@ -3163,7 +3154,6 @@ void TestDockLayoutUi::closing_and_reopening_docks_keeps_attached_widgets()
         bool oldUserFunctionsDockVisible;
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -3178,7 +3168,6 @@ void TestDockLayoutUi::closing_and_reopening_docks_keeps_attached_widgets()
             settings->userFunctionsDockVisible = oldUserFunctionsDockVisible;
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -3198,8 +3187,7 @@ void TestDockLayoutUi::closing_and_reopening_docks_keeps_attached_widgets()
         appSettings->variablesDockVisible,
         appSettings->userFunctionsDockVisible,
         appSettings->userUnitsDockVisible,
-        appSettings->bitfieldVisible,
-        appSettings->hasNumberFormatStyleSetting
+        appSettings->bitfieldVisible
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -3214,7 +3202,6 @@ void TestDockLayoutUi::closing_and_reopening_docks_keeps_attached_widgets()
     appSettings->userFunctionsDockVisible = false;
     appSettings->userUnitsDockVisible = false;
     appSettings->bitfieldVisible = false;
-    appSettings->hasNumberFormatStyleSetting = true;
 
     QByteArray legacyDockState;
     QByteArray populatedDockState;

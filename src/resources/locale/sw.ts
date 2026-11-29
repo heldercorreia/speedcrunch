@@ -7690,12 +7690,6 @@
         <translation>Panga sehemu kamili pekee</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>Muundo wa namba...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>Nukuu &amp;&amp; usahihi...</translation>
@@ -8608,19 +8602,6 @@ Nambari za mistari yenye makosa: %4</translation>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - Mwongozo wa SpeedCrunch</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>Muundo wa namba</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;Chagua umbizo la namba kwa matokeo na upangaji wa tarakimu za ingizo katika makundi.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Kumbuka: maumbizo yanayoeleweka wazi ya namba zinazoingizwa yanakubaliwa hata kama yanatofautiana na umbizo la kuonyesha lililochaguliwa.&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

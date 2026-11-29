@@ -357,7 +357,6 @@ Settings::Settings()
     commentsAbove = false;
     digitGroupingIntegerPartOnly = true;
     numberFormatStyle = NumberFormatNoGroupingDot;
-    hasNumberFormatStyleSetting = false;
     simplifyResultExpressions = true;
     complexNumbers = true;
     imaginaryUnit = 'i';
@@ -490,7 +489,6 @@ void Settings::load()
         key + QLatin1String("DigitGroupingIntegerPartOnly"), true).toBool();
     const int numberFormatStyleValue = settings->value(
         key + QLatin1String("NumberFormatStyle"), -1).toInt();
-    hasNumberFormatStyleSetting = settings->contains(key + QLatin1String("NumberFormatStyle"));
     if (numberFormatStyleValue >= static_cast<int>(NumberFormatSystem)
             && numberFormatStyleValue <= static_cast<int>(NumberFormatIndianCommaDot)) {
         numberFormatStyle = static_cast<NumberFormatStyle>(numberFormatStyleValue);
@@ -937,12 +935,10 @@ bool Settings::resetToDefaults()
 
     // Use the same defaults as a fresh installation, including the first
     // launch style preset, instead of keeping a second list here. The open
-    // sessions are work in progress, so keep their layout. Save the number
-    // format to avoid a first-run prompt.
+    // sessions are work in progress, so keep their layout.
     const QString layout = sessionLayoutJson;
     load();
     sessionLayoutJson = layout;
-    hasNumberFormatStyleSetting = true;
     save();
     return true;
 }

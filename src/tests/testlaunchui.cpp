@@ -55,6 +55,7 @@ private slots:
     void preference_persistence_data();
     void preference_persistence();
     void menu_is_exclusive_shared_and_resettable();
+    void first_launch_shows_only_the_main_window();
     void initial_launch_ignores_preference_data();
     void initial_launch_ignores_preference();
     void launch_actions_data();
@@ -174,6 +175,40 @@ void TestLaunchUi::menu_is_exclusive_shared_and_resettable()
     for (MainWindow* window : {&first, &second, &third}) {
         QVERIFY(launchAction(*window, 0)->isChecked());
         QVERIFY(!launchAction(*window, 2)->isChecked());
+    }
+}
+
+void TestLaunchUi::first_launch_shows_only_the_main_window()
+{
+    PrivateSessionStorage storage;
+    Settings* settings = Settings::instance();
+    QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"),
+                        QSettings::IniFormat);
+    persisted.clear();
+    persisted.sync();
+    QCOMPARE(persisted.status(), QSettings::NoError);
+    settings->load();
+    QCOMPARE(settings->numberFormatStyle, Settings::NumberFormatNoGroupingDot);
+    MainWindow::initializeApplicationStyle();
+
+    MainWindow window;
+    // Close an unexpected modal dialog so its event loop cannot block the test.
+    QTimer watchdog;
+    connect(&watchdog, &QTimer::timeout, &window, []() {
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            const QString message = QStringLiteral("Unexpected startup dialog \"%1\"").arg(dialog->windowTitle());
+            QTest::qFail(qPrintable(message), __FILE__, __LINE__);
+            dialog->reject();
+        }
+    });
+    watchdog.start(20);
+    window.showWhenReady();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (widget->isVisible() && widget->windowHandle() && widget->windowHandle()->isExposed())
+            QVERIFY2(widget == &window, widget->metaObject()->className());
     }
 }
 

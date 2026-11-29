@@ -519,7 +519,6 @@ void TestFocusUi::main_window_applies_primary_role_to_active_editor_and_dock_sel
         QString oldColorScheme;
         QString oldCustomColorSchemeJson;
         bool oldConstantsDockVisible;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -528,7 +527,6 @@ void TestFocusUi::main_window_applies_primary_role_to_active_editor_and_dock_sel
             settings->colorScheme = oldColorScheme;
             settings->customColorSchemeJson = oldCustomColorSchemeJson;
             settings->constantsDockVisible = oldConstantsDockVisible;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -539,7 +537,6 @@ void TestFocusUi::main_window_applies_primary_role_to_active_editor_and_dock_sel
         settings->colorScheme,
         settings->customColorSchemeJson,
         settings->constantsDockVisible,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -560,7 +557,6 @@ void TestFocusUi::main_window_applies_primary_role_to_active_editor_and_dock_sel
         {QStringLiteral("primary"), configuredPrimary.name()}
     });
     settings->constantsDockVisible = true;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.show();
@@ -747,7 +743,6 @@ void TestFocusUi::f6_cycles_focus_between_editor_and_visible_dock_controls()
     settings->bitfieldVisible = false;
     settings->keypadMode = Settings::KeypadModeDisabled;
     settings->keypadVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -846,7 +841,6 @@ void TestFocusUi::f6_cycles_focus_with_another_main_window_visible()
     settings->bitfieldVisible = false;
     settings->keypadMode = Settings::KeypadModeDisabled;
     settings->keypadVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow firstWindow(false);
     MainWindow secondWindow(false);
@@ -930,7 +924,6 @@ void TestFocusUi::dock_search_focus_suppresses_editor_primary_outline_across_pan
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -949,7 +942,6 @@ void TestFocusUi::dock_search_focus_suppresses_editor_primary_outline_across_pan
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -970,7 +962,6 @@ void TestFocusUi::dock_search_focus_suppresses_editor_primary_outline_across_pan
         settings->userUnitsDockVisible,
         settings->bitfieldVisible,
         settings->windowPositionSave,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -989,7 +980,6 @@ void TestFocusUi::dock_search_focus_suppresses_editor_primary_outline_across_pan
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     const QColor primary = generatePrimaryFromBackground(QColor(QStringLiteral("#1f3229")));
 
@@ -1066,7 +1056,6 @@ void TestFocusUi::dock_selection_inserts_into_active_session_pane_after_focus_tr
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -1083,7 +1072,6 @@ void TestFocusUi::dock_selection_inserts_into_active_session_pane_after_focus_tr
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -1102,7 +1090,6 @@ void TestFocusUi::dock_selection_inserts_into_active_session_pane_after_focus_tr
         settings->userUnitsDockVisible,
         settings->bitfieldVisible,
         settings->windowPositionSave,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -1119,7 +1106,6 @@ void TestFocusUi::dock_selection_inserts_into_active_session_pane_after_focus_tr
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -1192,7 +1178,6 @@ void TestFocusUi::clicking_tab_activates_own_pane_in_nested_split_layout()
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -1211,7 +1196,6 @@ void TestFocusUi::clicking_tab_activates_own_pane_in_nested_split_layout()
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -1232,7 +1216,6 @@ void TestFocusUi::clicking_tab_activates_own_pane_in_nested_split_layout()
         settings->userUnitsDockVisible,
         settings->bitfieldVisible,
         settings->windowPositionSave,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -1251,7 +1234,6 @@ void TestFocusUi::clicking_tab_activates_own_pane_in_nested_split_layout()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     const QColor primary = generatePrimaryFromBackground(QColor(QStringLiteral("#1f3229")));
 
@@ -1337,7 +1319,6 @@ void TestFocusUi::active_pane_survives_window_reactivation_focus_replay()
     settings->userFunctionsDockVisible = false;
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     const QColor primary = generatePrimaryFromBackground(QColor(QStringLiteral("#1f3229")));
 
@@ -1441,7 +1422,6 @@ void TestFocusUi::extra_window_activation_restores_own_active_tab_indicator()
     settings->userFunctionsDockVisible = false;
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     const QColor primary = generatePrimaryFromBackground(QColor(QStringLiteral("#1f3229")));
 
@@ -1498,7 +1478,6 @@ void TestFocusUi::focused_dock_search_survives_window_reactivation_focus_replay(
     settings->userFunctionsDockVisible = false;
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -1555,7 +1534,6 @@ void TestFocusUi::focusing_loaded_pane_preserves_its_current_scroll_position()
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -1570,7 +1548,6 @@ void TestFocusUi::focusing_loaded_pane_preserves_its_current_scroll_position()
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -1590,8 +1567,7 @@ void TestFocusUi::focusing_loaded_pane_preserves_its_current_scroll_position()
         appSettings->userFunctionsDockVisible,
         appSettings->userUnitsDockVisible,
         appSettings->bitfieldVisible,
-        appSettings->windowPositionSave,
-        appSettings->hasNumberFormatStyleSetting
+        appSettings->windowPositionSave
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -1607,7 +1583,6 @@ void TestFocusUi::focusing_loaded_pane_preserves_its_current_scroll_position()
     appSettings->userUnitsDockVisible = false;
     appSettings->bitfieldVisible = false;
     appSettings->windowPositionSave = false;
-    appSettings->hasNumberFormatStyleSetting = true;
 
     MainWindow window;
     window.resize(900, 500);
@@ -1688,7 +1663,6 @@ void TestFocusUi::clipboard_actions_follow_active_pane()
     guard.settings->sessionLayoutJson.clear();
     guard.settings->windowState.clear();
     guard.settings->windowGeometry.clear();
-    guard.settings->hasNumberFormatStyleSetting = true;
     const QString oldClipboard = QApplication::clipboard()->text();
     const auto restoreClipboard = qScopeGuard([oldClipboard]() {
         QApplication::clipboard()->setText(oldClipboard);
@@ -1863,7 +1837,6 @@ void TestFocusUi::copy_shortcut_preserves_display_selection_in_other_pane()
     guard.settings->sessionLayoutJson.clear();
     guard.settings->windowState.clear();
     guard.settings->windowGeometry.clear();
-    guard.settings->hasNumberFormatStyleSetting = true;
     MainWindow window;
     window.show();
     window.activateWindow();

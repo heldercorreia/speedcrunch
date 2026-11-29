@@ -37,7 +37,6 @@ private slots:
     void color_scheme_reads_optional_display_name();
     void color_scheme_preserves_rose_pine_names_with_ascii_resources();
     void color_scheme_validates_schema_metadata();
-    void theme_dialog_preserves_list_scroll_and_fills_role_color_buttons_data();
     void theme_dialog_preserves_list_scroll_and_fills_role_color_buttons();
     void theme_dialog_repeatedly_previews_same_light_and_dark_themes_data();
     void theme_dialog_repeatedly_previews_same_light_and_dark_themes();
@@ -573,24 +572,9 @@ void TestThemesUi::color_scheme_validates_schema_metadata()
     QVERIFY(!ColorScheme::fromJsonObject(missingId).isValid());
 }
 
-void TestThemesUi::theme_dialog_preserves_list_scroll_and_fills_role_color_buttons_data()
-{
-    QTest::addColumn<bool>("hasNumberFormatPreference");
-    QTest::newRow("first-run") << false;
-    QTest::newRow("saved-preference") << true;
-}
-
 void TestThemesUi::theme_dialog_preserves_list_scroll_and_fills_role_color_buttons()
 {
-    QFETCH(bool, hasNumberFormatPreference);
     Settings* settings = Settings::instance();
-    const bool originalPreference = settings->hasNumberFormatStyleSetting;
-    const auto restorePreference = qScopeGuard([settings, originalPreference]() {
-        settings->hasNumberFormatStyleSetting = originalPreference;
-    });
-    settings->hasNumberFormatStyleSetting = hasNumberFormatPreference;
-    UiTestFixture::resetSettings();
-    QVERIFY(settings->hasNumberFormatStyleSetting);
     MainWindowStateGuard guard;
 
     settings->colorScheme = QStringLiteral("Custom");
@@ -842,7 +826,6 @@ void TestThemesUi::main_window_uses_generated_theme_surface_for_chrome_and_edito
         bool oldStatusBarVisible;
         bool oldBitfieldVisible;
         Settings::EditorDisplayStyle oldEditorDisplayStyle;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -855,7 +838,6 @@ void TestThemesUi::main_window_uses_generated_theme_surface_for_chrome_and_edito
             settings->statusBarVisible = oldStatusBarVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->editorDisplayStyle = oldEditorDisplayStyle;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -870,7 +852,6 @@ void TestThemesUi::main_window_uses_generated_theme_surface_for_chrome_and_edito
         settings->statusBarVisible,
         settings->bitfieldVisible,
         settings->editorDisplayStyle,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -881,7 +862,6 @@ void TestThemesUi::main_window_uses_generated_theme_surface_for_chrome_and_edito
     settings->statusBarVisible = true;
     settings->bitfieldVisible = true;
     settings->editorDisplayStyle = static_cast<Settings::EditorDisplayStyle>(editorDisplayStyle);
-    settings->hasNumberFormatStyleSetting = true;
 
     const auto verifyTheme = [settings](const QString& baseName, ThemePolarity polarity) {
         QJsonObject colors;
@@ -1419,7 +1399,6 @@ void TestThemesUi::restored_session_layout_reapplies_generated_theme_surfaces()
         bool oldUserUnitsDockVisible;
         bool oldBitfieldVisible;
         bool oldWindowPositionSave;
-        bool oldHasNumberFormatStyleSetting;
 
         ~SettingsGuard()
         {
@@ -1438,7 +1417,6 @@ void TestThemesUi::restored_session_layout_reapplies_generated_theme_surfaces()
             settings->userUnitsDockVisible = oldUserUnitsDockVisible;
             settings->bitfieldVisible = oldBitfieldVisible;
             settings->windowPositionSave = oldWindowPositionSave;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -1462,8 +1440,7 @@ void TestThemesUi::restored_session_layout_reapplies_generated_theme_surfaces()
         settings->userFunctionsDockVisible,
         settings->userUnitsDockVisible,
         settings->bitfieldVisible,
-        settings->windowPositionSave,
-        settings->hasNumberFormatStyleSetting
+        settings->windowPositionSave
     };
 
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
@@ -1482,7 +1459,6 @@ void TestThemesUi::restored_session_layout_reapplies_generated_theme_surfaces()
     settings->userUnitsDockVisible = false;
     settings->bitfieldVisible = false;
     settings->windowPositionSave = false;
-    settings->hasNumberFormatStyleSetting = true;
 
     {
         MainWindow sourceWindow;
@@ -1643,7 +1619,6 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
         QString oldCustomColorSchemeJson;
         QByteArray oldWindowState;
         bool oldConstantsDockVisible;
-        bool oldHasNumberFormatStyleSetting;
         QByteArray oldSkipUpdateCheck;
         bool hadSkipUpdateCheck;
 
@@ -1653,7 +1628,6 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
             settings->customColorSchemeJson = oldCustomColorSchemeJson;
             settings->windowState = oldWindowState;
             settings->constantsDockVisible = oldConstantsDockVisible;
-            settings->hasNumberFormatStyleSetting = oldHasNumberFormatStyleSetting;
             if (hadSkipUpdateCheck)
                 qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", oldSkipUpdateCheck);
             else
@@ -1665,7 +1639,6 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
         settings->customColorSchemeJson,
         settings->windowState,
         settings->constantsDockVisible,
-        settings->hasNumberFormatStyleSetting,
         qgetenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK"),
         qEnvironmentVariableIsSet("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK")
     };
@@ -1682,7 +1655,6 @@ void TestThemesUi::dock_surfaces_use_successive_generated_shades()
     settings->userFunctionsDockVisible = true;
     settings->userUnitsDockVisible = true;
     settings->bitfieldVisible = true;
-    settings->hasNumberFormatStyleSetting = true;
 
     const QVector<QColor> shades =
         generateOklchShades(QColor(QStringLiteral("#1f3229")), 6, ThemePolarity::Dark);

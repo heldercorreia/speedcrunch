@@ -7646,12 +7646,6 @@
         <translation>Alleen geheel deel groeperen</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>Getalnotatie...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>Notatie &amp;&amp; precisie...</translation>
@@ -8608,19 +8602,6 @@ Regelnummers met fouten: %4</translation>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - Handleiding SpeedCrunch</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>Getalnotatie</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;Kies de getalnotatie voor resultaten en de groepering van ingevoerde cijfers.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Opmerking: bij ingevoerde getallen worden eenduidige notaties geaccepteerd, ook als ze afwijken van de gekozen weergavenotatie.&lt;br/&gt;</translation>
     </message>
 </context>
 <context>

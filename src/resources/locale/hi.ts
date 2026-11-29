@@ -7690,12 +7690,6 @@
         <translation>केवल पूर्णांक भाग समूहित करें</translation>
     </message>
     <message>
-        <location filename="../../gui/mainwindow.cpp" line="5047"/>
-        <location filename="../../tests/testsettingsui.cpp" line="1327"/>
-        <source>Number Format...</source>
-        <translation>संख्या प्रारूप...</translation>
-    </message>
-    <message>
         <location filename="../../gui/mainwindow.cpp" line="5048"/>
         <source>Notation &amp;&amp; Precision...</source>
         <translation>संकेतन &amp;&amp; परिशुद्धता...</translation>
@@ -8608,19 +8602,6 @@ Line numbers with errors: %4</source>
         <location filename="../../gui/manualwindow.cpp" line="55"/>
         <source>%1 - SpeedCrunch Manual</source>
         <translation>%1 - SpeedCrunch मैनुअल</translation>
-    </message>
-</context>
-<context>
-    <name>NumberFormatDialog</name>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="17"/>
-        <source>Number Format</source>
-        <translation>संख्या प्रारूप</translation>
-    </message>
-    <message>
-        <location filename="../../gui/numberformatdialog.cpp" line="21"/>
-        <source>&lt;b&gt;Select the number format for results and input digit grouping.&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;Note: for input numbers, obvious formats are accepted even when they differ from the selected display format.&lt;br/&gt;</source>
-        <translation>&lt;b&gt;परिणाम और इनपुट के अंकों के समूहन के लिए संख्या प्रारूप चुनें।&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;ध्यान दें: इनपुट संख्याओं के स्पष्ट प्रारूप चुने गए प्रदर्शन प्रारूप से भिन्न होने पर भी स्वीकार किए जाते हैं।&lt;br/&gt;</translation>
     </message>
 </context>
 <context>
