@@ -57,6 +57,7 @@
 #include "gui/syntaxhighlighter.h"
 #include "gui/themedlineedit.h"
 #include "gui/lineeditstyleutils.h"
+#include "gui/machelpmenu.h"
 #include "gui/maclineeditstyle.h"
 #include "gui/tooltipstyleutils.h"
 #include "gui/uiconfig.h"
@@ -140,6 +141,7 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QScrollBar>
+#include <QTextBrowser>
 #include <QSaveFile>
 #include <QSet>
 #include <QStatusBar>
@@ -7608,11 +7610,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
         {shortcutsTitle, {shortcutsPage}}
     };
     contents.showHelp = [this]() {
-        const QUrl url = m_manualServer->settingsPage();
-        if (!url.isValid())
-            return;
-        showManualWindow();
-        m_widgets.manual->openPage(url);
+        openManualPage(ManualServer::instance()->settingsPage());
     };
     return contents;
 }
@@ -7774,6 +7772,21 @@ void MainWindow::createMenus()
 #endif
     m_menus.help->addAction(m_actions.helpDiagnostics);
     m_menus.help->addAction(m_actions.helpAbout);
+
+#ifdef Q_OS_MACOS
+    MacHelpMenu::install(
+        m_menus.help,
+        [](const QUrl& url) {
+            if (auto* window = activeMainWindowForMenuAction(lastActiveMainWindow()))
+                window->openManualPage(url);
+        },
+        [](const QString& query) {
+            if (auto* window = activeMainWindowForMenuAction(lastActiveMainWindow())) {
+                window->showManualWindow();
+                window->m_widgets.manual->searchManual(query);
+            }
+        });
+#endif
 
     addActions(bar->actions());
 }
@@ -10250,7 +10263,8 @@ void MainWindow::applyManualWindowAppearance()
         }
     }
 
-    for (QScrollBar* bar : {manual->verticalScrollBar(), manual->horizontalScrollBar()}) {
+    QTextBrowser* browser = manual->browser();
+    for (QScrollBar* bar : {browser->verticalScrollBar(), browser->horizontalScrollBar()}) {
         if (bar != nullptr)
             setStyleSheetIfChanged(bar, scrollBarStyle);
     }
@@ -11479,11 +11493,7 @@ void MainWindow::createFixedConnections()
 
     connect(m_actions.helpManual, SIGNAL(triggered()), SLOT(showManualWindow()));
     connect(m_actions.helpFaq, &QAction::triggered, this, [this]() {
-        const QUrl url = m_manualServer->faqPage();
-        if (url.isValid()) {
-            showManualWindow();
-            m_widgets.manual->openPage(url);
-        }
+        openManualPage(ManualServer::instance()->faqPage());
     });
     connect(m_actions.contextHelp, SIGNAL(triggered()), SLOT(showContextHelp()));
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
@@ -11975,6 +11985,8 @@ bool MainWindow::confirmAndResetAllSettings()
 void MainWindow::showManualWindow()
 {
     if (m_widgets.manual) {
+        if (m_widgets.manual->isMinimized())
+            m_widgets.manual->setWindowState(m_widgets.manual->windowState() & ~Qt::WindowMinimized);
         m_widgets.manual->raise();
         m_widgets.manual->activateWindow();
         return;
@@ -11990,19 +12002,18 @@ void MainWindow::showManualWindow()
     connect(m_widgets.manual, SIGNAL(windowClosed()), SLOT(handleManualClosed()));
 }
 
+void MainWindow::openManualPage(const QUrl& url)
+{
+    if (!url.isValid())
+        return;
+    showManualWindow();
+    m_widgets.manual->openPage(url);
+}
+
 void MainWindow::showContextHelp()
 {
-    QString kw = "";
-    if(m_widgets.editor->hasFocus()) {
-        kw = m_widgets.editor->getKeyword();
-        if (kw != "") {
-            auto url = m_manualServer->urlForKeyword(kw);
-            if (url.isValid()) {
-                showManualWindow();
-                m_widgets.manual->openPage(url);
-            }
-        }
-    }
+    if (m_widgets.editor->hasFocus())
+        openManualPage(ManualServer::instance()->urlForKeyword(m_widgets.editor->getKeyword()));
 }
 
 void MainWindow::checkInitialResultFormat()
@@ -12695,10 +12706,6 @@ MainWindow::MainWindow(bool restorePreviousSession)
     m_versionCheck = new VersionCheck(this, this);
     m_versionCheck->checkForUpdateAfterFirstPaint();
 #endif
-
-    timing.next("Initialize manual server");
-    m_manualServer = ManualServer::instance();
-    connect(this, SIGNAL(languageChanged()), m_manualServer, SLOT(ensureCorrectLanguage()));
 }
 
 MainWindow::~MainWindow()

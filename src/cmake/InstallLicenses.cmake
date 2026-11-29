@@ -27,7 +27,7 @@ if(WIN32 OR APPLE)
     get_filename_component(speedcrunch_qt_sources "${speedcrunch_qt_prefix}/../Src" ABSOLUTE)
     set(SPEEDCRUNCH_QT_SOURCE_DIR "${speedcrunch_qt_sources}" CACHE PATH
         "Matching Qt sources containing license texts for bundled Qt libraries")
-    set(speedcrunch_qt_modules qtbase qttools)
+    set(speedcrunch_qt_modules qtbase)
     foreach(module IN ITEMS qtsvg qtimageformats)
         if(APPLE OR EXISTS "${speedcrunch_qt_prefix}/sbom/${module}-${Qt6_VERSION}.spdx")
             list(APPEND speedcrunch_qt_modules "${module}")

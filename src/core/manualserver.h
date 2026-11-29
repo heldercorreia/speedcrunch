@@ -1,48 +1,50 @@
 // SPDX-FileCopyrightText: 2016, 2022, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-
 #ifndef CORE_MANUALSERVER_H
 #define CORE_MANUALSERVER_H
 
-#include <QObject>
-#include <QMap>
+#include <QJsonObject>
+#include <QList>
+#include <QUrl>
 
-class QHelpEngineCore;
+struct ManualSearchResult {
+    QUrl url;
+    QString title;
+    QString page;
+    QString snippet;
+};
 
-class QCloseEvent;
-class QUrl;
-class QString;
-class QByteArray;
-
-class ManualServer : public QObject {
-    Q_OBJECT
-
-private:
-    QString deployDocs();
-    void setupHelpEngine();
-
+class ManualServer {
 public:
     static ManualServer* instance();
-    QUrl homePage();
-    QUrl faqPage();
-    QUrl settingsPage();
-    QUrl urlForKeyword(const QString& keyword);
-    QByteArray fileData(const QUrl &url);
-    bool isSupportedLanguage(const QString&);
+    static bool isManualUrl(const QUrl& url);
+    static QByteArray fileData(const QUrl& url);
 
-public slots:
-    void ensureCorrectLanguage();
+    QUrl homePage() const;
+    QUrl faqPage() const;
+    QUrl settingsPage() const;
+    QUrl localizedPage(const QUrl& url) const;
+    QUrl urlForKeyword(const QString& keyword);
+    QList<ManualSearchResult> search(const QString& query, qsizetype limit = -1);
 
 private:
-    ManualServer();
+    struct SearchEntry {
+        QString target;
+        QString title;
+        QString page;
+        QString text;
+    };
+
+    ManualServer() = default;
     Q_DISABLE_COPY(ManualServer)
 
-    void languageChanged();
+    void loadSearchIndex(const QString& language);
 
-    QHelpEngineCore *m_helpEngine;
-    static ManualServer* s_instance;
-    QString m_deployedLanguage;
+    QString m_identifierLanguage;
+    QJsonObject m_identifiers;
+    QString m_searchLanguage;
+    QList<SearchEntry> m_searchIndex;
 };
 
 #endif // CORE_MANUALSERVER_H

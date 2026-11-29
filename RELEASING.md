@@ -177,7 +177,7 @@ This work belongs in the separate
 - [ ] Remove patches whose fixes are present in the new source, along with
   their manifest entries. Check remaining patches against the new source.
 - [ ] Check that the KDE runtime branch is still supported and that its SDK
-  supplies the required Qt modules, including Qt Help and LinguistTools.
+  supplies the required Qt modules, including LinguistTools.
   Keep the build rooted at the repository root. Leave the upstream official
   build variants off so Flathub handles updates and stripping.
 - [ ] On Linux, install Flatpak and set up the build tools if needed:

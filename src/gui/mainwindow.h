@@ -36,7 +36,6 @@ class FunctionRepo;
 class FunctionsWidget;
 class HistoryWidget;
 class ManualWindow;
-class ManualServer;
 class ResultDisplay;
 class Session;
 class UserFunctionListWidget;
@@ -61,6 +60,7 @@ class QSplitter;
 class QTabBar;
 class QTimer;
 class QTranslator;
+class QUrl;
 class QVBoxLayout;
 
 class MainWindow : public QMainWindow {
@@ -454,6 +454,7 @@ private:
     void applyPendingDockAppearance(QDockWidget* dock);
     void applyDockTabBarAppearance();
     void applyManualWindowAppearance();
+    void openManualPage(const QUrl& url);
     QStringList openDockNames() const;
     QStringList configuredOpenDockNames() const;
     void applyOpenDocks(const QStringList& names);
@@ -842,7 +843,6 @@ private:
     QHash<QString, int> m_sessionScrollValues;
     QTranslator* m_translator;
     QPlainTextEdit* m_copyWidget = nullptr;
-    ManualServer* m_manualServer;
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
     VersionCheck* m_versionCheck;
 #endif

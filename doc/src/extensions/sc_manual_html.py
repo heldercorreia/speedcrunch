@@ -10,6 +10,18 @@ the stylesheet can draw them as boxes.
 
 from docutils import nodes
 from sphinx import addnodes
+from sphinx.builders.html import StandaloneHTMLBuilder
+
+from sc_manual_indexes import write_indexes
+
+
+class BundledManualBuilder(StandaloneHTMLBuilder):
+    name = 'scmanual'
+    embedded = True
+    search = False
+    copysource = False
+    add_permalinks = False
+    supported_image_types = ['image/svg+xml', 'image/png', 'image/gif', 'image/jpeg']
 
 
 def _open_box(self, kind, extra=''):
@@ -91,7 +103,9 @@ def setup_html_visitors(app):
 
 
 def setup(app):
+    app.add_builder(BundledManualBuilder)
     app.connect('builder-inited', setup_html_visitors)
+    app.connect('build-finished', write_indexes)
     return {
         'version': '0.1',
         'parallel_read_safe': True,

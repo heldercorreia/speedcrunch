@@ -49,7 +49,7 @@ jobs:
           cache: 'true'
           cache-key-prefix: windows-2022-qt-packaging-v1
           source: 'true'
-          src-archives: 'qtbase qttools qtsvg qtimageformats'
+          src-archives: 'qtbase qtsvg qtimageformats'
 
       - name: Verify toolchain
         run: |
@@ -115,14 +115,12 @@ jobs:
 
       - name: Deploy Qt dependencies
         # Match the official packages, whose Qt has no software OpenGL, D3D or
-        # DXC shader compilers, Qt SVG, help viewer plugin or client SQL
-        # drivers. The Qt installed here has them all, and the developer
-        # prompt lets windeployqt copy DXC from the Windows SDK.
+        # DXC shader compilers or Qt SVG plugins. The developer prompt lets
+        # windeployqt find DXC in the Windows SDK.
         run: |
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime --no-translations `
             --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler `
-            --skip-plugin-types generic,help,iconengines,imageformats,networkinformation `
-            --exclude-plugins qsqlibase,qsqlmimer,qsqloci,qsqlodbc,qsqlpsql `
+            --skip-plugin-types generic,iconengines,imageformats,networkinformation `
             stage/speedcrunch.exe
           if ($LASTEXITCODE -ne 0) { throw 'Qt deployment fails' }
 
@@ -130,9 +128,8 @@ jobs:
         run: |
           # The official installer, portable ZIP and MSIX ship exactly these DLLs.
           $expectedDlls = @(
-            'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Help.dll', 'Qt6Network.dll',
-            'Qt6Sql.dll', 'Qt6Widgets.dll',
-            'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll',
+            'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Network.dll', 'Qt6Widgets.dll',
+            'platforms/qwindows.dll',
             'styles/qmodernwindowsstyle.dll',
             'tls/qcertonlybackend.dll', 'tls/qschannelbackend.dll',
             'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll',
@@ -149,8 +146,7 @@ jobs:
           $required = @(
             'speedcrunch.exe', 'qt.conf',
             'Licenses/README.txt', 'Licenses/SpeedCrunch-GPL-2.0.txt',
-            'Licenses/Qt/qtbase/qtbase-6.12.0.spdx',
-            'Licenses/Qt/qttools/qttools-6.12.0.spdx'
+            'Licenses/Qt/qtbase/qtbase-6.12.0.spdx'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -Path "stage/$file" -PathType Leaf)) {

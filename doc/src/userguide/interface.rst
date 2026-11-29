@@ -1389,6 +1389,14 @@ The :guilabel:`PDF` group on the :guilabel:`Layout` tab has two settings.
 Help
 ----
 
+* :menuselection:`Help --> User Manual`
+    Open the offline manual. Use the search field at the top to search the
+    whole manual, then select a result to open that section. On macOS, the
+    Help menu search also finds manual sections.
+
+    To find text on the current page, press :kbd:`Ctrl+F` (:kbd:`Command+F` on
+    macOS). Use :guilabel:`Next` and :guilabel:`Previous` to move between matches.
+
 * :menuselection:`Help --> App Diagnostics`
     Show system information and app settings. Use :guilabel:`Copy to Clipboard`
     to share the report when reporting a problem.

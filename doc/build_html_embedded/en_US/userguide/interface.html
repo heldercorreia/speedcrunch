@@ -401,19 +401,18 @@ as an HTML file with formatted math and plain-text comments. Pick
 <span class="guilabel">Print-friendly</span> for a white page or <span class="guilabel">Current Theme</span> to use
 your SpeedCrunch colors.</p>
 <p><span class="menuselection">Session ‣ Export ‣ LaTeX</span> saves the full calculation history
-as a LaTeX document that you can compile or paste into your own documents. Each
-calculation becomes a display with its results aligned at their <code class="docutils literal notranslate"><span class="pre">=</span></code> and <code class="docutils literal notranslate"><span class="pre">≈</span></code>
-signs, and comments become text paragraphs. The document uses the <code class="docutils literal notranslate"><span class="pre">amsmath</span></code>
-and <code class="docutils literal notranslate"><span class="pre">amssymb</span></code> packages. Comments with uncommon symbols, or written in some
-alphabets, may need XeLaTeX or LuaLaTeX.</p>
+as a LaTeX document that you can compile or paste into your own documents.
+The document uses the <code class="docutils literal notranslate"><span class="pre">amsmath</span></code> and <code class="docutils literal notranslate"><span class="pre">amssymb</span></code> packages. Comments with
+uncommon symbols or in some alphabets may need XeLaTeX or LuaLaTeX.</p>
 <p><span class="menuselection">Session ‣ Export ‣ PDF</span> saves the full calculation history
-as a PDF document, ready to print or share. Each calculation is typeset as in
-the Expression Preview dock, with its results aligned at their <code class="docutils literal notranslate"><span class="pre">=</span></code> and <code class="docutils literal notranslate"><span class="pre">≈</span></code>
-signs, and comments become text paragraphs. The math uses the STIX Two Math
-font, which goes into the file. Choose the paper size and the resolution in
-<span class="menuselection">Settings… ‣ Export ‣ PDF</span>. Some Linux distributions build
+as a PDF document, ready to print or share. The math uses the STIX Two Math
+font, like the Expression Preview dock. The font goes into the file. Choose
+the paper size and resolution in the <span class="guilabel">PDF</span> group under
+<span class="menuselection">Settings… ‣ Export ‣ Layout</span>. Some Linux distributions build
 SpeedCrunch to use the STIX Two Math font of the system. If that font is not
 installed, SpeedCrunch says so and does not export.</p>
+<p>Use <span class="menuselection">Settings… ‣ Export ‣ Layout</span> to change the layout of
+PDF, MathML, and LaTeX exports.</p>
 <p>The final, most basic option is to export your session as a plain text file (<span class="menuselection">Session ‣ Export ‣ Plain text</span>).
 In contrast to the HTML export option, the syntax highlighting will be lost.</p>
 <section id="user-definitions">
@@ -782,10 +781,8 @@ digit grouping in the input field.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
-<p>This dialog replaces the older separate Radix Character and Digit Grouping
-menus with a single combined Number Format selection.</p>
-<p>The default option is no digit grouping with dot decimal separator
-(<code class="docutils literal notranslate"><span class="pre">1234567.12345</span></code>).</p>
+<p>On first launch, SpeedCrunch opens the main window and uses a dot decimal
+separator with no digit grouping (<code class="docutils literal notranslate"><span class="pre">1234567.12345</span></code>).</p>
 <p>A manually entered grouped number such as <code class="docutils literal notranslate"><span class="pre">1,234,567</span></code> keeps its grouping
 marks in the input field, even with this default format selected.</p>
 <p>Additional options let you choose:</p>
@@ -1515,11 +1512,25 @@ LaTeX and PDF exports do not change. The option is off by default.</p>
 </section>
 <section id="export-settings">
 <h3>Export Settings</h3>
-<p>These settings are in <span class="menuselection">Settings… ‣ Export</span>, on the
-<span class="guilabel">PDF</span> tab. They apply to <span class="menuselection">Session ‣ Export ‣ PDF</span>.</p>
+<p>In <span class="menuselection">Settings… ‣ Export ‣ Layout</span>, the
+<span class="guilabel">PDF, MathML, and LaTeX</span> group has these settings.</p>
+<ul class="simple">
+<li><p><span class="guilabel">Show title</span> shows the session name at the top. It is on by default.</p></li>
+<li><p><span class="guilabel">Comments</span> appear above the calculation by default. You can put
+them below the calculation or hide them.</p></li>
+<li><p><span class="guilabel">Separator</span> adds a line before each entry. It is on by default.</p></li>
+<li><p><span class="guilabel">Calculations</span> puts the expression and its results on one line by
+default. Choose <span class="guilabel">Multiline</span> to use more than one line.</p></li>
+</ul>
+<p><span class="guilabel">Show page numbers</span> is in the <span class="guilabel">PDF and LaTeX</span> group.
+It is on by default.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>The <span class="guilabel">PDF</span> group on the <span class="guilabel">Layout</span> tab has two settings.</p>
 <ul>
 <li><dl>
-<dt><span class="menuselection">Settings… ‣ Export ‣ PDF ‣ Paper size</span></dt><dd><p>The paper size of the PDF: A3, A4, A5, Letter, Legal or Tabloid. By
+<dt><span class="guilabel">Paper size</span></dt><dd><p>The paper size of the PDF: A3, A4, A5, Letter, Legal or Tabloid. By
 default, SpeedCrunch uses Letter when the system uses US units, and A4
 in other places.</p>
 <div class="versionadded">
@@ -1529,7 +1540,7 @@ in other places.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings… ‣ Export ‣ PDF ‣ Resolution</span></dt><dd><p>The resolution of the PDF, from 72 to 1200 dpi. The PDF keeps text and
+<dt><span class="guilabel">Resolution</span></dt><dd><p>The resolution of the PDF, from 72 to 1200 dpi. The PDF keeps text and
 math as text and lines, not as pixels, so they stay sharp at any
 resolution. A higher resolution places them more exactly. The default is
 300 dpi.</p>
@@ -1545,6 +1556,15 @@ resolution. A higher resolution places them more exactly. The default is
 <section id="help">
 <h2>Help</h2>
 <ul>
+<li><dl>
+<dt><span class="menuselection">Help ‣ User Manual</span></dt><dd><p>Open the offline manual. Use the search field at the top to search the
+whole manual, then select a result to open that section. On macOS, the
+Help menu search also finds manual sections.</p>
+<p>To find text on the current page, press <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">F</kbd> (<kbd class="kbd docutils literal notranslate">Command</kbd>+<kbd class="kbd docutils literal notranslate">F</kbd> on
+macOS). Use <span class="guilabel">Next</span> and <span class="guilabel">Previous</span> to move between matches.</p>
+</dd>
+</dl>
+</li>
 <li><dl class="simple">
 <dt><span class="menuselection">Help ‣ App Diagnostics</span></dt><dd><p>Show system information and app settings. Use <span class="guilabel">Copy to Clipboard</span>
 to share the report when reporting a problem.</p>

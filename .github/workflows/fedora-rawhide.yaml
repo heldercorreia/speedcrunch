@@ -29,8 +29,8 @@ jobs:
     env:
       DNF_PACKAGES: >-
         cmake gcc gcc-c++ make pkgconf-pkg-config libxcb-devel
-        qt6-qtbase-devel qt6-qtbase-gui qt6-qttools-devel qt6-assistant
-        qt6-linguist qt6-doctools qt6-qtwayland dejavu-sans-fonts
+        qt6-qtbase-devel qt6-qtbase-gui qt6-qttools-devel
+        qt6-linguist qt6-qtwayland dejavu-sans-fonts
         dejavu-sans-mono-fonts dbus-daemon kwin-wayland mesa-dri-drivers
     steps:
       - name: Prepare container

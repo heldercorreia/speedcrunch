@@ -19,7 +19,7 @@ if(NOT query_result STREQUAL "0" OR NOT IS_DIRECTORY "${qt_plugins_dir}")
     message(FATAL_ERROR "Cannot locate plugins for ${MACDEPLOYQT}")
 endif()
 
-set(required_plugins platforms/libqcocoa.dylib sqldrivers/libqsqlite.dylib)
+set(required_plugins platforms/libqcocoa.dylib)
 foreach(plugin IN LISTS required_plugins)
     if(NOT EXISTS "${qt_plugins_dir}/${plugin}")
         message(FATAL_ERROR "Missing required Qt plugin: ${qt_plugins_dir}/${plugin}")
@@ -27,8 +27,6 @@ foreach(plugin IN LISTS required_plugins)
 endforeach()
 
 set(bundle_plugins_dir "${APP_BUNDLE}/Contents/PlugIns")
-# Qt Help needs SQLite. Remove old drivers before macdeployqt scans the bundle.
-file(REMOVE_RECURSE "${bundle_plugins_dir}/sqldrivers")
 set(plugins ${required_plugins})
 foreach(category IN ITEMS
         printsupport styles tls networkinformation imageformats iconengines platforminputcontexts)
@@ -42,7 +40,7 @@ foreach(plugin IN LISTS plugins)
 endforeach()
 
 # macdeployqt scans the copied plugins and deploys their framework dependencies.
-# Disable its plugin selection so it cannot bring back the unused SQL drivers.
+# Deploy the plugins selected above.
 execute_process(
     COMMAND "${MACDEPLOYQT}" "${APP_BUNDLE}" -no-plugins -always-overwrite -codesign=-
     OUTPUT_VARIABLE deploy_output

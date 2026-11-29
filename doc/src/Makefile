@@ -1,7 +1,8 @@
 SPHINX_BUILD := sphinx-build
 SPHINX_INTL := sphinx-intl
 PYGETTEXT := pygettext3
-QHELPGENERATOR := qhelpgenerator
+PYTHON := python3
+MANUAL_LANGUAGES := en_US
 
 default: build-bundled
 
@@ -16,19 +17,16 @@ update-translations: locale/pot
 build-html: \
 	_build-html/en_US
 
-build-bundled: \
-	_build-bundled/en_US \
-	_build-bundled/manual.qrc
+build-bundled:
+	rm -rf _build-bundled
+	set -e; for lang in $(MANUAL_LANGUAGES); do \
+		$(SPHINX_BUILD) -W -b scmanual -t sc_bundled_docs -D language=$$lang \
+			-d _build-doctrees-bundled/$$lang . _build-bundled/$$lang; \
+	done
+	$(PYTHON) extensions/sc_manual_indexes.py _build-bundled $(MANUAL_LANGUAGES)
 
 _build-html/%:
 	$(SPHINX_BUILD) -b html -Dlanguage=$* . $@
-
-_build-bundled/%:
-	$(SPHINX_BUILD) -b qthelp -Dlanguage=$* -Dqthelp_basename=manual-$* -t sc_bundled_docs . $@
-	$(QHELPGENERATOR) $@/manual-$*.qhcp
-
-_build-bundled/manual.qrc: manual.qrc
-	cp $< $@
 
 locale/pot:
 	$(SPHINX_BUILD) -b gettext . $@

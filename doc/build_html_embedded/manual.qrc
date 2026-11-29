@@ -1,8 +1,34 @@
 <RCC>
   <qresource prefix="/manual">
-    <!-- Ship English-only manual for now. -->
-
-    <file alias="manual-en_US.qch">en_US/manual-en_US.qch</file>
-    <file alias="manual-en_US.qhc">en_US/manual-en_US.qhc</file>
+    <file>en_US/_static/basic.css</file>
+    <file>en_US/_static/file.png</file>
+    <file>en_US/_static/manual.css</file>
+    <file>en_US/_static/minus.png</file>
+    <file>en_US/_static/plus.png</file>
+    <file>en_US/_static/pygments.css</file>
+    <file>en_US/contents.html</file>
+    <file>en_US/faq.html</file>
+    <file>en_US/genindex.html</file>
+    <file>en_US/identifiers.json</file>
+    <file>en_US/introduction.html</file>
+    <file>en_US/reference/basic.html</file>
+    <file>en_US/reference/calculus.html</file>
+    <file>en_US/reference/constants.html</file>
+    <file>en_US/reference/geometry.html</file>
+    <file>en_US/reference/ieee754.html</file>
+    <file>en_US/reference/index.html</file>
+    <file>en_US/reference/integer.html</file>
+    <file>en_US/reference/statistical.html</file>
+    <file>en_US/reference/units.html</file>
+    <file>en_US/sc-functionindex.html</file>
+    <file>en_US/search.json</file>
+    <file>en_US/userguide/advanced.html</file>
+    <file>en_US/userguide/first_steps.html</file>
+    <file>en_US/userguide/index.html</file>
+    <file>en_US/userguide/installation.html</file>
+    <file>en_US/userguide/interface.html</file>
+    <file>en_US/userguide/session_json_schema.html</file>
+    <file>en_US/userguide/syntax.html</file>
+    <file>en_US/userguide/theme_json_schema.html</file>
   </qresource>
 </RCC>

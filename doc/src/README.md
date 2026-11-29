@@ -1,6 +1,6 @@
 # HTML Manual
 The SpeedCrunch manual and website is made using [Sphinx](http://sphinx-doc.org). It can be built either as a manual bundled
-with the application, using the theme in `themes/speedcrunch` for use with QtHelp and QTextBrowser, or as the full website
+with the application, using the theme in `themes/speedcrunch` for QTextBrowser, or as the full website
 with a more complete theme.
 
 ## Bundled manual theme
@@ -18,13 +18,15 @@ web browsers.
   committed to Git and is used for default source builds.
 * `update-translations` - extract translatable strings from all source files and update the .po files in the `locale` directory.
 
+From the repository root, run `doc/rebuild-manual.sh` to refresh the prebuilt
+manual. The build generates the context help lookup, the search index, and
+`manual.qrc` from the Sphinx output. It checks that each generated target points
+to a page and anchor in the built manual. A normal app build uses the prebuilt
+files and does not need Sphinx.
+
 ## Dependencies
 Building the docs requires additional dependencies:
 - [Sphinx](http://sphinx-doc.org) 7.3 or later
-- [the Qt help builder extension](https://github.com/sphinx-doc/sphinxcontrib-qthelp) 1.0 or later
-
-Building the bundled docs requires:
-- [qhelpgenerator](https://doc.qt.io/qt-6/qthelp-framework.html) matching the Qt version used to build SpeedCrunch
 
 Building the website requires:
 - [the sphinx-bootstrap theme](https://pypi.org/project/sphinx-bootstrap-theme/)
@@ -35,7 +37,6 @@ Updating the translation templates requires:
 
 ## Adding new languages
 * Add the new language to the `LANGUAGES` map at the top of `conf.py`
-* Add the language to the `build-html` and `build-bundled` targets in the Makefile
-* Copy the lines in `manual.qrc` for the new language
+* Add the language to `MANUAL_LANGUAGES` and the `build-html` target in the Makefile
 * Create a directory for the new language in `locale`
 * Run `make update-translations` to create the translation files for the new language

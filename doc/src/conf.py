@@ -136,7 +136,7 @@ todo_include_todos = True
 
 if bundled:
     html_theme_path = ['themes']
-    html_theme = qthelp_theme = 'speedcrunch'
+    html_theme = 'speedcrunch'
     html_short_title = 'SpeedCrunch Manual'
     html_permalinks = False
 else:

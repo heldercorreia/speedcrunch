@@ -32,7 +32,7 @@ do not regenerate documentation. Published download links and historical
 To build SpeedCrunch, you need:
 
 - A compiler toolchain with C17 and C++17 support
-- [Qt](https://www.qt.io/) 6.4 or later (Core, Widgets, Help, Network, LinguistTools)
+- [Qt](https://www.qt.io/) 6.4 or later (Core, Widgets, Network, LinguistTools)
 - [CMake](https://cmake.org/) 3.16 or later
 
 Qt LinguistTools provides `lupdate` and `lrelease`. CMake uses `lrelease` to
@@ -288,8 +288,8 @@ Install **Sources** for the same Qt version in the Qt Online Installer. CMake
 looks for them in the `Src` directory beside the selected desktop kit. For
 another location, set `-DSPEEDCRUNCH_QT_SOURCE_DIR=/path/to/qt/sources`.
 
-The SDK must include `sbom/<module>-<version>.spdx` files for `qtbase` and
-`qttools`. macOS also requires `qtsvg` and `qtimageformats`. Windows includes
+The SDK must include the `sbom/<module>-<version>.spdx` file for `qtbase`.
+macOS also requires `qtsvg` and `qtimageformats`. Windows includes
 notices for those optional modules when their SPDX files are present in the
 selected kit, covering plugins added by `windeployqt` as well. These files are
 available in recent official Qt kits. With license installation enabled,
@@ -352,7 +352,7 @@ for the Windows versions and compilers supported by your chosen Qt release.
    build tools and a Windows SDK. See Microsoft's
    [C++ command-line tools guide](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line?view=msvc-170).
 2. Install Qt through the Qt Online Installer. Select the **MSVC 2022 64-bit**
-   desktop kit for your Qt 6 version, with the Core, Widgets, Help, Network, and
+   desktop kit for your Qt 6 version, with the Core, Widgets, Network, and
    LinguistTools components. A MinGW kit cannot be used with the MSVC commands below.
    Select **Sources** for the same version if you will install or package the app.
 3. Select **CMake** under **Developer and Designer Tools** in the Qt Online
@@ -503,12 +503,8 @@ to install Xcode and Qt, then select the macOS desktop kit in the Qt Online
 Installer. The SDK used to compile SpeedCrunch can be newer than the deployment
 target. For example, a build using the macOS 27 SDK can still target macOS 14.4.
 
-Homebrew's Qt libraries and their dependencies may require a newer macOS version.
-During compatibility checks, Homebrew's QtHelp 6.12.0 library declared macOS 26.0
-as its minimum, while the official QtHelp library declared 14.4. Lowering
-SpeedCrunch's deployment target does not lower the requirements of its bundled
-libraries. Use the official Qt installation for release builds to avoid these
-dependency mismatches.
+Homebrew's Qt libraries may require a newer macOS version. Use the official Qt
+installation for release builds to match the app's deployment target.
 
 For example, if the official Qt kit is installed at `$HOME/Qt/6.12.0/macos`, run:
 
@@ -520,10 +516,8 @@ build directory when switching from Homebrew's Qt, since CMake caches the paths
 to individual Qt modules. Adjust the kit path above to match your installation.
 
 When packaging, CMake uses `macdeployqt` from the Qt installation selected at
-configure time. It bundles only the SQLite SQL driver needed by Qt Help, while
-preserving the other plugin groups used by the application. This avoids pulling
-in unrelated database client libraries. After deployment, CMake verifies the
-bundle's ad hoc signature and stops if verification fails. This applies to
+configure time. It bundles the Qt plugins used by the app. After deployment,
+CMake verifies the bundle's ad hoc signature. This applies to
 both DMG and ZIP packages, as well as `cmake --install`.
 
 Install matching Qt Sources before packaging, as described under

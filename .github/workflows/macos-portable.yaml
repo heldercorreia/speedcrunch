@@ -39,7 +39,7 @@ jobs:
           cache-key-prefix: macos-15-arm64-qt-packaging-v1
           modules: 'qtimageformats'
           source: 'true'
-          src-archives: 'qtbase qttools qtsvg qtimageformats'
+          src-archives: 'qtbase qtsvg qtimageformats'
 
       - name: Verify toolchain
         run: |
@@ -95,13 +95,10 @@ jobs:
           for file in Contents/MacOS/SpeedCrunch \
             Contents/Frameworks/QtCore.framework/QtCore \
             Contents/Frameworks/QtWidgets.framework/QtWidgets \
-            Contents/Frameworks/QtHelp.framework/QtHelp \
             Contents/PlugIns/platforms/libqcocoa.dylib \
-            Contents/PlugIns/sqldrivers/libqsqlite.dylib \
             Contents/Resources/Licenses/README.txt \
             Contents/Resources/Licenses/SpeedCrunch-GPL-2.0.txt \
             Contents/Resources/Licenses/Qt/qtbase/qtbase-6.12.0.spdx \
-            Contents/Resources/Licenses/Qt/qttools/qttools-6.12.0.spdx \
             Contents/Resources/Licenses/Qt/qtsvg/qtsvg-6.12.0.spdx \
             Contents/Resources/Licenses/Qt/qtimageformats/qtimageformats-6.12.0.spdx; do
             test -f "$app/$file" || { echo "Missing bundled file: $file" >&2; exit 1; }

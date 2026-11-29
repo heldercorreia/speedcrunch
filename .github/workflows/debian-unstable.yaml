@@ -28,7 +28,7 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       APT_PACKAGES: >-
         build-essential cmake fonts-dejavu-core libxcb-cursor0 libxcb1-dev
-        libqt6sql6-sqlite openbox pkg-config qt6-base-dev qt6-documentation-tools
+        openbox pkg-config qt6-base-dev
         qt6-l10n-tools qt6-qpa-plugins qt6-tools-dev qt6-tools-dev-tools
         x11-utils xauth xvfb
     steps:

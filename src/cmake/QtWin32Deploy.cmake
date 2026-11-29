@@ -213,13 +213,6 @@ if(EXISTS ${qtwin32_QT_PLUGINDIR}/styles/qmodernwindowsstyle${qtwin32_DLL_SUFFIX
   set(qtwin32_Qt6Widgets_PLUGINS styles/qmodernwindowsstyle)
 endif()
 set(qtwin32_Qt6Widgets_DEPS qtwin32_Qt6Gui)
-# qtwin32_Qt6Sql - basic QtSql libraries
-set(qtwin32_Qt6Sql_LIBS Qt6Sql)
-set(qtwin32_Qt6Sql_DEPS qtwin32_Qt6Core)
-# qtwin32_Qt6Help - libraries and plugins for QtHelp
-set(qtwin32_Qt6Help_LIBS Qt6Help)
-set(qtwin32_Qt6Help_PLUGINS sqldrivers/qsqlite)
-set(qtwin32_Qt6Help_DEPS qtwin32_Qt6Core qtwin32_Qt6Network qtwin32_Qt6Sql qtwin32_Qt6Widgets)
 # qtwin32_Qt6Svg - libraries and plugins for QtSvg (does this really depend on Widgets?)
 set(qtwin32_Qt6Svg_LIBS Qt6Svg)
 set(qtwin32_Qt6Svg_PLUGINS iconengines/qsvgicon imageformats/qsvg)

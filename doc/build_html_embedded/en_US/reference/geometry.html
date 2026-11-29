@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta content="Calculate hypotenuses, areas, and volumes for polygons, solids, tanks, and triangle meshes in SpeedCrunch." name="description" />
+<meta content="Calculate lengths, perimeters, areas, and volumes for plane shapes, solids, and triangle meshes in SpeedCrunch." name="description" />
 <title>Geometry</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
     <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
@@ -26,14 +26,16 @@
             
   <section id="geometry">
 <h1>Geometry</h1>
-<p>Use <code class="docutils literal notranslate"><span class="pre">area_</span></code> for flat shapes and for the total surface area of solids.
+<p>Use <code class="docutils literal notranslate"><span class="pre">perimeter_</span></code> for the length around a flat shape, including any inner
+boundary. Use <code class="docutils literal notranslate"><span class="pre">area_</span></code> for flat shapes and for the total surface area of solids.
 Use <code class="docutils literal notranslate"><span class="pre">volume_</span></code> for volume. The <code class="docutils literal notranslate"><span class="pre">_lateral</span></code> suffix gives the side or curved
 area. For a composite solid, add the volumes of its non-overlapping
 parts and count only its exposed faces for surface area.</p>
 <p>Enter measurements as plain numbers in a common unit, or give each
 measurement a unit. Physical lengths can use different units, such as
-meters and centimeters. Results have square or cubic units when the
-inputs carry units. Angles without units follow the current angle mode.
+meters and centimeters. With units, perimeter, area, and volume results have
+length, square, and cubic units, respectively. Angles without units follow the
+current angle mode.
 An explicit unit such as <code class="docutils literal notranslate"><span class="pre">[deg]</span></code> works in any mode. Heights are
 perpendicular to the base. Use positive lengths and areas unless the
 function gives a range that includes zero or negative values.</p>
@@ -325,6 +327,338 @@ overlap. If one circle contains the other, use the smaller circle’s area.</p>
 <p>Example:</p>
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">area_circle_overlap</span><span class="p">(</span><span class="mi">2</span><span class="pm">;</span> <span class="mi">1</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>
 <span class="ge">= pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+</section>
+<section id="perimeters">
+<h2>Perimeters</h2>
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_square">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_square</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">side</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Multiply the side length by 4.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_square</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
+<span class="ge">= 16</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_rectangle">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_rectangle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">length</span></em>; <em class="sig-param"><span class="pre">width</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the length and width, then double the sum.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_rectangle</span><span class="p">(</span><span class="mi">2</span><span class="nx">[m]</span><span class="pm">;</span> <span class="mi">30</span><span class="nx">[cm]</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nx">[cm]</span>
+<span class="ge">= 460 cm</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_triangle">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_triangle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em>; <em class="sig-param"><span class="pre">c</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the three side lengths. The longest side must be shorter than the
+sum of the other two sides.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_triangle</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">4</span><span class="pm">;</span> <span class="mi">5</span><span class="p">)</span>
+<span class="ge">= 12</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_triangle_from_angle">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_triangle_from_angle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">a</span></em>; <em class="sig-param"><span class="pre">b</span></em>; <em class="sig-param"><span class="pre">angle</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give two side lengths and the angle between them. The angle must be
+greater than 0 and less than 180 degrees. The law of cosines gives the
+third side.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_triangle_from_angle</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">4</span><span class="pm">;</span> <span class="mi">90</span><span class="nx">[deg]</span><span class="p">)</span>
+<span class="ge">= 12</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_right_triangle">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_right_triangle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">leg_1</span></em>; <em class="sig-param"><span class="pre">leg_2</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give the lengths of the two legs that meet at the right angle. The
+perimeter includes the hypotenuse.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_right_triangle</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">4</span><span class="p">)</span>
+<span class="ge">= 12</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_parallelogram">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_parallelogram</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">base</span></em>; <em class="sig-param"><span class="pre">side</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the base length and the length of an adjacent side, then double the sum.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_parallelogram</span><span class="p">(</span><span class="mi">5</span><span class="pm">;</span> <span class="mi">3</span><span class="p">)</span>
+<span class="ge">= 16</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_trapezoid">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_trapezoid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">base_1</span></em>; <em class="sig-param"><span class="pre">base_2</span></em>; <em class="sig-param"><span class="pre">leg_1</span></em>; <em class="sig-param"><span class="pre">leg_2</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the two parallel base lengths and the two leg lengths. When the bases
+differ, the difference in their lengths and the two legs must form a
+triangle. When the bases are equal, the legs must also be equal.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_trapezoid</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">9</span><span class="pm">;</span> <span class="mi">4</span><span class="pm">;</span> <span class="mi">4</span><span class="p">)</span>
+<span class="ge">= 20</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_rhombus">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_rhombus</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">side</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Multiply the side length by 4.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_rhombus</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
+<span class="ge">= 20</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_rhombus_from_diagonals">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_rhombus_from_diagonals</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">diagonal_1</span></em>; <em class="sig-param"><span class="pre">diagonal_2</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give the full lengths of both diagonals. Each side is the hypotenuse of a
+right triangle formed by half of each diagonal.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_rhombus_from_diagonals</span><span class="p">(</span><span class="mi">6</span><span class="pm">;</span> <span class="mi">8</span><span class="p">)</span>
+<span class="ge">= 20</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_kite">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_kite</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">side_1</span></em>; <em class="sig-param"><span class="pre">side_2</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give one side length from each pair of equal adjacent sides. Add the two
+lengths and double the sum.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_kite</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">4</span><span class="p">)</span>
+<span class="ge">= 14</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_regular_polygon">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_regular_polygon</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em>; <em class="sig-param"><span class="pre">side</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Multiply the side length by the number of sides. Use a whole number of
+sides of at least 3.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_regular_polygon</span><span class="p">(</span><span class="mi">6</span><span class="pm">;</span> <span class="mi">3</span><span class="p">)</span>
+<span class="ge">= 18</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_polygon">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_polygon</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">vertices</span></em><span class="optional">[</span>; <em class="sig-param"><span class="pre">scale</span></em><span class="optional">]</span><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give at least three vertices as <code class="docutils literal notranslate"><span class="pre">{x;</span> <span class="pre">y}</span></code> rows in boundary order.
+The last vertex connects to the first. You can repeat the first vertex
+at the end. Edges may meet only at their shared endpoints. The optional
+scale is the length of one coordinate unit and defaults to 1.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_polygon</span><span class="p">(</span>{{<span class="mi">0</span><span class="pm">;</span> <span class="mi">0</span>}<span class="pm">;</span> {<span class="mi">4</span><span class="pm">;</span> <span class="mi">0</span>}<span class="pm">;</span> {<span class="mi">4</span><span class="pm">;</span> <span class="mi">3</span>}<span class="pm">;</span> {<span class="mi">0</span><span class="pm">;</span> <span class="mi">3</span>}}<span class="pm">;</span> <span class="mi">1</span><span class="nx">[cm]</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nx">[cm]</span>
+<span class="ge">= 14 cm</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_circle">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_circle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">radius</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Use 2πr for radius r. For a diameter, pass half of it as the radius.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_circle</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="ge">= 4pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_circular_sector">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_circular_sector</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">radius</span></em>; <em class="sig-param"><span class="pre">angle</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the arc and both straight edges. The sweep angle ranges from 0 to
+360 degrees. A zero sweep counts both straight edges. A full turn gives
+the circle’s circumference.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_circular_sector</span><span class="p">(</span><span class="mi">2</span><span class="pm">;</span> <span class="mi">90</span><span class="nx">[deg]</span><span class="p">)</span>
+<span class="ge">= 4 + pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_circular_segment">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_circular_segment</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">radius</span></em>; <em class="sig-param"><span class="pre">depth</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the arc length and the chord length. Measure the depth from the chord
+to the arc along the perpendicular through the center. The depth ranges
+from zero to the diameter.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_circular_segment</span><span class="p">(</span><span class="mi">2</span><span class="pm">;</span> <span class="mi">2</span><span class="p">)</span>
+<span class="ge">= 4 + 2pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_circular_segment_from_angle">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_circular_segment_from_angle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">radius</span></em>; <em class="sig-param"><span class="pre">angle</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the arc and its chord using r(θ + 2 sin(θ / 2)), with the sweep angle θ
+in radians. The sweep ranges from 0 to 360 degrees.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_circular_segment_from_angle</span><span class="p">(</span><span class="mi">2</span><span class="pm">;</span> <span class="mi">180</span><span class="nx">[deg]</span><span class="p">)</span>
+<span class="ge">= 4 + 2pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_ellipse">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_ellipse</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">semi_axis_1</span></em>; <em class="sig-param"><span class="pre">semi_axis_2</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give half of each axis length, in either order. The perimeter uses a
+complete elliptic integral. Equal semiaxes give a circle.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_ellipse</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">2</span><span class="p">)</span>
+≈ <span class="mf">15.8654395893</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_annulus">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_annulus</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">outer_radius</span></em>; <em class="sig-param"><span class="pre">inner_radius</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add the outer and inner circumferences. The inner radius can range from
+zero to the outer radius. Equal radii count both rims.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_annulus</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">2</span><span class="p">)</span>
+<span class="ge">= 10pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_annular_sector">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_annular_sector</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">outer_radius</span></em>; <em class="sig-param"><span class="pre">inner_radius</span></em>; <em class="sig-param"><span class="pre">angle</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add both arcs and both straight edges. The inner radius can range from
+zero to the outer radius. The sweep angle ranges from 0 to 360 degrees.
+At zero sweep, count both straight edges. At a full turn, count only the
+two circumferences.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_annular_sector</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">2</span><span class="pm">;</span> <span class="mi">180</span><span class="nx">[deg]</span><span class="p">)</span>
+<span class="ge">= 2 + 5pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_rounded_rectangle">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_rounded_rectangle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">length</span></em>; <em class="sig-param"><span class="pre">width</span></em>; <em class="sig-param"><span class="pre">corner_radius</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give the overall length and width and the radius of all four corners.
+The radius can range from zero to half of the shorter side. The perimeter
+includes the remaining straight sides and the four arcs.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_rounded_rectangle</span><span class="p">(</span><span class="mi">4</span><span class="pm">;</span> <span class="mi">2</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>
+<span class="ge">= 4 + 2pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_stadium">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_stadium</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">straight_length</span></em>; <em class="sig-param"><span class="pre">radius</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Add two straight sides and two semicircles. The straight length is the
+distance between the arc centers. It can be zero, which gives a circle.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_stadium</span><span class="p">(</span><span class="mi">3</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>
+<span class="ge">= 6 + 2pi</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_parabolic_segment">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_parabolic_segment</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">chord</span></em>; <em class="sig-param"><span class="pre">rise</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give the length of the chord perpendicular to the symmetry axis and the
+rise from the chord to the vertex. Add the chord to the length of the
+parabolic arc. A rise of zero gives twice the chord length.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_parabolic_segment</span><span class="p">(</span><span class="mi">4</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>
+≈ <span class="mf">8.5911742988</span></pre></div>
+</div>
+</td></tr></tbody></table></dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.perimeter_circle_overlap">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">perimeter_circle_overlap</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">radius_1</span></em>; <em class="sig-param"><span class="pre">radius_2</span></em>; <em class="sig-param"><span class="pre">center_distance</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Give two radii and the distance between their centers. For a partial
+overlap, add the lengths of the two arcs along the overlap. If one circle
+contains the other, use the smaller circle’s circumference. Circles that
+are disjoint or touch only on the outside give zero.</p>
+<p>Example:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">perimeter_circle_overlap</span><span class="p">(</span><span class="mi">1</span><span class="pm">;</span> <span class="mi">1</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>
+<span class="ge">= 4pi / 3</span></pre></div>
 </div>
 </td></tr></tbody></table></dd></dl>
 

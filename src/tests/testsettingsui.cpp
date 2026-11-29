@@ -2943,13 +2943,13 @@ void TestSettingsUi::manual_preserves_text_weights_and_emphasis()
     QApplication::setFont(boldApplicationFont);
 
     ManualWindow manual;
-    manual.setHtml(QStringLiteral(
+    manual.browser()->setHtml(QStringLiteral(
         "<h1>Heading</h1><p>Body text <strong>Bold emphasis</strong> "
-        "<em>Italic emphasis</em> <a href=\"qthelp://manual/doc/next.html\">Link</a></p>"));
+        "<em>Italic emphasis</em> <a href=\"qrc:/manual/en_US/next.html\">Link</a></p>"));
 
     const auto textFont = [&manual](const QString& text) {
-        return manual.document()->find(text).charFormat().font()
-            .resolve(manual.document()->defaultFont());
+        return manual.browser()->document()->find(text).charFormat().font()
+            .resolve(manual.browser()->document()->defaultFont());
     };
     QCOMPARE(textFont(QStringLiteral("Body text")).weight(), QFont::Normal);
     QCOMPARE(textFont(QStringLiteral("Link")).weight(), QFont::Normal);
