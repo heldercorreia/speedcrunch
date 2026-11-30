@@ -18,6 +18,7 @@
 #include "core/settings.h"
 #include "core/session.h"
 #include "core/sessionjsonkeys.h"
+#include "core/sessionstore.h"
 #include "core/userdefinitions.h"
 #include "core/unicodechars.h"
 #include "core/variable.h"
@@ -113,8 +114,6 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QMimeData>
-#include <QMutex>
-#include <QMutexLocker>
 #include <QOperatingSystemVersion>
 #include <QPainter>
 #include <QPainterPath>
@@ -149,16 +148,13 @@
 #include <QToolTip>
 #include <QWindow>
 #include <QTreeWidget>
-#include <QThread>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonParseError>
 #include <QUuid>
 
 #include <algorithm>
-#include <atomic>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -210,176 +206,6 @@ constexpr const char* kCommunityUrl = "https://speedcrunch.org/community.html";
 constexpr const char* kSourceUrl = "https://www.speedcrunch.org/source.html";
 constexpr const char* kDonateUrl = "https://www.speedcrunch.org/donate.html";
 
-QString sessionsPath()
-{
-    return QDir(Settings::getDataPath()).filePath(QStringLiteral("sessions"));
-}
-
-bool ensureSessionsPath()
-{
-    QDir dir;
-    return dir.mkpath(sessionsPath());
-}
-
-bool directoryIsEmpty(const QString& path)
-{
-    const QDir dir(path);
-    return !dir.exists()
-        || dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty();
-}
-
-QString normalizedSessionName(QString name)
-{
-    name = name.trimmed();
-    return name.isEmpty()
-        ? QLatin1String(SessionJsonKeys::SessionValueMain)
-        : name;
-}
-
-bool hasCurrentSessionSchema(const QByteArray& data)
-{
-    const QJsonDocument doc = QJsonDocument::fromJson(data);
-    if (!doc.isObject())
-        return false;
-
-    const QJsonObject object = doc.object();
-    if (object.contains(QLatin1String("scheme")))
-        return false;
-
-    const QJsonValue schema = object.value(QLatin1String(SessionJsonKeys::Schema));
-    const QJsonValue id = object.value(QLatin1String(SessionJsonKeys::Id));
-    return schema.isString()
-        && schema.toString() == QLatin1String(SessionJsonKeys::SchemaDialect)
-        && id.isString()
-        && id.toString() == QLatin1String(SessionJsonKeys::SchemaId);
-}
-
-bool readValidSessionJson(const QString& filePath, QJsonObject* json)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject())
-        return false;
-
-    const QJsonObject object = doc.object();
-    if (object.contains(QLatin1String("scheme")))
-        return false;
-
-    const QJsonValue schema = object.value(QLatin1String(SessionJsonKeys::Schema));
-    if (!schema.isString() || schema.toString() != QLatin1String(SessionJsonKeys::SchemaDialect))
-        return false;
-
-    const QJsonValue id = object.value(QLatin1String(SessionJsonKeys::Id));
-    if (!id.isString() || id.toString() != QLatin1String(SessionJsonKeys::SchemaId))
-        return false;
-
-    const QString name = object.value(QLatin1String(SessionJsonKeys::Session)).toString().trimmed();
-    if (name.isEmpty())
-        return false;
-
-    if (json != nullptr)
-        *json = object;
-    return true;
-}
-
-QString sessionFilePath(const QString& sessionName);
-QString firstAvailableUntitledSessionName(const QHash<QString, Session*>& sessions);
-
-void migrateLegacyHistoryIfNeeded()
-{
-    const QDir dataDir(Settings::getDataPath());
-    const QString legacyPath = dataDir.filePath(QStringLiteral("history.json"));
-    QFile legacyFile(legacyPath);
-    if (!legacyFile.exists())
-        return;
-
-    const QString sessionDirPath = sessionsPath();
-    const QFileInfo sessionDirInfo(sessionDirPath);
-    const bool shouldMigrate = !sessionDirInfo.exists()
-        || (sessionDirInfo.isDir() && directoryIsEmpty(sessionDirPath));
-    if (!shouldMigrate)
-        return;
-
-    if (!legacyFile.open(QIODevice::ReadOnly))
-        return;
-
-    const QByteArray data = legacyFile.readAll();
-    legacyFile.close();
-    if (!hasCurrentSessionSchema(data))
-        return;
-
-    if (!ensureSessionsPath())
-        return;
-
-    QJsonObject sessionJson = QJsonDocument::fromJson(data).object();
-    const QHash<QString, Session*> loadedSessions;
-    const QString sessionName = firstAvailableUntitledSessionName(loadedSessions);
-    sessionJson[QLatin1String(SessionJsonKeys::Session)] = sessionName;
-    const QByteArray migratedData = QJsonDocument(sessionJson).toJson(QJsonDocument::Compact);
-
-    QFile migratedSession(sessionFilePath(sessionName));
-    if (!migratedSession.open(QIODevice::WriteOnly))
-        return;
-
-    if (migratedSession.write(migratedData) != migratedData.size())
-        return;
-
-    migratedSession.close();
-    legacyFile.remove();
-}
-
-QString sessionFileBaseName(QString sessionName)
-{
-    sessionName = normalizedSessionName(sessionName);
-
-    QString safeName;
-    safeName.reserve(sessionName.size());
-    for (const QChar ch : sessionName) {
-        if (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_') || ch == QLatin1Char(' '))
-            safeName.append(ch);
-        else
-            safeName.append(QLatin1Char('_'));
-    }
-
-    const QString trimmedSafeName = safeName.trimmed();
-    return trimmedSafeName.isEmpty()
-        ? QLatin1String(SessionJsonKeys::SessionValueMain)
-        : trimmedSafeName;
-}
-
-QString sessionFilePath(const QString& sessionName)
-{
-    ensureSessionsPath();
-    return QDir(sessionsPath()).filePath(sessionFileBaseName(sessionName) + QLatin1String(".json"));
-}
-
-QMutex& asyncSessionIoMutex()
-{
-    static QMutex mutex;
-    return mutex;
-}
-
-QHash<QString, quint64>& asyncSessionSaveGenerations()
-{
-    static QHash<QString, quint64> generations;
-    return generations;
-}
-
-QList<QThread*>& asyncSessionIoThreads()
-{
-    static QList<QThread*> threads;
-    return threads;
-}
-
-struct SessionLoadSpec {
-    QString name;
-    QString filePath;
-    QJsonObject tab;
-};
-
 bool g_restoringExtraWindows = false;
 bool g_multiWindowSpawnDone = false;
 constexpr int DockLayoutStateVersion = 1;
@@ -420,104 +246,15 @@ QStringList legacyOpenDockNames(const QByteArray& state, bool* valid)
     return names;
 }
 
-bool asyncSessionSaveIsCurrent(const QString& filePath, quint64 generation)
-{
-    QMutexLocker locker(&asyncSessionIoMutex());
-    return asyncSessionSaveGenerations().value(filePath) == generation;
-}
-
-void unregisterAsyncSessionIoThread(QThread* thread)
-{
-    QMutexLocker locker(&asyncSessionIoMutex());
-    asyncSessionIoThreads().removeAll(thread);
-}
-
-bool writeSessionJsonToFile(const QJsonObject& json, const QString& filePath, quint64 generation = 0)
-{
-    const QByteArray data = QJsonDocument(json).toJson(QJsonDocument::Compact);
-
-    if (generation != 0 && !asyncSessionSaveIsCurrent(filePath, generation))
-        return false;
-
-    QSaveFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly))
-        return false;
-    if (file.write(data) != data.size())
-        return false;
-    return file.commit();
-}
-
-void saveSessionAsync(const Session& session, const QString& filePath)
+void queueSessionSave(const Session& session, const QString& filePath)
 {
     if (session.isPrivate())
         return;
-    ensureSessionsPath();
+    SessionStore::ensureSessionsPath();
 
     QJsonObject json;
     session.serialize(json);
-
-    quint64 generation = 0;
-    {
-        QMutexLocker locker(&asyncSessionIoMutex());
-        generation = asyncSessionSaveGenerations().value(filePath) + 1;
-        asyncSessionSaveGenerations().insert(filePath, generation);
-    }
-
-    QThread* thread = QThread::create([json, filePath, generation]() {
-        if (!asyncSessionSaveIsCurrent(filePath, generation))
-            return;
-        writeSessionJsonToFile(json, filePath, generation);
-    });
-
-    {
-        QMutexLocker locker(&asyncSessionIoMutex());
-        asyncSessionIoThreads().append(thread);
-    }
-    QObject::connect(thread, &QThread::finished, thread, [thread]() {
-        unregisterAsyncSessionIoThread(thread);
-        thread->deleteLater();
-    });
-    thread->start();
-}
-
-void waitForAsyncSessionIo()
-{
-    while (true) {
-        QList<QThread*> threads;
-        {
-            QMutexLocker locker(&asyncSessionIoMutex());
-            threads = asyncSessionIoThreads();
-        }
-        if (threads.isEmpty())
-            return;
-
-        for (QThread* thread : threads) {
-            if (thread != nullptr) {
-                thread->wait();
-                unregisterAsyncSessionIoThread(thread);
-            }
-        }
-    }
-}
-
-bool loadedSessionNameExists(const QHash<QString, Session*>& sessions, const QString& name)
-{
-    for (const QString& existingName : sessions.keys()) {
-        if (existingName.compare(name, Qt::CaseInsensitive) == 0)
-            return true;
-    }
-    return false;
-}
-
-QString firstAvailableUntitledSessionName(const QHash<QString, Session*>& sessions)
-{
-    for (int number = 1; number < (std::numeric_limits<int>::max)(); ++number) {
-        const QString name = QStringLiteral("Untitled-%1").arg(number);
-        if (!loadedSessionNameExists(sessions, name) && !QFileInfo::exists(sessionFilePath(name)))
-            return name;
-    }
-
-    return QStringLiteral("Untitled");
+    SessionStore::saveSessionAsync(std::move(json), filePath);
 }
 
 QIcon privateSessionIcon(const QColor& color)
@@ -574,36 +311,6 @@ QJsonObject persistentSessionLayout(QJsonObject node, const QSet<QString>& priva
         node.insert(QStringLiteral("sizes"), sizes);
     }
     return node;
-}
-
-QString firstAvailableImportedSessionName(const QString& preferredName, const QHash<QString, Session*>& sessions)
-{
-    const QString baseName = normalizedSessionName(preferredName);
-    const auto isAvailable = [&sessions](const QString& name) {
-        return !loadedSessionNameExists(sessions, name) && !QFileInfo::exists(sessionFilePath(name));
-    };
-
-    if (isAvailable(baseName))
-        return baseName;
-
-    for (int number = 2; number < (std::numeric_limits<int>::max)(); ++number) {
-        const QString candidate = QStringLiteral("%1 (%2)").arg(baseName).arg(number);
-        if (isAvailable(candidate))
-            return candidate;
-    }
-
-    return firstAvailableUntitledSessionName(sessions);
-}
-
-int untitledSessionNumber(const QString& name)
-{
-    static const QString prefix = QStringLiteral("Untitled-");
-    if (!name.startsWith(prefix, Qt::CaseInsensitive))
-        return -1;
-
-    bool ok = false;
-    const int number = name.mid(prefix.size()).toInt(&ok);
-    return ok && number > 0 ? number : -1;
 }
 
 bool isReusableUntitledSession(const Session* session)
@@ -667,7 +374,7 @@ bool sessionHasPersistableContent(const Session* session)
 
 bool shouldDeleteSessionFileOnClose(const QString& sessionName, const Session* session)
 {
-    return untitledSessionNumber(sessionName) > 0 && isReusableUntitledSession(session);
+    return SessionStore::untitledSessionNumber(sessionName) > 0 && isReusableUntitledSession(session);
 }
 
 QJsonObject editorState(Editor* editor)
@@ -707,7 +414,7 @@ QJsonObject sessionLayoutEntry(const QString& name,
 {
     QJsonObject entry;
     entry.insert(QStringLiteral("name"), name);
-    entry.insert(QStringLiteral("file"), QString(sessionFileBaseName(name) + QLatin1String(".json")));
+    entry.insert(QStringLiteral("file"), SessionStore::sessionFileName(name));
     if (viewportAnchor.first >= 0 || scrollValue >= 0) {
         QJsonObject scroll;
         if (viewportAnchor.first >= 0) {
@@ -5794,7 +5501,7 @@ QString MainWindow::firstAvailableUntitledSessionNameAcrossWindows(const MainWin
         for (auto it = window->m_loadedSessions.constBegin(); it != window->m_loadedSessions.constEnd(); ++it)
             sessions.insert(it.key(), it.value());
     }
-    return firstAvailableUntitledSessionName(sessions);
+    return SessionStore::firstAvailableUntitledSessionName(sessions);
 }
 
 void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
@@ -5888,7 +5595,7 @@ Session* MainWindow::createUntitledSession(bool activateCreatedSession)
     int recycledNumber = (std::numeric_limits<int>::max)();
     for (auto it = m_loadedSessions.constBegin(); it != m_loadedSessions.constEnd(); ++it) {
         const QString name = it.key();
-        const int number = untitledSessionNumber(name);
+        const int number = SessionStore::untitledSessionNumber(name);
         if (number <= 0 || number >= recycledNumber)
             continue;
         // Unread sessions belong to tabs, which are skipped below, so don't
@@ -8652,7 +8359,7 @@ void MainWindow::saveSession(QString & fname)
     captureEditorTextInCurrentSession();
     QJsonObject json;
     m_session->serialize(json);
-    writeSessionJsonToFile(json, fname);
+    SessionStore::writeSessionJsonToFile(json, fname);
 }
 
 void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEditorState)
@@ -8926,14 +8633,14 @@ void MainWindow::openImportedSession(Session* session)
     if (m_sessionSavePending)
         flushPendingSessionSave();
 
-    const QString name = firstAvailableImportedSessionName(session->name(), m_loadedSessions);
+    const QString name = SessionStore::firstAvailableImportedSessionName(session->name(), m_loadedSessions);
     session->setName(name);
     m_loadedSessions.insert(name, session);
     updatePaneLoadedSessionCounts();
     applyUserDefinitions();
     activateSession(session);
 
-    QString importedSessionPath = sessionFilePath(name);
+    QString importedSessionPath = SessionStore::sessionFilePath(name);
     saveSession(importedSessionPath);
     saveSessionLayout(false);
 }
@@ -9094,7 +8801,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
 
     timing.next("Create initial session and evaluator");
     m_session = new Session();
-    m_session->setName(firstAvailableUntitledSessionName(m_loadedSessions));
+    m_session->setName(SessionStore::firstAvailableUntitledSessionName(m_loadedSessions));
     m_loadedSessions.insert(m_session->name(), m_session);
     timing.next("Load constants repository");
     m_constants = Constants::instance();
@@ -9379,13 +9086,13 @@ QString MainWindow::firstAvailableSessionNameAcrossWindows(bool privateSession) 
         }
     }
     if (!privateSession)
-        return firstAvailableUntitledSessionName(sessions);
+        return SessionStore::firstAvailableUntitledSessionName(sessions);
     for (int number = 1; number < (std::numeric_limits<int>::max)(); ++number) {
         const QString name = QStringLiteral("Private-%1").arg(number);
-        if (!loadedSessionNameExists(sessions, name) && !QFileInfo::exists(sessionFilePath(name)))
+        if (!SessionStore::loadedSessionNameExists(sessions, name) && !SessionStore::sessionFileExists(SessionStore::sessionFilePath(name)))
             return name;
     }
-    return firstAvailableImportedSessionName(QStringLiteral("Private"), sessions);
+    return SessionStore::firstAvailableImportedSessionName(QStringLiteral("Private"), sessions);
 }
 
 void MainWindow::showNewPrivateSession()
@@ -9408,7 +9115,7 @@ void MainWindow::finishStartupSessionRestore(bool restoredSession)
     if (!restoredSession)
         refreshPaneThemes();
     if (m_startupPrivateTabPending) {
-        const bool emptyUntitledSession = untitledSessionNumber(m_session->name()) > 0
+        const bool emptyUntitledSession = SessionStore::untitledSessionNumber(m_session->name()) > 0
             && !sessionHasPersistableContent(m_session)
             && m_widgets.editor->text().trimmed().isEmpty();
         if (restoredSession && !emptyUntitledSession) {
@@ -9550,11 +9257,11 @@ void MainWindow::convertSessionPrivacy()
     // A delayed or running save must not recreate the file after conversion.
     m_deferredSessionSaveTimer->stop();
     m_sessionSavePending = false;
-    waitForAsyncSessionIo();
+    SessionStore::waitForAsyncSessionIo();
     const QString name = firstAvailableSessionNameAcrossWindows(makePrivate);
     if (makePrivate) {
-        const QString path = sessionFilePath(session->name());
-        if (QFileInfo::exists(path) && !QFile::remove(path)) {
+        const QString path = SessionStore::sessionFilePath(session->name());
+        if (SessionStore::sessionFileExists(path) && !SessionStore::removeSessionFile(path)) {
             QMessageBox::warning(this, tr("Make Session Private"),
                                  tr("Could not delete the saved session %1.").arg(path));
             saveSessionToDefaultPath();
@@ -9564,7 +9271,7 @@ void MainWindow::convertSessionPrivacy()
         QJsonObject json;
         session->serialize(json);
         json.insert(QLatin1String(SessionJsonKeys::Session), name);
-        if (!writeSessionJsonToFile(json, sessionFilePath(name))) {
+        if (!SessionStore::writeSessionJsonToFile(json, SessionStore::sessionFilePath(name))) {
             QMessageBox::warning(this, tr("Keep Session"),
                                  tr("Could not save the session. It remains private."));
             return;
@@ -9697,31 +9404,7 @@ bool MainWindow::sessionRestoreInProgress()
 
 void MainWindow::showOpenSessionDialog()
 {
-    migrateLegacyHistoryIfNeeded();
-    ensureSessionsPath();
-
-    struct SessionFileEntry {
-        QString name;
-        QString path;
-        QJsonObject json;
-    };
-    QList<SessionFileEntry> entries;
-
-    const QDir dir(sessionsPath());
-    const QFileInfoList files = dir.entryInfoList(QStringList(QStringLiteral("*.json")),
-                                                  QDir::Files | QDir::Readable,
-                                                  QDir::Name | QDir::IgnoreCase);
-    for (const QFileInfo& fileInfo : files) {
-        QJsonObject json;
-        if (!readValidSessionJson(fileInfo.absoluteFilePath(), &json))
-            continue;
-
-        SessionFileEntry entry;
-        entry.name = normalizedSessionName(json.value(QLatin1String(SessionJsonKeys::Session)).toString());
-        entry.path = fileInfo.absoluteFilePath();
-        entry.json = json;
-        entries.append(entry);
-    }
+    const auto entries = SessionStore::savedSessions();
 
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Open Session"));
@@ -9760,7 +9443,7 @@ void MainWindow::showOpenSessionDialog()
     if (entryIndex < 0 || entryIndex >= entries.size())
         return;
 
-    const SessionFileEntry entry = entries.at(entryIndex);
+    const SessionStore::Entry entry = entries.at(entryIndex);
     if (focusOpenSession(entry.name)) {
         saveSessionLayout(false);
         return;
@@ -9800,7 +9483,7 @@ void MainWindow::showDuplicateSessionDialog()
 
     captureEditorTextInCurrentSession();
 
-    const QString originalName = normalizedSessionName(m_session->name());
+    const QString originalName = SessionStore::normalizedSessionName(m_session->name());
     while (true) {
         bool accepted = false;
         const QString enteredName = QInputDialog::getText(
@@ -9814,8 +9497,8 @@ void MainWindow::showDuplicateSessionDialog()
         if (!accepted)
             return;
 
-        const QString name = normalizedSessionName(enteredName);
-        if (loadedSessionNameExists(m_loadedSessions, name) || QFileInfo::exists(sessionFilePath(name))) {
+        const QString name = SessionStore::normalizedSessionName(enteredName);
+        if (SessionStore::loadedSessionNameExists(m_loadedSessions, name) || SessionStore::sessionFileExists(SessionStore::sessionFilePath(name))) {
             QMessageBox::warning(this,
                                  tr("Clone Session"),
                                  tr("A session named %1 already exists.").arg(name));
@@ -9826,7 +9509,7 @@ void MainWindow::showDuplicateSessionDialog()
         m_session->serialize(duplicateJson);
         duplicateJson.insert(QLatin1String(SessionJsonKeys::Session), name);
 
-        const QString duplicatePath = sessionFilePath(name);
+        const QString duplicatePath = SessionStore::sessionFilePath(name);
         if (m_session->isPrivate()) {
             Session* duplicate = new Session(*m_session);
             duplicate->setName(name);
@@ -9835,24 +9518,20 @@ void MainWindow::showDuplicateSessionDialog()
             saveSessionLayout(false);
             return;
         }
-        QFile duplicateFile(duplicatePath);
-        if (!duplicateFile.open(QIODevice::WriteOnly)) {
+        const auto writeResult = SessionStore::writeSessionJsonDirect(duplicateJson, duplicatePath);
+        if (writeResult == SessionStore::DirectWriteResult::OpenFailed) {
             QMessageBox::warning(this,
                                  tr("Clone Session"),
                                  tr("Could not create session file %1.").arg(duplicatePath));
             continue;
         }
-
-        const QByteArray sessionData = QJsonDocument(duplicateJson).toJson(QJsonDocument::Compact);
-        if (duplicateFile.write(sessionData) != sessionData.size()) {
-            duplicateFile.close();
-            QFile::remove(duplicatePath);
+        if (writeResult == SessionStore::DirectWriteResult::WriteFailed) {
+            SessionStore::removeSessionFile(duplicatePath);
             QMessageBox::warning(this,
                                  tr("Clone Session"),
                                  tr("Could not write session file %1.").arg(duplicatePath));
             continue;
         }
-        duplicateFile.close();
 
         Session* duplicateSession = new Session();
         duplicateSession->deSerialize(duplicateJson, false);
@@ -9881,14 +9560,14 @@ void MainWindow::showRenameSessionDialog()
             originalName, &accepted).trimmed();
         if (!accepted)
             return;
-        const QString name = normalizedSessionName(enteredName);
+        const QString name = SessionStore::normalizedSessionName(enteredName);
         if (name == originalName)
             return;
 
-        bool exists = QFileInfo::exists(sessionFilePath(name));
+        bool exists = SessionStore::sessionFileExists(SessionStore::sessionFilePath(name));
         for (const QPointer<MainWindow>& window : allMainWindows()) {
             if (window)
-                exists = exists || loadedSessionNameExists(window->m_loadedSessions, name);
+                exists = exists || SessionStore::loadedSessionNameExists(window->m_loadedSessions, name);
         }
         if (exists) {
             QMessageBox::warning(this, tr("Rename Session"),
@@ -9899,19 +9578,19 @@ void MainWindow::showRenameSessionDialog()
         if (!m_session->isPrivate()) {
             m_deferredSessionSaveTimer->stop();
             m_sessionSavePending = false;
-            waitForAsyncSessionIo();
+            SessionStore::waitForAsyncSessionIo();
             QJsonObject json;
             m_session->serialize(json);
             json.insert(QLatin1String(SessionJsonKeys::Session), name);
-            const QString path = sessionFilePath(name);
-            if (!writeSessionJsonToFile(json, path)) {
+            const QString path = SessionStore::sessionFilePath(name);
+            if (!SessionStore::writeSessionJsonToFile(json, path)) {
                 QMessageBox::warning(this, tr("Rename Session"),
                                      tr("Could not save session file %1.").arg(path));
                 continue;
             }
-            const QString originalPath = sessionFilePath(originalName);
-            if (QFileInfo::exists(originalPath) && !QFile::remove(originalPath)) {
-                QFile::remove(path);
+            const QString originalPath = SessionStore::sessionFilePath(originalName);
+            if (SessionStore::sessionFileExists(originalPath) && !SessionStore::removeSessionFile(originalPath)) {
+                SessionStore::removeSessionFile(path);
                 QMessageBox::warning(this, tr("Rename Session"),
                                      tr("Could not delete session file %1.").arg(originalPath));
                 continue;
@@ -9934,7 +9613,7 @@ void MainWindow::closeCurrentSession()
             const QString closingName = m_session->name();
             rememberClosedSessionTab(m_widgets.display, closingName);
             if (shouldDeleteSessionFileOnClose(closingName, m_session))
-                QFile::remove(sessionFilePath(closingName));
+                SessionStore::removeSessionFile(SessionStore::sessionFilePath(closingName));
             else if (sessionHasPersistableContent(m_session))
                 saveSessionToDefaultPath();
 
@@ -10003,7 +9682,7 @@ void MainWindow::closeCurrentSession()
     const QString closingName = m_session->name();
     rememberClosedSessionTab(m_widgets.display, closingName);
     if (shouldDeleteSessionFileOnClose(closingName, m_session))
-        QFile::remove(sessionFilePath(closingName));
+        SessionStore::removeSessionFile(SessionStore::sessionFilePath(closingName));
     else if (sessionHasPersistableContent(m_session))
         saveSessionToDefaultPath();
 
@@ -10047,7 +9726,7 @@ void MainWindow::closeCurrentPane()
         if (session == nullptr || session->isPrivate())
             return;
         if (shouldDeleteSessionFileOnClose(name, session)) {
-            QFile::remove(sessionFilePath(name));
+            SessionStore::removeSessionFile(SessionStore::sessionFilePath(name));
             return;
         }
         if (!sessionHasPersistableContent(session))
@@ -10055,9 +9734,7 @@ void MainWindow::closeCurrentPane()
 
         QJsonObject json;
         session->serialize(json);
-        QFile file(sessionFilePath(name));
-        if (file.open(QIODevice::WriteOnly))
-            file.write(QJsonDocument(json).toJson(QJsonDocument::Compact));
+        SessionStore::writeSessionJsonDirect(json, SessionStore::sessionFilePath(name));
     };
 
     for (const QString& name : closingNames)
@@ -10173,9 +9850,9 @@ void MainWindow::deleteCurrentSession()
     }
 
     if (!deletingSession->isPrivate()) {
-        waitForAsyncSessionIo();
-        const QString deletingPath = sessionFilePath(deletingName);
-        if (QFileInfo::exists(deletingPath) && !QFile::remove(deletingPath)) {
+        SessionStore::waitForAsyncSessionIo();
+        const QString deletingPath = SessionStore::sessionFilePath(deletingName);
+        if (SessionStore::sessionFileExists(deletingPath) && !SessionStore::removeSessionFile(deletingPath)) {
             QMessageBox::warning(this, tr("Delete Session"),
                                  tr("Could not delete session file %1.").arg(deletingPath));
             return;
@@ -10407,8 +10084,8 @@ void MainWindow::exportJson()
         return;
 
     const QString filters = tr("JSON file (*.json);;Any file (*.*)");
-    const QString sessionBaseName = sessionFileBaseName(m_session->name());
-    const QString defaultFileName = sessionBaseName + QLatin1String(".json");
+    const QString sessionBaseName = SessionStore::sessionFileBaseName(m_session->name());
+    const QString defaultFileName = SessionStore::sessionFileName(m_session->name());
 
     QFileDialog dialog(this, tr("Export session as JSON"), QDir::homePath(), filters);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
@@ -10430,19 +10107,14 @@ void MainWindow::exportJson()
     if (fname.isEmpty())
         return;
 
-    QFile file(fname);
-    if (!file.open(QIODevice::WriteOnly)) {
+    const bool opened = SessionStore::exportSessionJson(fname, [this]() {
+        QJsonObject json;
+        captureEditorTextInCurrentSession();
+        m_session->serialize(json);
+        return json;
+    });
+    if (!opened)
         QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));
-        return;
-    }
-
-    QJsonObject json;
-    captureEditorTextInCurrentSession();
-    m_session->serialize(json);
-    QJsonDocument doc(json);
-    file.write(doc.toJson());
-
-    file.close();
 }
 
 void MainWindow::showSessionImportDialog()
@@ -10464,80 +10136,50 @@ void MainWindow::showSessionImportDialog()
     if (fname.isEmpty())
         return;
 
-    QFile file(fname);
-    if (!file.open(QIODevice::ReadOnly)) {
-        QMessageBox::critical(this, tr("Import Session"), tr("Can't read from file %1").arg(fname));
-        return;
+    const auto file = SessionStore::readSessionFile(fname);
+    using ReadError = SessionStore::ReadError;
+    QString errorMessage;
+    switch (file.error) {
+    case ReadError::None:
+        break;
+    case ReadError::OpenFailed:
+        errorMessage = tr("Can't read from file %1").arg(fname);
+        break;
+    case ReadError::InvalidJson:
+        errorMessage = tr("The selected file is not valid JSON: %1").arg(file.detail);
+        break;
+    case ReadError::NotAnObject:
+        errorMessage = tr("The selected file is not a SpeedCrunch session JSON file.");
+        break;
+    case ReadError::ObsoleteFormat:
+        errorMessage = tr("This file uses an obsolete SpeedCrunch session format and cannot be imported.");
+        break;
+    case ReadError::MissingSchema:
+        errorMessage = tr("The selected JSON file is missing the required $schema field.");
+        break;
+    case ReadError::UnsupportedSchema:
+        errorMessage = tr("The selected JSON file uses an unsupported JSON schema: %1").arg(file.detail);
+        break;
+    case ReadError::MissingId:
+        errorMessage = tr("The selected JSON file is missing the SpeedCrunch session schema identifier ($id).");
+        break;
+    case ReadError::UnsupportedId:
+        errorMessage = tr("The selected JSON file uses an unsupported SpeedCrunch session format: %1").arg(file.detail);
+        break;
+    case ReadError::MissingName:
+        errorMessage = tr("The selected JSON file is missing the required session name.");
+        break;
+    case ReadError::EmptyName:
+        errorMessage = tr("The selected JSON file has an empty session name.");
+        break;
     }
-
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected file is not valid JSON: %1").arg(parseError.errorString()));
-        return;
-    }
-
-    if (!doc.isObject()) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected file is not a SpeedCrunch session JSON file."));
-        return;
-    }
-
-    const QJsonObject json = doc.object();
-    if (json.contains(QLatin1String("scheme"))) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("This file uses an obsolete SpeedCrunch session format and cannot be imported."));
-        return;
-    }
-
-    const QJsonValue schema = json.value(QLatin1String(SessionJsonKeys::Schema));
-    if (!schema.isString()) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected JSON file is missing the required $schema field."));
-        return;
-    }
-    if (schema.toString() != QLatin1String(SessionJsonKeys::SchemaDialect)) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected JSON file uses an unsupported JSON schema: %1").arg(schema.toString()));
-        return;
-    }
-
-    const QJsonValue schemaId = json.value(QLatin1String(SessionJsonKeys::Id));
-    if (!schemaId.isString()) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected JSON file is missing the SpeedCrunch session schema identifier ($id)."));
-        return;
-    }
-    if (schemaId.toString() != QLatin1String(SessionJsonKeys::SchemaId)) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected JSON file uses an unsupported SpeedCrunch session format: %1").arg(schemaId.toString()));
-        return;
-    }
-
-    const QJsonValue sessionName = json.value(QLatin1String(SessionJsonKeys::Session));
-    if (!sessionName.isString()) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected JSON file is missing the required session name."));
-        return;
-    }
-    if (sessionName.toString().trimmed().isEmpty()) {
-        QMessageBox::critical(this,
-                              tr("Import Session"),
-                              tr("The selected JSON file has an empty session name."));
+    if (file.error != ReadError::None) {
+        QMessageBox::critical(this, tr("Import Session"), errorMessage);
         return;
     }
 
     std::unique_ptr<Session> importedSession(new Session());
-    if (!importedSession->deSerialize(json, false)) {
+    if (!importedSession->deSerialize(file.json, false)) {
         QMessageBox::critical(this,
                               tr("Import Session"),
                               tr("The selected JSON file has invalid or incomplete SpeedCrunch session data."));
@@ -10549,18 +10191,18 @@ void MainWindow::showSessionImportDialog()
 
 void MainWindow::openSessionsFolder()
 {
-    if (!ensureSessionsPath()) {
+    if (!SessionStore::ensureSessionsPath()) {
         QMessageBox::critical(this,
                               tr("Open Sessions Folder"),
-                              tr("Could not create the sessions folder: %1").arg(sessionsPath()));
+                              tr("Could not create the sessions folder: %1").arg(SessionStore::sessionsPath()));
         return;
     }
 
-    const QUrl sessionsFolderUrl = QUrl::fromLocalFile(sessionsPath());
+    const QUrl sessionsFolderUrl = QUrl::fromLocalFile(SessionStore::sessionsPath());
     if (!QDesktopServices::openUrl(sessionsFolderUrl)) {
         QMessageBox::critical(this,
                               tr("Open Sessions Folder"),
-                              tr("Could not open the sessions folder: %1").arg(sessionsPath()));
+                              tr("Could not open the sessions folder: %1").arg(SessionStore::sessionsPath()));
     }
 }
 
@@ -11325,7 +10967,7 @@ void MainWindow::exportDocument(const ResultDisplay* display, DocumentExport for
     }
 
     const QPointer<const ResultDisplay> source(display);
-    const QString sessionBaseName = sessionFileBaseName(session->name());
+    const QString sessionBaseName = SessionStore::sessionFileBaseName(session->name());
     QString title = tr("Export session as HTML with MathML");
     QString suffix = QStringLiteral("html");
     QString filter = tr("HTML file (*.html)");
@@ -11385,7 +11027,7 @@ void MainWindow::exportPlainText()
     if (m_session == nullptr)
         return;
 
-    const QString sessionBaseName = sessionFileBaseName(m_session->name());
+    const QString sessionBaseName = SessionStore::sessionFileBaseName(m_session->name());
     QFileDialog dialog(this, tr("Export session as plain text"), documentsLocation(),
                        tr("Text file (*.txt);;Any file (*.*)"));
     dialog.setAcceptMode(QFileDialog::AcceptSave);
@@ -13148,8 +12790,8 @@ void MainWindow::copy()
 
 void MainWindow::restoreSession(bool restoreHistory) {
     StartupDiagnostics::Scope timing("Migrate history and schedule session restore");
-    migrateLegacyHistoryIfNeeded();
-    ensureSessionsPath();
+    SessionStore::migrateLegacyHistoryIfNeeded();
+    SessionStore::ensureSessionsPath();
 
     if (restoreSessionLayout(restoreHistory))
         return;
@@ -13157,13 +12799,13 @@ void MainWindow::restoreSession(bool restoreHistory) {
     restoreWindowLayoutState(m_settings->windowState);
 
     const QString name = m_session->name();
-    const QString filePath = sessionFilePath(name);
+    const QString filePath = SessionStore::sessionFilePath(name);
     QPointer<MainWindow> windowGuard(this);
     const auto startupTask = StartupDiagnostics::task("Restore single session (async total)");
-    QThread* thread = QThread::create([windowGuard, filePath, name, restoreHistory, startupTask]() {
+    SessionStore::startFileWorker([windowGuard, filePath, name, restoreHistory, startupTask]() {
         StartupDiagnostics::Scope timing("Read single session JSON");
         QJsonObject json;
-        const bool ok = readValidSessionJson(filePath, &json);
+        const bool ok = SessionStore::readValidSessionJson(filePath, &json);
         if (ok && !restoreHistory)
             json.remove(QLatin1String(SessionJsonKeys::History));
 
@@ -13203,15 +12845,6 @@ void MainWindow::restoreSession(bool restoreHistory) {
             window->finishStartupSessionRestore(true);
         }, Qt::QueuedConnection);
     });
-    {
-        QMutexLocker locker(&asyncSessionIoMutex());
-        asyncSessionIoThreads().append(thread);
-    }
-    QObject::connect(thread, &QThread::finished, thread, [thread]() {
-        unregisterAsyncSessionIoThread(thread);
-        thread->deleteLater();
-    });
-    thread->start();
 }
 
 void MainWindow::deferSessionFile(Session* session, const QString& filePath, bool restoreHistory)
@@ -13220,7 +12853,7 @@ void MainWindow::deferSessionFile(Session* session, const QString& filePath, boo
     session->deferFile(filePath, [windowGuard, filePath, restoreHistory](Session& loading) {
         StartupDiagnostics::Scope timing("Read unread session file");
         QJsonObject json;
-        if (!readValidSessionJson(filePath, &json)) {
+        if (!SessionStore::readValidSessionJson(filePath, &json)) {
             // Startup used to leave out tabs whose files cannot be read. Keep
             // the tab empty for now, and never write it over the file.
             qWarning("Could not read session file %s", qPrintable(QDir::toNativeSeparators(filePath)));
@@ -13309,8 +12942,9 @@ bool MainWindow::restoreSessionLayout(bool restoreHistory)
     // so every window, including the first, has its final UI before it is shown.
     restoreWindowUiState(window);
 
-    QString activeSessionName = normalizedSessionName(root.value(QStringLiteral("active")).toString());
-    QList<SessionLoadSpec> sessionLoadSpecs;
+    QString activeSessionName = SessionStore::normalizedSessionName(root.value(QStringLiteral("active")).toString());
+    QList<SessionStore::File> sessionFiles;
+    QHash<QString, QJsonObject> tabLayouts;
     QStringList loadNames;
 
     for (const QJsonValue& value : tabs) {
@@ -13318,20 +12952,17 @@ bool MainWindow::restoreSessionLayout(bool restoreHistory)
             continue;
 
         const QJsonObject tab = value.toObject();
-        const QString name = normalizedSessionName(tab.value(QStringLiteral("name")).toString());
+        const QString name = SessionStore::normalizedSessionName(tab.value(QStringLiteral("name")).toString());
         if (loadNames.contains(name, Qt::CaseInsensitive))
             continue;
         loadNames.append(name);
 
-        QString fileName = tab.value(QStringLiteral("file")).toString();
-        if (fileName.isEmpty())
-            fileName = sessionFileBaseName(name) + QLatin1String(".json");
-
-        const QString filePath = QDir(sessionsPath()).filePath(fileName);
-        sessionLoadSpecs.append(SessionLoadSpec{ name, filePath, tab });
+        const QString fileName = tab.value(QStringLiteral("file")).toString();
+        sessionFiles.append({name, SessionStore::savedSessionFilePath(name, fileName)});
+        tabLayouts.insert(name, tab);
     }
 
-    if (sessionLoadSpecs.isEmpty())
+    if (sessionFiles.isEmpty())
         return false;
 
     // Only the selected tab of each pane is on screen. The other tabs read
@@ -13351,13 +12982,13 @@ bool MainWindow::restoreSessionLayout(bool restoreHistory)
             }
             return;
         }
-        const QString activeName = normalizedSessionName(node.value(QStringLiteral("active")).toString());
+        const QString activeName = SessionStore::normalizedSessionName(node.value(QStringLiteral("active")).toString());
         if (loadNames.contains(activeName, Qt::CaseInsensitive)) {
             addShownName(activeName);
             return;
         }
         for (const QJsonValue& tabValue : node.value(QStringLiteral("tabs")).toArray()) {
-            const QString name = normalizedSessionName(tabValue.toObject().value(QStringLiteral("name")).toString());
+            const QString name = SessionStore::normalizedSessionName(tabValue.toObject().value(QStringLiteral("name")).toString());
             if (loadNames.contains(name, Qt::CaseInsensitive)) {
                 addShownName(name);
                 return;
@@ -13369,79 +13000,17 @@ bool MainWindow::restoreSessionLayout(bool restoreHistory)
 
     QPointer<MainWindow> windowGuard(this);
     const auto startupTask = StartupDiagnostics::task("Restore window sessions (async total)");
-    QThread* thread = QThread::create([windowGuard, sessionLoadSpecs, shownNames, activeSessionName,
-                                       layout, window, root, tabs, restoreHistory, startupTask]() {
+    SessionStore::startFileWorker([windowGuard, sessionFiles, tabLayouts, shownNames, activeSessionName,
+                                   layout, window, root, tabs, restoreHistory, startupTask]() {
         StartupDiagnostics::Scope timing("Read saved session files (worker total)");
-        QHash<QString, QJsonObject> sessionJsons;
-        QHash<QString, QString> unreadSessionFiles;
+        const auto files = SessionStore::readSessionFiles(sessionFiles, shownNames, restoreHistory);
         QHash<QString, QPair<int, int>> viewportAnchors;
         QHash<QString, int> scrollValues;
 
-        // Each file is independent, so read and parse them on several
-        // threads. Large sessions spend most of their restore time here.
-        const int specCount = int(sessionLoadSpecs.size());
-        std::vector<QJsonObject> parsedJsons(specCount);
-        std::vector<char> validJsons(specCount, 0);
-        std::vector<char> readJsons(specCount, 0);
-        const auto readSpecs = [&sessionLoadSpecs, &parsedJsons, &validJsons, &readJsons](const QList<int>& specs) {
-            if (specs.isEmpty())
-                return;
-            std::atomic_int nextSpec{0};
-            const int count = int(specs.size());
-            const auto readNext = [&]() {
-                for (int i = nextSpec++; i < count; i = nextSpec++) {
-                    StartupDiagnostics::Scope fileTiming("Read and parse session JSON");
-                    const int spec = specs.at(i);
-                    validJsons[spec] = readValidSessionJson(sessionLoadSpecs.at(spec).filePath, &parsedJsons[spec]);
-                    readJsons[spec] = 1;
-                }
-            };
-            // A few readers give most of the gain. More threads mostly contend
-            // for the allocator and slow the UI thread, so leave one core for it.
-            const int readerCount = qBound(1, qMin(QThread::idealThreadCount() - 1, 4), count);
-            std::vector<std::unique_ptr<QThread>> readers;
-            for (int i = 1; i < readerCount; ++i) {
-                readers.emplace_back(QThread::create(readNext));
-                readers.back()->start();
-            }
-            readNext();
-            for (const auto& reader : readers)
-                reader->wait();
-        };
-
-        QList<int> shownSpecs;
-        QList<int> hiddenSpecs;
-        for (int i = 0; i < specCount; ++i) {
-            if (shownNames.contains(sessionLoadSpecs.at(i).name, Qt::CaseInsensitive))
-                shownSpecs.append(i);
-            else
-                hiddenSpecs.append(i);
-        }
-        readSpecs(shownSpecs);
-        // A pane whose selected file cannot be read shows another of its tabs
-        // instead, so read them all as before.
-        const bool shownFilesValid = std::all_of(shownSpecs.cbegin(), shownSpecs.cend(),
-                                                 [&validJsons](int i) { return validJsons[i] != 0; });
-        if (!shownFilesValid)
-            readSpecs(hiddenSpecs);
-
-        for (int i = 0; i < specCount; ++i) {
-            const SessionLoadSpec& spec = sessionLoadSpecs.at(i);
-            if (!readJsons[i]) {
-                unreadSessionFiles.insert(spec.name, spec.filePath);
-            } else if (validJsons[i]) {
-                QJsonObject sessionJson = parsedJsons[i];
-
-                if (!restoreHistory)
-                    sessionJson.remove(QLatin1String(SessionJsonKeys::History));
-
-                sessionJson.insert(QLatin1String(SessionJsonKeys::Session), spec.name);
-                sessionJsons.insert(spec.name, sessionJson);
-            } else {
+        for (const SessionStore::File& spec : sessionFiles) {
+            if (!files.json.contains(spec.name) && !files.unread.contains(spec.name))
                 continue;
-            }
-
-            const QJsonObject scroll = spec.tab.value(QStringLiteral("scroll")).toObject();
+            const QJsonObject scroll = tabLayouts.value(spec.name).value(QStringLiteral("scroll")).toObject();
             const int block = scroll.value(QStringLiteral("block")).toInt(-1);
             const int offset = scroll.value(QStringLiteral("offset")).toInt(0);
             const int scrollValue = scroll.value(QStringLiteral("value")).toInt(-1);
@@ -13457,25 +13026,16 @@ bool MainWindow::restoreSessionLayout(bool restoreHistory)
         timing.finish();
         QMetaObject::invokeMethod(windowGuard.data(), [windowGuard, layout, window, root, tabs,
                                                        activeSessionName, restoreHistory,
-                                                       sessionJsons, unreadSessionFiles, viewportAnchors,
+                                                       files, viewportAnchors,
                                                        scrollValues, startupTask]() mutable {
             StartupDiagnostics::Scope timing("Apply restored window sessions (total)");
             if (!windowGuard)
                 return;
             windowGuard->finishRestoreSessionLayout(layout, window, root, tabs, activeSessionName,
-                                                    restoreHistory, sessionJsons, unreadSessionFiles,
+                                                    restoreHistory, files.json, files.unread,
                                                     viewportAnchors, scrollValues);
         }, Qt::QueuedConnection);
     });
-    {
-        QMutexLocker locker(&asyncSessionIoMutex());
-        asyncSessionIoThreads().append(thread);
-    }
-    QObject::connect(thread, &QThread::finished, thread, [thread]() {
-        unregisterAsyncSessionIoThread(thread);
-        thread->deleteLater();
-    });
-    thread->start();
     return true;
 }
 
@@ -13574,11 +13134,11 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
         for (const QJsonValue& tabValue : paneTabs) {
             if (!tabValue.isObject())
                 continue;
-            const QString name = normalizedSessionName(tabValue.toObject().value(QStringLiteral("name")).toString());
+            const QString name = SessionStore::normalizedSessionName(tabValue.toObject().value(QStringLiteral("name")).toString());
             if (!name.isEmpty() && !names.contains(name, Qt::CaseInsensitive))
                 names.append(name);
         }
-        const QString activeName = normalizedSessionName(node.value(QStringLiteral("active")).toString());
+        const QString activeName = SessionStore::normalizedSessionName(node.value(QStringLiteral("active")).toString());
         if (!activeName.isEmpty() && !names.contains(activeName, Qt::CaseInsensitive))
             names.prepend(activeName);
         return names;
@@ -13598,7 +13158,7 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
             if (!tabValue.isObject())
                 continue;
             const QJsonObject tab = tabValue.toObject();
-            const QString tabName = normalizedSessionName(tab.value(QStringLiteral("name")).toString());
+            const QString tabName = SessionStore::normalizedSessionName(tab.value(QStringLiteral("name")).toString());
             if (tabName.compare(activeName, Qt::CaseInsensitive) == 0)
                 return tab.value(QStringLiteral("editor")).toObject();
         }
@@ -13618,7 +13178,7 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
         if (loadedNames.isEmpty())
             return nullptr;
 
-        QString activeName = normalizedSessionName(node.value(QStringLiteral("active")).toString());
+        QString activeName = SessionStore::normalizedSessionName(node.value(QStringLiteral("active")).toString());
         if (!m_loadedSessions.contains(activeName))
             activeName = firstLoadedName(loadedNames);
         if (activeName.isEmpty())
@@ -14851,7 +14411,7 @@ void MainWindow::persistSessionAndSettingsForShutdown()
 
     if (m_widgets.manual)
         m_settings->manualWindowGeometry = m_settings->windowPositionSave ? m_widgets.manual->saveGeometry() : QByteArray();
-    ensureSessionsPath();
+    SessionStore::ensureSessionsPath();
     QSet<Session*> savedSessions;
     // Shutdown has to persist every restored window, not just the primary one.
     // Saving by Session* avoids duplicate writes when a session is referenced
@@ -14868,14 +14428,14 @@ void MainWindow::persistSessionAndSettingsForShutdown()
                 continue;
             savedSessions.insert(session);
 
-            const QString filePath = sessionFilePath(it.key());
+            const QString filePath = SessionStore::sessionFilePath(it.key());
             // A session whose file was never read has not changed since.
-            if (session->hasDeferredFile() && QFileInfo(session->deferredFilePath()) == QFileInfo(filePath))
+            if (session->hasDeferredFile() && SessionStore::sameSessionFile(session->deferredFilePath(), filePath))
                 continue;
-            saveSessionAsync(*session, filePath);
+            queueSessionSave(*session, filePath);
         }
     }
-    waitForAsyncSessionIo();
+    SessionStore::waitForAsyncSessionIo();
     saveSessionLayout();
     saveSettings();
 }
@@ -14896,14 +14456,14 @@ void MainWindow::flushPendingSessionSave()
     m_sessionSavePending = false;
     if (m_session == nullptr || m_session->isPrivate())
         return;
-    ensureSessionsPath();
+    SessionStore::ensureSessionsPath();
     captureEditorTextInCurrentSession();
 
     const QString sessionName = m_session->name().isEmpty()
         ? QLatin1String(SessionJsonKeys::SessionValueMain)
         : m_session->name();
-    QString dataPath = sessionFilePath(sessionName);
-    saveSessionAsync(*m_session, dataPath);
+    QString dataPath = SessionStore::sessionFilePath(sessionName);
+    queueSessionSave(*m_session, dataPath);
 }
 
 void MainWindow::setResultPrecision(int p)

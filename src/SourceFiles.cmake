@@ -14,6 +14,7 @@ core/manualserver.h
 core/mathexport.h
 core/mathpreviewexpression.h
 core/session.h
+core/sessionstore.h
 core/errors.h
 core/numberformatter.h
 core/numericalintegration.h
@@ -131,6 +132,7 @@ core/settings.cpp
 core/singleinstance.cpp
 core/processlaunch.cpp
 core/session.cpp
+core/sessionstore.cpp
 core/sessionhistory.cpp
 core/userdefinitions.cpp
 core/variable.cpp
@@ -540,6 +542,7 @@ core/userfunction.cpp
 core/userunit.cpp
 core/userdefinitions.cpp
 core/session.cpp
+core/sessionstore.cpp
 core/sessionhistory.cpp
 core/variable.cpp
 core/numberformatter.cpp
