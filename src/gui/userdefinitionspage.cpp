@@ -91,7 +91,7 @@ UserDefinitionsPage::UserDefinitionsPage(QWidget* parent)
 }
 
 void UserDefinitionsPage::setBindings(MainWindow* window,
-                                      std::function<UserDefinitionsCheck(const QString&)> check,
+                                      std::function<UserDefinitions::ImportResult(const QString&)> check,
                                       std::function<void(const QString&)> apply)
 {
     m_check = std::move(check);
@@ -115,16 +115,16 @@ bool UserDefinitionsPage::applyChanges()
     const QString text = m_editor->toPlainText();
     // Definitions with errors stay here, so the user can correct them.
     if (m_check) {
-        const UserDefinitionsCheck check = m_check(text);
-        if (!check.errorLines.isEmpty()) {
+        const UserDefinitions::ImportResult check = m_check(text);
+        if (!check.ignoredLineNumbers.isEmpty()) {
             emit showRequested();
             QMessageBox box(QMessageBox::Warning, MainWindow::tr("User Definitions"),
                             MainWindow::tr("The user definitions have errors and were not applied."),
                             QMessageBox::Ok, this);
             box.setInformativeText(
-                MainWindow::tr("Correct or remove these lines: %1").arg(lineList(check.errorLines)));
+                MainWindow::tr("Correct or remove these lines: %1").arg(lineList(check.ignoredLineNumbers)));
             box.exec();
-            showLine(check.errorLines.constFirst());
+            showLine(check.ignoredLineNumbers.constFirst());
             return false;
         }
     }
@@ -171,16 +171,16 @@ void UserDefinitionsPage::showCheck()
 {
     if (!m_check)
         return;
-    const UserDefinitionsCheck check = m_check(m_editor->toPlainText());
+    const UserDefinitions::ImportResult check = m_check(m_editor->toPlainText());
     QMessageBox::information(
         this, MainWindow::tr("Test Results"),
         MainWindow::tr("Imported variables: %1\nImported functions: %2\nImported units: %3\nLine numbers with errors: %4")
             .arg(check.variables)
             .arg(check.functions)
             .arg(check.units)
-            .arg(check.errorLines.isEmpty() ? MainWindow::tr("none") : lineList(check.errorLines)));
-    if (!check.errorLines.isEmpty())
-        showLine(check.errorLines.constFirst());
+            .arg(check.ignoredLineNumbers.isEmpty() ? MainWindow::tr("none") : lineList(check.ignoredLineNumbers)));
+    if (!check.ignoredLineNumbers.isEmpty())
+        showLine(check.ignoredLineNumbers.constFirst());
 }
 
 void UserDefinitionsPage::showLine(int line)

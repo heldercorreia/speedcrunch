@@ -496,19 +496,7 @@ private:
     QString statusBarAngleUnitValue() const;
     QString statusBarResultPrecisionValue() const;
     QString statusBarResultFormatValue() const;
-    void applyUserDefinitions(int* importedVariables = nullptr,
-                              int* importedFunctions = nullptr,
-                              int* importedUnits = nullptr,
-                              int* ignoredLines = nullptr,
-                              QList<int>* ignoredLineNumbers = nullptr);
-    void applyUserDefinitionsToSession(Session* session);
-    void importUserDefinitionsFromText(const QString& text, bool overwriteExisting,
-                                       int* importedVariables = nullptr,
-                                       int* importedFunctions = nullptr,
-                                       int* importedUnits = nullptr,
-                                       int* ignoredLines = nullptr,
-                                       QList<int>* ignoredLineNumbers = nullptr,
-                                       bool dryRun = false);
+    void applyUserDefinitions();
     bool rebuildSessionFromEntries(const QList<HistoryEntry>& entries,
                                    int startIndex = 0,
                                    int* errorIndex = nullptr,

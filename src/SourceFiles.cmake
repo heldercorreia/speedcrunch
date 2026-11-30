@@ -9,6 +9,7 @@ core/complexform.h
 core/constants.h
 core/colorscheme.h
 core/evaluator.h
+core/expressionoperators.h
 core/functions.h
 core/manualserver.h
 core/mathexport.h

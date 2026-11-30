@@ -6,6 +6,7 @@
 #include "core/numberformatter.h"
 #include "core/mathdsl.h"
 #include "core/processlaunch.h"
+#include "core/userdefinitions.h"
 #include "gui/diagnosticsdialog.h"
 #include "gui/fontdialogstyles.h"
 #include "gui/tooltipstyleutils.h"
@@ -22,6 +23,7 @@
 #include <QTabBar>
 #include <QToolButton>
 #include <QToolTip>
+#include <QTranslator>
 #include <QTreeWidget>
 
 using namespace MainWindowTestHelpers;
@@ -100,6 +102,8 @@ private slots:
     void settings_reset_restores_dock_column_orders();
     void manual_preserves_text_weights_and_emphasis();
     void calculation_settings_dialog_matches_notation_precision_layout();
+    void definition_import_counts_and_overwrites_session_symbols();
+    void definition_import_check_preserves_session_and_globals();
     void user_definitions_menu_opens_working_dialog_data();
     void user_definitions_menu_opens_working_dialog();
     void user_definitions_load_after_session_restore_data();
@@ -2985,6 +2989,88 @@ void TestSettingsUi::calculation_settings_dialog_matches_notation_precision_layo
     QCOMPARE(updated.extras.size(), 1);
     QCOMPARE(updated.extras.at(0).fmt, 'e');
     QCOMPARE(updated.extras.at(0).prec, 5);
+}
+
+void TestSettingsUi::definition_import_counts_and_overwrites_session_symbols()
+{
+    class DefinitionTranslator : public QTranslator {
+    public:
+        bool isEmpty() const override { return false; }
+        QString translate(const char* context, const char* text, const char*, int) const override
+        {
+            if (qstrcmp(context, "MainWindow") == 0 && qstrcmp(text, "Global User Variable") == 0)
+                return QStringLiteral("Translated variable label");
+            return {};
+        }
+    } translator;
+    QVERIFY(QCoreApplication::installTranslator(&translator));
+    const auto restoreTranslator = qScopeGuard([&]() { QCoreApplication::removeTranslator(&translator); });
+    auto& globals = GlobalSymbols::instance();
+    const auto savedNames = globals.userDefinitionNames();
+    const auto restoreGlobals = qScopeGuard([&]() { globals.restoreUserDefinitionNames(savedNames); });
+
+    Session target;
+    Evaluator* evaluator = target.evaluator();
+    evaluator->setVariable(QStringLiteral("localdefinition"), Quantity(3));
+
+    const auto withoutOverwrite = UserDefinitions::importInto(target, QStringLiteral(
+        "localdefinition=4\n\n? Comment\naddeddefinition=2**3 ? Keep ** here\n1+1\n"
+        "importedfunction(x;y)=x+y\n[importedunit]=2[metre]"), false);
+    QCOMPARE(withoutOverwrite.variables, 1);
+    QCOMPARE(withoutOverwrite.functions, 1);
+    QCOMPARE(withoutOverwrite.units, 1);
+    QCOMPARE(withoutOverwrite.ignoredLineNumbers, (QList<int>{1, 5}));
+    QCOMPARE(evaluator->getVariable(QStringLiteral("localdefinition")).value(), Quantity(3));
+    const Variable added = evaluator->getVariable(QStringLiteral("addeddefinition"));
+    QCOMPARE(added.value(), Quantity(8));
+    QCOMPARE(added.description(), QStringLiteral("Keep ** here %1 Translated variable label").arg(UnicodeChars::MiddleDot));
+
+    const auto withOverwrite = UserDefinitions::importInto(target, QStringLiteral(
+        "localdefinition=4\nlocaldefinition=5\nlocaldefinition=[metre]+[second]"), true);
+    QCOMPARE(withOverwrite.variables, 2);
+    QCOMPARE(withOverwrite.ignoredLineNumbers, QList<int>{3});
+    QCOMPARE(evaluator->getVariable(QStringLiteral("localdefinition")).value(), Quantity(5));
+    QVERIFY(evaluator->isGlobalUserVariable(QStringLiteral("localdefinition")));
+    QVERIFY(!evaluator->hasVariable(QStringLiteral("addeddefinition")));
+}
+
+void TestSettingsUi::definition_import_check_preserves_session_and_globals()
+{
+    auto& globals = GlobalSymbols::instance();
+    const auto savedNames = globals.userDefinitionNames();
+    const auto restoreGlobals = qScopeGuard([&]() { globals.restoreUserDefinitionNames(savedNames); });
+    Session target;
+    const auto original = UserDefinitions::importInto(target, QStringLiteral(
+        "protectedvariable=9\nprotectedfunction(x)=2*x\n[protectedunit]=3[metre]"), true);
+    QVERIFY(original.ignoredLineNumbers.isEmpty());
+
+    Evaluator* evaluator = target.evaluator();
+    const QString expression = QStringLiteral("protectedvariable+ans");
+    evaluator->setVariable(QStringLiteral("ans"), Quantity(17), Variable::BuiltIn);
+    evaluator->setExpression(expression);
+    target.setEditorText(expression);
+
+    const auto checked = UserDefinitions::importInto(target, QStringLiteral(
+        "checkedvariable=4\ncheckedfunction(x)=x+1\n[checkedunit]=[metre]\n1+1"),
+        true, UserDefinitions::ImportMode::Check);
+    QCOMPARE(checked.variables, 1);
+    QCOMPARE(checked.functions, 1);
+    QCOMPARE(checked.units, 1);
+    QCOMPARE(checked.ignoredLineNumbers, QList<int>{4});
+
+    QCOMPARE(target.editorText(), expression);
+    QCOMPARE(evaluator->expression(), expression);
+    QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(17));
+    QVERIFY(!evaluator->hasVariable(QStringLiteral("checkedvariable")));
+    QVERIFY(!evaluator->hasUserFunction(QStringLiteral("checkedfunction")));
+    QVERIFY(!evaluator->hasUserUnit(QStringLiteral("checkedunit")));
+    QVERIFY(!globals.isUserVariable(QStringLiteral("checkedvariable")));
+    QVERIFY(!globals.isUserFunction(QStringLiteral("checkedfunction")));
+    QVERIFY(!globals.isUserUnit(QStringLiteral("checkedunit")));
+    QVERIFY(globals.isUserVariable(QStringLiteral("protectedvariable")));
+    QVERIFY(globals.isUserFunction(QStringLiteral("protectedfunction")));
+    QVERIFY(globals.isUserUnit(QStringLiteral("protectedunit")));
+    QCOMPARE(evaluator->getVariable(QStringLiteral("protectedvariable")).value(), Quantity(9));
 }
 
 void TestSettingsUi::user_definitions_menu_opens_working_dialog_data()

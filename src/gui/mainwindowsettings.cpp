@@ -445,11 +445,9 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     userDefinitionsPage.bind = [this](SettingsPageWidget* widget) {
         static_cast<UserDefinitionsPage*>(widget)->setBindings(this,
             [this](const QString& text) {
-                UserDefinitionsCheck check;
-                int ignoredLines = 0;
-                importUserDefinitionsFromText(text, true, &check.variables, &check.functions,
-                                              &check.units, &ignoredLines, &check.errorLines, true);
-                return check;
+                return m_session
+                    ? UserDefinitions::importInto(*m_session, text, true, UserDefinitions::ImportMode::Check)
+                    : UserDefinitions::ImportResult{};
             },
             [this](const QString& text) {
                 m_settings->startupUserDefinitions = text;

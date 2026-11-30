@@ -14,9 +14,16 @@
 #include <QString>
 
 #include <algorithm>
+#include <utility>
 
 class GlobalSymbols {
 public:
+    struct UserDefinitionNames {
+        QSet<QString> variables;
+        QSet<QString> functions;
+        QSet<QString> units;
+    };
+
     static GlobalSymbols& instance()
     {
         static GlobalSymbols symbols;
@@ -25,26 +32,25 @@ public:
 
     void clearUserDefinitionRegistry()
     {
-        m_userVariables.clear();
-        m_userFunctions.clear();
-        m_userUnits.clear();
+        m_userDefinitions = {};
     }
 
-    void registerUserVariable(const QString& id) { m_userVariables.insert(id); }
-    void registerUserFunction(const QString& name) { m_userFunctions.insert(name); }
-    void registerUserUnit(const QString& name) { m_userUnits.insert(name); }
+    UserDefinitionNames userDefinitionNames() const { return m_userDefinitions; }
+    void restoreUserDefinitionNames(UserDefinitionNames names) { m_userDefinitions = std::move(names); }
 
-    bool isUserVariable(const QString& id) const { return m_userVariables.contains(id); }
-    bool isUserFunction(const QString& name) const { return m_userFunctions.contains(name); }
-    bool isUserUnit(const QString& name) const { return m_userUnits.contains(name); }
+    void registerUserVariable(const QString& id) { m_userDefinitions.variables.insert(id); }
+    void registerUserFunction(const QString& name) { m_userDefinitions.functions.insert(name); }
+    void registerUserUnit(const QString& name) { m_userDefinitions.units.insert(name); }
+
+    bool isUserVariable(const QString& id) const { return m_userDefinitions.variables.contains(id); }
+    bool isUserFunction(const QString& name) const { return m_userDefinitions.functions.contains(name); }
+    bool isUserUnit(const QString& name) const { return m_userDefinitions.units.contains(name); }
 
 private:
     GlobalSymbols() = default;
     Q_DISABLE_COPY(GlobalSymbols)
 
-    QSet<QString> m_userVariables;
-    QSet<QString> m_userFunctions;
-    QSet<QString> m_userUnits;
+    UserDefinitionNames m_userDefinitions;
 };
 
 class SessionVariableRepository {

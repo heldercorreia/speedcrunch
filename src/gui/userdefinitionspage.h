@@ -4,19 +4,12 @@
 #ifndef GUI_USERDEFINITIONSPAGE_H
 #define GUI_USERDEFINITIONSPAGE_H
 
+#include "core/userdefinitions.h"
 #include "gui/settingsdialog.h"
 
 class MainWindow;
 class QPlainTextEdit;
 class SyntaxHighlighter;
-
-// What a check of the user definitions found.
-struct UserDefinitionsCheck {
-    int variables = 0;
-    int functions = 0;
-    int units = 0;
-    QList<int> errorLines;
-};
 
 // The user definitions, a section of the Settings dialog. All sessions load
 // them.
@@ -25,7 +18,7 @@ public:
     explicit UserDefinitionsPage(QWidget* parent = nullptr);
 
     // The window gives the theme, and checks and applies the definitions.
-    void setBindings(MainWindow* window, std::function<UserDefinitionsCheck(const QString&)> check,
+    void setBindings(MainWindow* window, std::function<UserDefinitions::ImportResult(const QString&)> check,
                      std::function<void(const QString&)> apply);
     bool hasPendingChanges() const override;
     bool applyChanges() override;
@@ -50,7 +43,7 @@ private:
     QPlainTextEdit* m_lineNumbers = nullptr;
     SyntaxHighlighter* m_highlighter = nullptr;
     QString m_loaded;
-    std::function<UserDefinitionsCheck(const QString&)> m_check;
+    std::function<UserDefinitions::ImportResult(const QString&)> m_check;
     std::function<void(const QString&)> m_apply;
     QList<QMetaObject::Connection> m_windowConnections;
 };

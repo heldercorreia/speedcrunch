@@ -5,6 +5,8 @@
 #ifndef CORE_USERDEFINITIONS_H
 #define CORE_USERDEFINITIONS_H
 
+#include <QList>
+
 /*
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -22,11 +24,24 @@
 }
 */
 
+class Session;
 class Settings;
+class QString;
 
 namespace UserDefinitions {
 inline constexpr const char* kStartupDefinitionsJsonKey = "startupDefinitions";
 
+enum class ImportMode { Apply, Check };
+
+struct ImportResult {
+    int variables = 0;
+    int functions = 0;
+    int units = 0;
+    QList<int> ignoredLineNumbers;
+};
+
+ImportResult importInto(Session& session, const QString& text, bool overwriteExisting,
+                        ImportMode mode = ImportMode::Apply);
 void loadInto(Settings* settings);
 void saveFrom(const Settings* settings);
 }
