@@ -11,7 +11,6 @@
 
 #include <QColorDialog>
 #include <QDir>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -525,15 +524,6 @@ void ThemeSettingsPage::chooseColor(ColorScheme::Role role)
     emit pendingChangesChanged();
 }
 
-QString ThemeSettingsPage::writableColorSchemesPath()
-{
-    const auto colorSchemePaths = ColorScheme::fileSystemSearchPaths();
-    const QString path = colorSchemePaths.isEmpty() ? QString() : colorSchemePaths.constFirst();
-    if (!path.isEmpty())
-        QDir().mkpath(path);
-    return path;
-}
-
 void ThemeSettingsPage::importTheme()
 {
     const QString filePath = QFileDialog::getOpenFileName(
@@ -542,19 +532,18 @@ void ThemeSettingsPage::importTheme()
         MainWindow::tr("Theme file (*.json);;All files (*)"));
     if (filePath.isEmpty())
         return;
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly)) {
+    bool opened = false;
+    const ColorScheme importedScheme = ColorScheme::loadFromFile(filePath, &opened);
+    if (!opened) {
         QMessageBox::critical(this, MainWindow::tr("Error"),
                               MainWindow::tr("Can't read from file %1").arg(filePath));
         return;
     }
-    const ColorScheme importedScheme(QJsonDocument::fromJson(file.readAll()));
     if (!importedScheme.isValid()) {
         QMessageBox::critical(this, MainWindow::tr("Error"), MainWindow::tr("Invalid theme file."));
         return;
     }
-    const QFileInfo importFileInfo(filePath);
-    const QString themeName = importFileInfo.completeBaseName();
+    const QString themeName = QFileInfo(filePath).completeBaseName();
     if (ColorScheme::isBuiltInName(themeName)) {
         QMessageBox::critical(
             this, MainWindow::tr("Error"),
@@ -562,13 +551,12 @@ void ThemeSettingsPage::importTheme()
                 .arg(themeName));
         return;
     }
-    const QString colorSchemesPath = writableColorSchemesPath();
-    if (colorSchemesPath.isEmpty()) {
+    const QString destinationPath = ColorScheme::writableFilePath(themeName);
+    if (destinationPath.isEmpty()) {
         QMessageBox::critical(this, MainWindow::tr("Error"),
                               MainWindow::tr("Can't find a writable theme folder."));
         return;
     }
-    const QString destinationPath = QDir(colorSchemesPath).filePath(themeName + QLatin1String(".json"));
     if (QFileInfo::exists(destinationPath)) {
         const QMessageBox::StandardButton answer = QMessageBox::question(
             this, MainWindow::tr("Overwrite Theme"),
@@ -577,16 +565,14 @@ void ThemeSettingsPage::importTheme()
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (answer != QMessageBox::Yes)
             return;
-        const QFileInfo destinationFileInfo(destinationPath);
-        if (destinationFileInfo.absoluteFilePath() != importFileInfo.absoluteFilePath()
-                && !QFile::remove(destinationPath)) {
-            QMessageBox::critical(this, MainWindow::tr("Error"),
-                                  MainWindow::tr("Can't overwrite theme file %1").arg(destinationPath));
-            return;
-        }
     }
-    if (QFileInfo(destinationPath).absoluteFilePath() != importFileInfo.absoluteFilePath()
-            && !QFile::copy(filePath, destinationPath)) {
+    const auto copied = ColorScheme::copyToFile(filePath, destinationPath);
+    if (copied == ColorScheme::CopyResult::ReplaceFailed) {
+        QMessageBox::critical(this, MainWindow::tr("Error"),
+                              MainWindow::tr("Can't overwrite theme file %1").arg(destinationPath));
+        return;
+    }
+    if (copied == ColorScheme::CopyResult::CopyFailed) {
         QMessageBox::critical(this, MainWindow::tr("Error"),
                               MainWindow::tr("Can't copy theme file to %1").arg(destinationPath));
         return;
@@ -642,14 +628,11 @@ void ThemeSettingsPage::exportTheme()
                 .arg(exportFileInfo.completeBaseName()));
         return;
     }
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (!ColorScheme::saveToFile(filePath, colorSchemeJsonObject())) {
         QMessageBox::critical(this, MainWindow::tr("Error"),
                               MainWindow::tr("Can't write to file %1").arg(filePath));
         return;
     }
-    file.write(QJsonDocument(colorSchemeJsonObject()).toJson(QJsonDocument::Indented));
-    file.close();
     if (ColorScheme::loadFromFile(filePath).isValid()) {
         m_selectedSchemeName = exportFileInfo.completeBaseName();
         m_isCustomScheme = false;

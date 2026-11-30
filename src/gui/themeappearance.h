@@ -13,6 +13,8 @@ class QPalette;
 class Settings;
 class QWidget;
 
+namespace ToolTipStyleUtils { struct PopupTheme; }
+
 namespace ThemeAppearance {
 
 struct ThemeSurfaceColors
@@ -68,6 +70,10 @@ GeneratedThemeSurfaces generatedSurfaceColors(const Settings* settings);
 QPalette paletteForThemeSurface(const QPalette& inherited, const ThemeSurfaceColors& surface);
 ThemeSurfaceColors themeSurfaceForShadeIndex(const GeneratedThemeSurfaces& surfaces, int shadeIndex);
 ThemeScrollBarColors scrollBarColorsForSurfaceIndex(const GeneratedThemeSurfaces& surfaces, int surfaceIndex);
+
+QString scrollBarStyleSheet(const ThemeScrollBarColors& colors);
+ToolTipStyleUtils::PopupTheme popupToolTipTheme(const GeneratedThemeSurfaces& surfaces);
+ToolTipStyleUtils::PopupTheme resultToolTipTheme(const GeneratedThemeSurfaces& surfaces);
 
 bool setStyleSheetIfChanged(QWidget* widget, const QString& styleSheet);
 

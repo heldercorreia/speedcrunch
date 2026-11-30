@@ -3,6 +3,7 @@
 
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
+#include "gui/mainwindowdocklayout.h"
 
 #include "core/session.h"
 #include "core/startupdiagnostics.h"
@@ -377,16 +378,16 @@ void MainWindow::syncViewMenuActionState()
     const auto dockIsVisible = [](const QDockWidget* dock) {
         return dock != nullptr && !dock->isHidden();
     };
-    const bool formulaBookVisible = dockIsVisible(m_docks.book);
-    const bool expressionPreviewVisible = dockIsVisible(m_docks.expressionPreview);
-    const bool constantsVisible = dockIsVisible(m_docks.constants);
-    const bool functionsVisible = dockIsVisible(m_docks.functions);
-    const bool unitsVisible = dockIsVisible(m_docks.units);
-    const bool historyVisible = dockIsVisible(m_docks.history);
-    const bool variablesVisible = dockIsVisible(m_docks.variables);
-    const bool userFunctionsVisible = dockIsVisible(m_docks.userFunctions);
-    const bool userUnitsVisible = dockIsVisible(m_docks.userUnits);
-    const bool bitfieldVisible = dockIsVisible(m_docks.bitField);
+    const bool formulaBookVisible = dockIsVisible(m_dockLayout->docks.book);
+    const bool expressionPreviewVisible = dockIsVisible(m_dockLayout->docks.expressionPreview);
+    const bool constantsVisible = dockIsVisible(m_dockLayout->docks.constants);
+    const bool functionsVisible = dockIsVisible(m_dockLayout->docks.functions);
+    const bool unitsVisible = dockIsVisible(m_dockLayout->docks.units);
+    const bool historyVisible = dockIsVisible(m_dockLayout->docks.history);
+    const bool variablesVisible = dockIsVisible(m_dockLayout->docks.variables);
+    const bool userFunctionsVisible = dockIsVisible(m_dockLayout->docks.userFunctions);
+    const bool userUnitsVisible = dockIsVisible(m_dockLayout->docks.userUnits);
+    const bool bitfieldVisible = dockIsVisible(m_dockLayout->docks.bitField);
     const Settings::KeypadMode keypadMode = m_widgets.keypad != nullptr
         ? m_keypadMode
         : Settings::KeypadModeDisabled;

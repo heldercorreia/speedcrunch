@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "gui/mainwindowdocklayout.h"
 #include "gui/mathpreviewlayout.h"
 
 #include <QEventLoop>
@@ -2734,13 +2735,13 @@ void TestDockLayoutUi::lone_side_dock_opens_wide_enough_for_columns()
     QVERIFY(history != nullptr);
     QVERIFY(window.tabifiedDockWidgets(history).contains(dock));
     window.resizeDocks({history}, {1}, Qt::Horizontal);
-    window.applyPendingDockSizes();
+    window.m_dockLayout->applyPendingDockSizes();
     const int tabbedWidth = history->width();
 
     action->trigger();
     QTRY_VERIFY(dock->isHidden());
     window.resizeDocks({history}, {tabbedWidth}, Qt::Horizontal);
-    window.applyPendingDockSizes();
+    window.m_dockLayout->applyPendingDockSizes();
     const int historyWidth = history->width();
     // Make a column wider than the shared area on every platform.
     list->headerItem()->setSizeHint(0, QSize(historyWidth + 1, list->header()->height()));
@@ -2834,13 +2835,13 @@ void TestDockLayoutUi::kept_window_size_handles_native_resize_requests()
     MainWindow window;
     window.setMinimumSize(700, 400);
     window.resize(900, 600);
-    window.keepWindowSize(MainWindow::KeptWindowSize::UndoOlderSizes);
+    window.m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
     // The dock grows after this earlier size, while a startup size with a
     // different height can still arrive from the compositor.
-    window.m_replacedWindowSizes = {QSize(640, 600)};
+    window.m_dockLayout->replacedWindowSizes = {QSize(640, 600)};
     if (expired)
-        window.m_keptWindowSizeDeadline = QDeadlineTimer(0);
-    QCOMPARE(window.shouldRestoreKeptWindowSize(requestedSize), restore);
+        window.m_dockLayout->keptWindowSizeDeadline = QDeadlineTimer(0);
+    QCOMPARE(window.m_dockLayout->shouldRestoreKeptWindowSize(requestedSize), restore);
 }
 
 void TestDockLayoutUi::shown_dock_keeps_window_size_from_window_system()
@@ -2988,11 +2989,11 @@ void TestDockLayoutUi::fitted_and_kept_dock_widths_apply_at_once()
     QVERIFY(fittedWidth > narrowWidth);
     // Do not run the event loop here: a size from the window system would
     // make the window remember the dock sizes again.
-    window.rememberKeptDockSizes();
+    window.m_dockLayout->rememberKeptDockSizes();
     window.resizeDocks({dock}, {narrowWidth}, Qt::Horizontal);
-    window.applyPendingDockSizes();
+    window.m_dockLayout->applyPendingDockSizes();
     QVERIFY(dock->width() < fittedWidth);
-    window.restoreKeptDockSizes();
+    window.m_dockLayout->restoreKeptDockSizes();
     QCOMPARE(dock->width(), fittedWidth);
     QCOMPARE(browser->horizontalScrollBar()->maximum(), 0);
 }

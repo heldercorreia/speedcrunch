@@ -55,7 +55,6 @@ private:
     void handleThemeSelection(QListWidget* currentList, QListWidget* otherList, QListWidgetItem* current);
     void chooseColor(ColorScheme::Role role);
 
-    static QString writableColorSchemesPath();
     void importTheme();
     void exportTheme();
 

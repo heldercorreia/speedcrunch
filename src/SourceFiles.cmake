@@ -43,6 +43,8 @@ gui/constantbrowserutils.h
 gui/constantswidget.h
 gui/customkeypaddialog.h
 gui/displayformatutils.h
+gui/dockappearance.h
+gui/dockchrome.h
 gui/dockcomboboxchevron.h
 gui/dockliststyle.h
 gui/dockwidget.h
@@ -62,6 +64,7 @@ gui/symbolfont.h
 gui/lineeditstyleutils.h
 gui/mainwindow.h
 gui/mainwindowcontrols.h
+gui/mainwindowdocklayout.h
 gui/mainwindowregistry.h
 gui/sessionpanewidgets.h
 gui/resultslotspage.h
@@ -163,8 +166,11 @@ gui/genericdock.h
 gui/keypad.cpp
 gui/keybindings.cpp
 gui/keybindingspage.cpp
+gui/dockappearance.cpp
+gui/dockchrome.cpp
 gui/mainwindow.cpp
 gui/mainwindowactions.cpp
+gui/mainwindowdocklayout.cpp
 gui/mainwindowmenus.cpp
 gui/mainwindowshortcuts.cpp
 gui/mainwindowstatusbar.cpp
@@ -566,8 +572,11 @@ gui/functionswidget.cpp
 gui/historywidget.cpp
 gui/keypad.cpp
 gui/dockcomboboxchevron.cpp
+gui/dockappearance.cpp
+gui/dockchrome.cpp
 gui/mainwindow.cpp
 gui/mainwindowactions.cpp
+gui/mainwindowdocklayout.cpp
 gui/mainwindowmenus.cpp
 gui/mainwindowshortcuts.cpp
 gui/mainwindowstatusbar.cpp

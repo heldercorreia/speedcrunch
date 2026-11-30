@@ -46,7 +46,11 @@ public:
     static bool isBuiltInName(const QString& name);
     static QVector<QString> fileSystemSearchPaths();
     static QString filePathForName(const QString& name);
-    static ColorScheme loadFromFile(const QString& path);
+    static QString writableFilePath(const QString& name);
+    static ColorScheme loadFromFile(const QString& path, bool* opened = nullptr);
+    enum class CopyResult { Copied, ReplaceFailed, CopyFailed };
+    static CopyResult copyToFile(const QString& path, const QString& destination);
+    static bool saveToFile(const QString& path, const QJsonObject& object);
     static ColorScheme loadByName(const QString& name);
     // Lookups by name are cached until the theme list is read again or this is called.
     static void clearCache();

@@ -3,6 +3,7 @@
 
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
+#include "gui/mainwindowdocklayout.h"
 
 #include "core/manualserver.h"
 #include "core/userdefinitions.h"
@@ -558,7 +559,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
         if (index < 0 || index >= zoomActions.size())
             return;
         zoomActions.at(index)->setChecked(true);
-        keepWindowSize(KeptWindowSize::UndoOlderSizes);
+        m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
         setKeypadZoom(zoomActions.at(index));
         syncViewMenuActionState();
     };

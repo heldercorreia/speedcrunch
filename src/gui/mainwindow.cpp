@@ -4,6 +4,7 @@
 
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
+#include "gui/mainwindowdocklayout.h"
 #include "gui/diagnosticsdialog.h"
 #include "core/startupdiagnostics.h"
 #include "gui/startupappearance.h"
@@ -31,6 +32,8 @@
 #include "gui/genericdock.h"
 #include "gui/constantswidget.h"
 #include "gui/customkeypaddialog.h"
+#include "gui/dockappearance.h"
+#include "gui/dockchrome.h"
 #include "gui/dockcomboboxchevron.h"
 #include "gui/dockliststyle.h"
 #include "gui/editorutils.h"
@@ -86,7 +89,6 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QCheckBox>
-#include <QFocusFrame>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QCursor>
@@ -121,8 +123,6 @@
 #include <QPixmap>
 #include <QRadioButton>
 #include <QPointer>
-#include <QProxyStyle>
-#include <QStyleFactory>
 #include <QPushButton>
 #include <QScreen>
 #include <QGuiApplication>
@@ -196,6 +196,9 @@ using ThemeAppearance::ThemeSurfaceColors;
 using ThemeAppearance::activeColorScheme;
 using ThemeAppearance::generatedSurfaceColors;
 using ThemeAppearance::paletteForThemeSurface;
+using ThemeAppearance::popupToolTipTheme;
+using ThemeAppearance::resultToolTipTheme;
+using ThemeAppearance::scrollBarStyleSheet;
 using ThemeAppearance::scrollBarColorsForSurfaceIndex;
 using ThemeAppearance::setStyleSheetIfChanged;
 using ThemeAppearance::themeSurfaceForShadeIndex;
@@ -207,43 +210,6 @@ constexpr const char* kDonateUrl = "https://www.speedcrunch.org/donate.html";
 
 bool g_restoringExtraWindows = false;
 bool g_multiWindowSpawnDone = false;
-constexpr int DockLayoutStateVersion = 1;
-
-QStringList allDockNames()
-{
-    return {QStringLiteral("BookDock"), QStringLiteral("ConstantsDock"),
-        QStringLiteral("FunctionsDock"), QStringLiteral("UnitsDock"), QStringLiteral("HistoryDock"),
-        QStringLiteral("VariablesDock"), QStringLiteral("UserFunctionsDock"),
-        QStringLiteral("UserUnitsDock"), QStringLiteral("BitfieldDock"),
-        QStringLiteral("ExpressionPreviewDock")};
-}
-
-QStringList legacyOpenDockNames(const QByteArray& state, bool* valid)
-{
-    StartupDiagnostics::Scope timing("Read legacy dock layout visibility");
-    // Let Qt read its own layout format using empty docks, without building
-    // formula pages, lists, search controls, or other application dock contents.
-    QMainWindow probe;
-    probe.setAttribute(Qt::WA_DontShowOnScreen);
-    QList<QDockWidget*> docks;
-    for (const QString& name : allDockNames()) {
-        auto* dock = new QDockWidget(&probe);
-        dock->setObjectName(name);
-        dock->setAttribute(Qt::WA_DontShowOnScreen);
-        probe.addDockWidget(Qt::RightDockWidgetArea, dock);
-        dock->hide();
-        docks.append(dock);
-    }
-    *valid = probe.restoreState(state, DockLayoutStateVersion);
-    QStringList names;
-    if (*valid) {
-        for (QDockWidget* dock : docks) {
-            if (!dock->isHidden())
-                names.append(dock->objectName());
-        }
-    }
-    return names;
-}
 
 void queueSessionSave(const Session& session, const QString& filePath)
 {
@@ -510,78 +476,10 @@ static bool canCreateNativeWindowDuringFontLoading()
     return !screens.isEmpty();
 }
 
-constexpr int kDockComboPopupHorizontalPadding = 8;
-constexpr int kDockComboPopupVerticalPadding = 6;
 
 // Theme colors keep 16 bits per channel, but stylesheets store them as
 // #rrggbb. Compare at 8 bits, so a stylesheet's copy of a theme color does
 // not count as a change.
-bool samePaletteColors(const QPalette& a, const QPalette& b)
-{
-    for (int group = 0; group < QPalette::NColorGroups; ++group) {
-        for (int role = 0; role < QPalette::NColorRoles; ++role) {
-            const QBrush& left = a.brush(QPalette::ColorGroup(group), QPalette::ColorRole(role));
-            const QBrush& right = b.brush(QPalette::ColorGroup(group), QPalette::ColorRole(role));
-            if (left.style() != Qt::SolidPattern || right.style() != Qt::SolidPattern) {
-                if (left != right)
-                    return false;
-            } else if (left.color().rgba() != right.color().rgba()) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-void setDockPaletteIfChanged(QWidget* widget, const QPalette& palette)
-{
-    const QPalette current = widget->palette();
-    // Matching colors must also keep the same explicit palette roles.
-    if (widget->testAttribute(Qt::WA_SetPalette) && samePaletteColors(current, palette)
-        && current.resolveMask() == palette.resolveMask()) {
-        StartupDiagnostics::appearanceAssignment(widget, true, false, true);
-        return;
-    }
-    StartupDiagnostics::setAppearancePalette(widget, palette);
-}
-
-ToolTipStyleUtils::PopupTheme toolTipTheme(const GeneratedThemeSurfaces& surfaces,
-                                           int backgroundShade, int outlineShade,
-                                           int cornerRadius)
-{
-    // Invalid colors leave the tooltip to the system style.
-    if (Settings::instance()->toolTipAppearance == Settings::ToolTipAppearanceSystem)
-        return {};
-    const ThemeSurfaceColors surface = themeSurfaceForShadeIndex(surfaces, backgroundShade);
-    return {surface.background, surface.foreground,
-            themeSurfaceForShadeIndex(surfaces, outlineShade).background, cornerRadius};
-}
-
-ToolTipStyleUtils::PopupTheme popupToolTipTheme(const GeneratedThemeSurfaces& surfaces)
-{
-    return toolTipTheme(surfaces, UiConfig::CompletionPopupBackgroundShade,
-                        UiConfig::CompletionPopupOutlineShade,
-                        UiConfig::CompletionPopupCornerRadius);
-}
-
-ToolTipStyleUtils::PopupTheme resultToolTipTheme(const GeneratedThemeSurfaces& surfaces)
-{
-    return toolTipTheme(surfaces, UiConfig::ResultTooltipBackgroundShade,
-                        UiConfig::ResultTooltipOutlineShade,
-                        UiConfig::ResultTooltipCornerRadius);
-}
-
-void applyDockToolTipAppearance(QWidget* dockContent, const GeneratedThemeSurfaces& surfaces)
-{
-    const ToolTipStyleUtils::PopupTheme theme = popupToolTipTheme(surfaces);
-    if (BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent))
-        bitField->setToolTipThemeColors(theme.background, theme.foreground, theme.outline,
-                                        theme.cornerRadius);
-    if (ConstantsWidget* constants = qobject_cast<ConstantsWidget*>(dockContent))
-        constants->setSummaryPopupThemeColors(theme.background, theme.foreground, theme.outline,
-                                              theme.cornerRadius);
-}
-
 void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurfaces& surfaces)
 {
     if (Settings::instance()->toolTipAppearance == Settings::ToolTipAppearanceSystem) {
@@ -616,468 +514,6 @@ void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurface
                                      surfaces.primary.foreground);
 }
 
-constexpr auto DockSeparatorNormalColorProperty = "speedcrunchDockSeparatorNormalColor";
-constexpr auto DockSeparatorActiveColorProperty = "speedcrunchDockSeparatorActiveColor";
-constexpr auto DockSeparatorBackgroundColorProperty = "speedcrunchDockSeparatorBackgroundColor";
-constexpr auto DockSeparatorStrokeWidthProperty = "speedcrunchDockSeparatorStrokeWidth";
-constexpr auto DockChromeStyleInstalledProperty = "speedcrunchDockChromeStyleInstalled";
-constexpr auto ThemedDockCheckBoxProperty = "speedcrunchThemedDockCheckBox";
-
-QVariant dockSeparatorPropertyForWidget(const QWidget* widget, const char* propertyName)
-{
-    for (const QWidget* current = widget; current != nullptr; current = current->parentWidget()) {
-        const QVariant value = current->property(propertyName);
-        if (value.isValid())
-            return value;
-    }
-    return QVariant();
-}
-
-QRect dockSeparatorStrokeRect(const QRect& separatorRect, int strokeWidth)
-{
-    QRect strokeRect = separatorRect;
-    if (strokeRect.width() > strokeRect.height()) {
-        const int height = qMax(1, strokeWidth);
-        strokeRect.setTop(strokeRect.center().y() - (height - 1) / 2);
-        strokeRect.setHeight(height);
-    } else {
-        const int width = qMax(1, strokeWidth);
-        strokeRect.setLeft(strokeRect.center().x() - (width - 1) / 2);
-        strokeRect.setWidth(width);
-    }
-    return strokeRect;
-}
-
-class DockChromeStyle : public QProxyStyle {
-public:
-    using QProxyStyle::QProxyStyle;
-
-    QIcon standardIcon(StandardPixmap iconType, const QStyleOption* option = nullptr,
-                       const QWidget* widget = nullptr) const override
-    {
-        const auto* dock = qobject_cast<const QDockWidget*>(widget);
-        if (dock != nullptr
-            && (iconType == SP_TitleBarCloseButton || iconType == SP_TitleBarNormalButton)) {
-            const auto* button = dock->findChild<QAbstractButton*>(
-                iconType == SP_TitleBarCloseButton ? QStringLiteral("qt_dockwidget_closebutton")
-                                                  : QStringLiteral("qt_dockwidget_floatbutton"),
-                Qt::FindDirectChildrenOnly);
-            // Qt refreshes these icons after style and layout changes too.
-            // Keep the themed icon instead of waiting for hover to restore it.
-            if (button != nullptr && button->property("speedcrunchDockHeaderButton").toBool())
-                return button->icon();
-        }
-        return QProxyStyle::standardIcon(iconType, option, widget);
-    }
-
-    QRect subElementRect(SubElement element, const QStyleOption* option,
-                         const QWidget* widget = nullptr) const override
-    {
-        QRect rect = QProxyStyle::subElementRect(element, option, widget);
-        if (element != SE_DockWidgetCloseButton && element != SE_DockWidgetFloatButton)
-            return rect;
-
-        const auto* dock = qobject_cast<const QDockWidget*>(widget);
-        const auto* dockOption = qstyleoption_cast<const QStyleOptionDockWidget*>(option);
-        if (dock == nullptr || dockOption == nullptr || rect.isEmpty())
-            return rect;
-        const auto* button = dock->findChild<QAbstractButton*>(
-            element == SE_DockWidgetCloseButton ? QStringLiteral("qt_dockwidget_closebutton")
-                                               : QStringLiteral("qt_dockwidget_floatbutton"),
-            Qt::FindDirectChildrenOnly);
-        if (button == nullptr || !button->property("speedcrunchDockHeaderButton").toBool())
-            return rect;
-
-        // Native styles center their own button extent. QWidget's fixed size
-        // can then change that extent without adjusting the origin. Center the
-        // actual themed button in the title area before Qt applies its geometry.
-        const QRect titleRect = dockOption->rect;
-        if (dockOption->verticalTitleBar) {
-            rect.setLeft(titleRect.left() + (titleRect.width() - button->width()) / 2);
-            rect.setWidth(button->width());
-        } else {
-            rect.setTop(titleRect.top() + (titleRect.height() - button->height()) / 2);
-            rect.setHeight(button->height());
-        }
-        return rect;
-    }
-
-    // Use the native style for the layout of menus, docks, headers and lists,
-    // and for when shortcuts are underlined, while the base style draws. Dark
-    // mode on Windows 10 draws with Fusion, but should not move anything.
-    // Takes ownership.
-    void setLayoutStyle(QStyle* style)
-    {
-        m_layoutStyle = style;
-        if (style == nullptr)
-            return;
-        style->setParent(this);
-        // The Windows styles show shortcut underlines after Alt is pressed.
-        // They follow Alt with an application event filter.
-        qApp->installEventFilter(style);
-    }
-
-    int pixelMetric(PixelMetric metric, const QStyleOption* option = nullptr,
-                    const QWidget* widget = nullptr) const override
-    {
-        if (m_layoutStyle && usesLayoutStyle(metric))
-            return m_layoutStyle->pixelMetric(metric, option, widget);
-        return QProxyStyle::pixelMetric(metric, option, widget);
-    }
-
-    int styleHint(StyleHint hint, const QStyleOption* option = nullptr, const QWidget* widget = nullptr,
-                  QStyleHintReturn* returnData = nullptr) const override
-    {
-        if (m_layoutStyle && usesLayoutStyle(hint))
-            return m_layoutStyle->styleHint(hint, option, widget, returnData);
-        return QProxyStyle::styleHint(hint, option, widget, returnData);
-    }
-
-    QSize sizeFromContents(ContentsType type, const QStyleOption* option, const QSize& size,
-                           const QWidget* widget = nullptr) const override
-    {
-        const bool layout = m_layoutStyle
-            && (type == CT_MenuBar || type == CT_MenuBarItem || type == CT_MenuItem
-                || type == CT_HeaderSection || type == CT_ItemViewItem);
-        const QSize result = layout ? m_layoutStyle->sizeFromContents(type, option, size, widget)
-                                    : QProxyStyle::sizeFromContents(type, option, size, widget);
-        // This application-wide proxy also sizes themed menu items.
-        return type == CT_MenuItem ? MenuStyle::themedItemSize(option, size, result, widget) : result;
-    }
-
-    void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
-                     const QWidget* widget = nullptr) const override
-    {
-#ifdef Q_OS_MACOS
-        if (element == CE_FocusFrame && MacLineEditStyle::drawFocusFrame(option, painter, widget))
-            return;
-        if (element == CE_FocusFrame && drawMirroredMacFocusRing(option, painter, widget))
-            return;
-#endif
-        if (element == CE_CheckBox && widget && widget->property(ThemedDockCheckBoxProperty).toBool()) {
-            if (const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option)) {
-                drawDockCheckBox(button, painter, widget);
-                return;
-            }
-        }
-        QProxyStyle::drawControl(element, option, painter, widget);
-    }
-
-    void drawPrimitive(PrimitiveElement element,
-                       const QStyleOption* option,
-                       QPainter* painter,
-                       const QWidget* widget = nullptr) const override
-    {
-#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-        // The Windows 11 style draws bright frames around our own separators.
-        if (element == PE_FrameStatusBarItem && widget != nullptr
-            && qobject_cast<const QStatusBar*>(widget->parentWidget())
-            && Settings::instance()->statusBarAppearance == Settings::StatusBarAppearanceSystem
-            && baseStyle()->objectName().compare(QLatin1String("windows11"), Qt::CaseInsensitive) == 0
-            && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark) {
-            return;
-        }
-#endif
-#ifdef Q_OS_MACOS
-        if (MacLineEditStyle::drawPrimitive(baseStyle(), element, option, painter, widget))
-            return;
-        if (drawMacIndicator(element, option, painter, widget))
-            return;
-#endif
-        if (element != PE_IndicatorDockWidgetResizeHandle || option == nullptr || widget == nullptr) {
-            QProxyStyle::drawPrimitive(element, option, painter, widget);
-            return;
-        }
-
-        const QColor normalColor = dockSeparatorPropertyForWidget(widget, DockSeparatorNormalColorProperty).value<QColor>();
-        const QColor activeColor = dockSeparatorPropertyForWidget(widget, DockSeparatorActiveColorProperty).value<QColor>();
-        if (!normalColor.isValid() || !activeColor.isValid()) {
-            QProxyStyle::drawPrimitive(element, option, painter, widget);
-            return;
-        }
-
-        const QColor backgroundColor = dockSeparatorPropertyForWidget(widget, DockSeparatorBackgroundColorProperty).value<QColor>();
-        if (backgroundColor.isValid())
-            painter->fillRect(option->rect, backgroundColor);
-
-        const QVariant strokeWidth = dockSeparatorPropertyForWidget(widget, DockSeparatorStrokeWidthProperty);
-        const QRect strokeRect = dockSeparatorStrokeRect(option->rect,
-            strokeWidth.isValid() ? strokeWidth.toInt() : UiConfig::DockSplitterStrokeWidth);
-        const QPoint cursorPosition = widget->mapFromGlobal(QCursor::pos());
-        const bool cursorOverStroke = strokeRect.contains(cursorPosition);
-        const bool active = option->state.testFlag(State_MouseOver)
-            || option->state.testFlag(State_Sunken)
-            || cursorOverStroke;
-        painter->fillRect(strokeRect, active ? activeColor : normalColor);
-    }
-
-private:
-#ifdef Q_OS_MACOS
-    bool usesMacStyle() const
-    {
-        return baseStyle()->name().compare(QLatin1String("macos"), Qt::CaseInsensitive) == 0;
-    }
-
-    // The macOS style draws a native check box or radio button at the origin
-    // of the widget and ignores where the indicator should be. Left-to-right
-    // check boxes have their indicator there anyway. Right-to-left check boxes
-    // have it on the right, and item views have one in each row, so their
-    // indicators would cover other things. Draw the indicator at the origin of
-    // a pixmap, and put the pixmap where the indicator belongs.
-    bool drawMacIndicator(PrimitiveElement element, const QStyleOption* option, QPainter* painter,
-                          const QWidget* widget) const
-    {
-        if ((element != PE_IndicatorCheckBox && element != PE_IndicatorRadioButton
-             && element != PE_IndicatorItemViewItemCheck)
-            || option == nullptr || option->rect.isEmpty() || !usesMacStyle()) {
-            return false;
-        }
-        const bool mirrored = element != PE_IndicatorItemViewItemCheck
-            && option->direction == Qt::RightToLeft;
-        if (option->rect.topLeft().isNull() && !mirrored)
-            return false;
-
-        const qreal ratio = painter->device() != nullptr ? painter->device()->devicePixelRatio()
-                                                         : qApp->devicePixelRatio();
-        QPixmap pixmap(option->rect.size() * ratio);
-        pixmap.setDevicePixelRatio(ratio);
-        pixmap.fill(Qt::transparent);
-        {
-            QPainter pixmapPainter(&pixmap);
-            const auto drawAtOrigin = [&](auto copy) {
-                copy.rect.moveTopLeft(QPoint());
-                baseStyle()->drawPrimitive(element, &copy, &pixmapPainter, widget);
-            };
-            if (const auto* button = qstyleoption_cast<const QStyleOptionButton*>(option))
-                drawAtOrigin(*button);
-            else if (const auto* item = qstyleoption_cast<const QStyleOptionViewItem*>(option))
-                drawAtOrigin(*item);
-            else
-                drawAtOrigin(*option);
-        }
-
-        QPointF position = option->rect.topLeft();
-        if (mirrored) {
-            // The style draws the box at the leading edge of the indicator,
-            // with a margin to the left. Mirror that margin too, so the box
-            // sits where the mirrored focus ring expects it.
-            const QImage image = pixmap.toImage();
-            int first = image.width();
-            int last = -1;
-            for (int x = 0; x < image.width(); ++x) {
-                for (int y = 0; y < image.height(); ++y) {
-                    if (qAlpha(image.pixel(x, y)) != 0) {
-                        first = qMin(first, x);
-                        last = x;
-                        break;
-                    }
-                }
-            }
-            if (last >= first)
-                position.rx() += ((image.width() - 1 - last) - first) / ratio;
-        }
-        painter->drawPixmap(position, pixmap);
-        return true;
-    }
-
-    // The macOS style draws the focus ring of a check box or radio button at
-    // the left, where its indicator is from left to right. Mirror it for a
-    // right-to-left button, whose indicator is on the right.
-    bool drawMirroredMacFocusRing(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
-    {
-        const auto* focusFrame = qobject_cast<const QFocusFrame*>(widget);
-        const QWidget* button = focusFrame != nullptr ? focusFrame->widget() : nullptr;
-        if (option == nullptr || button == nullptr || button->layoutDirection() != Qt::RightToLeft
-            || (qobject_cast<const QCheckBox*>(button) == nullptr
-                && qobject_cast<const QRadioButton*>(button) == nullptr)
-            || !usesMacStyle()) {
-            return false;
-        }
-        painter->save();
-        painter->translate(option->rect.left() + option->rect.right() + 1, 0);
-        painter->scale(-1, 1);
-        QProxyStyle::drawControl(CE_FocusFrame, option, painter, widget);
-        painter->restore();
-        return true;
-    }
-#endif
-
-    void drawDockCheckBox(const QStyleOptionButton* option, QPainter* painter, const QWidget* widget) const
-    {
-        const QColor foreground = option->palette.color(QPalette::WindowText);
-        const QColor background = option->palette.color(QPalette::Window);
-        const bool checked = option->state.testFlag(State_On);
-        const QRect indicator = subElementRect(SE_CheckBoxIndicator, option, widget);
-        const int size = std::min({indicator.width(), indicator.height(), UiConfig::DockCheckBoxSize});
-        const QRectF box = QRectF(alignedRect(option->direction, Qt::AlignLeading | Qt::AlignVCenter,
-                                            QSize(size, size), indicator))
-                               .adjusted(0.75, 0.75, -0.75, -0.75);
-
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(QPen(foreground, 1.5));
-        painter->setBrush(checked ? foreground : background);
-        painter->drawRoundedRect(box, 3, 3);
-        if (checked) {
-            QPainterPath checkMark;
-            checkMark.moveTo(box.left() + box.width() * 0.24, box.top() + box.height() * 0.51);
-            checkMark.lineTo(box.left() + box.width() * 0.43, box.top() + box.height() * 0.70);
-            checkMark.lineTo(box.left() + box.width() * 0.77, box.top() + box.height() * 0.32);
-            painter->setPen(QPen(background, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            painter->strokePath(checkMark, painter->pen());
-        }
-        painter->restore();
-
-        int flags = visualAlignment(option->direction, Qt::AlignLeading | Qt::AlignVCenter)
-            | Qt::TextShowMnemonic;
-        if (!styleHint(SH_UnderlineShortcut, option, widget))
-            flags |= Qt::TextHideMnemonic;
-        drawItemText(painter, subElementRect(SE_CheckBoxContents, option, widget), flags,
-                     option->palette, option->state.testFlag(State_Enabled),
-                     option->text, QPalette::WindowText);
-
-        if (option->state.testFlag(State_HasFocus)) {
-            QStyleOptionFocusRect focus;
-            focus.initFrom(widget);
-            focus.rect = subElementRect(SE_CheckBoxFocusRect, option, widget);
-            focus.backgroundColor = background;
-            drawPrimitive(PE_FrameFocusRect, &focus, painter, widget);
-        }
-    }
-
-    static bool usesLayoutStyle(PixelMetric metric)
-    {
-        switch (metric) {
-        case PM_MenuBarItemSpacing:
-        case PM_MenuBarHMargin:
-        case PM_MenuBarVMargin:
-        case PM_MenuBarPanelWidth:
-        case PM_MenuHMargin:
-        case PM_MenuVMargin:
-        case PM_MenuPanelWidth:
-        case PM_SubMenuOverlap:
-        case PM_DockWidgetSeparatorExtent:
-        case PM_DockWidgetFrameWidth:
-        case PM_DockWidgetHandleExtent:
-        case PM_DockWidgetTitleMargin:
-        case PM_DockWidgetTitleBarButtonMargin:
-        case PM_TitleBarHeight:
-        case PM_HeaderMargin:
-        case PM_ListViewIconSize:
-        case PM_ScrollBarExtent:
-        case PM_ScrollView_ScrollBarSpacing:
-        case PM_SplitterWidth:
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    static bool usesLayoutStyle(StyleHint hint)
-    {
-        switch (hint) {
-        case SH_UnderlineShortcut:
-        case SH_MainWindow_SpaceBelowMenuBar:
-        case SH_Menu_AllowActiveAndDisabled:
-        case SH_Menu_SupportsSections:
-        case SH_Menu_SubMenuPopupDelay:
-        case SH_Menu_SubMenuSloppyCloseTimeout:
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    QPointer<QStyle> m_layoutStyle;
-};
-
-QStyle* applicationBaseStyle()
-{
-    QStyle* style = QApplication::style();
-    while (auto* proxy = qobject_cast<QProxyStyle*>(style))
-        style = proxy->baseStyle();
-    return style;
-}
-
-// The style Qt chose for the platform, before any dark mode replacement.
-QString& nativeBaseStyleName()
-{
-    static QString name;
-    return name;
-}
-
-// Windows 10 uses the Vista style, which draws light native controls. In dark
-// mode Qt keeps its palette light, so dialogs keep light contents and title
-// bars. Fusion can draw dark controls, so use it while the mode is dark.
-QString wantedBaseStyleName()
-{
-#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    // A contrast theme reports no color scheme and keeps the native style.
-    if (nativeBaseStyleName().compare(QLatin1String("windowsvista"), Qt::CaseInsensitive) == 0
-        && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark) {
-        return QStringLiteral("fusion");
-    }
-#endif
-    return nativeBaseStyleName();
-}
-
-// The Fusion style that replaced the native style for dark mode, if any.
-QPointer<QStyle>& darkModeBaseStyle()
-{
-    static QPointer<QStyle> style;
-    return style;
-}
-
-void ensureApplicationStyle()
-{
-    if (nativeBaseStyleName().isEmpty())
-        nativeBaseStyleName() = applicationBaseStyle()->objectName();
-    const bool installed = QApplication::style()->property(DockChromeStyleInstalledProperty).toBool();
-    // Replace only the native style or our own Fusion, never a chosen style.
-    const QStyle* currentBase = applicationBaseStyle();
-    const bool replaceable = currentBase == darkModeBaseStyle().data()
-        || currentBase->objectName().compare(nativeBaseStyleName(), Qt::CaseInsensitive) == 0;
-    const QString wantedBase = replaceable ? wantedBaseStyleName() : currentBase->objectName();
-    const bool switchBase = currentBase->objectName().compare(wantedBase, Qt::CaseInsensitive) != 0;
-    if (installed && !switchBase)
-        return;
-
-    StartupDiagnostics::AppearanceScope timing("Install dock chrome style", qApp);
-    timing.observeInputs("installed", []() {
-        return StartupDiagnostics::appearanceInputs({
-            QApplication::style()->property(DockChromeStyleInstalledProperty).toBool()});
-    });
-
-    QStyle* base = QApplication::style();
-    if (switchBase) {
-        QStyle* created = QStyleFactory::create(wantedBase);
-        if (created == nullptr && installed)
-            return;
-        if (created != nullptr) {
-            base = created;
-            darkModeBaseStyle() = wantedBase == nativeBaseStyleName() ? nullptr : created;
-        }
-    }
-    auto* style = new DockChromeStyle(base);
-    style->setProperty(DockChromeStyleInstalledProperty, true);
-    // Fusion replaces the native style only to draw dark mode. Keep the
-    // native layout, so changing the mode moves nothing.
-    if (base == darkModeBaseStyle().data())
-        style->setLayoutStyle(QStyleFactory::create(nativeBaseStyleName()));
-    QApplication::setStyle(style);
-    UiLanguageFont::reapplyAfterStyleChange();
-
-#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    // Follow System can turn dark mode on or off while SpeedCrunch runs.
-    static bool following = false;
-    if (!following) {
-        following = true;
-        QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, qApp,
-                         []() { ensureApplicationStyle(); }, Qt::QueuedConnection);
-    }
-#endif
-}
-
 QString splitterStyleSheet(const QColor& normal, const QColor& active)
 {
     return QStringLiteral(
@@ -1092,834 +528,6 @@ QString splitterHandleStyleSheet(const QColor& normal, const QColor& active)
         "QSplitterHandle { background-color: %1; }"
         "QSplitterHandle:hover, QSplitterHandle:pressed { background-color: %2; }")
         .arg(normal.name(), active.name());
-}
-
-QString scrollBarStyleSheet(const ThemeScrollBarColors& colors)
-{
-    return QStringLiteral(
-        "QScrollBar:vertical {"
-        " background: %1; border: 0; margin: 0; width: 10px;"
-        "}"
-        "QScrollBar:horizontal {"
-        " background: %1; border: 0; margin: 0; height: 10px;"
-        "}"
-        "QScrollBar::handle:vertical, QScrollBar::handle:horizontal {"
-        " background: %2; border: 0; border-radius: 4px; min-height: 20px; min-width: 20px;"
-        "}"
-        "QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {"
-        " background: %3;"
-        "}"
-        "QScrollBar::handle:vertical:pressed, QScrollBar::handle:horizontal:pressed {"
-        " background: %4;"
-        "}"
-        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,"
-        "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {"
-        " background: %1; border: 0; width: 0; height: 0;"
-        "}"
-        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical,"
-        "QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {"
-        " background: %1;"
-        "}")
-        .arg(colors.track.name(),
-             colors.thumb.name(),
-             colors.hoverThumb.name(),
-             colors.pressedThumb.name());
-}
-
-void saveNativeDockSurface(QWidget* widget);
-void restoreNativeDockSurface(QWidget* widget, bool forceNativePolish = true);
-
-void applyScrollCornerColorToScrollArea(QAbstractScrollArea* area, const QColor& color)
-{
-    if (area == nullptr || !color.isValid())
-        return;
-
-    QWidget* corner = area->cornerWidget();
-    if (corner == nullptr) {
-        corner = new QWidget(area);
-        area->setCornerWidget(corner);
-    }
-    saveNativeDockSurface(corner);
-
-    QPalette palette = corner->palette();
-    for (const QPalette::ColorGroup group : {QPalette::Active,
-                                             QPalette::Inactive,
-                                             QPalette::Disabled}) {
-        palette.setColor(group, QPalette::Window, color);
-        palette.setColor(group, QPalette::Base, color);
-        palette.setColor(group, QPalette::Button, color);
-    }
-    StartupDiagnostics::setAppearancePalette(corner, palette);
-    corner->setAutoFillBackground(true);
-    corner->setAttribute(Qt::WA_StyledBackground, true);
-    setStyleSheetIfChanged(corner, QStringLiteral("QWidget { background-color: %1; border: 0; }")
-                              .arg(color.name()));
-}
-
-void applyScrollBarColorsToScrollArea(QAbstractScrollArea* area, const ThemeScrollBarColors& colors)
-{
-    if (area == nullptr)
-        return;
-
-    const QString styleSheet = scrollBarStyleSheet(colors);
-    if (QScrollBar* bar = area->verticalScrollBar())
-        setStyleSheetIfChanged(bar, styleSheet);
-    if (QScrollBar* bar = area->horizontalScrollBar())
-        setStyleSheetIfChanged(bar, styleSheet);
-    applyScrollCornerColorToScrollArea(area, colors.track);
-}
-
-QIcon dockTitleButtonIcon(bool isCloseButton, const QColor& fill, const QColor& foreground)
-{
-    const auto pixmapForScale = [isCloseButton, &fill, &foreground](qreal scale) {
-        constexpr int logicalSize = 18;
-        const int physicalSize = qRound(logicalSize * scale);
-        QPixmap pixmap(physicalSize, physicalSize);
-        pixmap.setDevicePixelRatio(scale);
-        pixmap.fill(Qt::transparent);
-
-        QPainter painter(&pixmap);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(fill);
-        painter.drawEllipse(QRectF(0.5, 0.5, 17.0, 17.0));
-
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(foreground, 1.35, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        if (isCloseButton) {
-            painter.drawLine(QPointF(6.5, 6.5), QPointF(11.5, 11.5));
-            painter.drawLine(QPointF(11.5, 6.5), QPointF(6.5, 11.5));
-        } else {
-            painter.drawRect(QRectF(6.5, 6.5, 5.0, 5.0));
-        }
-        return pixmap;
-    };
-
-    QIcon icon;
-    icon.addPixmap(pixmapForScale(1.0));
-    icon.addPixmap(pixmapForScale(2.0));
-    icon.addPixmap(pixmapForScale(3.0));
-    return icon;
-}
-
-void applyDockTitleButtonIcon(QAbstractButton* button, bool hovered)
-{
-    if (button == nullptr)
-        return;
-
-    const bool closeButton =
-        button->property("speedcrunchDockHeaderCloseButton").toBool();
-    const QColor fill =
-        button->property(hovered
-                             ? "speedcrunchDockHeaderButtonHoverFill"
-                             : "speedcrunchDockHeaderButtonFill").value<QColor>();
-    const QColor foreground =
-        button->property(hovered
-                             ? "speedcrunchDockHeaderButtonHoverForeground"
-                             : "speedcrunchDockHeaderButtonForeground").value<QColor>();
-    button->setIcon(dockTitleButtonIcon(closeButton, fill, foreground));
-}
-
-void applyDockSearchClearButtonIcon(QLineEdit* searchBox,
-                                    const GeneratedThemeSurfaces& surfaces,
-                                    bool focused)
-{
-    if (searchBox == nullptr)
-        return;
-
-    const ThemeSurfaceColors clearButtonSurface = focused
-        ? surfaces.primary
-        : themeSurfaceForShadeIndex(surfaces, UiConfig::DockTextInputOutlineShade);
-    LineEditStyleUtils::applyClearButtonColors(searchBox, clearButtonSurface.background,
-                                              clearButtonSurface.foreground);
-}
-
-void applyDockSearchClearButtonIcon(QLineEdit* searchBox,
-                                    const GeneratedThemeSurfaces& surfaces)
-{
-    applyDockSearchClearButtonIcon(searchBox, surfaces, searchBox != nullptr && searchBox->hasFocus());
-}
-
-void applySurfaceToLabel(QLabel* label, const ThemeSurfaceColors& surface)
-{
-    if (label == nullptr)
-        return;
-
-    setDockPaletteIfChanged(label, paletteForThemeSurface(label->palette(), surface));
-    setStyleSheetIfChanged(label, QStringLiteral(
-        "QLabel { background-color: %1; color: %2; }")
-                             .arg(surface.background.name(),
-                                  surface.foreground.name()));
-}
-
-void applyNoMatchLabelSurface(QAbstractItemView* view, const ThemeSurfaceColors& surface)
-{
-    if (view == nullptr || view->viewport() == nullptr)
-        return;
-
-    for (QLabel* label : view->viewport()->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
-        if (!label->property("dockListNoMatchLabel").toBool())
-            continue;
-        setDockPaletteIfChanged(label, paletteForThemeSurface(label->palette(), surface));
-        setStyleSheetIfChanged(label, QStringLiteral("QLabel { background: transparent; color: %1; }")
-                                 .arg(surface.foreground.name()));
-    }
-}
-
-bool isStructuralDockBackgroundWidget(QWidget* widget)
-{
-    if (widget == nullptr || widget->window()->windowType() == Qt::Popup)
-        return false;
-    if (qobject_cast<QAbstractButton*>(widget)
-        || qobject_cast<QAbstractScrollArea*>(widget)
-        || qobject_cast<QComboBox*>(widget)
-        || qobject_cast<QHeaderView*>(widget)
-        || qobject_cast<QLabel*>(widget)
-        || qobject_cast<QLineEdit*>(widget)
-        || qobject_cast<QMenu*>(widget)
-        || qobject_cast<QScrollBar*>(widget)
-        || qobject_cast<BitFieldWidget*>(widget)
-        || dynamic_cast<DockComboBoxChevron*>(widget)) {
-        return false;
-    }
-    if (qobject_cast<QAbstractScrollArea*>(widget->parentWidget()))
-        return false;
-    return true;
-}
-
-void applySurfaceToStructuralDockWidget(QWidget* widget, const ThemeSurfaceColors& surface)
-{
-    if (!isStructuralDockBackgroundWidget(widget))
-        return;
-
-    setDockPaletteIfChanged(widget, paletteForThemeSurface(widget->palette(), surface));
-    widget->setAutoFillBackground(true);
-    widget->setAttribute(Qt::WA_StyledBackground, true);
-    // Dock containers share their stylesheet with child menus. Limit these
-    // colors to the structural surfaces so the menu setting controls popups.
-    widget->setProperty("speedcrunchDockSurface", true);
-    setStyleSheetIfChanged(widget, QStringLiteral(
-        "QWidget[speedcrunchDockSurface=\"true\"] { background-color: %1; color: %2; }")
-                              .arg(surface.background.name(),
-                                   surface.foreground.name()));
-}
-
-void applySurfaceToContainingRow(QWidget* root, QWidget* item, const ThemeSurfaceColors& surface)
-{
-    if (root == nullptr || item == nullptr)
-        return;
-
-    QList<QWidget*> candidates = root->findChildren<QWidget*>();
-    candidates.prepend(root);
-    for (QWidget* candidate : candidates) {
-        QLayout* layout = candidate->layout();
-        if (layout == nullptr || layout->indexOf(item) < 0)
-            continue;
-
-        applySurfaceToStructuralDockWidget(candidate, surface);
-        for (int index = 0; index < layout->count(); ++index) {
-            applySurfaceToLabel(qobject_cast<QLabel*>(layout->itemAt(index)->widget()), surface);
-        }
-        return;
-    }
-}
-
-bool isComboBoxPopupView(const QAbstractItemView* view, const QList<QComboBox*>& comboBoxes)
-{
-    for (const QComboBox* comboBox : comboBoxes) {
-        if (comboBox->view() == view || comboBox->isAncestorOf(view))
-            return true;
-    }
-    return false;
-}
-
-void updateDockSystemTabCursor(QTabBar* tabBar, const QPoint& pos)
-{
-    if (tabBar == nullptr)
-        return;
-
-    tabBar->setCursor(tabBar->tabAt(pos) >= 0
-                          ? Qt::PointingHandCursor
-                          : Qt::ArrowCursor);
-}
-
-void applyDockChromeAppearance(MainWindow* owner,
-                               QDockWidget* dock,
-                               const GeneratedThemeSurfaces& surfaces,
-                               bool forceNativePolish)
-{
-    if (dock == nullptr)
-        return;
-
-    StartupDiagnostics::AppearanceScope timing("Apply dock chrome appearance", dock);
-    StartupDiagnostics::observeAppearanceSettings(timing);
-
-    saveNativeDockSurface(dock);
-    QList<QAbstractButton*> titleButtons;
-    for (QAbstractButton* button : dock->findChildren<QAbstractButton*>(
-             QString(), Qt::FindDirectChildrenOnly)) {
-        if (button->objectName() != QLatin1String("qt_dockwidget_closebutton")
-            && button->objectName() != QLatin1String("qt_dockwidget_floatbutton"))
-            continue;
-        saveNativeDockSurface(button);
-        if (!button->property("speedcrunchNativeDockHeaderButton").isValid()) {
-            const QVariantList state {button->minimumSize(), button->maximumSize(), button->iconSize(),
-                                      QVariant::fromValue(button->cursor()), button->hasMouseTracking(),
-                                      button->testAttribute(Qt::WA_Hover)};
-            button->setProperty("speedcrunchNativeDockHeaderButton", state);
-        }
-        titleButtons.append(button);
-    }
-    if (Settings::instance()->dockAppearance == Settings::DockAppearanceSystem) {
-        for (QAbstractButton* button : titleButtons) {
-            button->setProperty("speedcrunchDockHeaderButton", false);
-            if (owner != nullptr)
-                button->removeEventFilter(owner);
-            restoreNativeDockSurface(button, forceNativePolish);
-            const QVariantList state = button->property("speedcrunchNativeDockHeaderButton").toList();
-            button->setMinimumSize(state.at(0).toSize());
-            button->setMaximumSize(state.at(1).toSize());
-            button->setIconSize(state.at(2).toSize());
-            button->setCursor(state.at(3).value<QCursor>());
-            button->setMouseTracking(state.at(4).toBool());
-            button->setAttribute(Qt::WA_Hover, state.at(5).toBool());
-        }
-        restoreNativeDockSurface(dock, forceNativePolish);
-        // Some system styles leave the title background transparent. Fill the
-        // dock with its system palette so the main window theme cannot show through.
-        dock->setAutoFillBackground(true);
-        // Let Qt refresh native title icons and layout for the current dock state.
-        QEvent styleChange(QEvent::StyleChange);
-        QCoreApplication::sendEvent(dock, &styleChange);
-        dock->updateGeometry();
-        dock->update();
-        return;
-    }
-
-    const ThemeSurfaceColors titleButton =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockHeaderButtonFillShade);
-    const ThemeSurfaceColors titleButtonHover =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockHeaderButtonHoverFillShade);
-    setDockPaletteIfChanged(dock, paletteForThemeSurface(dock->palette(), surfaces.headersAndBorders));
-    const bool styleChanged = setStyleSheetIfChanged(dock, QStringLiteral(
-        "QDockWidget {"
-        " color: %2;"
-        "}"
-        "QDockWidget::title {"
-        " background-color: %1; color: %2; padding: 5px 4px;"
-        "}"
-        "QDockWidget::close-button, QDockWidget::float-button {"
-        " background-color: transparent; border: none; padding: 0px;"
-        " width: 18px; height: 18px;"
-        "}"
-        "QAbstractButton#qt_dockwidget_closebutton,"
-        "QAbstractButton#qt_dockwidget_floatbutton {"
-        " background-color: %3; color: %4;"
-        " border: none; border-radius: 9px; padding: 0px;"
-        " min-width: 18px; max-width: 18px;"
-        " min-height: 18px; max-height: 18px;"
-        "}"
-        "QAbstractButton#qt_dockwidget_closebutton:hover,"
-        "QAbstractButton#qt_dockwidget_floatbutton:hover {"
-        " background-color: %5; color: %6;"
-        "}")
-                            .arg(surfaces.headersAndBorders.background.name(),
-                                 surfaces.headersAndBorders.foreground.name(),
-                                 titleButton.background.name(),
-                                 titleButton.foreground.name(),
-                                 titleButtonHover.background.name(),
-                                 titleButtonHover.foreground.name()));
-    if (styleChanged) {
-        dock->style()->unpolish(dock);
-        dock->style()->polish(dock);
-        dock->setWindowTitle(dock->windowTitle());
-        dock->update();
-    }
-    for (QAbstractButton* button : titleButtons) {
-        const bool closeButton = button->objectName() == QLatin1String("qt_dockwidget_closebutton");
-        button->setProperty("speedcrunchDockHeaderButton", true);
-        button->setProperty("speedcrunchDockHeaderCloseButton", closeButton);
-        button->setProperty("speedcrunchDockHeaderButtonFill", titleButton.background);
-        button->setProperty("speedcrunchDockHeaderButtonForeground", titleButton.foreground);
-        button->setProperty("speedcrunchDockHeaderButtonHoverFill", titleButtonHover.background);
-        button->setProperty("speedcrunchDockHeaderButtonHoverForeground",
-                            titleButtonHover.foreground);
-        if (owner != nullptr)
-            button->installEventFilter(owner);
-        button->setCursor(Qt::PointingHandCursor);
-        button->setMouseTracking(true);
-        button->setAttribute(Qt::WA_Hover, true);
-        button->setFixedSize(QSize(18, 18));
-        button->setIconSize(QSize(18, 18));
-        setStyleSheetIfChanged(button, QStringLiteral(
-            "QAbstractButton {"
-            " background-color: %1; color: %2;"
-            " border: none; border-radius: 9px; padding: 0px;"
-            " min-width: 18px; max-width: 18px;"
-            " min-height: 18px; max-height: 18px;"
-            "}"
-            "QAbstractButton:hover {"
-            " background-color: %3; color: %4;"
-            "}").arg(titleButton.background.name(),
-                     titleButton.foreground.name(),
-                     titleButtonHover.background.name(),
-                     titleButtonHover.foreground.name()));
-        setDockPaletteIfChanged(button, paletteForThemeSurface(button->palette(), titleButton));
-        applyDockTitleButtonIcon(button, button->underMouse());
-    }
-}
-
-void saveNativeDockSurface(QWidget* widget)
-{
-    // Keep frame and background settings before the first theme application.
-    if (widget->property("speedcrunchNativeDockSurface").isValid())
-        return;
-    QVariantList state {widget->styleSheet(), widget->autoFillBackground(),
-                        widget->testAttribute(Qt::WA_StyledBackground)};
-    if (QFrame* frame = qobject_cast<QFrame*>(widget)) {
-        state << int(frame->frameShape()) << int(frame->frameShadow())
-              << frame->lineWidth() << frame->midLineWidth();
-    }
-    widget->setProperty("speedcrunchNativeDockSurface", state);
-    if (QAbstractButton* button = qobject_cast<QAbstractButton*>(widget))
-        button->setProperty("speedcrunchNativeDockIcon", button->icon());
-    if (QLineEdit* edit = qobject_cast<QLineEdit*>(widget)) {
-        for (QAction* action : edit->actions())
-            action->setProperty("speedcrunchNativeDockIcon", action->icon());
-    }
-}
-
-void restoreNativeDockSurface(QWidget* widget, bool forceNativePolish)
-{
-    const QVariantList state = widget->property("speedcrunchNativeDockSurface").toList();
-    if (state.size() < 3)
-        return;
-    if (widget->property(ThemedDockCheckBoxProperty).isValid())
-        widget->setProperty(ThemedDockCheckBoxProperty, QVariant());
-    const QString styleSheet = widget->property("dockListNoMatchLabel").toBool()
-        ? QStringLiteral("QLabel { background: transparent; }") : state.at(0).toString();
-    const bool styleSheetChanged = setStyleSheetIfChanged(widget, styleSheet);
-    bool needsPolish = forceNativePolish || styleSheetChanged;
-    if (!needsPolish) {
-        const QPointer<QStyle> lastPolishedStyle =
-            widget->property("speedcrunchNativeDockPolishedStyle").value<QPointer<QStyle>>();
-        const QVariant sourcePalette = widget->property("speedcrunchNativeDockSourcePalette");
-        const QVariant restoredPalette = widget->property("speedcrunchNativeDockRestoredPalette");
-        // Stylesheets can alter native palette roles during polish.
-        needsPolish = lastPolishedStyle != widget->style()
-            || !sourcePalette.isValid() || !restoredPalette.isValid()
-            || sourcePalette.value<QPalette>() != MenuStyle::systemPalette(widget)
-            || widget->palette() != restoredPalette.value<QPalette>();
-    }
-    if (needsPolish) {
-        StartupDiagnostics::Scope timing("Restore native dock style");
-        widget->style()->unpolish(widget);
-        const QPalette nativePalette = MenuStyle::systemPalette(widget);
-        StartupDiagnostics::setAppearancePalette(widget, nativePalette);
-        widget->style()->polish(widget);
-        widget->setProperty("speedcrunchNativeDockSourcePalette", nativePalette);
-    } else {
-        StartupDiagnostics::appearanceAssignment(widget, true, false, true);
-    }
-    widget->setAutoFillBackground(state.at(1).toBool());
-    widget->setAttribute(Qt::WA_StyledBackground, state.at(2).toBool());
-    if (QFrame* frame = qobject_cast<QFrame*>(widget)) {
-        if (state.size() == 7) {
-            frame->setFrameShape(static_cast<QFrame::Shape>(state.at(3).toInt()));
-            frame->setFrameShadow(static_cast<QFrame::Shadow>(state.at(4).toInt()));
-            frame->setLineWidth(state.at(5).toInt());
-            frame->setMidLineWidth(state.at(6).toInt());
-        }
-    }
-    if (QAbstractButton* button = qobject_cast<QAbstractButton*>(widget))
-        button->setIcon(button->property("speedcrunchNativeDockIcon").value<QIcon>());
-    for (const char* property : {"dockListHoverBackground", "dockListHoverForeground",
-                                 "dockListActiveSelectionBackground", "dockListActiveSelectionForeground",
-                                 "dockListInactiveSelectionBackground", "dockListInactiveSelectionForeground"})
-        widget->setProperty(property, QVariant());
-    if (ThemedLineEdit* edit = dynamic_cast<ThemedLineEdit*>(widget))
-        edit->setCursorColor(QColor());
-    if (QLineEdit* edit = qobject_cast<QLineEdit*>(widget)) {
-        for (QAction* action : edit->actions())
-            action->setIcon(action->property("speedcrunchNativeDockIcon").value<QIcon>());
-    }
-    if (needsPolish) {
-        widget->setProperty("speedcrunchNativeDockPolishedStyle",
-                            QVariant::fromValue(QPointer<QStyle>(widget->style())));
-        widget->setProperty("speedcrunchNativeDockRestoredPalette", widget->palette());
-    }
-    widget->update();
-}
-
-void alignDockSearchRow(QWidget* content)
-{
-    QLineEdit* search = content->findChild<QLineEdit*>();
-    if (!search || !search->parentWidget()->layout())
-        return;
-
-    const auto combos = content->findChildren<QComboBox*>();
-    if (combos.isEmpty())
-        return;
-    int bottomInset = 0;
-    for (QComboBox* combo : combos) {
-        QStyleOptionComboBox option;
-        option.initFrom(combo);
-        option.rect = QRect(QPoint(), combo->sizeHint());
-        const QRect itemRect = combo->style()->subElementRect(QStyle::SE_ComboBoxLayoutItem, &option, combo);
-        if (!itemRect.isEmpty())
-            bottomInset = qMax(bottomInset, option.rect.bottom() - itemRect.bottom());
-    }
-    // Native dropdowns reserve space below their painted bounds in the row above.
-    QLayout* layout = search->parentWidget()->layout();
-    QMargins margins = layout->contentsMargins();
-    margins.setTop(qMax(0, UiConfig::DockSearchRowVerticalPadding - bottomInset));
-    layout->setContentsMargins(margins);
-}
-
-void applyDockContentAppearance(MainWindow* owner, QDockWidget* dock,
-                                const GeneratedThemeSurfaces& surfaces,
-                                const QList<QWidget*>& widgets, bool forceNativePolish)
-{
-    StartupDiagnostics::AppearanceScope timing("Apply dock content appearance", dock);
-    StartupDiagnostics::observeAppearanceSettings(timing);
-    QWidget* dockContent = dock->widget();
-    if (dockContent == nullptr)
-        return;
-
-    if (Settings::instance()->dockAppearance == Settings::DockAppearanceSystem) {
-        for (QWidget* widget : widgets) {
-            if (!qobject_cast<QMenu*>(widget))
-                restoreNativeDockSurface(widget, forceNativePolish);
-        }
-        dockContent->setAutoFillBackground(true);
-        if (BookDock* book = qobject_cast<BookDock*>(dock)) {
-            const QPalette palette = MenuStyle::systemPalette(book->findChild<QTextBrowser*>());
-            book->setContentSurfaceColors(palette.color(QPalette::Base), palette.color(QPalette::Text));
-        }
-        if (BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent))
-            bitField->setThemeColors(QColor(), QColor());
-        applyDockToolTipAppearance(dockContent, surfaces);
-        for (QComboBox* combo : dockContent->findChildren<QComboBox*>())
-            DockComboBoxChevron::applySystemAppearance(combo);
-        alignDockSearchRow(dockContent);
-        return;
-    }
-
-    const ThemeSurfaceColors dockBackground =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockBackgroundShade);
-    const ThemeSurfaceColors dockHeader =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockHeaderShade);
-    const ThemeSurfaceColors dockHoveredItem =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockHoveredItemShade);
-    const int dockComboPopupShade =
-        qMin(UiConfig::DockBackgroundShade + 1, UiConfig::Shade600);
-    const ThemeSurfaceColors dockComboPopup =
-        themeSurfaceForShadeIndex(surfaces, dockComboPopupShade);
-    const ThemeSurfaceColors dockTextInput =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockTextInputShade);
-    const ThemeSurfaceColors dockTextInputOutline =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockTextInputOutlineShade);
-    const ThemeSurfaceColors dockUnfocusedSelection =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::DockUnfocusedSelectedItemShade);
-    BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent);
-    const QList<QComboBox*> comboBoxes = dockContent->findChildren<QComboBox*>();
-    const ThemeSurfaceColors& dockSurface = dockBackground;
-
-    setDockPaletteIfChanged(dockContent, paletteForThemeSurface(dockContent->palette(), dockSurface));
-    dockContent->setAutoFillBackground(true);
-    applySurfaceToStructuralDockWidget(dockContent, dockSurface);
-    for (QWidget* child : dockContent->findChildren<QWidget*>())
-        applySurfaceToStructuralDockWidget(child, dockSurface);
-    for (QCheckBox* checkBox : dockContent->findChildren<QCheckBox*>()) {
-        checkBox->setProperty(ThemedDockCheckBoxProperty, true);
-        setDockPaletteIfChanged(checkBox, paletteForThemeSurface(checkBox->palette(), dockSurface));
-        checkBox->update();
-    }
-    if (bitField != nullptr) {
-        const ThemeSurfaceColors bitfieldHover =
-            themeSurfaceForShadeIndex(surfaces, UiConfig::BitfieldBitHoverShade);
-        const ThemeSurfaceColors bitfieldButton =
-            themeSurfaceForShadeIndex(surfaces, UiConfig::BitfieldButtonFillShade);
-        const ThemeSurfaceColors bitfieldButtonHover =
-            themeSurfaceForShadeIndex(surfaces, UiConfig::BitfieldButtonHoverFillShade);
-        const ThemeSurfaceColors bitfieldButtonPressed =
-            themeSurfaceForShadeIndex(surfaces, UiConfig::BitfieldButtonPressedFillShade);
-        bitField->setThemeColors(dockBackground.background,
-                                 dockBackground.foreground,
-                                 bitfieldHover.background,
-                                 bitfieldHover.foreground,
-                                 dockUnfocusedSelection.background,
-                                 dockUnfocusedSelection.foreground,
-                                 surfaces.primary.background,
-                                 surfaces.primary.foreground,
-                                 bitfieldButton.background,
-                                 bitfieldButton.foreground,
-                                 bitfieldButtonHover.background,
-                                 bitfieldButtonHover.foreground,
-                                 bitfieldButtonPressed.background,
-                                 bitfieldButtonPressed.foreground);
-    }
-    const ThemeScrollBarColors listScrollBars =
-        scrollBarColorsForSurfaceIndex(surfaces, UiConfig::DockBackgroundShade);
-    const ThemeScrollBarColors comboPopupScrollBars =
-        scrollBarColorsForSurfaceIndex(surfaces, dockComboPopupShade);
-
-    if (BookDock* bookDock = qobject_cast<BookDock*>(dock)) {
-        bookDock->setContentSurfaceColors(dockBackground.background,
-                                          dockBackground.foreground);
-    }
-
-    applyDockToolTipAppearance(dockContent, surfaces);
-
-    QList<QAbstractScrollArea*> scrollAreas = dockContent->findChildren<QAbstractScrollArea*>();
-    if (auto* scrollArea = qobject_cast<QAbstractScrollArea*>(dockContent))
-        scrollAreas.prepend(scrollArea);
-    for (QAbstractScrollArea* scrollArea : std::as_const(scrollAreas)) {
-        if (qobject_cast<QAbstractItemView*>(scrollArea))
-            continue;
-        applyScrollBarColorsToScrollArea(scrollArea, listScrollBars);
-    }
-
-    for (QComboBox* comboBox : comboBoxes) {
-        applySurfaceToContainingRow(dockContent, comboBox, dockSurface);
-        setDockPaletteIfChanged(comboBox, paletteForThemeSurface(comboBox->palette(), dockTextInput));
-        DockComboBoxChevron::PopupTheme popupTheme;
-        const int chevronGap = 4;
-        popupTheme.buttonStyle = QStringLiteral(
-            "QComboBox {"
-            " background-color: %1; color: %2;"
-            " border: %7px solid %3; border-radius: %6px; padding: %8px %4px %8px %9px;"
-            "}"
-            "QComboBox::drop-down {"
-            " subcontrol-origin: border; subcontrol-position: top right;"
-            " width: %5px; border: none; background: transparent;"
-            "}"
-            "QComboBox::down-arrow {"
-            " image: none; width: 0px; height: 0px;"
-            "}")
-                                    .arg(dockTextInput.background.name(),
-                                         dockTextInput.foreground.name(),
-                                         dockTextInputOutline.background.name())
-                                    .arg(DockComboBoxChevron::IndicatorWidth + chevronGap)
-                                    .arg(DockComboBoxChevron::IndicatorWidth)
-                                    .arg(UiConfig::ControlCornerRadius)
-                                    .arg(UiConfig::DockTextInputUnfocusedOutlineStrokeWidth)
-                                    .arg(UiConfig::DockTextInputVerticalPadding)
-                                    .arg(UiConfig::DockTextInputHorizontalPadding);
-        if (QAbstractItemView* popupView = comboBox->view()) {
-            QPalette popupPalette = paletteForThemeSurface(MenuStyle::systemPalette(popupView), dockComboPopup);
-            popupPalette.setColor(QPalette::Highlight, dockHoveredItem.background);
-            popupPalette.setColor(QPalette::HighlightedText, dockHoveredItem.foreground);
-            popupTheme.viewStyle = QStringLiteral(
-                "QAbstractItemView {"
-                " background-color: %1; color: %2;"
-                " border: 0; border-radius: %7px; outline: 0;"
-                " padding: %3px %4px;"
-                "}"
-                "QAbstractItemView::item {"
-                " border: 0; border-radius: %8px;"
-                "}"
-                "QAbstractItemView::item:hover {"
-                " background-color: %5; color: %6;"
-                " border-radius: %8px;"
-                "}")
-                                         .arg(dockComboPopup.background.name(),
-                                              dockComboPopup.foreground.name())
-                                         .arg(kDockComboPopupVerticalPadding)
-                                         .arg(kDockComboPopupHorizontalPadding)
-                                         .arg(dockHoveredItem.background.name(),
-                                              dockHoveredItem.foreground.name())
-                                         .arg(UiConfig::CompletionPopupCornerRadius)
-                                         .arg(UiConfig::DockHoveredItemCornerRadius);
-            popupTheme.palette = popupPalette;
-            popupTheme.scrollBarStyle = scrollBarStyleSheet(comboPopupScrollBars);
-            DockComboBoxChevron::apply(comboBox, dockTextInput.foreground,
-                                       dockTextInputOutline.background, popupTheme);
-        }
-    }
-
-    for (QLineEdit* searchBox : dockContent->findChildren<QLineEdit*>()) {
-        applySurfaceToContainingRow(dockContent, searchBox, dockSurface);
-        searchBox->setProperty("speedcrunchDockTextInput", true);
-        if (owner != nullptr)
-            searchBox->installEventFilter(owner);
-        setDockPaletteIfChanged(searchBox, paletteForThemeSurface(searchBox->palette(), dockTextInput));
-        if (ThemedLineEdit* themedSearchBox = dynamic_cast<ThemedLineEdit*>(searchBox))
-            themedSearchBox->setCursorColor(surfaces.primary.background);
-        // Shrink the padding by the extra focus ring width so the text doesn't shift on focus.
-        const int focusInset = UiConfig::OutlineStrokeWidth
-            - UiConfig::DockTextInputUnfocusedOutlineStrokeWidth;
-        setStyleSheetIfChanged(searchBox, QStringLiteral(
-            "QLineEdit {"
-            " background-color: %1; color: %2;"
-            " border: %5px solid %3; border-radius: %7px; padding: %8px %9px;"
-            "}"
-            "QLineEdit:focus {"
-            " border: %6px solid %4; padding: %10px %11px;"
-            "}")
-                                     .arg(dockTextInput.background.name(),
-                                          dockTextInput.foreground.name(),
-                                          dockTextInputOutline.background.name(),
-                                          surfaces.primary.background.name())
-                                     .arg(UiConfig::DockTextInputUnfocusedOutlineStrokeWidth)
-                                     .arg(UiConfig::OutlineStrokeWidth)
-                                     .arg(UiConfig::ControlCornerRadius)
-                                     .arg(UiConfig::DockTextInputVerticalPadding)
-                                     .arg(UiConfig::DockTextInputHorizontalPadding)
-                                     .arg(UiConfig::DockTextInputVerticalPadding - focusInset)
-                                     .arg(UiConfig::DockTextInputHorizontalPadding - focusInset));
-        applyDockSearchClearButtonIcon(searchBox, surfaces);
-    }
-
-    for (QAbstractItemView* view : dockContent->findChildren<QAbstractItemView*>()) {
-        if (qobject_cast<QHeaderView*>(view) || isComboBoxPopupView(view, comboBoxes))
-            continue;
-        view->setFrameShape(QFrame::NoFrame);
-        QPalette palette = paletteForThemeSurface(view->palette(), dockBackground);
-        palette.setColor(QPalette::Active, QPalette::Highlight, surfaces.primary.background);
-        palette.setColor(QPalette::Active, QPalette::HighlightedText, surfaces.primary.foreground);
-        palette.setColor(QPalette::Inactive, QPalette::Highlight, dockUnfocusedSelection.background);
-        palette.setColor(QPalette::Inactive, QPalette::HighlightedText, dockUnfocusedSelection.foreground);
-        palette.setColor(QPalette::Disabled, QPalette::Highlight, dockUnfocusedSelection.background);
-        palette.setColor(QPalette::Disabled, QPalette::HighlightedText, dockUnfocusedSelection.foreground);
-        view->setProperty("dockListHoverBackground", dockHoveredItem.background);
-        view->setProperty("dockListHoverForeground", dockHoveredItem.foreground);
-        view->setProperty("dockListActiveSelectionBackground", surfaces.primary.background);
-        view->setProperty("dockListActiveSelectionForeground", surfaces.primary.foreground);
-        view->setProperty("dockListInactiveSelectionBackground", dockUnfocusedSelection.background);
-        view->setProperty("dockListInactiveSelectionForeground", dockUnfocusedSelection.foreground);
-        setStyleSheetIfChanged(view, QStringLiteral(
-            "QAbstractItemView {"
-            " background-color: %1; color: %2;"
-            " border: 0;"
-            " padding: %3px;"
-            "}")
-                                .arg(dockBackground.background.name(),
-                                     dockBackground.foreground.name())
-                                .arg(UiConfig::DockListPadding)
-                            + scrollBarStyleSheet(listScrollBars));
-        setDockPaletteIfChanged(view, palette);
-        setDockPaletteIfChanged(view->viewport(), palette);
-        applyScrollBarColorsToScrollArea(view, listScrollBars);
-        applyNoMatchLabelSurface(view, dockBackground);
-    }
-
-    for (QHeaderView* header : dockContent->findChildren<QHeaderView*>()) {
-        const auto metricInputs = [header]() {
-            QVariantList inputs {header->font(), MenuStyle::systemPalette(header),
-                header->logicalDpiX(), header->logicalDpiY(), int(header->layoutDirection()), header->count()};
-            // Compare the header data itself. Lists reset their models when
-            // they reload rows, but that does not change the header size.
-            if (const QAbstractItemModel* model = header->model()) {
-                for (int section = 0; section < header->count(); ++section) {
-                    inputs << model->headerData(section, header->orientation(), Qt::DisplayRole)
-                           << model->headerData(section, header->orientation(), Qt::FontRole)
-                           << model->headerData(section, header->orientation(), Qt::SizeHintRole)
-                           << model->headerData(section, header->orientation(), Qt::DecorationRole).isValid();
-                }
-            }
-            return inputs;
-        };
-        const QVariantList metrics = header->property("speedcrunchNativeHeaderMetrics").toList();
-        const QPointer<QStyle> measuredStyle =
-            header->property("speedcrunchNativeHeaderStyle").value<QPointer<QStyle>>();
-        const bool reuseMetrics = !forceNativePolish && metrics.size() == 2
-            && measuredStyle == header->style()
-            && header->property("speedcrunchNativeHeaderInputs").toList() == metricInputs()
-            && header->property("speedcrunchThemedHeaderStyleSheet").toString() == header->styleSheet();
-        int headerMargin;
-        int headerContentHeight;
-        if (reuseMetrics) {
-            StartupDiagnostics::Scope headerMetricsTiming("Reuse native dock header metrics");
-            headerMargin = metrics.at(0).toInt();
-            headerContentHeight = metrics.at(1).toInt();
-        } else {
-            StartupDiagnostics::Scope headerMetricsTiming("Measure native dock header metrics");
-            restoreNativeDockSurface(header);
-            QStyleOptionHeader option;
-            option.initFrom(header);
-            headerMargin = qMax(0, header->style()->pixelMetric(QStyle::PM_HeaderMargin, &option, header));
-            // Keep the native height, including the two themed border strokes.
-            // Preserve native size variants without reusing themed size hints.
-            QHeaderView nativeHeader(header->orientation(), header->parentWidget());
-            nativeHeader.setStyle(header->style());
-            nativeHeader.setFont(header->font());
-            nativeHeader.setModel(header->model());
-            nativeHeader.ensurePolished();
-            headerContentHeight = qMax(0, nativeHeader.sizeHint().height() - 2);
-        }
-        setDockPaletteIfChanged(header, paletteForThemeSurface(header->palette(), dockBackground));
-        setStyleSheetIfChanged(header, QStringLiteral(
-            "QHeaderView { background-color: %1; color: %2; border: 0; padding: 0; }"
-            "QHeaderView::section {"
-            " background-color: %1; color: %2;"
-            " border: 0;"
-            " border-top: 1px solid %3;"
-            " border-right: 1px solid %3;"
-            " border-bottom: 1px solid %3;"
-            " padding: 0px %4px;"
-            " height: %5px;"
-            "}"
-            "QHeaderView::section:first {"
-            " border-left: 0;"
-            "}"
-            "QHeaderView::section:last {"
-            " border-right: 0;"
-            "}")
-                                  .arg(dockBackground.background.name(),
-                                       dockBackground.foreground.name(),
-                                       dockHeader.background.name())
-                                  .arg(headerMargin)
-                                  .arg(headerContentHeight));
-        if (!reuseMetrics) {
-            header->setProperty("speedcrunchNativeHeaderMetrics", QVariantList {headerMargin, headerContentHeight});
-            header->setProperty("speedcrunchNativeHeaderStyle", QVariant::fromValue(QPointer<QStyle>(header->style())));
-            header->setProperty("speedcrunchNativeHeaderInputs", metricInputs());
-            header->setProperty("speedcrunchThemedHeaderStyleSheet", header->styleSheet());
-        }
-    }
-    alignDockSearchRow(dockContent);
-}
-
-constexpr char DockAppearancePendingProperty[] = "speedcrunchDockAppearancePending";
-
-void applyDockAppearance(MainWindow* owner, QDockWidget* dock,
-                         const GeneratedThemeSurfaces& surfaces, bool forceNativePolish = true)
-{
-    if (dock == nullptr)
-        return;
-    StartupDiagnostics::AppearanceScope timing("Apply dock appearance", dock);
-    dock->setProperty(DockAppearancePendingProperty, QVariant());
-    QList<QWidget*> widgets;
-    if (QWidget* content = dock->widget()) {
-        widgets = content->findChildren<QWidget*>();
-        widgets.prepend(content);
-        // Capture native state before the parent's stylesheet can polish children.
-        for (QWidget* widget : widgets) {
-            if (!qobject_cast<QMenu*>(widget))
-                saveNativeDockSurface(widget);
-        }
-    }
-    // Set the parent style first so it does not repolish freshly styled contents.
-    applyDockChromeAppearance(owner, dock, surfaces, forceNativePolish);
-    applyDockContentAppearance(owner, dock, surfaces, widgets, forceNativePolish);
-}
-
-// Styling a dock repolishes all of its contents, which is most of the cost of
-// a new window's theme. A new window styles the docks it shows, and the others
-// when they first come on screen. Refreshes leave those waiting docks alone.
-void applyDockAppearanceWhenOnScreen(MainWindow* owner, QDockWidget* dock,
-                                     const GeneratedThemeSurfaces& surfaces, bool forceNativePolish,
-                                     bool deferOffScreen)
-{
-    if (dock == nullptr || dock->property(DockAppearancePendingProperty).toBool())
-        return;
-    if (deferOffScreen && DockListStyle::dockIsOffScreen(owner, dock)) {
-        StartupDiagnostics::AppearanceScope timing("Defer off-screen dock appearance", dock);
-        dock->setProperty(DockAppearancePendingProperty, true);
-        return;
-    }
-    applyDockAppearance(owner, dock, surfaces, forceNativePolish);
 }
 
 void applyThemeBackgroundRoleToWidget(QWidget* widget, const QColor& background)
@@ -1958,22 +566,6 @@ void applyWindowThemeBackground(QWidget* window, const ThemeSurfaceColors& surfa
     // The palette fills the window. A window stylesheet would route every
     // descendant through the stylesheet style for polish, metrics and paint.
     setStyleSheetIfChanged(window, QString());
-}
-
-void applyDockTabBarBackgroundToWidget(QWidget* widget, const ThemeSurfaceColors& surface)
-{
-    if (widget == nullptr)
-        return;
-
-    widget->setProperty("speedcrunchDockTabBackground", true);
-    StartupDiagnostics::setAppearancePalette(widget, paletteForThemeSurface(widget->palette(), surface));
-    widget->setAutoFillBackground(true);
-    widget->setAttribute(Qt::WA_StyledBackground, true);
-    setStyleSheetIfChanged(widget, QStringLiteral(
-        "QWidget[speedcrunchDockTabBackground=\"true\"] {"
-        " background-color: %1; border: 0;"
-        "}")
-                              .arg(surface.background.name()));
 }
 
 QString oklchThemeReportPath()
@@ -2453,7 +1045,7 @@ void MainWindow::setSystemColorMode(QAction* action)
             choice->setChecked(choice->data().toInt() == mode);
     }
     applySystemColorMode(m_settings->systemColorMode);
-    ensureApplicationStyle();
+    DockChrome::install();
     MenuStyle::refresh();
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
@@ -2525,8 +1117,8 @@ void MainWindow::setDockAppearance(QAction* action)
         window->m_controls->actions.settingsDockAppearanceSpeedCrunch->setChecked(
             m_settings->dockAppearance == Settings::DockAppearanceSpeedCrunch);
         window->updateAppearancePresetActions();
-        for (QDockWidget* dock : window->m_allDocks) {
-            applyDockAppearance(window, dock, surfaces);
+        for (QDockWidget* dock : window->m_dockLayout->allDocks) {
+            DockAppearance::applyDockAppearance(window, dock, surfaces);
         }
         window->applyDockTabBarAppearance();
         window->updateSplitterStyleSheet();
@@ -2585,9 +1177,9 @@ void MainWindow::applyToolTipAppearance()
         m_widgets.keypad->setToolTipThemeColors(keypadToolTip.background, keypadToolTip.foreground,
                                                 keypadToolTip.outline, keypadToolTip.cornerRadius);
     }
-    for (QDockWidget* dock : m_allDocks) {
+    for (QDockWidget* dock : m_dockLayout->allDocks) {
         if (dock != nullptr)
-            applyDockToolTipAppearance(dock->widget(), surfaces);
+            DockAppearance::applyDockToolTipAppearance(dock->widget(), surfaces);
     }
     if (m_widgets.state)
         applyStateLabelTheme();
@@ -3074,8 +1666,8 @@ void MainWindow::setActiveEditorDisplayPane(ResultDisplay* display, Editor* edit
 
         if (paneSession != nullptr && paneSession != m_session)
             activateSession(paneSession);
-        if (m_docks.expressionPreview)
-            m_docks.expressionPreview->scheduleRefresh();
+        if (m_dockLayout->docks.expressionPreview)
+            m_dockLayout->docks.expressionPreview->scheduleRefresh();
     }
     if (!dockWidgetHasFocus && !dockTextInputHasFocus
         && QApplication::activePopupWidget() == nullptr) {
@@ -3109,11 +1701,11 @@ bool MainWindow::isDockTextInput(QWidget* widget) const
 
     for (QObject* ancestor = widget; ancestor != nullptr; ancestor = ancestor->parent()) {
         QDockWidget* dock = qobject_cast<QDockWidget*>(ancestor);
-        if (dock != nullptr && m_allDocks.contains(dock))
+        if (dock != nullptr && m_dockLayout->allDocks.contains(dock))
             return true;
     }
 
-    for (QDockWidget* dock : m_allDocks) {
+    for (QDockWidget* dock : m_dockLayout->allDocks) {
         if (dock != nullptr && dock->findChildren<QLineEdit*>().contains(lineEdit))
             return true;
     }
@@ -3132,7 +1724,7 @@ QDockWidget* MainWindow::dockWidgetForDescendant(QWidget* widget) const
         return nullptr;
     for (QObject* ancestor = widget; ancestor != nullptr; ancestor = ancestor->parent()) {
         QDockWidget* dock = qobject_cast<QDockWidget*>(ancestor);
-        if (dock != nullptr && m_allDocks.contains(dock))
+        if (dock != nullptr && m_dockLayout->allDocks.contains(dock))
             return dock;
     }
 
@@ -3160,7 +1752,7 @@ QAbstractItemView* MainWindow::dockItemViewFocusTarget(QWidget* widget) const
     }
 
     const QPoint globalPos = QCursor::pos();
-    for (QDockWidget* dock : m_allDocks) {
+    for (QDockWidget* dock : m_dockLayout->allDocks) {
         if (dock == nullptr || !dock->isVisible())
             continue;
         if (!dock->rect().contains(dock->mapFromGlobal(globalPos)))
@@ -3197,7 +1789,7 @@ QList<QWidget*> MainWindow::focusCycleTargets() const
     for (Editor* editor : splitPaneEditors())
         addTarget(editor);
 
-    for (QDockWidget* dock : m_allDocks) {
+    for (QDockWidget* dock : m_dockLayout->allDocks) {
         if (dock == nullptr || !dock->isEnabled() || !dock->isVisibleTo(const_cast<MainWindow*>(this)))
             continue;
         QWidget* dockWidget = dock->widget();
@@ -3688,8 +2280,8 @@ void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
     if (source == nullptr)
         return;
 
-    restoreDockColumnOrders(source->dockColumnOrders());
-    restoreDockLayout(source->saveState(DockLayoutStateVersion), source->openDockNames());
+    m_dockLayout->restoreDockColumnOrders(source->m_dockLayout->dockColumnOrders());
+    m_dockLayout->restoreDockLayout(source->saveState(MainWindowDockLayout::StateVersion), source->m_dockLayout->openDockNames());
 
     const auto dockIsVisible = [](QDockWidget* dock) {
         return dock != nullptr && !dock->isHidden();
@@ -3710,53 +2302,53 @@ void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
     m_controls->status.selectedResultPrecision = source->m_controls->status.selectedResultPrecision;
     setStatusBarText();
 
-    const bool formulaBookVisible = dockIsVisible(source->m_docks.book);
-    if (dockIsVisible(m_docks.book) != formulaBookVisible)
+    const bool formulaBookVisible = dockIsVisible(source->m_dockLayout->docks.book);
+    if (dockIsVisible(m_dockLayout->docks.book) != formulaBookVisible)
         setFormulaBookDockVisible(formulaBookVisible, false);
     m_controls->actions.viewFormulaBook->setChecked(formulaBookVisible);
 
-    const bool expressionPreviewVisible = dockIsVisible(source->m_docks.expressionPreview);
-    if (dockIsVisible(m_docks.expressionPreview) != expressionPreviewVisible)
+    const bool expressionPreviewVisible = dockIsVisible(source->m_dockLayout->docks.expressionPreview);
+    if (dockIsVisible(m_dockLayout->docks.expressionPreview) != expressionPreviewVisible)
         setExpressionPreviewDockVisible(expressionPreviewVisible);
     m_controls->actions.viewExpressionPreview->setChecked(expressionPreviewVisible);
 
-    const bool constantsVisible = dockIsVisible(source->m_docks.constants);
-    if (dockIsVisible(m_docks.constants) != constantsVisible)
+    const bool constantsVisible = dockIsVisible(source->m_dockLayout->docks.constants);
+    if (dockIsVisible(m_dockLayout->docks.constants) != constantsVisible)
         setConstantsDockVisible(constantsVisible, false);
     m_controls->actions.viewConstants->setChecked(constantsVisible);
 
-    const bool functionsVisible = dockIsVisible(source->m_docks.functions);
-    if (dockIsVisible(m_docks.functions) != functionsVisible)
+    const bool functionsVisible = dockIsVisible(source->m_dockLayout->docks.functions);
+    if (dockIsVisible(m_dockLayout->docks.functions) != functionsVisible)
         setFunctionsDockVisible(functionsVisible, false);
     m_controls->actions.viewFunctions->setChecked(functionsVisible);
 
-    const bool unitsVisible = dockIsVisible(source->m_docks.units);
-    if (dockIsVisible(m_docks.units) != unitsVisible)
+    const bool unitsVisible = dockIsVisible(source->m_dockLayout->docks.units);
+    if (dockIsVisible(m_dockLayout->docks.units) != unitsVisible)
         setUnitsDockVisible(unitsVisible, false);
     m_controls->actions.viewUnits->setChecked(unitsVisible);
 
-    const bool historyVisible = dockIsVisible(source->m_docks.history);
-    if (dockIsVisible(m_docks.history) != historyVisible)
+    const bool historyVisible = dockIsVisible(source->m_dockLayout->docks.history);
+    if (dockIsVisible(m_dockLayout->docks.history) != historyVisible)
         setHistoryDockVisible(historyVisible, false);
     m_controls->actions.viewHistory->setChecked(historyVisible);
 
-    const bool variablesVisible = dockIsVisible(source->m_docks.variables);
-    if (dockIsVisible(m_docks.variables) != variablesVisible)
+    const bool variablesVisible = dockIsVisible(source->m_dockLayout->docks.variables);
+    if (dockIsVisible(m_dockLayout->docks.variables) != variablesVisible)
         setVariablesDockVisible(variablesVisible, false);
     m_controls->actions.viewVariables->setChecked(variablesVisible);
 
-    const bool userFunctionsVisible = dockIsVisible(source->m_docks.userFunctions);
-    if (dockIsVisible(m_docks.userFunctions) != userFunctionsVisible)
+    const bool userFunctionsVisible = dockIsVisible(source->m_dockLayout->docks.userFunctions);
+    if (dockIsVisible(m_dockLayout->docks.userFunctions) != userFunctionsVisible)
         setUserFunctionsDockVisible(userFunctionsVisible, false);
     m_controls->actions.viewUserFunctions->setChecked(userFunctionsVisible);
 
-    const bool userUnitsVisible = dockIsVisible(source->m_docks.userUnits);
-    if (dockIsVisible(m_docks.userUnits) != userUnitsVisible)
+    const bool userUnitsVisible = dockIsVisible(source->m_dockLayout->docks.userUnits);
+    if (dockIsVisible(m_dockLayout->docks.userUnits) != userUnitsVisible)
         setUserUnitsDockVisible(userUnitsVisible, false);
     m_controls->actions.viewUserUnits->setChecked(userUnitsVisible);
 
-    const bool bitfieldVisible = dockIsVisible(source->m_docks.bitField);
-    if (dockIsVisible(m_docks.bitField) != bitfieldVisible)
+    const bool bitfieldVisible = dockIsVisible(source->m_dockLayout->docks.bitField);
+    if (dockIsVisible(m_dockLayout->docks.bitField) != bitfieldVisible)
         setBitfieldVisible(bitfieldVisible);
     m_controls->actions.viewBitfield->setChecked(bitfieldVisible);
 
@@ -4329,11 +2921,11 @@ void MainWindow::updateSplitterStyleSheet()
         : themeSurfaceForShadeIndex(surfaces, UiConfig::SplitterHoverShade).background;
     const bool systemDocks = m_settings->dockAppearance == Settings::DockAppearanceSystem;
     const QPalette systemPalette = MenuStyle::systemPalette(this);
-    setProperty(DockSeparatorNormalColorProperty, systemDocks ? systemPalette.color(QPalette::Mid) : handle);
-    setProperty(DockSeparatorActiveColorProperty, systemDocks ? systemPalette.color(QPalette::Highlight) : hoveredHandle);
-    setProperty(DockSeparatorBackgroundColorProperty, systemDocks ? systemPalette.color(QPalette::Window) : QColor());
-    setProperty(DockSeparatorStrokeWidthProperty,
-                systemDocks ? UiConfig::SystemDockSplitterStrokeWidth : UiConfig::DockSplitterStrokeWidth);
+    DockChrome::setSeparatorColors(
+        this, systemDocks ? systemPalette.color(QPalette::Mid) : handle,
+        systemDocks ? systemPalette.color(QPalette::Highlight) : hoveredHandle,
+        systemDocks ? systemPalette.color(QPalette::Window) : QColor(),
+        systemDocks ? UiConfig::SystemDockSplitterStrokeWidth : UiConfig::DockSplitterStrokeWidth);
 
     const QColor classicPaneDivider = themeSurfaceForShadeIndex(
         surfaces, UiConfig::ClassicVerticalPaneDividerShade).background;
@@ -4421,80 +3013,11 @@ void MainWindow::applyDockTabBarAppearance()
     for (QTabBar* tabBar : findChildren<QTabBar*>()) {
         if (m_tabBarDisplays.contains(tabBar))
             continue;
-        saveNativeDockSurface(tabBar);
-        if (!tabBar->property("speedcrunchNativeDockTabBar").isValid()) {
-            const QVariantList state {tabBar->drawBase(), QVariant::fromValue(tabBar->cursor()),
-                                      tabBar->hasMouseTracking(), tabBar->testAttribute(Qt::WA_Hover)};
-            tabBar->setProperty("speedcrunchNativeDockTabBar", state);
-        }
-        QWidget* tabBarParent = tabBar->parentWidget();
-        const bool separateParent = tabBarParent != nullptr && tabBarParent != this
-            && !qobject_cast<QDockWidget*>(tabBarParent);
-        if (separateParent)
-            saveNativeDockSurface(tabBarParent);
-        if (m_settings->dockAppearance == Settings::DockAppearanceSystem) {
-            tabBar->setProperty("speedcrunchDockSystemTabBar", false);
-            tabBar->removeEventFilter(this);
-            restoreNativeDockSurface(tabBar);
-            const QVariantList state = tabBar->property("speedcrunchNativeDockTabBar").toList();
-            tabBar->setDrawBase(state.at(0).toBool());
-            tabBar->setCursor(state.at(1).value<QCursor>());
-            tabBar->setMouseTracking(state.at(2).toBool());
-            tabBar->setAttribute(Qt::WA_Hover, state.at(3).toBool());
-            // Fill unused space with system colors instead of the main window theme.
-            tabBar->setAutoFillBackground(true);
-            if (separateParent) {
-                restoreNativeDockSurface(tabBarParent);
-                tabBarParent->setAutoFillBackground(true);
-            }
-            continue;
-        }
-        if (separateParent) {
-            applyDockTabBarBackgroundToWidget(tabBarParent, tabSurfaces.window);
-        }
-        const QPalette tabBarPalette =
-            paletteForThemeSurface(tabBar->palette(), tabSurfaces.headersAndBorders);
-        if (!tabBar->property("speedcrunchDockSystemTabBar").toBool()) {
-            tabBar->setProperty("speedcrunchDockSystemTabBar", true);
-            tabBar->setMouseTracking(true);
-            tabBar->setAttribute(Qt::WA_Hover, true);
-            tabBar->installEventFilter(this);
-        }
-        updateDockSystemTabCursor(tabBar, tabBar->mapFromGlobal(QCursor::pos()));
-        tabBar->setDrawBase(false);
-        StartupDiagnostics::setAppearancePalette(tabBar, tabBarPalette);
-        setStyleSheetIfChanged(tabBar, QStringLiteral(
-            "QTabBar { background-color: %1; }"
-            "QTabBar QToolButton {"
-            " background-color: %1; color: %2; border: 0;"
-            "}"
-            "QTabBar QToolButton:hover {"
-            " background-color: %3; color: %4;"
-            "}"
-            "QTabBar QToolButton:pressed {"
-            " background-color: %5; color: %6;"
-            "}"
-            "QTabBar::tab {"
-            " background-color: transparent; color: %2;"
-            " padding: 5px 14px; margin: 2px 1px;"
-            "}"
-            "QTabBar::tab:!selected:hover {"
-            " background-color: %3; color: %4;"
-            " border-radius: 10px;"
-            "}"
-            "QTabBar::tab:selected {"
-            " background-color: %5; color: %6;"
-            " border-radius: 10px;"
-            "}")
-                                  .arg(tabSurfaces.window.background.name(),
-                                       tabSurfaces.window.foreground.name(),
-                                       tabSurfaces.result.background.name(),
-                                       tabSurfaces.result.foreground.name(),
-                                       tabSurfaces.headersAndBorders.background.name(),
-                                       tabSurfaces.headersAndBorders.foreground.name()));
-        StartupDiagnostics::setAppearancePalette(tabBar, tabBarPalette);
+        DockAppearance::applyToTabBar(this, tabBar, tabSurfaces,
+                                      m_settings->dockAppearance == Settings::DockAppearanceSystem);
     }
 }
+
 
 void MainWindow::applyThemeSurfacePalette()
 {
@@ -4535,13 +3058,13 @@ void MainWindow::applyThemeSurfacePalette()
     // Native docks are cheap to style and inherit the themed window palette
     // until they are, so only themed docks wait.
     const bool deferOffScreenDocks = !isVisible() && m_settings->dockAppearance != Settings::DockAppearanceSystem;
-    for (QDockWidget* dock : m_allDocks) {
+    for (QDockWidget* dock : m_dockLayout->allDocks) {
         if (dock == nullptr)
             continue;
         if (deferOffScreenDocks)
-            applyDockAppearanceWhenOnScreen(this, dock, surfaces, true, true);
+            DockAppearance::applyDockAppearanceWhenOnScreen(this, dock, surfaces, true, true);
         else
-            applyDockAppearance(this, dock, surfaces);
+            DockAppearance::applyDockAppearance(this, dock, surfaces);
     }
     applyDockTabBarAppearance();
     applyManualWindowAppearance();
@@ -4582,9 +3105,9 @@ void MainWindow::scheduleDockAppearanceRefresh(bool forceNativePolish)
         m_dockNativePolishPending = false;
         const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
         MenuStyle::refresh();
-        const QList<QDockWidget*> docks = m_allDocks;
+        const QList<QDockWidget*> docks = m_dockLayout->allDocks;
         for (QDockWidget* dock : docks) {
-            applyDockAppearanceWhenOnScreen(this, dock, surfaces, forceNativePolish, false);
+            DockAppearance::applyDockAppearanceWhenOnScreen(this, dock, surfaces, forceNativePolish, false);
         }
         applyDockTabBarAppearance();
         // System colors can change without a theme change.
@@ -4598,13 +3121,8 @@ void MainWindow::scheduleDockAppearanceRefresh(bool forceNativePolish)
 
 void MainWindow::applyPendingDockAppearance(QDockWidget* dock)
 {
-    if (dock == nullptr || !dock->property(DockAppearancePendingProperty).toBool())
-        return;
-    StartupDiagnostics::AppearanceContext context("Dock coming on screen");
-    dock->setProperty(DockAppearancePendingProperty, QVariant());
-    applyDockAppearance(this, dock, generatedSurfaceColors(m_settings));
+    DockAppearance::applyPending(this, dock, m_settings);
 }
-
 void MainWindow::applyManualWindowAppearance()
 {
     ManualWindow* manual = m_widgets.manual;
@@ -4955,24 +3473,24 @@ void MainWindow::restoreVisibleSessionViewports()
 
 void MainWindow::createBitField() {
     StartupDiagnostics::Scope timing("Create bitfield dock");
-    if (m_docks.bitField) {
-        m_docks.bitField->show();
-        m_docks.bitField->raise();
+    if (m_dockLayout->docks.bitField) {
+        m_dockLayout->docks.bitField->show();
+        m_dockLayout->docks.bitField->raise();
         m_settings->bitfieldVisible = true;
         return;
     }
 
-    m_docks.bitField = new GenericDock<BitFieldWidget>("MainWindow", QT_TR_NOOP("Bitfield"), this);
-    m_docks.bitField->setObjectName("BitfieldDock");
+    m_dockLayout->docks.bitField = new GenericDock<BitFieldWidget>("MainWindow", QT_TR_NOOP("Bitfield"), this);
+    m_dockLayout->docks.bitField->setObjectName("BitfieldDock");
     // The bits set their own minimum width, which shrinks when the bytes move to
     // more rows. A minimum set on the dock itself would make Qt keep the widest
     // minimum the bits ever needed, so the dock could not get narrow again.
-    m_docks.bitField->setMinimumSize(0, 0);
-    m_docks.bitField->installEventFilter(this);
-    m_docks.bitField->setAllowedAreas(Qt::AllDockWidgetAreas);
-    m_widgets.bitField = m_docks.bitField->widget();
+    m_dockLayout->docks.bitField->setMinimumSize(0, 0);
+    m_dockLayout->docks.bitField->installEventFilter(this);
+    m_dockLayout->docks.bitField->setAllowedAreas(Qt::AllDockWidgetAreas);
+    m_widgets.bitField = m_dockLayout->docks.bitField->widget();
 
-    addTabifiedDock(m_docks.bitField, false, Qt::BottomDockWidgetArea);
+    addTabifiedDock(m_dockLayout->docks.bitField, false, Qt::BottomDockWidgetArea);
     m_widgets.display->verticalScrollBar()->setValue(m_widgets.display->verticalScrollBar()->maximum());
     connect(m_widgets.bitField, SIGNAL(bitsChanged(const QString&)), SLOT(handleBitsChanged(const QString&)));
     m_settings->bitfieldVisible = true;
@@ -5045,485 +3563,6 @@ void MainWindow::createKeypad()
     // The theme palette has its own appearance phase.
     step.finish();
     applyKeypadThemeSurfacePalette();
-}
-
-void MainWindow::createBookDock(bool)
-{
-    StartupDiagnostics::Scope timing("Create formula book dock");
-    if (m_docks.book) {
-        m_docks.book->show();
-        m_docks.book->raise();
-        m_settings->formulaBookDockVisible = true;
-        return;
-    }
-
-    m_docks.book = new BookDock(this);
-    m_docks.book->setObjectName("BookDock");
-    m_docks.book->installEventFilter(this);
-    m_docks.book->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.book, &BookDock::expressionSelected, this, &MainWindow::insertTextIntoEditor);
-    connect(m_docks.book, &BookDock::functionSelected, this, &MainWindow::insertFunctionIntoEditor);
-
-    // No focus for this dock.
-    addTabifiedDock(m_docks.book, false);
-    if (!m_settings->formulaBookActivePage.isEmpty())
-        m_docks.book->openPage(QUrl(m_settings->formulaBookActivePage));
-    m_settings->formulaBookDockVisible = true;
-}
-
-void MainWindow::createConstantsDock(bool takeFocus)
-{
-    StartupDiagnostics::Scope timing("Create constants dock");
-    if (m_docks.constants) {
-        m_docks.constants->show();
-        m_docks.constants->raise();
-        if (takeFocus)
-            m_docks.constants->setFocus();
-        m_settings->constantsDockVisible = true;
-        return;
-    }
-
-    const ConstantsWidget::InitialState state {m_settings->constantsDockDomain,
-        m_settings->constantsDockSubdomain, m_settings->constantsDockSearchText};
-    m_docks.constants = new GenericDock<ConstantsWidget>("MainWindow", QT_TR_NOOP("Constants"), this, state);
-    m_docks.constants->setObjectName("ConstantsDock");
-    m_docks.constants->setMinimumWidth(UiConfig::ConstantsDockMinimumWidth);
-    m_docks.constants->installEventFilter(this);
-    m_docks.constants->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.constants->widget(), &ConstantsWidget::constantSelected,
-            this, &MainWindow::insertConstantIntoEditor);
-    connect(this, &MainWindow::radixCharacterChanged,
-            m_docks.constants->widget(), &ConstantsWidget::handleRadixCharacterChange);
-
-    addTabifiedDock(m_docks.constants, takeFocus);
-    m_settings->constantsDockVisible = true;
-}
-
-void MainWindow::createFunctionsDock(bool takeFocus)
-{
-    StartupDiagnostics::Scope timing("Create functions dock");
-    if (m_docks.functions) {
-        m_docks.functions->show();
-        m_docks.functions->raise();
-        if (takeFocus)
-            m_docks.functions->setFocus();
-        m_settings->functionsDockVisible = true;
-        return;
-    }
-
-    const FunctionsWidget::InitialState state {m_settings->functionsDockDomain,
-        m_settings->functionsDockSearchText};
-    m_docks.functions = new GenericDock<FunctionsWidget>("MainWindow", QT_TR_NOOP("Functions"), this, state);
-    m_docks.functions->setObjectName("FunctionsDock");
-    m_docks.functions->installEventFilter(this);
-    m_docks.functions->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.functions->widget(), &FunctionsWidget::functionSelected,
-            this, &MainWindow::insertFunctionIntoEditor);
-
-    addTabifiedDock(m_docks.functions, takeFocus);
-    m_settings->functionsDockVisible = true;
-}
-
-void MainWindow::createUnitsDock(bool takeFocus)
-{
-    StartupDiagnostics::Scope timing("Create units dock");
-    if (m_docks.units) {
-        m_docks.units->show();
-        m_docks.units->raise();
-        if (takeFocus)
-            m_docks.units->setFocus();
-        m_settings->unitsDockVisible = true;
-        return;
-    }
-
-    const UnitsWidget::InitialState state {m_settings->unitsDockQuantity,
-        m_settings->unitsDockSearchText, m_settings->unitsDockShowsPrefixedUnits};
-    m_docks.units = new GenericDock<UnitsWidget>("MainWindow", QT_TR_NOOP("Units"), this, state);
-    m_docks.units->setObjectName("UnitsDock");
-    m_docks.units->installEventFilter(this);
-    m_docks.units->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.units->widget(), &UnitsWidget::unitSelected,
-            this, &MainWindow::insertTextIntoEditor);
-
-    addTabifiedDock(m_docks.units, takeFocus);
-    m_settings->unitsDockVisible = true;
-}
-
-void MainWindow::createHistoryDock(bool)
-{
-    StartupDiagnostics::Scope timing("Create history dock");
-    if (m_docks.history) {
-        m_docks.history->show();
-        m_docks.history->raise();
-        m_settings->historyDockVisible = true;
-        return;
-    }
-
-    m_docks.history = new GenericDock<HistoryWidget>("MainWindow", QT_TR_NOOP("History"), this);
-    m_docks.history->setObjectName("HistoryDock");
-    m_docks.history->installEventFilter(this);
-    m_docks.history->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.history->widget(), &HistoryWidget::expressionSelected,
-            this, &MainWindow::insertHistoryExpressionIntoEditor);
-    connect(m_docks.history->widget(), &HistoryWidget::removeHistoryEntryRequested,
-            this, &MainWindow::removeHistoryEntryAt);
-    connect(m_docks.history->widget(), &HistoryWidget::removeHistoryEntriesAboveRequested,
-            this, &MainWindow::removeHistoryEntriesAbove);
-    connect(m_docks.history->widget(), &HistoryWidget::removeHistoryEntriesBelowRequested,
-            this, &MainWindow::removeHistoryEntriesBelow);
-    connect(this, &MainWindow::historyChanged,
-            m_docks.history->widget(), &HistoryWidget::updateHistory);
-    m_docks.history->widget()->setSession(m_session);
-
-    // No focus for this dock.
-    addTabifiedDock(m_docks.history, false);
-    m_settings->historyDockVisible = true;
-}
-
-void MainWindow::createVariablesDock(bool takeFocus)
-{
-    StartupDiagnostics::Scope timing("Create variables dock");
-    if (m_docks.variables) {
-        m_docks.variables->show();
-        m_docks.variables->raise();
-        if (takeFocus)
-            m_docks.variables->setFocus();
-        m_settings->variablesDockVisible = true;
-        return;
-    }
-
-    m_docks.variables = new GenericDock<VariableListWidget>("MainWindow", QT_TR_NOOP("User Variables"), this);
-    m_docks.variables->setObjectName("VariablesDock");
-    m_docks.variables->installEventFilter(this);
-    m_docks.variables->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.variables->widget(), &VariableListWidget::variableSelected,
-            this, &MainWindow::insertVariableIntoEditor);
-    connect(m_docks.variables->widget(), &VariableListWidget::variableEdited,
-            this, &MainWindow::insertTextIntoEditor);
-    m_docks.variables->widget()->setEvaluator(m_evaluator);
-    const auto updateVariables = [this]() {
-        if (m_docks.variables)
-            m_docks.variables->widget()->updateList();
-    };
-    connect(this, &MainWindow::radixCharacterChanged, this, updateVariables);
-    connect(this, &MainWindow::variablesChanged, this, updateVariables);
-    connect(m_docks.variables, &QDockWidget::visibilityChanged, this, [updateVariables](bool visible) {
-        if (visible)
-            updateVariables();
-    });
-
-    addTabifiedDock(m_docks.variables, takeFocus);
-    m_docks.variables->widget()->setSearchText(m_settings->variablesDockSearchText);
-    m_settings->variablesDockVisible = true;
-}
-
-void MainWindow::createUserFunctionsDock(bool takeFocus)
-{
-    StartupDiagnostics::Scope timing("Create user functions dock");
-    if (m_docks.userFunctions) {
-        m_docks.userFunctions->show();
-        m_docks.userFunctions->raise();
-        if (takeFocus)
-            m_docks.userFunctions->setFocus();
-        m_settings->userFunctionsDockVisible = true;
-        return;
-    }
-
-    m_docks.userFunctions = new GenericDock<UserFunctionListWidget>("MainWindow", QT_TR_NOOP("User Functions"), this);
-    m_docks.userFunctions->setObjectName("UserFunctionsDock");
-    m_docks.userFunctions->installEventFilter(this);
-    m_docks.userFunctions->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.userFunctions->widget(), &UserFunctionListWidget::userFunctionSelected,
-            this, &MainWindow::insertUserFunctionIntoEditor);
-    connect(m_docks.userFunctions->widget(), &UserFunctionListWidget::userFunctionEdited,
-            this, &MainWindow::insertUserFunctionIntoEditor);
-    m_docks.userFunctions->widget()->setEvaluator(m_evaluator);
-    const auto updateFunctions = [this]() {
-        if (m_docks.userFunctions)
-            m_docks.userFunctions->widget()->updateList();
-    };
-    connect(this, &MainWindow::radixCharacterChanged, this, updateFunctions);
-    connect(this, &MainWindow::functionsChanged, this, updateFunctions);
-    connect(m_docks.userFunctions, &QDockWidget::visibilityChanged, this, [updateFunctions](bool visible) {
-        if (visible)
-            updateFunctions();
-    });
-
-    addTabifiedDock(m_docks.userFunctions, takeFocus);
-    m_docks.userFunctions->widget()->setSearchText(m_settings->userFunctionsDockSearchText);
-    m_settings->userFunctionsDockVisible = true;
-}
-
-void MainWindow::createUserUnitsDock(bool takeFocus)
-{
-    StartupDiagnostics::Scope timing("Create user units dock");
-    if (m_docks.userUnits) {
-        m_docks.userUnits->show();
-        m_docks.userUnits->raise();
-        if (takeFocus)
-            m_docks.userUnits->setFocus();
-        m_settings->userUnitsDockVisible = true;
-        return;
-    }
-
-    m_docks.userUnits = new GenericDock<UserUnitListWidget>("MainWindow", QT_TR_NOOP("User Units"), this);
-    m_docks.userUnits->setObjectName("UserUnitsDock");
-    m_docks.userUnits->installEventFilter(this);
-    m_docks.userUnits->setAllowedAreas(Qt::AllDockWidgetAreas);
-
-    connect(m_docks.userUnits->widget(), &UserUnitListWidget::userUnitSelected,
-            this, &MainWindow::insertUserUnitIntoEditor);
-    connect(m_docks.userUnits->widget(), &UserUnitListWidget::userUnitEdited,
-            this, &MainWindow::insertTextIntoEditor);
-    m_docks.userUnits->widget()->setEvaluator(m_evaluator);
-    const auto updateUnits = [this]() {
-        if (m_docks.userUnits)
-            m_docks.userUnits->widget()->updateList();
-    };
-    connect(this, &MainWindow::radixCharacterChanged, this, updateUnits);
-    connect(this, &MainWindow::unitsChanged, this, updateUnits);
-    connect(m_docks.userUnits, &QDockWidget::visibilityChanged, this, [updateUnits](bool visible) {
-        if (visible)
-            updateUnits();
-    });
-
-    addTabifiedDock(m_docks.userUnits, takeFocus);
-    m_docks.userUnits->widget()->setSearchText(m_settings->userUnitsDockSearchText);
-    m_settings->userUnitsDockVisible = true;
-}
-
-void MainWindow::addTabifiedDock(QDockWidget* newDock, bool takeFocus, Qt::DockWidgetArea area)
-{
-    connect(newDock, &QDockWidget::visibilityChanged, this, &MainWindow::handleDockWidgetVisibilityChanged);
-    // Selecting a dock's tab moves it on screen without showing it again.
-    connect(this, &QMainWindow::tabifiedDockWidgetActivated,
-            this, &MainWindow::applyPendingDockAppearance, Qt::UniqueConnection);
-    connect(newDock, &QDockWidget::topLevelChanged, newDock, [this, newDock]() {
-        // A floating dock is on screen even when it was behind a tab.
-        applyPendingDockAppearance(newDock);
-        // Qt replaces title button icons when changing between floating and
-        // docked. Restore our themed icons after that reset, before any hover.
-        for (QAbstractButton* button : newDock->findChildren<QAbstractButton*>(
-                 QString(), Qt::FindDirectChildrenOnly)) {
-            if (button->property("speedcrunchDockHeaderButton").toBool())
-                applyDockTitleButtonIcon(button, button->underMouse());
-        }
-    });
-    const bool restored = m_hasRestoredDockLayout && restoreDockWidget(newDock);
-    if (!restored) {
-        addDockWidget(area, newDock);
-        for (QDockWidget* dock : m_allDocks) {
-            // Keep floating panels independent when opening another dock.
-            if (!dock->isFloating() && dockWidgetArea(dock) == area)
-                tabifyDockWidget(dock, newDock);
-        }
-    }
-    m_allDocks.append(newDock);
-    for (QAction* action : m_controls->keyBindingActions) {
-        if (action->shortcutContext() == Qt::WindowShortcut)
-            newDock->addAction(action);
-    }
-    restoreDockColumnOrder(newDock);
-    newDock->show();
-    newDock->raise();
-    // Startup styles the restored docks together once their layout is ready.
-    if (!m_initializingUi) {
-        const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-        applyDockAppearance(this, newDock, surfaces);
-        applyDockTabBarAppearance();
-        updateSplitterStyleSheet();
-        scheduleDockAppearanceRefresh();
-    }
-    if (takeFocus)
-        newDock->setFocus();
-}
-
-bool MainWindow::dockIsAloneInArea(QDockWidget* dock)
-{
-    if (dock == nullptr || dock->isHidden() || dock->isFloating())
-        return false;
-    const Qt::DockWidgetArea area = dockWidgetArea(dock);
-    for (QDockWidget* other : std::as_const(m_allDocks)) {
-        if (other != dock && !other->isHidden() && !other->isFloating()
-            && dockWidgetArea(other) == area) {
-            return false;
-        }
-    }
-    return true;
-}
-
-void MainWindow::fitLoneSideDockToColumns(QDockWidget* dock)
-{
-    // Keep the width the user chose for docks that were already open there.
-    if (!dockIsAloneInArea(dock))
-        return;
-    const Qt::DockWidgetArea area = dockWidgetArea(dock);
-    if (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea)
-        return;
-    fitDockToColumns(dock, area, DockFitStep::ResizeDock);
-}
-
-void MainWindow::keepWindowSize(KeptWindowSize kept)
-{
-    m_keptWindowSize = size();
-    m_replacedWindowSizes.clear();
-    // Showing a panel can make the window larger. Undo only a return to an
-    // older size, so that the user can still resize the window right away.
-    if (kept == KeptWindowSize::UndoOlderSizes)
-        m_replacedWindowSizes.append(size());
-    m_keptWindowSizeDeadline = QDeadlineTimer(2000);
-}
-
-bool MainWindow::shouldRestoreKeptWindowSize(const QSize& newSize) const
-{
-    if (m_keptWindowSizeDeadline.hasExpired() || newSize == m_keptWindowSize)
-        return false;
-    if (m_replacedWindowSizes.isEmpty())
-        return true;
-    const QSize minimum = minimumSize();
-    // A late startup size can predate the sizes recorded here. Restore the
-    // kept size if that request is too small for the panels now on screen.
-    if (newSize.width() < minimum.width() || newSize.height() < minimum.height())
-        return true;
-    // The window system can raise an older size to the current minimum size.
-    return std::any_of(m_replacedWindowSizes.cbegin(), m_replacedWindowSizes.cend(),
-                       [&](const QSize& older) { return older.expandedTo(minimum) == newSize; });
-}
-
-void MainWindow::rememberKeptDockSizes()
-{
-    m_keptDockSizes.clear();
-    for (QDockWidget* dock : std::as_const(m_allDocks)) {
-        // Qt moves the other tabs of a tab group above and left of the window,
-        // with the size they had before, so only the shown tab has the right
-        // size.
-        const QRect geometry = dock->geometry();
-        if (!dock->isHidden() && !dock->isFloating() && geometry.right() >= 0 && geometry.bottom() >= 0)
-            m_keptDockSizes.append({dock, dock->size()});
-    }
-}
-
-void MainWindow::restoreKeptDockSizes()
-{
-    QList<QDockWidget*> docks;
-    QList<int> widths;
-    QList<int> heights;
-    for (const auto& [dock, dockSize] : std::as_const(m_keptDockSizes)) {
-        if (dock && !dock->isHidden() && !dock->isFloating()) {
-            docks.append(dock);
-            widths.append(dockSize.width());
-            heights.append(dockSize.height());
-        }
-    }
-    m_keptDockSizes.clear();
-    if (docks.isEmpty())
-        return;
-    resizeDocks(docks, widths, Qt::Horizontal);
-    resizeDocks(docks, heights, Qt::Vertical);
-    applyPendingDockSizes();
-}
-
-void MainWindow::applyPendingDockSizes()
-{
-    // resizeDocks() only stores the new sizes until the next layout pass. An
-    // older window size can come from the window system before that pass. The
-    // docks then still have their old sizes, and those sizes would return with
-    // the kept window size. So apply the new sizes now.
-    if (QLayout* mainLayout = layout())
-        mainLayout->activate();
-}
-
-void MainWindow::shrinkLoneEdgeDockToMinimumHeight(QDockWidget* dock)
-{
-    // Keep the height the user chose for docks that were already open there.
-    if (!dockIsAloneInArea(dock))
-        return;
-    const Qt::DockWidgetArea area = dockWidgetArea(dock);
-    if (area != Qt::TopDockWidgetArea && area != Qt::BottomDockWidgetArea)
-        return;
-    // Measure once the dock has its final width, which sets its number of rows.
-    QPointer<QDockWidget> target(dock);
-    QTimer::singleShot(0, this, [this, target, area]() {
-        if (!target || target->isHidden() || target->isFloating() || dockWidgetArea(target) != area)
-            return;
-        // Wait until an older window size from the window system is undone.
-        if (m_keptWindowSizeRestorePending) {
-            shrinkLoneEdgeDockToMinimumHeight(target);
-            return;
-        }
-        // The main window keeps the dock at its minimum height.
-        resizeDocks({target}, {1}, Qt::Vertical);
-        applyPendingDockSizes();
-    });
-}
-
-void MainWindow::fitDockToColumns(QDockWidget* dock, Qt::DockWidgetArea area, DockFitStep step)
-{
-    // Each step measures again once the previous layout change has settled.
-    QPointer<QDockWidget> target(dock);
-    QTimer::singleShot(0, this, [this, target, area, step]() {
-        // Another dock can open in the same area between layout passes.
-        if (!dockIsAloneInArea(target) || dockWidgetArea(target) != area)
-            return;
-        // Wait until an older window size from the window system is undone.
-        if (m_keptWindowSizeRestorePending) {
-            fitDockToColumns(target, area, step);
-            return;
-        }
-        int missingWidth = 0;
-        if (target == m_docks.constants)
-            missingWidth = m_docks.constants->widget()->missingColumnsWidth();
-        else if (target == m_docks.functions)
-            missingWidth = m_docks.functions->widget()->missingColumnsWidth();
-        else if (target == m_docks.units)
-            missingWidth = m_docks.units->widget()->missingColumnsWidth();
-        else if (target == m_docks.book)
-            missingWidth = m_docks.book->missingContentWidth();
-        if (missingWidth <= 0)
-            return;
-
-        if (step != DockFitStep::GrowWindow) {
-            resizeDocks({target}, {target->width() + missingWidth}, Qt::Horizontal);
-            applyPendingDockSizes();
-            if (step == DockFitStep::ResizeDock)
-                fitDockToColumns(target, area, DockFitStep::GrowWindow);
-            return;
-        }
-
-        // The editor and keypad keep their minimum width, so the window may
-        // need to grow. Never change a size that the system controls.
-        if (windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))
-            return;
-        QScreen* currentScreen = screen();
-        if (currentScreen == nullptr)
-            return;
-        const QRect available = currentScreen->availableGeometry();
-        const QRect frame = frameGeometry();
-        const int growth = qMin(missingWidth, available.width() - frame.width());
-        if (growth <= 0)
-            return;
-        // Keep the window on screen by moving it left when needed.
-        const int overflow = frame.right() + growth - available.right();
-        if (overflow > 0)
-            move(qMax(available.left(), frame.left() - overflow), frame.top());
-        resize(width() + growth, height());
-        fitDockToColumns(target, area, DockFitStep::FinalResizeDock);
-    });
-}
-
-void MainWindow::deleteDock(QDockWidget* dock)
-{
-    // QMainWindow retains internal layout items for dock restoration and tab
-    // groups. Keep an attached dock alive and hidden instead of destroying it
-    // from its Close event while Qt may still be traversing that layout.
-    dock->hide();
 }
 
 void MainWindow::createFixedConnections()
@@ -5701,7 +3740,7 @@ void MainWindow::applySettings(bool initializing)
     // Saved workspaces choose their own docks before session files are read.
     // Other windows use the configured defaults without constructing closed panels.
     if (!initializing)
-        applyOpenDocks(configuredOpenDockNames());
+        m_dockLayout->applyOpenDocks(m_dockLayout->configuredOpenDockNames());
     else if (!m_restorePreviousSessionOnStartup)
         restoreWindowLayoutState(m_settings->windowState);
     timing.next("Configure keypad, status bar and menu bar");
@@ -5944,29 +3983,29 @@ bool MainWindow::confirmAndResetAllSettings()
             continue;
 
         std::vector<std::unique_ptr<QSignalBlocker>> blockers;
-        window->restoreDockColumnOrders(QJsonObject());
-        for (QDockWidget* dock : window->m_allDocks)
+        window->m_dockLayout->restoreDockColumnOrders(QJsonObject());
+        for (QDockWidget* dock : window->m_dockLayout->allDocks)
             blockers.push_back(std::make_unique<QSignalBlocker>(dock));
         // Restore a complete layout to avoid removing live tab groups on Qt 6.10.
         QMainWindow defaultLayout;
         QDockWidget* previousSideDock = nullptr;
         QDockWidget* previousBottomDock = nullptr;
-        for (QDockWidget* source : window->m_allDocks) {
+        for (QDockWidget* source : window->m_dockLayout->allDocks) {
             auto* dock = new QDockWidget(&defaultLayout);
             dock->setObjectName(source->objectName());
-            const bool bottom = source == window->m_docks.bitField
-                || source == window->m_docks.expressionPreview;
+            const bool bottom = source == window->m_dockLayout->docks.bitField
+                || source == window->m_dockLayout->docks.expressionPreview;
             defaultLayout.addDockWidget(bottom ? Qt::BottomDockWidgetArea : Qt::RightDockWidgetArea, dock);
             QDockWidget*& previousDock = bottom ? previousBottomDock : previousSideDock;
             if (previousDock)
                 defaultLayout.tabifyDockWidget(previousDock, dock);
             previousDock = dock;
         }
-        window->restoreState(defaultLayout.saveState(DockLayoutStateVersion), DockLayoutStateVersion);
-        window->applyDockCornerLayout();
+        window->restoreState(defaultLayout.saveState(MainWindowDockLayout::StateVersion), MainWindowDockLayout::StateVersion);
+        window->m_dockLayout->applyDockCornerLayout();
 
         window->deleteKeypad();
-        window->m_hasRestoredDockLayout = false;
+        window->m_dockLayout->hasRestoredLayout = false;
         window->m_keypadMode = m_settings->keypadMode;
         window->m_keypadZoomPercent = m_settings->keypadZoomPercent;
         // A maximized or full screen window keeps its size, so make it a normal
@@ -5977,31 +4016,31 @@ bool MainWindow::confirmAndResetAllSettings()
         if (!isWaylandPlatform())
             window->setAlwaysOnTopEnabled(m_settings->windowAlwaysOnTop);
         window->setFullScreenEnabled(m_settings->windowOnfullScreen);
-        window->keepWindowSize(KeptWindowSize::UndoAnyChange);
+        window->m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoAnyChange);
 
-        if (window->m_docks.constants) {
-            for (QComboBox* combo : window->m_docks.constants->widget()->findChildren<QComboBox*>())
+        if (window->m_dockLayout->docks.constants) {
+            for (QComboBox* combo : window->m_dockLayout->docks.constants->widget()->findChildren<QComboBox*>())
                 combo->setCurrentIndex(0);
-            window->m_docks.constants->widget()->restoreState(QString(), QString(), QStringLiteral(""));
+            window->m_dockLayout->docks.constants->widget()->restoreState(QString(), QString(), QStringLiteral(""));
         }
-        if (window->m_docks.functions) {
-            for (QComboBox* combo : window->m_docks.functions->widget()->findChildren<QComboBox*>())
+        if (window->m_dockLayout->docks.functions) {
+            for (QComboBox* combo : window->m_dockLayout->docks.functions->widget()->findChildren<QComboBox*>())
                 combo->setCurrentIndex(0);
-            window->m_docks.functions->widget()->setSearchText(QString());
+            window->m_dockLayout->docks.functions->widget()->setSearchText(QString());
         }
-        if (window->m_docks.units) {
-            window->m_docks.units->widget()->setSelectedQuantity(QString());
-            window->m_docks.units->widget()->setSearchText(QString());
-            window->m_docks.units->widget()->setShowsPrefixedUnits(false);
+        if (window->m_dockLayout->docks.units) {
+            window->m_dockLayout->docks.units->widget()->setSelectedQuantity(QString());
+            window->m_dockLayout->docks.units->widget()->setSearchText(QString());
+            window->m_dockLayout->docks.units->widget()->setShowsPrefixedUnits(false);
         }
-        if (window->m_docks.variables)
-            window->m_docks.variables->widget()->setSearchText(QString());
-        if (window->m_docks.userFunctions)
-            window->m_docks.userFunctions->widget()->setSearchText(QString());
-        if (window->m_docks.userUnits)
-            window->m_docks.userUnits->widget()->setSearchText(QString());
-        if (window->m_docks.book)
-            window->m_docks.book->openPage(QUrl(m_settings->formulaBookActivePage));
+        if (window->m_dockLayout->docks.variables)
+            window->m_dockLayout->docks.variables->widget()->setSearchText(QString());
+        if (window->m_dockLayout->docks.userFunctions)
+            window->m_dockLayout->docks.userFunctions->widget()->setSearchText(QString());
+        if (window->m_dockLayout->docks.userUnits)
+            window->m_dockLayout->docks.userUnits->widget()->setSearchText(QString());
+        if (window->m_dockLayout->docks.book)
+            window->m_dockLayout->docks.book->openPage(QUrl(m_settings->formulaBookActivePage));
         if (window->m_widgets.manual)
             window->m_widgets.manual->resize(window->m_widgets.manual->defaultSize());
 
@@ -6135,28 +4174,28 @@ void MainWindow::checkInitialDigitGrouping()
 
 void MainWindow::saveSettings()
 {
-    if (m_docks.constants) {
-        m_settings->constantsDockDomain = m_docks.constants->widget()->selectedDomain();
-        m_settings->constantsDockSubdomain = m_docks.constants->widget()->selectedSubdomain();
-        m_settings->constantsDockSearchText = m_docks.constants->widget()->searchText();
+    if (m_dockLayout->docks.constants) {
+        m_settings->constantsDockDomain = m_dockLayout->docks.constants->widget()->selectedDomain();
+        m_settings->constantsDockSubdomain = m_dockLayout->docks.constants->widget()->selectedSubdomain();
+        m_settings->constantsDockSearchText = m_dockLayout->docks.constants->widget()->searchText();
     }
-    if (m_docks.functions) {
-        m_settings->functionsDockDomain = m_docks.functions->widget()->selectedDomain();
-        m_settings->functionsDockSearchText = m_docks.functions->widget()->searchText();
+    if (m_dockLayout->docks.functions) {
+        m_settings->functionsDockDomain = m_dockLayout->docks.functions->widget()->selectedDomain();
+        m_settings->functionsDockSearchText = m_dockLayout->docks.functions->widget()->searchText();
     }
-    if (m_docks.units) {
-        m_settings->unitsDockQuantity = m_docks.units->widget()->selectedQuantity();
-        m_settings->unitsDockSearchText = m_docks.units->widget()->searchText();
-        m_settings->unitsDockShowsPrefixedUnits = m_docks.units->widget()->showsPrefixedUnits();
+    if (m_dockLayout->docks.units) {
+        m_settings->unitsDockQuantity = m_dockLayout->docks.units->widget()->selectedQuantity();
+        m_settings->unitsDockSearchText = m_dockLayout->docks.units->widget()->searchText();
+        m_settings->unitsDockShowsPrefixedUnits = m_dockLayout->docks.units->widget()->showsPrefixedUnits();
     }
-    if (m_docks.userFunctions)
-        m_settings->userFunctionsDockSearchText = m_docks.userFunctions->widget()->searchText();
-    if (m_docks.userUnits)
-        m_settings->userUnitsDockSearchText = m_docks.userUnits->widget()->searchText();
-    if (m_docks.variables)
-        m_settings->variablesDockSearchText = m_docks.variables->widget()->searchText();
-    if (m_docks.book)
-        m_settings->formulaBookActivePage = m_docks.book->currentPage();
+    if (m_dockLayout->docks.userFunctions)
+        m_settings->userFunctionsDockSearchText = m_dockLayout->docks.userFunctions->widget()->searchText();
+    if (m_dockLayout->docks.userUnits)
+        m_settings->userUnitsDockSearchText = m_dockLayout->docks.userUnits->widget()->searchText();
+    if (m_dockLayout->docks.variables)
+        m_settings->variablesDockSearchText = m_dockLayout->docks.variables->widget()->searchText();
+    if (m_dockLayout->docks.book)
+        m_settings->formulaBookActivePage = m_dockLayout->docks.book->currentPage();
 
     // These values seed a window only when no session-layout record exists.
     // Use the active window rather than assigning ownership to the first one.
@@ -6164,10 +4203,10 @@ void MainWindow::saveSettings()
     m_settings->windowGeometry = m_settings->windowPositionSave
         ? defaultWindow->saveGeometry()
         : QByteArray();
-    m_settings->windowState = defaultWindow->saveState(DockLayoutStateVersion);
+    m_settings->windowState = defaultWindow->saveState(MainWindowDockLayout::StateVersion);
     m_settings->dockColumnOrdersJson = QString::fromUtf8(
-        QJsonDocument(defaultWindow->dockColumnOrders()).toJson(QJsonDocument::Compact));
-    const QStringList openDocks = defaultWindow->openDockNames();
+        QJsonDocument(defaultWindow->m_dockLayout->dockColumnOrders()).toJson(QJsonDocument::Compact));
+    const QStringList openDocks = defaultWindow->m_dockLayout->openDockNames();
     m_settings->formulaBookDockVisible = openDocks.contains(QStringLiteral("BookDock"));
     m_settings->expressionPreviewDockVisible = openDocks.contains(QStringLiteral("ExpressionPreviewDock"));
     m_settings->constantsDockVisible = openDocks.contains(QStringLiteral("ConstantsDock"));
@@ -6414,16 +4453,16 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
         window.insert(QStringLiteral("statusBarResultPrecision"),
                       windowObject->m_controls->status.selectedResultPrecision);
         window.insert(QStringLiteral("bitfieldVisible"),
-                      windowObject->m_docks.bitField != nullptr && !windowObject->m_docks.bitField->isHidden());
-        window.insert(QStringLiteral("openDocks"), QJsonArray::fromStringList(windowObject->openDockNames()));
-        window.insert(QStringLiteral("dockColumnOrders"), windowObject->dockColumnOrders());
+                      windowObject->m_dockLayout->docks.bitField != nullptr && !windowObject->m_dockLayout->docks.bitField->isHidden());
+        window.insert(QStringLiteral("openDocks"), QJsonArray::fromStringList(windowObject->m_dockLayout->openDockNames()));
+        window.insert(QStringLiteral("dockColumnOrders"), windowObject->m_dockLayout->dockColumnOrders());
         const bool keypadVisible = windowObject->m_widgets.keypad != nullptr;
         window.insert(QStringLiteral("keypadVisible"), keypadVisible);
         if (keypadVisible)
             window.insert(QStringLiteral("keypadMode"), static_cast<int>(windowObject->m_keypadMode));
         window.insert(QStringLiteral("keypadZoomPercent"), windowObject->m_keypadZoomPercent);
         window.insert(QStringLiteral("windowState"),
-                      QString::fromLatin1(windowObject->saveState(DockLayoutStateVersion).toBase64()));
+                      QString::fromLatin1(windowObject->saveState(MainWindowDockLayout::StateVersion).toBase64()));
         if (windowObject->m_settings->windowPositionSave)
             window.insert(QStringLiteral("geometry"), QString::fromLatin1(windowObject->saveGeometry().toBase64()));
         windows.append(window);
@@ -6513,14 +4552,14 @@ void MainWindow::activateSession(Session* session)
         m_widgets.display->setSession(m_session);
     if (m_widgets.editor != nullptr)
         m_widgets.editor->setSession(m_session);
-    if (m_docks.history)
-        m_docks.history->widget()->setSession(m_session);
-    if (m_docks.variables)
-        m_docks.variables->widget()->setEvaluator(m_evaluator);
-    if (m_docks.userFunctions)
-        m_docks.userFunctions->widget()->setEvaluator(m_evaluator);
-    if (m_docks.userUnits)
-        m_docks.userUnits->widget()->setEvaluator(m_evaluator);
+    if (m_dockLayout->docks.history)
+        m_dockLayout->docks.history->widget()->setSession(m_session);
+    if (m_dockLayout->docks.variables)
+        m_dockLayout->docks.variables->widget()->setEvaluator(m_evaluator);
+    if (m_dockLayout->docks.userFunctions)
+        m_dockLayout->docks.userFunctions->widget()->setEvaluator(m_evaluator);
+    if (m_dockLayout->docks.userUnits)
+        m_dockLayout->docks.userUnits->widget()->setEvaluator(m_evaluator);
     if (m_widgets.display != nullptr)
         addSessionToActivePane(m_session->name());
     m_pendingHistoryEditIndex = -1;
@@ -6534,8 +4573,8 @@ void MainWindow::activateSession(Session* session)
         m_widgets.editor->updateHistory();
     if (m_widgets.display != nullptr && !displayAlreadyShowsSession)
         m_widgets.display->refresh();
-    if (m_docks.history)
-        m_docks.history->widget()->updateHistory();
+    if (m_dockLayout->docks.history)
+        m_dockLayout->docks.history->widget()->updateHistory();
     emit variablesChanged();
     emit functionsChanged();
     emit unitsChanged();
@@ -6612,12 +4651,13 @@ void MainWindow::initializeApplicationStyle()
     StartupDiagnostics::AppearanceContext context("Initialize application style");
     // Set the application style before any main-window widgets are created.
     applySystemColorMode(Settings::instance()->systemColorMode);
-    ensureApplicationStyle();
+    DockChrome::install();
 }
 
 MainWindow::MainWindow(bool restorePreviousSession)
     : QMainWindow()
     , m_controls(std::make_unique<MainWindowControls>(*this))
+    , m_dockLayout(std::make_unique<MainWindowDockLayout>(*this))
     , m_restorePreviousSessionOnStartup(restorePreviousSession)
     , m_sessionRestorePending(restorePreviousSession)
 {
@@ -6625,7 +4665,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
     StartupDiagnostics::Scope windowTiming("Construct main window (total)");
     StartupDiagnostics::Scope timing("Register window");
     qApp->setQuitOnLastWindowClosed(false);
-    applyDockCornerLayout();
+    m_dockLayout->applyDockCornerLayout();
     setAttribute(Qt::WA_Hover, true);
     setMouseTracking(true);
     if (primaryMainWindow().isNull())
@@ -6653,7 +4693,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
     // children. Choose the saved flag before constructing the interface.
     if (!isWaylandPlatform() && m_settings->windowAlwaysOnTop)
         setWindowFlag(Qt::WindowStaysOnTopHint);
-    m_dockColumnOrders = QJsonDocument::fromJson(m_settings->dockColumnOrdersJson.toUtf8()).object();
+    m_dockLayout->savedColumnOrders = QJsonDocument::fromJson(m_settings->dockColumnOrdersJson.toUtf8()).object();
     m_startupPrivateTabPending = restorePreviousSession && this == primaryMainWindow()
         && !g_restoringExtraWindows && m_settings->openPrivateTabOnStartup;
     if (g_restoringExtraWindows && primaryMainWindow()
@@ -6673,15 +4713,15 @@ MainWindow::MainWindow(bool restorePreviousSession)
 
     m_conditions.autoAns = false;
 
-    m_docks.book = 0;
-    m_docks.history = 0;
-    m_docks.constants = 0;
-    m_docks.functions = 0;
-    m_docks.units = 0;
-    m_docks.variables = 0;
-    m_docks.userFunctions = 0;
-    m_docks.userUnits = 0;
-    m_docks.bitField = 0;
+    m_dockLayout->docks.book = 0;
+    m_dockLayout->docks.history = 0;
+    m_dockLayout->docks.constants = 0;
+    m_dockLayout->docks.functions = 0;
+    m_dockLayout->docks.units = 0;
+    m_dockLayout->docks.variables = 0;
+    m_dockLayout->docks.userFunctions = 0;
+    m_dockLayout->docks.userUnits = 0;
+    m_dockLayout->docks.bitField = 0;
 
     m_controls->status.angleUnit = 0;
     m_controls->status.angleUnitSection = 0;
@@ -6743,7 +4783,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
     if (!m_sessionRestorePending)
         refreshPaneThemes();
     // Keep direct window construction working without the startup initializer.
-    ensureApplicationStyle();
+    DockChrome::install();
     updatePaneLoadedSessionCounts();
     // Set the initial focus after parenting the editor and restoring the docks.
     m_widgets.editor->setFocus(Qt::OtherFocusReason);
@@ -6760,28 +4800,28 @@ MainWindow::~MainWindow()
     // QWidget's destructor can change focus and hide docks before QObject
     // disconnects us. Stop these callbacks while MainWindow is still alive.
     disconnect(qApp, &QApplication::focusChanged, this, &MainWindow::handleApplicationFocusChanged);
-    for (QDockWidget* dock : std::as_const(m_allDocks))
+    for (QDockWidget* dock : std::as_const(m_dockLayout->allDocks))
         disconnect(dock, nullptr, this, nullptr);
     qApp->removeEventFilter(this);
     windowIds().remove(objectName());
     allMainWindows().removeAll(QPointer<MainWindow>(this));
     if (!applicationShutdownInProgress())
         updatePaneEditorCursorVisibility();
-    if (m_docks.book)
+    if (m_dockLayout->docks.book)
         deleteBookDock();
-    if (m_docks.constants)
+    if (m_dockLayout->docks.constants)
         deleteConstantsDock();
-    if (m_docks.variables)
+    if (m_dockLayout->docks.variables)
         deleteVariablesDock();
-    if (m_docks.userFunctions)
+    if (m_dockLayout->docks.userFunctions)
         deleteUserFunctionsDock();
-    if (m_docks.userUnits)
+    if (m_dockLayout->docks.userUnits)
         deleteUserUnitsDock();
-    if (m_docks.functions)
+    if (m_dockLayout->docks.functions)
         deleteFunctionsDock();
-    if (m_docks.units)
+    if (m_dockLayout->docks.units)
         deleteUnitsDock();
-    if (m_docks.history)
+    if (m_dockLayout->docks.history)
         deleteHistoryDock();
     qDeleteAll(m_loadedSessions);
     m_session = nullptr;
@@ -7791,16 +5831,16 @@ void MainWindow::deleteVariables()
 {
     m_session->clearVariables();
 
-    if (m_docks.variables)
-        m_docks.variables->widget()->updateList();
+    if (m_dockLayout->docks.variables)
+        m_dockLayout->docks.variables->widget()->updateList();
 }
 
 void MainWindow::deleteUserFunctions()
 {
     m_session->clearUserFunctions();
 
-    if (m_docks.userFunctions)
-        m_docks.userFunctions->widget()->updateList();
+    if (m_dockLayout->docks.userFunctions)
+        m_dockLayout->docks.userFunctions->widget()->updateList();
 }
 
 void MainWindow::setResultPrecision2Digits()
@@ -8619,7 +6659,7 @@ void MainWindow::handleAutoCalcQuantityAvailable(const Quantity& quantity)
 {
     if (Editor* editor = qobject_cast<Editor*>(sender()); editor != nullptr && editor != m_widgets.editor)
         return;
-    if (m_widgets.bitField && m_docks.bitField && !m_docks.bitField->isHidden())
+    if (m_widgets.bitField && m_dockLayout->docks.bitField && !m_dockLayout->docks.bitField->isHidden())
         m_widgets.bitField->updateBits(quantity);
 }
 
@@ -8635,12 +6675,12 @@ bool MainWindow::event(QEvent* e)
         m_nativeWindowCreatedNs = StartupDiagnostics::now();
     if (e != nullptr && e->type() == QEvent::Show && StartupDiagnostics::isRecording())
         m_showEventNs = StartupDiagnostics::now();
-    if (e != nullptr && m_restoredDockLayoutTimer != nullptr && m_restoredDockLayoutTimer->isActive()) {
+    if (e != nullptr && m_dockLayout->restoreTimer != nullptr && m_dockLayout->restoreTimer->isActive()) {
         if (e->type() == QEvent::Show)
-            m_restoredDockLayoutDeadline = QDeadlineTimer(3000);
+            m_dockLayout->restoreDeadline = QDeadlineTimer(3000);
         // Dragging a dock separator replaces the restored sizes.
         else if (e->type() == QEvent::MouseButtonPress)
-            stopKeepingRestoredDockLayout();
+            m_dockLayout->stopKeepingRestoredDockLayout();
     }
     if (e != nullptr && m_settings != nullptr
         && m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem
@@ -8665,7 +6705,7 @@ bool MainWindow::event(QEvent* e)
             setProperty("speedcrunchToolTipRefreshPending", false);
         });
     }
-    if (e != nullptr && !m_allDocks.isEmpty()
+    if (e != nullptr && !m_dockLayout->allDocks.isEmpty()
         && m_settings->dockAppearance == Settings::DockAppearanceSystem
         && (e->type() == QEvent::ApplicationPaletteChange || e->type() == QEvent::ThemeChange
             || e->type() == QEvent::StyleChange)) {
@@ -8681,7 +6721,7 @@ bool MainWindow::event(QEvent* e)
             || e->type() == QEvent::MouseButtonPress
             || e->type() == QEvent::MouseButtonRelease
             || e->type() == QEvent::MouseMove;
-        if (updateDockSeparators && !m_allDocks.isEmpty())
+        if (updateDockSeparators && !m_dockLayout->allDocks.isEmpty())
             update();
 
         const bool splitCursor = cursor().shape() == Qt::SplitHCursor
@@ -8812,9 +6852,9 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
     // This filter is on the application, so it gets the window's own Resize
     // event before the layout squeezes the docks for an older size.
     if (o == this && e && e->type() == QEvent::Resize && e->spontaneous()
-        && !m_keptWindowSizeRestorePending
-        && shouldRestoreKeptWindowSize(static_cast<QResizeEvent*>(e)->size())) {
-        rememberKeptDockSizes();
+        && !m_dockLayout->keptWindowSizeRestorePending
+        && m_dockLayout->shouldRestoreKeptWindowSize(static_cast<QResizeEvent*>(e)->size())) {
+        m_dockLayout->rememberKeptDockSizes();
     }
     if (e && (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress)
         && qApp->activeModalWidget() == nullptr && qApp->activePopupWidget() == nullptr) {
@@ -8917,9 +6957,9 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         } else if (e->type() == QEvent::Enter
             || e->type() == QEvent::HoverEnter
             || e->type() == QEvent::MouseMove) {
-            applyDockTitleButtonIcon(button, true);
+            DockAppearance::applyDockTitleButtonIcon(button, true);
         } else if (e->type() == QEvent::Leave) {
-            applyDockTitleButtonIcon(button, false);
+            DockAppearance::applyDockTitleButtonIcon(button, false);
         }
         return QMainWindow::eventFilter(o, e);
     }
@@ -8928,13 +6968,13 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         tabBar != nullptr && tabBar->property("speedcrunchDockSystemTabBar").toBool()) {
         if (e->type() == QEvent::Enter) {
             QEnterEvent* enterEvent = static_cast<QEnterEvent*>(e);
-            updateDockSystemTabCursor(tabBar, enterEvent->position().toPoint());
+            DockAppearance::updateDockSystemTabCursor(tabBar, enterEvent->position().toPoint());
         } else if (e->type() == QEvent::HoverEnter || e->type() == QEvent::HoverMove) {
             QHoverEvent* hoverEvent = static_cast<QHoverEvent*>(e);
-            updateDockSystemTabCursor(tabBar, hoverEvent->position().toPoint());
+            DockAppearance::updateDockSystemTabCursor(tabBar, hoverEvent->position().toPoint());
         } else if (e->type() == QEvent::MouseMove) {
             QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
-            updateDockSystemTabCursor(tabBar, mouseEvent->pos());
+            DockAppearance::updateDockSystemTabCursor(tabBar, mouseEvent->pos());
         } else if (e->type() == QEvent::Leave) {
             tabBar->setCursor(Qt::ArrowCursor);
         }
@@ -8965,11 +7005,11 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
             deactivateActiveEditorForTextInputFocus();
             if (QLineEdit* lineEdit = qobject_cast<QLineEdit*>(widget);
                 lineEdit && m_settings->dockAppearance == Settings::DockAppearanceSpeedCrunch)
-                applyDockSearchClearButtonIcon(lineEdit, generatedSurfaceColors(m_settings), true);
+                DockAppearance::applyDockSearchClearButtonIcon(lineEdit, generatedSurfaceColors(m_settings), true);
         } else if (e->type() == QEvent::FocusOut) {
             if (QLineEdit* lineEdit = qobject_cast<QLineEdit*>(widget);
                 lineEdit && m_settings->dockAppearance == Settings::DockAppearanceSpeedCrunch)
-                applyDockSearchClearButtonIcon(lineEdit, generatedSurfaceColors(m_settings), false);
+                DockAppearance::applyDockSearchClearButtonIcon(lineEdit, generatedSurfaceColors(m_settings), false);
         }
         return QMainWindow::eventFilter(o, e);
     }
@@ -9180,7 +7220,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         }
     }
 
-    if (o == m_docks.book) {
+    if (o == m_dockLayout->docks.book) {
         if (e->type() == QEvent::Close) {
             deleteBookDock();
             return true;
@@ -9188,12 +7228,12 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.expressionPreview && e->type() == QEvent::Close) {
+    if (o == m_dockLayout->docks.expressionPreview && e->type() == QEvent::Close) {
         setExpressionPreviewDockVisible(false);
         return true;
     }
 
-    if (o == m_docks.bitField) {
+    if (o == m_dockLayout->docks.bitField) {
         if (e->type() == QEvent::Close) {
             deleteBitField();
             return true;
@@ -9201,7 +7241,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.constants) {
+    if (o == m_dockLayout->docks.constants) {
         if (e->type() == QEvent::Close) {
             deleteConstantsDock();
             return true;
@@ -9209,7 +7249,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.functions) {
+    if (o == m_dockLayout->docks.functions) {
         if (e->type() == QEvent::Close) {
             deleteFunctionsDock();
             return true;
@@ -9217,7 +7257,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.units) {
+    if (o == m_dockLayout->docks.units) {
         if (e->type() == QEvent::Close) {
             deleteUnitsDock();
             return true;
@@ -9225,7 +7265,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.history) {
+    if (o == m_dockLayout->docks.history) {
         if (e->type() == QEvent::Close) {
             deleteHistoryDock();
             return true;
@@ -9233,7 +7273,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.variables) {
+    if (o == m_dockLayout->docks.variables) {
         if (e->type() == QEvent::Close) {
             deleteVariablesDock();
             return true;
@@ -9241,7 +7281,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.userFunctions) {
+    if (o == m_dockLayout->docks.userFunctions) {
         if (e->type() == QEvent::Close) {
             deleteUserFunctionsDock();
             return true;
@@ -9249,7 +7289,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return false;
     }
 
-    if (o == m_docks.userUnits) {
+    if (o == m_dockLayout->docks.userUnits) {
         if (e->type() == QEvent::Close) {
             deleteUserUnitsDock();
             return true;
@@ -9291,186 +7331,12 @@ void MainWindow::deleteKeypad(bool deferredDeletion)
 
 void MainWindow::deleteBitField()
 {
-    if (!m_docks.bitField)
+    if (!m_dockLayout->docks.bitField)
         return;
 
-    deleteDock(m_docks.bitField);
+    deleteDock(m_dockLayout->docks.bitField);
     m_controls->actions.viewBitfield->setChecked(false);
     m_settings->bitfieldVisible = false;
-}
-
-void MainWindow::deleteBookDock()
-{
-    if (!m_docks.book)
-        return;
-
-    deleteDock(m_docks.book);
-    m_controls->actions.viewFormulaBook->setChecked(false);
-    m_settings->formulaBookDockVisible = false;
-}
-
-void MainWindow::deleteConstantsDock()
-{
-    if (!m_docks.constants)
-        return;
-
-    deleteDock(m_docks.constants);
-    m_controls->actions.viewConstants->setChecked(false);
-    m_settings->constantsDockVisible = false;
-}
-
-void MainWindow::deleteFunctionsDock()
-{
-    if (!m_docks.functions)
-        return;
-
-    deleteDock(m_docks.functions);
-    m_controls->actions.viewFunctions->setChecked(false);
-    m_settings->functionsDockVisible = false;
-}
-
-void MainWindow::deleteUnitsDock()
-{
-    if (!m_docks.units)
-        return;
-
-    deleteDock(m_docks.units);
-    m_controls->actions.viewUnits->setChecked(false);
-    m_settings->unitsDockVisible = false;
-}
-
-void MainWindow::deleteHistoryDock()
-{
-    if (!m_docks.history)
-        return;
-
-    deleteDock(m_docks.history);
-    m_controls->actions.viewHistory->setChecked(false);
-    m_settings->historyDockVisible = false;
-}
-
-void MainWindow::deleteVariablesDock()
-{
-    if (!m_docks.variables)
-        return;
-
-    deleteDock(m_docks.variables);
-    m_controls->actions.viewVariables->setChecked(false);
-    m_settings->variablesDockVisible = false;
-}
-
-void MainWindow::deleteUserFunctionsDock()
-{
-    if (!m_docks.userFunctions)
-        return;
-
-    deleteDock(m_docks.userFunctions);
-    m_controls->actions.viewUserFunctions->setChecked(false);
-    m_settings->userFunctionsDockVisible = false;
-}
-
-void MainWindow::deleteUserUnitsDock()
-{
-    if (!m_docks.userUnits)
-        return;
-
-    deleteDock(m_docks.userUnits);
-    m_controls->actions.viewUserUnits->setChecked(false);
-    m_settings->userUnitsDockVisible = false;
-}
-
-void MainWindow::setFunctionsDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createFunctionsDock(takeFocus);
-    else
-        deleteFunctionsDock();
-}
-
-void MainWindow::setUnitsDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createUnitsDock(takeFocus);
-    else
-        deleteUnitsDock();
-}
-
-void MainWindow::setFormulaBookDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createBookDock(takeFocus);
-    else
-        deleteBookDock();
-}
-
-void MainWindow::setExpressionPreviewDockVisible(bool visible)
-{
-    m_settings->expressionPreviewDockVisible = visible;
-    m_controls->actions.viewExpressionPreview->setChecked(visible);
-    if (!visible) {
-        if (m_docks.expressionPreview)
-            deleteDock(m_docks.expressionPreview);
-        return;
-    }
-    if (m_docks.expressionPreview) {
-        m_docks.expressionPreview->show();
-        m_docks.expressionPreview->raise();
-        m_docks.expressionPreview->scheduleRefresh();
-        return;
-    }
-
-    auto* dock = new ExpressionPreviewDock(this);
-    m_docks.expressionPreview = dock;
-    dock->installEventFilter(this);
-    dock->setAllowedAreas(Qt::AllDockWidgetAreas);
-    connect(dock, &ExpressionPreviewDock::refreshRequested, this, [this, dock]() {
-        dock->setExpression(m_widgets.editor ? m_widgets.editor->text() : QString(), m_evaluator);
-    });
-    connect(this, &MainWindow::variablesChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
-    connect(this, &MainWindow::functionsChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
-    connect(this, &MainWindow::syntaxHighlightingChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
-    addTabifiedDock(dock, false, Qt::BottomDockWidgetArea);
-    dock->scheduleRefresh();
-}
-
-void MainWindow::setConstantsDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createConstantsDock(takeFocus);
-    else
-        deleteConstantsDock();
-}
-
-void MainWindow::setHistoryDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createHistoryDock(takeFocus);
-    else
-        deleteHistoryDock();
-}
-
-void MainWindow::setVariablesDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createVariablesDock(takeFocus);
-    else
-        deleteVariablesDock();
-}
-
-void MainWindow::setUserFunctionsDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createUserFunctionsDock(takeFocus);
-    else
-        deleteUserFunctionsDock();
-}
-
-void MainWindow::setUserUnitsDockVisible(bool b, bool takeFocus)
-{
-    if (b)
-        createUserUnitsDock(takeFocus);
-    else
-        deleteUserUnitsDock();
 }
 
 void MainWindow::setKeypadVisible(bool b)
@@ -9533,7 +7399,7 @@ void MainWindow::editCustomKeypad()
         return;
 
     m_settings->customKeypad = dialog.customKeypad();
-    keepWindowSize(KeptWindowSize::UndoOlderSizes);
+    m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
     if (m_keypadMode == Settings::KeypadModeCustom) {
         deleteKeypad();
         createKeypad();
@@ -10598,7 +8464,7 @@ void MainWindow::restoreWindowUiState(const QJsonObject& window, bool restoreLay
     const QString geometryBase64 = window.value(QStringLiteral("geometry")).toString();
     if (restoreLayout) {
         if (window.value(QStringLiteral("dockColumnOrders")).isObject())
-            restoreDockColumnOrders(window.value(QStringLiteral("dockColumnOrders")).toObject());
+            m_dockLayout->restoreDockColumnOrders(window.value(QStringLiteral("dockColumnOrders")).toObject());
         const QString windowStateBase64 = window.value(QStringLiteral("windowState")).toString();
         const QByteArray state = windowStateBase64.isEmpty()
             ? m_settings->windowState
@@ -10611,7 +8477,7 @@ void MainWindow::restoreWindowUiState(const QJsonObject& window, bool restoreLay
                 if (value.isString())
                     names.append(value.toString());
             }
-            restoreDockLayout(state, names);
+            m_dockLayout->restoreDockLayout(state, names);
         } else {
             restoreWindowLayoutState(state);
         }
@@ -10654,7 +8520,7 @@ void MainWindow::restoreWindowGeometry(const QByteArray& geometry)
     // A later restore, such as a saved workspace after the settings, wins.
     const int generation = ++m_windowGeometryRestoreGeneration;
     // The dock layout restored together with this geometry is recorded next.
-    m_dockLayoutAwaitingFinalGeometry.clear();
+    m_dockLayout->layoutAwaitingFinalGeometry.clear();
 
     // The window system chooses the size of maximized and fullscreen windows.
     // Applying the normal geometry again would shrink a visible X11 window.
@@ -10683,9 +8549,9 @@ void MainWindow::restoreWindowGeometry(const QByteArray& geometry)
             // later growth to the central widget. Restore their saved sizes at
             // the final size. Qt keeps no pending layout for a normal window,
             // so restoring the state again is safe here.
-            const QByteArray dockState = std::exchange(m_dockLayoutAwaitingFinalGeometry, {});
-            if (!dockState.isEmpty() && restoreState(dockState, DockLayoutStateVersion))
-                applyDockCornerLayout();
+            const QByteArray dockState = std::exchange(m_dockLayout->layoutAwaitingFinalGeometry, {});
+            if (!dockState.isEmpty() && restoreState(dockState, MainWindowDockLayout::StateVersion))
+                m_dockLayout->applyDockCornerLayout();
         });
     });
 }
@@ -10701,177 +8567,6 @@ void MainWindow::showRestoredWindow(const QByteArray& geometry)
             showWhenReady();
         });
     });
-}
-
-void MainWindow::applyDockCornerLayout()
-{
-    setCorner(Qt::TopLeftCorner, Qt::LeftDockWidgetArea);
-    setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
-    setCorner(Qt::TopRightCorner, Qt::RightDockWidgetArea);
-    setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
-}
-
-QJsonObject MainWindow::dockColumnOrders() const
-{
-    // Keep unopened docks too. Their widgets may not exist yet on this launch.
-    QJsonObject orders = m_dockColumnOrders;
-    for (QDockWidget* dock : m_allDocks) {
-        const QTreeWidget* table = dock->findChild<QTreeWidget*>();
-        if (!table)
-            continue;
-        const QHeaderView* header = table->header();
-        QJsonArray order;
-        for (int visual = 0; visual < header->count(); ++visual)
-            order.append(header->logicalIndex(visual));
-        orders.insert(dock->objectName(), order);
-    }
-    return orders;
-}
-
-void MainWindow::restoreDockColumnOrders(const QJsonObject& orders)
-{
-    m_dockColumnOrders = orders;
-    for (QDockWidget* dock : m_allDocks)
-        restoreDockColumnOrder(dock);
-}
-
-void MainWindow::restoreDockColumnOrder(QDockWidget* dock)
-{
-    QTreeWidget* table = dock->findChild<QTreeWidget*>();
-    if (!table)
-        return;
-    QHeaderView* header = table->header();
-    const QJsonArray order = m_dockColumnOrders.value(dock->objectName()).toArray();
-    QSet<int> columns;
-    bool valid = order.size() == header->count();
-    for (const QJsonValue& value : order) {
-        const int column = value.toInt(-1);
-        if (column < 0 || column >= header->count() || columns.contains(column)) {
-            valid = false;
-            break;
-        }
-        columns.insert(column);
-    }
-    // Ignore stale or malformed orders instead of applying a partial layout.
-    for (int visual = 0; visual < header->count(); ++visual) {
-        const int logical = valid ? order.at(visual).toInt() : visual;
-        header->moveSection(header->visualIndex(logical), visual);
-    }
-}
-
-void MainWindow::restoreWindowLayoutState(const QByteArray& state)
-{
-    bool valid = false;
-    const QStringList names = state.isEmpty() ? QStringList() : legacyOpenDockNames(state, &valid);
-    restoreDockLayout(state, valid ? names : configuredOpenDockNames());
-}
-
-QStringList MainWindow::openDockNames() const
-{
-    QStringList names;
-    for (const QDockWidget* dock : m_allDocks) {
-        // A panel behind another tab is open even when it is not exposed.
-        if (!dock->isHidden())
-            names.append(dock->objectName());
-    }
-    return names;
-}
-
-QStringList MainWindow::configuredOpenDockNames() const
-{
-    const bool enabled[] = {m_settings->formulaBookDockVisible, m_settings->constantsDockVisible,
-        m_settings->functionsDockVisible, m_settings->unitsDockVisible, m_settings->historyDockVisible,
-        m_settings->variablesDockVisible, m_settings->userFunctionsDockVisible,
-        m_settings->userUnitsDockVisible, m_settings->bitfieldVisible,
-        m_settings->expressionPreviewDockVisible};
-    QStringList names;
-    const QStringList available = allDockNames();
-    for (int i = 0; i < available.size(); ++i) {
-        if (enabled[i])
-            names.append(available.at(i));
-    }
-    return names;
-}
-
-void MainWindow::applyOpenDocks(const QStringList& names)
-{
-    StartupDiagnostics::Scope timing("Create and configure open docks (total)");
-    setFormulaBookDockVisible(names.contains(QStringLiteral("BookDock")), false);
-    setConstantsDockVisible(names.contains(QStringLiteral("ConstantsDock")), false);
-    setFunctionsDockVisible(names.contains(QStringLiteral("FunctionsDock")), false);
-    setUnitsDockVisible(names.contains(QStringLiteral("UnitsDock")), false);
-    setHistoryDockVisible(names.contains(QStringLiteral("HistoryDock")), false);
-    setVariablesDockVisible(names.contains(QStringLiteral("VariablesDock")), false);
-    setUserFunctionsDockVisible(names.contains(QStringLiteral("UserFunctionsDock")), false);
-    setUserUnitsDockVisible(names.contains(QStringLiteral("UserUnitsDock")), false);
-    setBitfieldVisible(names.contains(QStringLiteral("BitfieldDock")));
-    setExpressionPreviewDockVisible(names.contains(QStringLiteral("ExpressionPreviewDock")));
-    syncViewMenuActionState();
-}
-
-void MainWindow::restoreDockLayout(const QByteArray& state, const QStringList& names)
-{
-    m_hasRestoredDockLayout = restoreState(state, DockLayoutStateVersion);
-    applyOpenDocks(names);
-    // Reapply the final sizes and selected tabs after adding the required docks.
-    if (m_hasRestoredDockLayout)
-        restoreState(state, DockLayoutStateVersion);
-    const bool sizedBySystem = windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
-    if (m_initializingUi && m_hasRestoredDockLayout && sizedBySystem)
-        keepRestoredDockLayoutUntilFinalSize();
-    // A pending geometry restore reapplies this layout once the size is final.
-    else if (m_hasRestoredDockLayout && !sizedBySystem)
-        m_dockLayoutAwaitingFinalGeometry = state;
-    for (QDockWidget* dock : m_allDocks) {
-        if (!names.contains(dock->objectName()))
-            dock->hide();
-    }
-    // Saved layouts include corner ownership. Keep side docks at full height
-    // even when restoring a layout saved with top or bottom corners.
-    applyDockCornerLayout();
-    syncViewMenuActionState();
-    if (m_initializingUi && state.isEmpty() && m_docks.constants != nullptr) {
-        QPointer<QDockWidget> constantsDock(m_docks.constants);
-        QTimer::singleShot(0, this, [this, constantsDock]() {
-            if (constantsDock && !constantsDock->isHidden())
-                resizeDocks({constantsDock}, {UiConfig::ConstantsDockDefaultWidth}, Qt::Horizontal);
-        });
-    }
-}
-
-void MainWindow::keepRestoredDockLayoutUntilFinalSize()
-{
-    // A hidden maximized or fullscreen window still has its normal size. Qt keeps
-    // a restored dock layout that does not fit yet and applies it on a later
-    // layout pass, once the window is large enough. It drops that layout 150 ms
-    // after the last pass, though. Session I/O, window managers and the macOS
-    // fullscreen animation can take longer, so keep requesting layout passes.
-    // Calling restoreState() again instead would delete layout items that Qt's
-    // pending layout still references.
-    if (m_restoredDockLayoutTimer == nullptr) {
-        m_restoredDockLayoutTimer = new QTimer(this);
-        m_restoredDockLayoutTimer->setInterval(100);
-        connect(m_restoredDockLayoutTimer, &QTimer::timeout, this, [this]() {
-            if (m_restoredDockLayoutDeadline.hasExpired()
-                || !(windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))) {
-                stopKeepingRestoredDockLayout();
-                return;
-            }
-            if (QLayout* windowLayout = layout()) {
-                windowLayout->invalidate();
-                windowLayout->activate();
-            }
-        });
-    }
-    // Showing the window shortens this limit. It may wait for session files first.
-    m_restoredDockLayoutDeadline = QDeadlineTimer(10000);
-    m_restoredDockLayoutTimer->start();
-}
-
-void MainWindow::stopKeepingRestoredDockLayout()
-{
-    if (m_restoredDockLayoutTimer != nullptr)
-        m_restoredDockLayoutTimer->stop();
 }
 
 void MainWindow::restoreWindowKeypadLayout(bool visible, int modeValue)
@@ -11027,7 +8722,7 @@ void MainWindow::evaluateEditorExpression()
             emit unitsChanged();
     }
 
-    if (m_widgets.bitField && m_docks.bitField && !m_docks.bitField->isHidden())
+    if (m_widgets.bitField && m_dockLayout->docks.bitField && !m_dockLayout->docks.bitField->isHidden())
         m_widgets.bitField->updateBits(result);
 
     if (m_settings->autoResultToClipboard)
@@ -11294,8 +8989,8 @@ void MainWindow::handleBitsChanged(const QString& str)
 
 void MainWindow::handleEditorTextChange()
 {
-    if (m_docks.expressionPreview)
-        m_docks.expressionPreview->scheduleRefresh();
+    if (m_dockLayout->docks.expressionPreview)
+        m_dockLayout->docks.expressionPreview->scheduleRefresh();
     m_currentResultPreviewDismissed = false;
     captureEditorTextInCurrentSession();
     m_widgets.display->clearHoverFeedback();
@@ -11434,28 +9129,7 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     QMainWindow::resizeEvent(event);
     updateStatusBarSectionVisibility();
 
-    // Keep the size the application chose. On Wayland, the compositor can send
-    // an older size afterwards, and Qt applies it. A size change made by the
-    // application itself, such as fitting a dock, becomes the new size.
-    if (!m_keptWindowSizeDeadline.hasExpired()) {
-        if (!event->spontaneous()) {
-            if (!m_replacedWindowSizes.isEmpty() && event->oldSize().isValid())
-                m_replacedWindowSizes.append(event->oldSize());
-            m_keptWindowSize = size();
-        } else if (!m_keptWindowSizeRestorePending && shouldRestoreKeptWindowSize(size())) {
-            m_keptWindowSizeRestorePending = true;
-            QTimer::singleShot(0, this, [this]() {
-                m_keptWindowSizeRestorePending = false;
-                static constexpr Qt::WindowStates sizedBySystem = Qt::WindowMaximized | Qt::WindowFullScreen;
-                if (!m_keptWindowSizeDeadline.hasExpired() && !(windowState() & sizedBySystem)) {
-                    if (size() != m_keptWindowSize)
-                        resize(m_keptWindowSize);
-                    restoreKeptDockSizes();
-                }
-                m_keptDockSizes.clear();
-            });
-        }
-    }
+    m_dockLayout->handleWindowResize(event);
 
     if (m_widgets.state->isVisible())
         showStateLabel(m_widgets.state->text());

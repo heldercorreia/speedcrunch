@@ -9,6 +9,7 @@
 #include "core/startupdiagnostics.h"
 #include "gui/diagnosticsdialog.h"
 #include "gui/mainwindow.h"
+#include "gui/mainwindowdocklayout.h"
 #include "gui/resultdisplay.h"
 #include "gui/resultlineformatutils.h"
 
@@ -432,7 +433,7 @@ void StartupLoadTest::watch(MainWindow& window)
             }
         }
         int openDocks = 0;
-        for (QDockWidget* dock : window.m_allDocks) {
+        for (QDockWidget* dock : window.m_dockLayout->allDocks) {
             if (dock->isVisible())
                 ++openDocks;
         }

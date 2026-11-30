@@ -3,6 +3,7 @@
 
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
+#include "gui/mainwindowdocklayout.h"
 
 #include "core/colorscheme.h"
 #include "core/manualserver.h"
@@ -954,7 +955,7 @@ void MainWindow::connectMenuActions()
         [this](QAction* action, auto apply) {
             connect(action, &QAction::triggered, this, [this, apply](bool checked) {
                 MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-                targetWindow->keepWindowSize(KeptWindowSize::UndoOlderSizes);
+                targetWindow->m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
                 apply(targetWindow, checked);
                 targetWindow->syncViewMenuActionState();
             });
@@ -962,7 +963,7 @@ void MainWindow::connectMenuActions()
     connect(m_controls->actionGroups.keypad, &QActionGroup::triggered, this,
             [this](QAction* action) {
                 MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-                targetWindow->keepWindowSize(KeptWindowSize::UndoOlderSizes);
+                targetWindow->m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
                 targetWindow->setKeypadMode(action);
                 targetWindow->syncViewMenuActionState();
             });
@@ -973,7 +974,7 @@ void MainWindow::connectMenuActions()
     connect(m_controls->actionGroups.keypadZoom, &QActionGroup::triggered, this,
             [this](QAction* action) {
                 MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-                targetWindow->keepWindowSize(KeptWindowSize::UndoOlderSizes);
+                targetWindow->m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
                 targetWindow->setKeypadZoom(action);
                 targetWindow->syncViewMenuActionState();
             });
@@ -990,28 +991,28 @@ void MainWindow::connectMenuActions()
         [](MainWindow* window, bool visible) {
             window->setBitfieldVisible(visible);
             if (visible)
-                window->shrinkLoneEdgeDockToMinimumHeight(window->m_docks.bitField);
+                window->shrinkLoneEdgeDockToMinimumHeight(window->m_dockLayout->docks.bitField);
         });
     connectViewToggleToActiveWindow(
         m_controls->actions.viewConstants,
         [](MainWindow* window, bool visible) {
             window->setConstantsDockVisible(visible);
             if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.constants);
+                window->fitLoneSideDockToColumns(window->m_dockLayout->docks.constants);
         });
     connectViewToggleToActiveWindow(
         m_controls->actions.viewFunctions,
         [](MainWindow* window, bool visible) {
             window->setFunctionsDockVisible(visible);
             if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.functions);
+                window->fitLoneSideDockToColumns(window->m_dockLayout->docks.functions);
         });
     connectViewToggleToActiveWindow(
         m_controls->actions.viewUnits,
         [](MainWindow* window, bool visible) {
             window->setUnitsDockVisible(visible);
             if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.units);
+                window->fitLoneSideDockToColumns(window->m_dockLayout->docks.units);
         });
     connectViewToggleToActiveWindow(
         m_controls->actions.viewHistory,
@@ -1021,7 +1022,7 @@ void MainWindow::connectMenuActions()
         [](MainWindow* window, bool visible) {
             window->setFormulaBookDockVisible(visible);
             if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.book);
+                window->fitLoneSideDockToColumns(window->m_dockLayout->docks.book);
         });
     connectViewToggleToActiveWindow(
         m_controls->actions.viewExpressionPreview,

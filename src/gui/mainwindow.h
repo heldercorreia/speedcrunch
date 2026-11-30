@@ -25,6 +25,7 @@
 
 class AutoHideLabel;
 class MainWindowControls;
+class MainWindowDockLayout;
 class BitFieldWidget;
 template <class Widget> class GenericDock;
 class BookDock;
@@ -68,6 +69,8 @@ class QVBoxLayout;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
+
+    friend class MainWindowDockLayout;
 
 public:
     enum class AppearancePreset { Classic, Modern, Hybrid };
@@ -321,17 +324,10 @@ private:
     void clearTextEditSelection(QPlainTextEdit*);
     void hideCurrentResultPreview();
     void addTabifiedDock(QDockWidget*, bool takeFocus, Qt::DockWidgetArea = Qt::RightDockWidgetArea);
-    void applyDockCornerLayout();
     void deleteDock(QDockWidget*);
     bool dockIsAloneInArea(QDockWidget*);
     void fitLoneSideDockToColumns(QDockWidget*);
     void shrinkLoneEdgeDockToMinimumHeight(QDockWidget*);
-    enum class KeptWindowSize { UndoAnyChange, UndoOlderSizes };
-    void keepWindowSize(KeptWindowSize);
-    bool shouldRestoreKeptWindowSize(const QSize&) const;
-    void rememberKeptDockSizes();
-    void restoreKeptDockSizes();
-    void applyPendingDockSizes();
     enum class DockFitStep { ResizeDock, GrowWindow, FinalResizeDock };
     void fitDockToColumns(QDockWidget*, Qt::DockWidgetArea, DockFitStep);
     void createUi();
@@ -463,15 +459,6 @@ private:
     void applyDockTabBarAppearance();
     void applyManualWindowAppearance();
     void openManualPage(const QUrl& url);
-    QStringList openDockNames() const;
-    QStringList configuredOpenDockNames() const;
-    void applyOpenDocks(const QStringList& names);
-    void restoreDockLayout(const QByteArray& state, const QStringList& names);
-    void keepRestoredDockLayoutUntilFinalSize();
-    void stopKeepingRestoredDockLayout();
-    QJsonObject dockColumnOrders() const;
-    void restoreDockColumnOrders(const QJsonObject& orders);
-    void restoreDockColumnOrder(QDockWidget* dock);
     void applyKeypadThemeSurfacePalette();
     void scheduleThemeRuntimeDiagnosticsReport();
     void writeThemeRuntimeDiagnosticsReport();
@@ -525,25 +512,8 @@ private:
         BitFieldWidget* bitField = nullptr;
     } m_widgets{};
 
-    struct {
-        BookDock* book;
-        ExpressionPreviewDock* expressionPreview = nullptr;
-        GenericDock<ConstantsWidget>* constants;
-        GenericDock<FunctionsWidget>* functions;
-        GenericDock<UnitsWidget>* units;
-        GenericDock<HistoryWidget>* history;
-        GenericDock<VariableListWidget>* variables;
-        GenericDock<UserFunctionListWidget>* userFunctions;
-        GenericDock<UserUnitListWidget>* userUnits;
-        GenericDock<BitFieldWidget>* bitField;
-    } m_docks;
-    QList<QDockWidget*> m_allDocks;
-    QJsonObject m_dockColumnOrders;
+    std::unique_ptr<MainWindowDockLayout> m_dockLayout;
     bool m_initializingUi = true;
-    bool m_hasRestoredDockLayout = false;
-    QTimer* m_restoredDockLayoutTimer = nullptr;
-    QDeadlineTimer m_restoredDockLayoutDeadline;
-    QByteArray m_dockLayoutAwaitingFinalGeometry;
     bool m_dockAppearanceRefreshPending = false;
     bool m_dockNativePolishPending = false;
     bool m_dockVisibilityRefreshPending = false;
@@ -588,20 +558,6 @@ private:
     // Startup clock time of the latest Show event, or -1.
     qint64 m_showEventNs = -1;
     int m_windowGeometryRestoreGeneration = 0;
-    // The size the application chose, for example after Reset All Settings or
-    // after showing a dock. For a short time, the window system can still send
-    // an older size, for example when the window becomes active again after a
-    // menu or dialog closes. The window then returns to the kept size.
-    QSize m_keptWindowSize;
-    // The sizes the window had before. When this is empty, the window returns
-    // to the kept size after any size change from the window system.
-    QList<QSize> m_replacedWindowSizes;
-    QDeadlineTimer m_keptWindowSizeDeadline;
-    // The docks squeeze when an older size comes back. Their sizes from just
-    // before then return with the kept size, because the main window would
-    // otherwise give the regained space to the editor area.
-    QList<QPair<QPointer<QDockWidget>, QSize>> m_keptDockSizes;
-    bool m_keptWindowSizeRestorePending = false;
     bool m_sessionRestorePending = false;
     bool m_showAfterSessionRestore = false;
     bool m_startupPrivateTabPending = false;

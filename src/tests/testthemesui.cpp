@@ -5,6 +5,7 @@
 #include "core/startupdiagnostics.h"
 #include "gui/settingsdialog.h"
 
+#include <QTemporaryDir>
 
 namespace {
 
@@ -37,6 +38,7 @@ private slots:
     void color_scheme_reads_optional_display_name();
     void color_scheme_preserves_rose_pine_names_with_ascii_resources();
     void color_scheme_validates_schema_metadata();
+    void theme_files_preserve_imported_bytes_and_export_colors();
     void theme_dialog_preserves_list_scroll_and_fills_role_color_buttons();
     void theme_dialog_repeatedly_previews_same_light_and_dark_themes_data();
     void theme_dialog_repeatedly_previews_same_light_and_dark_themes();
@@ -515,6 +517,38 @@ void TestThemesUi::color_scheme_preserves_rose_pine_names_with_ascii_resources()
         QCOMPARE(selectedScheme.displayName(), schemeName);
         QCOMPARE(selectedScheme.toJsonObject(), resourceScheme.toJsonObject());
     }
+}
+
+void TestThemesUi::theme_files_preserve_imported_bytes_and_export_colors()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString source = dir.filePath(QStringLiteral("Source.json"));
+    const QString copy = dir.filePath(QStringLiteral("Copy.json"));
+    const QString exported = dir.filePath(QStringLiteral("Export.json"));
+    const QJsonObject json = themeJson({
+        {QStringLiteral("name"), QStringLiteral("Slate")},
+        {QStringLiteral("version"), QStringLiteral("1")},
+        {QStringLiteral("background"), QStringLiteral("#324050")}
+    });
+    const QByteArray bytes = QJsonDocument(json).toJson(QJsonDocument::Compact);
+    writeFile(source, bytes);
+    writeFile(copy, QByteArrayLiteral("previous theme"));
+
+    bool opened = false;
+    const ColorScheme theme = ColorScheme::loadFromFile(source, &opened);
+    QVERIFY(opened);
+    QVERIFY(theme.isValid());
+    QCOMPARE(theme.displayName(), QStringLiteral("Slate"));
+    QCOMPARE(ColorScheme::copyToFile(source, copy), ColorScheme::CopyResult::Copied);
+    QFile copiedFile(copy);
+    QVERIFY(copiedFile.open(QIODevice::ReadOnly));
+    QCOMPARE(copiedFile.readAll(), bytes);
+
+    QVERIFY(ColorScheme::saveToFile(exported, theme.toJsonObject()));
+    const ColorScheme restored = ColorScheme::loadFromFile(exported);
+    QVERIFY(restored.isValid());
+    QCOMPARE(restored.colorForRole(ColorScheme::Background), QColor(QStringLiteral("#324050")));
 }
 
 void TestThemesUi::color_scheme_validates_schema_metadata()

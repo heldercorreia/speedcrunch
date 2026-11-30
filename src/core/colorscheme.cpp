@@ -8,7 +8,9 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonValue>
+#include <QtCore/QSaveFile>
 #include <QLatin1String>
 #include <QApplication>
 #include <QPalette>
@@ -119,6 +121,15 @@ QString ColorScheme::filePathForName(const QString& name)
     return findNamedScheme(name).path;
 }
 
+QString ColorScheme::writableFilePath(const QString& name)
+{
+    const auto paths = fileSystemSearchPaths();
+    if (paths.isEmpty())
+        return QString();
+    QDir().mkpath(paths.first());
+    return QDir(paths.first()).filePath(name + QLatin1Char('.') + QLatin1String(COLOR_SCHEME_EXTENSION));
+}
+
 static QColor getFallbackColor(ColorScheme::Role role)
 {
     switch (role) {
@@ -209,13 +220,36 @@ QStringList ColorScheme::enumerate()
     return colorSchemes.keys();
 }
 
-ColorScheme ColorScheme::loadFromFile(const QString& path)
+ColorScheme ColorScheme::loadFromFile(const QString& path, bool* opened)
 {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+    const bool isOpen = file.open(QIODevice::ReadOnly);
+    if (opened)
+        *opened = isOpen;
+    if (!isOpen)
         return ColorScheme();
-    // TODO: Better error handling.
     return ColorScheme(QJsonDocument::fromJson(file.readAll()));
+}
+
+static bool writeThemeFile(const QString& path, const QByteArray& data)
+{
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+}
+
+ColorScheme::CopyResult ColorScheme::copyToFile(const QString& path, const QString& destination)
+{
+    const QFileInfo target(destination);
+    if (target.absoluteFilePath() == QFileInfo(path).absoluteFilePath())
+        return CopyResult::Copied;
+    if (target.exists() && !QFile::remove(destination))
+        return CopyResult::ReplaceFailed;
+    return QFile::copy(path, destination) ? CopyResult::Copied : CopyResult::CopyFailed;
+}
+
+bool ColorScheme::saveToFile(const QString& path, const QJsonObject& object)
+{
+    return writeThemeFile(path, QJsonDocument(object).toJson(QJsonDocument::Indented));
 }
 
 ColorScheme ColorScheme::loadByName(const QString& name)

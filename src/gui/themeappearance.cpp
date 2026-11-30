@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "gui/themeappearance.h"
-
+#include "gui/tooltipstyleutils.h"
 #include "core/colorscheme.h"
 #include "core/settings.h"
 #include "gui/startupappearance.h"
@@ -163,6 +163,68 @@ bool setStyleSheetIfChanged(QWidget* widget, const QString& styleSheet)
     }
     StartupDiagnostics::setAppearanceStyleSheet(widget, styleSheet);
     return true;
+}
+
+namespace {
+
+ToolTipStyleUtils::PopupTheme toolTipTheme(const GeneratedThemeSurfaces& surfaces,
+                                           int backgroundShade, int outlineShade,
+                                           int cornerRadius)
+{
+    // Invalid colors leave the tooltip to the system style.
+    if (Settings::instance()->toolTipAppearance == Settings::ToolTipAppearanceSystem)
+        return {};
+    const ThemeSurfaceColors surface = themeSurfaceForShadeIndex(surfaces, backgroundShade);
+    return {surface.background, surface.foreground,
+            themeSurfaceForShadeIndex(surfaces, outlineShade).background, cornerRadius};
+}
+
+} // namespace
+
+ToolTipStyleUtils::PopupTheme popupToolTipTheme(const GeneratedThemeSurfaces& surfaces)
+{
+    return toolTipTheme(surfaces, UiConfig::CompletionPopupBackgroundShade,
+                        UiConfig::CompletionPopupOutlineShade,
+                        UiConfig::CompletionPopupCornerRadius);
+}
+
+ToolTipStyleUtils::PopupTheme resultToolTipTheme(const GeneratedThemeSurfaces& surfaces)
+{
+    return toolTipTheme(surfaces, UiConfig::ResultTooltipBackgroundShade,
+                        UiConfig::ResultTooltipOutlineShade,
+                        UiConfig::ResultTooltipCornerRadius);
+}
+
+QString scrollBarStyleSheet(const ThemeScrollBarColors& colors)
+{
+    return QStringLiteral(
+        "QScrollBar:vertical {"
+        " background: %1; border: 0; margin: 0; width: 10px;"
+        "}"
+        "QScrollBar:horizontal {"
+        " background: %1; border: 0; margin: 0; height: 10px;"
+        "}"
+        "QScrollBar::handle:vertical, QScrollBar::handle:horizontal {"
+        " background: %2; border: 0; border-radius: 4px; min-height: 20px; min-width: 20px;"
+        "}"
+        "QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {"
+        " background: %3;"
+        "}"
+        "QScrollBar::handle:vertical:pressed, QScrollBar::handle:horizontal:pressed {"
+        " background: %4;"
+        "}"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,"
+        "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {"
+        " background: %1; border: 0; width: 0; height: 0;"
+        "}"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical,"
+        "QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {"
+        " background: %1;"
+        "}")
+        .arg(colors.track.name(),
+             colors.thumb.name(),
+             colors.hoverThumb.name(),
+             colors.pressedThumb.name());
 }
 
 } // namespace ThemeAppearance
