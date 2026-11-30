@@ -7,6 +7,7 @@
 #include "core/settings.h"
 #include "core/sessionjsonkeys.h"
 #include "core/startupdiagnostics.h"
+#include "core/units.h"
 #include "math/cmath.h"
 #include <QDateTime>
 
@@ -20,29 +21,58 @@ Quantity savedHistoryResult(const QJsonObject& json)
     return Quantity(CMath::nan());
 }
 
-EvaluationContext contextFromCurrentSettings()
-{
-    Settings* settings = Settings::instance();
-    EvaluationContext ctx;
-    ctx.main.fmt = settings->resultFormat;
-    ctx.main.prec = settings->resultPrecision;
-    ctx.main.cplx = settings->resultComplexForm;
-    if (settings->multipleResultLinesEnabled) {
-        if (settings->secondaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->alternativeResultFormat, settings->secondaryResultPrecision, settings->secondaryResultComplexForm});
-        if (settings->tertiaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->tertiaryResultFormat, settings->tertiaryResultPrecision, settings->tertiaryResultComplexForm});
-        if (settings->quaternaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->quaternaryResultFormat, settings->quaternaryResultPrecision, settings->quaternaryResultComplexForm});
-        if (settings->quinaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->quinaryResultFormat, settings->quinaryResultPrecision, settings->quinaryResultComplexForm});
+struct ResultSlot {
+    bool Settings::* enabled;
+    char Settings::* format;
+    int Settings::* precision;
+    char Settings::* complexForm;
+
+    ResultLineContext read(const Settings& settings) const
+    {
+        return {settings.*format, settings.*precision, settings.*complexForm};
     }
-    ctx.complexOn = settings->complexNumbers;
-    ctx.unit = settings->imaginaryUnit;
-    ctx.angle = settings->angleUnit;
-    ctx.unitExp = settings->unitNegativeExponentStyle;
-    ctx.round = settings->resultRoundingMode;
+
+    void write(Settings& settings, const ResultLineContext& line) const
+    {
+        settings.*format = line.fmt;
+        settings.*precision = line.prec;
+        settings.*complexForm = line.cplx;
+    }
+};
+
+constexpr std::array<ResultSlot, 4> resultSlots {{
+    {&Settings::secondaryResultEnabled, &Settings::alternativeResultFormat,
+     &Settings::secondaryResultPrecision, &Settings::secondaryResultComplexForm},
+    {&Settings::tertiaryResultEnabled, &Settings::tertiaryResultFormat,
+     &Settings::tertiaryResultPrecision, &Settings::tertiaryResultComplexForm},
+    {&Settings::quaternaryResultEnabled, &Settings::quaternaryResultFormat,
+     &Settings::quaternaryResultPrecision, &Settings::quaternaryResultComplexForm},
+    {&Settings::quinaryResultEnabled, &Settings::quinaryResultFormat,
+     &Settings::quinaryResultPrecision, &Settings::quinaryResultComplexForm}
+}};
+
+EvaluationContext mainContext(const Settings& settings)
+{
+    EvaluationContext ctx;
+    ctx.main = {settings.resultFormat, settings.resultPrecision, settings.resultComplexForm};
+    ctx.complexOn = settings.complexNumbers;
+    ctx.unit = settings.imaginaryUnit;
+    ctx.angle = settings.angleUnit;
+    ctx.unitExp = settings.unitNegativeExponentStyle;
+    ctx.round = settings.resultRoundingMode;
     return ctx;
+}
+
+void writeMainContext(Settings& settings, const EvaluationContext& ctx)
+{
+    settings.resultFormat = ctx.main.fmt;
+    settings.resultPrecision = ctx.main.prec;
+    settings.resultComplexForm = ctx.main.cplx;
+    settings.complexNumbers = ctx.complexOn;
+    settings.imaginaryUnit = ctx.unit;
+    settings.angleUnit = ctx.angle;
+    settings.unitNegativeExponentStyle = ctx.unitExp;
+    settings.resultRoundingMode = ctx.round;
 }
 
 QJsonObject serializeResultLineContext(const ResultLineContext& line)
@@ -70,6 +100,79 @@ qint64 currentEditTimestampMs()
 {
     return QDateTime::currentMSecsSinceEpoch();
 }
+}
+
+EvaluationContext EvaluationContext::fromSettings(const Settings& settings)
+{
+    EvaluationContext context = mainContext(settings);
+    if (settings.multipleResultLinesEnabled) {
+        for (const ResultSlot& slot : resultSlots) {
+            if (settings.*slot.enabled)
+                context.extras.append(slot.read(settings));
+        }
+    }
+    return context;
+}
+
+ScopedEvaluationContext::ScopedEvaluationContext(Settings& settings)
+    : m_settings(settings)
+    , m_original(mainContext(settings))
+    , m_originalMultipleLines(settings.multipleResultLinesEnabled)
+    , m_runtimeComplexMode(DMath::complexMode)
+    , m_runtimeImaginaryUnit(CMath::imaginaryUnitSymbol())
+    , m_runtimeAngle(Units::runtimeAngleMode())
+    , m_runtimePolarAngle(CMath::polarAngleUnit())
+    , m_runtimeUnitExponent(runtimeUnitNegativeExponentStyle())
+    , m_runtimeRounding(runtimeResultRoundingMode())
+{
+    // Saved entries pack enabled lines together. Keep all four settings slots.
+    for (std::size_t index = 0; index < resultSlots.size(); ++index) {
+        const ResultSlot& slot = resultSlots[index];
+        m_originalExtras[index] = slot.read(settings);
+        m_originalEnabled[index] = settings.*slot.enabled;
+    }
+}
+
+ScopedEvaluationContext::~ScopedEvaluationContext()
+{
+    writeMainContext(m_settings, m_original);
+    m_settings.multipleResultLinesEnabled = m_originalMultipleLines;
+    for (std::size_t index = 0; index < resultSlots.size(); ++index) {
+        const ResultSlot& slot = resultSlots[index];
+        m_settings.*slot.enabled = m_originalEnabled[index];
+        slot.write(m_settings, m_originalExtras[index]);
+    }
+    DMath::complexMode = m_runtimeComplexMode;
+    CMath::setImaginaryUnitSymbol(m_runtimeImaginaryUnit);
+    Units::setRuntimeAngleMode(m_runtimeAngle);
+    CMath::setPolarAngleUnit(m_runtimePolarAngle);
+    setRuntimeUnitNegativeExponentStyle(m_runtimeUnitExponent);
+    setRuntimeResultRoundingMode(m_runtimeRounding);
+}
+
+void ScopedEvaluationContext::apply(const EvaluationContext& ctx)
+{
+    writeMainContext(m_settings, ctx);
+    m_settings.imaginaryUnit = ctx.unit == 'j' ? 'j' : 'i';
+    if (!isValidUnitNegativeExponentStyle(ctx.unitExp))
+        m_settings.unitNegativeExponentStyle = Settings::UnitNegativeExponentSuperscript;
+    if (!isValidResultRoundingMode(ctx.round))
+        m_settings.resultRoundingMode = Settings::ResultRoundingHalfAwayFromZero;
+
+    m_settings.multipleResultLinesEnabled = !ctx.extras.isEmpty();
+    for (qsizetype index = 0; index < qsizetype(resultSlots.size()); ++index) {
+        const ResultSlot& slot = resultSlots[index];
+        m_settings.*slot.enabled = index < ctx.extras.size();
+        if (m_settings.*slot.enabled)
+            slot.write(m_settings, ctx.extras.at(index));
+    }
+
+    DMath::complexMode = m_settings.complexNumbers;
+    CMath::setImaginaryUnitSymbol(m_settings.imaginaryUnit);
+    Units::setRuntimeAngleMode(m_settings.angleUnit);
+    CMath::setPolarAngleUnit(m_settings.angleUnit);
+    setRuntimeUnitNegativeExponentStyle(m_settings.unitNegativeExponentStyle);
+    setRuntimeResultRoundingMode(m_settings.resultRoundingMode);
 }
 
 void EvaluationContext::serialize(QJsonObject& json) const
@@ -146,14 +249,14 @@ HistoryEntry::HistoryEntry(const QJsonObject & json)
 }
 
 HistoryEntry::HistoryEntry(const QString & expr, const Quantity & num)
-    : m_expr(expr), m_result(num), m_ctx(contextFromCurrentSettings()),
+    : m_expr(expr), m_result(num), m_ctx(EvaluationContext::fromSettings(*Settings::instance())),
       m_hasCtx(true), m_editTimestamp(currentEditTimestampMs())
 {
 }
 
 HistoryEntry::HistoryEntry(const QString & expr, const Quantity & num, const QString& interpretedExpr)
     : m_expr(expr), m_interpretedExpr(interpretedExpr), m_result(num),
-      m_ctx(contextFromCurrentSettings()), m_hasCtx(true), m_editTimestamp(currentEditTimestampMs())
+      m_ctx(EvaluationContext::fromSettings(*Settings::instance())), m_hasCtx(true), m_editTimestamp(currentEditTimestampMs())
 {
 }
 

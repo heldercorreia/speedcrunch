@@ -11,93 +11,12 @@
 #include "settings.h"
 #include "sessionjsonkeys.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QObject>
 #include <functions.h>
 #include <algorithm>
-
-namespace {
-EvaluationContext currentEvaluationContextFromSettings()
-{
-    Settings* settings = Settings::instance();
-    EvaluationContext ctx;
-    ctx.main.fmt = settings->resultFormat;
-    ctx.main.prec = settings->resultPrecision;
-    ctx.main.cplx = settings->resultComplexForm;
-
-    if (settings->multipleResultLinesEnabled) {
-        if (settings->secondaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->alternativeResultFormat, settings->secondaryResultPrecision, settings->secondaryResultComplexForm});
-        if (settings->tertiaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->tertiaryResultFormat, settings->tertiaryResultPrecision, settings->tertiaryResultComplexForm});
-        if (settings->quaternaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->quaternaryResultFormat, settings->quaternaryResultPrecision, settings->quaternaryResultComplexForm});
-        if (settings->quinaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->quinaryResultFormat, settings->quinaryResultPrecision, settings->quinaryResultComplexForm});
-    }
-
-    ctx.complexOn = settings->complexNumbers;
-    ctx.unit = settings->imaginaryUnit;
-    ctx.angle = settings->angleUnit;
-    ctx.unitExp = settings->unitNegativeExponentStyle;
-    ctx.round = settings->resultRoundingMode;
-    return ctx;
-}
-
-void applyEvaluationContextToSettings(const EvaluationContext& ctx)
-{
-    Settings* settings = Settings::instance();
-    settings->resultFormat = ctx.main.fmt;
-    settings->resultPrecision = ctx.main.prec;
-    settings->resultComplexForm = ctx.main.cplx;
-
-    settings->multipleResultLinesEnabled = !ctx.extras.isEmpty();
-    settings->secondaryResultEnabled = false;
-    settings->tertiaryResultEnabled = false;
-    settings->quaternaryResultEnabled = false;
-    settings->quinaryResultEnabled = false;
-
-    if (ctx.extras.size() > 0) {
-        settings->secondaryResultEnabled = true;
-        settings->alternativeResultFormat = ctx.extras.at(0).fmt;
-        settings->secondaryResultPrecision = ctx.extras.at(0).prec;
-        settings->secondaryResultComplexForm = ctx.extras.at(0).cplx;
-    }
-    if (ctx.extras.size() > 1) {
-        settings->tertiaryResultEnabled = true;
-        settings->tertiaryResultFormat = ctx.extras.at(1).fmt;
-        settings->tertiaryResultPrecision = ctx.extras.at(1).prec;
-        settings->tertiaryResultComplexForm = ctx.extras.at(1).cplx;
-    }
-    if (ctx.extras.size() > 2) {
-        settings->quaternaryResultEnabled = true;
-        settings->quaternaryResultFormat = ctx.extras.at(2).fmt;
-        settings->quaternaryResultPrecision = ctx.extras.at(2).prec;
-        settings->quaternaryResultComplexForm = ctx.extras.at(2).cplx;
-    }
-    if (ctx.extras.size() > 3) {
-        settings->quinaryResultEnabled = true;
-        settings->quinaryResultFormat = ctx.extras.at(3).fmt;
-        settings->quinaryResultPrecision = ctx.extras.at(3).prec;
-        settings->quinaryResultComplexForm = ctx.extras.at(3).cplx;
-    }
-
-    settings->complexNumbers = ctx.complexOn;
-    settings->imaginaryUnit = (ctx.unit == 'j') ? 'j' : 'i';
-    settings->angleUnit = ctx.angle;
-    settings->unitNegativeExponentStyle = isValidUnitNegativeExponentStyle(ctx.unitExp)
-        ? ctx.unitExp
-        : Settings::UnitNegativeExponentSuperscript;
-    settings->resultRoundingMode = isValidResultRoundingMode(ctx.round)
-        ? ctx.round
-        : Settings::ResultRoundingHalfAwayFromZero;
-    DMath::complexMode = settings->complexNumbers;
-    CMath::setImaginaryUnitSymbol(settings->imaginaryUnit);
-    setRuntimeUnitNegativeExponentStyle(settings->unitNegativeExponentStyle);
-    setRuntimeResultRoundingMode(settings->resultRoundingMode);
-}
-}
 
 static void trimHistory(QList<HistoryEntry>& history, int limit)
 {
@@ -301,7 +220,6 @@ int SessionSerialization::deserialize(Session& session, const QJsonObject& json,
 
 void SessionSerialization::recoverAns(Session& session)
 {
-    const EvaluationContext originalContext = currentEvaluationContextFromSettings();
     const bool hasAns = session.hasVariable("ans");
     // Peek at single entries, so deferred history stays unconverted.
     const bool hasContextHistory = session.historySize() > 0 && session.peekHistoryEntry(0).hasContext();
@@ -319,16 +237,16 @@ void SessionSerialization::recoverAns(Session& session)
     }
 
     if (recoveredValue.isNan() && hasContextHistory) {
+        ScopedEvaluationContext context(*Settings::instance());
         Evaluator* evaluator = session.evaluator();
         for (int i = 0; i < session.historySize(); ++i) {
             const HistoryEntry entry = session.historyEntryAtRef(i);
-            applyEvaluationContextToSettings(entry.contextRef());
+            context.apply(entry.contextRef());
             evaluator->setExpression(evaluator->autoFix(entry.expr()));
             const Quantity value = evaluator->evalUpdateAns();
             if (evaluator->error().isEmpty() && !value.isNan())
                 recoveredValue = value;
         }
-        applyEvaluationContextToSettings(originalContext);
     }
 
     if (!recoveredValue.isNan())
@@ -654,6 +572,65 @@ QList<HistoryEntry> Session::historyToList() const
     for (int i = 0; i < m_history.size(); ++i)
         ordered.append(historyEntryAtRef(i));
     return ordered;
+}
+
+HistoryReplayResult Session::replayHistory(
+    const QList<HistoryEntry>& entries, int startIndex,
+    const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry)
+{
+    if (startIndex < 0 || startIndex > entries.size() || startIndex > historySize()) {
+        return {false, -1, QCoreApplication::translate("MainWindow", "Invalid recalculation start index")};
+    }
+
+    ScopedEvaluationContext context(*Settings::instance());
+    const Session previousState = *this;
+    Evaluator* evaluator = this->evaluator();
+    const QString ans = QStringLiteral("ans");
+
+    if (startIndex == 0) {
+        Quantity baselineAnswer = evaluator->hasVariable(ans)
+            ? evaluator->getVariable(ans).value() : Quantity(CMath::nan());
+        for (int i = previousState.historySize() - 1; i >= 0 && baselineAnswer.isNan(); --i)
+            baselineAnswer = previousState.historyEntryAtRef(i).result();
+
+        clearHistory();
+        clearVariables();
+        clearUserFunctions();
+        evaluator->initializeBuiltInVariables();
+        if (!baselineAnswer.isNan())
+            evaluator->setVariable(ans, baselineAnswer, Variable::BuiltIn);
+    } else {
+        while (historySize() > startIndex)
+            removeHistoryEntryAt(historySize() - 1);
+    }
+
+    for (int i = startIndex; i < entries.size(); ++i) {
+        const HistoryEntry& entry = entries.at(i);
+        const QString expression = entry.expr();
+        context.apply(entry.contextRef());
+        const QString fixedExpression = evaluator->autoFix(expression);
+        evaluator->setExpression(fixedExpression);
+        Quantity result = evaluator->evalUpdateAns();
+        if (!evaluator->error().isEmpty()) {
+            const QString error = evaluator->error();
+            *this = previousState;
+            return {false, i, error};
+        }
+
+        if (evaluator->isUserFunctionAssign())
+            result = CMath::nan();
+        else if (result.isNan() && !Evaluator::isCommentOnlyExpression(fixedExpression))
+            continue;
+
+        HistoryEntry rebuiltEntry(expression, result, evaluator->interpretedExpression(), entry.contextRef());
+        rebuiltEntry.setEditTimestamp(entry.editTimestamp());
+        if (formatEntry)
+            formatEntry(rebuiltEntry, *evaluator);
+        addHistoryEntry(rebuiltEntry);
+    }
+
+    const bool hasAnswer = evaluator->hasVariable(ans) && !evaluator->getVariable(ans).value().isNan();
+    return {true, -1, {}, hasAnswer};
 }
 
 void Session::applyHistoryLimit()

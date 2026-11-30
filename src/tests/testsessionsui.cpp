@@ -12,6 +12,7 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QThread>
 
 #include <algorithm>
 #include <functional>
@@ -118,6 +119,9 @@ private slots:
     void restored_history_keeps_complex_and_quantity_results();
     void restored_functions_resolve_session_user_units();
     void restored_functions_resolve_global_user_units();
+    void history_replay_keeps_context_answer_and_timestamp();
+    void failed_history_replay_rolls_back_session();
+    void recovered_answer_uses_saved_context();
     void session_file_saves_commit_in_order_data();
     void session_file_saves_commit_in_order();
     void removing_session_file_cancels_pending_saves_data();
@@ -972,6 +976,128 @@ void TestSessionsUi::restored_functions_resolve_global_user_units()
     QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
     evaluator->setExpression(QStringLiteral("20[K]"));
     QCOMPARE(result, evaluator->eval());
+}
+
+void TestSessionsUi::history_replay_keeps_context_answer_and_timestamp()
+{
+    Settings& settings = *Settings::instance();
+    ScopedEvaluationContext originalSettings(settings);
+    settings.angleUnit = 'r';
+    settings.multipleResultLinesEnabled = true;
+    settings.secondaryResultEnabled = false;
+    settings.tertiaryResultEnabled = true;
+    settings.alternativeResultFormat = 'o';
+    settings.secondaryResultPrecision = 7;
+    settings.resultRoundingMode = Settings::ResultRoundingHalfAwayFromZero;
+    setRuntimeResultRoundingMode(settings.resultRoundingMode);
+
+    Session session;
+    session.addVariable(Variable(QStringLiteral("ans"), Quantity(9), Variable::BuiltIn));
+    Units::setRuntimeAngleMode('v');
+    EvaluationContext degrees;
+    degrees.angle = 'd';
+    degrees.main.prec = 2;
+    degrees.extras.append(ResultLineContext{'f', 3, ComplexForm::Default});
+    degrees.round = Settings::ResultRoundingHalfEven;
+    QList<HistoryEntry> entries {
+        HistoryEntry(QStringLiteral("ans+1"), EvaluationContext{}),
+        HistoryEntry(QStringLiteral("ans+sin(90)"), degrees)
+    };
+    entries[0].setEditTimestamp(101);
+    entries[1].setEditTimestamp(202);
+
+    int formatted = 0;
+    QThread* const caller = QThread::currentThread();
+    const auto replay = session.replayHistory(entries, 0, [&](HistoryEntry& entry, const Evaluator& evaluator) {
+        QCOMPARE(QThread::currentThread(), caller);
+        QCOMPARE(settings.angleUnit, entry.contextRef().angle);
+        QCOMPARE(settings.resultPrecision, entry.contextRef().main.prec);
+        QCOMPARE(runtimeResultRoundingMode(), entry.contextRef().round);
+        QVERIFY(!entry.interpretedExpr().isEmpty());
+        QCOMPARE(entry.interpretedExpr(), evaluator.interpretedExpression());
+        entry.setRenderedLines({entry.interpretedExpr()});
+        ++formatted;
+    });
+
+    QVERIFY2(replay.success, qPrintable(replay.error));
+    QVERIFY(replay.hasAnswer);
+    QCOMPARE(formatted, 2);
+    QCOMPARE(session.historySize(), 2);
+    QCOMPARE(session.historyEntryAtRef(0).result(), Quantity(10));
+    QCOMPARE(session.historyEntryAtRef(0).editTimestamp(), 101);
+    const HistoryEntry& last = session.historyEntryAtRef(1);
+    QCOMPARE(last.result(), Quantity(11));
+    QCOMPARE(last.editTimestamp(), 202);
+    QCOMPARE(last.contextRef().extras.first().prec, 3);
+    QCOMPARE(last.renderedLines(), QStringList{last.interpretedExpr()});
+    QCOMPARE(session.getVariable(QStringLiteral("ans")).value(), Quantity(11));
+
+    QCOMPARE(settings.angleUnit, 'r');
+    QCOMPARE(Units::runtimeAngleMode(), 'v');
+    QCOMPARE(runtimeResultRoundingMode(), Settings::ResultRoundingHalfAwayFromZero);
+    QVERIFY(settings.multipleResultLinesEnabled);
+    QVERIFY(!settings.secondaryResultEnabled);
+    QVERIFY(settings.tertiaryResultEnabled);
+    QCOMPARE(settings.alternativeResultFormat, 'o');
+    QCOMPARE(settings.secondaryResultPrecision, 7);
+}
+
+void TestSessionsUi::failed_history_replay_rolls_back_session()
+{
+    Session session;
+    session.addVariable(Variable(QStringLiteral("ans"), Quantity(42), Variable::BuiltIn));
+    session.addVariable(Variable(QStringLiteral("localvalue"), Quantity(7)));
+    session.setEditorText(QStringLiteral("Draft"));
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("6*7"), Quantity(42)));
+    QJsonObject before;
+    session.serialize(before);
+
+    const EvaluationContext previous = EvaluationContext::fromSettings(*Settings::instance());
+    EvaluationContext replayContext = previous;
+    replayContext.angle = 'g';
+    replayContext.round = Settings::ResultRoundingTowardZero;
+    const QList<HistoryEntry> entries {
+        HistoryEntry(QStringLiteral("newvalue=9"), replayContext),
+        HistoryEntry(QStringLiteral("[metre]+[second]"), replayContext)
+    };
+    const auto replay = session.replayHistory(entries, 0);
+    QVERIFY(!replay.success);
+    QCOMPARE(replay.errorIndex, 1);
+    QVERIFY(!replay.error.isEmpty());
+
+    QJsonObject after;
+    session.serialize(after);
+    QCOMPARE(after, before);
+    QCOMPARE(session.editorText(), QStringLiteral("Draft"));
+    QCOMPARE(Settings::instance()->angleUnit, previous.angle);
+    QCOMPARE(Settings::instance()->resultRoundingMode, previous.round);
+}
+
+void TestSessionsUi::recovered_answer_uses_saved_context()
+{
+    Settings& settings = *Settings::instance();
+    ScopedEvaluationContext originalSettings(settings);
+    settings.angleUnit = 'r';
+    settings.multipleResultLinesEnabled = false;
+    settings.secondaryResultEnabled = true;
+    settings.secondaryResultPrecision = 11;
+
+    EvaluationContext context;
+    context.angle = 'd';
+    context.extras.append(ResultLineContext{'f', 2, ComplexForm::Default});
+    const HistoryEntry entry(QStringLiteral("sin(90)"), CMath::nan(), QString(), context);
+    QJsonObject savedEntry;
+    entry.serialize(savedEntry);
+    QJsonObject json = sessionJson(QStringLiteral("Recovered"));
+    json.insert(QLatin1String(SessionJsonKeys::History), QJsonArray{savedEntry});
+
+    Session session;
+    QVERIFY(session.deSerialize(json, false));
+    QCOMPARE(session.getVariable(QStringLiteral("ans")).value(), Quantity(1));
+    QCOMPARE(settings.angleUnit, 'r');
+    QVERIFY(!settings.multipleResultLinesEnabled);
+    QVERIFY(settings.secondaryResultEnabled);
+    QCOMPARE(settings.secondaryResultPrecision, 11);
 }
 
 void TestSessionsUi::quantity_copies_preserve_shared_dimensions()

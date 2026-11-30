@@ -13,8 +13,12 @@
 #include <QVector>
 #include <QtGlobal>
 
+#include <array>
+
 #include "core/complexform.h"
 #include "math/quantity.h"
+
+class Settings;
 
 struct ResultLineContext
 {
@@ -33,8 +37,32 @@ struct EvaluationContext
     char unitExp = 's';
     char round = 'a';
 
+    static EvaluationContext fromSettings(const Settings& settings);
     void serialize(QJsonObject& json) const;
     void deSerialize(const QJsonObject& json);
+};
+
+class ScopedEvaluationContext
+{
+public:
+    explicit ScopedEvaluationContext(Settings& settings);
+    ~ScopedEvaluationContext();
+    void apply(const EvaluationContext& context);
+
+private:
+    Q_DISABLE_COPY_MOVE(ScopedEvaluationContext)
+
+    Settings& m_settings;
+    EvaluationContext m_original;
+    std::array<ResultLineContext, 4> m_originalExtras;
+    std::array<bool, 4> m_originalEnabled;
+    bool m_originalMultipleLines;
+    bool m_runtimeComplexMode;
+    QChar m_runtimeImaginaryUnit;
+    char m_runtimeAngle;
+    char m_runtimePolarAngle;
+    char m_runtimeUnitExponent;
+    char m_runtimeRounding;
 };
 
 class HistoryEntry

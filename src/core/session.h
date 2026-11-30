@@ -17,6 +17,14 @@
 #include <memory>
 
 class Evaluator;
+
+struct HistoryReplayResult {
+    bool success = false;
+    int errorIndex = -1;
+    QString error;
+    bool hasAnswer = false;
+};
+
 class Session {
 private:
     typedef QList<HistoryEntry> History ;
@@ -108,6 +116,10 @@ public:
     // Reads one entry without loading the rest of the deferred history.
     HistoryEntry peekHistoryEntry(const int index) const;
     QList<HistoryEntry> historyToList() const;
+    // Run on the caller's thread while using the shared evaluation settings.
+    HistoryReplayResult replayHistory(
+        const QList<HistoryEntry>& entries, int startIndex,
+        const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry = {});
     void applyHistoryLimit();
     void clearHistory();
 

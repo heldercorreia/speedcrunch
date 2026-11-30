@@ -430,98 +430,17 @@ QJsonObject sessionLayoutEntry(const QString& name,
     return entry;
 }
 
-EvaluationContext currentEvaluationContext(const Settings* settings)
+void renderHistoryEntry(HistoryEntry& entry, const Evaluator& evaluator)
 {
-    EvaluationContext ctx;
-    ctx.main.fmt = settings->resultFormat;
-    ctx.main.prec = settings->resultPrecision;
-    ctx.main.cplx = settings->resultComplexForm;
-    if (settings->multipleResultLinesEnabled) {
-        if (settings->secondaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->alternativeResultFormat, settings->secondaryResultPrecision, settings->secondaryResultComplexForm});
-        if (settings->tertiaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->tertiaryResultFormat, settings->tertiaryResultPrecision, settings->tertiaryResultComplexForm});
-        if (settings->quaternaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->quaternaryResultFormat, settings->quaternaryResultPrecision, settings->quaternaryResultComplexForm});
-        if (settings->quinaryResultEnabled)
-            ctx.extras.append(ResultLineContext{settings->quinaryResultFormat, settings->quinaryResultPrecision, settings->quinaryResultComplexForm});
-    }
-    ctx.complexOn = settings->complexNumbers;
-    ctx.unit = settings->imaginaryUnit;
-    ctx.angle = settings->angleUnit;
-    ctx.unitExp = settings->unitNegativeExponentStyle;
-    ctx.round = settings->resultRoundingMode;
-    return ctx;
-}
-
-void applyEvaluationContext(Settings* settings, const EvaluationContext& ctx)
-{
-    settings->resultFormat = ctx.main.fmt;
-    settings->resultPrecision = ctx.main.prec;
-    settings->resultComplexForm = ctx.main.cplx;
-
-    settings->multipleResultLinesEnabled = !ctx.extras.isEmpty();
-    settings->secondaryResultEnabled = false;
-    settings->tertiaryResultEnabled = false;
-    settings->quaternaryResultEnabled = false;
-    settings->quinaryResultEnabled = false;
-
-    auto applyExtra = [settings](int index, const ResultLineContext& line) {
-        if (index == 0) {
-            settings->secondaryResultEnabled = true;
-            settings->alternativeResultFormat = line.fmt;
-            settings->secondaryResultPrecision = line.prec;
-            settings->secondaryResultComplexForm = line.cplx;
-        } else if (index == 1) {
-            settings->tertiaryResultEnabled = true;
-            settings->tertiaryResultFormat = line.fmt;
-            settings->tertiaryResultPrecision = line.prec;
-            settings->tertiaryResultComplexForm = line.cplx;
-        } else if (index == 2) {
-            settings->quaternaryResultEnabled = true;
-            settings->quaternaryResultFormat = line.fmt;
-            settings->quaternaryResultPrecision = line.prec;
-            settings->quaternaryResultComplexForm = line.cplx;
-        } else if (index == 3) {
-            settings->quinaryResultEnabled = true;
-            settings->quinaryResultFormat = line.fmt;
-            settings->quinaryResultPrecision = line.prec;
-            settings->quinaryResultComplexForm = line.cplx;
-        }
-    };
-    for (int i = 0; i < ctx.extras.size() && i < 4; ++i)
-        applyExtra(i, ctx.extras.at(i));
-
-    settings->complexNumbers = ctx.complexOn;
-    settings->imaginaryUnit = (ctx.unit == 'j') ? 'j' : 'i';
-    settings->angleUnit = ctx.angle;
-    settings->unitNegativeExponentStyle = isValidUnitNegativeExponentStyle(ctx.unitExp)
-        ? ctx.unitExp
-        : Settings::UnitNegativeExponentSuperscript;
-    settings->resultRoundingMode = isValidResultRoundingMode(ctx.round)
-        ? ctx.round
-        : Settings::ResultRoundingHalfAwayFromZero;
-
-    DMath::complexMode = settings->complexNumbers;
-    CMath::setImaginaryUnitSymbol(settings->imaginaryUnit);
-    setRuntimeUnitNegativeExponentStyle(settings->unitNegativeExponentStyle);
-    setRuntimeResultRoundingMode(settings->resultRoundingMode);
-}
-
-void renderHistoryEntry(HistoryEntry& entry, Settings* settings, const Evaluator* evaluator)
-{
-    const EvaluationContext previousContext = currentEvaluationContext(settings);
-    applyEvaluationContext(settings, entry.contextRef());
-
     QStringList lines;
     lines.append(ResultLineFormatUtils::formattedExpressionLineForDisplay(
         entry.expr(),
         entry.interpretedExpr(),
-        evaluator));
-    const QString adjustedExpression = evaluator->interpretedExpressionWithInfinityBounds();
+        &evaluator));
+    const QString adjustedExpression = evaluator.interpretedExpressionWithInfinityBounds();
     if (!adjustedExpression.isEmpty()) {
         entry.setAdjustedExpressionLine(ResultLineFormatUtils::formattedExpressionLineForDisplay(
-            entry.expr(), adjustedExpression, evaluator));
+            entry.expr(), adjustedExpression, &evaluator));
     }
     if (!entry.result().isNan()) {
         lines.append(ResultLineFormatUtils::formatResultLinesForDisplay(
@@ -530,10 +449,9 @@ void renderHistoryEntry(HistoryEntry& entry, Settings* settings, const Evaluator
             entry.result(),
             false,
             true,
-            evaluator));
+            &evaluator));
     }
 
-    applyEvaluationContext(settings, previousContext);
     entry.setRenderedLines(lines);
 }
 }
@@ -13315,21 +13233,21 @@ void MainWindow::evaluateEditorExpression()
             m_widgets.editor->clear();
             restoreDisplayScroll();
         } else {
-            const QList<HistoryEntry> previousEntries = historyEntries();
-            QList<HistoryEntry> updatedEntries = previousEntries;
+            QList<HistoryEntry> updatedEntries = m_session->historyToList();
             HistoryEntry updatedEntry = updatedEntries.at(m_pendingHistoryEditIndex);
             updatedEntry.setExpr(enteredExpr);
             updatedEntries[m_pendingHistoryEditIndex] = updatedEntry;
 
-            int errorIndex = -1;
-            QString errorText;
-            if (!rebuildSessionFromEntries(updatedEntries, m_pendingHistoryEditIndex, &errorIndex, &errorText)) {
+            const HistoryReplayResult replay = m_session->replayHistory(
+                updatedEntries, m_pendingHistoryEditIndex, renderHistoryEntry);
+            if (!replay.success) {
                 m_widgets.display->setEditingHistoryIndex(m_pendingHistoryEditIndex);
                 restoreDisplayScroll();
-                showStateLabel(tr("Could not recalculate from calculation %1: %2").arg(errorIndex + 1).arg(errorText));
+                showStateLabel(tr("Could not recalculate from calculation %1: %2").arg(replay.errorIndex + 1).arg(replay.error));
                 return;
             }
 
+            m_conditions.autoAns = replay.hasAnswer;
             m_pendingHistoryEditIndex = -1;
             m_widgets.display->setEditingHistoryIndex(-1);
             m_widgets.editor->setHistoryArrowNavigationEnabled(true);
@@ -13347,7 +13265,7 @@ void MainWindow::evaluateEditorExpression()
         }
     }
 
-    const EvaluationContext evalContext = currentEvaluationContext(m_settings);
+    const EvaluationContext evalContext = EvaluationContext::fromSettings(*m_settings);
     m_evaluator->setExpression(expr);
     Quantity result = m_evaluator->evalUpdateAns();
 
@@ -13374,7 +13292,11 @@ void MainWindow::evaluateEditorExpression()
     const QString interpretedExpr = m_evaluator->interpretedExpression();
     const bool warnHistoryLimitReached = m_session->nextHistoryEntryReachesLimit();
     HistoryEntry historyEntry(enteredExpr, result, interpretedExpr, evalContext);
-    renderHistoryEntry(historyEntry, m_settings, m_evaluator);
+    {
+        ScopedEvaluationContext context(*m_settings);
+        context.apply(evalContext);
+        renderHistoryEntry(historyEntry, *m_evaluator);
+    }
     m_session->addHistoryEntry(historyEntry);
     const bool userVariableAssign = m_evaluator->isUserVariableAssign();
     if (m_bulkEvaluationInProgress)
@@ -13488,21 +13410,20 @@ void MainWindow::editHistoryEntryContext(int index)
     ctx = dialog.evaluationContext(ctx);
 
     const int previousDisplayScrollValue = m_widgets.display->verticalScrollBar()->value();
-    const QList<HistoryEntry> previousEntries = historyEntries();
-    QList<HistoryEntry> updatedEntries = previousEntries;
+    QList<HistoryEntry> updatedEntries = m_session->historyToList();
     HistoryEntry updatedEntry = updatedEntries.at(index);
     updatedEntry.setContext(ctx);
     updatedEntries[index] = updatedEntry;
 
-    int errorIndex = -1;
-    QString errorText;
-    if (!rebuildSessionFromEntries(updatedEntries, index, &errorIndex, &errorText)) {
+    const HistoryReplayResult replay = m_session->replayHistory(updatedEntries, index, renderHistoryEntry);
+    if (!replay.success) {
         QScrollBar* bar = m_widgets.display->verticalScrollBar();
         bar->setValue(qBound(bar->minimum(), previousDisplayScrollValue, bar->maximum()));
-        showStateLabel(tr("Could not recalculate from calculation %1: %2").arg(errorIndex + 1).arg(errorText));
+        showStateLabel(tr("Could not recalculate from calculation %1: %2").arg(replay.errorIndex + 1).arg(replay.error));
         return;
     }
 
+    m_conditions.autoAns = replay.hasAnswer;
     emit historyChanged();
     emit variablesChanged();
     emit functionsChanged();
@@ -13532,110 +13453,6 @@ void MainWindow::cancelHistoryEntryEdit()
     m_widgets.display->verticalScrollBar()->setValue(previousDisplayScrollValue);
     m_widgets.editor->clear();
     hideStateLabel();
-}
-
-QList<HistoryEntry> MainWindow::historyEntries() const
-{
-    QList<HistoryEntry> entries;
-    const int historySize = m_session->historySize();
-    entries.reserve(historySize);
-    for (int i = 0; i < historySize; ++i)
-        entries.append(m_session->historyEntryAtRef(i));
-    return entries;
-}
-
-bool MainWindow::rebuildSessionFromEntries(const QList<HistoryEntry>& entries,
-                                           int startIndex,
-                                           int* errorIndex,
-                                           QString* errorText)
-{
-    if (errorIndex)
-        *errorIndex = -1;
-    if (errorText)
-        *errorText = QString();
-
-    if (startIndex < 0 || startIndex > entries.size()) {
-        if (errorText)
-            *errorText = tr("Invalid recalculation start index");
-        return false;
-    }
-
-    const Session previousSessionState = *m_session;
-    const bool previousAutoAns = m_conditions.autoAns;
-
-    if (startIndex == 0) {
-        bool hasBaselineAns = false;
-        Quantity baselineAnsValue = CMath::nan();
-        const bool hadPreviousAns = m_evaluator->hasVariable(QStringLiteral("ans"));
-        if (hadPreviousAns) {
-            const Variable previousAnsVariable = m_evaluator->getVariable(QStringLiteral("ans"));
-            baselineAnsValue = previousAnsVariable.value();
-            hasBaselineAns = !baselineAnsValue.isNan();
-        }
-        if (!hasBaselineAns) {
-            for (int i = previousSessionState.historySize() - 1; i >= 0; --i) {
-                const Quantity candidate = previousSessionState.historyEntryAtRef(i).result();
-                if (!candidate.isNan()) {
-                    baselineAnsValue = candidate;
-                    hasBaselineAns = true;
-                    break;
-                }
-            }
-        }
-        m_session->clearHistory();
-        m_session->clearVariables();
-        m_session->clearUserFunctions();
-        m_evaluator->initializeBuiltInVariables();
-        if (hasBaselineAns) {
-            m_evaluator->setVariable(
-                QStringLiteral("ans"),
-                baselineAnsValue,
-                Variable::BuiltIn);
-        }
-        m_conditions.autoAns = false;
-    } else {
-        while (m_session->historySize() > startIndex)
-            m_session->removeHistoryEntryAt(m_session->historySize() - 1);
-    }
-
-    const EvaluationContext originalContext = currentEvaluationContext(m_settings);
-
-    for (int i = startIndex; i < entries.size(); ++i) {
-        const HistoryEntry entry = entries.at(i);
-        const QString currentExpr = entry.expr();
-        applyEvaluationContext(m_settings, entry.contextRef());
-        const QString evalExpr = m_evaluator->autoFix(currentExpr);
-        const bool isCommentOnly = Evaluator::isCommentOnlyExpression(evalExpr);
-
-        m_evaluator->setExpression(evalExpr);
-        Quantity result = m_evaluator->evalUpdateAns();
-        if (!m_evaluator->error().isEmpty()) {
-            if (errorIndex)
-                *errorIndex = i;
-            if (errorText)
-                *errorText = m_evaluator->error();
-            applyEvaluationContext(m_settings, originalContext);
-            *m_session = previousSessionState;
-            m_conditions.autoAns = previousAutoAns;
-            return false;
-        }
-
-        if (m_evaluator->isUserFunctionAssign())
-            result = CMath::nan();
-        else if (result.isNan() && !isCommentOnly)
-            continue;
-
-        const QString interpretedExpr = m_evaluator->interpretedExpression();
-        HistoryEntry rebuiltEntry(currentExpr, result, interpretedExpr, entry.contextRef());
-        rebuiltEntry.setEditTimestamp(entry.editTimestamp());
-        renderHistoryEntry(rebuiltEntry, m_settings, m_evaluator);
-        m_session->addHistoryEntry(rebuiltEntry);
-    }
-
-    applyEvaluationContext(m_settings, originalContext);
-    const bool hasAns = m_evaluator->hasVariable(QStringLiteral("ans"));
-    m_conditions.autoAns = hasAns && !m_evaluator->getVariable(QStringLiteral("ans")).value().isNan();
-    return true;
 }
 
 void MainWindow::removeHistoryEntryAt(int index)

@@ -2591,6 +2591,11 @@ void Units::setRuntimeAngleMode(char angleMode)
     s_runtimeAngleModeForUnits = angleMode;
 }
 
+char Units::runtimeAngleMode()
+{
+    return s_runtimeAngleModeForUnits;
+}
+
 bool Units::tryGetBuiltInUnitQuantity(const QString& identifier, char angleMode,
                                      Quantity* valueOut)
 {

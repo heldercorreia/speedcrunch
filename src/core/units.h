@@ -391,6 +391,7 @@ public:
     static bool tryGetBuiltInUnitQuantity(const QString& identifier, char angleMode,
                                          Quantity* valueOut);
     static void setRuntimeAngleMode(char angleMode);
+    static char runtimeAngleMode();
     static const QHash<QString, Quantity>& builtInUnitValues();
     static QHash<QString, Quantity> builtInUnitLookup(char angleMode);
     static bool isAffineUnitName(const QString& unitName);
