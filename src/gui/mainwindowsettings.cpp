@@ -1,0 +1,863 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "gui/mainwindow.h"
+
+#include "core/manualserver.h"
+#include "core/userdefinitions.h"
+#include "gui/editor.h"
+#include "gui/fontdialogstyles.h"
+#include "gui/keybindingspage.h"
+#include "gui/mainwindowregistry.h"
+#include "gui/pdfsessionexport.h"
+#include "gui/platformactivation.h"
+#include "gui/resultdisplay.h"
+#include "gui/resultslotspage.h"
+#include "gui/themesettingspage.h"
+#include "gui/userdefinitionspage.h"
+
+#include <QAction>
+#include <QActionGroup>
+#include <QApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QFontDialog>
+#include <QLocale>
+#include <QMap>
+#include <QMenu>
+#include <QOperatingSystemVersion>
+#include <QScrollBar>
+#include <QTimer>
+
+#include <type_traits>
+
+using MainWindowRegistry::allMainWindows;
+using MainWindowRegistry::lastActiveMainWindow;
+
+namespace {
+
+// The Settings dialog is shared by all windows and shows the settings of the
+// window used last.
+QPointer<SettingsDialog>& settingsDialogInstance()
+{
+    static QPointer<SettingsDialog> dialog;
+    return dialog;
+}
+
+} // namespace
+
+void MainWindow::retranslateSettingsDialog()
+{
+    // The Settings dialog takes its texts from the menus and the actions. Wait
+    // until any change being applied from the dialog has finished.
+    if (settingsDialogInstance() != nullptr && settingsDialogInstance()->target() == this) {
+        QTimer::singleShot(0, settingsDialogInstance(), [window = QPointer<MainWindow>(this)]() {
+            SettingsDialog* dialog = settingsDialogInstance();
+            if (window != nullptr && dialog != nullptr && dialog->target() == window)
+                dialog->setContents(window, window->settingsDialogContents());
+        });
+    }
+}
+
+void MainWindow::closeSettingsDialog()
+{
+    // The Settings dialog shows this window. It has no parent on macOS, so
+    // it would stay open.
+    if (SettingsDialog* dialog = settingsDialogInstance())
+        dialog->reject();
+}
+
+// The translations as pairs of language name and locale name, in name order.
+QList<QPair<QString, QString>> MainWindow::availableLanguages()
+{
+    QMap<QString, QString> map;
+
+    // List all available translations from the resource files
+    QDir localeDir(":/locale/", "*.qm");
+    QFileInfoList localeList = localeDir.entryInfoList();
+    for (int i = 0; i < localeList.size(); ++i) {
+        QFileInfo fileInfo = localeList.at(i);
+        QString localeName = fileInfo.baseName();
+        QString langName = QLocale(localeName).nativeLanguageName();
+
+        // Kludges for region-specific translations
+        if(localeName == "es") langName = QString::fromUtf8("Español (Latinoamérica)");
+        if(localeName == "es_ES") langName = QString::fromUtf8("Español (España)");
+        if(localeName == "pt_BR") langName = QString::fromUtf8("Português (Brasil)");
+        if(localeName == "pt_PT") langName = QString::fromUtf8("Português (Portugal)");
+
+        // The first letter is not always capitalized so force it
+        langName[0] = langName[0].toUpper();
+        map.insert(langName, localeName);
+    }
+
+    QList<QPair<QString, QString>> languages;
+    for (auto entry = map.cbegin(); entry != map.cend(); ++entry)
+        languages.append({entry.key(), entry.value()});
+    return languages;
+}
+
+// Returns false when the user cancels.
+bool MainWindow::chooseDisplayFont(QWidget* parent, QFont* font)
+{
+    QFontDialog::FontDialogOptions options;
+#if defined(Q_OS_MACOS)
+    // QTBUG-151608: macOS 27 breaks the native font panel's OK/Cancel buttons.
+    // Revisit this workaround when https://bugreports.qt.io/browse/QTBUG-151608 is fixed upstream.
+    if (QOperatingSystemVersion::current()
+        >= QOperatingSystemVersion(QOperatingSystemVersion::MacOS, 27)) {
+        options |= QFontDialog::DontUseNativeDialog;
+    }
+#endif
+    QFontDialog dialog(parent);
+    dialog.setWindowTitle(MainWindow::tr("Editor and Results Font"));
+    dialog.setOptions(options);
+    FontDialogStyles::install(&dialog, *font);
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    *font = dialog.selectedFont();
+    return true;
+}
+
+void MainWindow::showSettingsDialog()
+{
+    QPointer<SettingsDialog>& dialog = settingsDialogInstance();
+    if (dialog == nullptr) {
+#if defined(Q_OS_MACOS)
+        // On macOS, Qt makes each dialog a panel, and a panel can never become
+        // the main window. When another window closes, such as the manual or
+        // a native file panel, macOS would then bring the calculator window to
+        // the front instead of this one. Like the settings windows of other
+        // Mac apps, it is a normal window without a parent.
+        dialog = new SettingsDialog;
+        dialog->setWindowFlags(Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint
+                               | Qt::WindowCloseButtonHint | Qt::WindowMinimizeButtonHint);
+#else
+        dialog = new SettingsDialog(this);
+#endif
+        // Closing the Settings dialog never quits SpeedCrunch.
+        dialog->setAttribute(Qt::WA_QuitOnClose, false);
+        connect(dialog, &QDialog::finished, dialog, [dialog = dialog.data()]() {
+            // A new request must not show this dialog while it waits for deletion.
+            if (settingsDialogInstance() == dialog)
+                settingsDialogInstance() = nullptr;
+            dialog->deleteLater();
+        });
+        connect(dialog, &SettingsDialog::pendingChangesCleared, dialog, []() {
+            // No change waits for another window now, so show the window used last.
+            if (MainWindow* window = lastActiveMainWindow())
+                window->retargetSettingsDialog();
+        });
+        bindSettingsDialog(dialog);
+        if (dialog->parentWidget() == nullptr) {
+            // Without a parent, it would open in the middle of the screen.
+            dialog->move(geometry().center() - dialog->rect().center());
+        }
+    } else {
+        retargetSettingsDialog();
+    }
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+}
+
+void MainWindow::showSettingsPage(const QString& id)
+{
+    showSettingsDialog();
+    if (SettingsDialog* dialog = settingsDialogInstance())
+        dialog->showPage(id);
+}
+
+// Makes the Settings dialog show and change the settings of this window.
+void MainWindow::bindSettingsDialog(SettingsDialog* dialog)
+{
+    if (QObject* previous = dialog->target())
+        disconnect(previous, nullptr, dialog, nullptr);
+    dialog->setContents(this, settingsDialogContents());
+    // Settings can also change from the status bar, menus or shortcuts.
+    for (void (MainWindow::*signal)() : {&MainWindow::angleUnitChanged,
+                                         &MainWindow::complexNumbersChanged,
+                                         &MainWindow::colorSchemeChanged,
+                                         &MainWindow::menuAppearanceChanged,
+                                         &MainWindow::radixCharacterChanged,
+                                         &MainWindow::resultFormatChanged,
+                                         &MainWindow::resultPrecisionChanged,
+                                         &MainWindow::resultRoundingModeChanged,
+                                         &MainWindow::syntaxHighlightingChanged}) {
+        connect(this, signal, dialog, &SettingsDialog::scheduleRefresh);
+    }
+}
+
+void MainWindow::retargetSettingsDialog()
+{
+    SettingsDialog* dialog = settingsDialogInstance();
+    if (dialog == nullptr)
+        return;
+    if (dialog->target() == this) {
+        dialog->setOtherWindowNoteVisible(false);
+        return;
+    }
+    // A change that belongs to one window stays with it until OK, Apply or
+    // Cancel. Say so, because the dialog does not show this window.
+    if (dialog->hasPendingCurrentWindowChanges()) {
+        dialog->setOtherWindowNoteVisible(true);
+        return;
+    }
+    bindSettingsDialog(dialog);
+}
+
+// This window closes. Keep the Settings dialog open for the other windows.
+void MainWindow::handOverSettingsDialog()
+{
+    SettingsDialog* dialog = settingsDialogInstance();
+    if (dialog == nullptr)
+        return;
+    MainWindow* next = lastActiveMainWindow();
+    if (next == this)
+        next = nullptr;
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (next == nullptr && window != nullptr && window != this)
+            next = window;
+    }
+    if (next == nullptr)
+        return;
+    if (dialog->target() == this)
+        next->bindSettingsDialog(dialog);
+    if (dialog->parentWidget() == this) {
+        const QRect geometry = dialog->geometry();
+        const bool visible = dialog->isVisible();
+        dialog->setParent(next, dialog->windowFlags());
+        dialog->setGeometry(geometry);
+        if (visible)
+            dialog->show();
+    }
+}
+
+// Dialogs opened from the Settings dialog must stay in front of it.
+QWidget* MainWindow::dialogParent()
+{
+    SettingsDialog* dialog = settingsDialogInstance();
+    if (dialog != nullptr && dialog->target() == this && dialog->isActiveWindow())
+        return dialog;
+    return this;
+}
+
+SettingsDialog::Contents MainWindow::settingsDialogContents()
+{
+    using Option = SettingsDialog::Option;
+    using Kind = SettingsDialog::Option::Kind;
+    using Page = SettingsDialog::Page;
+    const auto plain = [](const QString& text) { return SettingsDialog::plainText(text); };
+
+    // Labels and check boxes use sentence case, as on every platform, but the
+    // menus use title case.
+
+    // A check box for a setting that all windows share.
+    const auto toggle = [this, plain](QAction* action, bool Settings::* setting,
+                                      const QString& label, bool startsGroup = false) {
+        Option option;
+        option.kind = Kind::Toggle;
+        option.id = action->property("keyBindingId").toString();
+        option.label = label;
+        // Without a tooltip of its own, an action uses its text.
+        if (plain(action->toolTip()) != plain(action->text()))
+            option.toolTip = action->toolTip();
+        option.startsGroup = startsGroup;
+        option.value = [this, setting]() { return QVariant(m_settings->*setting); };
+        option.apply = [this, action, setting](const QVariant& value) {
+            {
+                // Another window can have changed the setting without this action.
+                const QSignalBlocker blocker(action);
+                action->setChecked(m_settings->*setting);
+            }
+            action->setChecked(value.toBool());
+        };
+        return option;
+    };
+    // A combo box for exclusive actions. The value is the index of an action.
+    const auto choice = [plain](const QString& id, const QString& label,
+                                const QList<QAction*>& actions, std::function<int()> current) {
+        Option option;
+        option.kind = Kind::Choice;
+        option.id = id;
+        option.label = label;
+        for (QAction* action : actions)
+            option.choices.append(plain(action->text()));
+        option.value = [current]() { return QVariant(current()); };
+        option.apply = [actions](const QVariant& value) {
+            const int index = value.toInt();
+            if (index >= 0 && index < actions.size())
+                actions.at(index)->trigger();
+        };
+        return option;
+    };
+    // A choice whose actions hold the setting's values as their data.
+    const auto dataChoice = [choice](const QString& id, const QString& label,
+                                     const QList<QAction*>& actions, std::function<int()> current) {
+        return choice(id, label, actions, [actions, current]() {
+            const int value = current();
+            for (int index = 0; index < actions.size(); ++index) {
+                if (actions.at(index)->data().toInt() == value)
+                    return index;
+            }
+            return 0;
+        });
+    };
+    // A button that opens a dialog of its own.
+    const auto command = [](const QString& id, const QString& label, const QString& buttonText,
+                            std::function<void()> run) {
+        Option option;
+        option.kind = Kind::Command;
+        option.id = id;
+        option.label = label;
+        option.buttonText = buttonText;
+        option.run = run;
+        return option;
+    };
+
+    // General
+
+    const QList<QPair<QString, QString>> languages = availableLanguages();
+    Option language;
+    language.kind = Kind::Choice;
+    language.id = QStringLiteral("language");
+    language.label = tr("Language");
+    language.choices.append(tr("System Default"));
+    for (const auto& entry : languages)
+        language.choices.append(entry.first);
+    language.value = [this, languages]() {
+        for (int index = 0; index < languages.size(); ++index) {
+            if (languages.at(index).second == m_settings->language)
+                return QVariant(index + 1);
+        }
+        return QVariant(0);
+    };
+    language.apply = [this, languages](const QVariant& value) {
+        const int index = value.toInt();
+        setLanguage(index > 0 && index <= languages.size() ? languages.at(index - 1).second
+                                                           : QStringLiteral("C"));
+    };
+
+    Option alwaysOnTop;
+    alwaysOnTop.kind = Kind::Toggle;
+    alwaysOnTop.id = QStringLiteral("settingsBehaviorAlwaysOnTop");
+    alwaysOnTop.label = tr("Always on top");
+    alwaysOnTop.currentWindowOnly = true;
+    alwaysOnTop.value = [this]() {
+        return QVariant(m_actions.settingsBehaviorAlwaysOnTop->isChecked());
+    };
+    alwaysOnTop.apply = [this](const QVariant& value) {
+        m_actions.settingsBehaviorAlwaysOnTop->setChecked(value.toBool());
+    };
+
+    Option resetAll = command(QStringLiteral("settingsResetAll"), QString(),
+                              KeyBindings::plainText(m_actions.settingsResetAll->text()), [this]() {
+        if (!confirmAndResetAllSettings())
+            return;
+        // The pending changes would undo the reset.
+        if (SettingsDialog* dialog = settingsDialogInstance())
+            dialog->discardPendingChanges();
+    });
+    resetAll.startsGroup = true;
+
+    Page generalPage{tr("General"), {
+        language,
+        dataChoice(QStringLiteral("subsequentLaunch"), tr("On subsequent launch"),
+                   m_actionGroups.subsequentLaunch->actions(),
+                   [this]() { return int(m_settings->subsequentLaunchAction); }),
+        toggle(m_actions.settingsOpenPrivateTabOnStartup, &Settings::openPrivateTabOnStartup,
+               tr("Open a private tab on startup")),
+        toggle(m_actions.settingsBehaviorSaveWindowPositionOnExit, &Settings::windowPositionSave,
+               tr("Save window position on exit"))
+    }};
+    if (!isWaylandPlatform())
+        generalPage.options.append(alwaysOnTop);
+    generalPage.options.append(resetAll);
+
+    // Numbers & Angles
+
+    Option angle = choice(QStringLiteral("angleUnit"), tr("Angle mode"),
+                          m_actionGroups.angle->actions(), [this]() {
+        return qMax(0, int(QByteArray("drgtv").indexOf(m_status.selectedAngleUnit)));
+    });
+    angle.currentWindowOnly = true;
+    angle.apply = [this](const QVariant& value) {
+        const QList<void (MainWindow::*)()> setters = {
+            &MainWindow::setAngleModeDegree, &MainWindow::setAngleModeRadian,
+            &MainWindow::setAngleModeGradian, &MainWindow::setAngleModeTurn,
+            &MainWindow::setAngleModeRevolution
+        };
+        const int index = value.toInt();
+        if (index >= 0 && index < setters.size())
+            (this->*setters.at(index))();
+    };
+
+    static const QList<QPair<Settings::NumberFormatStyle, QString>> numberFormats = {
+        {Settings::NumberFormatNoGroupingDot, QStringLiteral("1234567.12345")},
+        {Settings::NumberFormatNoGroupingComma, QStringLiteral("1234567,12345")},
+        {Settings::NumberFormatThreeDigitCommaDot, QStringLiteral("1,234,567.12345")},
+        {Settings::NumberFormatThreeDigitDotComma, QStringLiteral("1.234.567,12345")},
+        {Settings::NumberFormatThreeDigitSpaceDot, QStringLiteral("1 234 567.12345")},
+        {Settings::NumberFormatThreeDigitSpaceComma, QStringLiteral("1 234 567,12345")},
+        {Settings::NumberFormatSIDot, QStringLiteral("1 234 567.123 45")},
+        {Settings::NumberFormatSIComma, QStringLiteral("1 234 567,123 45")},
+        {Settings::NumberFormatThreeDigitCommaDotFraction, QStringLiteral("1,234,567.123,45")},
+        {Settings::NumberFormatThreeDigitDotCommaFraction, QStringLiteral("1.234.567,123.45")},
+        {Settings::NumberFormatThreeDigitUnderscoreDot, QStringLiteral("1_234_567.12345")},
+        {Settings::NumberFormatThreeDigitUnderscoreComma, QStringLiteral("1_234_567,12345")},
+        {Settings::NumberFormatThreeDigitUnderscoreDotFraction, QStringLiteral("1_234_567.123_45")},
+        {Settings::NumberFormatThreeDigitUnderscoreCommaFraction, QStringLiteral("1_234_567,123_45")},
+        {Settings::NumberFormatIndianCommaDot, QStringLiteral("12,34,567.12345")}
+    };
+    Option numberFormat;
+    numberFormat.kind = Kind::Choice;
+    numberFormat.id = QStringLiteral("numberFormat");
+    numberFormat.label = tr("Number format");
+    numberFormat.toolTip = tr("The format of numbers in results, and of digit groups in input.");
+    for (const auto& entry : numberFormats)
+        numberFormat.choices.append(entry.second);
+    numberFormat.value = [this]() {
+        for (int index = 0; index < numberFormats.size(); ++index) {
+            if (numberFormats.at(index).first == m_settings->numberFormatStyle)
+                return QVariant(index);
+        }
+        return QVariant(0);
+    };
+    numberFormat.apply = [this](const QVariant& value) {
+        const int index = value.toInt();
+        if (index >= 0 && index < numberFormats.size())
+            setNumberFormatStyle(numberFormats.at(index).first);
+    };
+
+    // Both settings change how numbers are read and written.
+    const QString numbersTitle = tr("Numbers & Angles");
+    const Page numbersPage{numbersTitle, {angle, numberFormat}};
+
+    // User definitions
+
+    const QString userDefinitionsTitle = tr("User Definitions");
+    Page userDefinitionsPage;
+    userDefinitionsPage.title = userDefinitionsTitle;
+    userDefinitionsPage.id = QStringLiteral("userDefinitions");
+    // The editor scrolls itself and should fill the page.
+    userDefinitionsPage.scrolls = false;
+    userDefinitionsPage.widget = []() -> SettingsPageWidget* { return new UserDefinitionsPage; };
+    userDefinitionsPage.bind = [this](SettingsPageWidget* widget) {
+        static_cast<UserDefinitionsPage*>(widget)->setBindings(this,
+            [this](const QString& text) {
+                UserDefinitionsCheck check;
+                int ignoredLines = 0;
+                importUserDefinitionsFromText(text, true, &check.variables, &check.functions,
+                                              &check.units, &ignoredLines, &check.errorLines, true);
+                return check;
+            },
+            [this](const QString& text) {
+                m_settings->startupUserDefinitions = text;
+                applyUserDefinitions();
+                UserDefinitions::saveFrom(m_settings);
+                showStateLabel(tr("User definitions saved."));
+            });
+    };
+
+    // Results
+
+    // The notation and precision of each result line, above the other options.
+    Page formatPage{tr("Format"), {
+        dataChoice(QStringLiteral("resultRoundingMode"), tr("Rounding mode"),
+                   m_actionGroups.resultRoundingMode->actions(),
+                   [this]() { return int(m_settings->resultRoundingMode); }),
+        dataChoice(QStringLiteral("unitNegativeExponentStyle"), tr("Unit notation"),
+                   m_actionGroups.unitNegativeExponentStyle->actions(),
+                   [this]() { return int(m_settings->unitNegativeExponentStyle); }),
+        toggle(m_actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
+               tr("Remove trailing zeroes"), true)
+    }};
+    formatPage.id = QStringLiteral("format");
+    formatPage.widgetFirst = true;
+    formatPage.widget = []() -> SettingsPageWidget* { return new ResultSlotsPage; };
+    formatPage.bind = [this](SettingsPageWidget* widget) {
+        static_cast<ResultSlotsPage*>(widget)->setBindings(
+            [this]() {
+                // The main line is this window's. The status bar shows it.
+                ResultSlots lines = ResultSlotsEditor::fromSettings();
+                lines[0].notation = m_status.selectedResultFormat;
+                lines[0].precision = m_status.selectedResultPrecision;
+                return lines;
+            },
+            [this](const ResultSlots& resultSlots) { applyResultSlots(resultSlots); });
+    };
+    const Page complexPage{tr("Complex Numbers"), {
+        choice(QStringLiteral("resultComplexForm"), tr("Complex form"),
+               m_actionGroups.complexFormat->actions(), [this]() {
+            const QList<char> forms = {ComplexForm::Rectangular, ComplexForm::Exponential,
+                                       ComplexForm::Trigonometric, ComplexForm::Cis,
+                                       ComplexForm::Phasor};
+            return qMax(0, int(forms.indexOf(m_settings->resultComplexForm)));
+        }),
+        choice(QStringLiteral("imaginaryUnit"), tr("Imaginary unit"),
+               m_actionGroups.imaginaryUnit->actions(),
+               [this]() { return m_settings->imaginaryUnit == 'j' ? 1 : 0; })
+    }};
+    const Page behaviorPage{tr("Behavior"), {
+        toggle(m_actions.settingsBehaviorPartialResults, &Settings::autoCalc,
+               tr("Show live result preview")),
+        toggle(m_actions.settingsBehaviorSimplifyResultExpressions, &Settings::simplifyResultExpressions,
+               tr("Simplify displayed expressions")),
+        toggle(m_actions.settingsBehaviorAutoResultToClipboard, &Settings::autoResultToClipboard,
+               tr("Copy new results automatically")),
+        toggle(m_actions.settingsSkipClearSessionConfirmation, &Settings::skipClearSessionConfirmation,
+               tr("Skip clear history confirmation"))
+    }};
+
+    // Editing
+
+    Option upDownArrows = dataChoice(QStringLiteral("upDownArrowBehavior"),
+                                     tr("Up/down arrow history"),
+                                     m_actionGroups.upDownArrowBehavior->actions(),
+                                     [this]() { return int(m_settings->upDownArrowBehavior); });
+    upDownArrows.startsGroup = true;
+    const Page inputPage{tr("Input"), {
+        toggle(m_actions.settingsEditingAutomaticInputAdjustments, &Settings::automaticInputAdjustments,
+               tr("Automatic input adjustments")),
+        toggle(m_actions.settingsBehaviorAutoAns, &Settings::autoAns, tr("Auto-insert ans")),
+        toggle(m_actions.settingsEditingInputDigitGrouping, &Settings::inputDigitGrouping,
+               tr("Group digits in input")),
+        toggle(m_actions.settingsEditingCursorBlinking, &Settings::cursorBlinking,
+               tr("Blinking cursor")),
+        toggle(m_actions.settingsEditingEscapeClearsEditor, &Settings::escapeClearsEditor,
+               tr("Escape clears editor")),
+        toggle(m_actions.settingsBehaviorLeaveLastExpression, &Settings::leaveLastExpression,
+               tr("Keep expression after evaluation")),
+        upDownArrows
+    }};
+    const Page autoCompletionPage{tr("Autocomplete"), {
+        toggle(m_actions.settingsBehaviorAutoCompletionAcceptWithEnter,
+               &Settings::autoCompletionAcceptWithEnter, tr("Accept with Enter")),
+        toggle(m_actions.settingsBehaviorAutoCompletionBuiltInFunctions,
+               &Settings::autoCompletionBuiltInFunctions, tr("Built-in functions"), true),
+        toggle(m_actions.settingsBehaviorAutoCompletionBuiltInVariables,
+               &Settings::autoCompletionBuiltInVariables, tr("Built-in variables")),
+        toggle(m_actions.settingsBehaviorAutoCompletionLongFormUnits,
+               &Settings::autoCompletionLongFormUnits, tr("Units")),
+        toggle(m_actions.settingsBehaviorAutoCompletionUserFunctions,
+               &Settings::autoCompletionUserFunctions, tr("User functions")),
+        toggle(m_actions.settingsBehaviorAutoCompletionUserVariables,
+               &Settings::autoCompletionUserVariables, tr("User variables"))
+    }};
+
+    // Keypad
+
+    const QList<QAction*> zoomActions = m_actionGroups.keypadZoom->actions();
+    Option keypadZoom = dataChoice(QStringLiteral("keypadZoom"), tr("Zoom"),
+                                   zoomActions,
+                                   [this]() { return m_keypadZoomPercent; });
+    keypadZoom.currentWindowOnly = true;
+    // The keypad can be hidden, but it keeps its zoom for the next time it
+    // shows. The dialog does not show View > Keypad, so the zoom stays enabled.
+    keypadZoom.apply = [this, zoomActions](const QVariant& value) {
+        const int index = value.toInt();
+        if (index < 0 || index >= zoomActions.size())
+            return;
+        zoomActions.at(index)->setChecked(true);
+        keepWindowSize(KeptWindowSize::UndoOlderSizes);
+        setKeypadZoom(zoomActions.at(index));
+        syncViewMenuActionState();
+    };
+
+    Option customKeypad = command(QStringLiteral("settingsCustomKeypad"), QString(),
+                                  KeyBindings::plainText(m_actions.settingsCustomKeypad->text()),
+                                  [this]() { editCustomKeypad(); });
+    customKeypad.startsGroup = true;
+
+    const QString keypadTitle = tr("Keypad");
+    const Page keypadPage{keypadTitle, {keypadZoom, customKeypad}};
+
+    // Appearance
+
+    Option font;
+    font.kind = Kind::Picker;
+    font.id = QStringLiteral("displayFont");
+    font.label = tr("Font");
+    font.buttonText = tr("Change...");
+    font.value = [this]() {
+        return QVariant(m_widgets.display != nullptr ? m_widgets.display->font().toString()
+                                                     : m_settings->displayFont);
+    };
+    font.valueText = [](const QVariant& value) {
+        QFont font;
+        font.fromString(value.toString());
+        // macOS calls its system font ".AppleSystemUIFont". The dot marks a
+        // hidden name, which is not meant to be shown.
+        const QString family = font.family().startsWith(QLatin1Char('.'))
+            ? MainWindow::tr("System Font") : font.family();
+        if (font.pointSizeF() <= 0)
+            return MainWindow::tr("%1, %2 px").arg(family, QLocale().toString(font.pixelSize()));
+        return MainWindow::tr("%1, %2 pt").arg(family, QLocale().toString(font.pointSizeF()));
+    };
+    // Show the font in itself, at the size of the other texts.
+    font.valueFont = [](const QVariant& value) {
+        QFont font;
+        font.fromString(value.toString());
+        QFont shown = QApplication::font();
+        shown.setFamilies(font.families().isEmpty() ? QStringList{font.family()} : font.families());
+        shown.setStyleName(font.styleName());
+        shown.setWeight(font.weight());
+        shown.setItalic(font.italic());
+        return shown;
+    };
+    font.pick = [](QWidget* parent, const QVariant& current) -> QVariant {
+        QFont font;
+        font.fromString(current.toString());
+        if (!chooseDisplayFont(parent, &font))
+            return QVariant();
+        return font.toString();
+    };
+    font.apply = [this](const QVariant& value) {
+        QFont font;
+        font.fromString(value.toString());
+        setDisplayFont(font);
+    };
+
+    Page themePage;
+    themePage.title = tr("Theme");
+    themePage.id = QStringLiteral("theme");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    themePage.options.append(dataChoice(QStringLiteral("systemColorMode"), tr("System color mode"),
+                                        m_actionGroups.systemColorMode->actions(),
+                                        [this]() { return int(m_settings->systemColorMode); }));
+#endif
+    themePage.options.append(font);
+    ThemeSettingsPage::PreviewMetrics previewMetrics;
+    if (m_widgets.display != nullptr)
+        previewMetrics.scrollBarWidth = m_widgets.display->verticalScrollBar()->sizeHint().width();
+    previewMetrics.editorPadding = m_widgets.editor != nullptr
+        ? qBound(0, m_widgets.editor->height() - m_widgets.editor->fontMetrics().lineSpacing(), 60)
+        : 46;
+    themePage.widget = [previewMetrics]() -> SettingsPageWidget* {
+        return new ThemeSettingsPage(previewMetrics, []() { MainWindow::applyColorSchemeToAllWindows(); });
+    };
+
+    // The style parts of the presets. The first choice of each is the classic one.
+    static constexpr int DockStylePart = 1;
+    static constexpr int ManualStylePart = 6;
+    const QStringList styleParts = {
+        QStringLiteral("menuAppearance"), QStringLiteral("dockAppearance"),
+        QStringLiteral("statusBarAppearance"), QStringLiteral("toolTipAppearance"),
+        QStringLiteral("keypadAppearance"), QStringLiteral("editorDisplayStyle"),
+        QStringLiteral("manualAppearance")
+    };
+    // Hybrid is Classic except for these parts, which are modern.
+    const auto isHybridPart = [](int part) {
+        return part == DockStylePart || part == ManualStylePart;
+    };
+    // Classic, Modern, Hybrid or Custom.
+    const auto presetIndex = [isHybridPart](const QList<int>& parts) {
+        bool classicOtherParts = true;
+        bool modernOtherParts = true;
+        bool classicHybridParts = true;
+        bool modernHybridParts = true;
+        for (int part = 0; part < parts.size(); ++part) {
+            bool& classic = isHybridPart(part) ? classicHybridParts : classicOtherParts;
+            bool& modern = isHybridPart(part) ? modernHybridParts : modernOtherParts;
+            classic = classic && parts.at(part) == 0;
+            modern = modern && parts.at(part) == 1;
+        }
+        if (classicOtherParts && classicHybridParts)
+            return 0;
+        if (modernOtherParts && modernHybridParts)
+            return 1;
+        return classicOtherParts && modernHybridParts ? 2 : 3;
+    };
+    Option preset;
+    preset.kind = Kind::Choice;
+    preset.id = QStringLiteral("appearancePreset");
+    preset.label = tr("Style preset");
+    for (QAction* action : m_actionGroups.appearancePreset->actions())
+        preset.choices.append(plain(action->text()));
+    preset.unselectableChoices = {3};
+    preset.value = [this, presetIndex]() {
+        return QVariant(presetIndex({
+            m_settings->menuAppearance == Settings::MenuAppearanceSystem ? 0 : 1,
+            m_settings->dockAppearance == Settings::DockAppearanceSystem ? 0 : 1,
+            m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem ? 0 : 1,
+            m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem ? 0 : 1,
+            m_settings->keypadAppearance == Settings::KeypadAppearanceClassic ? 0 : 1,
+            m_settings->editorDisplayStyle == Settings::EditorDisplayClassic ? 0 : 1,
+            m_settings->manualAppearance == Settings::ManualAppearanceSystem ? 0 : 1}));
+    };
+    // A preset sets the parts, which then apply the changes.
+    preset.edited = [styleParts, isHybridPart](SettingsDialog* dialog, const QVariant& value) {
+        const int index = value.toInt();
+        if (index > 2)
+            return;
+        for (int part = 0; part < styleParts.size(); ++part) {
+            const bool modern = index == 1 || (index == 2 && isHybridPart(part));
+            dialog->setValue(styleParts.at(part), modern ? 1 : 0);
+        }
+    };
+    const auto updatePreset = [styleParts, presetIndex](SettingsDialog* dialog, const QVariant&) {
+        QList<int> parts;
+        for (const QString& part : styleParts)
+            parts.append(dialog->value(part).toInt());
+        dialog->setValue(QStringLiteral("appearancePreset"), presetIndex(parts));
+    };
+    const auto stylePart = [dataChoice, updatePreset](const QString& id, const QString& label,
+                                                      const QList<QAction*>& actions,
+                                                      std::function<int()> current) {
+        Option option = dataChoice(id, label, actions, current);
+        option.edited = updatePreset;
+        return option;
+    };
+    Option menuStyle = stylePart(styleParts.at(0), tr("Menus"), {m_actions.settingsMenuAppearanceSystem, m_actions.settingsMenuAppearanceSpeedCrunch},
+        [this]() { return int(m_settings->menuAppearance); });
+    menuStyle.startsGroup = true;
+    const Page stylePage{tr("Style"), {
+        preset,
+        menuStyle,
+        stylePart(styleParts.at(1), tr("Docks"), {m_actions.settingsDockAppearanceSystem, m_actions.settingsDockAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->dockAppearance); }),
+        stylePart(styleParts.at(5), tr("Input and results"), {m_actions.settingsEditorDisplayClassic, m_actions.settingsEditorDisplayModern},
+                  [this]() { return int(m_settings->editorDisplayStyle); }),
+        stylePart(styleParts.at(2), tr("Status bar"), {m_actions.settingsStatusBarAppearanceSystem,
+                   m_actions.settingsStatusBarAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->statusBarAppearance); }),
+        stylePart(styleParts.at(3), tr("Tooltips"), {m_actions.settingsToolTipAppearanceSystem,
+                   m_actions.settingsToolTipAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->toolTipAppearance); }),
+        stylePart(styleParts.at(4), tr("Keypad"), {m_actions.settingsKeypadAppearanceClassic, m_actions.settingsKeypadAppearanceModern},
+                  [this]() { return int(m_settings->keypadAppearance); }),
+        stylePart(styleParts.at(ManualStylePart), tr("User manual"), {m_actions.settingsManualAppearanceSystem,
+                   m_actions.settingsManualAppearanceSpeedCrunch},
+                  [this]() { return int(m_settings->manualAppearance); })
+    }};
+    const Page historyPage{tr("History"), {
+        toggle(m_actions.settingsBehaviorSyntaxHighlighting, &Settings::syntaxHighlighting,
+               tr("Syntax highlighting")),
+        toggle(m_actions.settingsBehaviorHoverHighlightResults, &Settings::hoverHighlightResults,
+               tr("Hover highlighting")),
+        toggle(m_actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
+               tr("Align results to bottom")),
+        toggle(m_actions.settingsDisplayInlineResults, &Settings::inlineResults,
+               tr("Inline results")),
+        toggle(m_actions.settingsDisplayCommentsAbove, &Settings::commentsAbove,
+               tr("Comments above calculations"))
+    }};
+
+    // Shortcuts
+
+    const QString shortcutsTitle = tr("Shortcuts");
+    Page shortcutsPage;
+    shortcutsPage.title = shortcutsTitle;
+    shortcutsPage.id = QStringLiteral("shortcuts");
+    // The list scrolls itself and should fill the page.
+    shortcutsPage.scrolls = false;
+    const QList<KeyBindings::Action> definitions = keyBindingDefinitions();
+    shortcutsPage.widget = [definitions]() -> SettingsPageWidget* {
+        auto* page = new KeyBindingsPage(definitions, Settings::instance()->keyBindings);
+        page->setSavedOverrides([]() { return Settings::instance()->keyBindings; });
+        QObject::connect(page, &KeyBindingsPage::shortcutsApplied, page,
+                         [](const KeyBindings::Overrides& overrides) {
+            MainWindow::applyKeyBindingsToAllWindows(overrides);
+        });
+        return page;
+    };
+
+    // Export
+
+    const auto exportOption = [this](const QString& id, const QString& label, auto setting,
+                                     const QStringList& choices = QStringList(), int firstValue = 0) {
+        using Value = std::decay_t<decltype(m_settings->*setting)>;
+        Option option;
+        option.kind = choices.isEmpty() ? Kind::Toggle : Kind::Choice;
+        option.id = id;
+        option.label = label;
+        option.choices = choices;
+        option.value = [this, setting, kind = option.kind, firstValue]() {
+            const int index = static_cast<int>(m_settings->*setting) - firstValue;
+            return kind == Kind::Toggle ? QVariant(index != 0) : QVariant(index);
+        };
+        option.apply = [this, setting, firstValue](const QVariant& value) {
+            m_settings->*setting = static_cast<Value>(firstValue + value.toInt());
+            m_settings->save();
+        };
+        return option;
+    };
+    Option exportTitle = exportOption(QStringLiteral("exportTitle"), tr("Show title"), &Settings::exportTitle);
+    exportTitle.groupTitle = tr("PDF, MathML, and LaTeX");
+    Option exportPageNumbers = exportOption(QStringLiteral("exportPageNumbers"), tr("Show page numbers"),
+                                            &Settings::exportPageNumbers);
+    exportPageNumbers.groupTitle = tr("PDF and LaTeX");
+    const QList<QPageSize::PageSizeId> paperSizes = PdfExport::paperSizes();
+    Option paperSize;
+    paperSize.kind = Kind::Choice;
+    paperSize.id = QStringLiteral("pdfPaperSize");
+    paperSize.label = tr("Paper size");
+    paperSize.groupTitle = QStringLiteral("PDF");
+    for (const QPageSize::PageSizeId id : paperSizes)
+        paperSize.choices.append(PdfExport::paperSizeName(id));
+    paperSize.value = [this, paperSizes]() {
+        return QVariant(qMax(0, int(paperSizes.indexOf(PdfExport::paperSize(m_settings->pdfPageSize)))));
+    };
+    paperSize.apply = [this, paperSizes](const QVariant& value) {
+        const int index = value.toInt();
+        if (index < 0 || index >= paperSizes.size())
+            return;
+        m_settings->pdfPageSize = PdfExport::paperSizeSetting(paperSizes.at(index));
+        m_settings->save();
+    };
+
+    const QList<int> resolutions = PdfExport::resolutions();
+    Option resolution;
+    resolution.kind = Kind::Choice;
+    resolution.id = QStringLiteral("pdfResolution");
+    resolution.label = tr("Resolution");
+    resolution.toolTip = tr("Text and math stay sharp at any resolution. "
+                            "A higher resolution places them more exactly.");
+    QLocale resolutionLocale;
+    resolutionLocale.setNumberOptions(QLocale::OmitGroupSeparator);
+    for (const int dotsPerInch : resolutions)
+        resolution.choices.append(tr("%1 dpi").arg(resolutionLocale.toString(dotsPerInch)));
+    resolution.value = [this, resolutions]() {
+        return QVariant(qMax(0, int(resolutions.indexOf(PdfExport::resolution(m_settings->pdfResolution)))));
+    };
+    resolution.apply = [this, resolutions](const QVariant& value) {
+        const int index = value.toInt();
+        if (index < 0 || index >= resolutions.size())
+            return;
+        m_settings->pdfResolution = resolutions.at(index);
+        m_settings->save();
+    };
+
+    Page exportLayoutPage{tr("Layout"), {
+        exportTitle,
+        exportOption(QStringLiteral("exportComments"), tr("Comments"), &Settings::exportComments,
+                     {tr("Hidden"), tr("Above calculations"), tr("Below calculations")},
+                     int(Settings::ExportComments::Hidden)),
+        exportOption(QStringLiteral("exportSeparator"), tr("Separator"), &Settings::exportSeparator,
+                     {tr("On"), tr("Off")}, int(Settings::ExportSeparator::On)),
+        exportOption(QStringLiteral("exportSingleLine"), tr("Calculations"), &Settings::exportSingleLine,
+                     {tr("Multiline"), tr("Single line")}),
+        exportPageNumbers,
+        paperSize,
+        resolution
+    }};
+    exportLayoutPage.id = QStringLiteral("exportLayout");
+
+    SettingsDialog::Contents contents;
+    contents.title = tr("Settings");
+    contents.sections = {
+        {generalPage.title, {generalPage}},
+        {numbersTitle, {numbersPage}},
+        {userDefinitionsTitle, {userDefinitionsPage}},
+        {tr("Results"), {formatPage, complexPage, behaviorPage}},
+        {tr("Editing"), {inputPage, autoCompletionPage}},
+        {keypadTitle, {keypadPage}},
+        {tr("Appearance"), {themePage, stylePage, historyPage}},
+        {tr("Export"), {exportLayoutPage}},
+        {shortcutsTitle, {shortcutsPage}}
+    };
+    contents.showHelp = [this]() {
+        openManualPage(ManualServer::instance()->settingsPage());
+    };
+    return contents;
+}

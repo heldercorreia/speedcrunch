@@ -59,6 +59,11 @@ gui/scriptedtext.h
 gui/symbolfont.h
 gui/lineeditstyleutils.h
 gui/mainwindow.h
+gui/mainwindowregistry.h
+gui/resultslotspage.h
+gui/themeappearance.h
+gui/themesettingspage.h
+gui/userdefinitionspage.h
 gui/mathpreviewlayout.h
 gui/pdfsessionexport.h
 gui/launchcontroller.h
@@ -154,6 +159,11 @@ gui/keypad.cpp
 gui/keybindings.cpp
 gui/keybindingspage.cpp
 gui/mainwindow.cpp
+gui/mainwindowsettings.cpp
+gui/resultslotspage.cpp
+gui/themeappearance.cpp
+gui/themesettingspage.cpp
+gui/userdefinitionspage.cpp
 gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp
 gui/mathpreviewlayout.cpp
@@ -546,6 +556,11 @@ gui/historywidget.cpp
 gui/keypad.cpp
 gui/dockcomboboxchevron.cpp
 gui/mainwindow.cpp
+gui/mainwindowsettings.cpp
+gui/resultslotspage.cpp
+gui/themeappearance.cpp
+gui/themesettingspage.cpp
+gui/userdefinitionspage.cpp
 gui/manualwindow.cpp
 gui/latexsessionexport.cpp
 gui/mathmlsessionexport.cpp

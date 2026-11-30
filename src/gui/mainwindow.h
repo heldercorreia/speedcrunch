@@ -350,7 +350,11 @@ private:
     void createUserUnitsDock(bool takeFocus = true);
     void createFixedConnections();
     void applySettings(bool initializing = true);
+    static QList<QPair<QString, QString>> availableLanguages();
+    static bool chooseDisplayFont(QWidget* parent, QFont* font);
     SettingsDialog::Contents settingsDialogContents();
+    void retranslateSettingsDialog();
+    void closeSettingsDialog();
     void bindSettingsDialog(SettingsDialog* dialog);
     void retargetSettingsDialog();
     void handOverSettingsDialog();

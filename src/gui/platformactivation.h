@@ -9,6 +9,7 @@
 class QWidget;
 class LaunchController;
 
+bool isWaylandPlatform();
 void activateLaunchWindow(QWidget* window, const LaunchRequest& request);
 #ifdef Q_OS_MACOS
 void* installMacReopenHandler(LaunchController* controller);
