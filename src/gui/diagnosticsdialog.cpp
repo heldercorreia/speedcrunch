@@ -21,6 +21,7 @@
 #include <QStyleHints>
 #include <QSysInfo>
 #include <QTextStream>
+#include <QThread>
 #include <QVBoxLayout>
 
 #ifdef Q_OS_UNIX

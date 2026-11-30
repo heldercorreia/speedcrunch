@@ -159,46 +159,92 @@ set(HTML_DOCS_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/../doc/build_html_embedded"
     CACHE PATH
     "Path to the HTML manual. Defaults to the bundled prebuilt copy.")
-set(speedcrunch_RESOURCES ${speedcrunch_RESOURCES} ${HTML_DOCS_DIR}/manual.qrc)
-
 # Expression preview font. Distributions that package STIX Two Math can turn
 # this off, so that the app looks up the font installed on the system.
 option(SPEEDCRUNCH_BUNDLE_MATH_FONT "Embed the STIX Two Math font in the app" ON)
 if(SPEEDCRUNCH_BUNDLE_MATH_FONT)
-    list(APPEND speedcrunch_RESOURCES resources/mathfont.qrc)
-    list(APPEND mainwindowuitest_SOURCES resources/mathfont.qrc)
+    list(APPEND speedcrunch_RESOURCE_SOURCES resources/mathfont.qrc)
 else()
     set_property(SOURCE gui/mathpreviewlayout.cpp APPEND PROPERTY
         COMPILE_DEFINITIONS SPEEDCRUNCH_SYSTEM_MATH_FONT)
 endif()
 
-if(WIN32)
-    add_executable(${APPLICATION_NAME} WIN32 ${speedcrunch_SOURCES} ${speedcrunch_RESOURCES} ${WIN32_RES_FILE})
-elseif(APPLE)
-    add_executable(${APPLICATION_NAME} MACOSX_BUNDLE ${speedcrunch_SOURCES} ${speedcrunch_RESOURCES} ${APP_ICON})
-    set_target_properties(${APPLICATION_NAME} PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${MACOSX_BUNDLE_INFO_PLIST}")
-else()
-    add_executable(${APPLICATION_NAME} ${speedcrunch_SOURCES} ${speedcrunch_RESOURCES})
-endif()
-add_dependencies(${APPLICATION_NAME} speedcrunch_buildversion)
+# App and test code use the same libraries. Each executable supplies its own
+# settings paths, startup recorder, and logging policy.
+add_library(speedcrunch_math STATIC ${speedcrunch_MATH_SOURCES})
+target_link_libraries(speedcrunch_math PUBLIC Qt6::Core)
 
-# lupdate needs an explicit source include path to resolve translation contexts.
-target_include_directories(${APPLICATION_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+add_library(speedcrunch_core STATIC ${speedcrunch_CORE_SOURCES})
+target_link_libraries(speedcrunch_core PUBLIC speedcrunch_math Qt6::Widgets Qt6::Network)
 
+add_library(speedcrunch_color STATIC ${speedcrunch_COLOR_SOURCES})
+target_link_libraries(speedcrunch_color PUBLIC Qt6::Gui)
+
+add_library(speedcrunch_widgets STATIC ${speedcrunch_WIDGET_SOURCES})
+target_link_libraries(speedcrunch_widgets PUBLIC speedcrunch_core speedcrunch_color)
+
+add_library(speedcrunch_window STATIC ${speedcrunch_WINDOW_SOURCES})
+target_link_libraries(speedcrunch_window PUBLIC speedcrunch_widgets)
+add_dependencies(speedcrunch_window speedcrunch_buildversion)
 if(APPLE)
-    target_sources(${APPLICATION_NAME} PRIVATE gui/machelpmenu.mm gui/maclaunchhandler.mm gui/maclineeditstyle.mm)
-    target_link_libraries(${APPLICATION_NAME} PRIVATE "-framework AppKit")
+    target_link_libraries(speedcrunch_window PUBLIC "-framework AppKit")
 elseif(WIN32)
-    target_link_libraries(${APPLICATION_NAME} PRIVATE user32)
+    target_link_libraries(speedcrunch_window PUBLIC user32)
+elseif(TARGET PkgConfig::XCB)
+    target_compile_definitions(speedcrunch_window PRIVATE SPEEDCRUNCH_X11_ACTIVATION)
+    target_link_libraries(speedcrunch_window PUBLIC PkgConfig::XCB)
+endif()
+
+# Link resource objects directly so their Qt registration code is included.
+add_library(speedcrunch_resources OBJECT ${speedcrunch_RESOURCE_SOURCES})
+target_link_libraries(speedcrunch_resources PRIVATE Qt6::Core)
+add_library(speedcrunch_manual OBJECT "${HTML_DOCS_DIR}/manual.qrc")
+target_link_libraries(speedcrunch_manual PRIVATE Qt6::Core)
+set_target_properties(speedcrunch_math speedcrunch_color speedcrunch_resources speedcrunch_manual
+    PROPERTIES AUTOMOC OFF AUTOUIC OFF)
+
+function(add_speedcrunch_policy target source)
+    add_library(${target} OBJECT "${source}")
+    target_link_libraries(${target} PRIVATE Qt6::Core)
+    target_compile_definitions(${target} PRIVATE ${ARGN})
+    set_target_properties(${target} PROPERTIES AUTOMOC OFF AUTOUIC OFF)
+endfunction()
+
+set(speedcrunch_RELEASE_LOGGING
+    $<$<NOT:$<CONFIG:Debug>>:QT_NO_DEBUG_OUTPUT>
+    $<$<NOT:$<CONFIG:Debug>>:QT_NO_INFO_OUTPUT>
+    $<$<NOT:$<CONFIG:Debug>>:QT_NO_WARNING_OUTPUT>)
+add_speedcrunch_policy(speedcrunch_storage core/settingsstorage.cpp)
+add_speedcrunch_policy(speedcrunch_app_logging core/applicationlogging.cpp ${speedcrunch_RELEASE_LOGGING})
+if(ENABLE_STARTUP_DIAGNOSTICS OR BUILD_TESTING)
+    add_speedcrunch_policy(speedcrunch_startup_recording core/startupdiagnostics.cpp
+        SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS)
+endif()
+if(NOT ENABLE_STARTUP_DIAGNOSTICS OR BUILD_TESTING)
+    add_speedcrunch_policy(speedcrunch_startup_disabled core/startupdiagnostics.cpp)
+endif()
+if(ENABLE_STARTUP_DIAGNOSTICS)
+    set(speedcrunch_APP_STARTUP speedcrunch_startup_recording)
+else()
+    set(speedcrunch_APP_STARTUP speedcrunch_startup_disabled)
+endif()
+
+if(WIN32)
+    add_executable(${APPLICATION_NAME} WIN32 main.cpp ${WIN32_RES_FILE})
     if(MSVC)
-        # The linker merges this into its generated manifest. It declares
-        # Per-Monitor V2 DPI awareness, which the Store certification checks.
+        # Keep the Per-Monitor V2 DPI declaration for Store certification.
         target_sources(${APPLICATION_NAME} PRIVATE resources/speedcrunch.manifest)
     endif()
-elseif(TARGET PkgConfig::XCB)
-    target_compile_definitions(${APPLICATION_NAME} PRIVATE SPEEDCRUNCH_X11_ACTIVATION)
-    target_link_libraries(${APPLICATION_NAME} PRIVATE PkgConfig::XCB)
+elseif(APPLE)
+    add_executable(${APPLICATION_NAME} MACOSX_BUNDLE main.cpp ${APP_ICON})
+    set_target_properties(${APPLICATION_NAME} PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${MACOSX_BUNDLE_INFO_PLIST}")
+else()
+    add_executable(${APPLICATION_NAME} main.cpp)
 endif()
+target_link_libraries(${APPLICATION_NAME} PRIVATE speedcrunch_window speedcrunch_resources speedcrunch_manual
+    speedcrunch_storage speedcrunch_app_logging ${speedcrunch_APP_STARTUP})
+target_compile_definitions(${APPLICATION_NAME} PRIVATE ${speedcrunch_RELEASE_LOGGING}
+    $<$<BOOL:${ENABLE_STARTUP_DIAGNOSTICS}>:SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS>)
 
 if(STRIP_BINARY)
     if(APPLE)
@@ -221,6 +267,9 @@ file(GLOB speedcrunch_TS_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/locale/*.ts")
 qt_add_translations(${APPLICATION_NAME}
     TS_FILES ${speedcrunch_TS_SOURCES}
+    SOURCES main.cpp ${speedcrunch_MATH_SOURCES} ${speedcrunch_CORE_SOURCES} ${speedcrunch_COLOR_SOURCES}
+        ${speedcrunch_WIDGET_SOURCES} ${speedcrunch_WINDOW_SOURCES} core/settingsstorage.cpp
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}"
     LUPDATE_OPTIONS -no-obsolete
     QM_FILES_OUTPUT_VARIABLE speedcrunch_QM_FILES
 )
@@ -233,20 +282,9 @@ else()
     set(speedcrunch_LRELEASE_TARGET ${PROJECT_NAME}_lrelease)
 endif()
 
-target_compile_definitions(${APPLICATION_NAME}
-    PRIVATE
-        $<$<BOOL:${ENABLE_STARTUP_DIAGNOSTICS}>:SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS>
-        $<$<NOT:$<CONFIG:Debug>>:QT_NO_DEBUG_OUTPUT>
-        $<$<NOT:$<CONFIG:Debug>>:QT_NO_INFO_OUTPUT>
-        $<$<NOT:$<CONFIG:Debug>>:QT_NO_WARNING_OUTPUT>
-)
-
 add_custom_target(confclean
     COMMAND rm -rf Makefile CMakeFiles/ CMakeCache.txt cmake_install.cmake DartTestfile.txt install_manifest.txt
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
-
-set(QT_LIBRARIES Qt6::Widgets Qt6::Network Qt6::Core)
-target_link_libraries(${APPLICATION_NAME} PRIVATE ${QT_LIBRARIES})
 
 if(BUILD_TESTING)
     enable_testing()
@@ -276,69 +314,55 @@ if(BUILD_TESTING)
     add_test(NAME testtranslations COMMAND testtranslations)
     list(APPEND speedcrunch_TRANSLATION_TARGETS testtranslations)
 
-    add_executable(testhmath ${testhmath_SOURCES})
-    target_link_libraries(testhmath ${QT_LIBRARIES})
-    add_test(NAME testhmath COMMAND testhmath)
+    add_speedcrunch_policy(speedcrunch_test_logging core/applicationlogging.cpp)
+    add_speedcrunch_policy(speedcrunch_ui_test_storage core/settingsstorage.cpp SPEEDCRUNCH_UI_TEST)
 
-    add_executable(testevaluator ${testevaluator_SOURCES} ${testevaluator_HEADERS_MOC})
-    target_link_libraries(testevaluator ${QT_LIBRARIES})
-    add_test(NAME testevaluator COMMAND testevaluator)
+    foreach(math_test IN ITEMS testhmath testcmath testdmath)
+        add_executable(${math_test} tests/${math_test}.cpp)
+        target_link_libraries(${math_test} PRIVATE speedcrunch_math speedcrunch_startup_disabled)
+    endforeach()
 
-    add_executable(testfloatnum ${testfloatnum_SOURCES})
-    set_property(TARGET testfloatnum APPEND PROPERTY COMPILE_DEFINITIONS _FLOATNUMTEST)
-    add_test(NAME testfloatnum COMMAND testfloatnum)
+    add_executable(testfloatnum tests/testfloatnum.c ${speedcrunch_FLOAT_SOURCES})
+    target_compile_definitions(testfloatnum PRIVATE _FLOATNUMTEST)
 
-    add_executable(testcmath ${testcmath_SOURCES})
-    target_link_libraries(testcmath ${QT_LIBRARIES})
-    add_test(NAME testcmath COMMAND testcmath)
+    add_executable(testevaluator tests/testevaluator.cpp)
+    target_link_libraries(testevaluator PRIVATE speedcrunch_widgets
+        speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testdmath ${testdmath_SOURCES})
-    target_link_libraries(testdmath ${QT_LIBRARIES})
-    add_test(NAME testdmath COMMAND testdmath)
+    add_executable(testserial tests/testserial.cpp)
+    target_link_libraries(testserial PRIVATE speedcrunch_core
+        speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testserial ${testserial_SOURCES})
-    target_link_libraries(testserial ${QT_LIBRARIES})
-    add_test(NAME testserial COMMAND testserial)
+    add_executable(testoklch tests/testoklch.cpp)
+    target_link_libraries(testoklch PRIVATE speedcrunch_color Qt6::Test)
 
-    add_executable(testeditorui ${testeditorui_SOURCES})
-    target_link_libraries(testeditorui ${QT_LIBRARIES} Qt6::Test)
-    add_test(NAME testeditorui COMMAND testeditorui)
+    foreach(ui_test IN ITEMS testeditorui testdocksui)
+        add_executable(${ui_test} tests/${ui_test}.cpp)
+        target_link_libraries(${ui_test} PRIVATE speedcrunch_widgets Qt6::Test
+            speedcrunch_ui_test_storage speedcrunch_startup_disabled speedcrunch_test_logging)
+    endforeach()
 
-    add_executable(testoklch ${testoklch_SOURCES})
-    target_link_libraries(testoklch ${QT_LIBRARIES} Qt6::Test)
-    add_test(NAME testoklch COMMAND testoklch)
+    foreach(test IN ITEMS testhmath testevaluator testfloatnum testcmath testdmath testserial testeditorui testoklch testdocksui)
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
 
-    add_executable(testdocksui ${testdocksui_SOURCES})
-    target_link_libraries(testdocksui ${QT_LIBRARIES} Qt6::Test)
-    add_test(NAME testdocksui COMMAND testdocksui)
-
-    # Compile the application code and resources once for the component suites.
-    # An object library also keeps the Qt resource objects in every executable.
-    add_library(mainwindowuitest OBJECT ${mainwindowuitest_SOURCES})
-    add_dependencies(mainwindowuitest speedcrunch_buildversion)
-    target_link_libraries(mainwindowuitest PUBLIC ${QT_LIBRARIES} Qt6::Test)
-    if(APPLE)
-        target_sources(mainwindowuitest PRIVATE gui/machelpmenu.mm gui/maclaunchhandler.mm gui/maclineeditstyle.mm)
-        target_link_libraries(mainwindowuitest PUBLIC "-framework AppKit")
-    elseif(WIN32)
-        target_link_libraries(mainwindowuitest PUBLIC user32)
-    elseif(TARGET PkgConfig::XCB)
-        target_compile_definitions(mainwindowuitest PRIVATE SPEEDCRUNCH_X11_ACTIVATION)
-        target_link_libraries(mainwindowuitest PUBLIC PkgConfig::XCB)
-    endif()
-    target_compile_definitions(mainwindowuitest PUBLIC
-        SPEEDCRUNCH_UI_TEST
-        SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS
-    )
+    add_library(mainwindowuitest OBJECT tests/mainwindowtesthelpers.cpp)
+    target_sources(mainwindowuitest INTERFACE
+        $<TARGET_OBJECTS:speedcrunch_resources>
+        $<TARGET_OBJECTS:speedcrunch_ui_test_storage>
+        $<TARGET_OBJECTS:speedcrunch_startup_recording>
+        $<TARGET_OBJECTS:speedcrunch_test_logging>)
+    target_link_libraries(mainwindowuitest PUBLIC speedcrunch_window Qt6::Test)
+    target_compile_definitions(mainwindowuitest PUBLIC SPEEDCRUNCH_UI_TEST)
     if(ENABLE_STARTUP_DIAGNOSTICS)
         # Reuse the UI test objects, but enter the same main.cpp as the app in a
         # fresh process. Fixture generation stays outside the startup recording.
         qt_add_executable(teststartupload
             main.cpp
-            tests/teststartupload.cpp
-            ${HTML_DOCS_DIR}/manual.qrc)
-        target_link_libraries(teststartupload PRIVATE mainwindowuitest)
-        target_compile_definitions(teststartupload PRIVATE SPEEDCRUNCH_STARTUP_LOAD_TEST)
+            tests/teststartupload.cpp)
+        target_link_libraries(teststartupload PRIVATE mainwindowuitest speedcrunch_manual)
+        target_compile_definitions(teststartupload PRIVATE
+            SPEEDCRUNCH_STARTUP_LOAD_TEST SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS)
         # --language needs the catalogs the application embeds.
         list(APPEND speedcrunch_TRANSLATION_TARGETS teststartupload)
         foreach(workload IN ITEMS baseline heavy)
@@ -380,8 +404,8 @@ if(BUILD_TESTING)
         set_tests_properties(${ui_test} PROPERTIES LABELS "ui")
     endforeach()
     add_dependencies(testsettingsui speedcrunch_buildversion)
-    target_sources(testmenusui PRIVATE "${HTML_DOCS_DIR}/manual.qrc")
-    target_sources(testsettingsui PRIVATE "${HTML_DOCS_DIR}/manual.qrc")
+    target_link_libraries(testmenusui PRIVATE speedcrunch_manual)
+    target_link_libraries(testsettingsui PRIVATE speedcrunch_manual)
     qt_add_executable(testkeybindingsui tests/testkeybindingsui.cpp)
     target_link_libraries(testkeybindingsui PRIVATE mainwindowuitest)
     add_test(NAME testkeybindingsui COMMAND testkeybindingsui)

@@ -6,6 +6,7 @@
 #include "gui/mainwindowdocklayout.h"
 #include "gui/mainwindowworkspace.h"
 
+#include "core/evaluator.h"
 #include "core/manualserver.h"
 #include "core/userdefinitions.h"
 #include "gui/editor.h"
@@ -16,8 +17,10 @@
 #include "gui/platformactivation.h"
 #include "gui/resultdisplay.h"
 #include "gui/resultslotspage.h"
+#include "gui/settingsdialog.h"
 #include "gui/themesettingspage.h"
 #include "gui/userdefinitionspage.h"
+#include "math/hmath.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -57,7 +60,7 @@ void MainWindow::retranslateSettingsDialog()
         QTimer::singleShot(0, settingsDialogInstance(), [window = QPointer<MainWindow>(this)]() {
             SettingsDialog* dialog = settingsDialogInstance();
             if (window != nullptr && dialog != nullptr && dialog->target() == window)
-                dialog->setContents(window, window->settingsDialogContents());
+                window->setSettingsDialogContents(*dialog);
         });
     }
 }
@@ -176,7 +179,7 @@ void MainWindow::bindSettingsDialog(SettingsDialog* dialog)
 {
     if (QObject* previous = dialog->target())
         disconnect(previous, nullptr, dialog, nullptr);
-    dialog->setContents(this, settingsDialogContents());
+    setSettingsDialogContents(*dialog);
     // Settings can also change from the status bar, menus or shortcuts.
     for (void (MainWindow::*signal)() : {&MainWindow::angleUnitChanged,
                                          &MainWindow::complexNumbersChanged,
@@ -245,7 +248,7 @@ QWidget* MainWindow::dialogParent()
     return this;
 }
 
-SettingsDialog::Contents MainWindow::settingsDialogContents()
+void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
 {
     using Option = SettingsDialog::Option;
     using Kind = SettingsDialog::Option::Kind;
@@ -485,7 +488,28 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
                 lines[0].precision = m_controls->status.selectedResultPrecision;
                 return lines;
             },
-            [this](const ResultSlots& resultSlots) { applyResultSlots(resultSlots); });
+            [this](const ResultSlots& resultSlots) {
+                ResultSlotsEditor::applyToSettings(resultSlots);
+                DMath::complexMode = m_settings->complexNumbers;
+                if (m_settings->complexNumbers)
+                    m_evaluator->initializeBuiltInVariables();
+                m_controls->status.selectedResultFormat = m_settings->resultFormat;
+                m_controls->status.selectedResultPrecision = m_settings->resultPrecision;
+                setStatusBarText();
+                syncStatusBarSelectionMenuActionState();
+                // The shared settings hold the active window's main line. Give it back to
+                // the window used last, when the Settings dialog showed another one.
+                MainWindow* active = lastActiveMainWindow();
+                if (active != nullptr && active != this)
+                    active->applyStatusBarSelectionState();
+                for (const QPointer<MainWindow>& ptr : allMainWindows()) {
+                    MainWindow* window = ptr.data();
+                    if (window == nullptr)
+                        continue;
+                    for (Editor* editor : window->m_workspace->splitPaneEditors())
+                        editor->refreshAutoCalc();
+                }
+            });
     };
     const Page complexPage{tr("Complex Numbers"), {
         choice(QStringLiteral("resultComplexForm"), tr("Complex form"),
@@ -860,5 +884,5 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     contents.showHelp = [this]() {
         openManualPage(ManualServer::instance()->settingsPage());
     };
-    return contents;
+    dialog.setContents(this, contents);
 }

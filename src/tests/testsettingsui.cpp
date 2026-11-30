@@ -9,6 +9,7 @@
 #include "core/userdefinitions.h"
 #include "gui/diagnosticsdialog.h"
 #include "gui/fontdialogstyles.h"
+#include "gui/notationandprecisiondialog.h"
 #include "gui/tooltipstyleutils.h"
 #include "gui/uilanguagefont.h"
 #include "buildversion.h"

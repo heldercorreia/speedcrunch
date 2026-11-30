@@ -8,17 +8,12 @@
 #include "core/settings.h"
 #include "gui/keypad.h"
 #include "gui/keybindings.h"
-#include "gui/notationandprecisiondialog.h"
-#include "gui/settingsdialog.h"
-#include "math/quantity.h"
 
-#include <QDeadlineTimer>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMainWindow>
 #include <QPair>
-#include <QPointer>
 #include <QStringList>
 
 #include <memory>
@@ -41,6 +36,8 @@ class FunctionRepo;
 class FunctionsWidget;
 class HistoryWidget;
 class ManualWindow;
+class Quantity;
+class SettingsDialog;
 class ResultDisplay;
 class Session;
 class UserFunctionListWidget;
@@ -67,6 +64,8 @@ class QTimer;
 class QTranslator;
 class QUrl;
 class QVBoxLayout;
+
+Q_MOC_INCLUDE("math/quantity.h")
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -314,10 +313,8 @@ protected:
     bool eventFilter(QObject*, QEvent*) override;
 
 private:
-#ifdef SPEEDCRUNCH_UI_TEST
     friend class StartupLoadTest;
     friend class TestDockLayoutUi;
-#endif
     Q_DISABLE_COPY(MainWindow)
 
     enum class DocumentExport { Html, MathMlPrint, MathMlTheme, Latex, Pdf };
@@ -354,14 +351,13 @@ private:
     void applySettings(bool initializing = true);
     static QList<QPair<QString, QString>> availableLanguages();
     static bool chooseDisplayFont(QWidget* parent, QFont* font);
-    SettingsDialog::Contents settingsDialogContents();
+    void setSettingsDialogContents(SettingsDialog& dialog);
     void retranslateSettingsDialog();
     void closeSettingsDialog();
     void bindSettingsDialog(SettingsDialog* dialog);
     void retargetSettingsDialog();
     void handOverSettingsDialog();
     void showSettingsPage(const QString& id);
-    void applyResultSlots(const ResultSlots& resultSlots);
     // The theme and shortcut pages apply their changes to all windows. They
     // must not keep a window, which can close while the Settings dialog stays.
     static void applyColorSchemeToAllWindows();

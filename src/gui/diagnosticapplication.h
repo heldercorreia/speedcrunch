@@ -11,7 +11,6 @@
 #include <QEvent>
 #include <QThread>
 #include <QTimer>
-#include <type_traits>
 
 class RecordingDiagnosticApplication : public QApplication {
 public:
@@ -85,7 +84,10 @@ private:
     int m_eventDepth = 0;
 };
 
-using DiagnosticApplication = std::conditional_t<StartupDiagnostics::isEnabled(),
-    RecordingDiagnosticApplication, QApplication>;
+#ifdef SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS
+using DiagnosticApplication = RecordingDiagnosticApplication;
+#else
+using DiagnosticApplication = QApplication;
+#endif
 
 #endif

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 
+#include "core/applicationlogging.h"
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowdocklayout.h"
@@ -60,6 +61,7 @@
 #include "core/manualserver.h"
 #include "gui/resultdisplay.h"
 #include "gui/sessionpanewidgets.h"
+#include "gui/settingsdialog.h"
 #include "gui/resultlineformatutils.h"
 #include "gui/syntaxhighlighter.h"
 #include "gui/themedlineedit.h"
@@ -5815,7 +5817,8 @@ void MainWindow::deferSessionFile(Session* session, const QString& filePath, boo
         if (!read || !loading.deSerialize(json, false)) {
             // Startup used to leave out tabs whose files cannot be read. Keep
             // the tab empty for now, and never write it over the file.
-            qWarning("Could not read session file %s", qPrintable(QDir::toNativeSeparators(filePath)));
+            if (ApplicationLogging::warningsEnabled)
+                qWarning("Could not read session file %s", qPrintable(QDir::toNativeSeparators(filePath)));
             loading.setPrivate(true);
             return;
         }
@@ -7202,30 +7205,6 @@ void MainWindow::setNumberFormatStyle(Settings::NumberFormatStyle style)
             continue;
         emit window->syntaxHighlightingChanged();
         for (Editor* editor : window->findChildren<Editor*>())
-            editor->refreshAutoCalc();
-    }
-}
-
-void MainWindow::applyResultSlots(const ResultSlots& resultSlots)
-{
-    ResultSlotsEditor::applyToSettings(resultSlots);
-    DMath::complexMode = m_settings->complexNumbers;
-    if (m_settings->complexNumbers)
-        m_evaluator->initializeBuiltInVariables();
-    m_controls->status.selectedResultFormat = m_settings->resultFormat;
-    m_controls->status.selectedResultPrecision = m_settings->resultPrecision;
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-    // The shared settings hold the active window's main line. Give it back to
-    // the window used last, when the Settings dialog showed another one.
-    MainWindow* active = lastActiveMainWindow();
-    if (active != nullptr && active != this)
-        active->applyStatusBarSelectionState();
-    for (const QPointer<MainWindow>& ptr : allMainWindows()) {
-        MainWindow* window = ptr.data();
-        if (window == nullptr)
-            continue;
-        for (Editor* editor : window->m_workspace->splitPaneEditors())
             editor->refreshAutoCalc();
     }
 }

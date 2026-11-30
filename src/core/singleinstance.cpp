@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/applicationlogging.h"
 #include "singleinstance.h"
 #include "core/startupdiagnostics.h"
 
@@ -197,11 +198,13 @@ SingleInstance::StartResult SingleInstance::start(const QString& name, const Lau
     timer.start();
     while (!tryLock()) {
         if (!contended() || timer.elapsed() >= 5000) {
+            if (ApplicationLogging::warningsEnabled) {
 #ifdef Q_OS_WIN
-            qWarning() << "Could not acquire singleton lock:" << lockError;
+                qWarning() << "Could not acquire singleton lock:" << lockError;
 #else
-            qWarning() << "Could not acquire singleton lock:" << lock->error();
+                qWarning() << "Could not acquire singleton lock:" << lock->error();
 #endif
+            }
             return ServerUnavailable;
         }
         if (notifyRunningInstance(name, request))
@@ -224,7 +227,8 @@ SingleInstance::StartResult SingleInstance::start(const QString& name, const Lau
         if (m_server.listen(name))
             return PrimaryInstance;
     }
-    qWarning() << "Could not initialize singleton server:" << m_server.errorString();
+    if (ApplicationLogging::warningsEnabled)
+        qWarning() << "Could not initialize singleton server:" << m_server.errorString();
     close();
     return ServerUnavailable;
 }

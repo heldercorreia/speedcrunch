@@ -1,674 +1,139 @@
-SET(speedcrunch_RESOURCES
-resources/speedcrunch.qrc
+# The floatnum test uses this list with its own _FLOATNUMTEST definition.
+set(speedcrunch_FLOAT_SOURCES
+    math/floatnum/floatcommon.c
+    math/floatnum/floatconst.c
+    math/floatnum/floatconvert.c
+    math/floatnum/floaterf.c
+    math/floatnum/floatexp.c
+    math/floatnum/floatgamma.c
+    math/floatnum/floathmath.c
+    math/floatnum/floatio.c
+    math/floatnum/floatipower.c
+    math/floatnum/floatlog.c
+    math/floatnum/floatlogic.c
+    math/floatnum/floatlong.c
+    math/floatnum/floatnum.c
+    math/floatnum/floatpower.c
+    math/floatnum/floatseries.c
+    math/floatnum/floattrig.c
+    math/number.c
 )
 
-set(speedcrunch_HEADERS
-core/anglemode.h
-core/book.h
-core/complexform.h
-core/constants.h
-core/colorscheme.h
-core/evaluator.h
-core/expressionoperators.h
-core/functions.h
-core/manualserver.h
-core/mathexport.h
-core/mathpreviewexpression.h
-core/session.h
-core/sessionstore.h
-core/errors.h
-core/numberformatter.h
-core/numericalintegration.h
-core/pageserver.h
-core/settings.h
-core/singleinstance.h
-core/processlaunch.h
-core/opcode.h
-core/sessionhistory.h
-core/sessionjsonkeys.h
-core/symboliccalculus.h
-core/symbolicnumberformat.h
-core/userdefinitions.h
-core/variable.h
-core/userfunction.h
-core/userunit.h
-gui/aboutbox.h
-gui/diagnosticsdialog.h
-gui/diagnosticapplication.h
-core/startupdiagnostics.h
-gui/startupappearance.h
-gui/bitfieldwidget.h
-gui/bookdock.h
-gui/constantbrowserutils.h
-gui/constantswidget.h
-gui/customkeypaddialog.h
-gui/displayformatutils.h
-gui/dockappearance.h
-gui/dockchrome.h
-gui/dockcomboboxchevron.h
-gui/dockliststyle.h
-gui/dockwidget.h
-gui/editor.h
-gui/expressionpreviewdock.h
-gui/fontdialogstyles.h
-gui/functiontooltiputils.h
-gui/functionswidget.h
-gui/historywidget.h
-gui/genericdock.h
-gui/gtkmenupalette.h
-gui/keypad.h
-gui/keybindings.h
-gui/keybindingspage.h
-gui/scriptedtext.h
-gui/symbolfont.h
-gui/lineeditstyleutils.h
-gui/mainwindow.h
-gui/mainwindowcontrols.h
-gui/mainwindowdocklayout.h
-gui/mainwindowworkspace.h
-gui/mainwindowregistry.h
-gui/sessionpanewidgets.h
-gui/resultslotspage.h
-gui/themeappearance.h
-gui/themesettingspage.h
-gui/userdefinitionspage.h
-gui/mathpreviewlayout.h
-gui/pdfsessionexport.h
-gui/launchcontroller.h
-gui/platformactivation.h
-gui/menustyleutils.h
-gui/manualwindow.h
-    gui/notationandprecisiondialog.h
-gui/oklchutils.h
-gui/resultdisplay.h
-gui/settingsdialog.h
-gui/tooltipstyleutils.h
-gui/variablelistwidget.h
-gui/userfunctionlistwidget.h
-gui/userunitlistwidget.h
-gui/unitswidget.h
-gui/syntaxhighlighter.h
-gui/themedlineedit.h
-gui/uiconfig.h
-math/floatnum/floatcommon.h
-math/floatnum/floatconfig.h
-math/floatnum/floatconst.h
-math/floatnum/floatconvert.h
-math/floatnum/floaterf.h
-math/floatnum/floatexp.h
-math/floatnum/floatgamma.h
-math/floatnum/floathmath.h
-math/floatnum/floatincgamma.h
-math/floatnum/floatio.h
-math/floatnum/floatipower.h
-math/floatnum/floatlog.h
-math/floatnum/floatlogic.h
-math/floatnum/floatlong.h
-math/floatnum/floatnum.h
-math/floatnum/floatpower.h
-math/floatnum/floatseries.h
-math/floatnum/floattrig.h
-math/hmath.h
-math/number.h
-math/rational.h
-math/quantity.h
-core/units.h
-core/unitdisplayformat.h
+set(speedcrunch_MATH_SOURCES
+    ${speedcrunch_FLOAT_SOURCES}
+    math/floatnum/floatincgamma.c
+    math/hmath.cpp
+    math/cmath.cpp
+    math/cnumberparser.cpp
+    math/rational.cpp
+    math/quantity.cpp
+    core/units.cpp
+    core/unitdisplayformat.cpp
 )
 
-set(speedcrunch_SOURCES
-main.cpp
-core/book.cpp
-core/constants.cpp
-core/colorscheme.cpp
-core/evaluator.cpp
-core/symboliccalculus.cpp
-core/numericalintegration.cpp
-core/functions.cpp
-core/geometrycoordinates.cpp
-core/geometryfunctions.cpp
-core/mathdsl.cpp
-core/latexexport.cpp
-core/mathmlexport.cpp
-core/mathpreviewexpression.cpp
-core/manualserver.cpp
-core/numberformatter.cpp
-core/pageserver.cpp
-core/settings.cpp
-core/singleinstance.cpp
-core/processlaunch.cpp
-core/session.cpp
-core/sessionstore.cpp
-core/sessionhistory.cpp
-core/userdefinitions.cpp
-core/variable.cpp
-core/userfunction.cpp
-core/userunit.cpp
-core/opcode.cpp
-gui/aboutbox.cpp
-gui/diagnosticsdialog.cpp
-gui/bitfieldwidget.cpp
-gui/bookdock.cpp
-gui/bookgeometrydiagrams.cpp
-gui/constantswidget.cpp
-gui/customkeypaddialog.cpp
-gui/displayformatutils.cpp
-gui/dockcomboboxchevron.cpp
-gui/dockliststyle.cpp
-gui/dockwidget.h
-gui/editor.cpp
-gui/expressionpreviewdock.cpp
-gui/fontdialogstyles.cpp
-gui/functiontooltiputils.cpp
-gui/functionswidget.cpp
-gui/historywidget.cpp
-# added here explicitly so it shows up in QtCreator
-gui/genericdock.h
-gui/keypad.cpp
-gui/keybindings.cpp
-gui/keybindingspage.cpp
-gui/dockappearance.cpp
-gui/dockchrome.cpp
-gui/mainwindow.cpp
-gui/mainwindowactions.cpp
-gui/mainwindowdocklayout.cpp
-gui/mainwindowworkspace.cpp
-gui/mainwindowmenus.cpp
-gui/mainwindowshortcuts.cpp
-gui/mainwindowstatusbar.cpp
-gui/mainwindowsettings.cpp
-gui/sessionpanewidgets.cpp
-gui/resultslotspage.cpp
-gui/themeappearance.cpp
-gui/themesettingspage.cpp
-gui/userdefinitionspage.cpp
-gui/latexsessionexport.cpp
-gui/mathmlsessionexport.cpp
-gui/mathpreviewlayout.cpp
-gui/pdfsessionexport.cpp
-gui/launchcontroller.cpp
-gui/platformactivation.cpp
-gui/menustyleutils.cpp
-gui/manualwindow.cpp
-gui/notationandprecisiondialog.cpp
-gui/oklchutils.cpp
-gui/resultdisplay.cpp
-gui/settingsdialog.cpp
-gui/splittertreeutils.cpp
-gui/syntaxhighlighter.cpp
-gui/themedlineedit.cpp
-gui/tooltipstyleutils.cpp
-gui/variablelistwidget.cpp
-gui/userfunctionlistwidget.cpp
-gui/userunitlistwidget.cpp
-gui/unitswidget.cpp
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/floatnum/floatincgamma.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
+set(speedcrunch_CORE_SOURCES
+    core/book.cpp
+    core/constants.cpp
+    core/colorscheme.cpp
+    core/evaluator.cpp
+    core/symboliccalculus.cpp
+    core/numericalintegration.cpp
+    core/functions.cpp
+    core/geometrycoordinates.cpp
+    core/geometryfunctions.cpp
+    core/mathdsl.cpp
+    core/latexexport.cpp
+    core/mathmlexport.cpp
+    core/mathpreviewexpression.cpp
+    core/manualserver.cpp
+    core/numberformatter.cpp
+    core/pageserver.cpp
+    core/settings.cpp
+    core/singleinstance.cpp
+    core/processlaunch.cpp
+    core/session.cpp
+    core/sessionstore.cpp
+    core/sessionhistory.cpp
+    core/userdefinitions.cpp
+    core/variable.cpp
+    core/userfunction.cpp
+    core/userunit.cpp
+    core/opcode.cpp
 )
 
-set(testhmath_SOURCES
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/rational.cpp
-math/quantity.cpp
-math/cmath.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-math/cnumberparser.cpp
-tests/testhmath.cpp
+set(speedcrunch_COLOR_SOURCES
+    gui/oklchutils.cpp
 )
 
-set(testevaluator_HEADERS
-core/evaluator.h
-core/functions.h
-gui/resultdisplay.h
-gui/syntaxhighlighter.h
-gui/uiconfig.h
+set(speedcrunch_WIDGET_SOURCES
+    gui/constantswidget.cpp
+    gui/displayformatutils.cpp
+    gui/dockcomboboxchevron.cpp
+    gui/dockliststyle.cpp
+    gui/editor.cpp
+    gui/functiontooltiputils.cpp
+    gui/historywidget.cpp
+    gui/keybindings.cpp
+    gui/menustyleutils.cpp
+    gui/resultdisplay.cpp
+    gui/splittertreeutils.cpp
+    gui/syntaxhighlighter.cpp
+    gui/themedlineedit.cpp
+    gui/tooltipstyleutils.cpp
+    gui/unitswidget.cpp
+    gui/userunitlistwidget.cpp
+    gui/variablelistwidget.cpp
 )
 
-set(testevaluator_SOURCES
-gui/dockcomboboxchevron.cpp
-gui/menustyleutils.cpp
-core/constants.cpp
-core/colorscheme.cpp
-core/evaluator.cpp
-core/symboliccalculus.cpp
-core/numericalintegration.cpp
-core/functions.cpp
-core/geometrycoordinates.cpp
-core/geometryfunctions.cpp
-core/mathdsl.cpp
-core/latexexport.cpp
-core/mathmlexport.cpp
-core/mathpreviewexpression.cpp
-core/settings.cpp
-core/userfunction.cpp
-core/userunit.cpp
-core/session.cpp
-core/sessionhistory.cpp
-core/variable.cpp
-core/numberformatter.cpp
-gui/displayformatutils.cpp
-gui/dockliststyle.cpp
-gui/functiontooltiputils.cpp
-gui/oklchutils.cpp
-gui/resultdisplay.cpp
-gui/splittertreeutils.cpp
-gui/syntaxhighlighter.cpp
-gui/tooltipstyleutils.cpp
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-tests/testevaluator.cpp
+set(speedcrunch_WINDOW_SOURCES
+    gui/aboutbox.cpp
+    gui/diagnosticsdialog.cpp
+    gui/bitfieldwidget.cpp
+    gui/bookdock.cpp
+    gui/bookgeometrydiagrams.cpp
+    gui/customkeypaddialog.cpp
+    gui/dockwidget.h
+    gui/expressionpreviewdock.cpp
+    gui/fontdialogstyles.cpp
+    gui/functionswidget.cpp
+    gui/genericdock.h
+    gui/keypad.cpp
+    gui/keybindingspage.cpp
+    gui/dockappearance.cpp
+    gui/dockchrome.cpp
+    gui/mainwindow.cpp
+    gui/mainwindowactions.cpp
+    gui/mainwindowdocklayout.cpp
+    gui/mainwindowworkspace.cpp
+    gui/mainwindowmenus.cpp
+    gui/mainwindowshortcuts.cpp
+    gui/mainwindowstatusbar.cpp
+    gui/mainwindowsettings.cpp
+    gui/sessionpanewidgets.cpp
+    gui/resultslotspage.cpp
+    gui/themeappearance.cpp
+    gui/themesettingspage.cpp
+    gui/userdefinitionspage.cpp
+    gui/latexsessionexport.cpp
+    gui/mathmlsessionexport.cpp
+    gui/mathpreviewlayout.cpp
+    gui/pdfsessionexport.cpp
+    gui/launchcontroller.cpp
+    gui/platformactivation.cpp
+    gui/manualwindow.cpp
+    gui/notationandprecisiondialog.cpp
+    gui/settingsdialog.cpp
+    gui/userfunctionlistwidget.cpp
 )
 
-set(testfloatnum_SOURCES
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/number.c
-tests/testfloatnum.c
-)
-
-set(testcmath_SOURCES
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-tests/testcmath.cpp
-)
-
-set(testdmath_SOURCES
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-tests/testdmath.cpp
-)
-
-set(testeditorui_SOURCES
-gui/keybindings.cpp
-gui/dockliststyle.cpp
-gui/themedlineedit.cpp
-gui/dockcomboboxchevron.cpp
-gui/menustyleutils.cpp
-core/constants.cpp
-core/colorscheme.cpp
-core/evaluator.cpp
-core/symboliccalculus.cpp
-core/numericalintegration.cpp
-core/functions.cpp
-core/geometrycoordinates.cpp
-core/geometryfunctions.cpp
-core/mathdsl.cpp
-core/latexexport.cpp
-core/mathmlexport.cpp
-core/mathpreviewexpression.cpp
-core/settings.cpp
-core/userfunction.cpp
-core/userunit.cpp
-core/session.cpp
-core/sessionhistory.cpp
-core/variable.cpp
-core/numberformatter.cpp
-gui/displayformatutils.cpp
-gui/functiontooltiputils.cpp
-gui/oklchutils.cpp
-gui/resultdisplay.cpp
-gui/syntaxhighlighter.cpp
-gui/editor.cpp
-gui/tooltipstyleutils.cpp
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-tests/testeditorui.cpp
-)
-
-set(testoklch_SOURCES
-gui/oklchutils.cpp
-tests/testoklch.cpp
-)
-
-set(testdocksui_SOURCES
-gui/keybindings.cpp
-gui/dockcomboboxchevron.cpp
-gui/menustyleutils.cpp
-core/constants.cpp
-core/colorscheme.cpp
-core/evaluator.cpp
-core/symboliccalculus.cpp
-core/numericalintegration.cpp
-core/functions.cpp
-core/geometrycoordinates.cpp
-core/geometryfunctions.cpp
-core/mathdsl.cpp
-core/latexexport.cpp
-core/mathmlexport.cpp
-core/mathpreviewexpression.cpp
-core/settings.cpp
-core/userfunction.cpp
-core/userunit.cpp
-core/session.cpp
-core/sessionhistory.cpp
-core/variable.cpp
-core/numberformatter.cpp
-gui/displayformatutils.cpp
-gui/constantswidget.cpp
-gui/dockliststyle.cpp
-gui/functiontooltiputils.cpp
-gui/historywidget.cpp
-gui/oklchutils.cpp
-gui/resultdisplay.cpp
-gui/splittertreeutils.cpp
-gui/syntaxhighlighter.cpp
-gui/editor.cpp
-gui/themedlineedit.cpp
-gui/tooltipstyleutils.cpp
-gui/variablelistwidget.cpp
-gui/userunitlistwidget.cpp
-gui/unitswidget.cpp
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-tests/testdocksui.cpp
-)
-
-set(mainwindowuitest_SOURCES
-gui/keybindings.cpp
-gui/keybindingspage.cpp
-core/singleinstance.cpp
-core/processlaunch.cpp
-gui/launchcontroller.cpp
-gui/platformactivation.cpp
-gui/menustyleutils.cpp
-core/book.cpp
-core/constants.cpp
-core/colorscheme.cpp
-core/evaluator.cpp
-core/symboliccalculus.cpp
-core/numericalintegration.cpp
-core/functions.cpp
-core/geometrycoordinates.cpp
-core/geometryfunctions.cpp
-core/manualserver.cpp
-core/mathdsl.cpp
-core/latexexport.cpp
-core/mathmlexport.cpp
-core/mathpreviewexpression.cpp
-core/pageserver.cpp
-core/settings.cpp
-core/userfunction.cpp
-core/userunit.cpp
-core/userdefinitions.cpp
-core/session.cpp
-core/sessionstore.cpp
-core/sessionhistory.cpp
-core/variable.cpp
-core/numberformatter.cpp
-gui/aboutbox.cpp
-gui/diagnosticsdialog.cpp
-gui/bitfieldwidget.cpp
-gui/bookdock.cpp
-gui/bookgeometrydiagrams.cpp
-gui/constantswidget.cpp
-gui/customkeypaddialog.cpp
-gui/displayformatutils.cpp
-gui/dockliststyle.cpp
-gui/functiontooltiputils.cpp
-gui/functionswidget.cpp
-gui/historywidget.cpp
-gui/keypad.cpp
-gui/dockcomboboxchevron.cpp
-gui/dockappearance.cpp
-gui/dockchrome.cpp
-gui/mainwindow.cpp
-gui/mainwindowactions.cpp
-gui/mainwindowdocklayout.cpp
-gui/mainwindowworkspace.cpp
-gui/mainwindowmenus.cpp
-gui/mainwindowshortcuts.cpp
-gui/mainwindowstatusbar.cpp
-gui/mainwindowsettings.cpp
-gui/sessionpanewidgets.cpp
-gui/resultslotspage.cpp
-gui/themeappearance.cpp
-gui/themesettingspage.cpp
-gui/userdefinitionspage.cpp
-gui/manualwindow.cpp
-gui/latexsessionexport.cpp
-gui/mathmlsessionexport.cpp
-gui/mathpreviewlayout.cpp
-gui/pdfsessionexport.cpp
-gui/notationandprecisiondialog.cpp
-gui/oklchutils.cpp
-gui/resultdisplay.cpp
-gui/settingsdialog.cpp
-gui/splittertreeutils.cpp
-gui/syntaxhighlighter.cpp
-gui/editor.cpp
-gui/expressionpreviewdock.cpp
-gui/fontdialogstyles.cpp
-gui/themedlineedit.cpp
-gui/tooltipstyleutils.cpp
-gui/userfunctionlistwidget.cpp
-gui/variablelistwidget.cpp
-gui/userunitlistwidget.cpp
-gui/unitswidget.cpp
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-resources/speedcrunch.qrc
-tests/mainwindowtesthelpers.cpp
-)
-
+if(APPLE)
+    list(APPEND speedcrunch_WINDOW_SOURCES
+        gui/machelpmenu.mm gui/maclaunchhandler.mm gui/maclineeditstyle.mm)
+endif()
 if(ENABLE_UPDATE_CHECKS)
-    list(APPEND speedcrunch_HEADERS gui/versioncheck.h)
-    list(APPEND speedcrunch_SOURCES gui/versioncheck.cpp)
-    list(APPEND mainwindowuitest_SOURCES gui/versioncheck.cpp)
+    list(APPEND speedcrunch_WINDOW_SOURCES gui/versioncheck.cpp)
 endif()
 
-set(testserial_SOURCES
-core/numberformatter.cpp
-core/settings.cpp
-math/floatnum/floatcommon.c
-math/floatnum/floatconst.c
-math/floatnum/floatconvert.c
-math/floatnum/floaterf.c
-math/floatnum/floatexp.c
-math/floatnum/floatgamma.c
-math/floatnum/floathmath.c
-math/floatnum/floatio.c
-math/floatnum/floatipower.c
-math/floatnum/floatlog.c
-math/floatnum/floatlogic.c
-math/floatnum/floatlong.c
-math/floatnum/floatnum.c
-math/floatnum/floatpower.c
-math/floatnum/floatseries.c
-math/floatnum/floattrig.c
-math/hmath.cpp
-math/number.c
-math/cmath.cpp
-math/cnumberparser.cpp
-math/rational.cpp
-math/quantity.cpp
-core/units.cpp
-core/unitdisplayformat.cpp
-tests/testserial.cpp
+set(speedcrunch_RESOURCE_SOURCES
+    resources/speedcrunch.qrc
 )

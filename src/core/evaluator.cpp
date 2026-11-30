@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 
+#include "core/applicationlogging.h"
 #include "core/startupdiagnostics.h"
 
 #include "core/evaluator.h"
@@ -5049,7 +5050,7 @@ void TokenStack::reduce(int count, Token&& top, int minPrecedence)
 void TokenStack::reduce(QList<Token> tokens, Token&& top, int minPrecedence)
 {
 #ifdef EVALUATOR_DEBUG
-    {
+    if (ApplicationLogging::debugEnabled) {
         const auto& _tokens = tokens;
         qDebug() << "reduce(" << _tokens.size() << ", " << top.description()
                  << ", " << minPrecedence << ")";
@@ -5080,8 +5081,9 @@ void TokenStack::reduce(QList<Token> tokens, Token&& top, int minPrecedence)
         if (token.pos() == -1 || token.size() == -1) {
 
 #ifdef EVALUATOR_DEBUG
-            qDebug() << "BUG: found token with either pos or size not set, "
-                        "but not both.";
+            if (ApplicationLogging::debugEnabled)
+                qDebug() << "BUG: found token with either pos or size not set, "
+                            "but not both.";
 #endif  // EVALUATOR_DEBUG
             continue;
         }
@@ -5091,7 +5093,7 @@ void TokenStack::reduce(QList<Token> tokens, Token&& top, int minPrecedence)
         } else {
 
 #ifdef EVALUATOR_DEBUG
-            if (token.pos() != end)
+            if (token.pos() != end && ApplicationLogging::debugEnabled)
                 qDebug() << "BUG: tokens expressions are not successive.";
 #endif  // EVALUATOR_DEBUG
 
@@ -5108,7 +5110,8 @@ void TokenStack::reduce(QList<Token> tokens, Token&& top, int minPrecedence)
     top.setMinPrecedence(min_prec);
 
 #ifdef EVALUATOR_DEBUG
-    qDebug() << "=> " << top.description();
+    if (ApplicationLogging::debugEnabled)
+        qDebug() << "=> " << top.description();
 #endif  // EVALUATOR_DEBUG
 
     push(top);
@@ -5117,9 +5120,10 @@ void TokenStack::reduce(QList<Token> tokens, Token&& top, int minPrecedence)
 #ifdef EVALUATOR_DEBUG
 void Tokens::append(const Token& token)
 {
-    qDebug() << QString("tokens.append: type=%1 text=%2")
-                    .arg(token.type())
-                    .arg(token.text());
+    if (ApplicationLogging::debugEnabled)
+        qDebug() << QString("tokens.append: type=%1 text=%2")
+                        .arg(token.type())
+                        .arg(token.text());
     QVector<Token>::append(token);
 }
 #endif // EVALUATOR_DEBUG
@@ -5702,7 +5706,8 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
     ex.append(QChar());
 
 #ifdef EVALUATOR_DEBUG
-    qDebug() << "Scanning" << ex;
+    if (ApplicationLogging::debugEnabled)
+        qDebug() << "Scanning" << ex;
 #endif // EVALUATOR_DEBUG
 
     const auto isUnitArcSymbol = [](QChar c) {
@@ -5717,8 +5722,9 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
         QChar ch = ex.at(i);
 
 #ifdef EVALUATOR_DEBUG
-        qDebug() << QString("state=%1 ch=%2 i=%3 tokenText=%4")
-                            .arg(state).arg(ch).arg(i).arg(tokenText);
+        if (ApplicationLogging::debugEnabled)
+            qDebug() << QString("state=%1 ch=%2 i=%3 tokenText=%4")
+                                .arg(state).arg(ch).arg(i).arg(tokenText);
 #endif // EVALUATOR_DEBUG
 
         switch (state) {
@@ -6169,7 +6175,7 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
 {
 #ifdef EVALUATOR_DEBUG
     QFile debugFile("eval.log");
-    if (!debugFile.open(QIODevice::WriteOnly))
+    if (!debugFile.open(QIODevice::WriteOnly) && ApplicationLogging::warningsEnabled)
         qWarning() << "Could not open eval.log for writing:" << debugFile.errorString();
     QTextStream dbg(&debugFile);
 #endif
