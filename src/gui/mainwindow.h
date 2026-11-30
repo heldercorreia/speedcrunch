@@ -445,6 +445,7 @@ private:
     QTabBar* displayTabBar(ResultDisplay* display) const;
     bool switchPaneToSession(ResultDisplay* display, const QString& name);
     bool focusOpenSession(const QString& name);
+    void detachSessionTab(QTabBar* tabBar, const QString& sessionName, const QPoint& globalPos);
     void moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, const QString& name, int targetIndex);
     void moveSessionTabToPane(QTabBar* sourceTabBar, ResultDisplay* targetDisplay, const QString& name, const QPoint& panePos);
     void splitPaneWithSession(QTabBar* sourceTabBar, ResultDisplay* targetDisplay, const QString& name, Qt::Orientation orientation, bool insertAfter);

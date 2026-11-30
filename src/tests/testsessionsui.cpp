@@ -5,6 +5,7 @@
 #include "startuploadstatistics.h"
 #include "core/startupdiagnostics.h"
 #include "core/units.h"
+#include "gui/sessionpanewidgets.h"
 #include "math/cnumberparser.h"
 #include "math/rational.h"
 
@@ -165,6 +166,8 @@ private slots:
     void view_commands_split_and_close_active_pane_data();
     void view_commands_split_and_close_active_pane();
     void session_tabs_reorder_with_horizontal_drag();
+    void session_tab_drop_moves_history_to_other_window_data();
+    void session_tab_drop_moves_history_to_other_window();
     void startup_recovers_from_unreadable_selected_session_data();
     void startup_recovers_from_unreadable_selected_session();
 
@@ -4065,6 +4068,60 @@ void TestSessionsUi::session_tabs_reorder_with_horizontal_drag()
     dragTab(tabBar->count() - 1, 0);
     QCoreApplication::processEvents();
     QCOMPARE(tabBar->tabText(0), firstTab);
+}
+
+void TestSessionsUi::session_tab_drop_moves_history_to_other_window_data()
+{
+    QTest::addColumn<bool>("dropOnPane");
+    QTest::newRow("tab-bar") << false;
+    QTest::newRow("pane") << true;
+}
+
+void TestSessionsUi::session_tab_drop_moves_history_to_other_window()
+{
+    QFETCH(bool, dropOnPane);
+    MainWindowStateGuard guard;
+    guard.settings->sessionLayoutJson.clear();
+
+    MainWindow source(false);
+    source.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&source));
+    source.createNewSessionTab();
+    auto* sourceDisplay = source.findChild<ResultDisplay*>();
+    auto* sourceTabs = dynamic_cast<SessionPaneWidgets::SessionTabBar*>(tabBarForDisplay(sourceDisplay));
+    auto* sourceEditor = editorForDisplay(sourceDisplay);
+    QVERIFY(sourceDisplay && sourceTabs && sourceEditor);
+    QCOMPARE(sourceTabs->count(), 2);
+
+    const QString movedName = sourceTabs->tabText(sourceTabs->currentIndex());
+    sourceEditor->setText(QStringLiteral("2+3"));
+    QTest::keyClick(sourceEditor, Qt::Key_Return);
+    QTRY_COMPARE(sourceDisplay->session()->historySize(), 1);
+
+    MainWindow target(false);
+    target.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&target));
+    auto* targetDisplay = target.findChild<ResultDisplay*>();
+    auto* targetTabs = dynamic_cast<SessionPaneWidgets::SessionTabBar*>(tabBarForDisplay(targetDisplay));
+    QVERIFY(targetDisplay && targetTabs);
+    QCOMPARE(targetTabs->count(), 1);
+
+    if (dropOnPane) {
+        auto* pane = dynamic_cast<SessionPaneWidgets::SessionPane*>(paneWidgetForDisplay(targetDisplay));
+        QVERIFY(pane && pane->sessionTabDroppedOnPane);
+        const QPoint center = targetDisplay->mapTo(pane, targetDisplay->rect().center());
+        pane->sessionTabDroppedOnPane(sourceTabs, movedName, center);
+    } else {
+        QVERIFY(targetTabs->sessionTabDropped);
+        targetTabs->sessionTabDropped(sourceTabs, movedName, targetTabs->count());
+    }
+
+    QCOMPARE(sourceTabs->count(), 1);
+    QVERIFY(sourceDisplay->session()->name() != movedName);
+    QCOMPARE(targetTabs->count(), 2);
+    QCOMPARE(targetTabs->tabText(targetTabs->currentIndex()), movedName);
+    QCOMPARE(targetDisplay->session()->name(), movedName);
+    QCOMPARE(targetDisplay->session()->historySize(), 1);
 }
 
 int main(int argc, char** argv)

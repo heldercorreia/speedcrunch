@@ -60,6 +60,7 @@ gui/symbolfont.h
 gui/lineeditstyleutils.h
 gui/mainwindow.h
 gui/mainwindowregistry.h
+gui/sessionpanewidgets.h
 gui/resultslotspage.h
 gui/themeappearance.h
 gui/themesettingspage.h
@@ -160,6 +161,7 @@ gui/keybindings.cpp
 gui/keybindingspage.cpp
 gui/mainwindow.cpp
 gui/mainwindowsettings.cpp
+gui/sessionpanewidgets.cpp
 gui/resultslotspage.cpp
 gui/themeappearance.cpp
 gui/themesettingspage.cpp
@@ -557,6 +559,7 @@ gui/keypad.cpp
 gui/dockcomboboxchevron.cpp
 gui/mainwindow.cpp
 gui/mainwindowsettings.cpp
+gui/sessionpanewidgets.cpp
 gui/resultslotspage.cpp
 gui/themeappearance.cpp
 gui/themesettingspage.cpp

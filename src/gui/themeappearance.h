@@ -11,6 +11,7 @@
 class ColorScheme;
 class QPalette;
 class Settings;
+class QWidget;
 
 namespace ThemeAppearance {
 
@@ -67,6 +68,8 @@ GeneratedThemeSurfaces generatedSurfaceColors(const Settings* settings);
 QPalette paletteForThemeSurface(const QPalette& inherited, const ThemeSurfaceColors& surface);
 ThemeSurfaceColors themeSurfaceForShadeIndex(const GeneratedThemeSurfaces& surfaces, int shadeIndex);
 ThemeScrollBarColors scrollBarColorsForSurfaceIndex(const GeneratedThemeSurfaces& surfaces, int surfaceIndex);
+
+bool setStyleSheetIfChanged(QWidget* widget, const QString& styleSheet);
 
 } // namespace ThemeAppearance
 

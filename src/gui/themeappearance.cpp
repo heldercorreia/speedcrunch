@@ -11,6 +11,7 @@
 #include <QApplication>
 #include <QJsonDocument>
 #include <QPalette>
+#include <QWidget>
 
 namespace ThemeAppearance {
 
@@ -151,6 +152,17 @@ ThemeScrollBarColors scrollBarColorsForSurfaceIndex(const GeneratedThemeSurfaces
         colorAt(surfaceIndex + 2),
         colorAt(surfaceIndex + 3)
     };
+}
+
+bool setStyleSheetIfChanged(QWidget* widget, const QString& styleSheet)
+{
+    // Even an identical stylesheet makes Qt repolish the widget's children.
+    if (widget->styleSheet() == styleSheet) {
+        StartupDiagnostics::appearanceAssignment(widget, false, false, true);
+        return false;
+    }
+    StartupDiagnostics::setAppearanceStyleSheet(widget, styleSheet);
+    return true;
 }
 
 } // namespace ThemeAppearance
