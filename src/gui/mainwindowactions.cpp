@@ -4,6 +4,7 @@
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowdocklayout.h"
+#include "gui/mainwindowworkspace.h"
 
 #include "core/colorscheme.h"
 #include "core/manualserver.h"
@@ -576,7 +577,7 @@ void MainWindow::setActionsText()
     m_controls->actions.sessionImportUserDefinitions->setText(MainWindow::tr("User &Definitions..."));
     m_controls->actions.sessionNewTab->setText(MainWindow::tr("New &Tab"));
     m_controls->actions.sessionNewPrivate->setText(MainWindow::tr("New &Private Tab"));
-    m_controls->actions.sessionConvertPrivacy->setText(m_session && m_session->isPrivate()
+    m_controls->actions.sessionConvertPrivacy->setText(m_workspace->activeSession && m_workspace->activeSession->isPrivate()
         ? MainWindow::tr("Keep") : MainWindow::tr("Make Private..."));
     m_controls->actions.sessionNewWindow->setText(MainWindow::tr("New &Window"));
     m_controls->actions.sessionOpen->setText(MainWindow::tr("&Open..."));
@@ -878,11 +879,11 @@ void MainWindow::connectMenuActions()
     connect(m_controls->actions.sessionExportHtml, SIGNAL(triggered()), SLOT(exportHtml()));
     connect(m_controls->actions.sessionExportMathMlPrint, &QAction::triggered, this, [this]() {
         MainWindow* window = activeMainWindowForMenuAction(this);
-        window->exportMathMl(window->m_widgets.display, false);
+        window->exportMathMl(window->m_workspace->activeDisplay, false);
     });
     connect(m_controls->actions.sessionExportMathMlTheme, &QAction::triggered, this, [this]() {
         MainWindow* window = activeMainWindowForMenuAction(this);
-        window->exportMathMl(window->m_widgets.display, true);
+        window->exportMathMl(window->m_workspace->activeDisplay, true);
     });
     connect(m_controls->actions.sessionExportLatex, &QAction::triggered, this, [this]() {
         activeMainWindowForMenuAction(this)->exportLatex();
@@ -928,8 +929,8 @@ void MainWindow::connectMenuActions()
     const auto connectEditorAction = [this](QAction* action, void (QPlainTextEdit::*operation)()) {
         connect(action, &QAction::triggered, this, [this, operation]() {
             MainWindow* target = activeMainWindowForMenuAction(this);
-            if (target->m_widgets.editor != nullptr)
-                (target->m_widgets.editor->*operation)();
+            if (target->m_workspace->activeEditor != nullptr)
+                (target->m_workspace->activeEditor->*operation)();
             target->syncEditMenuActionState();
         });
     };

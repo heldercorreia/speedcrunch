@@ -10,6 +10,7 @@
 #include "gui/diagnosticsdialog.h"
 #include "gui/mainwindow.h"
 #include "gui/mainwindowdocklayout.h"
+#include "gui/mainwindowworkspace.h"
 #include "gui/resultdisplay.h"
 #include "gui/resultlineformatutils.h"
 
@@ -381,15 +382,15 @@ void StartupLoadTest::watch(MainWindow& window)
         if (error.isEmpty() && !presetMatches)
             error = QStringLiteral("Restored appearance does not match the selected style preset");
         int tabs = 0;
-        for (QTabBar* bar : window.m_paneTabBars)
+        for (QTabBar* bar : window.m_workspace->paneTabBars)
             tabs += bar->count();
         qint64 history = 0;
-        if (error.isEmpty() && (window.m_loadedSessions.size() != workload.tabs || tabs != workload.tabs
-                               || window.m_paneTabBars.size() != workload.panes))
+        if (error.isEmpty() && (window.m_workspace->loadedSessions.size() != workload.tabs || tabs != workload.tabs
+                               || window.m_workspace->paneTabBars.size() != workload.panes))
             error = QStringLiteral("Restored session, tab or pane count differs from the workload");
         QJsonArray paneGeometry;
         QList<QRect> paneRects;
-        for (ResultDisplay* display : window.m_paneTabBars.keys()) {
+        for (ResultDisplay* display : window.m_workspace->paneTabBars.keys()) {
             QWidget* pane = display;
             while (pane && !qobject_cast<QSplitter*>(pane->parentWidget()))
                 pane = pane->parentWidget();
@@ -419,7 +420,7 @@ void StartupLoadTest::watch(MainWindow& window)
             });
         }
         for (int i = 0; i < workload.tabs; ++i) {
-            const Session* session = window.m_loadedSessions.value(sessionName(i));
+            const Session* session = window.m_workspace->loadedSessions.value(sessionName(i));
             if (!session || session->historySize() != workload.history) {
                 if (error.isEmpty())
                     error = QStringLiteral("History does not restore for %1").arg(sessionName(i));
@@ -497,8 +498,8 @@ void StartupLoadTest::watch(MainWindow& window)
             "Startup workload: %1\nLoaded sessions: %2\nTabs: %3\nVisible session panes: %4\n"
             "Loaded history entries: %5\nOpen docks: %6\nKeypad visible: %7\nValidation: %8\n"
             "Style preset: %9\n")
-            .arg(workload.name).arg(window.m_loadedSessions.size()).arg(tabs)
-            .arg(window.m_paneTabBars.size()).arg(history).arg(openDocks).arg(keypadVisible)
+            .arg(workload.name).arg(window.m_workspace->loadedSessions.size()).arg(tabs)
+            .arg(window.m_workspace->paneTabBars.size()).arg(history).arg(openDocks).arg(keypadVisible)
             .arg(error.isEmpty() ? QStringLiteral("passed") : error)
             .arg(classic ? QStringLiteral("Classic") : QStringLiteral("Modern"));
         const bool reportWritten = writeFile(reportPath, appDiagnosticsReport(counts).toUtf8());
@@ -519,8 +520,8 @@ void StartupLoadTest::watch(MainWindow& window)
             {QStringLiteral("complete"), snapshot.complete},
             {QStringLiteral("elapsedMs"), snapshot.elapsedNs / 1e6},
             {QStringLiteral("firstPaintMs"), snapshot.firstPaintNs / 1e6},
-            {QStringLiteral("sessions"), window.m_loadedSessions.size()},
-            {QStringLiteral("tabs"), tabs}, {QStringLiteral("panes"), window.m_paneTabBars.size()},
+            {QStringLiteral("sessions"), window.m_workspace->loadedSessions.size()},
+            {QStringLiteral("tabs"), tabs}, {QStringLiteral("panes"), window.m_workspace->paneTabBars.size()},
             {QStringLiteral("paneGeometry"), paneGeometry},
             {QStringLiteral("windowWidth"), window.width()}, {QStringLiteral("windowHeight"), window.height()},
             {QStringLiteral("historyEntries"), history}, {QStringLiteral("openDocks"), openDocks},

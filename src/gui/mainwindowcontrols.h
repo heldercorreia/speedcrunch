@@ -11,6 +11,8 @@
 class MainWindow;
 class QAction;
 class QActionGroup;
+class QEvent;
+class QObject;
 class QLabel;
 class QMenu;
 class QPushButton;
@@ -24,6 +26,9 @@ struct GeneratedThemeSurfaces;
 class MainWindowControls {
 public:
     explicit MainWindowControls(MainWindow& window) : m_window(window) {}
+
+    bool filterConfiguredShortcut(QObject* o, QEvent* e);
+    bool filterStatusControl(QObject* o, QEvent* e);
 
     void createActions();
     void createActionGroups();

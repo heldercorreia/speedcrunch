@@ -4,6 +4,7 @@
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowdocklayout.h"
+#include "gui/mainwindowworkspace.h"
 
 #include "core/session.h"
 #include "core/startupdiagnostics.h"
@@ -329,19 +330,19 @@ void MainWindow::syncEditMenuActionState()
     // Focus can change while a window's child widgets are being destroyed.
     if (!allMainWindows().contains(QPointer<MainWindow>(target)))
         return;
-    Editor* editor = target->m_widgets.editor;
+    Editor* editor = target->m_workspace->activeEditor;
     if (editor == nullptr)
         return;
 
     const bool dockInput = target->isDockTextInput(QApplication::focusWidget());
     const bool editing = !editor->isReadOnly() && !dockInput;
-    const bool canCopy = target->m_copyWidget != nullptr
-        && target->m_copyWidget->textCursor().hasSelection()
+    const bool canCopy = target->m_workspace->copyWidget != nullptr
+        && target->m_workspace->copyWidget->textCursor().hasSelection()
         && !dockInput;
     const QMimeData* clipboardData = QApplication::clipboard()->mimeData();
     const bool canPaste = editing && clipboardData != nullptr && clipboardData->hasText();
     for (const QPointer<MainWindow>& window : allMainWindows()) {
-        if (window == nullptr || window->m_widgets.editor == nullptr)
+        if (window == nullptr || window->m_workspace->activeEditor == nullptr)
             continue;
         window->m_controls->actions.editUndo->setEnabled(editing && editor->document()->isUndoAvailable());
         window->m_controls->actions.editRedo->setEnabled(editing && editor->document()->isRedoAvailable());
@@ -356,9 +357,9 @@ void MainWindow::syncSessionMenuActionState()
     MainWindow* target = activeMainWindowForMenuAction(this);
     if (!allMainWindows().contains(QPointer<MainWindow>(target)))
         return;
-    const bool canClose = target->m_session != nullptr;
-    const bool canReopen = !target->m_closedSessionTabs.isEmpty();
-    const QString privacyLabel = canClose && target->m_session->isPrivate()
+    const bool canClose = target->m_workspace->activeSession != nullptr;
+    const bool canReopen = !target->m_workspace->closedSessionTabs.isEmpty();
+    const QString privacyLabel = canClose && target->m_workspace->activeSession->isPrivate()
         ? tr("Keep") : tr("Make Private...");
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (window == nullptr || window->m_controls->actions.sessionClose == nullptr)

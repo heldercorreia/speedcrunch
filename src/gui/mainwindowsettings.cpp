@@ -4,6 +4,7 @@
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowdocklayout.h"
+#include "gui/mainwindowworkspace.h"
 
 #include "core/manualserver.h"
 #include "core/userdefinitions.h"
@@ -447,8 +448,8 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     userDefinitionsPage.bind = [this](SettingsPageWidget* widget) {
         static_cast<UserDefinitionsPage*>(widget)->setBindings(this,
             [this](const QString& text) {
-                return m_session
-                    ? UserDefinitions::importInto(*m_session, text, true, UserDefinitions::ImportMode::Check)
+                return m_workspace->activeSession
+                    ? UserDefinitions::importInto(*m_workspace->activeSession, text, true, UserDefinitions::ImportMode::Check)
                     : UserDefinitions::ImportResult{};
             },
             [this](const QString& text) {
@@ -580,7 +581,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     font.label = tr("Font");
     font.buttonText = tr("Change...");
     font.value = [this]() {
-        return QVariant(m_widgets.display != nullptr ? m_widgets.display->font().toString()
+        return QVariant(m_workspace->activeDisplay != nullptr ? m_workspace->activeDisplay->font().toString()
                                                      : m_settings->displayFont);
     };
     font.valueText = [](const QVariant& value) {
@@ -628,10 +629,10 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
 #endif
     themePage.options.append(font);
     ThemeSettingsPage::PreviewMetrics previewMetrics;
-    if (m_widgets.display != nullptr)
-        previewMetrics.scrollBarWidth = m_widgets.display->verticalScrollBar()->sizeHint().width();
-    previewMetrics.editorPadding = m_widgets.editor != nullptr
-        ? qBound(0, m_widgets.editor->height() - m_widgets.editor->fontMetrics().lineSpacing(), 60)
+    if (m_workspace->activeDisplay != nullptr)
+        previewMetrics.scrollBarWidth = m_workspace->activeDisplay->verticalScrollBar()->sizeHint().width();
+    previewMetrics.editorPadding = m_workspace->activeEditor != nullptr
+        ? qBound(0, m_workspace->activeEditor->height() - m_workspace->activeEditor->fontMetrics().lineSpacing(), 60)
         : 46;
     themePage.widget = [previewMetrics]() -> SettingsPageWidget* {
         return new ThemeSettingsPage(previewMetrics, []() { MainWindow::applyColorSchemeToAllWindows(); });

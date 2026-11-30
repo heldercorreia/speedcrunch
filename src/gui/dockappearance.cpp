@@ -31,6 +31,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
@@ -993,6 +994,51 @@ void applyPending(QMainWindow* owner, QDockWidget* dock, const Settings* setting
     StartupDiagnostics::AppearanceContext context("Dock coming on screen");
     dock->setProperty(DockAppearancePendingProperty, QVariant());
     applyDockAppearance(owner, dock, ThemeAppearance::generatedSurfaceColors(settings));
+}
+
+std::optional<bool> filterChromeEvent(QObject* o, QEvent* e)
+{
+    if (QAbstractButton* button = qobject_cast<QAbstractButton*>(o);
+        button != nullptr && button->property("speedcrunchDockHeaderButton").toBool()) {
+        if (e->type() == QEvent::Paint) {
+            // Qt's dock title button ignores QAbstractButton::iconSize() and
+            // shrinks icons to 5/8 of PM_SmallIconSize on framed styles (Windows).
+            // Paint our themed icon directly at its intended logical size.
+            QPainter painter(button);
+            const QSize size = button->iconSize().boundedTo(button->size());
+            const QRect iconRect(QPoint((button->width() - size.width()) / 2,
+                                        (button->height() - size.height()) / 2), size);
+            button->icon().paint(&painter, iconRect, Qt::AlignCenter,
+                                 button->isEnabled() ? QIcon::Normal : QIcon::Disabled);
+            return true;
+        } else if (e->type() == QEvent::Enter
+            || e->type() == QEvent::HoverEnter
+            || e->type() == QEvent::MouseMove) {
+            applyDockTitleButtonIcon(button, true);
+        } else if (e->type() == QEvent::Leave) {
+            applyDockTitleButtonIcon(button, false);
+        }
+        return false;
+    }
+
+    if (QTabBar* tabBar = qobject_cast<QTabBar*>(o);
+        tabBar != nullptr && tabBar->property("speedcrunchDockSystemTabBar").toBool()) {
+        if (e->type() == QEvent::Enter) {
+            QEnterEvent* enterEvent = static_cast<QEnterEvent*>(e);
+            updateDockSystemTabCursor(tabBar, enterEvent->position().toPoint());
+        } else if (e->type() == QEvent::HoverEnter || e->type() == QEvent::HoverMove) {
+            QHoverEvent* hoverEvent = static_cast<QHoverEvent*>(e);
+            updateDockSystemTabCursor(tabBar, hoverEvent->position().toPoint());
+        } else if (e->type() == QEvent::MouseMove) {
+            QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
+            updateDockSystemTabCursor(tabBar, mouseEvent->pos());
+        } else if (e->type() == QEvent::Leave) {
+            tabBar->setCursor(Qt::ArrowCursor);
+        }
+        return false;
+    }
+
+    return std::nullopt;
 }
 
 } // namespace DockAppearance

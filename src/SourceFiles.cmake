@@ -65,6 +65,7 @@ gui/lineeditstyleutils.h
 gui/mainwindow.h
 gui/mainwindowcontrols.h
 gui/mainwindowdocklayout.h
+gui/mainwindowworkspace.h
 gui/mainwindowregistry.h
 gui/sessionpanewidgets.h
 gui/resultslotspage.h
@@ -171,6 +172,7 @@ gui/dockchrome.cpp
 gui/mainwindow.cpp
 gui/mainwindowactions.cpp
 gui/mainwindowdocklayout.cpp
+gui/mainwindowworkspace.cpp
 gui/mainwindowmenus.cpp
 gui/mainwindowshortcuts.cpp
 gui/mainwindowstatusbar.cpp
@@ -577,6 +579,7 @@ gui/dockchrome.cpp
 gui/mainwindow.cpp
 gui/mainwindowactions.cpp
 gui/mainwindowdocklayout.cpp
+gui/mainwindowworkspace.cpp
 gui/mainwindowmenus.cpp
 gui/mainwindowshortcuts.cpp
 gui/mainwindowstatusbar.cpp

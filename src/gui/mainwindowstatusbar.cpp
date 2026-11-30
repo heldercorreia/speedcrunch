@@ -14,6 +14,8 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QContextMenuEvent>
+#include <QMouseEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -692,4 +694,47 @@ void MainWindow::showPrecisionContextMenu(const QPoint& point)
     connect(this, &MainWindow::colorSchemeChanged, &menu, updateAppearance);
     updateAppearance();
     menu.exec(m_controls->status.resultPrecision->mapToGlobal(point));
+}
+
+bool MainWindowControls::filterStatusControl(QObject* o, QEvent* e)
+{
+    if (o == status.angleUnitLabel || o == status.resultFormatLabel
+            || o == status.resultPrecisionLabel) {
+        if (e->type() == QEvent::MouseButtonPress) {
+            QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
+            if (mouseEvent->button() == Qt::LeftButton) {
+                const QPoint popupPoint(0, static_cast<QWidget*>(o)->height());
+                if (o == status.angleUnitLabel)
+                    m_window.showAngleModeContextMenu(status.angleUnit->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
+                else if (o == status.resultPrecisionLabel)
+                    m_window.showPrecisionContextMenu(status.resultPrecision->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
+                else
+                    m_window.showResultFormatContextMenu(status.resultFormat->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
+                return true;
+            }
+            if (mouseEvent->button() == Qt::RightButton) {
+                const QPoint globalPoint = static_cast<QWidget*>(o)->mapToGlobal(mouseEvent->pos());
+                if (o == status.angleUnitLabel)
+                    m_window.showAngleModeContextMenu(status.angleUnit->mapFromGlobal(globalPoint));
+                else if (o == status.resultPrecisionLabel)
+                    m_window.showPrecisionContextMenu(status.resultPrecision->mapFromGlobal(globalPoint));
+                else
+                    m_window.showResultFormatContextMenu(status.resultFormat->mapFromGlobal(globalPoint));
+                return true;
+            }
+        }
+        if (e->type() == QEvent::ContextMenu) {
+            QContextMenuEvent* contextMenuEvent = static_cast<QContextMenuEvent*>(e);
+            const QPoint globalPoint = contextMenuEvent->globalPos();
+            if (o == status.angleUnitLabel)
+                m_window.showAngleModeContextMenu(status.angleUnit->mapFromGlobal(globalPoint));
+            else if (o == status.resultPrecisionLabel)
+                m_window.showPrecisionContextMenu(status.resultPrecision->mapFromGlobal(globalPoint));
+            else
+                m_window.showResultFormatContextMenu(status.resultFormat->mapFromGlobal(globalPoint));
+            return true;
+        }
+    }
+
+    return false;
 }

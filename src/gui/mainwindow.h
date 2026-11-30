@@ -26,6 +26,7 @@
 class AutoHideLabel;
 class MainWindowControls;
 class MainWindowDockLayout;
+class MainWindowWorkspace;
 class BitFieldWidget;
 template <class Widget> class GenericDock;
 class BookDock;
@@ -70,7 +71,9 @@ class QVBoxLayout;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
+    friend class MainWindowControls;
     friend class MainWindowDockLayout;
+    friend class MainWindowWorkspace;
 
 public:
     enum class AppearancePreset { Classic, Modern, Hybrid };
@@ -410,11 +413,7 @@ private:
     void deferSessionFile(Session* session, const QString& filePath, bool restoreHistory);
     void openImportedSession(Session* session);
     void activateSession(Session* session);
-    void captureEditorTextInCurrentSession();
     void restoreEditorTextFromCurrentSession();
-    QWidget* createEditorDisplayPane(ResultDisplay* display, Editor* editor);
-    void configureEditorDisplayPane(ResultDisplay* display, Editor* editor);
-    void setActiveEditorDisplayPane(ResultDisplay* display, Editor* editor, bool forceEditorFocus = false);
     QAbstractItemView* dockItemViewFocusTarget(QWidget* widget) const;
     QDockWidget* dockWidgetForDescendant(QWidget* widget) const;
     bool isDockWidgetDescendant(QWidget* widget) const;
@@ -431,18 +430,12 @@ private:
     void finishStartupSessionRestore(bool restoredSession);
     QString firstAvailableUntitledSessionNameAcrossWindows(const MainWindow* ignoredWindow = nullptr) const;
     void copyWindowLayoutFrom(const MainWindow* source);
-    QList<ResultDisplay*> splitPaneDisplays() const;
-    QList<Editor*> splitPaneEditors() const;
-    QStringList paneSessionNames(ResultDisplay* display) const;
     void addSessionToActivePane(const QString& name);
     void updatePaneLoadedSessionCounts();
     void updatePaneEditorCursorVisibility();
     void updateActiveSessionPaneTabColor();
     void updatePaneTabBars();
     void updateSessionWindowTitle();
-    ResultDisplay* tabBarDisplay(QTabBar* tabBar) const;
-    QTabBar* displayTabBar(ResultDisplay* display) const;
-    bool switchPaneToSession(ResultDisplay* display, const QString& name);
     bool focusOpenSession(const QString& name);
     void detachSessionTab(QTabBar* tabBar, const QString& sessionName, const QPoint& globalPos);
     void moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, const QString& name, int targetIndex);
@@ -451,7 +444,6 @@ private:
     void rememberClosedSessionTab(ResultDisplay* display, const QString& name);
     void removeSessionTabFromPane(ResultDisplay* display, const QString& name, bool closePaneIfEmpty);
     void removePaneForDisplay(ResultDisplay* display);
-    void normalizeSplitContainerTree();
     void applyThemeSurfacePalette();
     void restoreWindowThemeBackgrounds();
     void scheduleDockAppearanceRefresh(bool forceNativePolish = false);
@@ -464,8 +456,6 @@ private:
     void writeThemeRuntimeDiagnosticsReport();
     void updateSplitterStyleSheet();
     void refreshPaneThemes();
-    void captureVisibleSessionViewports();
-    void restoreVisibleSessionViewports();
     void saveSessionLayout(bool captureCurrentViewport = true, bool captureEditorState = false);
     void cancelPendingSessionSave();
     void flushPendingSessionSave();
@@ -502,9 +492,6 @@ private:
     struct {
         QLabel* state;
         QPushButton* stateCloseButton;
-        ResultDisplay* display;
-        Editor* editor;
-        QSplitter* splitContainer = nullptr;
         Keypad* keypad = nullptr;
         QWidget* keypadContainer = nullptr;
         QWidget* root;
@@ -513,22 +500,11 @@ private:
     } m_widgets{};
 
     std::unique_ptr<MainWindowDockLayout> m_dockLayout;
+    std::unique_ptr<MainWindowWorkspace> m_workspace;
     bool m_initializingUi = true;
     bool m_dockAppearanceRefreshPending = false;
     bool m_dockNativePolishPending = false;
     bool m_dockVisibilityRefreshPending = false;
-    QHash<ResultDisplay*, QString> m_paneSessionNames;
-    QHash<ResultDisplay*, QStringList> m_paneSessionTabs;
-    QHash<ResultDisplay*, QTabBar*> m_paneTabBars;
-    QHash<QTabBar*, ResultDisplay*> m_tabBarDisplays;
-    struct ClosedSessionTab {
-        QString name;
-        QJsonObject sessionJson;
-        QString editorText;
-        QPointer<ResultDisplay> display;
-        int tabIndex = -1;
-    };
-    QList<ClosedSessionTab> m_closedSessionTabs;
 
     struct {
         bool autoAns;
@@ -540,12 +516,7 @@ private:
     Settings* m_settings = nullptr;
     Settings::KeypadMode m_keypadMode;
     int m_keypadZoomPercent;
-    Session* m_session;
-    QHash<QString, Session*> m_loadedSessions;
-    QHash<QString, QPair<int, int>> m_sessionViewportAnchors;
-    QHash<QString, int> m_sessionScrollValues;
     QTranslator* m_translator;
-    QPlainTextEdit* m_copyWidget = nullptr;
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
     VersionCheck* m_versionCheck;
 #endif

@@ -4,7 +4,11 @@
 #ifndef GUI_DOCKAPPEARANCE_H
 #define GUI_DOCKAPPEARANCE_H
 
+#include <optional>
+
 class QAbstractButton;
+class QEvent;
+class QObject;
 class QDockWidget;
 class QLineEdit;
 class QMainWindow;
@@ -16,6 +20,9 @@ class Settings;
 namespace ThemeAppearance { struct GeneratedThemeSurfaces; }
 
 namespace DockAppearance {
+
+// True consumes the event, false uses the base filter, and nullopt continues.
+std::optional<bool> filterChromeEvent(QObject* o, QEvent* e);
 
 void applyDockAppearance(QMainWindow* owner, QDockWidget* dock,
                          const ThemeAppearance::GeneratedThemeSurfaces& surfaces,

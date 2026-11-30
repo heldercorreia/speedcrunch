@@ -13,6 +13,8 @@
 #include <QSize>
 #include <QStringList>
 
+#include <optional>
+
 class BitFieldWidget;
 class BookDock;
 class ConstantsWidget;
@@ -21,6 +23,8 @@ class FunctionsWidget;
 class HistoryWidget;
 class MainWindow;
 class QDockWidget;
+class QEvent;
+class QObject;
 class QResizeEvent;
 class QTimer;
 class UnitsWidget;
@@ -34,6 +38,9 @@ public:
     explicit MainWindowDockLayout(MainWindow& window) : m_window(window) {}
 
     static constexpr int StateVersion = 1;
+
+    void beforeWindowResize(QObject* o, QEvent* e);
+    std::optional<bool> filterDockClose(QObject* o, QEvent* e);
 
     void applyDockCornerLayout();
     QJsonObject dockColumnOrders() const;

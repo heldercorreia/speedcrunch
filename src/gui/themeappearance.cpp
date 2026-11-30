@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "gui/themeappearance.h"
-#include "gui/tooltipstyleutils.h"
+
 #include "core/colorscheme.h"
 #include "core/settings.h"
+#include "gui/editor.h"
 #include "gui/startupappearance.h"
+#include "gui/tooltipstyleutils.h"
 #include "gui/uiconfig.h"
 
 #include <QApplication>
 #include <QJsonDocument>
 #include <QPalette>
+#include <QSplitter>
 #include <QWidget>
 
 namespace ThemeAppearance {
@@ -225,6 +228,67 @@ QString scrollBarStyleSheet(const ThemeScrollBarColors& colors)
              colors.thumb.name(),
              colors.hoverThumb.name(),
              colors.pressedThumb.name());
+}
+
+void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurfaces& surfaces)
+{
+    if (Settings::instance()->toolTipAppearance == Settings::ToolTipAppearanceSystem) {
+        // Invalid colors leave the lists to the system style. Native macOS
+        // popups have rounded corners, so keep them there.
+#ifdef Q_OS_MACOS
+        const int cornerRadius = UiConfig::CompletionPopupCornerRadius;
+#else
+        const int cornerRadius = 0;
+#endif
+        editor->setThemeCompletionColors(QColor(), QColor(), QColor(), QColor(), QColor(),
+                                         QColor(), QColor(), cornerRadius, QColor(), QColor());
+        return;
+    }
+    const ThemeSurfaceColors completionPopup =
+        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupBackgroundShade);
+    const ThemeSurfaceColors completionScrollbarThumb =
+        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupScrollbarThumbShade);
+    const ThemeSurfaceColors completionSelectedRow =
+        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupSelectedRowShade);
+    const ThemeSurfaceColors completionOutline =
+        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupOutlineShade);
+    editor->setThemeCompletionColors(completionPopup.background,
+                                     completionPopup.foreground,
+                                     completionScrollbarThumb.background,
+                                     completionScrollbarThumb.foreground,
+                                     completionSelectedRow.background,
+                                     completionSelectedRow.foreground,
+                                     completionOutline.background,
+                                     UiConfig::CompletionPopupCornerRadius,
+                                     surfaces.primary.background,
+                                     surfaces.primary.foreground);
+}
+
+void applyThemeBackgroundRoleToWidget(QWidget* widget, const QColor& background)
+{
+    if (widget == nullptr)
+        return;
+    StartupDiagnostics::AppearanceScope timing("Apply themed widget background", widget);
+
+    QPalette pal = widget->palette();
+    for (const QPalette::ColorGroup group : {QPalette::Active,
+                                             QPalette::Inactive,
+                                             QPalette::Disabled}) {
+        pal.setColor(group, QPalette::Window, background);
+        pal.setColor(group, QPalette::Base, background);
+        pal.setColor(group, QPalette::Button, background);
+    }
+    StartupDiagnostics::setAppearancePalette(widget, pal);
+    widget->setAutoFillBackground(true);
+    widget->setAttribute(Qt::WA_StyledBackground, true);
+    if (!qobject_cast<QSplitter*>(widget)) {
+        // Keep the surface color local. An unqualified stylesheet also paints
+        // child menus, even when they have a complete system palette.
+        widget->setProperty("speedcrunchThemeSurfaceBackground", true);
+        setStyleSheetIfChanged(widget, QStringLiteral(
+            "QWidget[speedcrunchThemeSurfaceBackground=\"true\"] { background-color: %1; }")
+                                 .arg(background.name()));
+    }
 }
 
 } // namespace ThemeAppearance

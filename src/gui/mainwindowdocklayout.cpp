@@ -17,6 +17,7 @@
 #include "gui/historywidget.h"
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
+#include "gui/mainwindowworkspace.h"
 #include "gui/menustyleutils.h"
 #include "gui/startupappearance.h"
 #include "gui/themeappearance.h"
@@ -480,7 +481,7 @@ void MainWindow::createHistoryDock(bool)
             this, &MainWindow::removeHistoryEntriesBelow);
     connect(this, &MainWindow::historyChanged,
             m_dockLayout->docks.history->widget(), &HistoryWidget::updateHistory);
-    m_dockLayout->docks.history->widget()->setSession(m_session);
+    m_dockLayout->docks.history->widget()->setSession(m_workspace->activeSession);
 
     // No focus for this dock.
     addTabifiedDock(m_dockLayout->docks.history, false);
@@ -883,7 +884,7 @@ void MainWindow::setExpressionPreviewDockVisible(bool visible)
     dock->installEventFilter(this);
     dock->setAllowedAreas(Qt::AllDockWidgetAreas);
     connect(dock, &ExpressionPreviewDock::refreshRequested, this, [this, dock]() {
-        dock->setExpression(m_widgets.editor ? m_widgets.editor->text() : QString(), m_evaluator);
+        dock->setExpression(m_workspace->activeEditor ? m_workspace->activeEditor->text() : QString(), m_evaluator);
     });
     connect(this, &MainWindow::variablesChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
     connect(this, &MainWindow::functionsChanged, dock, &ExpressionPreviewDock::scheduleRefresh);
@@ -935,4 +936,97 @@ void MainWindow::setUserUnitsDockVisible(bool b, bool takeFocus)
 void MainWindow::restoreWindowLayoutState(const QByteArray& state)
 {
     m_dockLayout->restoreWindowLayoutState(state);
+}
+
+void MainWindowDockLayout::beforeWindowResize(QObject* o, QEvent* e)
+{
+    // This filter is on the application, so it gets the window's own Resize
+    // event before the layout squeezes the docks for an older size.
+    if (o == &m_window && e && e->type() == QEvent::Resize && e->spontaneous()
+        && !keptWindowSizeRestorePending
+        && shouldRestoreKeptWindowSize(static_cast<QResizeEvent*>(e)->size())) {
+        rememberKeptDockSizes();
+    }
+}
+
+std::optional<bool> MainWindowDockLayout::filterDockClose(QObject* o, QEvent* e)
+{
+    if (o == docks.book) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteBookDock();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.expressionPreview && e->type() == QEvent::Close) {
+        m_window.setExpressionPreviewDockVisible(false);
+        return true;
+    }
+
+    if (o == docks.bitField) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteBitField();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.constants) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteConstantsDock();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.functions) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteFunctionsDock();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.units) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteUnitsDock();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.history) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteHistoryDock();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.variables) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteVariablesDock();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.userFunctions) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteUserFunctionsDock();
+            return true;
+        }
+        return false;
+    }
+
+    if (o == docks.userUnits) {
+        if (e->type() == QEvent::Close) {
+            m_window.deleteUserUnitsDock();
+            return true;
+        }
+        return false;
+    }
+
+    return std::nullopt;
 }

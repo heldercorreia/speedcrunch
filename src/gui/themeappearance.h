@@ -9,6 +9,7 @@
 #include <QVector>
 
 class ColorScheme;
+class Editor;
 class QPalette;
 class Settings;
 class QWidget;
@@ -75,6 +76,8 @@ QString scrollBarStyleSheet(const ThemeScrollBarColors& colors);
 ToolTipStyleUtils::PopupTheme popupToolTipTheme(const GeneratedThemeSurfaces& surfaces);
 ToolTipStyleUtils::PopupTheme resultToolTipTheme(const GeneratedThemeSurfaces& surfaces);
 
+void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurfaces& surfaces);
+void applyThemeBackgroundRoleToWidget(QWidget* widget, const QColor& background);
 bool setStyleSheetIfChanged(QWidget* widget, const QString& styleSheet);
 
 } // namespace ThemeAppearance

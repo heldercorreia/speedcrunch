@@ -5,6 +5,7 @@
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowdocklayout.h"
+#include "gui/mainwindowworkspace.h"
 #include "gui/diagnosticsdialog.h"
 #include "core/startupdiagnostics.h"
 #include "gui/startupappearance.h"
@@ -81,15 +82,12 @@
 #include <QUrl>
 #include <QAction>
 #include <QActionGroup>
-#include <QAbstractButton>
-#include <QAbstractItemView>
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QStyleHints>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QCheckBox>
-#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDesktopServices>
@@ -117,8 +115,6 @@
 #include <QMouseEvent>
 #include <QMimeData>
 #include <QOperatingSystemVersion>
-#include <QPainter>
-#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPixmap>
 #include <QRadioButton>
@@ -130,7 +126,6 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QSplitterHandle>
-#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QScrollBar>
 #include <QTextBrowser>
@@ -186,11 +181,12 @@ namespace {
 using MainWindowRegistry::activeMainWindowForMenuAction;
 using MainWindowRegistry::allMainWindows;
 using MainWindowRegistry::lastActiveMainWindow;
-using SessionPaneWidgets::SessionPane;
-using SessionPaneWidgets::SessionTabBar;
+using WorkspaceFocus::windowFocus;
 using SessionPaneWidgets::deletePaneAfterSessionTabDrag;
 using SessionPaneWidgets::paneWidgetForDisplay;
 using ThemeAppearance::GeneratedThemeSurfaces;
+using ThemeAppearance::applyEditorCompletionAppearance;
+using ThemeAppearance::applyThemeBackgroundRoleToWidget;
 using ThemeAppearance::ThemeScrollBarColors;
 using ThemeAppearance::ThemeSurfaceColors;
 using ThemeAppearance::activeColorScheme;
@@ -220,26 +216,6 @@ void queueSessionSave(const Session& session, const QString& filePath)
     QJsonObject json;
     session.serialize(json);
     SessionStore::saveSessionAsync(std::move(json), filePath);
-}
-
-QIcon privateSessionIcon(const QColor& color)
-{
-    QPixmap pixmap(32, 32);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(color, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.setBrush(Qt::NoBrush);
-    QPainterPath shield;
-    shield.moveTo(16, 3);
-    shield.lineTo(27, 7);
-    shield.lineTo(26, 17);
-    shield.cubicTo(25, 23, 20, 27, 16, 29);
-    shield.cubicTo(12, 27, 7, 23, 6, 17);
-    shield.lineTo(5, 7);
-    shield.closeSubpath();
-    painter.drawPath(shield);
-    return QIcon(pixmap);
 }
 
 QJsonObject persistentSessionLayout(QJsonObject node, const QSet<QString>& privateNames)
@@ -477,43 +453,6 @@ static bool canCreateNativeWindowDuringFontLoading()
 }
 
 
-// Theme colors keep 16 bits per channel, but stylesheets store them as
-// #rrggbb. Compare at 8 bits, so a stylesheet's copy of a theme color does
-// not count as a change.
-void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurfaces& surfaces)
-{
-    if (Settings::instance()->toolTipAppearance == Settings::ToolTipAppearanceSystem) {
-        // Invalid colors leave the lists to the system style. Native macOS
-        // popups have rounded corners, so keep them there.
-#ifdef Q_OS_MACOS
-        const int cornerRadius = UiConfig::CompletionPopupCornerRadius;
-#else
-        const int cornerRadius = 0;
-#endif
-        editor->setThemeCompletionColors(QColor(), QColor(), QColor(), QColor(), QColor(),
-                                         QColor(), QColor(), cornerRadius, QColor(), QColor());
-        return;
-    }
-    const ThemeSurfaceColors completionPopup =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupBackgroundShade);
-    const ThemeSurfaceColors completionScrollbarThumb =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupScrollbarThumbShade);
-    const ThemeSurfaceColors completionSelectedRow =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupSelectedRowShade);
-    const ThemeSurfaceColors completionOutline =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupOutlineShade);
-    editor->setThemeCompletionColors(completionPopup.background,
-                                     completionPopup.foreground,
-                                     completionScrollbarThumb.background,
-                                     completionScrollbarThumb.foreground,
-                                     completionSelectedRow.background,
-                                     completionSelectedRow.foreground,
-                                     completionOutline.background,
-                                     UiConfig::CompletionPopupCornerRadius,
-                                     surfaces.primary.background,
-                                     surfaces.primary.foreground);
-}
-
 QString splitterStyleSheet(const QColor& normal, const QColor& active)
 {
     return QStringLiteral(
@@ -528,33 +467,6 @@ QString splitterHandleStyleSheet(const QColor& normal, const QColor& active)
         "QSplitterHandle { background-color: %1; }"
         "QSplitterHandle:hover, QSplitterHandle:pressed { background-color: %2; }")
         .arg(normal.name(), active.name());
-}
-
-void applyThemeBackgroundRoleToWidget(QWidget* widget, const QColor& background)
-{
-    if (widget == nullptr)
-        return;
-    StartupDiagnostics::AppearanceScope timing("Apply themed widget background", widget);
-
-    QPalette pal = widget->palette();
-    for (const QPalette::ColorGroup group : {QPalette::Active,
-                                             QPalette::Inactive,
-                                             QPalette::Disabled}) {
-        pal.setColor(group, QPalette::Window, background);
-        pal.setColor(group, QPalette::Base, background);
-        pal.setColor(group, QPalette::Button, background);
-    }
-    StartupDiagnostics::setAppearancePalette(widget, pal);
-    widget->setAutoFillBackground(true);
-    widget->setAttribute(Qt::WA_StyledBackground, true);
-    if (!qobject_cast<QSplitter*>(widget)) {
-        // Keep the surface color local. An unqualified stylesheet also paints
-        // child menus, even when they have a complete system palette.
-        widget->setProperty("speedcrunchThemeSurfaceBackground", true);
-        setStyleSheetIfChanged(widget, QStringLiteral(
-            "QWidget[speedcrunchThemeSurfaceBackground=\"true\"] { background-color: %1; }")
-                                 .arg(background.name()));
-    }
 }
 
 void applyWindowThemeBackground(QWidget* window, const ThemeSurfaceColors& surface)
@@ -713,139 +625,6 @@ QHash<QString, QPointer<MainWindow>>& windowIds()
     return ids;
 }
 
-QPointer<ResultDisplay>& globallyActiveDisplay()
-{
-    static QPointer<ResultDisplay> display;
-    return display;
-}
-
-QPointer<Editor>& globallyActiveEditor()
-{
-    static QPointer<Editor> editor;
-    return editor;
-}
-
-bool& activeEditorDisplayPaneActivationInProgress()
-{
-    static bool inProgress = false;
-    return inProgress;
-}
-
-int& dockTextInputFocusTransferDepth()
-{
-    static int depth = 0;
-    return depth;
-}
-
-bool dockTextInputFocusTransferInProgress()
-{
-    return dockTextInputFocusTransferDepth() > 0;
-}
-
-QPointer<QWidget>& pendingDockTextInputFocusTarget()
-{
-    static QPointer<QWidget> target;
-    return target;
-}
-
-int& pendingDockTextInputFocusTargetGeneration()
-{
-    static int generation = 0;
-    return generation;
-}
-
-int setPendingDockTextInputFocusTarget(QWidget* target)
-{
-    pendingDockTextInputFocusTarget() = target;
-    return ++pendingDockTextInputFocusTargetGeneration();
-}
-
-QPointer<QWidget>& pendingDockFocusTarget()
-{
-    static QPointer<QWidget> target;
-    return target;
-}
-
-int& pendingDockFocusTargetGeneration()
-{
-    static int generation = 0;
-    return generation;
-}
-
-int setPendingDockFocusTarget(QWidget* target)
-{
-    pendingDockFocusTarget() = target;
-    return ++pendingDockFocusTargetGeneration();
-}
-
-QPointer<ResultDisplay>& pendingSessionTabActivationDisplay()
-{
-    static QPointer<ResultDisplay> display;
-    return display;
-}
-
-QPointer<Editor>& pendingSessionTabActivationEditor()
-{
-    static QPointer<Editor> editor;
-    return editor;
-}
-
-QPointer<Editor>& pendingWindowActivationEditor()
-{
-    static QPointer<Editor> editor;
-    return editor;
-}
-
-QPointer<Editor>& editorBeforeWindowDeactivate()
-{
-    static QPointer<Editor> editor;
-    return editor;
-}
-
-QPointer<QWidget>& focusWidgetBeforeWindowDeactivate()
-{
-    static QPointer<QWidget> widget;
-    return widget;
-}
-
-QPointer<QWidget>& lastFocusWidgetInActiveWindow()
-{
-    static QPointer<QWidget> widget;
-    return widget;
-}
-
-QPointer<QWidget>& pendingWindowActivationFocusWidget()
-{
-    static QPointer<QWidget> widget;
-    return widget;
-}
-
-int& windowActivationRestoreGeneration()
-{
-    static int generation = 0;
-    return generation;
-}
-
-void cancelWindowActivationRestore()
-{
-    pendingWindowActivationEditor() = nullptr;
-    pendingWindowActivationFocusWidget() = nullptr;
-    ++windowActivationRestoreGeneration();
-}
-
-class DockTextInputFocusTransferGuard {
-public:
-    DockTextInputFocusTransferGuard()
-    {
-        ++dockTextInputFocusTransferDepth();
-    }
-
-    ~DockTextInputFocusTransferGuard()
-    {
-        --dockTextInputFocusTransferDepth();
-    }
-};
-
 bool& appShutdownInProgress()
 {
     static bool shuttingDown = false;
@@ -921,7 +700,7 @@ MainWindow* MainWindowRegistry::activeMainWindowForMenuAction(MainWindow* fallba
     if (targetWindow == nullptr)
         targetWindow = windowForWidget(QApplication::focusWidget());
     if (targetWindow == nullptr)
-        targetWindow = windowForWidget(lastFocusWidgetInActiveWindow());
+        targetWindow = windowForWidget(windowFocus().lastFocusInActiveWindow);
     return targetWindow != nullptr ? targetWindow : fallback;
 }
 
@@ -940,23 +719,23 @@ void MainWindow::queueNewTabFromMenu()
     // keep keyboard/menu activation working while avoiding stale global
     // editor state until every foreground-window source has been tried.
     if (targetWindow == nullptr) {
-        if (QWidget* focusWidget = lastFocusWidgetInActiveWindow())
+        if (QWidget* focusWidget = windowFocus().lastFocusInActiveWindow)
             targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
     }
     if (targetWindow == nullptr) {
-        if (QWidget* focusWidget = pendingWindowActivationFocusWidget())
+        if (QWidget* focusWidget = windowFocus().pendingActivationFocus)
             targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
     }
     if (targetWindow == nullptr) {
-        if (Editor* activeEditor = pendingWindowActivationEditor())
+        if (Editor* activeEditor = windowFocus().pendingActivationEditor)
             targetWindow = qobject_cast<MainWindow*>(activeEditor->window());
     }
     if (targetWindow == nullptr) {
-        if (Editor* activeEditor = globallyActiveEditor())
+        if (Editor* activeEditor = windowFocus().activeEditor)
             targetWindow = qobject_cast<MainWindow*>(activeEditor->window());
     }
     if (targetWindow == nullptr) {
-        if (ResultDisplay* activeDisplay = globallyActiveDisplay())
+        if (ResultDisplay* activeDisplay = windowFocus().activeDisplay)
             targetWindow = qobject_cast<MainWindow*>(activeDisplay->window());
     }
     if (targetWindow == nullptr)
@@ -982,7 +761,7 @@ void MainWindow::createUi()
     setWindowTitle("SpeedCrunch");
     setWindowIcon(QPixmap(":/speedcrunch.png"));
 
-    m_copyWidget = m_widgets.editor;
+    m_workspace->copyWidget = m_workspace->activeEditor;
     syncEditMenuActionState();
     syncSessionMenuActionState();
 }
@@ -1166,10 +945,10 @@ void MainWindow::applyToolTipAppearance()
 {
     const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
     const ToolTipStyleUtils::PopupTheme resultToolTip = resultToolTipTheme(surfaces);
-    for (ResultDisplay* display : splitPaneDisplays())
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setThemeToolTipColors(resultToolTip.background, resultToolTip.foreground,
                                        resultToolTip.outline, resultToolTip.cornerRadius);
-    for (Editor* editor : splitPaneEditors())
+    for (Editor* editor : m_workspace->splitPaneEditors())
         applyEditorCompletionAppearance(editor, surfaces);
     updatePaneTabBars();
     if (m_widgets.keypad) {
@@ -1237,7 +1016,7 @@ void MainWindow::applyResultAlignment()
         const QSignalBlocker blocker(m_controls->actions.settingsDisplayAlignResultsToBottom);
         m_controls->actions.settingsDisplayAlignResultsToBottom->setChecked(enabled);
     }
-    for (ResultDisplay* display : splitPaneDisplays())
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setBottomAligned(enabled);
 }
 
@@ -1257,7 +1036,7 @@ void MainWindow::applyInlineResults()
         const QSignalBlocker blocker(m_controls->actions.settingsDisplayInlineResults);
         m_controls->actions.settingsDisplayInlineResults->setChecked(enabled);
     }
-    for (ResultDisplay* display : splitPaneDisplays())
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setInlineResults(enabled);
 }
 
@@ -1277,7 +1056,7 @@ void MainWindow::applyCommentsAbove()
         const QSignalBlocker blocker(m_controls->actions.settingsDisplayCommentsAbove);
         m_controls->actions.settingsDisplayCommentsAbove->setChecked(enabled);
     }
-    for (ResultDisplay* display : splitPaneDisplays())
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setCommentsAbove(enabled);
 }
 
@@ -1289,9 +1068,9 @@ void MainWindow::applyEditorDisplayStyle()
     m_controls->actions.settingsEditorDisplayModern->setChecked(
         m_settings->editorDisplayStyle == Settings::EditorDisplayModern);
     updateAppearancePresetActions();
-    for (ResultDisplay* display : splitPaneDisplays())
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->applyEditorDisplayStyle();
-    for (Editor* editor : splitPaneEditors())
+    for (Editor* editor : m_workspace->splitPaneEditors())
         editor->rehighlight();
     updateSplitterStyleSheet();
     if (m_widgets.state != nullptr && m_widgets.state->isVisible()) {
@@ -1316,34 +1095,34 @@ void MainWindow::createFixedWidgets()
     m_layouts.root->setSpacing(0);
     m_layouts.root->setContentsMargins(0, 0, 0, 0);
 
-    m_widgets.splitContainer = new QSplitter(Qt::Horizontal, m_widgets.root);
-    m_widgets.splitContainer->setObjectName(QStringLiteral("MainSplitContainer"));
-    m_widgets.splitContainer->setChildrenCollapsible(false);
-    m_widgets.splitContainer->setHandleWidth(UiConfig::SessionPaneSplitterWidth);
-    applyThemeBackgroundRoleToWidget(m_widgets.splitContainer,
+    m_workspace->splitContainer = new QSplitter(Qt::Horizontal, m_widgets.root);
+    m_workspace->splitContainer->setObjectName(QStringLiteral("MainSplitContainer"));
+    m_workspace->splitContainer->setChildrenCollapsible(false);
+    m_workspace->splitContainer->setHandleWidth(UiConfig::SessionPaneSplitterWidth);
+    applyThemeBackgroundRoleToWidget(m_workspace->splitContainer,
                                      generatedSurfaceColors(m_settings).window.background);
     updateSplitterStyleSheet();
-    m_layouts.root->addWidget(m_widgets.splitContainer, 1);
+    m_layouts.root->addWidget(m_workspace->splitContainer, 1);
 
     {
         StartupDiagnostics::Scope displayTiming("Construct initial result display");
-        m_widgets.display = new ResultDisplay();
-        m_widgets.display->setFrameStyle(QFrame::NoFrame);
+        m_workspace->activeDisplay = new ResultDisplay();
+        m_workspace->activeDisplay->setFrameStyle(QFrame::NoFrame);
     }
     {
         StartupDiagnostics::Scope editorTiming("Construct initial expression editor");
-        m_widgets.editor = new Editor();
-        m_widgets.editor->setFrameStyle(QFrame::NoFrame);
-        m_widgets.editor->installEventFilter(this);
-        m_widgets.editor->viewport()->installEventFilter(this);
+        m_workspace->activeEditor = new Editor();
+        m_workspace->activeEditor->setFrameStyle(QFrame::NoFrame);
+        m_workspace->activeEditor->installEventFilter(this);
+        m_workspace->activeEditor->viewport()->installEventFilter(this);
     }
     {
         StartupDiagnostics::Scope paneTiming("Create and bind initial session pane");
-        m_widgets.splitContainer->addWidget(createEditorDisplayPane(m_widgets.display, m_widgets.editor));
-        m_paneSessionNames.insert(m_widgets.display, m_session ? m_session->name() : QString());
-        m_paneSessionTabs.insert(m_widgets.display, QStringList(m_session ? m_session->name() : QString()));
-        m_widgets.display->setSession(m_session);
-        m_widgets.editor->setSession(m_session);
+        m_workspace->splitContainer->addWidget(m_workspace->createEditorDisplayPane(m_workspace->activeDisplay, m_workspace->activeEditor));
+        m_workspace->currentTabs.insert(m_workspace->activeDisplay, m_workspace->activeSession ? m_workspace->activeSession->name() : QString());
+        m_workspace->paneTabs.insert(m_workspace->activeDisplay, QStringList(m_workspace->activeSession ? m_workspace->activeSession->name() : QString()));
+        m_workspace->activeDisplay->setSession(m_workspace->activeSession);
+        m_workspace->activeEditor->setSession(m_workspace->activeSession);
     }
 
     m_widgets.state = new QLabel(this);
@@ -1377,891 +1156,6 @@ void MainWindow::createFixedWidgets()
     m_widgets.state->hide();
 }
 
-QWidget* MainWindow::createEditorDisplayPane(ResultDisplay* display, Editor* editor)
-{
-    connect(editor, &Editor::constantSearchVisibilityChanged,
-            this, &MainWindow::updatePaneEditorCursorVisibility);
-    connect(editor, &Editor::constantSearchFocusRequested, this, [this, display, editor]() {
-        // Finishing the picker is explicit pane-selection intent. Native focus
-        // restoration may have briefly activated a dock input while it was open.
-        setPendingDockFocusTarget(nullptr);
-        setActiveEditorDisplayPane(display, editor, true);
-    });
-
-    const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-    SessionPane* pane = new SessionPane(m_widgets.splitContainer);
-    applyThemeBackgroundRoleToWidget(pane, surfaces.result.background);
-    QVBoxLayout* layout = new QVBoxLayout(pane);
-    layout->setSpacing(0);
-    layout->setContentsMargins(0, 0, 0, 0);
-
-    QWidget* tabBarRow = new QWidget(pane);
-    tabBarRow->setObjectName(QStringLiteral("SessionTabBarRow"));
-    // The tab strip styles its parent. Give it the final row immediately so
-    // construction does not install a temporary stylesheet on the whole pane.
-    SessionTabBar* tabBar = new SessionTabBar(tabBarRow);
-    tabBar->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-
-    QHBoxLayout* tabBarRowLayout = new QHBoxLayout(tabBarRow);
-    tabBarRowLayout->setSpacing(0);
-    tabBarRowLayout->setContentsMargins(0, 0, 0, 0);
-    tabBarRowLayout->addWidget(tabBar);
-    tabBarRowLayout->addStretch(1);
-
-    QStackedWidget* stack = new QStackedWidget(pane);
-    applyThemeBackgroundRoleToWidget(stack, surfaces.result.background);
-    QWidget* page = new QWidget(stack);
-    applyThemeBackgroundRoleToWidget(page, surfaces.result.background);
-    display->setThemeSurfaceColor(surfaces.result.background);
-    const ToolTipStyleUtils::PopupTheme resultToolTip = resultToolTipTheme(surfaces);
-    display->setThemeToolTipColors(resultToolTip.background,
-                                   resultToolTip.foreground,
-                                   resultToolTip.outline,
-                                   resultToolTip.cornerRadius);
-    display->setThemeInteractionColors(surfaces.editorAndLists.background,
-                                       surfaces.primary.background,
-                                       surfaces.headersAndBorders.background,
-                                       surfaces.headersAndBorders.foreground,
-                                       surfaces.inputs.background,
-                                       surfaces.inputs.foreground);
-    display->rehighlight();
-    editor->setThemeSurfaceColor(surfaces.editorAndLists.background,
-                                 surfaces.result.background);
-    applyEditorCompletionAppearance(editor, surfaces);
-    editor->rehighlight();
-    QVBoxLayout* pageLayout = new QVBoxLayout(page);
-    pageLayout->setSpacing(0);
-    pageLayout->setContentsMargins(0, 0, 0, 0);
-    pageLayout->addWidget(display);
-    pageLayout->addWidget(editor);
-    stack->addWidget(page);
-
-    layout->addWidget(tabBarRow);
-    layout->addWidget(stack, 1);
-
-    m_paneTabBars.insert(display, tabBar);
-    m_tabBarDisplays.insert(tabBar, display);
-
-    connect(tabBar, &QTabBar::currentChanged, this, [this, tabBar, display, editor](int index) {
-        if (index < 0)
-            return;
-        pendingSessionTabActivationDisplay() = display;
-        pendingSessionTabActivationEditor() = editor;
-        setActiveEditorDisplayPane(display, editor, true);
-        switchPaneToSession(display, tabBar->tabText(index));
-        QPointer<ResultDisplay> pendingDisplay(display);
-        QPointer<Editor> pendingEditor(editor);
-        QTimer::singleShot(0, this, [pendingDisplay, pendingEditor]() {
-            if (pendingSessionTabActivationDisplay() == pendingDisplay
-                && pendingSessionTabActivationEditor() == pendingEditor) {
-                pendingSessionTabActivationDisplay() = nullptr;
-                pendingSessionTabActivationEditor() = nullptr;
-            }
-        });
-        tabBar->refreshCloseButtons();
-    });
-    tabBar->tabActivated = [this, display, editor](const QString& sessionName) {
-        pendingSessionTabActivationDisplay() = display;
-        pendingSessionTabActivationEditor() = editor;
-        setActiveEditorDisplayPane(display, editor, true);
-        switchPaneToSession(display, sessionName);
-        QPointer<ResultDisplay> pendingDisplay(display);
-        QPointer<Editor> pendingEditor(editor);
-        QTimer::singleShot(0, this, [pendingDisplay, pendingEditor]() {
-            if (pendingSessionTabActivationDisplay() == pendingDisplay
-                && pendingSessionTabActivationEditor() == pendingEditor) {
-                pendingSessionTabActivationDisplay() = nullptr;
-                pendingSessionTabActivationEditor() = nullptr;
-            }
-        });
-    };
-    connect(tabBar, &QTabBar::tabMoved, this, [this, tabBar, display](int, int) {
-        QStringList names;
-        for (int i = 0; i < tabBar->count(); ++i)
-            names.append(tabBar->tabText(i));
-        m_paneSessionTabs.insert(display, names);
-        saveSessionLayout(false);
-    });
-    connect(tabBar, &QTabBar::tabBarDoubleClicked, this, [this, tabBar, display, editor](int index) {
-        if (index < 0 || index >= tabBar->count())
-            return;
-        setActiveEditorDisplayPane(display, editor);
-        switchPaneToSession(display, tabBar->tabText(index));
-        showRenameSessionDialog();
-    });
-    tabBar->tabContextMenuRequested = [this, display, editor](const QString& sessionName, const QPoint& globalPos) {
-        if (!switchPaneToSession(display, sessionName))
-            return;
-
-        QMenu menu(this);
-        QAction* renameSessionAction = menu.addAction(tr("Rename..."));
-        QAction* duplicateSessionAction = menu.addAction(tr("Clone..."));
-        QAction* convertPrivacyAction = menu.addAction(m_session->isPrivate()
-            ? tr("Keep") : tr("Make Private..."));
-        QAction* closeSessionAction = menu.addAction(tr("Close Tab"));
-        menu.addSeparator();
-        QAction* newSessionAction = menu.addAction(tr("New Tab"));
-        QAction* newPrivateAction = menu.addAction(tr("New Private Tab"));
-        QAction* openSessionAction = menu.addAction(tr("Open..."));
-        QAction* reopenSessionAction = menu.addAction(tr("Reopen Closed Tab"));
-        reopenSessionAction->setEnabled(!m_closedSessionTabs.isEmpty());
-        menu.addSeparator();
-        menu.addAction(m_controls->actions.sessionImport);
-        QMenu* exportMenu = menu.addMenu(m_controls->menus.sessionExport->title());
-        exportMenu->addAction(m_controls->actions.sessionExportJson);
-        exportMenu->addAction(m_controls->actions.sessionExportPlainText);
-        exportMenu->addAction(m_controls->actions.sessionExportHtml);
-        QMenu* mathMlMenu = exportMenu->addMenu(m_controls->menus.sessionExportMathMl->title());
-        mathMlMenu->addAction(m_controls->actions.sessionExportMathMlPrint);
-        mathMlMenu->addAction(m_controls->actions.sessionExportMathMlTheme);
-        exportMenu->addAction(m_controls->actions.sessionExportLatex);
-        exportMenu->addAction(m_controls->actions.sessionExportPdf);
-        menu.addSeparator();
-        QMenu* splitMenu = menu.addMenu(tr("Split"));
-        QAction* splitLeftAction = splitMenu->addAction(tr("Left"));
-        QAction* splitRightAction = splitMenu->addAction(tr("Right"));
-        QAction* splitUpAction = splitMenu->addAction(tr("Up"));
-        QAction* splitDownAction = splitMenu->addAction(tr("Down"));
-        QAction* closePaneAction = menu.addAction(tr("Close Pane"));
-        menu.addSeparator();
-        QAction* clearSessionAction = menu.addAction(tr("Clear History"));
-        QAction* deleteSessionAction = menu.addAction(tr("Delete"));
-
-        MenuStyle::apply(&menu);
-        QAction* selectedAction = menu.exec(globalPos);
-        if (selectedAction == nullptr)
-            return;
-
-        setActiveEditorDisplayPane(display, editor);
-        if (selectedAction == newSessionAction)
-            showNewSessionDialog();
-        else if (selectedAction == newPrivateAction)
-            showNewPrivateSession();
-        else if (selectedAction == convertPrivacyAction)
-            convertSessionPrivacy();
-        else if (selectedAction == openSessionAction)
-            showOpenSessionDialog();
-        else if (selectedAction == reopenSessionAction)
-            restoreClosedSessionTab();
-        else if (selectedAction == duplicateSessionAction)
-            showDuplicateSessionDialog();
-        else if (selectedAction == splitLeftAction)
-            splitActivePaneLeft();
-        else if (selectedAction == splitRightAction)
-            splitActivePaneRight();
-        else if (selectedAction == splitUpAction)
-            splitActivePaneUp();
-        else if (selectedAction == splitDownAction)
-            splitActivePaneDown();
-        else if (selectedAction == renameSessionAction)
-            showRenameSessionDialog();
-        else if (selectedAction == clearSessionAction)
-            clearHistory();
-        else if (selectedAction == closeSessionAction && switchPaneToSession(display, sessionName))
-            closeCurrentSession();
-        else if (selectedAction == closePaneAction)
-            closeCurrentPane();
-        else if (selectedAction == deleteSessionAction && switchPaneToSession(display, sessionName))
-            deleteCurrentSession();
-    };
-    tabBar->sessionTabDropped = [this, tabBar](SessionTabBar* sourceTabBar, const QString& sessionName, int targetIndex) {
-        moveSessionTab(sourceTabBar, tabBar, sessionName, targetIndex);
-    };
-    tabBar->sourceMainWindow = [this]() { return this; };
-    tabBar->sessionTabDetached = [this, tabBar](const QString& sessionName, const QPoint& globalPos) {
-        detachSessionTab(tabBar, sessionName, globalPos);
-    };
-    tabBar->tabCloseRequested = [this, display](const QString& sessionName) {
-        if (switchPaneToSession(display, sessionName))
-            closeCurrentSession();
-    };
-    pane->sessionTabDroppedOnPane = [this, display](SessionTabBar* sourceTabBar, const QString& sessionName, const QPoint& panePos) {
-        moveSessionTabToPane(sourceTabBar, display, sessionName, panePos);
-    };
-    pane->shouldShowOverlayForDrag = [this, display](SessionTabBar* sourceTabBar) {
-        ResultDisplay* sourceDisplay = tabBarDisplay(sourceTabBar);
-        if (sourceDisplay == nullptr || sourceDisplay != display)
-            return true;
-        return paneSessionNames(sourceDisplay).size() > 1;
-    };
-    pane->paneActivated = [this, display, editor]() {
-        setActiveEditorDisplayPane(display, editor);
-    };
-    pane->watchDropTarget(stack);
-    pane->setOverlayAreaWidget(stack);
-    pane->watchDropTarget(page);
-    pane->watchDropTarget(display);
-    pane->watchDropTarget(display->viewport());
-    pane->watchDropTarget(editor);
-    pane->watchDropTarget(editor->viewport());
-
-    return pane;
-}
-
-void MainWindow::setActiveEditorDisplayPane(ResultDisplay* display, Editor* editor, bool forceEditorFocus)
-{
-    if (display == nullptr || editor == nullptr || !m_paneTabBars.contains(display))
-        return;
-
-    if (forceEditorFocus) {
-        cancelWindowActivationRestore();
-        setPendingDockTextInputFocusTarget(nullptr);
-    }
-
-    const bool dockWidgetHasFocus = !forceEditorFocus
-        && pendingDockFocusTarget() != nullptr;
-    const bool dockTextInputHasFocus = !forceEditorFocus
-        && (isDockTextInput(QApplication::focusWidget())
-            || pendingDockTextInputFocusTarget() != nullptr);
-    if (dockWidgetHasFocus || dockTextInputHasFocus) {
-        globallyActiveDisplay() = nullptr;
-        globallyActiveEditor() = nullptr;
-        return;
-    } else {
-        globallyActiveDisplay() = display;
-        globallyActiveEditor() = editor;
-    }
-    if (activeEditorDisplayPaneActivationInProgress())
-        return;
-
-    activeEditorDisplayPaneActivationInProgress() = true;
-    struct ActivationGuard {
-        ~ActivationGuard()
-        {
-            activeEditorDisplayPaneActivationInProgress() = false;
-        }
-    } activationGuard;
-
-    if (m_widgets.display != display || m_widgets.editor != editor) {
-        const QString sessionName = m_paneSessionNames.value(display);
-        Session* paneSession = m_loadedSessions.value(sessionName, nullptr);
-        const bool switchingSession = paneSession != nullptr && paneSession != m_session;
-        const bool previousSessionIsLoaded =
-            m_session != nullptr && m_loadedSessions.values().contains(m_session);
-        if (previousSessionIsLoaded) {
-            if (m_sessionSavePending)
-                flushPendingSessionSave();
-            captureEditorTextInCurrentSession();
-            if (m_widgets.display != nullptr
-                    && m_paneSessionNames.value(m_widgets.display) == m_session->name()) {
-                m_sessionViewportAnchors.insert(m_session->name(), m_widgets.display->viewportTopAnchor());
-                QScrollBar* bar = m_widgets.display->verticalScrollBar();
-                const int scrollValue = bar->value() == bar->maximum()
-                    ? (std::numeric_limits<int>::max)()
-                    : bar->value();
-                m_sessionScrollValues.insert(m_session->name(), scrollValue);
-            }
-        } else {
-            captureEditorTextInCurrentSession();
-        }
-        if (switchingSession)
-            m_session = nullptr;
-
-        m_widgets.display = display;
-        m_widgets.editor = editor;
-        // Selection signals can set the copy source before activating a pane.
-        // Keep that source when it belongs to the pane being activated.
-        if (m_copyWidget != display && m_copyWidget != editor)
-            m_copyWidget = editor;
-
-        if (paneSession != nullptr && paneSession != m_session)
-            activateSession(paneSession);
-        if (m_dockLayout->docks.expressionPreview)
-            m_dockLayout->docks.expressionPreview->scheduleRefresh();
-    }
-    if (!dockWidgetHasFocus && !dockTextInputHasFocus
-        && QApplication::activePopupWidget() == nullptr) {
-        editor->setFocus(Qt::OtherFocusReason);
-        QPointer<Editor> editorGuard(editor);
-        QTimer::singleShot(0, this, [this, editorGuard]() {
-            if (editorGuard != nullptr
-                && m_widgets.editor == editorGuard
-                && globallyActiveEditor() == editorGuard
-                && pendingDockFocusTarget() == nullptr
-                && pendingDockTextInputFocusTarget() == nullptr
-                && QApplication::activePopupWidget() == nullptr) {
-                editorGuard->setFocus(Qt::OtherFocusReason);
-            }
-        });
-    }
-    updatePaneEditorCursorVisibility();
-    updateActiveSessionPaneTabColor();
-    syncEditMenuActionState();
-    if (!dockWidgetHasFocus && !dockTextInputHasFocus && m_widgets.state != nullptr && m_widgets.state->isVisible())
-        showStateLabel(m_widgets.state->text());
-}
-
-bool MainWindow::isDockTextInput(QWidget* widget) const
-{
-    QLineEdit* lineEdit = qobject_cast<QLineEdit*>(widget);
-    if (lineEdit == nullptr)
-        return false;
-    if (lineEdit->property("speedcrunchDockTextInput").toBool())
-        return true;
-
-    for (QObject* ancestor = widget; ancestor != nullptr; ancestor = ancestor->parent()) {
-        QDockWidget* dock = qobject_cast<QDockWidget*>(ancestor);
-        if (dock != nullptr && m_dockLayout->allDocks.contains(dock))
-            return true;
-    }
-
-    for (QDockWidget* dock : m_dockLayout->allDocks) {
-        if (dock != nullptr && dock->findChildren<QLineEdit*>().contains(lineEdit))
-            return true;
-    }
-
-    return false;
-}
-
-bool MainWindow::isDockWidgetDescendant(QWidget* widget) const
-{
-    return dockWidgetForDescendant(widget) != nullptr;
-}
-
-QDockWidget* MainWindow::dockWidgetForDescendant(QWidget* widget) const
-{
-    if (widget == nullptr)
-        return nullptr;
-    for (QObject* ancestor = widget; ancestor != nullptr; ancestor = ancestor->parent()) {
-        QDockWidget* dock = qobject_cast<QDockWidget*>(ancestor);
-        if (dock != nullptr && m_dockLayout->allDocks.contains(dock))
-            return dock;
-    }
-
-    return nullptr;
-}
-
-QAbstractItemView* MainWindow::dockItemViewFocusTarget(QWidget* widget) const
-{
-    if (widget == nullptr)
-        return nullptr;
-
-    const auto usableDockView = [this](QAbstractItemView* view) -> QAbstractItemView* {
-        if (view == nullptr)
-            return nullptr;
-        if (!isDockWidgetDescendant(view))
-            return nullptr;
-        if (view->model() == nullptr || view->model()->rowCount() <= 0)
-            return nullptr;
-        return view;
-    };
-
-    for (QWidget* candidate = widget; candidate != nullptr; candidate = candidate->parentWidget()) {
-        if (QAbstractItemView* view = usableDockView(qobject_cast<QAbstractItemView*>(candidate)))
-            return view;
-    }
-
-    const QPoint globalPos = QCursor::pos();
-    for (QDockWidget* dock : m_dockLayout->allDocks) {
-        if (dock == nullptr || !dock->isVisible())
-            continue;
-        if (!dock->rect().contains(dock->mapFromGlobal(globalPos)))
-            continue;
-        for (QAbstractItemView* view : dock->findChildren<QAbstractItemView*>()) {
-            if (!view->isVisible())
-                continue;
-            if (!view->rect().contains(view->mapFromGlobal(globalPos)))
-                continue;
-            if (QAbstractItemView* usableView = usableDockView(view))
-                return usableView;
-        }
-    }
-
-    return nullptr;
-}
-
-QList<QWidget*> MainWindow::focusCycleTargets() const
-{
-    QList<QWidget*> targets;
-    QSet<QWidget*> seen;
-
-    const auto addTarget = [&targets, &seen, this](QWidget* widget) {
-        if (widget == nullptr || seen.contains(widget))
-            return;
-        if (!widget->isEnabled() || !widget->isVisibleTo(const_cast<MainWindow*>(this)))
-            return;
-        if (widget->focusPolicy() == Qt::NoFocus)
-            return;
-        targets.append(widget);
-        seen.insert(widget);
-    };
-
-    for (Editor* editor : splitPaneEditors())
-        addTarget(editor);
-
-    for (QDockWidget* dock : m_dockLayout->allDocks) {
-        if (dock == nullptr || !dock->isEnabled() || !dock->isVisibleTo(const_cast<MainWindow*>(this)))
-            continue;
-        QWidget* dockWidget = dock->widget();
-        if (dockWidget == nullptr || !dockWidget->isEnabled() || !dockWidget->isVisibleTo(const_cast<MainWindow*>(this)))
-            continue;
-
-        const QList<QLineEdit*> textInputs = dockWidget->findChildren<QLineEdit*>();
-        for (QLineEdit* textInput : textInputs)
-            addTarget(textInput);
-
-        const QList<QAbstractItemView*> itemViews = dockWidget->findChildren<QAbstractItemView*>();
-        for (QAbstractItemView* itemView : itemViews)
-            addTarget(itemView);
-    }
-
-    return targets;
-}
-
-bool MainWindow::focusWidgetMatchesCycleTarget(QWidget* focusWidget, QWidget* target) const
-{
-    if (focusWidget == nullptr || target == nullptr)
-        return false;
-    if (focusWidget == target)
-        return true;
-    if (target->isAncestorOf(focusWidget))
-        return true;
-
-    if (QAbstractItemView* itemView = qobject_cast<QAbstractItemView*>(target)) {
-        QWidget* viewport = itemView->viewport();
-        return focusWidget == viewport
-            || (viewport != nullptr && viewport->isAncestorOf(focusWidget));
-    }
-
-    return false;
-}
-
-void MainWindow::cycleFocusRegion(int direction)
-{
-    const QList<QWidget*> targets = focusCycleTargets();
-    if (targets.size() <= 1)
-        return;
-
-    // F6 expresses a newer focus choice than the delayed replay scheduled by
-    // window activation. Do not let that replay pull focus back to the editor.
-    cancelWindowActivationRestore();
-
-    QWidget* focused = QApplication::focusWidget();
-    if (focused == nullptr
-        || (focused->window() != this && !isDockWidgetDescendant(focused)))
-        focused = focusWidget();
-
-    int currentIndex = -1;
-    for (int i = 0; i < targets.size(); ++i) {
-        if (focusWidgetMatchesCycleTarget(focused, targets.at(i))) {
-            currentIndex = i;
-            break;
-        }
-    }
-
-    const int targetIndex = currentIndex < 0
-        ? (direction >= 0 ? 0 : targets.size() - 1)
-        : (currentIndex + direction + targets.size()) % targets.size();
-    QWidget* target = targets.at(targetIndex);
-
-    setPendingDockFocusTarget(nullptr);
-    setPendingDockTextInputFocusTarget(nullptr);
-    if (isDockWidgetDescendant(target)) {
-        const int focusGeneration = setPendingDockFocusTarget(target);
-        int textInputGeneration = pendingDockTextInputFocusTargetGeneration();
-        if (isDockTextInput(target))
-            textInputGeneration = setPendingDockTextInputFocusTarget(target);
-        deactivateActiveEditorForTextInputFocus();
-        hideStateLabel();
-        QPointer<QWidget> focusTarget(target);
-        QTimer::singleShot(100, target, [focusTarget, focusGeneration, textInputGeneration]() {
-            if (pendingDockFocusTargetGeneration() == focusGeneration
-                && pendingDockFocusTarget() == focusTarget) {
-                setPendingDockFocusTarget(nullptr);
-            }
-            if (pendingDockTextInputFocusTargetGeneration() == textInputGeneration
-                && pendingDockTextInputFocusTarget() == focusTarget) {
-                setPendingDockTextInputFocusTarget(nullptr);
-            }
-        });
-    }
-    // Floating docks are separate top-level windows; activate the destination
-    // before asking one of its children to take focus.
-    if (!target->window()->isActiveWindow())
-        target->window()->activateWindow();
-    target->setFocus(Qt::ShortcutFocusReason);
-
-    if (Editor* editor = qobject_cast<Editor*>(target)) {
-        QWidget* page = editor->parentWidget();
-        ResultDisplay* display = page
-            ? page->findChild<ResultDisplay*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
-        setActiveEditorDisplayPane(display, editor, true);
-    }
-}
-
-void MainWindow::cycleFocusForward()
-{
-    cycleFocusRegion(1);
-}
-
-void MainWindow::cycleFocusBackward()
-{
-    cycleFocusRegion(-1);
-}
-
-void MainWindow::deactivateActiveEditorForTextInputFocus()
-{
-    // Dock search fields and other dock text inputs are peers of the expression
-    // editor. The focus event is already moving to the dock input here, so this
-    // clears only the app-level active-editor state and repaint flags. Calling
-    // clearFocus() on the previous editor during the transfer can make Qt fall
-    // back to that editor, which would leave two text inputs competing for the
-    // primary outline.
-    QPointer<Editor> previousActiveEditor = globallyActiveEditor();
-    if (previousActiveEditor == nullptr)
-        previousActiveEditor = m_widgets.editor;
-    if (previousActiveEditor == nullptr && globallyActiveDisplay() == nullptr)
-        return;
-
-    DockTextInputFocusTransferGuard focusTransferGuard;
-
-    globallyActiveEditor() = nullptr;
-    globallyActiveDisplay() = nullptr;
-
-    if (previousActiveEditor != nullptr) {
-        previousActiveEditor->setCustomCursorVisible(false);
-        previousActiveEditor->setThemePrimaryColor(
-            generatedSurfaceColors(m_settings).primary.background,
-            false);
-    }
-}
-
-void MainWindow::handleApplicationFocusChanged(QWidget* previous, QWidget* focused)
-{
-    if (!allMainWindows().contains(QPointer<MainWindow>(this)))
-        return;
-    if (focused != nullptr) {
-        if (focused->window() == this || isDockWidgetDescendant(focused))
-            lastFocusWidgetInActiveWindow() = focused;
-    } else if (previous != nullptr
-               && (previous->window() == this || isDockWidgetDescendant(previous))) {
-        lastFocusWidgetInActiveWindow() = previous;
-    }
-
-    syncEditMenuActionState();
-    syncSessionMenuActionState();
-    if (!isDockTextInput(focused))
-        return;
-
-    const int textInputGeneration = setPendingDockTextInputFocusTarget(focused);
-    QPointer<QWidget> textInput(focused);
-    QTimer::singleShot(100, focused, [textInput, textInputGeneration]() {
-        if (pendingDockTextInputFocusTargetGeneration() == textInputGeneration
-            && pendingDockTextInputFocusTarget() == textInput) {
-            setPendingDockTextInputFocusTarget(nullptr);
-        }
-    });
-    deactivateActiveEditorForTextInputFocus();
-}
-
-void MainWindow::configureEditorDisplayPane(ResultDisplay* display, Editor* editor)
-{
-    if (display == nullptr || editor == nullptr)
-        return;
-
-    editor->installEventFilter(this);
-    editor->viewport()->installEventFilter(this);
-
-    connect(editor, &Editor::textChanged, this, [this, display, editor]() {
-        // Programmatic text changes in an inactive pane must not make that pane
-        // active. Real editor input activates the pane through the mouse/key/input
-        // event path before the text changes.
-        if (editor == m_widgets.editor
-            || editor->hasFocus()
-            || editor->viewport()->hasFocus()) {
-            setActiveEditorDisplayPane(display, editor);
-        }
-    });
-    connect(editor, &Editor::returnPressed, this, [this, display, editor]() {
-        setActiveEditorDisplayPane(display, editor);
-        evaluateEditorExpression();
-    });
-    connect(editor, &Editor::bulkEvaluationStarted, this, &MainWindow::handleBulkEvaluationStarted);
-    connect(editor, &Editor::bulkEvaluationFinished, this, &MainWindow::handleBulkEvaluationFinished);
-    connect(editor, &Editor::escapePressed, this, [this, display, editor]() {
-        setActiveEditorDisplayPane(display, editor);
-        handleEditorEscapePressed();
-    });
-    connect(editor, &Editor::selectionChanged, this, [this, display, editor]() {
-        setActiveEditorDisplayPane(display, editor);
-        handleEditorSelectionChange();
-    });
-    connect(editor, &Editor::autoCalcDisabled, this, [this, editor]() {
-        if (editor == m_widgets.editor)
-            hideStateLabel();
-    });
-    connect(editor, &Editor::autoCalcMessageAvailable, this, &MainWindow::handleAutoCalcMessageAvailable);
-    connect(editor, &Editor::autoCalcQuantityAvailable, this, &MainWindow::handleAutoCalcQuantityAvailable);
-    connect(editor, &Editor::shiftDownPressed, this, &MainWindow::decreaseDisplayFontPointSize);
-    connect(editor, &Editor::shiftUpPressed, this, &MainWindow::increaseDisplayFontPointSize);
-    connect(editor, &Editor::controlPageUpPressed, display, &ResultDisplay::scrollToTop);
-    connect(editor, &Editor::controlPageDownPressed, display, &ResultDisplay::scrollToBottom);
-    connect(editor, &Editor::shiftPageUpPressed, display, &ResultDisplay::scrollLineUp);
-    connect(editor, &Editor::shiftPageDownPressed, display, &ResultDisplay::scrollLineDown);
-    connect(editor, &Editor::pageUpPressed, display, &ResultDisplay::scrollPageUp);
-    connect(editor, &Editor::pageDownPressed, display, &ResultDisplay::scrollPageDown);
-    connect(editor, &Editor::textChanged, this, [this, editor]() {
-        if (editor == m_widgets.editor
-            || editor->hasFocus()
-            || editor->viewport()->hasFocus()) {
-            handleEditorTextChange();
-        }
-    });
-    connect(editor, &Editor::copyAvailable, this, &MainWindow::handleCopyAvailable);
-    connect(editor, &Editor::undoAvailable, this, &MainWindow::syncEditMenuActionState);
-    connect(editor, &Editor::redoAvailable, this, &MainWindow::syncEditMenuActionState);
-    connect(editor, &Editor::copySequencePressed, this, &MainWindow::copy);
-    connect(this, &MainWindow::historyChanged, editor, &Editor::updateHistory);
-
-    connect(display, &ResultDisplay::clicked, this, [this, display, editor]() {
-        setActiveEditorDisplayPane(display, editor, true);
-        hideStateLabel();
-    });
-    connect(display, &ResultDisplay::copyAvailable, this, &MainWindow::handleCopyAvailable);
-    connect(display, &ResultDisplay::expressionSelected, this, [this, display, editor](const QString& text) {
-        setActiveEditorDisplayPane(display, editor, true);
-        insertHistoryExpressionIntoEditor(text);
-    });
-    connect(display, &ResultDisplay::editHistoryEntryRequested, this, &MainWindow::startHistoryEntryEdit);
-    connect(display, &ResultDisplay::editHistoryEntryContextRequested, this, &MainWindow::editHistoryEntryContext);
-    connect(display, &ResultDisplay::cancelHistoryEditRequested, this, &MainWindow::cancelHistoryEntryEdit);
-    connect(display, &ResultDisplay::removeHistoryEntryRequested, this, &MainWindow::removeHistoryEntryAt);
-    connect(display, &ResultDisplay::removeHistoryEntriesAboveRequested, this, &MainWindow::removeHistoryEntriesAbove);
-    connect(display, &ResultDisplay::removeHistoryEntriesBelowRequested, this, &MainWindow::removeHistoryEntriesBelow);
-    connect(display, &ResultDisplay::newSessionRequested, this, &MainWindow::showNewSessionDialog);
-    connect(display, &ResultDisplay::newPrivateSessionRequested, this, &MainWindow::showNewPrivateSession);
-    connect(display, &ResultDisplay::convertSessionPrivacyRequested, this, &MainWindow::convertSessionPrivacy);
-    connect(display, &ResultDisplay::openSessionRequested, this, &MainWindow::showOpenSessionDialog);
-    connect(display, &ResultDisplay::importSessionRequested, this, &MainWindow::showSessionImportDialog);
-    connect(display, &ResultDisplay::exportSessionJsonRequested, this, &MainWindow::exportJson);
-    connect(display, &ResultDisplay::exportSessionPlainTextRequested, this, &MainWindow::exportPlainText);
-    connect(display, &ResultDisplay::exportSessionHtmlRequested, this, &MainWindow::exportHtml);
-    connect(display, &ResultDisplay::exportSessionMathMlRequested, this, [this, display](bool useCurrentTheme) {
-        exportMathMl(display, useCurrentTheme);
-    });
-    connect(display, &ResultDisplay::exportSessionLatexRequested, this, [this, display]() {
-        exportDocument(display, DocumentExport::Latex);
-    });
-    connect(display, &ResultDisplay::exportSessionPdfRequested, this, [this, display]() {
-        exportDocument(display, DocumentExport::Pdf);
-    });
-    connect(display, &ResultDisplay::duplicateSessionRequested, this, &MainWindow::showDuplicateSessionDialog);
-    connect(display, &ResultDisplay::splitLeftRequested, this, &MainWindow::splitActivePaneLeft);
-    connect(display, &ResultDisplay::splitRightRequested, this, &MainWindow::splitActivePaneRight);
-    connect(display, &ResultDisplay::splitUpRequested, this, &MainWindow::splitActivePaneUp);
-    connect(display, &ResultDisplay::splitDownRequested, this, &MainWindow::splitActivePaneDown);
-    connect(display, &ResultDisplay::renameSessionRequested, this, &MainWindow::showRenameSessionDialog);
-    connect(display, &ResultDisplay::clearSessionRequested, this, &MainWindow::clearHistory);
-    connect(display, &ResultDisplay::closeSessionRequested, this, &MainWindow::closeCurrentSession);
-    connect(display, &ResultDisplay::closePaneRequested, this, &MainWindow::closeCurrentPane);
-    connect(display, &ResultDisplay::deleteSessionRequested, this, &MainWindow::deleteCurrentSession);
-    connect(display, &ResultDisplay::loadedSessionsMenuRequested, this, &MainWindow::showLoadedSessionsMenu);
-    connect(display, &ResultDisplay::selectionChanged, this, [this, display, editor]() {
-        setActiveEditorDisplayPane(display, editor, true);
-        handleDisplaySelectionChange();
-    });
-    connect(display, &ResultDisplay::shiftWheelUp, this, &MainWindow::increaseDisplayFontPointSize);
-    connect(display, &ResultDisplay::shiftWheelDown, this, &MainWindow::decreaseDisplayFontPointSize);
-    connect(display, &ResultDisplay::controlWheelUp, this, &MainWindow::increaseDisplayFontPointSize);
-    connect(display, &ResultDisplay::controlWheelDown, this, &MainWindow::decreaseDisplayFontPointSize);
-    connect(display, &ResultDisplay::shiftControlWheelDown, this, &MainWindow::decreaseOpacity);
-    connect(display, &ResultDisplay::shiftControlWheelUp, this, &MainWindow::increaseOpacity);
-    connect(this, &MainWindow::historyChanged, display, &ResultDisplay::refresh);
-    connect(this, &MainWindow::radixCharacterChanged, display, &ResultDisplay::refresh);
-    connect(this, &MainWindow::radixCharacterChanged, editor, &Editor::refreshAutoCalc);
-    connect(this, &MainWindow::angleUnitChanged, editor, &Editor::refreshAutoCalc);
-    connect(this, &MainWindow::complexNumbersChanged, display, &ResultDisplay::refreshLastHistoryEntry);
-    connect(this, &MainWindow::complexNumbersChanged, editor, &Editor::refreshAutoCalc);
-    connect(this, &MainWindow::resultFormatChanged, display, &ResultDisplay::refreshLastHistoryEntry);
-    connect(this, &MainWindow::resultFormatChanged, editor, &Editor::refreshAutoCalc);
-    connect(this, &MainWindow::resultPrecisionChanged, display, &ResultDisplay::refreshLastHistoryEntry);
-    connect(this, &MainWindow::resultPrecisionChanged, editor, &Editor::refreshAutoCalc);
-    connect(this, &MainWindow::resultRoundingModeChanged, display, &ResultDisplay::refreshLastHistoryEntry);
-    connect(this, &MainWindow::resultRoundingModeChanged, editor, &Editor::refreshAutoCalc);
-    connect(this, &MainWindow::colorSchemeChanged, display, &ResultDisplay::rehighlight);
-    connect(this, &MainWindow::colorSchemeChanged, editor, &Editor::rehighlight);
-    connect(this, &MainWindow::syntaxHighlightingChanged, display, &ResultDisplay::rehighlight);
-    connect(this, &MainWindow::syntaxHighlightingChanged, editor, &Editor::rehighlight);
-}
-
-void MainWindow::splitActivePane(Qt::Orientation orientation, bool insertAfter)
-{
-    if (m_widgets.splitContainer == nullptr || m_widgets.display == nullptr || m_widgets.editor == nullptr)
-        return;
-
-    QWidget* activePane = paneWidgetForDisplay(m_widgets.display);
-    QSplitter* parentSplitter = qobject_cast<QSplitter*>(activePane ? activePane->parentWidget() : nullptr);
-    if (parentSplitter == nullptr)
-        return;
-
-    const int activeIndex = parentSplitter->indexOf(activePane);
-    if (activeIndex < 0)
-        return;
-    const QList<int> parentSizesBefore = parentSplitter->sizes();
-    const int activeSize = activeIndex < parentSizesBefore.size()
-        ? parentSizesBefore.at(activeIndex)
-        : qMax(1, orientation == Qt::Horizontal ? activePane->width() : activePane->height());
-
-    ResultDisplay* display = new ResultDisplay();
-    display->setFrameStyle(QFrame::NoFrame);
-    display->setFont(m_widgets.display->font());
-    display->setHoverHighlightEnabled(m_settings->hoverHighlightResults);
-    display->setLoadedSessionCount(1);
-    display->rehighlight();
-
-    Editor* editor = new Editor();
-    editor->setFrameStyle(QFrame::NoFrame);
-    editor->setFont(m_widgets.editor->font());
-    editor->setAutoCalcEnabled(m_settings->autoCalc);
-    editor->setAutoCompletionEnabled(m_settings->autoCompletion);
-    editor->rehighlight();
-
-    Session* newSession = createUntitledSession(false);
-    editor->setText(QString());
-    editor->setCursorPosition(editor->text().size());
-
-    QWidget* pane = createEditorDisplayPane(display, editor);
-    configureEditorDisplayPane(display, editor);
-
-    QSplitter* targetSplitter = parentSplitter;
-    if (parentSplitter->orientation() != orientation) {
-        QSplitter* nestedSplitter = new QSplitter(orientation);
-        nestedSplitter->setChildrenCollapsible(false);
-        nestedSplitter->setHandleWidth(UiConfig::SessionPaneSplitterWidth);
-        nestedSplitter->setStyleSheet(m_widgets.splitContainer->styleSheet());
-        activePane->setParent(nullptr);
-        parentSplitter->insertWidget(activeIndex, nestedSplitter);
-        if (insertAfter) {
-            nestedSplitter->addWidget(activePane);
-            nestedSplitter->addWidget(pane);
-        } else {
-            nestedSplitter->addWidget(pane);
-            nestedSplitter->addWidget(activePane);
-        }
-        targetSplitter = nestedSplitter;
-        if (parentSizesBefore.size() == parentSplitter->count())
-            parentSplitter->setSizes(parentSizesBefore);
-    } else {
-        const int insertIndex = insertAfter ? activeIndex + 1 : activeIndex;
-        parentSplitter->insertWidget(insertIndex, pane);
-    }
-    if (newSession != nullptr)
-        m_paneSessionNames.insert(display, newSession->name());
-    if (newSession != nullptr)
-        m_paneSessionTabs.insert(display, QStringList(newSession->name()));
-    display->setSession(newSession);
-    if (newSession != nullptr)
-        editor->setSession(newSession);
-
-    const int firstHalf = qMax(1, activeSize / 2);
-    const int secondHalf = qMax(1, activeSize - firstHalf);
-    if (targetSplitter == parentSplitter) {
-        QList<int> sizes = parentSizesBefore;
-        if (activeIndex < sizes.size()) {
-            sizes[activeIndex] = insertAfter ? firstHalf : secondHalf;
-            sizes.insert(insertAfter ? activeIndex + 1 : activeIndex,
-                         insertAfter ? secondHalf : firstHalf);
-            if (sizes.size() == targetSplitter->count())
-                targetSplitter->setSizes(sizes);
-        }
-    } else {
-        targetSplitter->setSizes(insertAfter
-            ? QList<int>({ firstHalf, secondHalf })
-            : QList<int>({ firstHalf, secondHalf }));
-    }
-
-    display->refresh();
-    editor->updateHistory();
-    editor->refreshAutoCalc();
-    updateSplitterStyleSheet();
-    updatePaneLoadedSessionCounts();
-    cancelWindowActivationRestore();
-    setActiveEditorDisplayPane(display, editor);
-    saveSessionLayout();
-}
-
-void MainWindow::splitActivePaneLeft()
-{
-    splitActivePane(Qt::Horizontal, false);
-}
-
-void MainWindow::splitActivePaneRight()
-{
-    splitActivePane(Qt::Horizontal, true);
-}
-
-void MainWindow::splitActivePaneUp()
-{
-    splitActivePane(Qt::Vertical, false);
-}
-
-void MainWindow::splitActivePaneDown()
-{
-    splitActivePane(Qt::Vertical, true);
-}
-
-void MainWindow::activateNextChild()
-{
-    if (m_widgets.display == nullptr)
-        return;
-
-    QTabBar* currentTabBar = displayTabBar(m_widgets.display);
-    if (currentTabBar != nullptr && currentTabBar->count() > 0) {
-        const int currentIndex = currentTabBar->currentIndex();
-        if (currentIndex >= 0 && currentIndex + 1 < currentTabBar->count()) {
-            currentTabBar->setCurrentIndex(currentIndex + 1);
-            return;
-        }
-    }
-
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    const int currentPaneIndex = displays.indexOf(m_widgets.display);
-    if (currentPaneIndex < 0 || currentPaneIndex + 1 >= displays.size())
-        return;
-
-    ResultDisplay* nextDisplay = displays.at(currentPaneIndex + 1);
-    QWidget* page = nextDisplay->parentWidget();
-    Editor* nextEditor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
-    if (nextEditor == nullptr)
-        return;
-
-    setActiveEditorDisplayPane(nextDisplay, nextEditor);
-    const QString sessionName = m_paneSessionNames.value(nextDisplay);
-    if (!sessionName.isEmpty())
-        switchPaneToSession(nextDisplay, sessionName);
-}
-
-void MainWindow::activatePreviousChild()
-{
-    if (m_widgets.display == nullptr)
-        return;
-
-    QTabBar* currentTabBar = displayTabBar(m_widgets.display);
-    if (currentTabBar != nullptr && currentTabBar->count() > 0) {
-        const int currentIndex = currentTabBar->currentIndex();
-        if (currentIndex > 0) {
-            currentTabBar->setCurrentIndex(currentIndex - 1);
-            return;
-        }
-    }
-
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    const int currentPaneIndex = displays.indexOf(m_widgets.display);
-    if (currentPaneIndex <= 0)
-        return;
-
-    ResultDisplay* previousDisplay = displays.at(currentPaneIndex - 1);
-    QWidget* page = previousDisplay->parentWidget();
-    Editor* previousEditor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
-    if (previousEditor == nullptr)
-        return;
-
-    setActiveEditorDisplayPane(previousDisplay, previousEditor);
-    const QString sessionName = m_paneSessionNames.value(previousDisplay);
-    if (!sessionName.isEmpty())
-        switchPaneToSession(previousDisplay, sessionName);
-}
-
 QString MainWindow::firstAvailableUntitledSessionNameAcrossWindows(const MainWindow* ignoredWindow) const
 {
     QHash<QString, Session*> sessions;
@@ -2269,7 +1163,7 @@ QString MainWindow::firstAvailableUntitledSessionNameAcrossWindows(const MainWin
         MainWindow* window = ptr.data();
         if (window == nullptr || window == ignoredWindow)
             continue;
-        for (auto it = window->m_loadedSessions.constBegin(); it != window->m_loadedSessions.constEnd(); ++it)
+        for (auto it = window->m_workspace->loadedSessions.constBegin(); it != window->m_workspace->loadedSessions.constEnd(); ++it)
             sessions.insert(it.key(), it.value());
     }
     return SessionStore::firstAvailableUntitledSessionName(sessions);
@@ -2364,7 +1258,7 @@ Session* MainWindow::createUntitledSession(bool activateCreatedSession)
 {
     Session* recycledSession = nullptr;
     int recycledNumber = (std::numeric_limits<int>::max)();
-    for (auto it = m_loadedSessions.constBegin(); it != m_loadedSessions.constEnd(); ++it) {
+    for (auto it = m_workspace->loadedSessions.constBegin(); it != m_workspace->loadedSessions.constEnd(); ++it) {
         const QString name = it.key();
         const int number = SessionStore::untitledSessionNumber(name);
         if (number <= 0 || number >= recycledNumber)
@@ -2377,7 +1271,7 @@ Session* MainWindow::createUntitledSession(bool activateCreatedSession)
         }
 
         bool alreadyAttachedToPane = false;
-        for (auto paneIt = m_paneSessionTabs.constBegin(); paneIt != m_paneSessionTabs.constEnd(); ++paneIt) {
+        for (auto paneIt = m_workspace->paneTabs.constBegin(); paneIt != m_workspace->paneTabs.constEnd(); ++paneIt) {
             if (paneIt.value().contains(name, Qt::CaseInsensitive)) {
                 alreadyAttachedToPane = true;
                 break;
@@ -2400,7 +1294,7 @@ Session* MainWindow::createUntitledSession(bool activateCreatedSession)
     const QString name = firstAvailableUntitledSessionNameAcrossWindows();
     Session* session = new Session();
     session->setName(name);
-    m_loadedSessions.insert(name, session);
+    m_workspace->loadedSessions.insert(name, session);
     updatePaneLoadedSessionCounts();
 
     applyUserDefinitions();
@@ -2409,507 +1303,10 @@ Session* MainWindow::createUntitledSession(bool activateCreatedSession)
     return session;
 }
 
-QList<ResultDisplay*> MainWindow::splitPaneDisplays() const
-{
-    QList<ResultDisplay*> displays;
-    if (m_widgets.splitContainer == nullptr)
-        return displays;
-
-    const auto collectDisplays = [&displays](QWidget* widget, const auto& collectDisplaysRef) -> void {
-        if (widget == nullptr)
-            return;
-        if (ResultDisplay* display = qobject_cast<ResultDisplay*>(widget)) {
-            displays.append(display);
-            return;
-        }
-        if (QSplitter* splitter = qobject_cast<QSplitter*>(widget)) {
-            for (int i = 0; i < splitter->count(); ++i)
-                collectDisplaysRef(splitter->widget(i), collectDisplaysRef);
-            return;
-        }
-        const QList<ResultDisplay*> childDisplays = widget->findChildren<ResultDisplay*>();
-        for (ResultDisplay* display : childDisplays)
-            displays.append(display);
-    };
-    collectDisplays(m_widgets.splitContainer, collectDisplays);
-    return displays;
-}
-
-QList<Editor*> MainWindow::splitPaneEditors() const
-{
-    QList<Editor*> editors;
-    for (ResultDisplay* display : splitPaneDisplays()) {
-        QWidget* pane = display->parentWidget();
-        if (Editor* editor = pane ? pane->findChild<Editor*>() : nullptr)
-            editors.append(editor);
-    }
-    return editors;
-}
-
-QStringList MainWindow::paneSessionNames(ResultDisplay* display) const
-{
-    QStringList names = m_paneSessionTabs.value(display);
-    if (names.isEmpty()) {
-        const QString activeName = m_paneSessionNames.value(display);
-        if (!activeName.isEmpty())
-            names.append(activeName);
-    }
-    return names;
-}
-
-void MainWindow::addSessionToActivePane(const QString& name)
-{
-    if (m_widgets.display == nullptr || name.isEmpty())
-        return;
-
-    QStringList names = paneSessionNames(m_widgets.display);
-    const bool tabAdded = !names.contains(name, Qt::CaseInsensitive);
-    const bool activeChanged = m_paneSessionNames.value(m_widgets.display).compare(name, Qt::CaseInsensitive) != 0;
-    if (tabAdded)
-        names.append(name);
-    if (!tabAdded && !activeChanged)
-        return;
-
-    m_paneSessionTabs.insert(m_widgets.display, names);
-    m_paneSessionNames.insert(m_widgets.display, name);
-    updatePaneLoadedSessionCounts();
-}
-
-ResultDisplay* MainWindow::tabBarDisplay(QTabBar* tabBar) const
-{
-    return m_tabBarDisplays.value(tabBar, nullptr);
-}
-
-QTabBar* MainWindow::displayTabBar(ResultDisplay* display) const
-{
-    return m_paneTabBars.value(display, nullptr);
-}
-
-bool MainWindow::switchPaneToSession(ResultDisplay* display, const QString& name)
-{
-    if (m_shutdownStateSaved)
-        return false;
-    if (display == nullptr || name.isEmpty())
-        return false;
-    if (!m_paneTabBars.contains(display) || !paneSessionNames(display).contains(name))
-        return false;
-
-    Session* session = m_loadedSessions.value(name, nullptr);
-    if (session == nullptr)
-        return false;
-
-    QWidget* page = display->parentWidget();
-    Editor* editor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
-    if (editor == nullptr)
-        return false;
-
-    const QString currentName = m_paneSessionNames.value(display);
-    if (!currentName.isEmpty()
-        && currentName.compare(name, Qt::CaseInsensitive) != 0) {
-        if (Session* currentSession = m_loadedSessions.value(currentName, nullptr))
-            currentSession->setEditorText(editor->text());
-    }
-
-    const bool paneAlreadyShowsSession =
-        display->session() == session
-        && m_paneSessionNames.value(display).compare(name, Qt::CaseInsensitive) == 0;
-
-    setActiveEditorDisplayPane(display, editor);
-    if (m_widgets.display != display)
-        return false;
-    activateSession(session);
-    if (!paneAlreadyShowsSession) {
-        editor->setText(session->editorText());
-        editor->setCursorPosition(editor->text().size());
-    }
-    if (!paneAlreadyShowsSession)
-        updatePaneTabBars();
-    return true;
-}
-
-bool MainWindow::focusOpenSession(const QString& name)
-{
-    if (name.isEmpty())
-        return false;
-
-    QList<QPointer<MainWindow>> candidateWindows;
-    candidateWindows.append(QPointer<MainWindow>(this));
-    for (const QPointer<MainWindow>& window : allMainWindows()) {
-        if (window != nullptr && window != this)
-            candidateWindows.append(window);
-    }
-
-    for (const QPointer<MainWindow>& window : candidateWindows) {
-        if (window == nullptr)
-            continue;
-
-        for (ResultDisplay* display : window->splitPaneDisplays()) {
-            if (!window->paneSessionNames(display).contains(name, Qt::CaseInsensitive))
-                continue;
-
-            QWidget* page = display->parentWidget();
-            Editor* editor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
-            if (editor == nullptr)
-                continue;
-
-            window->setActiveEditorDisplayPane(display, editor);
-            window->switchPaneToSession(display, name);
-            if (window->isMinimized())
-                window->showNormal();
-            window->raise();
-            window->activateWindow();
-            return true;
-        }
-    }
-
-    return false;
-}
-
-void MainWindow::rememberClosedSessionTab(ResultDisplay* display, const QString& name)
-{
-    if (display == nullptr || name.isEmpty())
-        return;
-
-    Session* session = m_loadedSessions.value(name, nullptr);
-    if (session == nullptr || session->isPrivate())
-        return;
-
-    if (display == m_widgets.display && session == m_session)
-        captureEditorTextInCurrentSession();
-
-    ClosedSessionTab closedTab;
-    closedTab.name = name;
-    session->serialize(closedTab.sessionJson);
-    closedTab.editorText = session->editorText();
-    closedTab.display = display;
-    closedTab.tabIndex = paneSessionNames(display).indexOf(name);
-    m_closedSessionTabs.append(closedTab);
-    syncSessionMenuActionState();
-}
-
-void MainWindow::restoreClosedSessionTab()
-{
-    if (qApp->activeModalWidget() != nullptr || qApp->activePopupWidget() != nullptr)
-        return;
-    if (m_closedSessionTabs.isEmpty())
-        return;
-
-    ClosedSessionTab closedTab = m_closedSessionTabs.last();
-    ResultDisplay* targetDisplay = nullptr;
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    if (closedTab.display != nullptr && displays.contains(closedTab.display)
-        && displayTabBar(closedTab.display) != nullptr) {
-        targetDisplay = closedTab.display;
-    } else if (m_widgets.display != nullptr && displays.contains(m_widgets.display)
-               && displayTabBar(m_widgets.display) != nullptr) {
-        targetDisplay = m_widgets.display;
-    }
-    if (targetDisplay == nullptr)
-        return;
-
-    m_closedSessionTabs.removeLast();
-    syncSessionMenuActionState();
-
-    Session* session = m_loadedSessions.value(closedTab.name, nullptr);
-    if (session == nullptr) {
-        session = new Session();
-        if (!session->deSerialize(closedTab.sessionJson, false)) {
-            delete session;
-            return;
-        }
-        session->setName(closedTab.name);
-        session->setEditorText(closedTab.editorText);
-        m_loadedSessions.insert(closedTab.name, session);
-        applyUserDefinitions();
-    } else {
-        session->setEditorText(closedTab.editorText);
-    }
-
-    QStringList targetNames = paneSessionNames(targetDisplay);
-    if (targetNames.contains(closedTab.name, Qt::CaseInsensitive)) {
-        switchPaneToSession(targetDisplay, closedTab.name);
-        return;
-    }
-
-    const int insertIndex = qBound(0, closedTab.tabIndex, targetNames.size());
-    targetNames.insert(insertIndex, closedTab.name);
-    m_paneSessionTabs.insert(targetDisplay, targetNames);
-    switchPaneToSession(targetDisplay, closedTab.name);
-    updatePaneLoadedSessionCounts();
-    updatePaneTabBars();
-    saveSessionLayout(false);
-}
-
-void MainWindow::removeSessionTabFromPane(ResultDisplay* display, const QString& name, bool closePaneIfEmpty)
-{
-    if (display == nullptr || name.isEmpty())
-        return;
-
-    QStringList names = paneSessionNames(display);
-    if (!names.contains(name, Qt::CaseInsensitive))
-        return;
-
-    names.removeAll(name);
-    if (names.isEmpty()) {
-        if (closePaneIfEmpty) {
-            removePaneForDisplay(display);
-            return;
-        }
-
-        Session* replacement = createUntitledSession(false);
-        if (replacement != nullptr)
-            names.append(replacement->name());
-    }
-
-    m_paneSessionTabs.insert(display, names);
-    if (m_paneSessionNames.value(display).compare(name, Qt::CaseInsensitive) == 0) {
-        m_paneSessionNames.insert(display, names.first());
-        if (Session* session = m_loadedSessions.value(names.first(), nullptr)) {
-            QWidget* page = display->parentWidget();
-            if (Editor* editor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr) {
-                // Removing a tab can switch the visible pane to another
-                // session without changing keyboard focus. If this is the
-                // active pane, update MainWindow::m_session too; otherwise the
-                // window-level symbol docks keep reading the removed session
-                // until the pane receives a click/focus event.
-                if (display == m_widgets.display && editor == m_widgets.editor) {
-                    activateSession(session);
-                } else {
-                    display->setSession(session);
-                    display->refresh();
-                    editor->setSession(session);
-                    editor->setText(session->editorText());
-                    editor->setCursorPosition(editor->text().size());
-                    editor->updateHistory();
-                    editor->refreshAutoCalc();
-                }
-            }
-        }
-    }
-}
-
-void MainWindow::removePaneForDisplay(ResultDisplay* display)
-{
-    QWidget* pane = paneWidgetForDisplay(display);
-    if (display == nullptr || pane == nullptr)
-        return;
-
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    if (displays.size() <= 1)
-        return;
-
-    ResultDisplay* nextDisplay = nullptr;
-    const int displayIndex = displays.indexOf(display);
-    if (displayIndex >= 0 && displayIndex + 1 < displays.size())
-        nextDisplay = displays.at(displayIndex + 1);
-    else if (displayIndex > 0)
-        nextDisplay = displays.at(displayIndex - 1);
-    else {
-        for (ResultDisplay* candidate : displays) {
-            if (candidate != display) {
-                nextDisplay = candidate;
-                break;
-            }
-        }
-    }
-    if (nextDisplay == nullptr)
-        return;
-
-    Editor* nextEditor = nextDisplay->parentWidget()
-        ? nextDisplay->parentWidget()->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly)
-        : nullptr;
-    if (nextEditor == nullptr)
-        return;
-
-    QTabBar* tabBar = displayTabBar(display);
-    m_paneSessionNames.remove(display);
-    m_paneSessionTabs.remove(display);
-    m_paneTabBars.remove(display);
-    if (tabBar != nullptr)
-        m_tabBarDisplays.remove(tabBar);
-
-    if (m_widgets.display == display) {
-        m_widgets.display = nextDisplay;
-        m_widgets.editor = nextEditor;
-        m_copyWidget = nextEditor;
-        if (Session* nextSession = m_loadedSessions.value(m_paneSessionNames.value(nextDisplay), nullptr))
-            activateSession(nextSession);
-    }
-
-    // Tab drags run a nested event loop. Defer physical pane destruction until
-    // the drag unwinds so source/target widgets cannot disappear mid-event.
-    deletePaneAfterSessionTabDrag(pane);
-    normalizeSplitContainerTree();
-}
-
-void MainWindow::updatePaneLoadedSessionCounts()
-{
-    const bool multiplePanes = splitPaneDisplays().size() > 1;
-    for (ResultDisplay* display : splitPaneDisplays()) {
-        display->setLoadedSessionCount(paneSessionNames(display).size());
-        display->setCloseSessionEnabled(multiplePanes || paneSessionNames(display).size() > 1);
-    }
-    updatePaneTabBars();
-    updatePaneEditorCursorVisibility();
-}
-
-void MainWindow::updatePaneEditorCursorVisibility()
-{
-    const QPointer<ResultDisplay> activeDisplay = globallyActiveDisplay();
-    const QPointer<Editor> activeEditor = globallyActiveEditor();
-    const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-    const int windowCount = std::count_if(allMainWindows().cbegin(), allMainWindows().cend(),
-        [](const QPointer<MainWindow>& window) { return !window.isNull(); });
-    QSet<MainWindow*> updatedWindows;
-    for (const QPointer<MainWindow>& ptr : allMainWindows()) {
-        MainWindow* window = ptr.data();
-        if (window == nullptr || updatedWindows.contains(window))
-            continue;
-
-        updatedWindows.insert(window);
-        const QList<ResultDisplay*> displays = window->splitPaneDisplays();
-        const bool showActiveOutline = m_settings->editorDisplayStyle != Settings::EditorDisplayClassic
-            || windowCount != 1 || displays.size() != 1;
-        QSet<Editor*> updatedEditors;
-        for (ResultDisplay* display : displays) {
-            QWidget* page = display->parentWidget();
-            Editor* editor = page
-                ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly)
-                : nullptr;
-            const bool active = activeDisplay != nullptr
-                && activeEditor != nullptr
-                && display == activeDisplay
-                && editor == activeEditor;
-            if (editor != nullptr) {
-                updatedEditors.insert(editor);
-                const bool editorFocused = active && !editor->isConstantSearchVisible();
-                editor->setCustomCursorVisible(editorFocused);
-                editor->setThemePrimaryColor(surfaces.primary.background, editorFocused && showActiveOutline);
-            }
-        }
-        for (Editor* editor : window->splitPaneEditors()) {
-            if (editor == nullptr || updatedEditors.contains(editor))
-                continue;
-            editor->setCustomCursorVisible(false);
-            editor->setThemePrimaryColor(surfaces.primary.background, false);
-        }
-        window->updateActiveSessionPaneTabColor();
-    }
-}
-
-void MainWindow::updateActiveSessionPaneTabColor()
-{
-    const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    for (ResultDisplay* display : displays) {
-        QTabBar* tabBar = displayTabBar(display);
-        SessionTabBar* sessionTabBar = dynamic_cast<SessionTabBar*>(tabBar);
-        if (sessionTabBar == nullptr)
-            continue;
-        sessionTabBar->setActivePaneSelectedTabIndicatorColor(QColor());
-    }
-
-    ResultDisplay* activeDisplay = globallyActiveDisplay();
-    if (activeDisplay == nullptr || activeDisplay->window() != this) {
-        if (QApplication::activeWindow() != this)
-            return;
-        activeDisplay = m_widgets.display;
-    }
-    SessionTabBar* activeTabBar =
-        dynamic_cast<SessionTabBar*>(displayTabBar(activeDisplay));
-    if (activeTabBar != nullptr)
-        activeTabBar->setActivePaneSelectedTabIndicatorColor(surfaces.primary.background);
-}
-
-void MainWindow::updatePaneTabBars()
-{
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    const bool singlePaneSingleTab = displays.size() == 1 && paneSessionNames(displays.first()).size() == 1;
-    const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-    const ThemeSurfaceColors selectedSessionTab =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::SelectedSessionTabFillShade);
-    const ThemeSurfaceColors hoveredSessionTab =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::HoveredSessionTabFillShade);
-    const ThemeSurfaceColors closeButtonHover =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::SessionTabCloseButtonHoverFillShade);
-    const ToolTipStyleUtils::PopupTheme toolTip = popupToolTipTheme(surfaces);
-    for (ResultDisplay* display : displays) {
-        QTabBar* tabBar = displayTabBar(display);
-        if (tabBar == nullptr)
-            continue;
-        static_cast<SessionTabBar*>(tabBar)->applyStyle(
-            selectedSessionTab.foreground,
-            selectedSessionTab.background,
-            hoveredSessionTab.foreground,
-            hoveredSessionTab.background,
-            surfaces.window.background,
-            surfaces.window.foreground,
-            closeButtonHover.foreground,
-            closeButtonHover.background,
-            toolTip.background,
-            toolTip.foreground,
-            toolTip.outline,
-            toolTip.cornerRadius);
-
-        const QSignalBlocker blocker(tabBar);
-        const QStringList names = paneSessionNames(display);
-        bool tabsAlreadyMatch = tabBar->count() == names.size();
-        for (int i = 0; tabsAlreadyMatch && i < names.size(); ++i)
-            tabsAlreadyMatch = tabBar->tabText(i) == names.at(i);
-        if (!tabsAlreadyMatch) {
-            while (tabBar->count() > 0)
-                tabBar->removeTab(0);
-            for (const QString& name : names)
-                tabBar->addTab(name);
-        }
-        for (int i = 0; i < names.size(); ++i) {
-            const Session* session = m_loadedSessions.value(names.at(i));
-            const bool isPrivate = session && session->isPrivate();
-            tabBar->setTabIcon(i, isPrivate ? privateSessionIcon(selectedSessionTab.foreground) : QIcon());
-            tabBar->setTabToolTip(i, isPrivate
-                ? tr("%1\nPrivate session: contents are discarded when closed.\n"
-                     "Choose Session > Keep to turn it into a regular session."
-                    ).arg(names.at(i)) : QString());
-        }
-
-        const int activeIndex = names.indexOf(m_paneSessionNames.value(display));
-        tabBar->setCurrentIndex(activeIndex >= 0 ? activeIndex : 0);
-        // tabBar->setUsesScrollButtons(names.size() > 4);
-        tabBar->setVisible(!singlePaneSingleTab);
-        static_cast<SessionTabBar*>(tabBar)->refreshCloseButtons();
-    }
-    updateSessionWindowTitle();
-    updateActiveSessionPaneTabColor();
-}
-
-void MainWindow::updateSessionWindowTitle()
-{
-    syncSessionMenuActionState();
-    if (m_session && m_session->isPrivate()) {
-        setWindowTitle(tr("SpeedCrunch - %1 [Private]").arg(m_session->name()));
-        return;
-    }
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    if (displays.size() == 1) {
-        const QStringList names = paneSessionNames(displays.first());
-        if (names.size() == 1) {
-            setWindowTitle(QStringLiteral("SpeedCrunch - %1").arg(names.first()));
-            return;
-        }
-    }
-
-    setWindowTitle(QStringLiteral("SpeedCrunch"));
-}
-
-void MainWindow::normalizeSplitContainerTree()
-{
-    normalizeSplitterTree(m_widgets.splitContainer);
-}
-
 void MainWindow::updateSplitterStyleSheet()
 {
     StartupDiagnostics::AppearanceScope timing("Style session splitters", this);
-    if (m_widgets.splitContainer == nullptr)
+    if (m_workspace->splitContainer == nullptr)
         return;
 
     const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
@@ -2942,13 +1339,13 @@ void MainWindow::updateSplitterStyleSheet()
                 applyStyleRef(childSplitter, applyStyleRef);
         }
     };
-    applyStyle(m_widgets.splitContainer, applyStyle);
+    applyStyle(m_workspace->splitContainer, applyStyle);
 
     for (QSplitterHandle* splitterHandle : findChildren<QSplitterHandle*>()) {
         splitterHandle->installEventFilter(this);
         const bool classicVerticalDivider = classic
             && splitterHandle->orientation() == Qt::Horizontal
-            && m_widgets.splitContainer->isAncestorOf(splitterHandle);
+            && m_workspace->splitContainer->isAncestorOf(splitterHandle);
         setStyleSheetIfChanged(splitterHandle, splitterHandleStyleSheet(
             classicVerticalDivider ? classicPaneDivider : handle, hoveredHandle));
         splitterHandle->update();
@@ -2966,16 +1363,16 @@ void MainWindow::refreshPaneThemes()
     StartupDiagnostics::observeAppearanceSettings(timing);
     if (StartupDiagnostics::isRecording()) {
         QVariantList panes;
-        for (ResultDisplay* display : splitPaneDisplays())
+        for (ResultDisplay* display : m_workspace->splitPaneDisplays())
             panes.append(StartupDiagnostics::appearanceObjectId(display));
-        for (Editor* editor : splitPaneEditors())
+        for (Editor* editor : m_workspace->splitPaneEditors())
             panes.append(StartupDiagnostics::appearanceObjectId(editor));
         timing.observeInputs("panes", StartupDiagnostics::appearanceInputs(panes));
     }
     const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-    applyThemeBackgroundRoleToWidget(m_widgets.splitContainer, surfaces.window.background);
+    applyThemeBackgroundRoleToWidget(m_workspace->splitContainer, surfaces.window.background);
     const ToolTipStyleUtils::PopupTheme resultToolTip = resultToolTipTheme(surfaces);
-    for (ResultDisplay* display : splitPaneDisplays()) {
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays()) {
         QWidget* page = display->parentWidget();
         applyThemeBackgroundRoleToWidget(paneWidgetForDisplay(display),
                                          surfaces.result.background);
@@ -2995,7 +1392,7 @@ void MainWindow::refreshPaneThemes()
                                            surfaces.inputs.foreground);
         display->rehighlight();
     }
-    for (Editor* editor : splitPaneEditors()) {
+    for (Editor* editor : m_workspace->splitPaneEditors()) {
         editor->setThemeSurfaceColor(surfaces.editorAndLists.background,
                                      surfaces.result.background);
         applyEditorCompletionAppearance(editor, surfaces);
@@ -3011,7 +1408,7 @@ void MainWindow::applyDockTabBarAppearance()
     StartupDiagnostics::AppearanceScope timing("Apply dock tab bar appearance", this);
     const GeneratedThemeSurfaces tabSurfaces = generatedSurfaceColors(m_settings);
     for (QTabBar* tabBar : findChildren<QTabBar*>()) {
-        if (m_tabBarDisplays.contains(tabBar))
+        if (m_workspace->tabBarDisplays.contains(tabBar))
             continue;
         DockAppearance::applyToTabBar(this, tabBar, tabSurfaces,
                                       m_settings->dockAppearance == Settings::DockAppearanceSystem);
@@ -3312,13 +1709,13 @@ void MainWindow::writeThemeRuntimeDiagnosticsReport()
     appendDiagnosticRow(out,
                         QStringLiteral("MainSplitContainer"),
                         debugColorName(surfaces.window.background),
-                        paletteColorName(m_widgets.splitContainer, QPalette::Window),
+                        paletteColorName(m_workspace->splitContainer, QPalette::Window),
                         QStringLiteral("(n/a)"),
-                        grabbedCenterColorName(m_widgets.splitContainer),
-                        shortStyleSheet(m_widgets.splitContainer));
+                        grabbedCenterColorName(m_workspace->splitContainer),
+                        shortStyleSheet(m_workspace->splitContainer));
 
     int displayIndex = 0;
-    for (ResultDisplay* display : splitPaneDisplays()) {
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays()) {
         ++displayIndex;
         QWidget* page = display ? display->parentWidget() : nullptr;
         QWidget* stack = page ? page->parentWidget() : nullptr;
@@ -3363,7 +1760,7 @@ void MainWindow::writeThemeRuntimeDiagnosticsReport()
     }
 
     int editorIndex = 0;
-    for (Editor* editor : splitPaneEditors()) {
+    for (Editor* editor : m_workspace->splitPaneEditors()) {
         ++editorIndex;
         appendDiagnosticRow(out,
                             QStringLiteral("Editor %1").arg(editorIndex),
@@ -3428,49 +1825,6 @@ void MainWindow::writeThemeRuntimeDiagnosticsReport()
     file.close();
 }
 
-void MainWindow::captureVisibleSessionViewports()
-{
-    for (ResultDisplay* display : splitPaneDisplays()) {
-        if (display == nullptr)
-            continue;
-
-        QString sessionName = m_paneSessionNames.value(display);
-        if (sessionName.isEmpty() && display->session() != nullptr)
-            sessionName = display->session()->name();
-        if (sessionName.isEmpty())
-            continue;
-
-        m_sessionViewportAnchors.insert(sessionName, display->viewportTopAnchor());
-        QScrollBar* bar = display->verticalScrollBar();
-        const int scrollValue = bar->value() == bar->maximum()
-            ? (std::numeric_limits<int>::max)()
-            : bar->value();
-        m_sessionScrollValues.insert(sessionName, scrollValue);
-    }
-}
-
-void MainWindow::restoreVisibleSessionViewports()
-{
-    StartupDiagnostics::Scope timing("Restore visible history viewports");
-    for (ResultDisplay* display : splitPaneDisplays()) {
-        if (display == nullptr)
-            continue;
-
-        QString sessionName = m_paneSessionNames.value(display);
-        if (sessionName.isEmpty() && display->session() != nullptr)
-            sessionName = display->session()->name();
-        if (sessionName.isEmpty())
-            continue;
-
-        const QPair<int, int> anchor = m_sessionViewportAnchors.value(sessionName, qMakePair(-1, 0));
-        const int scrollValue = m_sessionScrollValues.value(sessionName, -1);
-        if (anchor.first >= 0)
-            display->restoreViewportTopAnchor(anchor);
-        if (scrollValue >= 0)
-            display->restoreScrollValue(scrollValue);
-    }
-}
-
 void MainWindow::createBitField() {
     StartupDiagnostics::Scope timing("Create bitfield dock");
     if (m_dockLayout->docks.bitField) {
@@ -3491,7 +1845,7 @@ void MainWindow::createBitField() {
     m_widgets.bitField = m_dockLayout->docks.bitField->widget();
 
     addTabifiedDock(m_dockLayout->docks.bitField, false, Qt::BottomDockWidgetArea);
-    m_widgets.display->verticalScrollBar()->setValue(m_widgets.display->verticalScrollBar()->maximum());
+    m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
     connect(m_widgets.bitField, SIGNAL(bitsChanged(const QString&)), SLOT(handleBitsChanged(const QString&)));
     m_settings->bitfieldVisible = true;
 }
@@ -3568,123 +1922,123 @@ void MainWindow::createKeypad()
 void MainWindow::createFixedConnections()
 {
     StartupDiagnostics::Scope timing("Connect UI signals");
-    ResultDisplay* initialDisplay = m_widgets.display;
-    Editor* initialEditor = m_widgets.editor;
+    ResultDisplay* initialDisplay = m_workspace->activeDisplay;
+    Editor* initialEditor = m_workspace->activeEditor;
     connect(initialEditor, &Editor::textChanged, this, [this, initialDisplay, initialEditor]() {
-        if (initialEditor == m_widgets.editor
+        if (initialEditor == m_workspace->activeEditor
             || initialEditor->hasFocus()
             || initialEditor->viewport()->hasFocus()) {
-            setActiveEditorDisplayPane(initialDisplay, initialEditor);
+            m_workspace->setActiveEditorDisplayPane(initialDisplay, initialEditor);
         }
     });
     connect(initialEditor, &Editor::selectionChanged, this, [this, initialDisplay, initialEditor]() {
-        setActiveEditorDisplayPane(initialDisplay, initialEditor);
+        m_workspace->setActiveEditorDisplayPane(initialDisplay, initialEditor);
     });
     connect(initialDisplay, &ResultDisplay::clicked, this, [this, initialDisplay, initialEditor]() {
-        setActiveEditorDisplayPane(initialDisplay, initialEditor, true);
+        m_workspace->setActiveEditorDisplayPane(initialDisplay, initialEditor, true);
     });
     connect(initialDisplay, &ResultDisplay::selectionChanged, this, [this, initialDisplay, initialEditor]() {
-        setActiveEditorDisplayPane(initialDisplay, initialEditor, true);
+        m_workspace->setActiveEditorDisplayPane(initialDisplay, initialEditor, true);
     });
     connect(this, &MainWindow::colorSchemeChanged, this, &MainWindow::updateSplitterStyleSheet);
     connect(this, &MainWindow::colorSchemeChanged, this, &MainWindow::applyThemeSurfacePalette);
     connect(this, &MainWindow::colorSchemeChanged, this, &MainWindow::refreshPaneThemes);
     connectMenuActions();
 
-    connect(m_widgets.editor, &Editor::autoCalcDisabled, this, [this]() {
-        if (sender() == m_widgets.editor)
+    connect(m_workspace->activeEditor, &Editor::autoCalcDisabled, this, [this]() {
+        if (sender() == m_workspace->activeEditor)
             hideStateLabel();
     });
-    connect(m_widgets.editor, SIGNAL(autoCalcMessageAvailable(const QString&)), SLOT(handleAutoCalcMessageAvailable(const QString&)));
-    connect(m_widgets.editor, SIGNAL(autoCalcQuantityAvailable(const Quantity&)), SLOT(handleAutoCalcQuantityAvailable(const Quantity&)));
-    connect(m_widgets.editor, SIGNAL(returnPressed()), SLOT(evaluateEditorExpression()));
-    connect(m_widgets.editor, SIGNAL(escapePressed()), SLOT(handleEditorEscapePressed()));
-    connect(m_widgets.editor, SIGNAL(shiftDownPressed()), SLOT(decreaseDisplayFontPointSize()));
-    connect(m_widgets.editor, SIGNAL(shiftUpPressed()), SLOT(increaseDisplayFontPointSize()));
-    connect(m_widgets.editor, SIGNAL(controlPageUpPressed()), m_widgets.display, SLOT(scrollToTop()));
-    connect(m_widgets.editor, SIGNAL(controlPageDownPressed()), m_widgets.display, SLOT(scrollToBottom()));
-    connect(m_widgets.editor, SIGNAL(shiftPageUpPressed()), m_widgets.display, SLOT(scrollLineUp()));
-    connect(m_widgets.editor, SIGNAL(shiftPageDownPressed()), m_widgets.display, SLOT(scrollLineDown()));
-    connect(m_widgets.editor, SIGNAL(pageUpPressed()), m_widgets.display, SLOT(scrollPageUp()));
-    connect(m_widgets.editor, SIGNAL(pageDownPressed()), m_widgets.display, SLOT(scrollPageDown()));
+    connect(m_workspace->activeEditor, SIGNAL(autoCalcMessageAvailable(const QString&)), SLOT(handleAutoCalcMessageAvailable(const QString&)));
+    connect(m_workspace->activeEditor, SIGNAL(autoCalcQuantityAvailable(const Quantity&)), SLOT(handleAutoCalcQuantityAvailable(const Quantity&)));
+    connect(m_workspace->activeEditor, SIGNAL(returnPressed()), SLOT(evaluateEditorExpression()));
+    connect(m_workspace->activeEditor, SIGNAL(escapePressed()), SLOT(handleEditorEscapePressed()));
+    connect(m_workspace->activeEditor, SIGNAL(shiftDownPressed()), SLOT(decreaseDisplayFontPointSize()));
+    connect(m_workspace->activeEditor, SIGNAL(shiftUpPressed()), SLOT(increaseDisplayFontPointSize()));
+    connect(m_workspace->activeEditor, SIGNAL(controlPageUpPressed()), m_workspace->activeDisplay, SLOT(scrollToTop()));
+    connect(m_workspace->activeEditor, SIGNAL(controlPageDownPressed()), m_workspace->activeDisplay, SLOT(scrollToBottom()));
+    connect(m_workspace->activeEditor, SIGNAL(shiftPageUpPressed()), m_workspace->activeDisplay, SLOT(scrollLineUp()));
+    connect(m_workspace->activeEditor, SIGNAL(shiftPageDownPressed()), m_workspace->activeDisplay, SLOT(scrollLineDown()));
+    connect(m_workspace->activeEditor, SIGNAL(pageUpPressed()), m_workspace->activeDisplay, SLOT(scrollPageUp()));
+    connect(m_workspace->activeEditor, SIGNAL(pageDownPressed()), m_workspace->activeDisplay, SLOT(scrollPageDown()));
     connect(initialEditor, &Editor::textChanged, this, [this, initialEditor]() {
-        if (initialEditor == m_widgets.editor
+        if (initialEditor == m_workspace->activeEditor
             || initialEditor->hasFocus()
             || initialEditor->viewport()->hasFocus()) {
             handleEditorTextChange();
         }
     });
-    connect(m_widgets.editor, SIGNAL(copyAvailable(bool)), SLOT(handleCopyAvailable(bool)));
+    connect(m_workspace->activeEditor, SIGNAL(copyAvailable(bool)), SLOT(handleCopyAvailable(bool)));
     connect(initialEditor, &Editor::undoAvailable, this, &MainWindow::syncEditMenuActionState);
     connect(initialEditor, &Editor::redoAvailable, this, &MainWindow::syncEditMenuActionState);
-    connect(m_widgets.editor, SIGNAL(copySequencePressed()), SLOT(copy()));
-    connect(m_widgets.editor, SIGNAL(selectionChanged()), SLOT(handleEditorSelectionChange()));
-    connect(this, SIGNAL(historyChanged()), m_widgets.editor, SLOT(updateHistory()));
+    connect(m_workspace->activeEditor, SIGNAL(copySequencePressed()), SLOT(copy()));
+    connect(m_workspace->activeEditor, SIGNAL(selectionChanged()), SLOT(handleEditorSelectionChange()));
+    connect(this, SIGNAL(historyChanged()), m_workspace->activeEditor, SLOT(updateHistory()));
 
-    connect(m_widgets.display, SIGNAL(copyAvailable(bool)), SLOT(handleCopyAvailable(bool)));
-    connect(m_widgets.display, SIGNAL(clicked()), SLOT(hideStateLabel()));
-    connect(m_widgets.display, SIGNAL(expressionSelected(const QString&)), SLOT(insertHistoryExpressionIntoEditor(const QString&)));
-    connect(m_widgets.display, SIGNAL(editHistoryEntryRequested(int)), SLOT(startHistoryEntryEdit(int)));
-    connect(m_widgets.display, SIGNAL(editHistoryEntryContextRequested(int)), SLOT(editHistoryEntryContext(int)));
-    connect(m_widgets.display, SIGNAL(cancelHistoryEditRequested()), SLOT(cancelHistoryEntryEdit()));
-    connect(m_widgets.display, SIGNAL(removeHistoryEntryRequested(int)), SLOT(removeHistoryEntryAt(int)));
-    connect(m_widgets.display, SIGNAL(removeHistoryEntriesAboveRequested(int)), SLOT(removeHistoryEntriesAbove(int)));
-    connect(m_widgets.display, SIGNAL(removeHistoryEntriesBelowRequested(int)), SLOT(removeHistoryEntriesBelow(int)));
-    connect(m_widgets.display, SIGNAL(newSessionRequested()), SLOT(showNewSessionDialog()));
-    connect(m_widgets.display, &ResultDisplay::newPrivateSessionRequested, this, &MainWindow::showNewPrivateSession);
-    connect(m_widgets.display, &ResultDisplay::convertSessionPrivacyRequested, this, &MainWindow::convertSessionPrivacy);
-    connect(m_widgets.display, SIGNAL(openSessionRequested()), SLOT(showOpenSessionDialog()));
-    connect(m_widgets.display, SIGNAL(importSessionRequested()), SLOT(showSessionImportDialog()));
-    connect(m_widgets.display, SIGNAL(exportSessionJsonRequested()), SLOT(exportJson()));
-    connect(m_widgets.display, SIGNAL(exportSessionPlainTextRequested()), SLOT(exportPlainText()));
-    connect(m_widgets.display, SIGNAL(exportSessionHtmlRequested()), SLOT(exportHtml()));
-    connect(m_widgets.display, &ResultDisplay::exportSessionMathMlRequested, this,
-            [this, display = m_widgets.display](bool useCurrentTheme) {
+    connect(m_workspace->activeDisplay, SIGNAL(copyAvailable(bool)), SLOT(handleCopyAvailable(bool)));
+    connect(m_workspace->activeDisplay, SIGNAL(clicked()), SLOT(hideStateLabel()));
+    connect(m_workspace->activeDisplay, SIGNAL(expressionSelected(const QString&)), SLOT(insertHistoryExpressionIntoEditor(const QString&)));
+    connect(m_workspace->activeDisplay, SIGNAL(editHistoryEntryRequested(int)), SLOT(startHistoryEntryEdit(int)));
+    connect(m_workspace->activeDisplay, SIGNAL(editHistoryEntryContextRequested(int)), SLOT(editHistoryEntryContext(int)));
+    connect(m_workspace->activeDisplay, SIGNAL(cancelHistoryEditRequested()), SLOT(cancelHistoryEntryEdit()));
+    connect(m_workspace->activeDisplay, SIGNAL(removeHistoryEntryRequested(int)), SLOT(removeHistoryEntryAt(int)));
+    connect(m_workspace->activeDisplay, SIGNAL(removeHistoryEntriesAboveRequested(int)), SLOT(removeHistoryEntriesAbove(int)));
+    connect(m_workspace->activeDisplay, SIGNAL(removeHistoryEntriesBelowRequested(int)), SLOT(removeHistoryEntriesBelow(int)));
+    connect(m_workspace->activeDisplay, SIGNAL(newSessionRequested()), SLOT(showNewSessionDialog()));
+    connect(m_workspace->activeDisplay, &ResultDisplay::newPrivateSessionRequested, this, &MainWindow::showNewPrivateSession);
+    connect(m_workspace->activeDisplay, &ResultDisplay::convertSessionPrivacyRequested, this, &MainWindow::convertSessionPrivacy);
+    connect(m_workspace->activeDisplay, SIGNAL(openSessionRequested()), SLOT(showOpenSessionDialog()));
+    connect(m_workspace->activeDisplay, SIGNAL(importSessionRequested()), SLOT(showSessionImportDialog()));
+    connect(m_workspace->activeDisplay, SIGNAL(exportSessionJsonRequested()), SLOT(exportJson()));
+    connect(m_workspace->activeDisplay, SIGNAL(exportSessionPlainTextRequested()), SLOT(exportPlainText()));
+    connect(m_workspace->activeDisplay, SIGNAL(exportSessionHtmlRequested()), SLOT(exportHtml()));
+    connect(m_workspace->activeDisplay, &ResultDisplay::exportSessionMathMlRequested, this,
+            [this, display = m_workspace->activeDisplay](bool useCurrentTheme) {
         exportMathMl(display, useCurrentTheme);
     });
-    connect(m_widgets.display, &ResultDisplay::exportSessionLatexRequested, this,
-            [this, display = m_widgets.display]() {
+    connect(m_workspace->activeDisplay, &ResultDisplay::exportSessionLatexRequested, this,
+            [this, display = m_workspace->activeDisplay]() {
         exportDocument(display, DocumentExport::Latex);
     });
-    connect(m_widgets.display, &ResultDisplay::exportSessionPdfRequested, this,
-            [this, display = m_widgets.display]() {
+    connect(m_workspace->activeDisplay, &ResultDisplay::exportSessionPdfRequested, this,
+            [this, display = m_workspace->activeDisplay]() {
         exportDocument(display, DocumentExport::Pdf);
     });
-    connect(m_widgets.display, SIGNAL(duplicateSessionRequested()), SLOT(showDuplicateSessionDialog()));
-    connect(m_widgets.display, SIGNAL(splitLeftRequested()), SLOT(splitActivePaneLeft()));
-    connect(m_widgets.display, SIGNAL(splitRightRequested()), SLOT(splitActivePaneRight()));
-    connect(m_widgets.display, SIGNAL(splitUpRequested()), SLOT(splitActivePaneUp()));
-    connect(m_widgets.display, SIGNAL(splitDownRequested()), SLOT(splitActivePaneDown()));
-    connect(m_widgets.display, SIGNAL(renameSessionRequested()), SLOT(showRenameSessionDialog()));
-    connect(m_widgets.display, SIGNAL(clearSessionRequested()), SLOT(clearHistory()));
-    connect(m_widgets.display, SIGNAL(closeSessionRequested()), SLOT(closeCurrentSession()));
-    connect(m_widgets.display, SIGNAL(closePaneRequested()), SLOT(closeCurrentPane()));
-    connect(m_widgets.display, SIGNAL(deleteSessionRequested()), SLOT(deleteCurrentSession()));
-    connect(m_widgets.display, SIGNAL(loadedSessionsMenuRequested(const QPoint&)), SLOT(showLoadedSessionsMenu(const QPoint&)));
-    connect(m_widgets.display, SIGNAL(selectionChanged()), SLOT(handleDisplaySelectionChange()));
-    connect(m_widgets.display, SIGNAL(shiftWheelUp()), SLOT(increaseDisplayFontPointSize()));
-    connect(m_widgets.display, SIGNAL(shiftWheelDown()), SLOT(decreaseDisplayFontPointSize()));
-    connect(m_widgets.display, SIGNAL(controlWheelUp()), SLOT(increaseDisplayFontPointSize()));
-    connect(m_widgets.display, SIGNAL(controlWheelDown()), SLOT(decreaseDisplayFontPointSize()));
-    connect(m_widgets.display, SIGNAL(shiftControlWheelDown()), SLOT(decreaseOpacity()));
-    connect(m_widgets.display, SIGNAL(shiftControlWheelUp()), SLOT(increaseOpacity()));
-    connect(this, SIGNAL(historyChanged()), m_widgets.display, SLOT(refresh()));
+    connect(m_workspace->activeDisplay, SIGNAL(duplicateSessionRequested()), SLOT(showDuplicateSessionDialog()));
+    connect(m_workspace->activeDisplay, SIGNAL(splitLeftRequested()), SLOT(splitActivePaneLeft()));
+    connect(m_workspace->activeDisplay, SIGNAL(splitRightRequested()), SLOT(splitActivePaneRight()));
+    connect(m_workspace->activeDisplay, SIGNAL(splitUpRequested()), SLOT(splitActivePaneUp()));
+    connect(m_workspace->activeDisplay, SIGNAL(splitDownRequested()), SLOT(splitActivePaneDown()));
+    connect(m_workspace->activeDisplay, SIGNAL(renameSessionRequested()), SLOT(showRenameSessionDialog()));
+    connect(m_workspace->activeDisplay, SIGNAL(clearSessionRequested()), SLOT(clearHistory()));
+    connect(m_workspace->activeDisplay, SIGNAL(closeSessionRequested()), SLOT(closeCurrentSession()));
+    connect(m_workspace->activeDisplay, SIGNAL(closePaneRequested()), SLOT(closeCurrentPane()));
+    connect(m_workspace->activeDisplay, SIGNAL(deleteSessionRequested()), SLOT(deleteCurrentSession()));
+    connect(m_workspace->activeDisplay, SIGNAL(loadedSessionsMenuRequested(const QPoint&)), SLOT(showLoadedSessionsMenu(const QPoint&)));
+    connect(m_workspace->activeDisplay, SIGNAL(selectionChanged()), SLOT(handleDisplaySelectionChange()));
+    connect(m_workspace->activeDisplay, SIGNAL(shiftWheelUp()), SLOT(increaseDisplayFontPointSize()));
+    connect(m_workspace->activeDisplay, SIGNAL(shiftWheelDown()), SLOT(decreaseDisplayFontPointSize()));
+    connect(m_workspace->activeDisplay, SIGNAL(controlWheelUp()), SLOT(increaseDisplayFontPointSize()));
+    connect(m_workspace->activeDisplay, SIGNAL(controlWheelDown()), SLOT(decreaseDisplayFontPointSize()));
+    connect(m_workspace->activeDisplay, SIGNAL(shiftControlWheelDown()), SLOT(decreaseOpacity()));
+    connect(m_workspace->activeDisplay, SIGNAL(shiftControlWheelUp()), SLOT(increaseOpacity()));
+    connect(this, SIGNAL(historyChanged()), m_workspace->activeDisplay, SLOT(refresh()));
 
-    connect(this, SIGNAL(radixCharacterChanged()), m_widgets.display, SLOT(refresh()));
-    connect(this, SIGNAL(radixCharacterChanged()), m_widgets.editor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(angleUnitChanged()), m_widgets.editor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(complexNumbersChanged()), m_widgets.display, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(complexNumbersChanged()), m_widgets.editor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(resultFormatChanged()), m_widgets.display, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(resultFormatChanged()), m_widgets.editor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(resultPrecisionChanged()), m_widgets.display, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(resultPrecisionChanged()), m_widgets.editor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(resultRoundingModeChanged()), m_widgets.display, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(resultRoundingModeChanged()), m_widgets.editor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(colorSchemeChanged()), m_widgets.display, SLOT(rehighlight()));
-    connect(this, SIGNAL(colorSchemeChanged()), m_widgets.editor, SLOT(rehighlight()));
-    connect(this, SIGNAL(syntaxHighlightingChanged()), m_widgets.display, SLOT(rehighlight()));
-    connect(this, SIGNAL(syntaxHighlightingChanged()), m_widgets.editor, SLOT(rehighlight()));
+    connect(this, SIGNAL(radixCharacterChanged()), m_workspace->activeDisplay, SLOT(refresh()));
+    connect(this, SIGNAL(radixCharacterChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
+    connect(this, SIGNAL(angleUnitChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
+    connect(this, SIGNAL(complexNumbersChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
+    connect(this, SIGNAL(complexNumbersChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
+    connect(this, SIGNAL(resultFormatChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
+    connect(this, SIGNAL(resultFormatChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
+    connect(this, SIGNAL(resultPrecisionChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
+    connect(this, SIGNAL(resultPrecisionChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
+    connect(this, SIGNAL(resultRoundingModeChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
+    connect(this, SIGNAL(resultRoundingModeChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
+    connect(this, SIGNAL(colorSchemeChanged()), m_workspace->activeDisplay, SLOT(rehighlight()));
+    connect(this, SIGNAL(colorSchemeChanged()), m_workspace->activeEditor, SLOT(rehighlight()));
+    connect(this, SIGNAL(syntaxHighlightingChanged()), m_workspace->activeDisplay, SLOT(rehighlight()));
+    connect(this, SIGNAL(syntaxHighlightingChanged()), m_workspace->activeEditor, SLOT(rehighlight()));
 
     connect(m_controls->actions.settingsDisplayFont, SIGNAL(triggered()), SLOT(showFontDialog()));
     connect(m_controls->actions.settingsDisplayColorSchemeCustom, SIGNAL(triggered()), SLOT(showCustomThemeDialog()));
@@ -3930,13 +2284,13 @@ void MainWindow::applySettings(bool initializing)
 
     QFont font;
     font.fromString(m_settings->displayFont);
-    for (ResultDisplay* display : splitPaneDisplays())
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setFont(font);
-    for (Editor* editor : splitPaneEditors())
+    for (Editor* editor : m_workspace->splitPaneEditors())
         editor->setFont(font);
 
-    if (initializing && m_widgets.display != nullptr)
-        m_widgets.display->verticalScrollBar()->setValue(m_widgets.display->verticalScrollBar()->maximum());
+    if (initializing && m_workspace->activeDisplay != nullptr)
+        m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
 
     updateColorSchemeActionState();
     updateSplitterStyleSheet();
@@ -4044,9 +2398,9 @@ bool MainWindow::confirmAndResetAllSettings()
         if (window->m_widgets.manual)
             window->m_widgets.manual->resize(window->m_widgets.manual->defaultSize());
 
-        for (ResultDisplay* display : window->splitPaneDisplays())
+        for (ResultDisplay* display : window->m_workspace->splitPaneDisplays())
             display->setHoverHighlightEnabled(m_settings->hoverHighlightResults);
-        for (Editor* editor : window->splitPaneEditors()) {
+        for (Editor* editor : window->m_workspace->splitPaneEditors()) {
             editor->setAutoCalcEnabled(m_settings->autoCalc);
             editor->setAutoCompletionEnabled(m_settings->autoCompletion);
             editor->refreshAutoCalc();
@@ -4097,8 +2451,8 @@ void MainWindow::openManualPage(const QUrl& url)
 
 void MainWindow::showContextHelp()
 {
-    if (m_widgets.editor->hasFocus())
-        openManualPage(ManualServer::instance()->urlForKeyword(m_widgets.editor->getKeyword()));
+    if (m_workspace->activeEditor->hasFocus())
+        openManualPage(ManualServer::instance()->urlForKeyword(m_workspace->activeEditor->getKeyword()));
 }
 
 void MainWindow::checkInitialResultFormat()
@@ -4222,17 +2576,17 @@ void MainWindow::saveSettings()
     m_settings->keypadZoomPercent = defaultWindow->m_keypadZoomPercent;
     if (m_widgets.manual)
         m_settings->manualWindowGeometry = m_settings->windowPositionSave ? m_widgets.manual->saveGeometry() : QByteArray();
-    if (m_widgets.display != nullptr)
-        m_settings->displayFont = m_widgets.display->font().toString();
+    if (m_workspace->activeDisplay != nullptr)
+        m_settings->displayFont = m_workspace->activeDisplay->font().toString();
 
     m_settings->save();
 }
 
 void MainWindow::saveSession(QString & fname)
 {
-    captureEditorTextInCurrentSession();
+    m_workspace->captureEditorTextInCurrentSession();
     QJsonObject json;
-    m_session->serialize(json);
+    m_workspace->activeSession->serialize(json);
     SessionStore::writeSessionJsonToFile(json, fname);
 }
 
@@ -4252,33 +2606,33 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
                 continue;
 
             capturedWindows.insert(window);
-            window->captureVisibleSessionViewports();
+            window->m_workspace->captureVisibleSessionViewports();
         }
     }
 
     QStringList sessionNames;
-    for (ResultDisplay* display : splitPaneDisplays()) {
-        const QStringList names = paneSessionNames(display);
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays()) {
+        const QStringList names = m_workspace->paneSessionNames(display);
         for (const QString& name : names) {
             if (!name.isEmpty() && !sessionNames.contains(name, Qt::CaseInsensitive))
                 sessionNames.append(name);
         }
     }
     if (sessionNames.isEmpty())
-        sessionNames = m_loadedSessions.keys();
+        sessionNames = m_workspace->loadedSessions.keys();
     sessionNames.sort(Qt::CaseInsensitive);
 
     QJsonArray tabs;
-    const QString activePaneSessionName = m_widgets.display != nullptr
-        ? m_paneSessionNames.value(m_widgets.display)
+    const QString activePaneSessionName = m_workspace->activeDisplay != nullptr
+        ? m_workspace->currentTabs.value(m_workspace->activeDisplay)
         : QString();
     const QJsonObject activeEditorState = includeEditorState
-        ? editorState(editorForDisplay(m_widgets.display))
+        ? editorState(editorForDisplay(m_workspace->activeDisplay))
         : QJsonObject();
     for (const QString& name : sessionNames)
         tabs.append(sessionLayoutEntry(name,
-                                       m_sessionViewportAnchors.value(name, qMakePair(-1, 0)),
-                                       m_sessionScrollValues.value(name, -1),
+                                       m_workspace->viewportAnchors.value(name, qMakePair(-1, 0)),
+                                       m_workspace->scrollValues.value(name, -1),
                                        activeEditorState,
                                        includeEditorState && name.compare(activePaneSessionName, Qt::CaseInsensitive) == 0));
 
@@ -4313,16 +2667,16 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
         if (display == nullptr)
             return node;
 
-        const QString paneSessionName = m_paneSessionNames.value(display);
+        const QString paneSessionName = m_workspace->currentTabs.value(display);
         QJsonArray paneTabs;
-        const QStringList paneNames = paneSessionNames(display);
+        const QStringList paneNames = m_workspace->paneSessionNames(display);
         const QJsonObject paneEditorState = includeEditorState
             ? editorState(editorForDisplay(display))
             : QJsonObject();
         for (const QString& name : paneNames) {
             paneTabs.append(sessionLayoutEntry(name,
-                                               m_sessionViewportAnchors.value(name, qMakePair(-1, 0)),
-                                               m_sessionScrollValues.value(name, -1),
+                                               m_workspace->viewportAnchors.value(name, qMakePair(-1, 0)),
+                                               m_workspace->scrollValues.value(name, -1),
                                                paneEditorState,
                                                includeEditorState && name.compare(paneSessionName, Qt::CaseInsensitive) == 0));
         }
@@ -4334,14 +2688,14 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
     };
 
     QJsonObject root;
-    const QList<ResultDisplay*> displays = splitPaneDisplays();
-    if (m_widgets.splitContainer != nullptr && displays.size() > 1) {
-        root = layoutNodeForWidget(m_widgets.splitContainer, layoutNodeForWidget);
-        root.insert(QStringLiteral("active"), m_session ? m_session->name() : QString());
+    const QList<ResultDisplay*> displays = m_workspace->splitPaneDisplays();
+    if (m_workspace->splitContainer != nullptr && displays.size() > 1) {
+        root = layoutNodeForWidget(m_workspace->splitContainer, layoutNodeForWidget);
+        root.insert(QStringLiteral("active"), m_workspace->activeSession ? m_workspace->activeSession->name() : QString());
         root.insert(QStringLiteral("tabs"), tabs);
     } else {
         root.insert(QStringLiteral("type"), QStringLiteral("tabs"));
-        root.insert(QStringLiteral("active"), m_session ? m_session->name() : QString());
+        root.insert(QStringLiteral("active"), m_workspace->activeSession ? m_workspace->activeSession->name() : QString());
         root.insert(QStringLiteral("tabs"), tabs);
     }
 
@@ -4350,7 +2704,7 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
     QSet<MainWindow*> uniqueWindows;
     for (const QPointer<MainWindow>& ptr : allMainWindows()) {
         MainWindow* windowObject = ptr.data();
-        if (windowObject == nullptr || windowObject->m_session == nullptr)
+        if (windowObject == nullptr || windowObject->m_workspace->activeSession == nullptr)
             continue;
         if (uniqueWindows.contains(windowObject))
             continue;
@@ -4358,25 +2712,25 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
 
         QJsonArray windowTabs;
         QStringList names;
-        for (ResultDisplay* display : windowObject->splitPaneDisplays()) {
-            for (const QString& name : windowObject->paneSessionNames(display)) {
+        for (ResultDisplay* display : windowObject->m_workspace->splitPaneDisplays()) {
+            for (const QString& name : windowObject->m_workspace->paneSessionNames(display)) {
                 if (!name.isEmpty() && !names.contains(name, Qt::CaseInsensitive))
                     names.append(name);
             }
         }
         if (names.isEmpty())
-            names = windowObject->m_loadedSessions.keys();
+            names = windowObject->m_workspace->loadedSessions.keys();
         names.sort(Qt::CaseInsensitive);
-        const QString windowActivePaneSessionName = windowObject->m_widgets.display != nullptr
-            ? windowObject->m_paneSessionNames.value(windowObject->m_widgets.display)
+        const QString windowActivePaneSessionName = windowObject->m_workspace->activeDisplay != nullptr
+            ? windowObject->m_workspace->currentTabs.value(windowObject->m_workspace->activeDisplay)
             : QString();
         const QJsonObject windowActiveEditorState = includeEditorState
-            ? editorState(editorForDisplay(windowObject->m_widgets.display))
+            ? editorState(editorForDisplay(windowObject->m_workspace->activeDisplay))
             : QJsonObject();
         for (const QString& name : names) {
             windowTabs.append(sessionLayoutEntry(name,
-                windowObject->m_sessionViewportAnchors.value(name, qMakePair(-1, 0)),
-                windowObject->m_sessionScrollValues.value(name, -1),
+                windowObject->m_workspace->viewportAnchors.value(name, qMakePair(-1, 0)),
+                windowObject->m_workspace->scrollValues.value(name, -1),
                 windowActiveEditorState,
                 includeEditorState && name.compare(windowActivePaneSessionName, Qt::CaseInsensitive) == 0));
         }
@@ -4406,16 +2760,16 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
             if (display == nullptr)
                 return node;
             node.insert(QStringLiteral("type"), QStringLiteral("pane"));
-            const QString paneSessionName = windowObject->m_paneSessionNames.value(display);
+            const QString paneSessionName = windowObject->m_workspace->currentTabs.value(display);
             node.insert(QStringLiteral("active"), paneSessionName);
             QJsonArray paneTabs;
             const QJsonObject paneEditorState = includeEditorState
                 ? editorState(editorForDisplay(display))
                 : QJsonObject();
-            for (const QString& name : windowObject->paneSessionNames(display)) {
+            for (const QString& name : windowObject->m_workspace->paneSessionNames(display)) {
                 paneTabs.append(sessionLayoutEntry(name,
-                    windowObject->m_sessionViewportAnchors.value(name, qMakePair(-1, 0)),
-                    windowObject->m_sessionScrollValues.value(name, -1),
+                    windowObject->m_workspace->viewportAnchors.value(name, qMakePair(-1, 0)),
+                    windowObject->m_workspace->scrollValues.value(name, -1),
                     paneEditorState,
                     includeEditorState && name.compare(paneSessionName, Qt::CaseInsensitive) == 0));
             }
@@ -4424,14 +2778,14 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
         };
 
         QJsonObject windowRoot;
-        const QList<ResultDisplay*> windowDisplays = windowObject->splitPaneDisplays();
-        if (windowObject->m_widgets.splitContainer != nullptr && windowDisplays.size() > 1) {
-            windowRoot = nodeForWidget(windowObject->m_widgets.splitContainer, nodeForWidget);
-            windowRoot.insert(QStringLiteral("active"), windowObject->m_session ? windowObject->m_session->name() : QString());
+        const QList<ResultDisplay*> windowDisplays = windowObject->m_workspace->splitPaneDisplays();
+        if (windowObject->m_workspace->splitContainer != nullptr && windowDisplays.size() > 1) {
+            windowRoot = nodeForWidget(windowObject->m_workspace->splitContainer, nodeForWidget);
+            windowRoot.insert(QStringLiteral("active"), windowObject->m_workspace->activeSession ? windowObject->m_workspace->activeSession->name() : QString());
             windowRoot.insert(QStringLiteral("tabs"), windowTabs);
         } else {
             windowRoot.insert(QStringLiteral("type"), QStringLiteral("tabs"));
-            windowRoot.insert(QStringLiteral("active"), windowObject->m_session ? windowObject->m_session->name() : QString());
+            windowRoot.insert(QStringLiteral("active"), windowObject->m_workspace->activeSession ? windowObject->m_workspace->activeSession->name() : QString());
             windowRoot.insert(QStringLiteral("tabs"), windowTabs);
         }
 
@@ -4475,7 +2829,7 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
     QSet<QString> privateNames;
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (window) {
-            for (Session* session : window->m_loadedSessions) {
+            for (Session* session : window->m_workspace->loadedSessions) {
                 if (session->isPrivate())
                     privateNames.insert(session->name());
             }
@@ -4507,9 +2861,9 @@ void MainWindow::openImportedSession(Session* session)
     if (m_sessionSavePending)
         flushPendingSessionSave();
 
-    const QString name = SessionStore::firstAvailableImportedSessionName(session->name(), m_loadedSessions);
+    const QString name = SessionStore::firstAvailableImportedSessionName(session->name(), m_workspace->loadedSessions);
     session->setName(name);
-    m_loadedSessions.insert(name, session);
+    m_workspace->loadedSessions.insert(name, session);
     updatePaneLoadedSessionCounts();
     applyUserDefinitions();
     activateSession(session);
@@ -4526,53 +2880,53 @@ void MainWindow::activateSession(Session* session)
         return;
 
     const bool previousSessionIsLoaded =
-        m_session != nullptr && m_loadedSessions.values().contains(m_session);
-    if (previousSessionIsLoaded && m_session != session) {
+        m_workspace->activeSession != nullptr && m_workspace->loadedSessions.values().contains(m_workspace->activeSession);
+    if (previousSessionIsLoaded && m_workspace->activeSession != session) {
         if (m_sessionSavePending)
             flushPendingSessionSave();
-        captureEditorTextInCurrentSession();
-        if (m_widgets.display != nullptr
-                && m_paneSessionNames.value(m_widgets.display) == m_session->name()) {
-            m_sessionViewportAnchors.insert(m_session->name(), m_widgets.display->viewportTopAnchor());
-            QScrollBar* bar = m_widgets.display->verticalScrollBar();
+        m_workspace->captureEditorTextInCurrentSession();
+        if (m_workspace->activeDisplay != nullptr
+                && m_workspace->currentTabs.value(m_workspace->activeDisplay) == m_workspace->activeSession->name()) {
+            m_workspace->viewportAnchors.insert(m_workspace->activeSession->name(), m_workspace->activeDisplay->viewportTopAnchor());
+            QScrollBar* bar = m_workspace->activeDisplay->verticalScrollBar();
             const int scrollValue = bar->value() == bar->maximum()
                 ? (std::numeric_limits<int>::max)()
                 : bar->value();
-            m_sessionScrollValues.insert(m_session->name(), scrollValue);
+            m_workspace->scrollValues.insert(m_workspace->activeSession->name(), scrollValue);
         }
     }
 
     const bool displayAlreadyShowsSession =
-        m_widgets.display != nullptr && m_widgets.display->session() == session;
+        m_workspace->activeDisplay != nullptr && m_workspace->activeDisplay->session() == session;
 
-    m_session = session;
-    m_evaluator = m_session->evaluator();
+    m_workspace->activeSession = session;
+    m_evaluator = m_workspace->activeSession->evaluator();
     m_evaluator->initializeBuiltInVariables();
-    if (m_widgets.display != nullptr)
-        m_widgets.display->setSession(m_session);
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->setSession(m_session);
+    if (m_workspace->activeDisplay != nullptr)
+        m_workspace->activeDisplay->setSession(m_workspace->activeSession);
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->setSession(m_workspace->activeSession);
     if (m_dockLayout->docks.history)
-        m_dockLayout->docks.history->widget()->setSession(m_session);
+        m_dockLayout->docks.history->widget()->setSession(m_workspace->activeSession);
     if (m_dockLayout->docks.variables)
         m_dockLayout->docks.variables->widget()->setEvaluator(m_evaluator);
     if (m_dockLayout->docks.userFunctions)
         m_dockLayout->docks.userFunctions->widget()->setEvaluator(m_evaluator);
     if (m_dockLayout->docks.userUnits)
         m_dockLayout->docks.userUnits->widget()->setEvaluator(m_evaluator);
-    if (m_widgets.display != nullptr)
-        addSessionToActivePane(m_session->name());
+    if (m_workspace->activeDisplay != nullptr)
+        addSessionToActivePane(m_workspace->activeSession->name());
     m_pendingHistoryEditIndex = -1;
-    if (m_widgets.display != nullptr)
-        m_widgets.display->setEditingHistoryIndex(-1);
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->setHistoryArrowNavigationEnabled(true);
+    if (m_workspace->activeDisplay != nullptr)
+        m_workspace->activeDisplay->setEditingHistoryIndex(-1);
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->setHistoryArrowNavigationEnabled(true);
     if (!displayAlreadyShowsSession)
         restoreEditorTextFromCurrentSession();
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->updateHistory();
-    if (m_widgets.display != nullptr && !displayAlreadyShowsSession)
-        m_widgets.display->refresh();
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->updateHistory();
+    if (m_workspace->activeDisplay != nullptr && !displayAlreadyShowsSession)
+        m_workspace->activeDisplay->refresh();
     if (m_dockLayout->docks.history)
         m_dockLayout->docks.history->widget()->updateHistory();
     emit variablesChanged();
@@ -4583,67 +2937,49 @@ void MainWindow::activateSession(Session* session)
         emit functionsChanged();
         emit unitsChanged();
     });
-    if (m_widgets.display == nullptr) {
-        m_conditions.autoAns = !m_session->historyIsEmpty();
+    if (m_workspace->activeDisplay == nullptr) {
+        m_conditions.autoAns = !m_workspace->activeSession->historyIsEmpty();
         updatePaneEditorCursorVisibility();
         return;
     }
 
-    m_widgets.display->viewport()->update();
+    m_workspace->activeDisplay->viewport()->update();
     if (!displayAlreadyShowsSession) {
-        const QPair<int, int> anchor = m_sessionViewportAnchors.value(m_session->name(), qMakePair(-1, 0));
-        const int scrollValue = m_sessionScrollValues.value(m_session->name(), -1);
+        const QPair<int, int> anchor = m_workspace->viewportAnchors.value(m_workspace->activeSession->name(), qMakePair(-1, 0));
+        const int scrollValue = m_workspace->scrollValues.value(m_workspace->activeSession->name(), -1);
         if (anchor.first >= 0) {
-            m_widgets.display->restoreViewportTopAnchor(anchor);
+            m_workspace->activeDisplay->restoreViewportTopAnchor(anchor);
             QTimer::singleShot(0, this, [this, anchor]() {
-                m_widgets.display->restoreViewportTopAnchor(anchor);
+                m_workspace->activeDisplay->restoreViewportTopAnchor(anchor);
             });
         }
         if (scrollValue >= 0) {
-            m_widgets.display->restoreScrollValue(scrollValue);
+            m_workspace->activeDisplay->restoreScrollValue(scrollValue);
             QTimer::singleShot(0, this, [this, scrollValue]() {
-                m_widgets.display->restoreScrollValue(scrollValue);
+                m_workspace->activeDisplay->restoreScrollValue(scrollValue);
             });
         }
     }
-    m_conditions.autoAns = !m_session->historyIsEmpty();
+    m_conditions.autoAns = !m_workspace->activeSession->historyIsEmpty();
     updatePaneEditorCursorVisibility();
-}
-
-void MainWindow::captureEditorTextInCurrentSession()
-{
-    if (m_widgets.editor == nullptr)
-        return;
-
-    Session* session = nullptr;
-    if (m_widgets.display != nullptr) {
-        const QString paneSessionName = m_paneSessionNames.value(m_widgets.display);
-        session = m_loadedSessions.value(paneSessionName, nullptr);
-    }
-    if (session == nullptr)
-        session = m_session;
-    if (session == nullptr)
-        return;
-
-    session->setEditorText(m_widgets.editor->text());
 }
 
 void MainWindow::restoreEditorTextFromCurrentSession()
 {
-    if (m_session == nullptr || m_widgets.editor == nullptr)
+    if (m_workspace->activeSession == nullptr || m_workspace->activeEditor == nullptr)
         return;
 
-    m_widgets.editor->setText(m_session->editorText());
-    m_widgets.editor->setCursorPosition(m_widgets.editor->text().size());
-    if (m_widgets.editor->text().trimmed().isEmpty() && m_widgets.bitField)
+    m_workspace->activeEditor->setText(m_workspace->activeSession->editorText());
+    m_workspace->activeEditor->setCursorPosition(m_workspace->activeEditor->text().size());
+    if (m_workspace->activeEditor->text().trimmed().isEmpty() && m_widgets.bitField)
         m_widgets.bitField->clear();
     else
-        m_widgets.editor->refreshAutoCalc();
+        m_workspace->activeEditor->refreshAutoCalc();
     QTimer::singleShot(0, this, [this]() {
-        if (m_widgets.editor)
-            m_widgets.editor->refreshAutoCalc();
+        if (m_workspace->activeEditor)
+            m_workspace->activeEditor->refreshAutoCalc();
     });
-    m_widgets.editor->setFocus();
+    m_workspace->activeEditor->setFocus();
 }
 
 void MainWindow::initializeApplicationStyle()
@@ -4658,6 +2994,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
     : QMainWindow()
     , m_controls(std::make_unique<MainWindowControls>(*this))
     , m_dockLayout(std::make_unique<MainWindowDockLayout>(*this))
+    , m_workspace(std::make_unique<MainWindowWorkspace>(*this))
     , m_restorePreviousSessionOnStartup(restorePreviousSession)
     , m_sessionRestorePending(restorePreviousSession)
 {
@@ -4676,12 +3013,12 @@ MainWindow::MainWindow(bool restorePreviousSession)
     windowIds().insert(objectName(), QPointer<MainWindow>(this));
 
     timing.next("Create initial session and evaluator");
-    m_session = new Session();
-    m_session->setName(SessionStore::firstAvailableUntitledSessionName(m_loadedSessions));
-    m_loadedSessions.insert(m_session->name(), m_session);
+    m_workspace->activeSession = new Session();
+    m_workspace->activeSession->setName(SessionStore::firstAvailableUntitledSessionName(m_workspace->loadedSessions));
+    m_workspace->loadedSessions.insert(m_workspace->activeSession->name(), m_workspace->activeSession);
     timing.next("Load constants repository");
     m_constants = Constants::instance();
-    m_evaluator = m_session->evaluator();
+    m_evaluator = m_workspace->activeSession->evaluator();
     timing.next("Load functions repository");
     m_functions = FunctionRepo::instance();
     m_evaluator->initializeBuiltInVariables();
@@ -4735,7 +3072,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
     m_controls->status.resultPrecisionLabel = 0;
     m_controls->status.angleUnitSeparator = 0;
 
-    m_copyWidget = 0;
+    m_workspace->copyWidget = 0;
     m_pendingHistoryEditIndex = -1;
     m_shutdownStateSaved = false;
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
@@ -4786,7 +3123,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
     DockChrome::install();
     updatePaneLoadedSessionCounts();
     // Set the initial focus after parenting the editor and restoring the docks.
-    m_widgets.editor->setFocus(Qt::OtherFocusReason);
+    m_workspace->activeEditor->setFocus(Qt::OtherFocusReason);
 
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
     timing.next("Initialize update checker");
@@ -4823,8 +3160,6 @@ MainWindow::~MainWindow()
         deleteUnitsDock();
     if (m_dockLayout->docks.history)
         deleteHistoryDock();
-    qDeleteAll(m_loadedSessions);
-    m_session = nullptr;
 }
 
 void MainWindow::showAboutDialog()
@@ -4846,9 +3181,9 @@ void MainWindow::showDiagnosticsDialog()
     for (const auto& pointer : allMainWindows()) {
         if (MainWindow* window = pointer.data()) {
             ++windows;
-            panes += window->splitPaneDisplays().size();
-            sessions += window->m_loadedSessions.size();
-            for (const Session* session : window->m_loadedSessions) {
+            panes += window->m_workspace->splitPaneDisplays().size();
+            sessions += window->m_workspace->loadedSessions.size();
+            for (const Session* session : window->m_workspace->loadedSessions) {
                 // Reporting must not read files that are not open yet.
                 if (session->hasDeferredFile()) {
                     ++unreadSessions;
@@ -4873,7 +3208,7 @@ void MainWindow::showDiagnosticsDialog()
 
 void MainWindow::clearHistory()
 {
-    if (m_session->historyIsEmpty() && m_widgets.editor->text().isEmpty())
+    if (m_workspace->activeSession->historyIsEmpty() && m_workspace->activeEditor->text().isEmpty())
         return;
 
     if (!m_settings->skipClearSessionConfirmation) {
@@ -4891,10 +3226,10 @@ void MainWindow::clearHistory()
             return;
     }
 
-    m_session->clearHistory();
+    m_workspace->activeSession->clearHistory();
     m_pendingHistoryEditIndex = -1;
-    m_widgets.display->setEditingHistoryIndex(-1);
-    m_widgets.editor->setHistoryArrowNavigationEnabled(true);
+    m_workspace->activeDisplay->setEditingHistoryIndex(-1);
+    m_workspace->activeEditor->setHistoryArrowNavigationEnabled(true);
     clearEditorAndBitfield();
     emit historyChanged();
 
@@ -4904,11 +3239,11 @@ void MainWindow::clearHistory()
 
 void MainWindow::clearSession()
 {
-    if (m_session->historyIsEmpty()
-            && m_session->variablesToList().isEmpty()
-            && m_session->UserFunctionsToList().isEmpty()
-            && m_session->userUnitsToList().isEmpty()
-            && m_widgets.editor->text().isEmpty()) {
+    if (m_workspace->activeSession->historyIsEmpty()
+            && m_workspace->activeSession->variablesToList().isEmpty()
+            && m_workspace->activeSession->UserFunctionsToList().isEmpty()
+            && m_workspace->activeSession->userUnitsToList().isEmpty()
+            && m_workspace->activeEditor->text().isEmpty()) {
         return;
     }
 
@@ -4927,13 +3262,13 @@ void MainWindow::clearSession()
             return;
     }
 
-    m_session->clearHistory();
-    m_session->clearVariables();
-    m_session->clearUserFunctions();
-    m_session->clearUserUnits();
+    m_workspace->activeSession->clearHistory();
+    m_workspace->activeSession->clearVariables();
+    m_workspace->activeSession->clearUserFunctions();
+    m_workspace->activeSession->clearUserUnits();
     m_pendingHistoryEditIndex = -1;
-    m_widgets.display->setEditingHistoryIndex(-1);
-    m_widgets.editor->setHistoryArrowNavigationEnabled(true);
+    m_workspace->activeDisplay->setEditingHistoryIndex(-1);
+    m_workspace->activeEditor->setHistoryArrowNavigationEnabled(true);
     clearEditorAndBitfield();
     m_evaluator->initializeBuiltInVariables();
     applyUserDefinitions();
@@ -4957,7 +3292,7 @@ QString MainWindow::firstAvailableSessionNameAcrossWindows(bool privateSession) 
     QHash<QString, Session*> sessions;
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (window) {
-            for (auto it = window->m_loadedSessions.constBegin(); it != window->m_loadedSessions.constEnd(); ++it)
+            for (auto it = window->m_workspace->loadedSessions.constBegin(); it != window->m_workspace->loadedSessions.constEnd(); ++it)
                 sessions.insert(it.key(), it.value());
         }
     }
@@ -4976,7 +3311,7 @@ void MainWindow::showNewPrivateSession()
     Session* session = new Session();
     session->setPrivate(true);
     session->setName(firstAvailableSessionNameAcrossWindows(true));
-    m_loadedSessions.insert(session->name(), session);
+    m_workspace->loadedSessions.insert(session->name(), session);
     applyUserDefinitions();
     activateSession(session);
     // Startup must keep the saved workspace intact while other windows restore.
@@ -4991,15 +3326,15 @@ void MainWindow::finishStartupSessionRestore(bool restoredSession)
     if (!restoredSession)
         refreshPaneThemes();
     if (m_startupPrivateTabPending) {
-        const bool emptyUntitledSession = SessionStore::untitledSessionNumber(m_session->name()) > 0
-            && !sessionHasPersistableContent(m_session)
-            && m_widgets.editor->text().trimmed().isEmpty();
+        const bool emptyUntitledSession = SessionStore::untitledSessionNumber(m_workspace->activeSession->name()) > 0
+            && !sessionHasPersistableContent(m_workspace->activeSession)
+            && m_workspace->activeEditor->text().trimmed().isEmpty();
         if (restoredSession && !emptyUntitledSession) {
             showNewPrivateSession();
         } else {
             // Reuse a blank tab instead of opening an extra empty ordinary session.
-            m_session->setPrivate(true);
-            renameLoadedSession(m_session, firstAvailableSessionNameAcrossWindows(true));
+            m_workspace->activeSession->setPrivate(true);
+            renameLoadedSession(m_workspace->activeSession, firstAvailableSessionNameAcrossWindows(true));
             applyUserDefinitions();
         }
         m_startupPrivateTabPending = false;
@@ -5013,9 +3348,9 @@ void MainWindow::finishStartupSessionRestore(bool restoredSession)
     {
         StartupDiagnostics::Scope focusTiming("Restore startup editor focus");
         if (isActiveWindow())
-            setActiveEditorDisplayPane(m_widgets.display, m_widgets.editor, true);
+            m_workspace->setActiveEditorDisplayPane(m_workspace->activeDisplay, m_workspace->activeEditor, true);
         else
-            m_widgets.editor->setFocus(Qt::OtherFocusReason);
+            m_workspace->activeEditor->setFocus(Qt::OtherFocusReason);
     }
     m_sessionRestorePending = false;
     if (m_showAfterSessionRestore)
@@ -5061,11 +3396,11 @@ void MainWindow::showWhenReady()
     if (preserveStartupFocus && primaryMainWindow()) {
         MainWindow* startupWindow = primaryMainWindow();
         QTimer::singleShot(0, startupWindow, [startupWindow]() {
-            if (!startupWindow->m_session || !startupWindow->m_session->isPrivate())
+            if (!startupWindow->m_workspace->activeSession || !startupWindow->m_workspace->activeSession->isPrivate())
                 return;
             startupWindow->raise();
             startupWindow->activateWindow();
-            startupWindow->m_widgets.editor->setFocus();
+            startupWindow->m_workspace->activeEditor->setFocus();
         });
     }
 }
@@ -5085,23 +3420,23 @@ void MainWindow::renameLoadedSession(Session* session, const QString& name)
         if (!window)
             continue;
         // Old reopen snapshots must not bring back the session's saved identity.
-        for (int i = window->m_closedSessionTabs.size() - 1; i >= 0; --i) {
-            if (window->m_closedSessionTabs.at(i).name == originalName)
-                window->m_closedSessionTabs.removeAt(i);
+        for (int i = window->m_workspace->closedSessionTabs.size() - 1; i >= 0; --i) {
+            if (window->m_workspace->closedSessionTabs.at(i).name == originalName)
+                window->m_workspace->closedSessionTabs.removeAt(i);
         }
-        if (window->m_loadedSessions.value(originalName) != session)
+        if (window->m_workspace->loadedSessions.value(originalName) != session)
             continue;
-        window->m_loadedSessions.remove(originalName);
-        window->m_loadedSessions.insert(name, session);
-        if (window->m_sessionViewportAnchors.contains(originalName))
-            window->m_sessionViewportAnchors.insert(name, window->m_sessionViewportAnchors.take(originalName));
-        if (window->m_sessionScrollValues.contains(originalName))
-            window->m_sessionScrollValues.insert(name, window->m_sessionScrollValues.take(originalName));
-        for (QString& paneName : window->m_paneSessionNames) {
+        window->m_workspace->loadedSessions.remove(originalName);
+        window->m_workspace->loadedSessions.insert(name, session);
+        if (window->m_workspace->viewportAnchors.contains(originalName))
+            window->m_workspace->viewportAnchors.insert(name, window->m_workspace->viewportAnchors.take(originalName));
+        if (window->m_workspace->scrollValues.contains(originalName))
+            window->m_workspace->scrollValues.insert(name, window->m_workspace->scrollValues.take(originalName));
+        for (QString& paneName : window->m_workspace->currentTabs) {
             if (paneName == originalName)
                 paneName = name;
         }
-        for (QStringList& names : window->m_paneSessionTabs) {
+        for (QStringList& names : window->m_workspace->paneTabs) {
             for (QString& paneName : names) {
                 if (paneName == originalName)
                     paneName = name;
@@ -5113,9 +3448,9 @@ void MainWindow::renameLoadedSession(Session* session, const QString& name)
 
 void MainWindow::convertSessionPrivacy()
 {
-    if (m_session == nullptr)
+    if (m_workspace->activeSession == nullptr)
         return;
-    Session* session = m_session;
+    Session* session = m_workspace->activeSession;
     const QString originalName = session->name();
     const bool makePrivate = !session->isPrivate();
     if (makePrivate) {
@@ -5126,11 +3461,11 @@ void MainWindow::convertSessionPrivacy()
         confirmation.setDefaultButton(QMessageBox::Cancel);
         confirmation.setEscapeButton(QMessageBox::Cancel);
         confirmation.button(QMessageBox::Yes)->setText(tr("Make Private"));
-        if (confirmation.exec() != QMessageBox::Yes || m_loadedSessions.value(originalName) != session)
+        if (confirmation.exec() != QMessageBox::Yes || m_workspace->loadedSessions.value(originalName) != session)
             return;
     }
 
-    captureEditorTextInCurrentSession();
+    m_workspace->captureEditorTextInCurrentSession();
     const QString name = firstAvailableSessionNameAcrossWindows(makePrivate);
     if (makePrivate) {
         const QString path = SessionStore::sessionFilePath(session->name());
@@ -5151,7 +3486,7 @@ void MainWindow::convertSessionPrivacy()
             return;
         }
     }
-    if (m_session == session)
+    if (m_workspace->activeSession == session)
         cancelPendingSessionSave();
     session->setPrivate(makePrivate);
     renameLoadedSession(session, name);
@@ -5160,15 +3495,15 @@ void MainWindow::convertSessionPrivacy()
 
 void MainWindow::discardUnusedPrivateSessions()
 {
-    for (auto it = m_loadedSessions.begin(); it != m_loadedSessions.end();) {
+    for (auto it = m_workspace->loadedSessions.begin(); it != m_workspace->loadedSessions.end();) {
         Session* session = it.value();
-        bool attached = session == m_session;
-        for (const QStringList& names : m_paneSessionTabs)
+        bool attached = session == m_workspace->activeSession;
+        for (const QStringList& names : m_workspace->paneTabs)
             attached = attached || names.contains(it.key());
         if (session->isPrivate() && !attached) {
-            m_sessionViewportAnchors.remove(it.key());
-            m_sessionScrollValues.remove(it.key());
-            it = m_loadedSessions.erase(it);
+            m_workspace->viewportAnchors.remove(it.key());
+            m_workspace->scrollValues.remove(it.key());
+            it = m_workspace->loadedSessions.erase(it);
             delete session;
         } else {
             ++it;
@@ -5189,31 +3524,31 @@ MainWindow* MainWindow::createNewSessionWindow(bool activate)
     MainWindow* window = new MainWindow(false);
     window->setAttribute(Qt::WA_DeleteOnClose, true);
 
-    Session* session = window->m_session;
+    Session* session = window->m_workspace->activeSession;
     if (session != nullptr) {
         const QString name = firstAvailableUntitledSessionNameAcrossWindows(window);
         if (session->name().compare(name, Qt::CaseInsensitive) != 0) {
-            window->m_loadedSessions.remove(session->name());
+            window->m_workspace->loadedSessions.remove(session->name());
             session->setName(name);
-            window->m_loadedSessions.insert(name, session);
+            window->m_workspace->loadedSessions.insert(name, session);
         }
         session->setEditorText(QString());
-        window->m_sessionViewportAnchors.clear();
-        window->m_sessionScrollValues.clear();
-        if (window->m_widgets.display != nullptr) {
-            window->m_paneSessionNames.clear();
-            window->m_paneSessionTabs.clear();
-            window->m_paneSessionNames.insert(window->m_widgets.display, name);
-            window->m_paneSessionTabs.insert(window->m_widgets.display, QStringList(name));
-            window->m_widgets.display->setSession(session);
-            window->m_widgets.display->refresh();
+        window->m_workspace->viewportAnchors.clear();
+        window->m_workspace->scrollValues.clear();
+        if (window->m_workspace->activeDisplay != nullptr) {
+            window->m_workspace->currentTabs.clear();
+            window->m_workspace->paneTabs.clear();
+            window->m_workspace->currentTabs.insert(window->m_workspace->activeDisplay, name);
+            window->m_workspace->paneTabs.insert(window->m_workspace->activeDisplay, QStringList(name));
+            window->m_workspace->activeDisplay->setSession(session);
+            window->m_workspace->activeDisplay->refresh();
         }
-        if (window->m_widgets.editor != nullptr) {
-            window->m_widgets.editor->setSession(session);
-            window->m_widgets.editor->setText(QString());
-            window->m_widgets.editor->setCursorPosition(0);
-            window->m_widgets.editor->updateHistory();
-            window->m_widgets.editor->refreshAutoCalc();
+        if (window->m_workspace->activeEditor != nullptr) {
+            window->m_workspace->activeEditor->setSession(session);
+            window->m_workspace->activeEditor->setText(QString());
+            window->m_workspace->activeEditor->setCursorPosition(0);
+            window->m_workspace->activeEditor->updateHistory();
+            window->m_workspace->activeEditor->refreshAutoCalc();
         }
         window->m_conditions.autoAns = false;
         window->updatePaneLoadedSessionCounts();
@@ -5289,7 +3624,7 @@ void MainWindow::showOpenSessionDialog()
     for (int i = 0; i < entries.size(); ++i) {
         QListWidgetItem* item = new QListWidgetItem(entries.at(i).name, list);
         item->setData(Qt::UserRole, i);
-        if (m_session != nullptr && entries.at(i).name == m_session->name())
+        if (m_workspace->activeSession != nullptr && entries.at(i).name == m_workspace->activeSession->name())
             item->setSelected(true);
     }
     layout->addWidget(list);
@@ -5325,16 +3660,16 @@ void MainWindow::showOpenSessionDialog()
         return;
     }
 
-    Session* selectedSession = m_loadedSessions.value(entry.name, nullptr);
+    Session* selectedSession = m_workspace->loadedSessions.value(entry.name, nullptr);
     bool reloadedSession = false;
     if (selectedSession == nullptr) {
         selectedSession = new Session();
         selectedSession->deSerialize(entry.json, false);
         selectedSession->setName(entry.name);
-        m_loadedSessions.insert(entry.name, selectedSession);
+        m_workspace->loadedSessions.insert(entry.name, selectedSession);
         updatePaneLoadedSessionCounts();
         reloadedSession = true;
-    } else if (selectedSession == m_session) {
+    } else if (selectedSession == m_workspace->activeSession) {
         selectedSession->deSerialize(entry.json, false);
         selectedSession->setName(entry.name);
         reloadedSession = true;
@@ -5345,7 +3680,7 @@ void MainWindow::showOpenSessionDialog()
     if (reloadedSession)
         applyUserDefinitions();
 
-    if (selectedSession != m_session)
+    if (selectedSession != m_workspace->activeSession)
         saveSessionToDefaultPath();
 
     activateSession(selectedSession);
@@ -5354,12 +3689,12 @@ void MainWindow::showOpenSessionDialog()
 
 void MainWindow::showDuplicateSessionDialog()
 {
-    if (m_session == nullptr)
+    if (m_workspace->activeSession == nullptr)
         return;
 
-    captureEditorTextInCurrentSession();
+    m_workspace->captureEditorTextInCurrentSession();
 
-    const QString originalName = SessionStore::normalizedSessionName(m_session->name());
+    const QString originalName = SessionStore::normalizedSessionName(m_workspace->activeSession->name());
     while (true) {
         bool accepted = false;
         const QString enteredName = QInputDialog::getText(
@@ -5367,14 +3702,14 @@ void MainWindow::showDuplicateSessionDialog()
             tr("Clone Session"),
             tr("Session name:"),
             QLineEdit::Normal,
-            m_session->isPrivate() ? firstAvailableSessionNameAcrossWindows(true)
+            m_workspace->activeSession->isPrivate() ? firstAvailableSessionNameAcrossWindows(true)
                                    : originalName + QStringLiteral(" (copy)"),
             &accepted).trimmed();
         if (!accepted)
             return;
 
         const QString name = SessionStore::normalizedSessionName(enteredName);
-        if (SessionStore::loadedSessionNameExists(m_loadedSessions, name) || SessionStore::sessionFileExists(SessionStore::sessionFilePath(name))) {
+        if (SessionStore::loadedSessionNameExists(m_workspace->loadedSessions, name) || SessionStore::sessionFileExists(SessionStore::sessionFilePath(name))) {
             QMessageBox::warning(this,
                                  tr("Clone Session"),
                                  tr("A session named %1 already exists.").arg(name));
@@ -5382,14 +3717,14 @@ void MainWindow::showDuplicateSessionDialog()
         }
 
         QJsonObject duplicateJson;
-        m_session->serialize(duplicateJson);
+        m_workspace->activeSession->serialize(duplicateJson);
         duplicateJson.insert(QLatin1String(SessionJsonKeys::Session), name);
 
         const QString duplicatePath = SessionStore::sessionFilePath(name);
-        if (m_session->isPrivate()) {
-            Session* duplicate = new Session(*m_session);
+        if (m_workspace->activeSession->isPrivate()) {
+            Session* duplicate = new Session(*m_workspace->activeSession);
             duplicate->setName(name);
-            m_loadedSessions.insert(name, duplicate);
+            m_workspace->loadedSessions.insert(name, duplicate);
             activateSession(duplicate);
             saveSessionLayout(false);
             return;
@@ -5411,8 +3746,8 @@ void MainWindow::showDuplicateSessionDialog()
         Session* duplicateSession = new Session();
         duplicateSession->deSerialize(duplicateJson, false);
         duplicateSession->setName(name);
-        duplicateSession->setEditorText(m_session->editorText());
-        m_loadedSessions.insert(name, duplicateSession);
+        duplicateSession->setEditorText(m_workspace->activeSession->editorText());
+        m_workspace->loadedSessions.insert(name, duplicateSession);
         updatePaneLoadedSessionCounts();
 
         activateSession(duplicateSession);
@@ -5424,10 +3759,10 @@ void MainWindow::showDuplicateSessionDialog()
 
 void MainWindow::showRenameSessionDialog()
 {
-    if (m_session == nullptr)
+    if (m_workspace->activeSession == nullptr)
         return;
 
-    const QString originalName = m_session->name();
+    const QString originalName = m_workspace->activeSession->name();
     while (true) {
         bool accepted = false;
         const QString enteredName = QInputDialog::getText(
@@ -5442,17 +3777,17 @@ void MainWindow::showRenameSessionDialog()
         bool exists = SessionStore::sessionFileExists(SessionStore::sessionFilePath(name));
         for (const QPointer<MainWindow>& window : allMainWindows()) {
             if (window)
-                exists = exists || SessionStore::loadedSessionNameExists(window->m_loadedSessions, name);
+                exists = exists || SessionStore::loadedSessionNameExists(window->m_workspace->loadedSessions, name);
         }
         if (exists) {
             QMessageBox::warning(this, tr("Rename Session"),
                                  tr("A session named %1 already exists.").arg(name));
             continue;
         }
-        captureEditorTextInCurrentSession();
-        if (!m_session->isPrivate()) {
+        m_workspace->captureEditorTextInCurrentSession();
+        if (!m_workspace->activeSession->isPrivate()) {
             QJsonObject json;
-            m_session->serialize(json);
+            m_workspace->activeSession->serialize(json);
             json.insert(QLatin1String(SessionJsonKeys::Session), name);
             const QString path = SessionStore::sessionFilePath(name);
             if (SessionStore::writeSessionJsonToFile(json, path) != SessionStore::WriteResult::Saved) {
@@ -5470,7 +3805,7 @@ void MainWindow::showRenameSessionDialog()
             }
             cancelPendingSessionSave();
         }
-        renameLoadedSession(m_session, name);
+        renameLoadedSession(m_workspace->activeSession, name);
         saveSessionLayout();
         return;
     }
@@ -5478,18 +3813,18 @@ void MainWindow::showRenameSessionDialog()
 
 void MainWindow::closeCurrentSession()
 {
-    if (m_session == nullptr)
+    if (m_workspace->activeSession == nullptr)
         return;
 
-    QStringList names = paneSessionNames(m_widgets.display);
+    QStringList names = m_workspace->paneSessionNames(m_workspace->activeDisplay);
     if (names.size() <= 1) {
-        if (splitPaneDisplays().size() <= 1) {
-            const QString closingName = m_session->name();
-            rememberClosedSessionTab(m_widgets.display, closingName);
-            if (shouldDeleteSessionFileOnClose(closingName, m_session)) {
+        if (m_workspace->splitPaneDisplays().size() <= 1) {
+            const QString closingName = m_workspace->activeSession->name();
+            rememberClosedSessionTab(m_workspace->activeDisplay, closingName);
+            if (shouldDeleteSessionFileOnClose(closingName, m_workspace->activeSession)) {
                 SessionStore::removeSessionFile(SessionStore::sessionFilePath(closingName));
                 cancelPendingSessionSave();
-            } else if (sessionHasPersistableContent(m_session)) {
+            } else if (sessionHasPersistableContent(m_workspace->activeSession)) {
                 saveSessionToDefaultPath();
             }
 
@@ -5502,23 +3837,23 @@ void MainWindow::closeCurrentSession()
             }
 
             Session* replacementSession = createUntitledSession(true);
-            QStringList paneNames = paneSessionNames(m_widgets.display);
+            QStringList paneNames = m_workspace->paneSessionNames(m_workspace->activeDisplay);
             paneNames.removeAll(closingName);
             if (replacementSession != nullptr && !paneNames.contains(replacementSession->name(), Qt::CaseInsensitive))
                 paneNames.append(replacementSession->name());
-            m_paneSessionTabs.insert(m_widgets.display, paneNames);
-            m_paneSessionNames.insert(m_widgets.display, replacementSession ? replacementSession->name() : QString());
+            m_workspace->paneTabs.insert(m_workspace->activeDisplay, paneNames);
+            m_workspace->currentTabs.insert(m_workspace->activeDisplay, replacementSession ? replacementSession->name() : QString());
 
-            Session* closingSession = m_loadedSessions.take(closingName);
-            m_sessionViewportAnchors.remove(closingName);
-            m_sessionScrollValues.remove(closingName);
+            Session* closingSession = m_workspace->loadedSessions.take(closingName);
+            m_workspace->viewportAnchors.remove(closingName);
+            m_workspace->scrollValues.remove(closingName);
             delete closingSession;
             updatePaneLoadedSessionCounts();
             saveSessionLayout(false);
             return;
         }
 
-        QWidget* pane = paneWidgetForDisplay(m_widgets.display);
+        QWidget* pane = paneWidgetForDisplay(m_workspace->activeDisplay);
         QSplitter* parentSplitter = qobject_cast<QSplitter*>(pane ? pane->parentWidget() : nullptr);
         if (parentSplitter == nullptr)
             return;
@@ -5532,22 +3867,20 @@ void MainWindow::closeCurrentSession()
         if (nextDisplay == nullptr || nextEditor == nullptr || pane == nextPane)
             return;
 
-        const QString closingName = m_session->name();
-        rememberClosedSessionTab(m_widgets.display, closingName);
-        captureEditorTextInCurrentSession();
-        QTabBar* closingTabBar = displayTabBar(m_widgets.display);
-        m_paneSessionNames.remove(m_widgets.display);
-        m_paneSessionTabs.remove(m_widgets.display);
-        m_paneTabBars.remove(m_widgets.display);
+        const QString closingName = m_workspace->activeSession->name();
+        rememberClosedSessionTab(m_workspace->activeDisplay, closingName);
+        m_workspace->captureEditorTextInCurrentSession();
+        QTabBar* closingTabBar = m_workspace->displayTabBar(m_workspace->activeDisplay);
+        m_workspace->currentTabs.remove(m_workspace->activeDisplay);
+        m_workspace->paneTabs.remove(m_workspace->activeDisplay);
+        m_workspace->paneTabBars.remove(m_workspace->activeDisplay);
         if (closingTabBar != nullptr)
-            m_tabBarDisplays.remove(closingTabBar);
-        m_widgets.display = nextDisplay;
-        m_widgets.editor = nextEditor;
-        m_copyWidget = nextEditor;
+            m_workspace->tabBarDisplays.remove(closingTabBar);
+        m_workspace->bindActivePane(nextDisplay, nextEditor);
         deletePaneAfterSessionTabDrag(pane);
-        normalizeSplitContainerTree();
+        m_workspace->normalizeSplitContainerTree();
         updatePaneLoadedSessionCounts();
-        Session* nextSession = m_loadedSessions.value(m_paneSessionNames.value(nextDisplay), nullptr);
+        Session* nextSession = m_workspace->loadedSessions.value(m_workspace->currentTabs.value(nextDisplay), nullptr);
         if (nextSession != nullptr)
             activateSession(nextSession);
         discardUnusedPrivateSessions();
@@ -5555,12 +3888,12 @@ void MainWindow::closeCurrentSession()
         return;
     }
 
-    const QString closingName = m_session->name();
-    rememberClosedSessionTab(m_widgets.display, closingName);
-    if (shouldDeleteSessionFileOnClose(closingName, m_session)) {
+    const QString closingName = m_workspace->activeSession->name();
+    rememberClosedSessionTab(m_workspace->activeDisplay, closingName);
+    if (shouldDeleteSessionFileOnClose(closingName, m_workspace->activeSession)) {
         SessionStore::removeSessionFile(SessionStore::sessionFilePath(closingName));
         cancelPendingSessionSave();
-    } else if (sessionHasPersistableContent(m_session)) {
+    } else if (sessionHasPersistableContent(m_workspace->activeSession)) {
         saveSessionToDefaultPath();
     }
 
@@ -5570,13 +3903,13 @@ void MainWindow::closeCurrentSession()
         ? closingIndex + 1
         : qMax(0, closingIndex - 1);
     const QString nextName = names.value(nextIndex);
-    Session* nextSession = m_loadedSessions.value(nextName, nullptr);
-    if (nextSession == nullptr || nextSession == m_session)
+    Session* nextSession = m_workspace->loadedSessions.value(nextName, nullptr);
+    if (nextSession == nullptr || nextSession == m_workspace->activeSession)
         return;
 
-    QStringList paneNames = paneSessionNames(m_widgets.display);
+    QStringList paneNames = m_workspace->paneSessionNames(m_workspace->activeDisplay);
     paneNames.removeAll(closingName);
-    m_paneSessionTabs.insert(m_widgets.display, paneNames);
+    m_workspace->paneTabs.insert(m_workspace->activeDisplay, paneNames);
     activateSession(nextSession);
     discardUnusedPrivateSessions();
     updatePaneLoadedSessionCounts();
@@ -5585,22 +3918,22 @@ void MainWindow::closeCurrentSession()
 
 void MainWindow::closeCurrentPane()
 {
-    if (m_widgets.display == nullptr || m_widgets.editor == nullptr || m_session == nullptr)
+    if (m_workspace->activeDisplay == nullptr || m_workspace->activeEditor == nullptr || m_workspace->activeSession == nullptr)
         return;
 
-    captureEditorTextInCurrentSession();
+    m_workspace->captureEditorTextInCurrentSession();
 
-    ResultDisplay* closingDisplay = m_widgets.display;
+    ResultDisplay* closingDisplay = m_workspace->activeDisplay;
     QWidget* closingPane = paneWidgetForDisplay(closingDisplay);
     if (closingPane == nullptr)
         return;
 
-    QStringList closingNames = paneSessionNames(closingDisplay);
-    if (closingNames.isEmpty() && m_session != nullptr)
-        closingNames.append(m_session->name());
+    QStringList closingNames = m_workspace->paneSessionNames(closingDisplay);
+    if (closingNames.isEmpty() && m_workspace->activeSession != nullptr)
+        closingNames.append(m_workspace->activeSession->name());
 
     const auto saveLoadedSession = [this](const QString& name) {
-        Session* session = m_loadedSessions.value(name, nullptr);
+        Session* session = m_workspace->loadedSessions.value(name, nullptr);
         if (session == nullptr || session->isPrivate() || session->hasDeferredFile())
             return;
         if (shouldDeleteSessionFileOnClose(name, session)) {
@@ -5619,19 +3952,19 @@ void MainWindow::closeCurrentPane()
     for (const QString& name : closingNames)
         saveLoadedSession(name);
 
-    const QList<ResultDisplay*> displaysBeforeClose = splitPaneDisplays();
+    const QList<ResultDisplay*> displaysBeforeClose = m_workspace->splitPaneDisplays();
     if (displaysBeforeClose.size() <= 1) {
         Session* replacementSession = createUntitledSession(true);
         const QString replacementName = replacementSession ? replacementSession->name() : QString();
-        m_paneSessionTabs.insert(closingDisplay, replacementName.isEmpty() ? QStringList() : QStringList(replacementName));
-        m_paneSessionNames.insert(closingDisplay, replacementName);
+        m_workspace->paneTabs.insert(closingDisplay, replacementName.isEmpty() ? QStringList() : QStringList(replacementName));
+        m_workspace->currentTabs.insert(closingDisplay, replacementName);
 
         for (const QString& name : closingNames) {
             if (name == replacementName)
                 continue;
-            Session* session = m_loadedSessions.take(name);
-            m_sessionViewportAnchors.remove(name);
-            m_sessionScrollValues.remove(name);
+            Session* session = m_workspace->loadedSessions.take(name);
+            m_workspace->viewportAnchors.remove(name);
+            m_workspace->scrollValues.remove(name);
             delete session;
         }
 
@@ -5663,26 +3996,24 @@ void MainWindow::closeCurrentPane()
     Editor* nextEditor = nextDisplay->parentWidget()
         ? nextDisplay->parentWidget()->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly)
         : nullptr;
-    Session* nextSession = m_loadedSessions.value(m_paneSessionNames.value(nextDisplay), nullptr);
+    Session* nextSession = m_workspace->loadedSessions.value(m_workspace->currentTabs.value(nextDisplay), nullptr);
     if (nextEditor == nullptr || nextSession == nullptr)
         return;
 
-    m_paneSessionNames.remove(closingDisplay);
-    m_paneSessionTabs.remove(closingDisplay);
-    QTabBar* closingTabBar = displayTabBar(closingDisplay);
-    m_paneTabBars.remove(closingDisplay);
+    m_workspace->currentTabs.remove(closingDisplay);
+    m_workspace->paneTabs.remove(closingDisplay);
+    QTabBar* closingTabBar = m_workspace->displayTabBar(closingDisplay);
+    m_workspace->paneTabBars.remove(closingDisplay);
     if (closingTabBar != nullptr)
-        m_tabBarDisplays.remove(closingTabBar);
-    m_widgets.display = nextDisplay;
-    m_widgets.editor = nextEditor;
-    m_copyWidget = nextEditor;
+        m_workspace->tabBarDisplays.remove(closingTabBar);
+    m_workspace->bindActivePane(nextDisplay, nextEditor);
 
     deletePaneAfterSessionTabDrag(closingPane);
-    normalizeSplitContainerTree();
+    m_workspace->normalizeSplitContainerTree();
 
     const auto referencedByRemainingPanes = [this](const QString& name) {
-        for (ResultDisplay* display : splitPaneDisplays()) {
-            const QStringList names = paneSessionNames(display);
+        for (ResultDisplay* display : m_workspace->splitPaneDisplays()) {
+            const QStringList names = m_workspace->paneSessionNames(display);
             if (names.contains(name, Qt::CaseInsensitive))
                 return true;
         }
@@ -5694,10 +4025,10 @@ void MainWindow::closeCurrentPane()
     for (const QString& name : closingNames) {
         if (referencedByRemainingPanes(name))
             continue;
-        Session* session = m_loadedSessions.take(name);
-        m_sessionViewportAnchors.remove(name);
-        m_sessionScrollValues.remove(name);
-        if (session != m_session)
+        Session* session = m_workspace->loadedSessions.take(name);
+        m_workspace->viewportAnchors.remove(name);
+        m_workspace->scrollValues.remove(name);
+        if (session != m_workspace->activeSession)
             delete session;
     }
 
@@ -5708,7 +4039,7 @@ void MainWindow::closeCurrentPane()
 
 void MainWindow::deleteCurrentSession()
 {
-    Session* const deletingSession = m_session;
+    Session* const deletingSession = m_workspace->activeSession;
     if (deletingSession == nullptr)
         return;
     const QString deletingName = deletingSession->name();
@@ -5724,7 +4055,7 @@ void MainWindow::deleteCurrentSession()
     connect(&deleteSessionEscape, &QShortcut::activated, &confirmation, &QMessageBox::reject);
     // Closing the dialog can restore focus to another pane.
     if (confirmation.exec() != QMessageBox::Yes
-        || m_loadedSessions.value(deletingName) != deletingSession) {
+        || m_workspace->loadedSessions.value(deletingName) != deletingSession) {
         return;
     }
 
@@ -5737,24 +4068,24 @@ void MainWindow::deleteCurrentSession()
         }
         for (const QPointer<MainWindow>& window : allMainWindows()) {
             if (window) {
-                window->m_closedSessionTabs.removeIf([&deletingName](const ClosedSessionTab& tab) {
+                window->m_workspace->closedSessionTabs.removeIf([&deletingName](const MainWindowWorkspace::ClosedSessionTab& tab) {
                     return tab.name == deletingName;
                 });
             }
         }
     }
 
-    if (m_session == deletingSession) {
+    if (m_workspace->activeSession == deletingSession) {
         cancelPendingSessionSave();
-        m_session = nullptr;
+        m_workspace->activeSession = nullptr;
         m_evaluator = nullptr;
     }
-    m_loadedSessions.remove(deletingName);
-    m_sessionViewportAnchors.remove(deletingName);
-    m_sessionScrollValues.remove(deletingName);
+    m_workspace->loadedSessions.remove(deletingName);
+    m_workspace->viewportAnchors.remove(deletingName);
+    m_workspace->scrollValues.remove(deletingName);
 
-    for (ResultDisplay* display : splitPaneDisplays())
-        removeSessionTabFromPane(display, deletingName, m_paneTabBars.size() > 1);
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
+        removeSessionTabFromPane(display, deletingName, m_workspace->paneTabBars.size() > 1);
     updatePaneLoadedSessionCounts();
 
     delete deletingSession;
@@ -5763,7 +4094,7 @@ void MainWindow::deleteCurrentSession()
 
 void MainWindow::showLoadedSessionsMenu(const QPoint& globalPos)
 {
-    const QStringList paneNames = paneSessionNames(m_widgets.display);
+    const QStringList paneNames = m_workspace->paneSessionNames(m_workspace->activeDisplay);
     if (paneNames.isEmpty())
         return;
 
@@ -5773,7 +4104,7 @@ void MainWindow::showLoadedSessionsMenu(const QPoint& globalPos)
     for (const QString& name : names) {
         QAction* action = menu.addAction(name);
         action->setCheckable(true);
-        action->setChecked(m_session != nullptr && name == m_session->name());
+        action->setChecked(m_workspace->activeSession != nullptr && name == m_workspace->activeSession->name());
         action->setData(name);
     }
 
@@ -5783,8 +4114,8 @@ void MainWindow::showLoadedSessionsMenu(const QPoint& globalPos)
         return;
 
     const QString name = selectedAction->data().toString();
-    Session* selectedSession = m_loadedSessions.value(name, nullptr);
-    if (selectedSession == nullptr || selectedSession == m_session)
+    Session* selectedSession = m_workspace->loadedSessions.value(name, nullptr);
+    if (selectedSession == nullptr || selectedSession == m_workspace->activeSession)
         return;
 
     saveSessionToDefaultPath();
@@ -5795,10 +4126,10 @@ void MainWindow::showLoadedSessionsMenu(const QPoint& globalPos)
 
 void MainWindow::clearEditor()
 {
-    m_widgets.editor->clear();
+    m_workspace->activeEditor->clear();
     if (m_widgets.bitField)
         m_widgets.bitField->clear();
-    m_widgets.editor->setFocus();
+    m_workspace->activeEditor->setFocus();
 }
 
 void MainWindow::clearEditorAndBitfield()
@@ -5829,7 +4160,7 @@ void MainWindow::increaseOpacity()
 
 void MainWindow::deleteVariables()
 {
-    m_session->clearVariables();
+    m_workspace->activeSession->clearVariables();
 
     if (m_dockLayout->docks.variables)
         m_dockLayout->docks.variables->widget()->updateList();
@@ -5837,7 +4168,7 @@ void MainWindow::deleteVariables()
 
 void MainWindow::deleteUserFunctions()
 {
-    m_session->clearUserFunctions();
+    m_workspace->activeSession->clearUserFunctions();
 
     if (m_dockLayout->docks.userFunctions)
         m_dockLayout->docks.userFunctions->widget()->updateList();
@@ -5910,8 +4241,8 @@ void MainWindow::applyColorSchemeToAllWindows()
 void MainWindow::selectEditorExpression()
 {
     activateWindow();
-    m_widgets.editor->selectAll();
-    m_widgets.editor->setFocus();
+    m_workspace->activeEditor->selectAll();
+    m_workspace->activeEditor->setFocus();
 }
 
 void MainWindow::hideStateLabel()
@@ -5919,8 +4250,8 @@ void MainWindow::hideStateLabel()
     if (m_widgets.state->isVisible()
         && m_widgets.state->text().contains(QStringLiteral("Current result:"))) {
         m_currentResultPreviewDismissed = true;
-        if (m_widgets.editor != nullptr)
-            m_widgets.editor->dismissCurrentAutoCalc();
+        if (m_workspace->activeEditor != nullptr)
+            m_workspace->activeEditor->dismissCurrentAutoCalc();
     }
     m_widgets.state->hide();
 }
@@ -5945,24 +4276,24 @@ void MainWindow::handleEditorEscapePressed()
 
     cancelHistoryEntryEdit();
     if (m_settings->escapeClearsEditor
-        && (m_widgets.editor->hasFocus() || m_widgets.editor->viewport()->hasFocus())) {
+        && (m_workspace->activeEditor->hasFocus() || m_workspace->activeEditor->viewport()->hasFocus())) {
         clearEditor();
     }
 }
 
 void MainWindow::wrapSelection()
 {
-    m_widgets.editor->wrapSelection();
+    m_workspace->activeEditor->wrapSelection();
 }
 
 void MainWindow::exportJson()
 {
-    if (m_session == nullptr)
+    if (m_workspace->activeSession == nullptr)
         return;
 
     const QString filters = tr("JSON file (*.json);;Any file (*.*)");
-    const QString sessionBaseName = SessionStore::sessionFileBaseName(m_session->name());
-    const QString defaultFileName = SessionStore::sessionFileName(m_session->name());
+    const QString sessionBaseName = SessionStore::sessionFileBaseName(m_workspace->activeSession->name());
+    const QString defaultFileName = SessionStore::sessionFileName(m_workspace->activeSession->name());
 
     QFileDialog dialog(this, tr("Export session as JSON"), QDir::homePath(), filters);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
@@ -5986,8 +4317,8 @@ void MainWindow::exportJson()
 
     const bool opened = SessionStore::exportSessionJson(fname, [this]() {
         QJsonObject json;
-        captureEditorTextInCurrentSession();
-        m_session->serialize(json);
+        m_workspace->captureEditorTextInCurrentSession();
+        m_workspace->activeSession->serialize(json);
         return json;
     });
     if (!opened)
@@ -6087,7 +4418,7 @@ void MainWindow::applyUserDefinitions()
 {
     StartupDiagnostics::Scope timing("Apply global definitions");
     const QString definitionsText = m_settings->startupUserDefinitions.trimmed();
-    for (Session* session : m_loadedSessions) {
+    for (Session* session : m_workspace->loadedSessions) {
         // Hidden sessions apply the definitions when their files are read.
         if (session != nullptr && !session->hasDeferredFile())
             UserDefinitions::importInto(*session, definitionsText, true);
@@ -6095,10 +4426,10 @@ void MainWindow::applyUserDefinitions()
 
     if (m_evaluator)
         m_evaluator->initializeBuiltInVariables();
-    if (m_widgets.display != nullptr && m_session != nullptr)
-        m_widgets.display->setSession(m_session);
-    if (m_widgets.editor != nullptr && m_session != nullptr)
-        m_widgets.editor->setSession(m_session);
+    if (m_workspace->activeDisplay != nullptr && m_workspace->activeSession != nullptr)
+        m_workspace->activeDisplay->setSession(m_workspace->activeSession);
+    if (m_workspace->activeEditor != nullptr && m_workspace->activeSession != nullptr)
+        m_workspace->activeEditor->setSession(m_workspace->activeSession);
 
     emit variablesChanged();
     emit functionsChanged();
@@ -6136,14 +4467,14 @@ void MainWindow::setAutoAnsEnabled(bool b)
 void MainWindow::setAutoCalcEnabled(bool b)
 {
     m_settings->autoCalc = b;
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->setAutoCalcEnabled(b);
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->setAutoCalcEnabled(b);
 }
 
 void MainWindow::setHistorySizeLimit()
 {
     bool ok = false;
-    const int current = m_session->historyLimit();
+    const int current = m_workspace->activeSession->historyLimit();
     const int value = QInputDialog::getInt(
         this,
         tr("History Size Limit"),
@@ -6157,8 +4488,8 @@ void MainWindow::setHistorySizeLimit()
     if (!ok || value == current)
         return;
 
-    m_session->setHistoryLimit(value);
-    m_conditions.autoAns = !m_session->historyIsEmpty();
+    m_workspace->activeSession->setHistoryLimit(value);
+    m_conditions.autoAns = !m_workspace->activeSession->historyIsEmpty();
     emit historyChanged();
     saveSessionToDefaultPath();
 }
@@ -6215,8 +4546,8 @@ void MainWindow::setSubsequentLaunchAction(QAction* action)
 void MainWindow::setAutoCompletionEnabled(bool b)
 {
     m_settings->autoCompletion = b;
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->setAutoCompletionEnabled(b);
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->setAutoCompletionEnabled(b);
 }
 
 void MainWindow::setAutoCompletionAcceptWithEnterEnabled(bool enabled)
@@ -6339,8 +4670,8 @@ void MainWindow::setDigitGrouping(QAction *action)
 {
     m_settings->digitGrouping = action->data().toInt();
     emit historyChanged();
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->refreshAutoCalc();
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->refreshAutoCalc();
     emit syntaxHighlightingChanged();
 }
 
@@ -6348,8 +4679,8 @@ void MainWindow::setDigitGroupingIntegerPartOnlyEnabled(bool b)
 {
     m_settings->digitGroupingIntegerPartOnly = b;
     emit historyChanged();
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->refreshAutoCalc();
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->refreshAutoCalc();
     emit syntaxHighlightingChanged();
 }
 
@@ -6376,14 +4707,14 @@ void MainWindow::setSimplifyResultExpressionsEnabled(bool b)
 {
     m_settings->simplifyResultExpressions = b;
     emit historyChanged();
-    if (m_widgets.editor != nullptr)
-        m_widgets.editor->refreshAutoCalc();
+    if (m_workspace->activeEditor != nullptr)
+        m_workspace->activeEditor->refreshAutoCalc();
 }
 
 void MainWindow::setHoverHighlightResultsEnabled(bool b)
 {
     m_settings->hoverHighlightResults = b;
-    for (ResultDisplay* display : splitPaneDisplays())
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setHoverHighlightEnabled(b);
 }
 
@@ -6394,17 +4725,17 @@ inline static QString documentsLocation()
 
 void MainWindow::exportHtml()
 {
-    exportDocument(m_widgets.display, DocumentExport::Html);
+    exportDocument(m_workspace->activeDisplay, DocumentExport::Html);
 }
 
 void MainWindow::exportLatex()
 {
-    exportDocument(m_widgets.display, DocumentExport::Latex);
+    exportDocument(m_workspace->activeDisplay, DocumentExport::Latex);
 }
 
 void MainWindow::exportPdf()
 {
-    exportDocument(m_widgets.display, DocumentExport::Pdf);
+    exportDocument(m_workspace->activeDisplay, DocumentExport::Pdf);
 }
 
 void MainWindow::exportMathMl(const ResultDisplay* display, bool useCurrentTheme)
@@ -6484,10 +4815,10 @@ void MainWindow::exportDocument(const ResultDisplay* display, DocumentExport for
 
 void MainWindow::exportPlainText()
 {
-    if (m_session == nullptr)
+    if (m_workspace->activeSession == nullptr)
         return;
 
-    const QString sessionBaseName = SessionStore::sessionFileBaseName(m_session->name());
+    const QString sessionBaseName = SessionStore::sessionFileBaseName(m_workspace->activeSession->name());
     QFileDialog dialog(this, tr("Export session as plain text"), documentsLocation(),
                        tr("Text file (*.txt);;Any file (*.*)"));
     dialog.setAcceptMode(QFileDialog::AcceptSave);
@@ -6517,7 +4848,7 @@ void MainWindow::exportPlainText()
 
     QByteArray text;
     QTextStream stream(&text, QIODevice::WriteOnly | QIODevice::Text);
-    stream << m_widgets.display->document()->toPlainText();
+    stream << m_workspace->activeDisplay->document()->toPlainText();
     stream.flush();
 
     file.write(text);
@@ -6540,7 +4871,7 @@ void MainWindow::setWidgetsDirection()
 
 void MainWindow::showFontDialog()
 {
-    QFont font = m_widgets.display->font();
+    QFont font = m_workspace->activeDisplay->font();
     if (chooseDisplayFont(this, &font))
         setDisplayFont(font);
 }
@@ -6553,9 +4884,9 @@ void MainWindow::setDisplayFont(const QFont& font)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        for (ResultDisplay* display : window->splitPaneDisplays())
+        for (ResultDisplay* display : window->m_workspace->splitPaneDisplays())
             display->setFont(font);
-        for (Editor* editor : window->splitPaneEditors())
+        for (Editor* editor : window->m_workspace->splitPaneEditors())
             editor->setFont(font);
         if (window->m_widgets.state != nullptr && window->m_widgets.state->isVisible())
             window->showStateLabel(window->m_widgets.state->text());
@@ -6611,9 +4942,9 @@ void MainWindow::showStateLabel(const QString& msg)
 
     applyStateLabelTheme();
 
-    Editor* positionEditor = m_widgets.editor;
+    Editor* positionEditor = m_workspace->activeEditor;
     if (positionEditor == nullptr || positionEditor->window() != this)
-        positionEditor = globallyActiveEditor();
+        positionEditor = windowFocus().activeEditor;
 
     const int closeButtonSize = qMax(14, positionEditor->fontMetrics().height() - 2);
     const int closeButtonRightPadding = 2;
@@ -6641,9 +4972,9 @@ void MainWindow::showStateLabel(const QString& msg)
 
 void MainWindow::handleAutoCalcMessageAvailable(const QString& message)
 {
-    if (pendingDockFocusTarget() != nullptr)
+    if (windowFocus().pendingDockFocusTarget != nullptr)
         return;
-    if (Editor* editor = qobject_cast<Editor*>(sender()); editor != nullptr && editor != m_widgets.editor)
+    if (Editor* editor = qobject_cast<Editor*>(sender()); editor != nullptr && editor != m_workspace->activeEditor)
         return;
     if (message.contains(QStringLiteral("Current result:"))
         && !m_widgets.state->isVisible()
@@ -6657,7 +4988,7 @@ void MainWindow::handleAutoCalcMessageAvailable(const QString& message)
 
 void MainWindow::handleAutoCalcQuantityAvailable(const Quantity& quantity)
 {
-    if (Editor* editor = qobject_cast<Editor*>(sender()); editor != nullptr && editor != m_widgets.editor)
+    if (Editor* editor = qobject_cast<Editor*>(sender()); editor != nullptr && editor != m_workspace->activeEditor)
         return;
     if (m_widgets.bitField && m_dockLayout->docks.bitField && !m_dockLayout->docks.bitField->isHidden())
         m_widgets.bitField->updateBits(quantity);
@@ -6757,20 +5088,20 @@ bool MainWindow::event(QEvent* e)
             && m_widgets.state->isVisible()
             && m_widgets.state->text().contains(QStringLiteral("Current result:"))) {
             m_currentResultPreviewDismissed = true;
-            if (m_widgets.editor != nullptr)
-                m_widgets.editor->dismissCurrentAutoCalc();
+            if (m_workspace->activeEditor != nullptr)
+                m_workspace->activeEditor->dismissCurrentAutoCalc();
         }
     }
 
     if (e != nullptr && e->type() == QEvent::WindowDeactivate) {
-        QWidget* focusWidget = lastFocusWidgetInActiveWindow();
+        QWidget* focusWidget = windowFocus().lastFocusInActiveWindow;
         if (focusWidget == nullptr)
             focusWidget = QApplication::focusWidget();
-        focusWidgetBeforeWindowDeactivate() =
+        windowFocus().focusBeforeDeactivate =
             focusWidget != nullptr && focusWidget->window() == this
             ? focusWidget
-            : m_widgets.editor;
-        editorBeforeWindowDeactivate() = m_widgets.editor;
+            : m_workspace->activeEditor;
+        windowFocus().editorBeforeDeactivate = m_workspace->activeEditor;
     }
 
     if (e != nullptr && e->type() == QEvent::WindowActivate) {
@@ -6779,7 +5110,7 @@ bool MainWindow::event(QEvent* e)
         // Restore the exact widget that had focus before the app lost focus.
         // On macOS the toolkit may later replay passive editor FocusIn events
         // in widget order, and the replay can otherwise promote the last pane.
-        QPointer<QWidget> focusWidget(focusWidgetBeforeWindowDeactivate());
+        QPointer<QWidget> focusWidget(windowFocus().focusBeforeDeactivate);
         if (focusWidget != nullptr && focusWidget->window() != this)
             focusWidget = nullptr;
         QPointer<Editor> activeEditor(qobject_cast<Editor*>(focusWidget.data()));
@@ -6788,20 +5119,20 @@ bool MainWindow::event(QEvent* e)
         if (activeEditor != nullptr && activeEditor->window() != this)
             activeEditor = nullptr;
         if (activeEditor == nullptr) {
-            QPointer<Editor> previousEditor(editorBeforeWindowDeactivate());
+            QPointer<Editor> previousEditor(windowFocus().editorBeforeDeactivate);
             if (previousEditor != nullptr && previousEditor->window() == this)
                 activeEditor = previousEditor;
         }
         if (activeEditor == nullptr)
-            activeEditor = m_widgets.editor;
-        focusWidgetBeforeWindowDeactivate() = nullptr;
-        editorBeforeWindowDeactivate() = nullptr;
-        pendingWindowActivationEditor() = activeEditor;
-        pendingWindowActivationFocusWidget() = focusWidget;
-        const int restoreGeneration = ++windowActivationRestoreGeneration();
+            activeEditor = m_workspace->activeEditor;
+        windowFocus().focusBeforeDeactivate = nullptr;
+        windowFocus().editorBeforeDeactivate = nullptr;
+        windowFocus().pendingActivationEditor = activeEditor;
+        windowFocus().pendingActivationFocus = focusWidget;
+        const int restoreGeneration = ++windowFocus().activationGeneration;
         const auto restoreWindowFocus = [this, activeEditor, focusWidget, restoreGeneration]() {
             if (activeEditor == nullptr
-                || windowActivationRestoreGeneration() != restoreGeneration
+                || windowFocus().activationGeneration != restoreGeneration
                 || QApplication::activePopupWidget() != nullptr)
                 return;
             QWidget* pane = activeEditor->parentWidget();
@@ -6809,10 +5140,10 @@ bool MainWindow::event(QEvent* e)
                 ? pane->findChild<ResultDisplay*>(QString(), Qt::FindDirectChildrenOnly)
                 : nullptr;
             if (display != nullptr)
-                setActiveEditorDisplayPane(display, activeEditor);
+                m_workspace->setActiveEditorDisplayPane(display, activeEditor);
             if (focusWidget != nullptr
                 && focusWidget->window() == this
-                && windowActivationRestoreGeneration() == restoreGeneration) {
+                && windowFocus().activationGeneration == restoreGeneration) {
                 focusWidget->setFocus(Qt::ActiveWindowFocusReason);
             }
         };
@@ -6823,20 +5154,20 @@ bool MainWindow::event(QEvent* e)
         // event has returned. Keep one late restore before clearing the guard.
         QTimer::singleShot(300, this, restoreWindowFocus);
         QTimer::singleShot(350, this, [activeEditor, focusWidget, restoreGeneration]() {
-            if (windowActivationRestoreGeneration() == restoreGeneration
-                && pendingWindowActivationEditor() == activeEditor
-                && pendingWindowActivationFocusWidget() == focusWidget) {
-                pendingWindowActivationEditor() = nullptr;
-                pendingWindowActivationFocusWidget() = nullptr;
+            if (windowFocus().activationGeneration == restoreGeneration
+                && windowFocus().pendingActivationEditor == activeEditor
+                && windowFocus().pendingActivationFocus == focusWidget) {
+                windowFocus().pendingActivationEditor = nullptr;
+                windowFocus().pendingActivationFocus = nullptr;
             }
         });
 
-        const QString activeName = m_paneSessionNames.value(m_widgets.display);
+        const QString activeName = m_workspace->currentTabs.value(m_workspace->activeDisplay);
         if (!activeName.isEmpty()) {
-            if (Session* activeSession = m_loadedSessions.value(activeName, nullptr))
+            if (Session* activeSession = m_workspace->loadedSessions.value(activeName, nullptr))
                 activateSession(activeSession);
-        } else if (m_session != nullptr) {
-            m_evaluator = m_session->evaluator();
+        } else if (m_workspace->activeSession != nullptr) {
+            m_evaluator = m_workspace->activeSession->evaluator();
             m_evaluator->initializeBuiltInVariables();
         }
 
@@ -6849,49 +5180,9 @@ bool MainWindow::event(QEvent* e)
 
 bool MainWindow::eventFilter(QObject* o, QEvent* e)
 {
-    // This filter is on the application, so it gets the window's own Resize
-    // event before the layout squeezes the docks for an older size.
-    if (o == this && e && e->type() == QEvent::Resize && e->spontaneous()
-        && !m_dockLayout->keptWindowSizeRestorePending
-        && m_dockLayout->shouldRestoreKeptWindowSize(static_cast<QResizeEvent*>(e)->size())) {
-        m_dockLayout->rememberKeptDockSizes();
-    }
-    if (e && (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress)
-        && qApp->activeModalWidget() == nullptr && qApp->activePopupWidget() == nullptr) {
-        QWidget* widget = qobject_cast<QWidget*>(o);
-        if (widget && (widget->window() == this || isDockWidgetDescendant(widget))) {
-            auto* keyEvent = static_cast<QKeyEvent*>(e);
-            Editor* editor = qobject_cast<Editor*>(widget);
-            if (!editor)
-                editor = qobject_cast<Editor*>(widget->parentWidget());
-            const bool popupKey = editor && editor->reservesCompletionKey(keyEvent);
-            const bool dockEditingKey = isDockTextInput(widget)
-                && (keyEvent->matches(QKeySequence::Undo) || keyEvent->matches(QKeySequence::Redo)
-                    || keyEvent->matches(QKeySequence::Cut) || keyEvent->matches(QKeySequence::Copy)
-                    || keyEvent->matches(QKeySequence::Paste) || keyEvent->matches(QKeySequence::SelectAll));
-            if (e->type() == QEvent::ShortcutOverride && !popupKey && !dockEditingKey) {
-                for (QAction* action : m_controls->keyBindingActions) {
-                    if (!action->isEnabled() || action->shortcutContext() != Qt::WindowShortcut)
-                        continue;
-                    for (const QKeySequence& sequence : action->shortcuts()) {
-                        if (KeyBindings::startsWith(sequence, keyEvent)) {
-                            // Let Qt's shortcut map see configured keys before a
-                            // text control claims them for its built-in bindings.
-                            keyEvent->ignore();
-                            return true;
-                        }
-                    }
-                }
-            }
-            if (e->type() == QEvent::KeyPress
-                && (qobject_cast<ResultDisplay*>(widget)
-                    || qobject_cast<ResultDisplay*>(widget->parentWidget()))
-                && KeyBindings::suppressStandardKey(m_settings->keyBindings, keyEvent)) {
-                keyEvent->accept();
-                return true;
-            }
-        }
-    }
+    m_dockLayout->beforeWindowResize(o, e);
+    if (m_controls->filterConfiguredShortcut(o, e))
+        return true;
     if (o == m_widgets.state && e != nullptr && m_settings != nullptr
         && m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem) {
         // Draw the result preview like a system tooltip. QLabel then draws the text.
@@ -6909,270 +5200,15 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         persistSessionAndSettingsForShutdown();
     }
 
-    if (e != nullptr && e->type() == QEvent::KeyPress) {
-        if (QWidget* widget = qobject_cast<QWidget*>(o);
-            widget != nullptr
-            && (widget->window() == this || isDockWidgetDescendant(widget))) {
-            QKeyEvent* keyEvent = static_cast<QKeyEvent*>(e);
-            if ((matchesKeyBinding(QStringLiteral("navigationNextFocus"), keyEvent)
-                 || matchesKeyBinding(QStringLiteral("navigationPreviousFocus"), keyEvent))
-                && qApp->activeModalWidget() == nullptr
-                && qApp->activePopupWidget() == nullptr) {
-                if (matchesKeyBinding(QStringLiteral("navigationPreviousFocus"), keyEvent))
-                    cycleFocusBackward();
-                else
-                    cycleFocusForward();
-                keyEvent->accept();
-                return true;
-            }
-        }
-    }
-
-    if (qobject_cast<QSplitterHandle*>(o) != nullptr) {
-        if (e->type() == QEvent::MouseButtonPress) {
-            const QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
-            if (mouseEvent->button() == Qt::LeftButton)
-                hideCurrentResultPreview();
-        } else if (e->type() == QEvent::MouseMove) {
-            const QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
-            if (mouseEvent->buttons() & Qt::LeftButton)
-                hideCurrentResultPreview();
-        }
+    if (m_workspace->filterFocusNavigation(o, e))
+        return true;
+    if (m_workspace->filterSplitterEvent(o, e))
         return QMainWindow::eventFilter(o, e);
-    }
 
-    if (QAbstractButton* button = qobject_cast<QAbstractButton*>(o);
-        button != nullptr && button->property("speedcrunchDockHeaderButton").toBool()) {
-        if (e->type() == QEvent::Paint) {
-            // Qt's dock title button ignores QAbstractButton::iconSize() and
-            // shrinks icons to 5/8 of PM_SmallIconSize on framed styles (Windows).
-            // Paint our themed icon directly at its intended logical size.
-            QPainter painter(button);
-            const QSize size = button->iconSize().boundedTo(button->size());
-            const QRect iconRect(QPoint((button->width() - size.width()) / 2,
-                                        (button->height() - size.height()) / 2), size);
-            button->icon().paint(&painter, iconRect, Qt::AlignCenter,
-                                 button->isEnabled() ? QIcon::Normal : QIcon::Disabled);
-            return true;
-        } else if (e->type() == QEvent::Enter
-            || e->type() == QEvent::HoverEnter
-            || e->type() == QEvent::MouseMove) {
-            DockAppearance::applyDockTitleButtonIcon(button, true);
-        } else if (e->type() == QEvent::Leave) {
-            DockAppearance::applyDockTitleButtonIcon(button, false);
-        }
-        return QMainWindow::eventFilter(o, e);
-    }
-
-    if (QTabBar* tabBar = qobject_cast<QTabBar*>(o);
-        tabBar != nullptr && tabBar->property("speedcrunchDockSystemTabBar").toBool()) {
-        if (e->type() == QEvent::Enter) {
-            QEnterEvent* enterEvent = static_cast<QEnterEvent*>(e);
-            DockAppearance::updateDockSystemTabCursor(tabBar, enterEvent->position().toPoint());
-        } else if (e->type() == QEvent::HoverEnter || e->type() == QEvent::HoverMove) {
-            QHoverEvent* hoverEvent = static_cast<QHoverEvent*>(e);
-            DockAppearance::updateDockSystemTabCursor(tabBar, hoverEvent->position().toPoint());
-        } else if (e->type() == QEvent::MouseMove) {
-            QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
-            DockAppearance::updateDockSystemTabCursor(tabBar, mouseEvent->pos());
-        } else if (e->type() == QEvent::Leave) {
-            tabBar->setCursor(Qt::ArrowCursor);
-        }
-        return QMainWindow::eventFilter(o, e);
-    }
-
-    if (QWidget* widget = qobject_cast<QWidget*>(o); isDockTextInput(widget)) {
-        if (e->type() == QEvent::MouseButtonPress) {
-            const int textInputGeneration = setPendingDockTextInputFocusTarget(widget);
-            widget->setFocus(Qt::MouseFocusReason);
-            deactivateActiveEditorForTextInputFocus();
-            QPointer<QWidget> textInput(widget);
-            QTimer::singleShot(0, widget, [textInput, textInputGeneration]() {
-                if (textInput != nullptr
-                    && pendingDockTextInputFocusTargetGeneration() == textInputGeneration
-                    && pendingDockTextInputFocusTarget() == textInput)
-                    textInput->setFocus(Qt::MouseFocusReason);
-            });
-            QTimer::singleShot(100, widget, [textInput, textInputGeneration]() {
-                if (pendingDockTextInputFocusTargetGeneration() == textInputGeneration
-                    && pendingDockTextInputFocusTarget() == textInput) {
-                    setPendingDockTextInputFocusTarget(nullptr);
-                }
-            });
-        } else if (e->type() == QEvent::FocusIn && widget->hasFocus()) {
-            // Native activation can replay FocusIn for an unfocused dock input.
-            // Only real dock focus should clear the active editor and outline.
-            deactivateActiveEditorForTextInputFocus();
-            if (QLineEdit* lineEdit = qobject_cast<QLineEdit*>(widget);
-                lineEdit && m_settings->dockAppearance == Settings::DockAppearanceSpeedCrunch)
-                DockAppearance::applyDockSearchClearButtonIcon(lineEdit, generatedSurfaceColors(m_settings), true);
-        } else if (e->type() == QEvent::FocusOut) {
-            if (QLineEdit* lineEdit = qobject_cast<QLineEdit*>(widget);
-                lineEdit && m_settings->dockAppearance == Settings::DockAppearanceSpeedCrunch)
-                DockAppearance::applyDockSearchClearButtonIcon(lineEdit, generatedSurfaceColors(m_settings), false);
-        }
-        return QMainWindow::eventFilter(o, e);
-    }
-
-    if (e->type() == QEvent::MouseButtonPress) {
-        if (QWidget* widget = qobject_cast<QWidget*>(o)) {
-            QDockWidget* dock = dockWidgetForDescendant(widget);
-            if (dock != nullptr) {
-                QWidget* focusTarget = dock;
-                if (QAbstractItemView* view = dockItemViewFocusTarget(widget)) {
-                    view->setFocusPolicy(Qt::StrongFocus);
-                    focusTarget = view;
-                } else {
-                    dock->setFocusPolicy(Qt::StrongFocus);
-                }
-                const int focusGeneration = setPendingDockFocusTarget(focusTarget);
-                deactivateActiveEditorForTextInputFocus();
-                hideStateLabel();
-                setPendingDockTextInputFocusTarget(nullptr);
-                const QColor inactivePrimary = generatedSurfaceColors(m_settings).primary.background;
-                for (Editor* paneEditor : splitPaneEditors()) {
-                    if (paneEditor == nullptr)
-                        continue;
-                    paneEditor->clearFocus();
-                    paneEditor->setCustomCursorVisible(false);
-                    paneEditor->setThemePrimaryColor(inactivePrimary, false);
-                }
-                focusTarget->setFocus(Qt::MouseFocusReason);
-                QPointer<QWidget> focusTargetGuard(focusTarget);
-                const auto restoreDockFocus = [focusTargetGuard, focusGeneration]() {
-                    if (focusTargetGuard != nullptr
-                        && pendingDockFocusTargetGeneration() == focusGeneration
-                        && pendingDockFocusTarget() == focusTargetGuard)
-                        focusTargetGuard->setFocus(Qt::MouseFocusReason);
-                };
-                QTimer::singleShot(0, focusTarget, restoreDockFocus);
-                QTimer::singleShot(50, focusTarget, restoreDockFocus);
-                QTimer::singleShot(250, focusTarget, [focusTargetGuard, focusGeneration]() {
-                    if (pendingDockFocusTargetGeneration() == focusGeneration
-                        && pendingDockFocusTarget() == focusTargetGuard) {
-                        setPendingDockFocusTarget(nullptr);
-                    }
-                });
-            }
-        }
-    }
-
-    Editor* filteredEditor = qobject_cast<Editor*>(o);
-    if (filteredEditor == nullptr) {
-        if (QWidget* widget = qobject_cast<QWidget*>(o))
-            filteredEditor = qobject_cast<Editor*>(widget->parentWidget());
-    }
-    if (Editor* editor = filteredEditor) {
-        // Every main window filters application-wide events. Input in another
-        // window must not replace this window's active editor/display pointers.
-        if (editor->window() != this)
-            return QMainWindow::eventFilter(o, e);
-
-        // Recalling wrapped input can move the editor after its result appears.
-        // Keep the preview above the editor as the pane layout catches up.
-        if (o == editor && editor == m_widgets.editor
-            && (e->type() == QEvent::Move || e->type() == QEvent::Resize)
-            && m_widgets.state != nullptr && m_widgets.state->isVisible()) {
-            showStateLabel(m_widgets.state->text());
-        }
-
-        if (e->type() == QEvent::FocusIn && pendingDockFocusTarget() != nullptr) {
-            // A dock click is explicit focus intent. Handle it before editor
-            // completion focus recovery, otherwise a pending completion owner can
-            // pull focus back to an editor and make dock selection use stale pane
-            // state.
-            QPointer<QWidget> focusTarget(pendingDockFocusTarget());
-            editor->clearFocus();
-            QTimer::singleShot(0, focusTarget, [focusTarget]() {
-                if (focusTarget != nullptr)
-                    focusTarget->setFocus(Qt::MouseFocusReason);
-            });
-            return true;
-        }
-        if (e->type() == QEvent::FocusIn && pendingDockTextInputFocusTarget() != nullptr) {
-            QPointer<QWidget> textInput(pendingDockTextInputFocusTarget());
-            QTimer::singleShot(0, textInput, [textInput]() {
-                if (textInput != nullptr)
-                    textInput->setFocus(Qt::MouseFocusReason);
-            });
-            return true;
-        }
-        if (Editor* completionOwner = Editor::completionMouseSelectionOwner()) {
-            if (editor != completionOwner
-                && (e->type() == QEvent::FocusIn || e->type() == QEvent::MouseButtonPress)) {
-                QPointer<Editor> owner(completionOwner);
-                QTimer::singleShot(0, completionOwner, [owner]() {
-                    if (owner != nullptr) {
-                        owner->window()->activateWindow();
-                        owner->setFocus(Qt::OtherFocusReason);
-                        owner->viewport()->setFocus(Qt::OtherFocusReason);
-                    }
-                });
-                return true;
-            }
-        }
-        if (dockTextInputFocusTransferInProgress() && e->type() == QEvent::FocusIn)
-            return QMainWindow::eventFilter(o, e);
-        if (e->type() == QEvent::KeyPress) {
-            QKeyEvent* keyEvent = static_cast<QKeyEvent*>(e);
-            if (keyEvent->key() == Qt::Key_Escape
-                && m_widgets.state->isVisible()
-                && m_widgets.state->text().contains(QStringLiteral("Current result:"))) {
-                m_currentResultPreviewDismissed = true;
-                editor->dismissCurrentAutoCalc();
-            }
-        }
-        // A bare FocusIn is not pane-selection intent. Window activation can
-        // replay FocusIn through every editor viewport in layout order, which
-        // used to make the last pane active after each app switch. Only input
-        // events that originate from the editor path below may select a pane.
-        if (e->type() == QEvent::MouseButtonPress
-            || e->type() == QEvent::KeyPress
-            || e->type() == QEvent::InputMethod) {
-            if (pendingWindowActivationEditor() != nullptr
-                && (e->type() == QEvent::MouseButtonPress
-                    || e->type() == QEvent::KeyPress)) {
-                cancelWindowActivationRestore();
-            }
-            if (pendingWindowActivationEditor() != nullptr
-                && editor != pendingWindowActivationEditor()) {
-                // Input method events can still arrive while the activation
-                // restore is settling. Until mouse/key intent cancels the
-                // guard above, keep the previously active editor selected.
-                QPointer<Editor> activeEditor(pendingWindowActivationEditor());
-                QPointer<MainWindow> window(this);
-                QTimer::singleShot(0, this, [window, activeEditor]() {
-                    if (activeEditor != nullptr
-                        && window != nullptr
-                        && pendingWindowActivationEditor() == activeEditor) {
-                        QWidget* pane = activeEditor->parentWidget();
-                        ResultDisplay* display = pane
-                            ? pane->findChild<ResultDisplay*>(QString(), Qt::FindDirectChildrenOnly)
-                            : nullptr;
-                        if (display != nullptr)
-                            window->setActiveEditorDisplayPane(display, activeEditor);
-                    }
-                });
-                return true;
-            }
-            if (pendingSessionTabActivationEditor() != nullptr
-                && editor != pendingSessionTabActivationEditor()) {
-                QPointer<Editor> targetEditor(pendingSessionTabActivationEditor());
-                QTimer::singleShot(0, targetEditor, [targetEditor]() {
-                    if (targetEditor != nullptr)
-                        targetEditor->setFocus(Qt::MouseFocusReason);
-                });
-                return true;
-            }
-            QWidget* pane = editor->parentWidget();
-            ResultDisplay* display = pane ? pane->findChild<ResultDisplay*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
-            // A click selects the editor even before Qt moves focus away
-            // from a dock's text input.
-            if (display != nullptr)
-                setActiveEditorDisplayPane(display, editor, e->type() == QEvent::MouseButtonPress);
-        }
-        return QMainWindow::eventFilter(o, e);
-    }
+    if (const auto result = DockAppearance::filterChromeEvent(o, e))
+        return *result || QMainWindow::eventFilter(o, e);
+    if (const auto result = m_workspace->filterInput(o, e))
+        return *result || QMainWindow::eventFilter(o, e);
 
     if (o == m_widgets.state && e->type() == QEvent::MouseButtonPress) {
         QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
@@ -7182,120 +5218,10 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         }
     }
 
-    if (o == m_controls->status.angleUnitLabel || o == m_controls->status.resultFormatLabel
-            || o == m_controls->status.resultPrecisionLabel) {
-        if (e->type() == QEvent::MouseButtonPress) {
-            QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
-            if (mouseEvent->button() == Qt::LeftButton) {
-                const QPoint popupPoint(0, static_cast<QWidget*>(o)->height());
-                if (o == m_controls->status.angleUnitLabel)
-                    showAngleModeContextMenu(m_controls->status.angleUnit->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
-                else if (o == m_controls->status.resultPrecisionLabel)
-                    showPrecisionContextMenu(m_controls->status.resultPrecision->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
-                else
-                    showResultFormatContextMenu(m_controls->status.resultFormat->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
-                return true;
-            }
-            if (mouseEvent->button() == Qt::RightButton) {
-                const QPoint globalPoint = static_cast<QWidget*>(o)->mapToGlobal(mouseEvent->pos());
-                if (o == m_controls->status.angleUnitLabel)
-                    showAngleModeContextMenu(m_controls->status.angleUnit->mapFromGlobal(globalPoint));
-                else if (o == m_controls->status.resultPrecisionLabel)
-                    showPrecisionContextMenu(m_controls->status.resultPrecision->mapFromGlobal(globalPoint));
-                else
-                    showResultFormatContextMenu(m_controls->status.resultFormat->mapFromGlobal(globalPoint));
-                return true;
-            }
-        }
-        if (e->type() == QEvent::ContextMenu) {
-            QContextMenuEvent* contextMenuEvent = static_cast<QContextMenuEvent*>(e);
-            const QPoint globalPoint = contextMenuEvent->globalPos();
-            if (o == m_controls->status.angleUnitLabel)
-                showAngleModeContextMenu(m_controls->status.angleUnit->mapFromGlobal(globalPoint));
-            else if (o == m_controls->status.resultPrecisionLabel)
-                showPrecisionContextMenu(m_controls->status.resultPrecision->mapFromGlobal(globalPoint));
-            else
-                showResultFormatContextMenu(m_controls->status.resultFormat->mapFromGlobal(globalPoint));
-            return true;
-        }
-    }
-
-    if (o == m_dockLayout->docks.book) {
-        if (e->type() == QEvent::Close) {
-            deleteBookDock();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.expressionPreview && e->type() == QEvent::Close) {
-        setExpressionPreviewDockVisible(false);
+    if (m_controls->filterStatusControl(o, e))
         return true;
-    }
-
-    if (o == m_dockLayout->docks.bitField) {
-        if (e->type() == QEvent::Close) {
-            deleteBitField();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.constants) {
-        if (e->type() == QEvent::Close) {
-            deleteConstantsDock();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.functions) {
-        if (e->type() == QEvent::Close) {
-            deleteFunctionsDock();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.units) {
-        if (e->type() == QEvent::Close) {
-            deleteUnitsDock();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.history) {
-        if (e->type() == QEvent::Close) {
-            deleteHistoryDock();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.variables) {
-        if (e->type() == QEvent::Close) {
-            deleteVariablesDock();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.userFunctions) {
-        if (e->type() == QEvent::Close) {
-            deleteUserFunctionsDock();
-            return true;
-        }
-        return false;
-    }
-
-    if (o == m_dockLayout->docks.userUnits) {
-        if (e->type() == QEvent::Close) {
-            deleteUserUnitsDock();
-            return true;
-        }
-        return false;
-    }
+    if (const auto result = m_dockLayout->filterDockClose(o, e))
+        return *result;
 
     return QMainWindow::eventFilter(o, e);
 }
@@ -7598,8 +5524,8 @@ void MainWindow::insertConstantIntoEditor(const QString& c)
         return;
 
     // Insertion takes precedence over focus recovery from the dock click.
-    setPendingDockFocusTarget(nullptr);
-    setPendingDockTextInputFocusTarget(nullptr);
+    windowFocus().setPendingDockFocusTarget(nullptr);
+    windowFocus().setPendingDockTextInputFocusTarget(nullptr);
     QString s = c;
     s.replace(MathDsl::DotSep, m_settings->radixCharacter());
     insertTextIntoEditor(s);
@@ -7607,7 +5533,7 @@ void MainWindow::insertConstantIntoEditor(const QString& c)
 
 void MainWindow::insertHistoryExpressionIntoEditor(const QString& text)
 {
-    const QString prefix = m_widgets.editor->text().left(m_widgets.editor->textCursor().selectionStart());
+    const QString prefix = m_workspace->activeEditor->text().left(m_workspace->activeEditor->textCursor().selectionStart());
     insertTextIntoEditor(prefix.contains(MathDsl::CommentSep)
         ? text : Editor::historyExpressionForInput(text));
 }
@@ -7617,12 +5543,12 @@ void MainWindow::insertTextIntoEditor(const QString& s)
     if (s.isEmpty())
         return;
 
-    const QString prefix = m_widgets.editor->text().left(m_widgets.editor->textCursor().selectionStart());
+    const QString prefix = m_workspace->activeEditor->text().left(m_workspace->activeEditor->textCursor().selectionStart());
     const QString normalized = !m_settings->automaticInputAdjustments || prefix.contains(MathDsl::CommentSep)
         ? s : EditorUtils::normalizeExpressionOperatorsForEditorInput(s);
     const bool atExpressionStart = [&]() {
-        const QString text = m_widgets.editor->text();
-        int i = m_widgets.editor->textCursor().position() - 1;
+        const QString text = m_workspace->activeEditor->text();
+        int i = m_workspace->activeEditor->textCursor().position() - 1;
         while (i >= 0 && text.at(i).isSpace())
             --i;
         return i < 0;
@@ -7639,14 +5565,14 @@ void MainWindow::insertTextIntoEditor(const QString& s)
         }
     }
 
-    bool shouldAutoComplete = m_widgets.editor->isAutoCompletionEnabled();
-    m_widgets.editor->setAutoCompletionEnabled(false);
-    m_widgets.editor->insert(normalized);
-    m_widgets.editor->setAutoCompletionEnabled(shouldAutoComplete);
+    bool shouldAutoComplete = m_workspace->activeEditor->isAutoCompletionEnabled();
+    m_workspace->activeEditor->setAutoCompletionEnabled(false);
+    m_workspace->activeEditor->insert(normalized);
+    m_workspace->activeEditor->setAutoCompletionEnabled(shouldAutoComplete);
 
     if (!isActiveWindow())
         activateWindow();
-    m_widgets.editor->setFocus();
+    m_workspace->activeEditor->setFocus();
 }
 
 void MainWindow::insertFunctionIntoEditor(const QString& f)
@@ -7660,30 +5586,30 @@ void MainWindow::insertFunctionIntoEditor(const QString& f)
          || f.compare(QStringLiteral("sum"), Qt::CaseInsensitive) == 0
          || f.compare(QStringLiteral("prod"), Qt::CaseInsensitive) == 0);
     if (keepAsciiFunctionName) {
-        bool shouldAutoComplete = m_widgets.editor->isAutoCompletionEnabled();
-        m_widgets.editor->setAutoCompletionEnabled(false);
-        m_widgets.editor->insertPlainText(functionCall);
-        m_widgets.editor->setAutoCompletionEnabled(shouldAutoComplete);
+        bool shouldAutoComplete = m_workspace->activeEditor->isAutoCompletionEnabled();
+        m_workspace->activeEditor->setAutoCompletionEnabled(false);
+        m_workspace->activeEditor->insertPlainText(functionCall);
+        m_workspace->activeEditor->setAutoCompletionEnabled(shouldAutoComplete);
 
         if (!isActiveWindow())
             activateWindow();
-        m_widgets.editor->setFocus();
+        m_workspace->activeEditor->setFocus();
     } else {
         insertTextIntoEditor(functionCall);
     }
 
-    QTextCursor cursor = m_widgets.editor->textCursor();
+    QTextCursor cursor = m_workspace->activeEditor->textCursor();
     cursor.movePosition(QTextCursor::PreviousCharacter);
-    m_widgets.editor->setTextCursor(cursor);
+    m_workspace->activeEditor->setTextCursor(cursor);
 }
 
 void MainWindow::handleKeypadButtonPress(Keypad::Button b)
 {
     const auto typeWithRules = [this](const QString& s) {
-        typeTextThroughEditorInputRules(m_widgets.editor, s);
+        typeTextThroughEditorInputRules(m_workspace->activeEditor, s);
         if (!isActiveWindow())
             activateWindow();
-        m_widgets.editor->setFocus();
+        m_workspace->activeEditor->setFocus();
     };
 
     switch (b) {
@@ -7708,10 +5634,10 @@ void MainWindow::handleKeypadButtonPress(Keypad::Button b)
     case Keypad::KeyRightPar: typeWithRules(")"); break;
     case Keypad::KeyRaise: typeWithRules("^"); break;
     case Keypad::KeyBackspace: {
-        m_widgets.editor->doBackspace();
+        m_workspace->activeEditor->doBackspace();
         if (!isActiveWindow())
             activateWindow();
-        m_widgets.editor->setFocus();
+        m_workspace->activeEditor->setFocus();
         break;
     }
     case Keypad::KeyPercent: typeWithRules("%"); break;
@@ -7747,10 +5673,10 @@ void MainWindow::handleKeypadButtonPress(Keypad::Button b)
 void MainWindow::handleCustomKeypadButtonPress(int action, const QString& text)
 {
     const auto typeWithRules = [this](const QString& s) {
-        typeTextThroughEditorInputRules(m_widgets.editor, s);
+        typeTextThroughEditorInputRules(m_workspace->activeEditor, s);
         if (!isActiveWindow())
             activateWindow();
-        m_widgets.editor->setFocus();
+        m_workspace->activeEditor->setFocus();
     };
 
     switch (static_cast<Settings::CustomKeypadButtonAction>(action)) {
@@ -7758,10 +5684,10 @@ void MainWindow::handleCustomKeypadButtonPress(int action, const QString& text)
         typeWithRules(text);
         break;
     case Settings::CustomKeypadActionBackspace: {
-        m_widgets.editor->doBackspace();
+        m_workspace->activeEditor->doBackspace();
         if (!isActiveWindow())
             activateWindow();
-        m_widgets.editor->setFocus();
+        m_workspace->activeEditor->setFocus();
         break;
     }
     case Settings::CustomKeypadActionClearExpression:
@@ -7806,7 +5732,7 @@ void MainWindow::openDonateURL()
 
 void MainWindow::copy()
 {
-    m_copyWidget->copy();
+    m_workspace->copyWidget->copy();
 }
 
 void MainWindow::restoreSession(bool restoreHistory) {
@@ -7819,7 +5745,7 @@ void MainWindow::restoreSession(bool restoreHistory) {
 
     restoreWindowLayoutState(m_settings->windowState);
 
-    const QString name = m_session->name();
+    const QString name = m_workspace->activeSession->name();
     const QString filePath = SessionStore::sessionFilePath(name);
     QPointer<MainWindow> windowGuard(this);
     const auto startupTask = StartupDiagnostics::task("Restore single session (async total)");
@@ -7843,7 +5769,7 @@ void MainWindow::restoreSession(bool restoreHistory) {
             auto restored = ok ? std::make_unique<Session>() : nullptr;
             if (!restored || !restored->deSerialize(json, false)) {
                 if (SessionStore::sessionFileExists(filePath)) {
-                    window->renameLoadedSession(window->m_session,
+                    window->renameLoadedSession(window->m_workspace->activeSession,
                                                 window->firstAvailableUntitledSessionNameAcrossWindows());
                 }
                 window->finishStartupSessionRestore(false);
@@ -7852,9 +5778,9 @@ void MainWindow::restoreSession(bool restoreHistory) {
 
             Session* loadedSession = restored.release();
             loadedSession->setName(name);
-            Session* oldSession = window->m_session;
-            window->m_loadedSessions.remove(oldSession ? oldSession->name() : QString());
-            window->m_loadedSessions.insert(name, loadedSession);
+            Session* oldSession = window->m_workspace->activeSession;
+            window->m_workspace->loadedSessions.remove(oldSession ? oldSession->name() : QString());
+            window->m_workspace->loadedSessions.insert(name, loadedSession);
             window->activateSession(loadedSession);
             if (oldSession != nullptr)
                 delete oldSession;
@@ -8103,8 +6029,8 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
     }
 
     timing.next("Rebuild session panes and tabs");
-    m_sessionViewportAnchors = viewportAnchors;
-    m_sessionScrollValues = scrollValues;
+    m_workspace->viewportAnchors = viewportAnchors;
+    m_workspace->scrollValues = scrollValues;
 
     QString activeSessionNameToRestore = activeSessionName;
     Session* activeSession = restoredSessions.value(activeSessionNameToRestore, nullptr);
@@ -8114,42 +6040,40 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
         activeSession = restoredSessions.value(activeSessionNameToRestore);
     }
 
-    const QFont displayFont = m_widgets.display->font();
-    const QFont editorFont = m_widgets.editor->font();
-    QWidget* initialPane = paneWidgetForDisplay(m_widgets.display);
+    const QFont displayFont = m_workspace->activeDisplay->font();
+    const QFont editorFont = m_workspace->activeEditor->font();
+    QWidget* initialPane = paneWidgetForDisplay(m_workspace->activeDisplay);
     std::unique_ptr<QWidget> reusablePane(
-        m_widgets.splitContainer->count() == 1
-            && initialPane == m_widgets.splitContainer->widget(0) ? initialPane : nullptr);
-    ResultDisplay* initialDisplay = reusablePane ? m_widgets.display : nullptr;
-    Editor* initialEditor = reusablePane ? m_widgets.editor : nullptr;
-    QTabBar* initialTabBar = m_paneTabBars.value(initialDisplay, nullptr);
+        m_workspace->splitContainer->count() == 1
+            && initialPane == m_workspace->splitContainer->widget(0) ? initialPane : nullptr);
+    ResultDisplay* initialDisplay = reusablePane ? m_workspace->activeDisplay : nullptr;
+    Editor* initialEditor = reusablePane ? m_workspace->activeEditor : nullptr;
+    QTabBar* initialTabBar = m_workspace->paneTabBars.value(initialDisplay, nullptr);
     if (initialEditor != nullptr) {
         initialEditor->stopAutoCalc();
         initialEditor->stopAutoComplete(false);
     }
-    const QList<Session*> oldSessions = m_loadedSessions.values();
-    m_loadedSessions = restoredSessions;
-    m_session = nullptr;
+    const QList<Session*> oldSessions = m_workspace->loadedSessions.values();
+    m_workspace->loadedSessions = restoredSessions;
+    m_workspace->activeSession = nullptr;
     m_evaluator = nullptr;
 
-    m_widgets.display = nullptr;
-    m_widgets.editor = nullptr;
-    m_copyWidget = nullptr;
+    m_workspace->bindActivePane(nullptr, nullptr);
     // Keep the retained pane parented. A split layout can transfer it directly
     // to its new splitter without turning the whole pane into a top-level widget.
     {
         StartupDiagnostics::Scope removeTiming("Remove previous session panes");
-        for (int i = m_widgets.splitContainer->count() - 1; i >= 0; --i) {
-            QWidget* child = m_widgets.splitContainer->widget(i);
+        for (int i = m_workspace->splitContainer->count() - 1; i >= 0; --i) {
+            QWidget* child = m_workspace->splitContainer->widget(i);
             if (child != reusablePane.get())
                 delete child;
         }
     }
 
-    m_paneSessionNames.clear();
-    m_paneSessionTabs.clear();
-    m_paneTabBars.clear();
-    m_tabBarDisplays.clear();
+    m_workspace->currentTabs.clear();
+    m_workspace->paneTabs.clear();
+    m_workspace->paneTabBars.clear();
+    m_workspace->tabBarDisplays.clear();
 
     ResultDisplay* activeDisplay = nullptr;
     Editor* activeEditor = nullptr;
@@ -8174,7 +6098,7 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
 
     const auto firstLoadedName = [this](const QStringList& names) -> QString {
         for (const QString& name : names) {
-            if (m_loadedSessions.contains(name))
+            if (m_workspace->loadedSessions.contains(name))
                 return name;
         }
         return QString();
@@ -8200,14 +6124,14 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
         const QStringList names = paneNamesFromNode(node);
         QStringList loadedNames;
         for (const QString& name : names) {
-            if (m_loadedSessions.contains(name) && !loadedNames.contains(name, Qt::CaseInsensitive))
+            if (m_workspace->loadedSessions.contains(name) && !loadedNames.contains(name, Qt::CaseInsensitive))
                 loadedNames.append(name);
         }
         if (loadedNames.isEmpty())
             return nullptr;
 
         QString activeName = SessionStore::normalizedSessionName(node.value(QStringLiteral("active")).toString());
-        if (!m_loadedSessions.contains(activeName))
+        if (!m_workspace->loadedSessions.contains(activeName))
             activeName = firstLoadedName(loadedNames);
         if (activeName.isEmpty())
             return nullptr;
@@ -8223,8 +6147,8 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
             display = initialDisplay;
             editor = initialEditor;
             // Keep the existing signal connections and the configured controls.
-            m_paneTabBars.insert(display, initialTabBar);
-            m_tabBarDisplays.insert(initialTabBar, display);
+            m_workspace->paneTabBars.insert(display, initialTabBar);
+            m_workspace->tabBarDisplays.insert(initialTabBar, display);
         } else {
             StartupDiagnostics::Scope createTiming("Create restored session pane widgets");
             display = new ResultDisplay();
@@ -8241,13 +6165,13 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
             editor->setAutoCompletionEnabled(m_settings->autoCompletion);
             editor->rehighlight();
 
-            pane = createEditorDisplayPane(display, editor);
-            configureEditorDisplayPane(display, editor);
+            pane = m_workspace->createEditorDisplayPane(display, editor);
+            m_workspace->configureEditorDisplayPane(display, editor);
         }
 
-        m_paneSessionNames.insert(display, activeName);
-        m_paneSessionTabs.insert(display, loadedNames);
-        Session* paneSession = m_loadedSessions.value(activeName, nullptr);
+        m_workspace->currentTabs.insert(display, activeName);
+        m_workspace->paneTabs.insert(display, loadedNames);
+        Session* paneSession = m_workspace->loadedSessions.value(activeName, nullptr);
         const QSignalBlocker displaySignals(display);
         const QSignalBlocker editorSignals(editor);
         StartupDiagnostics::Scope bindTiming("Bind restored pane session");
@@ -8296,7 +6220,7 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
                 : Qt::Horizontal);
         splitter->setChildrenCollapsible(false);
         splitter->setHandleWidth(UiConfig::SessionPaneSplitterWidth);
-        splitter->setStyleSheet(m_widgets.splitContainer->styleSheet());
+        splitter->setStyleSheet(m_workspace->splitContainer->styleSheet());
         // Child panes report their own timings.
         splitterTiming.finish();
 
@@ -8314,11 +6238,11 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
 
     if (rootType == QLatin1String("tabs")) {
         if (QWidget* pane = createPane(root)) {
-            if (m_widgets.splitContainer->indexOf(pane) < 0)
-                m_widgets.splitContainer->addWidget(pane);
+            if (m_workspace->splitContainer->indexOf(pane) < 0)
+                m_workspace->splitContainer->addWidget(pane);
         }
     } else if (rootType == QLatin1String("split")) {
-        m_widgets.splitContainer->setOrientation(
+        m_workspace->splitContainer->setOrientation(
             root.value(QStringLiteral("orientation")).toString() == QLatin1String("vertical")
                 ? Qt::Vertical
                 : Qt::Horizontal);
@@ -8329,24 +6253,24 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
                 continue;
             QWidget* child = restoreNode(childValue.toObject(), restoreNode);
             if (child != nullptr) {
-                if (m_widgets.splitContainer->indexOf(child) != restoredIndex)
-                    m_widgets.splitContainer->insertWidget(restoredIndex, child);
+                if (m_workspace->splitContainer->indexOf(child) != restoredIndex)
+                    m_workspace->splitContainer->insertWidget(restoredIndex, child);
                 ++restoredIndex;
             }
         }
-        restoreSplitterSizes(m_widgets.splitContainer, root);
+        restoreSplitterSizes(m_workspace->splitContainer, root);
     }
 
-    if (m_widgets.splitContainer->count() == 0 || firstDisplay == nullptr) {
-        for (int i = m_widgets.splitContainer->count() - 1; i >= 0; --i) {
-            QWidget* child = m_widgets.splitContainer->widget(i);
+    if (m_workspace->splitContainer->count() == 0 || firstDisplay == nullptr) {
+        for (int i = m_workspace->splitContainer->count() - 1; i >= 0; --i) {
+            QWidget* child = m_workspace->splitContainer->widget(i);
             if (child != reusablePane.get())
                 delete child;
         }
-        m_paneSessionNames.clear();
-        m_paneSessionTabs.clear();
-        m_paneTabBars.clear();
-        m_tabBarDisplays.clear();
+        m_workspace->currentTabs.clear();
+        m_workspace->paneTabs.clear();
+        m_workspace->paneTabBars.clear();
+        m_workspace->tabBarDisplays.clear();
         activeDisplay = nullptr;
         activeEditor = nullptr;
         firstDisplay = nullptr;
@@ -8356,14 +6280,12 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
         pane.insert(QStringLiteral("type"), QStringLiteral("pane"));
         pane.insert(QStringLiteral("active"), activeSessionNameToRestore);
         pane.insert(QStringLiteral("tabs"), tabs);
-        m_widgets.splitContainer->addWidget(createPane(pane));
+        m_workspace->splitContainer->addWidget(createPane(pane));
     }
 
-    m_widgets.display = activeDisplay ? activeDisplay : firstDisplay;
-    m_widgets.editor = activeEditor ? activeEditor : firstEditor;
-    m_copyWidget = m_widgets.editor;
+    m_workspace->bindActivePane(activeDisplay ? activeDisplay : firstDisplay, activeEditor ? activeEditor : firstEditor);
     updatePaneLoadedSessionCounts();
-    m_session = nullptr;
+    m_workspace->activeSession = nullptr;
     {
         StartupDiagnostics::Scope activateTiming("Activate restored session");
         activateSession(activeSession);
@@ -8379,7 +6301,7 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
                 delete oldSession;
         }
     }
-    m_conditions.autoAns = restoreHistory && !m_session->historyIsEmpty();
+    m_conditions.autoAns = restoreHistory && !m_workspace->activeSession->historyIsEmpty();
     updatePaneEditorCursorVisibility();
     timing.next("Restore per-window settings and theme");
     // Pane rebuilding keeps the docks and keypad restored before session loading.
@@ -8399,10 +6321,10 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
         notifyTiming.next("Notify restored units");
         emit unitsChanged();
     }
-    restoreVisibleSessionViewports();
+    m_workspace->restoreVisibleSessionViewports();
     const auto viewportTask = StartupDiagnostics::task("Deferred history viewport restoration");
     QTimer::singleShot(0, this, [this, viewportTask]() {
-        restoreVisibleSessionViewports();
+        m_workspace->restoreVisibleSessionViewports();
     });
 
     timing.next("Restore additional windows");
@@ -8608,7 +6530,7 @@ void MainWindow::restoreWindowKeypadZoom(int zoomPercent)
 void MainWindow::evaluateEditorExpression()
 {
     const bool startedFromHistoryEdit = (m_pendingHistoryEditIndex >= 0);
-    const QString enteredExpr = m_widgets.editor->text();
+    const QString enteredExpr = m_workspace->activeEditor->text();
     QString expr = m_evaluator->autoFix(enteredExpr);
     const bool isCommentOnly = Evaluator::isCommentOnlyExpression(expr);
 
@@ -8616,36 +6538,36 @@ void MainWindow::evaluateEditorExpression()
         return;
 
     if (m_pendingHistoryEditIndex >= 0) {
-        const int previousDisplayScrollValue = m_widgets.display->verticalScrollBar()->value();
+        const int previousDisplayScrollValue = m_workspace->activeDisplay->verticalScrollBar()->value();
         const auto restoreDisplayScroll = [this, previousDisplayScrollValue]() {
-            QScrollBar* bar = m_widgets.display->verticalScrollBar();
+            QScrollBar* bar = m_workspace->activeDisplay->verticalScrollBar();
             const int clamped = qBound(bar->minimum(), previousDisplayScrollValue, bar->maximum());
             bar->setValue(clamped);
             QTimer::singleShot(0, this, [this, previousDisplayScrollValue]() {
-                QScrollBar* deferredBar = m_widgets.display->verticalScrollBar();
+                QScrollBar* deferredBar = m_workspace->activeDisplay->verticalScrollBar();
                 const int deferredClamped = qBound(deferredBar->minimum(),
                                                    previousDisplayScrollValue,
                                                    deferredBar->maximum());
                 deferredBar->setValue(deferredClamped);
             });
         };
-        const int historySize = m_session->historySize();
+        const int historySize = m_workspace->activeSession->historySize();
         if (m_pendingHistoryEditIndex >= historySize) {
             m_pendingHistoryEditIndex = -1;
-            m_widgets.display->setEditingHistoryIndex(-1);
-            m_widgets.editor->setHistoryArrowNavigationEnabled(true);
-            m_widgets.editor->clear();
+            m_workspace->activeDisplay->setEditingHistoryIndex(-1);
+            m_workspace->activeEditor->setHistoryArrowNavigationEnabled(true);
+            m_workspace->activeEditor->clear();
             restoreDisplayScroll();
         } else {
-            QList<HistoryEntry> updatedEntries = m_session->historyToList();
+            QList<HistoryEntry> updatedEntries = m_workspace->activeSession->historyToList();
             HistoryEntry updatedEntry = updatedEntries.at(m_pendingHistoryEditIndex);
             updatedEntry.setExpr(enteredExpr);
             updatedEntries[m_pendingHistoryEditIndex] = updatedEntry;
 
-            const HistoryReplayResult replay = m_session->replayHistory(
+            const HistoryReplayResult replay = m_workspace->activeSession->replayHistory(
                 updatedEntries, m_pendingHistoryEditIndex, renderHistoryEntry);
             if (!replay.success) {
-                m_widgets.display->setEditingHistoryIndex(m_pendingHistoryEditIndex);
+                m_workspace->activeDisplay->setEditingHistoryIndex(m_pendingHistoryEditIndex);
                 restoreDisplayScroll();
                 showStateLabel(tr("Could not recalculate from calculation %1: %2").arg(replay.errorIndex + 1).arg(replay.error));
                 return;
@@ -8653,17 +6575,17 @@ void MainWindow::evaluateEditorExpression()
 
             m_conditions.autoAns = replay.hasAnswer;
             m_pendingHistoryEditIndex = -1;
-            m_widgets.display->setEditingHistoryIndex(-1);
-            m_widgets.editor->setHistoryArrowNavigationEnabled(true);
+            m_workspace->activeDisplay->setEditingHistoryIndex(-1);
+            m_workspace->activeEditor->setHistoryArrowNavigationEnabled(true);
             emit historyChanged();
             emit variablesChanged();
             emit functionsChanged();
             emit unitsChanged();
             restoreDisplayScroll();
-            m_widgets.editor->clear();
+            m_workspace->activeEditor->clear();
 
-            m_widgets.editor->stopAutoCalc();
-            m_widgets.editor->stopAutoComplete();
+            m_workspace->activeEditor->stopAutoCalc();
+            m_workspace->activeEditor->stopAutoComplete();
             saveSessionToDefaultPath();
             return;
         }
@@ -8694,21 +6616,21 @@ void MainWindow::evaluateEditorExpression()
         return;
 
     const QString interpretedExpr = m_evaluator->interpretedExpression();
-    const bool warnHistoryLimitReached = m_session->nextHistoryEntryReachesLimit();
+    const bool warnHistoryLimitReached = m_workspace->activeSession->nextHistoryEntryReachesLimit();
     HistoryEntry historyEntry(enteredExpr, result, interpretedExpr, evalContext);
     {
         ScopedEvaluationContext context(*m_settings);
         context.apply(evalContext);
         renderHistoryEntry(historyEntry, *m_evaluator);
     }
-    m_session->addHistoryEntry(historyEntry);
+    m_workspace->activeSession->addHistoryEntry(historyEntry);
     const bool userVariableAssign = m_evaluator->isUserVariableAssign();
     if (m_bulkEvaluationInProgress)
         m_bulkHistoryChanged = true;
     else
         emit historyChanged();
     if (!startedFromHistoryEdit)
-        m_widgets.display->verticalScrollBar()->setValue(m_widgets.display->verticalScrollBar()->maximum());
+        m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
     if (userVariableAssign) {
         if (m_bulkEvaluationInProgress)
             m_bulkVariablesChanged = true;
@@ -8729,12 +6651,12 @@ void MainWindow::evaluateEditorExpression()
         copyResultToClipboard();
 
     if (m_settings->leaveLastExpression)
-        m_widgets.editor->selectAll();
+        m_workspace->activeEditor->selectAll();
     else
-        m_widgets.editor->clear();
+        m_workspace->activeEditor->clear();
 
-    m_widgets.editor->stopAutoCalc();
-    m_widgets.editor->stopAutoComplete();
+    m_workspace->activeEditor->stopAutoCalc();
+    m_workspace->activeEditor->stopAutoComplete();
     if (!result.isNan())
         m_conditions.autoAns = true;
     if (warnHistoryLimitReached) {
@@ -8755,16 +6677,16 @@ void MainWindow::evaluateEditorExpression()
 
 void MainWindow::startHistoryEntryEdit(int index)
 {
-    const int historySize = m_session->historySize();
+    const int historySize = m_workspace->activeSession->historySize();
     if (index < 0 || index >= historySize)
         return;
 
     m_pendingHistoryEditIndex = index;
-    m_widgets.display->setEditingHistoryIndex(index);
-    m_widgets.editor->setHistoryArrowNavigationEnabled(false);
-    m_widgets.editor->setText(Editor::historyExpressionForInput(m_session->historyEntryAt(index).expr()));
-    m_widgets.editor->setFocus();
-    m_widgets.editor->setCursorPosition(m_widgets.editor->text().size());
+    m_workspace->activeDisplay->setEditingHistoryIndex(index);
+    m_workspace->activeEditor->setHistoryArrowNavigationEnabled(false);
+    m_workspace->activeEditor->setText(Editor::historyExpressionForInput(m_workspace->activeSession->historyEntryAt(index).expr()));
+    m_workspace->activeEditor->setFocus();
+    m_workspace->activeEditor->setCursorPosition(m_workspace->activeEditor->text().size());
     showStateLabel(tr("Editing calculation. Press Esc twice to cancel."));
 }
 
@@ -8790,8 +6712,8 @@ void MainWindow::handleBulkEvaluationFinished()
     if (m_bulkUnitsChanged)
         emit unitsChanged();
 
-    if (m_bulkHistoryChanged && m_widgets.display)
-        m_widgets.display->verticalScrollBar()->setValue(m_widgets.display->verticalScrollBar()->maximum());
+    if (m_bulkHistoryChanged && m_workspace->activeDisplay)
+        m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
 
     if (m_bulkHistoryChanged || m_bulkVariablesChanged || m_bulkFunctionsChanged || m_bulkUnitsChanged || m_sessionSavePending)
         saveSessionToDefaultPath();
@@ -8799,11 +6721,11 @@ void MainWindow::handleBulkEvaluationFinished()
 
 void MainWindow::editHistoryEntryContext(int index)
 {
-    const int historySize = m_session->historySize();
+    const int historySize = m_workspace->activeSession->historySize();
     if (index < 0 || index >= historySize)
         return;
 
-    HistoryEntry entry = m_session->historyEntryAt(index);
+    HistoryEntry entry = m_workspace->activeSession->historyEntryAt(index);
     EvaluationContext ctx = entry.context();
 
     ResultSlotsDialog dialog(tr("Calculation Settings"), ctx, this);
@@ -8813,15 +6735,15 @@ void MainWindow::editHistoryEntryContext(int index)
 
     ctx = dialog.evaluationContext(ctx);
 
-    const int previousDisplayScrollValue = m_widgets.display->verticalScrollBar()->value();
-    QList<HistoryEntry> updatedEntries = m_session->historyToList();
+    const int previousDisplayScrollValue = m_workspace->activeDisplay->verticalScrollBar()->value();
+    QList<HistoryEntry> updatedEntries = m_workspace->activeSession->historyToList();
     HistoryEntry updatedEntry = updatedEntries.at(index);
     updatedEntry.setContext(ctx);
     updatedEntries[index] = updatedEntry;
 
-    const HistoryReplayResult replay = m_session->replayHistory(updatedEntries, index, renderHistoryEntry);
+    const HistoryReplayResult replay = m_workspace->activeSession->replayHistory(updatedEntries, index, renderHistoryEntry);
     if (!replay.success) {
-        QScrollBar* bar = m_widgets.display->verticalScrollBar();
+        QScrollBar* bar = m_workspace->activeDisplay->verticalScrollBar();
         bar->setValue(qBound(bar->minimum(), previousDisplayScrollValue, bar->maximum()));
         showStateLabel(tr("Could not recalculate from calculation %1: %2").arg(replay.errorIndex + 1).arg(replay.error));
         return;
@@ -8832,11 +6754,11 @@ void MainWindow::editHistoryEntryContext(int index)
     emit variablesChanged();
     emit functionsChanged();
     emit unitsChanged();
-    QScrollBar* bar = m_widgets.display->verticalScrollBar();
+    QScrollBar* bar = m_workspace->activeDisplay->verticalScrollBar();
     const int clamped = qBound(bar->minimum(), previousDisplayScrollValue, bar->maximum());
     bar->setValue(clamped);
     QTimer::singleShot(0, this, [this, previousDisplayScrollValue]() {
-        QScrollBar* deferredBar = m_widgets.display->verticalScrollBar();
+        QScrollBar* deferredBar = m_workspace->activeDisplay->verticalScrollBar();
         const int deferredClamped = qBound(deferredBar->minimum(),
                                            previousDisplayScrollValue,
                                            deferredBar->maximum());
@@ -8850,41 +6772,41 @@ void MainWindow::cancelHistoryEntryEdit()
     if (m_pendingHistoryEditIndex < 0)
         return;
 
-    const int previousDisplayScrollValue = m_widgets.display->verticalScrollBar()->value();
+    const int previousDisplayScrollValue = m_workspace->activeDisplay->verticalScrollBar()->value();
     m_pendingHistoryEditIndex = -1;
-    m_widgets.display->setEditingHistoryIndex(-1);
-    m_widgets.editor->setHistoryArrowNavigationEnabled(true);
-    m_widgets.display->verticalScrollBar()->setValue(previousDisplayScrollValue);
-    m_widgets.editor->clear();
+    m_workspace->activeDisplay->setEditingHistoryIndex(-1);
+    m_workspace->activeEditor->setHistoryArrowNavigationEnabled(true);
+    m_workspace->activeDisplay->verticalScrollBar()->setValue(previousDisplayScrollValue);
+    m_workspace->activeEditor->clear();
     hideStateLabel();
 }
 
 void MainWindow::removeHistoryEntryAt(int index)
 {
-    const int historySize = m_session->historySize();
+    const int historySize = m_workspace->activeSession->historySize();
     if (index < 0 || index >= historySize)
         return;
 
-    m_session->removeHistoryEntryAt(index);
+    m_workspace->activeSession->removeHistoryEntryAt(index);
     if (m_pendingHistoryEditIndex == index)
         m_pendingHistoryEditIndex = -1;
     else if (m_pendingHistoryEditIndex > index)
         --m_pendingHistoryEditIndex;
-    m_widgets.display->setEditingHistoryIndex(m_pendingHistoryEditIndex);
-    m_widgets.editor->setHistoryArrowNavigationEnabled(m_pendingHistoryEditIndex < 0);
-    m_conditions.autoAns = !m_session->historyIsEmpty();
+    m_workspace->activeDisplay->setEditingHistoryIndex(m_pendingHistoryEditIndex);
+    m_workspace->activeEditor->setHistoryArrowNavigationEnabled(m_pendingHistoryEditIndex < 0);
+    m_conditions.autoAns = !m_workspace->activeSession->historyIsEmpty();
     emit historyChanged();
     saveSessionToDefaultPath();
 }
 
 void MainWindow::removeHistoryEntriesAbove(int index)
 {
-    const int historySize = m_session->historySize();
+    const int historySize = m_workspace->activeSession->historySize();
     if (historySize == 0 || index <= 0 || index >= historySize)
         return;
 
     for (int i = 0; i < index; ++i)
-        m_session->removeHistoryEntryAt(0);
+        m_workspace->activeSession->removeHistoryEntryAt(0);
 
     if (m_pendingHistoryEditIndex >= 0) {
         if (m_pendingHistoryEditIndex < index)
@@ -8892,27 +6814,27 @@ void MainWindow::removeHistoryEntriesAbove(int index)
         else
             m_pendingHistoryEditIndex -= index;
     }
-    m_widgets.display->setEditingHistoryIndex(m_pendingHistoryEditIndex);
-    m_widgets.editor->setHistoryArrowNavigationEnabled(m_pendingHistoryEditIndex < 0);
-    m_conditions.autoAns = !m_session->historyIsEmpty();
+    m_workspace->activeDisplay->setEditingHistoryIndex(m_pendingHistoryEditIndex);
+    m_workspace->activeEditor->setHistoryArrowNavigationEnabled(m_pendingHistoryEditIndex < 0);
+    m_conditions.autoAns = !m_workspace->activeSession->historyIsEmpty();
     emit historyChanged();
     saveSessionToDefaultPath();
 }
 
 void MainWindow::removeHistoryEntriesBelow(int index)
 {
-    const int historySize = m_session->historySize();
+    const int historySize = m_workspace->activeSession->historySize();
     if (historySize == 0 || index < 0 || index >= historySize - 1)
         return;
 
     for (int i = historySize - 1; i > index; --i)
-        m_session->removeHistoryEntryAt(i);
+        m_workspace->activeSession->removeHistoryEntryAt(i);
 
     if (m_pendingHistoryEditIndex > index)
         m_pendingHistoryEditIndex = -1;
-    m_widgets.display->setEditingHistoryIndex(m_pendingHistoryEditIndex);
-    m_widgets.editor->setHistoryArrowNavigationEnabled(m_pendingHistoryEditIndex < 0);
-    m_conditions.autoAns = !m_session->historyIsEmpty();
+    m_workspace->activeDisplay->setEditingHistoryIndex(m_pendingHistoryEditIndex);
+    m_workspace->activeEditor->setHistoryArrowNavigationEnabled(m_pendingHistoryEditIndex < 0);
+    m_conditions.autoAns = !m_workspace->activeSession->historyIsEmpty();
     emit historyChanged();
     saveSessionToDefaultPath();
 }
@@ -8936,17 +6858,17 @@ void MainWindow::handleManualClosed()
 
 void MainWindow::handleDisplaySelectionChange()
 {
-    const QTextCursor displayCursor = m_widgets.display->textCursor();
+    const QTextCursor displayCursor = m_workspace->activeDisplay->textCursor();
     if (displayCursor.hasSelection()) {
-        clearTextEditSelection(m_widgets.editor);
-        const QString rawSelected = m_widgets.display->selectedTextByLine();
+        clearTextEditSelection(m_workspace->activeEditor);
+        const QString rawSelected = m_workspace->activeDisplay->selectedTextByLine();
         if (rawSelected.contains(RegExpPatterns::lineBreak())) {
-            m_widgets.editor->autoCalcSelection(rawSelected);
+            m_workspace->activeEditor->autoCalcSelection(rawSelected);
             return;
         }
 
         const QString selected = normalizedDisplaySelectionForEvaluation(rawSelected);
-        m_widgets.editor->autoCalcSelection(selected);
+        m_workspace->activeEditor->autoCalcSelection(selected);
         return;
     }
 
@@ -8955,12 +6877,12 @@ void MainWindow::handleDisplaySelectionChange()
 
 void MainWindow::handleEditorSelectionChange()
 {
-    if (m_widgets.editor->textCursor().hasSelection()) {
-        clearTextEditSelection(m_widgets.display);
+    if (m_workspace->activeEditor->textCursor().hasSelection()) {
+        clearTextEditSelection(m_workspace->activeDisplay);
         return;
     }
 
-    if (m_widgets.editor->text().trimmed().isEmpty())
+    if (m_workspace->activeEditor->text().trimmed().isEmpty())
         hideStateLabel();
 }
 
@@ -8968,7 +6890,7 @@ void MainWindow::handleCopyAvailable(bool copyAvailable)
 {
     QPlainTextEdit* const textEdit = static_cast<QPlainTextEdit*>(sender());
     if (copyAvailable && textEdit)
-        m_copyWidget = textEdit;
+        m_workspace->copyWidget = textEdit;
     syncEditMenuActionState();
 }
 
@@ -8979,12 +6901,12 @@ void MainWindow::handleBitsChanged(const QString& str)
     insertTextIntoEditor(result);
     showStateLabel(QString("Current value: %1").arg(NumberFormatter::format(num)));
 
-    auto cursor = m_widgets.editor->textCursor();
+    auto cursor = m_workspace->activeEditor->textCursor();
     if (cursor.hasSelection())
         cursor.removeSelectedText();
     cursor.movePosition(QTextCursor::Left, QTextCursor::MoveAnchor, result.length());
     cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, result.length());
-    m_widgets.editor->setTextCursor(cursor);
+    m_workspace->activeEditor->setTextCursor(cursor);
 }
 
 void MainWindow::handleEditorTextChange()
@@ -8992,10 +6914,10 @@ void MainWindow::handleEditorTextChange()
     if (m_dockLayout->docks.expressionPreview)
         m_dockLayout->docks.expressionPreview->scheduleRefresh();
     m_currentResultPreviewDismissed = false;
-    captureEditorTextInCurrentSession();
-    m_widgets.display->clearHoverFeedback();
-    clearTextEditSelection(m_widgets.display);
-    if (m_widgets.editor->text().trimmed().isEmpty()) {
+    m_workspace->captureEditorTextInCurrentSession();
+    m_workspace->activeDisplay->clearHoverFeedback();
+    clearTextEditSelection(m_workspace->activeDisplay);
+    if (m_workspace->activeEditor->text().trimmed().isEmpty()) {
         hideStateLabel();
         if (m_widgets.bitField)
             m_widgets.bitField->clear();
@@ -9003,7 +6925,7 @@ void MainWindow::handleEditorTextChange()
     }
 
     if (m_conditions.autoAns && m_settings->autoAns) {
-        QString expr = m_evaluator->autoFix(m_widgets.editor->text());
+        QString expr = m_evaluator->autoFix(m_workspace->activeEditor->text());
         if (expr.isEmpty())
             return;
 
@@ -9013,8 +6935,8 @@ void MainWindow::handleEditorTextChange()
             if (mode != EditorUtils::AutoAnsNoRewrite) {
                 m_conditions.autoAns = false;
                 expr = EditorUtils::applyAutoAnsRewrite(expr, mode);
-                m_widgets.editor->setText(expr);
-                m_widgets.editor->setCursorPosition(expr.length());
+                m_workspace->activeEditor->setText(expr);
+                m_workspace->activeEditor->setCursorPosition(expr.length());
             }
         }
     }
@@ -9031,7 +6953,7 @@ void MainWindow::handleDockWidgetVisibilityChanged(bool visible)
     // Pass the focus back to the editor if the dock that is being hidden has the focus.
     QWidget* focusWidget = dock->focusWidget();
     if (focusWidget && !visible && focusWidget->hasFocus())
-        m_widgets.editor->setFocus();
+        m_workspace->activeEditor->setFocus();
 
     if (activeMainWindowForMenuAction(nullptr) == this)
         syncViewMenuActionState();
@@ -9155,8 +7077,8 @@ void MainWindow::persistSessionAndSettingsForShutdown()
             continue;
 
         window->cancelPendingSessionSave();
-        window->captureEditorTextInCurrentSession();
-        for (auto it = window->m_loadedSessions.constBegin(); it != window->m_loadedSessions.constEnd(); ++it) {
+        window->m_workspace->captureEditorTextInCurrentSession();
+        for (auto it = window->m_workspace->loadedSessions.constBegin(); it != window->m_workspace->loadedSessions.constEnd(); ++it) {
             Session* session = it.value();
             if (session == nullptr || savedSessions.contains(session))
                 continue;
@@ -9176,7 +7098,7 @@ void MainWindow::persistSessionAndSettingsForShutdown()
 
 void MainWindow::saveSessionToDefaultPath()
 {
-    if (m_session == nullptr || m_session->isPrivate() || m_shutdownStateSaved
+    if (m_workspace->activeSession == nullptr || m_workspace->activeSession->isPrivate() || m_shutdownStateSaved
         || applicationShutdownInProgress()) {
         return;
     }
@@ -9196,16 +7118,16 @@ void MainWindow::flushPendingSessionSave()
         return;
 
     cancelPendingSessionSave();
-    if (m_session == nullptr || m_session->isPrivate())
+    if (m_workspace->activeSession == nullptr || m_workspace->activeSession->isPrivate())
         return;
     SessionStore::ensureSessionsPath();
-    captureEditorTextInCurrentSession();
+    m_workspace->captureEditorTextInCurrentSession();
 
-    const QString sessionName = m_session->name().isEmpty()
+    const QString sessionName = m_workspace->activeSession->name().isEmpty()
         ? QLatin1String(SessionJsonKeys::SessionValueMain)
-        : m_session->name();
+        : m_workspace->activeSession->name();
     QString dataPath = SessionStore::sessionFilePath(sessionName);
-    queueSessionSave(*m_session, dataPath);
+    queueSessionSave(*m_workspace->activeSession, dataPath);
 }
 
 void MainWindow::setUnitNegativeExponentStyle(QAction* action)
@@ -9223,7 +7145,7 @@ void MainWindow::setUnitNegativeExponentStyle(QAction* action)
     setRuntimeUnitNegativeExponentStyle(style);
     // Unit exponent style changes should affect only future evaluations and
     // live editor previews, not previously displayed history entries.
-    m_widgets.editor->refreshAutoCalc();
+    m_workspace->activeEditor->refreshAutoCalc();
 }
 
 void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
@@ -9303,25 +7225,25 @@ void MainWindow::applyResultSlots(const ResultSlots& resultSlots)
         MainWindow* window = ptr.data();
         if (window == nullptr)
             continue;
-        for (Editor* editor : window->splitPaneEditors())
+        for (Editor* editor : window->m_workspace->splitPaneEditors())
             editor->refreshAutoCalc();
     }
 }
 
 void MainWindow::increaseDisplayFontPointSize()
 {
-    if (m_widgets.display == nullptr)
+    if (m_workspace->activeDisplay == nullptr)
         return;
-    m_widgets.display->increaseFontPointSize();
-    setDisplayFont(m_widgets.display->font());
+    m_workspace->activeDisplay->increaseFontPointSize();
+    setDisplayFont(m_workspace->activeDisplay->font());
 }
 
 void MainWindow::decreaseDisplayFontPointSize()
 {
-    if (m_widgets.display == nullptr)
+    if (m_workspace->activeDisplay == nullptr)
         return;
-    m_widgets.display->decreaseFontPointSize();
-    setDisplayFont(m_widgets.display->font());
+    m_workspace->activeDisplay->decreaseFontPointSize();
+    setDisplayFont(m_workspace->activeDisplay->font());
 }
 
 void MainWindow::showLanguageChooserDialog()

@@ -3,12 +3,16 @@
 
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
+#include "gui/mainwindowworkspace.h"
 
 #include "core/startupdiagnostics.h"
 #include "gui/editor.h"
 #include "gui/mainwindowregistry.h"
+#include "gui/resultdisplay.h"
 
 #include <QAction>
+#include <QApplication>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QMenu>
 #include <QMenuBar>
@@ -119,7 +123,7 @@ void MainWindow::applyKeyBindings()
         };
         action->setShortcuts(KeyBindings::shortcuts(definition, m_settings->keyBindings));
     }
-    for (Editor* editor : splitPaneEditors())
+    for (Editor* editor : m_workspace->splitPaneEditors())
         editor->refreshKeyBindings();
 }
 
@@ -195,4 +199,46 @@ void MainWindow::applyKeyBindingsToAllWindows(const KeyBindings::Overrides& over
         if (window)
             window->applyKeyBindings();
     }
+}
+
+bool MainWindowControls::filterConfiguredShortcut(QObject* o, QEvent* e)
+{
+    if (e && (e->type() == QEvent::ShortcutOverride || e->type() == QEvent::KeyPress)
+        && qApp->activeModalWidget() == nullptr && qApp->activePopupWidget() == nullptr) {
+        QWidget* widget = qobject_cast<QWidget*>(o);
+        if (widget && (widget->window() == &m_window || m_window.isDockWidgetDescendant(widget))) {
+            auto* keyEvent = static_cast<QKeyEvent*>(e);
+            Editor* editor = qobject_cast<Editor*>(widget);
+            if (!editor)
+                editor = qobject_cast<Editor*>(widget->parentWidget());
+            const bool popupKey = editor && editor->reservesCompletionKey(keyEvent);
+            const bool dockEditingKey = m_window.isDockTextInput(widget)
+                && (keyEvent->matches(QKeySequence::Undo) || keyEvent->matches(QKeySequence::Redo)
+                    || keyEvent->matches(QKeySequence::Cut) || keyEvent->matches(QKeySequence::Copy)
+                    || keyEvent->matches(QKeySequence::Paste) || keyEvent->matches(QKeySequence::SelectAll));
+            if (e->type() == QEvent::ShortcutOverride && !popupKey && !dockEditingKey) {
+                for (QAction* action : keyBindingActions) {
+                    if (!action->isEnabled() || action->shortcutContext() != Qt::WindowShortcut)
+                        continue;
+                    for (const QKeySequence& sequence : action->shortcuts()) {
+                        if (KeyBindings::startsWith(sequence, keyEvent)) {
+                            // Let Qt's shortcut map see configured keys before a
+                            // text control claims them for its built-in bindings.
+                            keyEvent->ignore();
+                            return true;
+                        }
+                    }
+                }
+            }
+            if (e->type() == QEvent::KeyPress
+                && (qobject_cast<ResultDisplay*>(widget)
+                    || qobject_cast<ResultDisplay*>(widget->parentWidget()))
+                && KeyBindings::suppressStandardKey(m_window.m_settings->keyBindings, keyEvent)) {
+                keyEvent->accept();
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
