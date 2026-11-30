@@ -50,7 +50,7 @@ struct ReadFilesResult {
     QHash<QString, QString> unread;
 };
 
-enum class DirectWriteResult { Saved, OpenFailed, WriteFailed };
+enum class WriteResult { Saved, OpenFailed, WriteFailed };
 
 QString sessionsPath();
 bool ensureSessionsPath();
@@ -76,8 +76,7 @@ QList<Entry> savedSessions();
 ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& shownNames,
                                  bool restoreHistory);
 
-bool writeSessionJsonToFile(const QJsonObject& json, const QString& filePath);
-DirectWriteResult writeSessionJsonDirect(const QJsonObject& json, const QString& filePath);
+WriteResult writeSessionJsonToFile(const QJsonObject& json, const QString& filePath);
 bool exportSessionJson(const QString& filePath, const std::function<QJsonObject()>& snapshot);
 void saveSessionAsync(QJsonObject json, const QString& filePath);
 void startFileWorker(std::function<void()> work);

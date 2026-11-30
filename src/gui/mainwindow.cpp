@@ -9240,28 +9240,25 @@ void MainWindow::convertSessionPrivacy()
     if (m_session == nullptr)
         return;
     Session* session = m_session;
+    const QString originalName = session->name();
     const bool makePrivate = !session->isPrivate();
     if (makePrivate) {
         QMessageBox confirmation(QMessageBox::Warning, tr("Make Session Private"),
             tr("The saved session %1 will be deleted. Its contents will stay open in a private session "
                "and will be discarded when that session is closed or SpeedCrunch exits.")
-                .arg(session->name()), QMessageBox::Yes | QMessageBox::Cancel, this);
+                .arg(originalName), QMessageBox::Yes | QMessageBox::Cancel, this);
         confirmation.setDefaultButton(QMessageBox::Cancel);
         confirmation.setEscapeButton(QMessageBox::Cancel);
         confirmation.button(QMessageBox::Yes)->setText(tr("Make Private"));
-        if (confirmation.exec() != QMessageBox::Yes)
+        if (confirmation.exec() != QMessageBox::Yes || m_loadedSessions.value(originalName) != session)
             return;
     }
 
     captureEditorTextInCurrentSession();
-    // A delayed or running save must not recreate the file after conversion.
-    m_deferredSessionSaveTimer->stop();
-    m_sessionSavePending = false;
-    SessionStore::waitForAsyncSessionIo();
     const QString name = firstAvailableSessionNameAcrossWindows(makePrivate);
     if (makePrivate) {
         const QString path = SessionStore::sessionFilePath(session->name());
-        if (SessionStore::sessionFileExists(path) && !SessionStore::removeSessionFile(path)) {
+        if (!SessionStore::removeSessionFile(path)) {
             QMessageBox::warning(this, tr("Make Session Private"),
                                  tr("Could not delete the saved session %1.").arg(path));
             saveSessionToDefaultPath();
@@ -9271,12 +9268,15 @@ void MainWindow::convertSessionPrivacy()
         QJsonObject json;
         session->serialize(json);
         json.insert(QLatin1String(SessionJsonKeys::Session), name);
-        if (!SessionStore::writeSessionJsonToFile(json, SessionStore::sessionFilePath(name))) {
+        if (SessionStore::writeSessionJsonToFile(json, SessionStore::sessionFilePath(name))
+            != SessionStore::WriteResult::Saved) {
             QMessageBox::warning(this, tr("Keep Session"),
                                  tr("Could not save the session. It remains private."));
             return;
         }
     }
+    if (m_session == session)
+        cancelPendingSessionSave();
     session->setPrivate(makePrivate);
     renameLoadedSession(session, name);
     saveSessionLayout(true, !makePrivate);
@@ -9518,15 +9518,14 @@ void MainWindow::showDuplicateSessionDialog()
             saveSessionLayout(false);
             return;
         }
-        const auto writeResult = SessionStore::writeSessionJsonDirect(duplicateJson, duplicatePath);
-        if (writeResult == SessionStore::DirectWriteResult::OpenFailed) {
+        const auto writeResult = SessionStore::writeSessionJsonToFile(duplicateJson, duplicatePath);
+        if (writeResult == SessionStore::WriteResult::OpenFailed) {
             QMessageBox::warning(this,
                                  tr("Clone Session"),
                                  tr("Could not create session file %1.").arg(duplicatePath));
             continue;
         }
-        if (writeResult == SessionStore::DirectWriteResult::WriteFailed) {
-            SessionStore::removeSessionFile(duplicatePath);
+        if (writeResult == SessionStore::WriteResult::WriteFailed) {
             QMessageBox::warning(this,
                                  tr("Clone Session"),
                                  tr("Could not write session file %1.").arg(duplicatePath));
@@ -9576,25 +9575,24 @@ void MainWindow::showRenameSessionDialog()
         }
         captureEditorTextInCurrentSession();
         if (!m_session->isPrivate()) {
-            m_deferredSessionSaveTimer->stop();
-            m_sessionSavePending = false;
-            SessionStore::waitForAsyncSessionIo();
             QJsonObject json;
             m_session->serialize(json);
             json.insert(QLatin1String(SessionJsonKeys::Session), name);
             const QString path = SessionStore::sessionFilePath(name);
-            if (!SessionStore::writeSessionJsonToFile(json, path)) {
+            if (SessionStore::writeSessionJsonToFile(json, path) != SessionStore::WriteResult::Saved) {
                 QMessageBox::warning(this, tr("Rename Session"),
                                      tr("Could not save session file %1.").arg(path));
                 continue;
             }
             const QString originalPath = SessionStore::sessionFilePath(originalName);
-            if (SessionStore::sessionFileExists(originalPath) && !SessionStore::removeSessionFile(originalPath)) {
+            if (!SessionStore::sameSessionFile(path, originalPath)
+                && !SessionStore::removeSessionFile(originalPath)) {
                 SessionStore::removeSessionFile(path);
                 QMessageBox::warning(this, tr("Rename Session"),
                                      tr("Could not delete session file %1.").arg(originalPath));
                 continue;
             }
+            cancelPendingSessionSave();
         }
         renameLoadedSession(m_session, name);
         saveSessionLayout();
@@ -9612,10 +9610,12 @@ void MainWindow::closeCurrentSession()
         if (splitPaneDisplays().size() <= 1) {
             const QString closingName = m_session->name();
             rememberClosedSessionTab(m_widgets.display, closingName);
-            if (shouldDeleteSessionFileOnClose(closingName, m_session))
+            if (shouldDeleteSessionFileOnClose(closingName, m_session)) {
                 SessionStore::removeSessionFile(SessionStore::sessionFilePath(closingName));
-            else if (sessionHasPersistableContent(m_session))
+                cancelPendingSessionSave();
+            } else if (sessionHasPersistableContent(m_session)) {
                 saveSessionToDefaultPath();
+            }
 
             // If other windows are open, close this window with its last tab.
             // If this is the only window, open a new untitled tab instead, so
@@ -9681,10 +9681,12 @@ void MainWindow::closeCurrentSession()
 
     const QString closingName = m_session->name();
     rememberClosedSessionTab(m_widgets.display, closingName);
-    if (shouldDeleteSessionFileOnClose(closingName, m_session))
+    if (shouldDeleteSessionFileOnClose(closingName, m_session)) {
         SessionStore::removeSessionFile(SessionStore::sessionFilePath(closingName));
-    else if (sessionHasPersistableContent(m_session))
+        cancelPendingSessionSave();
+    } else if (sessionHasPersistableContent(m_session)) {
         saveSessionToDefaultPath();
+    }
 
     names.sort(Qt::CaseInsensitive);
     const int closingIndex = names.indexOf(closingName);
@@ -9723,7 +9725,7 @@ void MainWindow::closeCurrentPane()
 
     const auto saveLoadedSession = [this](const QString& name) {
         Session* session = m_loadedSessions.value(name, nullptr);
-        if (session == nullptr || session->isPrivate())
+        if (session == nullptr || session->isPrivate() || session->hasDeferredFile())
             return;
         if (shouldDeleteSessionFileOnClose(name, session)) {
             SessionStore::removeSessionFile(SessionStore::sessionFilePath(name));
@@ -9734,9 +9736,10 @@ void MainWindow::closeCurrentPane()
 
         QJsonObject json;
         session->serialize(json);
-        SessionStore::writeSessionJsonDirect(json, SessionStore::sessionFilePath(name));
+        SessionStore::writeSessionJsonToFile(json, SessionStore::sessionFilePath(name));
     };
 
+    cancelPendingSessionSave();
     for (const QString& name : closingNames)
         saveLoadedSession(name);
 
@@ -9850,9 +9853,8 @@ void MainWindow::deleteCurrentSession()
     }
 
     if (!deletingSession->isPrivate()) {
-        SessionStore::waitForAsyncSessionIo();
         const QString deletingPath = SessionStore::sessionFilePath(deletingName);
-        if (SessionStore::sessionFileExists(deletingPath) && !SessionStore::removeSessionFile(deletingPath)) {
+        if (!SessionStore::removeSessionFile(deletingPath)) {
             QMessageBox::warning(this, tr("Delete Session"),
                                  tr("Could not delete session file %1.").arg(deletingPath));
             return;
@@ -9867,8 +9869,7 @@ void MainWindow::deleteCurrentSession()
     }
 
     if (m_session == deletingSession) {
-        m_deferredSessionSaveTimer->stop();
-        m_sessionSavePending = false;
+        cancelPendingSessionSave();
         m_session = nullptr;
         m_evaluator = nullptr;
     }
@@ -14413,8 +14414,6 @@ void MainWindow::persistSessionAndSettingsForShutdown()
         return;
 
     m_shutdownStateSaved = true;
-    if (m_sessionSavePending)
-        flushPendingSessionSave();
 
     if (m_widgets.manual)
         m_settings->manualWindowGeometry = m_settings->windowPositionSave ? m_widgets.manual->saveGeometry() : QByteArray();
@@ -14428,6 +14427,7 @@ void MainWindow::persistSessionAndSettingsForShutdown()
         if (window == nullptr)
             continue;
 
+        window->cancelPendingSessionSave();
         window->captureEditorTextInCurrentSession();
         for (auto it = window->m_loadedSessions.constBegin(); it != window->m_loadedSessions.constEnd(); ++it) {
             Session* session = it.value();
@@ -14449,10 +14449,18 @@ void MainWindow::persistSessionAndSettingsForShutdown()
 
 void MainWindow::saveSessionToDefaultPath()
 {
-    if (m_session == nullptr || m_session->isPrivate())
+    if (m_session == nullptr || m_session->isPrivate() || m_shutdownStateSaved
+        || applicationShutdownInProgress()) {
         return;
+    }
     m_sessionSavePending = true;
     m_deferredSessionSaveTimer->start();
+}
+
+void MainWindow::cancelPendingSessionSave()
+{
+    m_deferredSessionSaveTimer->stop();
+    m_sessionSavePending = false;
 }
 
 void MainWindow::flushPendingSessionSave()
@@ -14460,7 +14468,7 @@ void MainWindow::flushPendingSessionSave()
     if (!m_sessionSavePending)
         return;
 
-    m_sessionSavePending = false;
+    cancelPendingSessionSave();
     if (m_session == nullptr || m_session->isPrivate())
         return;
     SessionStore::ensureSessionsPath();

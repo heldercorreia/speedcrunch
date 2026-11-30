@@ -64,10 +64,34 @@ QMutex& asyncSessionIoMutex()
     return mutex;
 }
 
-QHash<QString, quint64>& asyncSessionSaveGenerations()
+QString savePath(const QString& filePath)
 {
-    static QHash<QString, quint64> generations;
-    return generations;
+    return QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+}
+
+class SaveOrder {
+public:
+    struct Ticket {
+        QString path;
+        quint64 generation;
+    };
+
+    Ticket begin(const QString& filePath);
+    bool isCurrent(const Ticket& ticket);
+    void discard(const Ticket& ticket);
+    bool commit(const Ticket& ticket, QSaveFile& file);
+    bool remove(const QString& filePath);
+
+private:
+    QMutex m_mutex;
+    QHash<QString, quint64> m_pending;
+    quint64 m_nextGeneration = 0;
+};
+
+SaveOrder& saveOrder()
+{
+    static SaveOrder order;
+    return order;
 }
 
 QList<QThread*>& asyncSessionIoThreads()
@@ -76,31 +100,74 @@ QList<QThread*>& asyncSessionIoThreads()
     return threads;
 }
 
-bool asyncSessionSaveIsCurrent(const QString& filePath, quint64 generation)
-{
-    QMutexLocker locker(&asyncSessionIoMutex());
-    return asyncSessionSaveGenerations().value(filePath) == generation;
-}
-
 void unregisterAsyncSessionIoThread(QThread* thread)
 {
     QMutexLocker locker(&asyncSessionIoMutex());
     asyncSessionIoThreads().removeAll(thread);
 }
 
-bool writeAtomic(const QJsonObject& json, const QString& filePath, quint64 generation)
+template <class Snapshot>
+WriteResult writeAtomic(const QString& filePath, const SaveOrder::Ticket& ticket,
+                        const Snapshot& snapshot,
+                        QJsonDocument::JsonFormat format = QJsonDocument::Compact)
 {
-    const QByteArray data = QJsonDocument(json).toJson(QJsonDocument::Compact);
-
-    if (generation != 0 && !asyncSessionSaveIsCurrent(filePath, generation))
-        return false;
+    SaveOrder& order = saveOrder();
+    if (!order.isCurrent(ticket))
+        return WriteResult::WriteFailed;
 
     QSaveFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly))
+    if (!file.open(QIODevice::WriteOnly)) {
+        order.discard(ticket);
+        return WriteResult::OpenFailed;
+    }
+    const QByteArray data = QJsonDocument(snapshot()).toJson(format);
+    if (file.write(data) != data.size()) {
+        order.discard(ticket);
+        return WriteResult::WriteFailed;
+    }
+    return order.commit(ticket, file) ? WriteResult::Saved : WriteResult::WriteFailed;
+}
+
+SaveOrder::Ticket SaveOrder::begin(const QString& filePath)
+{
+    const QString path = savePath(filePath);
+    QMutexLocker locker(&m_mutex);
+    const quint64 generation = ++m_nextGeneration;
+    m_pending.insert(path, generation);
+    return {path, generation};
+}
+
+bool SaveOrder::isCurrent(const Ticket& ticket)
+{
+    QMutexLocker locker(&m_mutex);
+    return m_pending.value(ticket.path) == ticket.generation;
+}
+
+void SaveOrder::discard(const Ticket& ticket)
+{
+    QMutexLocker locker(&m_mutex);
+    if (m_pending.value(ticket.path) == ticket.generation)
+        m_pending.remove(ticket.path);
+}
+
+bool SaveOrder::commit(const Ticket& ticket, QSaveFile& file)
+{
+    // Keep the order check and file replacement under the same lock.
+    QMutexLocker locker(&m_mutex);
+    if (m_pending.value(ticket.path) != ticket.generation)
         return false;
-    if (file.write(data) != data.size())
-        return false;
+    m_pending.remove(ticket.path);
     return file.commit();
+}
+
+bool SaveOrder::remove(const QString& filePath)
+{
+    const QString path = savePath(filePath);
+    QMutexLocker locker(&m_mutex);
+    if (!QFile::remove(filePath) && QFileInfo::exists(filePath))
+        return false;
+    m_pending.remove(path);
+    return true;
 }
 
 } // namespace
@@ -166,7 +233,7 @@ bool sessionFileExists(const QString& filePath)
 
 bool removeSessionFile(const QString& filePath)
 {
-    return QFile::remove(filePath);
+    return saveOrder().remove(filePath);
 }
 
 bool sameSessionFile(const QString& firstPath, const QString& secondPath)
@@ -258,7 +325,7 @@ void migrateLegacyHistoryIfNeeded()
     if (!Session::isValidJson(sessionJson))
         return;
 
-    if (writeSessionJsonDirect(sessionJson, sessionFilePath(sessionName)) == DirectWriteResult::Saved)
+    if (writeSessionJsonToFile(sessionJson, sessionFilePath(sessionName)) == WriteResult::Saved)
         legacyFile.remove();
 }
 
@@ -388,28 +455,16 @@ ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& sh
     return result;
 }
 
-bool writeSessionJsonToFile(const QJsonObject& json, const QString& filePath)
+WriteResult writeSessionJsonToFile(const QJsonObject& json, const QString& filePath)
 {
-    return writeAtomic(json, filePath, 0);
-}
-
-DirectWriteResult writeSessionJsonDirect(const QJsonObject& json, const QString& filePath)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly))
-        return DirectWriteResult::OpenFailed;
-
-    const QByteArray data = QJsonDocument(json).toJson(QJsonDocument::Compact);
-    return file.write(data) == data.size() ? DirectWriteResult::Saved : DirectWriteResult::WriteFailed;
+    const auto ticket = saveOrder().begin(filePath);
+    return writeAtomic(filePath, ticket, [&json]() { return json; });
 }
 
 bool exportSessionJson(const QString& filePath, const std::function<QJsonObject()>& snapshot)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly))
-        return false;
-    file.write(QJsonDocument(snapshot()).toJson());
-    return true;
+    const auto ticket = saveOrder().begin(filePath);
+    return writeAtomic(filePath, ticket, snapshot, QJsonDocument::Indented) == WriteResult::Saved;
 }
 
 void startFileWorker(std::function<void()> work)
@@ -428,17 +483,9 @@ void startFileWorker(std::function<void()> work)
 
 void saveSessionAsync(QJsonObject json, const QString& filePath)
 {
-    quint64 generation = 0;
-    {
-        QMutexLocker locker(&asyncSessionIoMutex());
-        generation = asyncSessionSaveGenerations().value(filePath) + 1;
-        asyncSessionSaveGenerations().insert(filePath, generation);
-    }
-
-    startFileWorker([json = std::move(json), filePath, generation]() {
-        if (!asyncSessionSaveIsCurrent(filePath, generation))
-            return;
-        writeAtomic(json, filePath, generation);
+    const auto ticket = saveOrder().begin(filePath);
+    startFileWorker([json = std::move(json), filePath, ticket]() {
+        writeAtomic(filePath, ticket, [&json]() { return json; });
     });
 }
 

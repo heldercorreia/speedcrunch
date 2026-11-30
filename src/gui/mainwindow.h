@@ -477,6 +477,7 @@ private:
     void captureVisibleSessionViewports();
     void restoreVisibleSessionViewports();
     void saveSessionLayout(bool captureCurrentViewport = true, bool captureEditorState = false);
+    void cancelPendingSessionSave();
     void flushPendingSessionSave();
     void updateKeypadModeActionState();
     void setActionsText();

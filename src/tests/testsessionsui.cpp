@@ -3,6 +3,7 @@
 
 #include "mainwindowtesthelpers.h"
 #include "startuploadstatistics.h"
+#include "core/sessionstore.h"
 #include "core/startupdiagnostics.h"
 #include "core/units.h"
 #include "gui/sessionpanewidgets.h"
@@ -117,6 +118,10 @@ private slots:
     void restored_history_keeps_complex_and_quantity_results();
     void restored_functions_resolve_session_user_units();
     void restored_functions_resolve_global_user_units();
+    void session_file_saves_commit_in_order_data();
+    void session_file_saves_commit_in_order();
+    void removing_session_file_cancels_pending_saves_data();
+    void removing_session_file_cancels_pending_saves();
     void quantity_copies_preserve_shared_dimensions();
     void startup_deserialization_reports_history_phases();
     void deferred_history_round_trips_and_trims_without_loading();
@@ -714,6 +719,68 @@ void TestSessionsUi::startup_statistics_reject_invalid_runs()
     phase.insert(QStringLiteral("totalMs"), -1);
     invalid.insert(QStringLiteral("phases"), QJsonArray {phase});
     QVERIFY(StartupLoadStatistics::summarize(QJsonArray {valid, invalid}).isEmpty());
+}
+
+void TestSessionsUi::session_file_saves_commit_in_order_data()
+{
+    QTest::addColumn<bool>("asyncSave");
+    QTest::newRow("sync") << false;
+    QTest::newRow("async") << true;
+}
+
+void TestSessionsUi::session_file_saves_commit_in_order()
+{
+    QFETCH(bool, asyncSave);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("session.json"));
+    const QString samePath = dir.filePath(QStringLiteral("./session.json"));
+    const QJsonObject newer = sessionJson(QStringLiteral("Newer"));
+    auto writeResult = SessionStore::WriteResult::Saved;
+
+    // The export has already opened its file when the newer save starts.
+    const bool olderSaved = SessionStore::exportSessionJson(path, [&]() {
+        if (asyncSave) {
+            SessionStore::saveSessionAsync(newer, samePath);
+            SessionStore::waitForAsyncSessionIo();
+        } else {
+            writeResult = SessionStore::writeSessionJsonToFile(newer, samePath);
+        }
+        return sessionJson(QStringLiteral("Older"));
+    });
+
+    QCOMPARE(writeResult, SessionStore::WriteResult::Saved);
+    QVERIFY(!olderSaved);
+    QCOMPARE(QJsonDocument::fromJson(sessionFileContents(path)).object(), newer);
+}
+
+void TestSessionsUi::removing_session_file_cancels_pending_saves_data()
+{
+    QTest::addColumn<bool>("fileExists");
+    QTest::newRow("existing") << true;
+    QTest::newRow("missing") << false;
+}
+
+void TestSessionsUi::removing_session_file_cancels_pending_saves()
+{
+    QFETCH(bool, fileExists);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("session.json"));
+    const QJsonObject json = sessionJson(QStringLiteral("Session"));
+    if (fileExists)
+        QCOMPARE(SessionStore::writeSessionJsonToFile(json, path), SessionStore::WriteResult::Saved);
+
+    bool removed = false;
+    const bool saved = SessionStore::exportSessionJson(path, [&]() {
+        removed = SessionStore::removeSessionFile(path);
+        return json;
+    });
+
+    QVERIFY(removed);
+    QVERIFY(!saved);
+    QVERIFY(!QFileInfo::exists(path));
+    QCOMPARE(SessionStore::writeSessionJsonToFile(json, path), SessionStore::WriteResult::Saved);
 }
 
 void TestSessionsUi::restored_history_preserves_limits_and_merge_order_data()
