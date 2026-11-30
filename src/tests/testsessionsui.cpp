@@ -19,6 +19,19 @@ using namespace MainWindowTestHelpers;
 
 namespace {
 
+QByteArray invalidSessionPayload(const QString& name)
+{
+    QJsonObject json = sessionJson(name);
+    json.insert(QLatin1String(SessionJsonKeys::Limit), QStringLiteral("invalid limit"));
+    return QJsonDocument(json).toJson();
+}
+
+QByteArray sessionFileContents(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 void chooseTabContextAction(QTabBar* tabs, int index, const QStringList& path,
                             const std::function<void(QAction*)>& beforeTrigger = {})
 {
@@ -121,7 +134,9 @@ private slots:
     void startup_shows_restored_session_on_first_show_data();
     void startup_shows_restored_session_on_first_show();
     void startup_reads_hidden_tab_file_when_opened();
+    void startup_keeps_unread_session_files_unchanged_data();
     void startup_keeps_unread_session_files_unchanged();
+    void startup_keeps_rejected_legacy_file();
     void startup_hide_cancels_pending_show();
     void saved_window_ui_state_overrides_defaults_before_show();
     void visible_window_applies_restored_dock_and_keypad_layout();
@@ -177,17 +192,21 @@ private:
 
 void TestSessionsUi::startup_recovers_from_unreadable_selected_session_data()
 {
-    QTest::addColumn<bool>("corruptFile");
+    QTest::addColumn<QByteArray>("rejectedFile");
     QTest::addColumn<bool>("hasFallback");
-    QTest::newRow("missing-without-fallback") << false << false;
-    QTest::newRow("corrupt-without-fallback") << true << false;
-    QTest::newRow("missing-with-hidden-fallback") << false << true;
-    QTest::newRow("corrupt-with-hidden-fallback") << true << true;
+    const QByteArray malformed = QByteArrayLiteral("invalid JSON");
+    const QByteArray invalidPayload = invalidSessionPayload(QStringLiteral("Unreadable"));
+    QTest::newRow("missing-without-fallback") << QByteArray() << false;
+    QTest::newRow("corrupt-without-fallback") << malformed << false;
+    QTest::newRow("invalid-payload-without-fallback") << invalidPayload << false;
+    QTest::newRow("missing-with-hidden-fallback") << QByteArray() << true;
+    QTest::newRow("corrupt-with-hidden-fallback") << malformed << true;
+    QTest::newRow("invalid-payload-with-hidden-fallback") << invalidPayload << true;
 }
 
 void TestSessionsUi::startup_recovers_from_unreadable_selected_session()
 {
-    QFETCH(bool, corruptFile);
+    QFETCH(QByteArray, rejectedFile);
     QFETCH(bool, hasFallback);
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
@@ -195,8 +214,8 @@ void TestSessionsUi::startup_recovers_from_unreadable_selected_session()
     const QString selected = QStringLiteral("Unreadable");
     const QString fallback = QStringLiteral("Fallback");
     QVERIFY(QDir().mkpath(QFileInfo(storage.path(selected)).path()));
-    if (corruptFile)
-        writeFile(storage.path(selected), QByteArray("invalid JSON"));
+    if (!rejectedFile.isEmpty())
+        writeFile(storage.path(selected), rejectedFile);
     if (hasFallback)
         writeFile(storage.path(fallback), QJsonDocument(sessionJson(fallback)).toJson());
     QJsonObject savedWindow = startupSessionWindow(selected, QStringLiteral("saved"));
@@ -222,7 +241,21 @@ void TestSessionsUi::startup_recovers_from_unreadable_selected_session()
     QCOMPARE(display->session()->name(), hasFallback ? fallback : QStringLiteral("Untitled-1"));
     QCOMPARE(display->session()->historySize(), hasFallback ? 1 : 0);
     QCOMPARE(tabBarForDisplay(display)->count(), 1);
-    QVERIFY(editorForDisplay(display)->text().isEmpty());
+    Editor* editor = editorForDisplay(display);
+    QVERIFY(editor->text().isEmpty());
+    if (!rejectedFile.isEmpty()) {
+        editor->setText(QStringLiteral("2+3"));
+        QTest::keyClick(editor, Qt::Key_Return);
+        const QString autosavePath = storage.path(display->session()->name());
+        const auto savedHistorySize = [&autosavePath]() {
+            const QJsonObject json = QJsonDocument::fromJson(sessionFileContents(autosavePath)).object();
+            return json.value(QLatin1String(SessionJsonKeys::History)).toArray().size();
+        };
+        QTRY_COMPARE(savedHistorySize(), hasFallback ? 2 : 1);
+        QCOMPARE(sessionFileContents(storage.path(selected)), rejectedFile);
+        window.persistSessionAndSettingsForShutdown();
+        QCOMPARE(sessionFileContents(storage.path(selected)), rejectedFile);
+    }
 }
 
 void TestSessionsUi::session_commands_follow_floating_dock_owner_data()
@@ -1491,8 +1524,16 @@ void TestSessionsUi::startup_reads_hidden_tab_file_when_opened()
     QCOMPARE(display->session()->getVariable(QStringLiteral("sharedvalue")).value(), Quantity(99));
 }
 
+void TestSessionsUi::startup_keeps_unread_session_files_unchanged_data()
+{
+    QTest::addColumn<QByteArray>("rejectedFile");
+    QTest::newRow("malformed-json") << QByteArrayLiteral("{ not a session");
+    QTest::newRow("invalid-payload") << invalidSessionPayload(QStringLiteral("Broken-Tab"));
+}
+
 void TestSessionsUi::startup_keeps_unread_session_files_unchanged()
 {
+    QFETCH(QByteArray, rejectedFile);
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
     Settings* settings = guard.settings;
@@ -1506,15 +1547,14 @@ void TestSessionsUi::startup_keeps_unread_session_files_unchanged()
         // Saving writes compact JSON, so indented files show whether a file was rewritten.
         { shown, QJsonDocument(sessionJson(shown)).toJson(QJsonDocument::Indented) },
         { hidden, QJsonDocument(sessionJson(hidden)).toJson(QJsonDocument::Indented) },
-        { broken, QByteArrayLiteral("{ not a session") }
+        { broken, rejectedFile }
     };
     for (auto it = savedFiles.cbegin(); it != savedFiles.cend(); ++it) {
         QVERIFY(QDir().mkpath(QFileInfo(storage.path(it.key())).path()));
         writeFile(storage.path(it.key()), it.value());
     }
     const auto fileContents = [&storage](const QString& name) {
-        QFile file(storage.path(name));
-        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        return sessionFileContents(storage.path(name));
     };
     settings->sessionLayoutJson = QString::fromUtf8(QJsonDocument(QJsonObject {
         { QStringLiteral("scheme"), 1 },
@@ -1548,6 +1588,10 @@ void TestSessionsUi::startup_keeps_unread_session_files_unchanged()
     QTRY_COMPARE(display->session()->name(), broken);
     QVERIFY(display->session()->historyIsEmpty());
     QVERIFY(display->session()->isPrivate());
+    Editor* editor = editorForDisplay(display);
+    editor->setText(QStringLiteral("2+3"));
+    QTest::keyClick(editor, Qt::Key_Return);
+    QTRY_COMPARE(display->session()->historySize(), 1);
     QTest::mouseClick(tabBar, Qt::LeftButton, Qt::NoModifier, tabBar->tabRect(0).center());
     QTRY_COMPARE(display->session()->name(), shown);
 
@@ -1558,6 +1602,26 @@ void TestSessionsUi::startup_keeps_unread_session_files_unchanged()
     QVERIFY(fileContents(shown) != savedFiles.value(shown));
     const QJsonObject savedShown = QJsonDocument::fromJson(fileContents(shown)).object();
     QCOMPARE(savedShown.value(QLatin1String(SessionJsonKeys::History)).toArray().size(), 1);
+}
+
+void TestSessionsUi::startup_keeps_rejected_legacy_file()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    guard.settings->sessionLayoutJson.clear();
+    guard.settings->openPrivateTabOnStartup = false;
+    const QString legacyPath = QDir(Settings::getDataPath()).filePath(QStringLiteral("history.json"));
+    const QByteArray rejectedFile = invalidSessionPayload(QStringLiteral("main"));
+    writeFile(legacyPath, rejectedFile);
+
+    MainWindow window;
+    window.showWhenReady();
+    QTRY_VERIFY(window.isVisible());
+    QVERIFY(!MainWindow::sessionRestoreInProgress());
+    const auto* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display && display->session()->historyIsEmpty());
+    window.persistSessionAndSettingsForShutdown();
+    QCOMPARE(sessionFileContents(legacyPath), rejectedFile);
 }
 
 void TestSessionsUi::startup_hide_cancels_pending_show()

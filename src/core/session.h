@@ -72,6 +72,7 @@ public:
     void loadDeferredFile() const { if (m_deferredFileLoad) readDeferredFile(); }
 
     void serialize(QJsonObject &json) const;
+    static bool isValidJson(const QJsonObject& json);
     int deSerialize(const QJsonObject & json, bool merge);
     QString name() const { return m_name; }
     void setName(const QString& name);

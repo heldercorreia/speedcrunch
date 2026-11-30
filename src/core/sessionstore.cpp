@@ -3,6 +3,7 @@
 
 #include "core/sessionstore.h"
 
+#include "core/session.h"
 #include "core/sessionjsonkeys.h"
 #include "core/settings.h"
 #include "core/startupdiagnostics.h"
@@ -254,6 +255,8 @@ void migrateLegacyHistoryIfNeeded()
     const QHash<QString, Session*> loadedSessions;
     const QString sessionName = firstAvailableUntitledSessionName(loadedSessions);
     sessionJson[QLatin1String(SessionJsonKeys::Session)] = sessionName;
+    if (!Session::isValidJson(sessionJson))
+        return;
 
     if (writeSessionJsonDirect(sessionJson, sessionFilePath(sessionName)) == DirectWriteResult::Saved)
         legacyFile.remove();
@@ -325,7 +328,7 @@ ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& sh
     std::vector<QJsonObject> parsedJsons(specCount);
     std::vector<char> validJsons(specCount, 0);
     std::vector<char> readJsons(specCount, 0);
-    const auto readSpecs = [&files, &parsedJsons, &validJsons, &readJsons](const QList<int>& specs) {
+    const auto readSpecs = [&files, &parsedJsons, &validJsons, &readJsons, restoreHistory](const QList<int>& specs) {
         if (specs.isEmpty())
             return;
         std::atomic_int nextSpec{0};
@@ -334,8 +337,15 @@ ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& sh
             for (int i = nextSpec++; i < count; i = nextSpec++) {
                 StartupDiagnostics::Scope fileTiming("Read and parse session JSON");
                 const int spec = specs.at(i);
-                validJsons[spec] = readValidSessionJson(files.at(spec).path, &parsedJsons[spec]);
                 readJsons[spec] = 1;
+                const File& file = files.at(spec);
+                QJsonObject& json = parsedJsons[spec];
+                if (!readValidSessionJson(file.path, &json))
+                    continue;
+                if (!restoreHistory)
+                    json.remove(QLatin1String(SessionJsonKeys::History));
+                json.insert(QLatin1String(SessionJsonKeys::Session), file.name);
+                validJsons[spec] = Session::isValidJson(json);
             }
         };
         // A few readers give most of the gain. More threads mostly contend
@@ -360,7 +370,7 @@ ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& sh
             hiddenSpecs.append(i);
     }
     readSpecs(shownSpecs);
-    // A pane whose selected file cannot be read shows another of its tabs
+    // A pane whose selected file cannot be restored shows another of its tabs
     // instead, so read them all as before.
     const bool shownFilesValid = std::all_of(shownSpecs.cbegin(), shownSpecs.cend(),
                                              [&validJsons](int i) { return validJsons[i] != 0; });
@@ -372,13 +382,7 @@ ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& sh
         if (!readJsons[i]) {
             result.unread.insert(spec.name, spec.path);
         } else if (validJsons[i]) {
-            QJsonObject sessionJson = parsedJsons[i];
-
-            if (!restoreHistory)
-                sessionJson.remove(QLatin1String(SessionJsonKeys::History));
-
-            sessionJson.insert(QLatin1String(SessionJsonKeys::Session), spec.name);
-            result.json.insert(spec.name, sessionJson);
+            result.json.insert(spec.name, parsedJsons[i]);
         }
     }
     return result;

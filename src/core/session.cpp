@@ -175,10 +175,8 @@ void SessionSerialization::serialize(const Session& session, QJsonObject& json)
     json[QLatin1String(SessionJsonKeys::Globals)] = globals;
 }
 
-int SessionSerialization::deserialize(Session& session, const QJsonObject& json, bool merge)
+bool Session::isValidJson(const QJsonObject& json)
 {
-    StartupDiagnostics::Batch batch;
-    StartupDiagnostics::Scope timing("Validate saved session JSON");
     auto hasType = [&json](const char* key, bool (QJsonValue::*predicate)() const) {
         const QJsonValue value = json.value(QLatin1String(key));
         return value.isUndefined() || (value.*predicate)();
@@ -222,6 +220,16 @@ int SessionSerialization::deserialize(Session& session, const QJsonObject& json,
             || !arrayContainsOnlyObjects(SessionJsonKeys::Units)) {
         return false;
     }
+
+    return true;
+}
+
+int SessionSerialization::deserialize(Session& session, const QJsonObject& json, bool merge)
+{
+    StartupDiagnostics::Batch batch;
+    StartupDiagnostics::Scope timing("Validate saved session JSON");
+    if (!Session::isValidJson(json))
+        return false;
 
     timing.next("Prepare session for deserialization");
     if (!merge) {

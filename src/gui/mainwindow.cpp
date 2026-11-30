@@ -12813,19 +12813,24 @@ void MainWindow::restoreSession(bool restoreHistory) {
             return;
 
         timing.finish();
-        QMetaObject::invokeMethod(windowGuard.data(), [windowGuard, ok, json, name, restoreHistory, startupTask]() mutable {
+        QMetaObject::invokeMethod(windowGuard.data(), [windowGuard, ok, json, name, filePath,
+                                                       restoreHistory, startupTask]() {
             StartupDiagnostics::Scope timing("Apply restored single session");
             if (!windowGuard)
                 return;
-            if (!ok) {
-                windowGuard->finishStartupSessionRestore(false);
+            MainWindow* window = windowGuard.data();
+            auto restored = ok ? std::make_unique<Session>() : nullptr;
+            if (!restored || !restored->deSerialize(json, false)) {
+                if (SessionStore::sessionFileExists(filePath)) {
+                    window->renameLoadedSession(window->m_session,
+                                                window->firstAvailableUntitledSessionNameAcrossWindows());
+                }
+                window->finishStartupSessionRestore(false);
                 return;
             }
 
-            Session* loadedSession = new Session();
-            loadedSession->deSerialize(json, false);
+            Session* loadedSession = restored.release();
             loadedSession->setName(name);
-            MainWindow* window = windowGuard.data();
             Session* oldSession = window->m_session;
             window->m_loadedSessions.remove(oldSession ? oldSession->name() : QString());
             window->m_loadedSessions.insert(name, loadedSession);
@@ -12853,18 +12858,20 @@ void MainWindow::deferSessionFile(Session* session, const QString& filePath, boo
     session->deferFile(filePath, [windowGuard, filePath, restoreHistory](Session& loading) {
         StartupDiagnostics::Scope timing("Read unread session file");
         QJsonObject json;
-        if (!SessionStore::readValidSessionJson(filePath, &json)) {
+        const bool read = SessionStore::readValidSessionJson(filePath, &json);
+        const QString name = loading.name();
+        if (read) {
+            if (!restoreHistory)
+                json.remove(QLatin1String(SessionJsonKeys::History));
+            json.insert(QLatin1String(SessionJsonKeys::Session), name);
+        }
+        if (!read || !loading.deSerialize(json, false)) {
             // Startup used to leave out tabs whose files cannot be read. Keep
             // the tab empty for now, and never write it over the file.
             qWarning("Could not read session file %s", qPrintable(QDir::toNativeSeparators(filePath)));
             loading.setPrivate(true);
             return;
         }
-        if (!restoreHistory)
-            json.remove(QLatin1String(SessionJsonKeys::History));
-        const QString name = loading.name();
-        json.insert(QLatin1String(SessionJsonKeys::Session), name);
-        loading.deSerialize(json, false);
         loading.setName(name);
         // Global definitions skip sessions until they are read.
         if (windowGuard)
@@ -13055,17 +13062,17 @@ void MainWindow::finishRestoreSessionLayout(const QJsonObject& layout,
     const QJsonArray windows = layout.value(QStringLiteral("windows")).toArray();
     const QString rootType = root.value(QStringLiteral("type")).toString();
 
-    if (sessionJsons.isEmpty()) {
-        finishStartupSessionRestore(false);
-        return;
-    }
-
     QHash<QString, Session*> restoredSessions;
     for (auto it = sessionJsons.constBegin(); it != sessionJsons.constEnd(); ++it) {
-        Session* session = new Session();
-        session->deSerialize(it.value(), false);
+        auto session = std::make_unique<Session>();
+        if (!session->deSerialize(it.value(), false))
+            continue;
         session->setName(it.key());
-        restoredSessions.insert(it.key(), session);
+        restoredSessions.insert(it.key(), session.release());
+    }
+    if (restoredSessions.isEmpty()) {
+        finishStartupSessionRestore(false);
+        return;
     }
     for (auto it = unreadSessionFiles.constBegin(); it != unreadSessionFiles.constEnd(); ++it) {
         Session* session = new Session();
