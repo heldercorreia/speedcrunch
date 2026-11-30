@@ -13,6 +13,7 @@ namespace MainWindowRegistry {
 
 QList<QPointer<MainWindow>>& allMainWindows();
 QPointer<MainWindow>& lastActiveMainWindow();
+MainWindow* activeMainWindowForMenuAction(MainWindow* fallback);
 
 } // namespace MainWindowRegistry
 

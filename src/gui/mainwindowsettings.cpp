@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "gui/mainwindow.h"
+#include "gui/mainwindowcontrols.h"
 
 #include "core/manualserver.h"
 #include "core/userdefinitions.h"
@@ -344,14 +345,14 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     alwaysOnTop.label = tr("Always on top");
     alwaysOnTop.currentWindowOnly = true;
     alwaysOnTop.value = [this]() {
-        return QVariant(m_actions.settingsBehaviorAlwaysOnTop->isChecked());
+        return QVariant(m_controls->actions.settingsBehaviorAlwaysOnTop->isChecked());
     };
     alwaysOnTop.apply = [this](const QVariant& value) {
-        m_actions.settingsBehaviorAlwaysOnTop->setChecked(value.toBool());
+        m_controls->actions.settingsBehaviorAlwaysOnTop->setChecked(value.toBool());
     };
 
     Option resetAll = command(QStringLiteral("settingsResetAll"), QString(),
-                              KeyBindings::plainText(m_actions.settingsResetAll->text()), [this]() {
+                              KeyBindings::plainText(m_controls->actions.settingsResetAll->text()), [this]() {
         if (!confirmAndResetAllSettings())
             return;
         // The pending changes would undo the reset.
@@ -363,11 +364,11 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     Page generalPage{tr("General"), {
         language,
         dataChoice(QStringLiteral("subsequentLaunch"), tr("On subsequent launch"),
-                   m_actionGroups.subsequentLaunch->actions(),
+                   m_controls->actionGroups.subsequentLaunch->actions(),
                    [this]() { return int(m_settings->subsequentLaunchAction); }),
-        toggle(m_actions.settingsOpenPrivateTabOnStartup, &Settings::openPrivateTabOnStartup,
+        toggle(m_controls->actions.settingsOpenPrivateTabOnStartup, &Settings::openPrivateTabOnStartup,
                tr("Open a private tab on startup")),
-        toggle(m_actions.settingsBehaviorSaveWindowPositionOnExit, &Settings::windowPositionSave,
+        toggle(m_controls->actions.settingsBehaviorSaveWindowPositionOnExit, &Settings::windowPositionSave,
                tr("Save window position on exit"))
     }};
     if (!isWaylandPlatform())
@@ -377,8 +378,8 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     // Numbers & Angles
 
     Option angle = choice(QStringLiteral("angleUnit"), tr("Angle mode"),
-                          m_actionGroups.angle->actions(), [this]() {
-        return qMax(0, int(QByteArray("drgtv").indexOf(m_status.selectedAngleUnit)));
+                          m_controls->actionGroups.angle->actions(), [this]() {
+        return qMax(0, int(QByteArray("drgtv").indexOf(m_controls->status.selectedAngleUnit)));
     });
     angle.currentWindowOnly = true;
     angle.apply = [this](const QVariant& value) {
@@ -462,12 +463,12 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     // The notation and precision of each result line, above the other options.
     Page formatPage{tr("Format"), {
         dataChoice(QStringLiteral("resultRoundingMode"), tr("Rounding mode"),
-                   m_actionGroups.resultRoundingMode->actions(),
+                   m_controls->actionGroups.resultRoundingMode->actions(),
                    [this]() { return int(m_settings->resultRoundingMode); }),
         dataChoice(QStringLiteral("unitNegativeExponentStyle"), tr("Unit notation"),
-                   m_actionGroups.unitNegativeExponentStyle->actions(),
+                   m_controls->actionGroups.unitNegativeExponentStyle->actions(),
                    [this]() { return int(m_settings->unitNegativeExponentStyle); }),
-        toggle(m_actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
+        toggle(m_controls->actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
                tr("Remove trailing zeroes"), true)
     }};
     formatPage.id = QStringLiteral("format");
@@ -478,32 +479,32 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
             [this]() {
                 // The main line is this window's. The status bar shows it.
                 ResultSlots lines = ResultSlotsEditor::fromSettings();
-                lines[0].notation = m_status.selectedResultFormat;
-                lines[0].precision = m_status.selectedResultPrecision;
+                lines[0].notation = m_controls->status.selectedResultFormat;
+                lines[0].precision = m_controls->status.selectedResultPrecision;
                 return lines;
             },
             [this](const ResultSlots& resultSlots) { applyResultSlots(resultSlots); });
     };
     const Page complexPage{tr("Complex Numbers"), {
         choice(QStringLiteral("resultComplexForm"), tr("Complex form"),
-               m_actionGroups.complexFormat->actions(), [this]() {
+               m_controls->actionGroups.complexFormat->actions(), [this]() {
             const QList<char> forms = {ComplexForm::Rectangular, ComplexForm::Exponential,
                                        ComplexForm::Trigonometric, ComplexForm::Cis,
                                        ComplexForm::Phasor};
             return qMax(0, int(forms.indexOf(m_settings->resultComplexForm)));
         }),
         choice(QStringLiteral("imaginaryUnit"), tr("Imaginary unit"),
-               m_actionGroups.imaginaryUnit->actions(),
+               m_controls->actionGroups.imaginaryUnit->actions(),
                [this]() { return m_settings->imaginaryUnit == 'j' ? 1 : 0; })
     }};
     const Page behaviorPage{tr("Behavior"), {
-        toggle(m_actions.settingsBehaviorPartialResults, &Settings::autoCalc,
+        toggle(m_controls->actions.settingsBehaviorPartialResults, &Settings::autoCalc,
                tr("Show live result preview")),
-        toggle(m_actions.settingsBehaviorSimplifyResultExpressions, &Settings::simplifyResultExpressions,
+        toggle(m_controls->actions.settingsBehaviorSimplifyResultExpressions, &Settings::simplifyResultExpressions,
                tr("Simplify displayed expressions")),
-        toggle(m_actions.settingsBehaviorAutoResultToClipboard, &Settings::autoResultToClipboard,
+        toggle(m_controls->actions.settingsBehaviorAutoResultToClipboard, &Settings::autoResultToClipboard,
                tr("Copy new results automatically")),
-        toggle(m_actions.settingsSkipClearSessionConfirmation, &Settings::skipClearSessionConfirmation,
+        toggle(m_controls->actions.settingsSkipClearSessionConfirmation, &Settings::skipClearSessionConfirmation,
                tr("Skip clear history confirmation"))
     }};
 
@@ -511,41 +512,41 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
 
     Option upDownArrows = dataChoice(QStringLiteral("upDownArrowBehavior"),
                                      tr("Up/down arrow history"),
-                                     m_actionGroups.upDownArrowBehavior->actions(),
+                                     m_controls->actionGroups.upDownArrowBehavior->actions(),
                                      [this]() { return int(m_settings->upDownArrowBehavior); });
     upDownArrows.startsGroup = true;
     const Page inputPage{tr("Input"), {
-        toggle(m_actions.settingsEditingAutomaticInputAdjustments, &Settings::automaticInputAdjustments,
+        toggle(m_controls->actions.settingsEditingAutomaticInputAdjustments, &Settings::automaticInputAdjustments,
                tr("Automatic input adjustments")),
-        toggle(m_actions.settingsBehaviorAutoAns, &Settings::autoAns, tr("Auto-insert ans")),
-        toggle(m_actions.settingsEditingInputDigitGrouping, &Settings::inputDigitGrouping,
+        toggle(m_controls->actions.settingsBehaviorAutoAns, &Settings::autoAns, tr("Auto-insert ans")),
+        toggle(m_controls->actions.settingsEditingInputDigitGrouping, &Settings::inputDigitGrouping,
                tr("Group digits in input")),
-        toggle(m_actions.settingsEditingCursorBlinking, &Settings::cursorBlinking,
+        toggle(m_controls->actions.settingsEditingCursorBlinking, &Settings::cursorBlinking,
                tr("Blinking cursor")),
-        toggle(m_actions.settingsEditingEscapeClearsEditor, &Settings::escapeClearsEditor,
+        toggle(m_controls->actions.settingsEditingEscapeClearsEditor, &Settings::escapeClearsEditor,
                tr("Escape clears editor")),
-        toggle(m_actions.settingsBehaviorLeaveLastExpression, &Settings::leaveLastExpression,
+        toggle(m_controls->actions.settingsBehaviorLeaveLastExpression, &Settings::leaveLastExpression,
                tr("Keep expression after evaluation")),
         upDownArrows
     }};
     const Page autoCompletionPage{tr("Autocomplete"), {
-        toggle(m_actions.settingsBehaviorAutoCompletionAcceptWithEnter,
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionAcceptWithEnter,
                &Settings::autoCompletionAcceptWithEnter, tr("Accept with Enter")),
-        toggle(m_actions.settingsBehaviorAutoCompletionBuiltInFunctions,
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionBuiltInFunctions,
                &Settings::autoCompletionBuiltInFunctions, tr("Built-in functions"), true),
-        toggle(m_actions.settingsBehaviorAutoCompletionBuiltInVariables,
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables,
                &Settings::autoCompletionBuiltInVariables, tr("Built-in variables")),
-        toggle(m_actions.settingsBehaviorAutoCompletionLongFormUnits,
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionLongFormUnits,
                &Settings::autoCompletionLongFormUnits, tr("Units")),
-        toggle(m_actions.settingsBehaviorAutoCompletionUserFunctions,
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionUserFunctions,
                &Settings::autoCompletionUserFunctions, tr("User functions")),
-        toggle(m_actions.settingsBehaviorAutoCompletionUserVariables,
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionUserVariables,
                &Settings::autoCompletionUserVariables, tr("User variables"))
     }};
 
     // Keypad
 
-    const QList<QAction*> zoomActions = m_actionGroups.keypadZoom->actions();
+    const QList<QAction*> zoomActions = m_controls->actionGroups.keypadZoom->actions();
     Option keypadZoom = dataChoice(QStringLiteral("keypadZoom"), tr("Zoom"),
                                    zoomActions,
                                    [this]() { return m_keypadZoomPercent; });
@@ -563,7 +564,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     };
 
     Option customKeypad = command(QStringLiteral("settingsCustomKeypad"), QString(),
-                                  KeyBindings::plainText(m_actions.settingsCustomKeypad->text()),
+                                  KeyBindings::plainText(m_controls->actions.settingsCustomKeypad->text()),
                                   [this]() { editCustomKeypad(); });
     customKeypad.startsGroup = true;
 
@@ -621,7 +622,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     themePage.id = QStringLiteral("theme");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     themePage.options.append(dataChoice(QStringLiteral("systemColorMode"), tr("System color mode"),
-                                        m_actionGroups.systemColorMode->actions(),
+                                        m_controls->actionGroups.systemColorMode->actions(),
                                         [this]() { return int(m_settings->systemColorMode); }));
 #endif
     themePage.options.append(font);
@@ -670,7 +671,7 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
     preset.kind = Kind::Choice;
     preset.id = QStringLiteral("appearancePreset");
     preset.label = tr("Style preset");
-    for (QAction* action : m_actionGroups.appearancePreset->actions())
+    for (QAction* action : m_controls->actionGroups.appearancePreset->actions())
         preset.choices.append(plain(action->text()));
     preset.unselectableChoices = {3};
     preset.value = [this, presetIndex]() {
@@ -706,38 +707,38 @@ SettingsDialog::Contents MainWindow::settingsDialogContents()
         option.edited = updatePreset;
         return option;
     };
-    Option menuStyle = stylePart(styleParts.at(0), tr("Menus"), {m_actions.settingsMenuAppearanceSystem, m_actions.settingsMenuAppearanceSpeedCrunch},
+    Option menuStyle = stylePart(styleParts.at(0), tr("Menus"), {m_controls->actions.settingsMenuAppearanceSystem, m_controls->actions.settingsMenuAppearanceSpeedCrunch},
         [this]() { return int(m_settings->menuAppearance); });
     menuStyle.startsGroup = true;
     const Page stylePage{tr("Style"), {
         preset,
         menuStyle,
-        stylePart(styleParts.at(1), tr("Docks"), {m_actions.settingsDockAppearanceSystem, m_actions.settingsDockAppearanceSpeedCrunch},
+        stylePart(styleParts.at(1), tr("Docks"), {m_controls->actions.settingsDockAppearanceSystem, m_controls->actions.settingsDockAppearanceSpeedCrunch},
                   [this]() { return int(m_settings->dockAppearance); }),
-        stylePart(styleParts.at(5), tr("Input and results"), {m_actions.settingsEditorDisplayClassic, m_actions.settingsEditorDisplayModern},
+        stylePart(styleParts.at(5), tr("Input and results"), {m_controls->actions.settingsEditorDisplayClassic, m_controls->actions.settingsEditorDisplayModern},
                   [this]() { return int(m_settings->editorDisplayStyle); }),
-        stylePart(styleParts.at(2), tr("Status bar"), {m_actions.settingsStatusBarAppearanceSystem,
-                   m_actions.settingsStatusBarAppearanceSpeedCrunch},
+        stylePart(styleParts.at(2), tr("Status bar"), {m_controls->actions.settingsStatusBarAppearanceSystem,
+                   m_controls->actions.settingsStatusBarAppearanceSpeedCrunch},
                   [this]() { return int(m_settings->statusBarAppearance); }),
-        stylePart(styleParts.at(3), tr("Tooltips"), {m_actions.settingsToolTipAppearanceSystem,
-                   m_actions.settingsToolTipAppearanceSpeedCrunch},
+        stylePart(styleParts.at(3), tr("Tooltips"), {m_controls->actions.settingsToolTipAppearanceSystem,
+                   m_controls->actions.settingsToolTipAppearanceSpeedCrunch},
                   [this]() { return int(m_settings->toolTipAppearance); }),
-        stylePart(styleParts.at(4), tr("Keypad"), {m_actions.settingsKeypadAppearanceClassic, m_actions.settingsKeypadAppearanceModern},
+        stylePart(styleParts.at(4), tr("Keypad"), {m_controls->actions.settingsKeypadAppearanceClassic, m_controls->actions.settingsKeypadAppearanceModern},
                   [this]() { return int(m_settings->keypadAppearance); }),
-        stylePart(styleParts.at(ManualStylePart), tr("User manual"), {m_actions.settingsManualAppearanceSystem,
-                   m_actions.settingsManualAppearanceSpeedCrunch},
+        stylePart(styleParts.at(ManualStylePart), tr("User manual"), {m_controls->actions.settingsManualAppearanceSystem,
+                   m_controls->actions.settingsManualAppearanceSpeedCrunch},
                   [this]() { return int(m_settings->manualAppearance); })
     }};
     const Page historyPage{tr("History"), {
-        toggle(m_actions.settingsBehaviorSyntaxHighlighting, &Settings::syntaxHighlighting,
+        toggle(m_controls->actions.settingsBehaviorSyntaxHighlighting, &Settings::syntaxHighlighting,
                tr("Syntax highlighting")),
-        toggle(m_actions.settingsBehaviorHoverHighlightResults, &Settings::hoverHighlightResults,
+        toggle(m_controls->actions.settingsBehaviorHoverHighlightResults, &Settings::hoverHighlightResults,
                tr("Hover highlighting")),
-        toggle(m_actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
+        toggle(m_controls->actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
                tr("Align results to bottom")),
-        toggle(m_actions.settingsDisplayInlineResults, &Settings::inlineResults,
+        toggle(m_controls->actions.settingsDisplayInlineResults, &Settings::inlineResults,
                tr("Inline results")),
-        toggle(m_actions.settingsDisplayCommentsAbove, &Settings::commentsAbove,
+        toggle(m_controls->actions.settingsDisplayCommentsAbove, &Settings::commentsAbove,
                tr("Comments above calculations"))
     }};
 

@@ -216,6 +216,7 @@ private:
     };
 
     const Option* findOption(const QString& id) const;
+    void closeForDestroyedTarget();
     bool isModified(const Option& option) const;
     void rebuild();
     void retranslateFixedTexts();

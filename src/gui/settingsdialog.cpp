@@ -228,11 +228,11 @@ void SettingsDialog::setContents(QObject* target, const Contents& contents)
             }
         }
         if (m_target)
-            disconnect(m_target, &QObject::destroyed, this, &SettingsDialog::reject);
+            disconnect(m_target, &QObject::destroyed, this, &SettingsDialog::closeForDestroyedTarget);
         m_target = target;
         // The options call into the target, so they cannot outlive it.
         if (target)
-            connect(target, &QObject::destroyed, this, &SettingsDialog::reject);
+            connect(target, &QObject::destroyed, this, &SettingsDialog::closeForDestroyedTarget);
         setOtherWindowNoteVisible(false);
     }
 
@@ -526,6 +526,14 @@ void SettingsDialog::reject()
         if (page.widget)
             page.widget->discardChanges();
     }
+    QDialog::reject();
+}
+
+void SettingsDialog::closeForDestroyedTarget()
+{
+    // Discard callbacks read the target window, which has lost its controls.
+    m_target.clear();
+    m_pending.clear();
     QDialog::reject();
 }
 

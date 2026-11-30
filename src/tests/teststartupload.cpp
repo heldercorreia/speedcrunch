@@ -368,8 +368,15 @@ void StartupLoadTest::watch(MainWindow& window)
         poll->stop();
         const auto snapshot = StartupDiagnostics::snapshot();
         const bool classic = stylePreset == QLatin1String("classic");
-        const bool presetMatches = classic ? window.m_actions.settingsAppearancePresetClassic->isChecked()
-                                           : window.m_actions.settingsAppearancePresetModern->isChecked();
+        const QString presetActionId = classic
+            ? QStringLiteral("settingsAppearancePresetClassic") : QStringLiteral("settingsAppearancePresetModern");
+        bool presetMatches = false;
+        for (const QAction* action : window.findChildren<QAction*>(Qt::FindDirectChildrenOnly)) {
+            if (action->property("keyBindingId").toString() == presetActionId) {
+                presetMatches = action->isChecked();
+                break;
+            }
+        }
         if (error.isEmpty() && !presetMatches)
             error = QStringLiteral("Restored appearance does not match the selected style preset");
         int tabs = 0;

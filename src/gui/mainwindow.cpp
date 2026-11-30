@@ -3,6 +3,7 @@
 
 
 #include "gui/mainwindow.h"
+#include "gui/mainwindowcontrols.h"
 #include "gui/diagnosticsdialog.h"
 #include "core/startupdiagnostics.h"
 #include "gui/startupappearance.h"
@@ -60,7 +61,6 @@
 #include "gui/themedlineedit.h"
 #include "gui/themeappearance.h"
 #include "gui/lineeditstyleutils.h"
-#include "gui/machelpmenu.h"
 #include "gui/maclineeditstyle.h"
 #include "gui/tooltipstyleutils.h"
 #include "gui/uiconfig.h"
@@ -128,7 +128,6 @@
 #include <QGuiApplication>
 #include <QShortcut>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QSplitter>
 #include <QSplitterHandle>
 #include <QStackedWidget>
@@ -184,6 +183,7 @@ QPointer<MainWindow>& lastActiveMainWindow()
 } // namespace MainWindowRegistry
 
 namespace {
+using MainWindowRegistry::activeMainWindowForMenuAction;
 using MainWindowRegistry::allMainWindows;
 using MainWindowRegistry::lastActiveMainWindow;
 using SessionPaneWidgets::SessionPane;
@@ -194,7 +194,6 @@ using ThemeAppearance::GeneratedThemeSurfaces;
 using ThemeAppearance::ThemeScrollBarColors;
 using ThemeAppearance::ThemeSurfaceColors;
 using ThemeAppearance::activeColorScheme;
-using ThemeAppearance::colorSchemeDisplayName;
 using ThemeAppearance::generatedSurfaceColors;
 using ThemeAppearance::paletteForThemeSurface;
 using ThemeAppearance::scrollBarColorsForSurfaceIndex;
@@ -616,112 +615,6 @@ void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurface
                                      surfaces.primary.background,
                                      surfaces.primary.foreground);
 }
-
-void applyStatusBarAppearance(QStatusBar* bar, const GeneratedThemeSurfaces& surfaces)
-{
-    if (bar == nullptr)
-        return;
-
-    if (!bar->property("speedcrunchNativeStatusBarStyledBackground").isValid()) {
-        bar->setProperty("speedcrunchNativeStatusBarStyledBackground",
-                         bar->testAttribute(Qt::WA_StyledBackground));
-    }
-    if (Settings::instance()->statusBarAppearance == Settings::StatusBarAppearanceSystem) {
-        setStyleSheetIfChanged(bar, QString());
-        QList<QWidget*> widgets = bar->findChildren<QWidget*>();
-        widgets.prepend(bar);
-        for (QWidget* widget : widgets) {
-            widget->style()->unpolish(widget);
-            StartupDiagnostics::setAppearancePalette(widget, MenuStyle::systemPalette(widget));
-            widget->style()->polish(widget);
-            widget->updateGeometry();
-            widget->update();
-        }
-        // Fill styles that leave the status bar transparent so the window's
-        // SpeedCrunch theme cannot show through the system surface.
-        bar->setAutoFillBackground(true);
-        bar->setAttribute(Qt::WA_StyledBackground,
-                          bar->property("speedcrunchNativeStatusBarStyledBackground").toBool());
-        return;
-    }
-
-    const ThemeSurfaceColors surface =
-        themeSurfaceForShadeIndex(surfaces, UiConfig::StatusBarBackgroundShade);
-    StartupDiagnostics::setAppearancePalette(bar, paletteForThemeSurface(bar->palette(), surface));
-    bar->setAutoFillBackground(true);
-    bar->setAttribute(Qt::WA_StyledBackground, true);
-    setStyleSheetIfChanged(bar, QStringLiteral(
-        "QStatusBar { background-color: %1; color: %2; }"
-        "QStatusBar::item { border: none; }"
-        "QStatusBar QLabel { background: transparent; color: %2; }"
-        "QStatusBar QPushButton {"
-        " background: transparent; color: %2; border: none;"
-        " margin: 0px; padding: 0px 4px;"
-        "}"
-        "QStatusBar QPushButton:hover {"
-        " background: transparent; color: %2;"
-        "}"
-        "QStatusBar QPushButton:pressed {"
-        " background: transparent; color: %2;"
-        "}")
-                           .arg(surface.background.name(),
-                                surface.foreground.name()));
-
-    for (QWidget* child : bar->findChildren<QWidget*>())
-        StartupDiagnostics::setAppearancePalette(child, paletteForThemeSurface(child->palette(), surface));
-}
-
-#if defined(Q_OS_MACOS)
-// Qt names the items of the macOS application menu itself, with the names of
-// older macOS versions, such as Preferences. Qt translates them only with its
-// own translations, which SpeedCrunch does not load. This gives the items the
-// names of the current macOS, translated with the rest of SpeedCrunch.
-class MacApplicationMenuTranslator : public QTranslator {
-public:
-    using QTranslator::QTranslator;
-
-    void retranslate()
-    {
-        // Settings has been the name since macOS 13.
-        const char* settingsText =
-            QOperatingSystemVersion::current() >= QOperatingSystemVersion::MacOSVentura
-            ? QT_TRANSLATE_NOOP("MacApplicationMenu", "Settings...")
-            : QT_TRANSLATE_NOOP("MacApplicationMenu", "Preferences...");
-        const std::pair<const char*, const char*> texts[] = {
-            {"About %1", QT_TRANSLATE_NOOP("MacApplicationMenu", "About %1")},
-            {"Preferences...", settingsText},
-            {"Services", QT_TRANSLATE_NOOP("MacApplicationMenu", "Services")},
-            {"Hide %1", QT_TRANSLATE_NOOP("MacApplicationMenu", "Hide %1")},
-            {"Hide Others", QT_TRANSLATE_NOOP("MacApplicationMenu", "Hide Others")},
-            {"Show All", QT_TRANSLATE_NOOP("MacApplicationMenu", "Show All")},
-            {"Quit %1", QT_TRANSLATE_NOOP("MacApplicationMenu", "Quit %1")}
-        };
-        m_texts.clear();
-        for (const auto& [qtText, text] : texts) {
-            m_texts.insert(QByteArray(qtText), QCoreApplication::translate("MacApplicationMenu", text)
-                .replace(QLatin1String("..."), UnicodeChars::HorizontalEllipsis));
-        }
-    }
-
-    QString translate(const char* context, const char* sourceText, const char* disambiguation,
-                      int n) const override
-    {
-        Q_UNUSED(disambiguation);
-        Q_UNUSED(n);
-        if (qstrcmp(context, "MAC_APPLICATION_MENU") != 0)
-            return QString();
-        return m_texts.value(QByteArray(sourceText));
-    }
-
-    bool isEmpty() const override
-    {
-        return false;
-    }
-
-private:
-    QHash<QByteArray, QString> m_texts;
-};
-#endif
 
 constexpr auto DockSeparatorNormalColorProperty = "speedcrunchDockSeparatorNormalColor";
 constexpr auto DockSeparatorActiveColorProperty = "speedcrunchDockSeparatorActiveColor";
@@ -1262,92 +1155,6 @@ void applyScrollCornerColorToScrollArea(QAbstractScrollArea* area, const QColor&
     setStyleSheetIfChanged(corner, QStringLiteral("QWidget { background-color: %1; border: 0; }")
                               .arg(color.name()));
 }
-
-class MenuPrecisionSpinBox : public QSpinBox {
-public:
-    using QSpinBox::QSpinBox;
-
-    void setSystemAppearance()
-    {
-        m_arrowColor = QColor();
-        setStyleSheet(QString());
-        StartupDiagnostics::setAppearancePalette(this, MenuStyle::systemPalette(this));
-        if (QLineEdit* editor = lineEdit()) {
-            setStyleSheetIfChanged(editor, QString());
-            StartupDiagnostics::setAppearancePalette(editor, MenuStyle::systemPalette(editor));
-        }
-        update();
-    }
-
-    void setThemeSurface(const ThemeSurfaceColors& surface)
-    {
-        m_arrowColor = surface.foreground;
-        StartupDiagnostics::setAppearancePalette(this, paletteForThemeSurface(palette(), surface));
-        setStyleSheet(QStringLiteral(
-            "QSpinBox {"
-            " background-color: %1; color: %2; border: none; border-radius: 7px;"
-            " padding: 1px 18px 1px 6px;"
-            " selection-background-color: %2; selection-color: %1;"
-            "}"
-            "QSpinBox::up-button, QSpinBox::down-button {"
-            " subcontrol-origin: border; width: 18px;"
-            " background: transparent; border: none;"
-            "}"
-            "QSpinBox::up-button { subcontrol-position: top right; }"
-            "QSpinBox::down-button { subcontrol-position: bottom right; }"
-            "QSpinBox::up-arrow, QSpinBox::down-arrow {"
-            " image: none; width: 0; height: 0;"
-            "}")
-                              .arg(surface.background.name(),
-                                   surface.foreground.name()));
-
-        if (QLineEdit* editor = lineEdit()) {
-            StartupDiagnostics::setAppearancePalette(editor, paletteForThemeSurface(editor->palette(), surface));
-            setStyleSheetIfChanged(editor, QStringLiteral(
-                "QLineEdit { background: transparent; color: %1; border: none; }")
-                                      .arg(surface.foreground.name()));
-        }
-    }
-
-protected:
-    void paintEvent(QPaintEvent* event) override
-    {
-        QSpinBox::paintEvent(event);
-        if (!m_arrowColor.isValid())
-            return;
-
-        QStyleOptionSpinBox option;
-        initStyleOption(&option);
-
-        QColor arrowColor = m_arrowColor;
-        if (!isEnabled())
-            arrowColor.setAlphaF(0.55f);
-
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setPen(QPen(arrowColor, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.setBrush(Qt::NoBrush);
-
-        const auto drawArrow = [this, &option, &painter](QStyle::SubControl control, bool up) {
-            const QRect rect = style()->subControlRect(QStyle::CC_SpinBox,
-                                                       &option,
-                                                       control,
-                                                       this);
-            const QPointF center = QRectF(rect).center();
-            QPainterPath path;
-            path.moveTo(center.x() - 3.5, center.y() + (up ? 1.5 : -1.5));
-            path.lineTo(center.x(), center.y() + (up ? -1.5 : 1.5));
-            path.lineTo(center.x() + 3.5, center.y() + (up ? 1.5 : -1.5));
-            painter.drawPath(path);
-        };
-
-        drawArrow(QStyle::SC_SpinBoxUp, true);
-        drawArrow(QStyle::SC_SpinBoxDown, false);
-    }
-
-private:
-    QColor m_arrowColor;
-};
 
 void applyScrollBarColorsToScrollArea(QAbstractScrollArea* area, const ThemeScrollBarColors& colors)
 {
@@ -2434,35 +2241,6 @@ void cancelWindowActivationRestore()
     ++windowActivationRestoreGeneration();
 }
 
-MainWindow* activeMainWindowForMenuAction(MainWindow* fallback)
-{
-    const auto windowForWidget = [](QWidget* widget) -> MainWindow* {
-        if (widget == nullptr)
-            return nullptr;
-        if (auto* window = qobject_cast<MainWindow*>(widget->window()))
-            return window;
-        // The Settings dialog acts for the window whose settings it shows.
-        if (auto* settings = qobject_cast<SettingsDialog*>(widget->window()))
-            return qobject_cast<MainWindow*>(settings->target());
-        // Floating docks are windows too, but retain their MainWindow parent.
-        for (QWidget* ancestor = widget; ancestor != nullptr; ancestor = ancestor->parentWidget()) {
-            if (auto* dock = qobject_cast<QDockWidget*>(ancestor)) {
-                for (QWidget* owner = dock->parentWidget(); owner != nullptr; owner = owner->parentWidget()) {
-                    if (auto* window = qobject_cast<MainWindow*>(owner))
-                        return window;
-                }
-            }
-        }
-        return nullptr;
-    };
-    MainWindow* targetWindow = windowForWidget(QApplication::activeWindow());
-    if (targetWindow == nullptr)
-        targetWindow = windowForWidget(QApplication::focusWidget());
-    if (targetWindow == nullptr)
-        targetWindow = windowForWidget(lastFocusWidgetInActiveWindow());
-    return targetWindow != nullptr ? targetWindow : fallback;
-}
-
 class DockTextInputFocusTransferGuard {
 public:
     DockTextInputFocusTransferGuard()
@@ -2526,10 +2304,84 @@ QString normalizedDisplaySelectionForEvaluation(QString selected)
 
 } // namespace
 
+MainWindow* MainWindowRegistry::activeMainWindowForMenuAction(MainWindow* fallback)
+{
+    const auto windowForWidget = [](QWidget* widget) -> MainWindow* {
+        if (widget == nullptr)
+            return nullptr;
+        if (auto* window = qobject_cast<MainWindow*>(widget->window()))
+            return window;
+        // The Settings dialog acts for the window whose settings it shows.
+        if (auto* settings = qobject_cast<SettingsDialog*>(widget->window()))
+            return qobject_cast<MainWindow*>(settings->target());
+        // Floating docks are windows too, but retain their MainWindow parent.
+        for (QWidget* ancestor = widget; ancestor != nullptr; ancestor = ancestor->parentWidget()) {
+            if (auto* dock = qobject_cast<QDockWidget*>(ancestor)) {
+                for (QWidget* owner = dock->parentWidget(); owner != nullptr; owner = owner->parentWidget()) {
+                    if (auto* window = qobject_cast<MainWindow*>(owner))
+                        return window;
+                }
+            }
+        }
+        return nullptr;
+    };
+    MainWindow* targetWindow = windowForWidget(QApplication::activeWindow());
+    if (targetWindow == nullptr)
+        targetWindow = windowForWidget(QApplication::focusWidget());
+    if (targetWindow == nullptr)
+        targetWindow = windowForWidget(lastFocusWidgetInActiveWindow());
+    return targetWindow != nullptr ? targetWindow : fallback;
+}
+
+
+void MainWindow::queueNewTabFromMenu()
+{
+    // On macOS the native menu bar can dispatch a menu action owned by a
+    // window that is no longer frontmost. The target has to come from the
+    // current Qt active window first, not from this QAction's owner.
+    MainWindow* targetWindow = qobject_cast<MainWindow*>(QApplication::activeWindow());
+    if (targetWindow == nullptr) {
+        if (QWidget* focusWidget = QApplication::focusWidget())
+            targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
+    }
+    // Focus bookkeeping can lag behind title-bar activation. These fallbacks
+    // keep keyboard/menu activation working while avoiding stale global
+    // editor state until every foreground-window source has been tried.
+    if (targetWindow == nullptr) {
+        if (QWidget* focusWidget = lastFocusWidgetInActiveWindow())
+            targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
+    }
+    if (targetWindow == nullptr) {
+        if (QWidget* focusWidget = pendingWindowActivationFocusWidget())
+            targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
+    }
+    if (targetWindow == nullptr) {
+        if (Editor* activeEditor = pendingWindowActivationEditor())
+            targetWindow = qobject_cast<MainWindow*>(activeEditor->window());
+    }
+    if (targetWindow == nullptr) {
+        if (Editor* activeEditor = globallyActiveEditor())
+            targetWindow = qobject_cast<MainWindow*>(activeEditor->window());
+    }
+    if (targetWindow == nullptr) {
+        if (ResultDisplay* activeDisplay = globallyActiveDisplay())
+            targetWindow = qobject_cast<MainWindow*>(activeDisplay->window());
+    }
+    if (targetWindow == nullptr)
+        targetWindow = this;
+
+    QPointer<MainWindow> guardedWindow(targetWindow);
+    QTimer::singleShot(0, targetWindow, [guardedWindow]() {
+        if (guardedWindow != nullptr)
+            guardedWindow->showNewSessionDialog();
+    });
+}
+
+
 void MainWindow::createUi()
 {
-    createActions();
-    createActionGroups();
+    m_controls->createActions();
+    m_controls->createActionGroups();
     createActionShortcuts();
     createMenus();
     createFixedWidgets();
@@ -2541,523 +2393,6 @@ void MainWindow::createUi()
     m_copyWidget = m_widgets.editor;
     syncEditMenuActionState();
     syncSessionMenuActionState();
-}
-
-QAction* MainWindow::createKeyBindingAction(const QString& id)
-{
-    auto* action = new QAction(this);
-    action->setProperty("keyBindingId", id);
-    if (KeyBindings::isConfigurable(id))
-        m_keyBindingActions.insert(id, action);
-    return action;
-}
-
-void MainWindow::createActions()
-{
-    StartupDiagnostics::Scope timing("Create actions");
-    m_actions.sessionExportHtml = createKeyBindingAction(QStringLiteral("sessionExportHtml"));
-    m_actions.sessionExportMathMlPrint = new QAction(this);
-    m_actions.sessionExportMathMlTheme = new QAction(this);
-    m_actions.sessionExportLatex = new QAction(this);
-    m_actions.sessionExportPdf = new QAction(this);
-    m_actions.sessionExportJson = createKeyBindingAction(QStringLiteral("sessionExportJson"));
-    m_actions.sessionExportPlainText = createKeyBindingAction(QStringLiteral("sessionExportPlainText"));
-    m_actions.sessionImport = createKeyBindingAction(QStringLiteral("sessionImport"));
-    m_actions.sessionImportUserDefinitions = createKeyBindingAction(QStringLiteral("sessionImportUserDefinitions"));
-    m_actions.sessionNewTab = createKeyBindingAction(QStringLiteral("sessionNewTab"));
-    m_actions.sessionNewPrivate = createKeyBindingAction(QStringLiteral("sessionNewPrivate"));
-    m_actions.sessionConvertPrivacy = createKeyBindingAction(QStringLiteral("sessionConvertPrivacy"));
-    m_actions.sessionNewWindow = createKeyBindingAction(QStringLiteral("sessionNewWindow"));
-    m_actions.sessionOpen = createKeyBindingAction(QStringLiteral("sessionOpen"));
-    m_actions.sessionRename = createKeyBindingAction(QStringLiteral("sessionRename"));
-    m_actions.sessionClone = createKeyBindingAction(QStringLiteral("sessionClone"));
-    m_actions.sessionClear = createKeyBindingAction(QStringLiteral("sessionClear"));
-    m_actions.sessionClear->setObjectName(QStringLiteral("ClearSessionAction"));
-    m_actions.sessionClose = createKeyBindingAction(QStringLiteral("sessionClose"));
-    m_actions.sessionReopen = createKeyBindingAction(QStringLiteral("sessionReopen"));
-    m_actions.sessionOpenSessionsFolder = createKeyBindingAction(QStringLiteral("sessionOpenSessionsFolder"));
-    m_actions.sessionQuit = createKeyBindingAction(QStringLiteral("sessionQuit"));
-    m_actions.editUndo = createKeyBindingAction(QStringLiteral("editUndo"));
-    m_actions.editRedo = createKeyBindingAction(QStringLiteral("editRedo"));
-    m_actions.editCut = createKeyBindingAction(QStringLiteral("editCut"));
-    m_actions.editClearExpression = createKeyBindingAction(QStringLiteral("editClearExpression"));
-    m_actions.editClearHistory = createKeyBindingAction(QStringLiteral("editClearHistory"));
-    m_actions.editCopyLastResult = createKeyBindingAction(QStringLiteral("editCopyLastResult"));
-    m_actions.editCopy = createKeyBindingAction(QStringLiteral("editCopy"));
-    m_actions.editPaste = createKeyBindingAction(QStringLiteral("editPaste"));
-    m_actions.editSelectExpression = createKeyBindingAction(QStringLiteral("editSelectExpression"));
-    m_actions.editWrapSelection = createKeyBindingAction(QStringLiteral("editWrapSelection"));
-    m_actions.viewConstants = createKeyBindingAction(QStringLiteral("viewConstants"));
-    m_actions.viewFullScreenMode = createKeyBindingAction(QStringLiteral("viewFullScreenMode"));
-    m_actions.viewFunctions = createKeyBindingAction(QStringLiteral("viewFunctions"));
-    m_actions.viewUnits = createKeyBindingAction(QStringLiteral("viewUnits"));
-    m_actions.viewHistory = createKeyBindingAction(QStringLiteral("viewHistory"));
-    m_actions.viewKeypadDisabled = createKeyBindingAction(QStringLiteral("viewKeypadDisabled"));
-    m_actions.viewKeypadBasicWide = createKeyBindingAction(QStringLiteral("viewKeypadBasicWide"));
-    m_actions.viewKeypadScientificWide = createKeyBindingAction(QStringLiteral("viewKeypadScientificWide"));
-    m_actions.viewKeypadScientificNarrow = createKeyBindingAction(QStringLiteral("viewKeypadScientificNarrow"));
-    m_actions.viewKeypadCustom = createKeyBindingAction(QStringLiteral("viewKeypadCustom"));
-    m_actions.viewKeypadZoom50 = createKeyBindingAction(QStringLiteral("viewKeypadZoom50"));
-    m_actions.viewKeypadZoom75 = createKeyBindingAction(QStringLiteral("viewKeypadZoom75"));
-    m_actions.viewKeypadZoom100 = createKeyBindingAction(QStringLiteral("viewKeypadZoom100"));
-    m_actions.viewKeypadZoom150 = createKeyBindingAction(QStringLiteral("viewKeypadZoom150"));
-    m_actions.viewKeypadZoom200 = createKeyBindingAction(QStringLiteral("viewKeypadZoom200"));
-    m_actions.viewFormulaBook = createKeyBindingAction(QStringLiteral("viewFormulaBook"));
-    m_actions.viewExpressionPreview = createKeyBindingAction(QStringLiteral("viewExpressionPreview"));
-    m_actions.viewStatusBar = createKeyBindingAction(QStringLiteral("viewStatusBar"));
-    m_actions.viewMenuBar = createKeyBindingAction(QStringLiteral("viewMenuBar"));
-    m_actions.viewVariables = createKeyBindingAction(QStringLiteral("viewVariables"));
-    m_actions.viewBitfield = createKeyBindingAction(QStringLiteral("viewBitfield"));
-    m_actions.viewSplitLeft = createKeyBindingAction(QStringLiteral("viewSplitLeft"));
-    m_actions.viewSplitRight = createKeyBindingAction(QStringLiteral("viewSplitRight"));
-    m_actions.viewSplitUp = createKeyBindingAction(QStringLiteral("viewSplitUp"));
-    m_actions.viewSplitDown = createKeyBindingAction(QStringLiteral("viewSplitDown"));
-    m_actions.viewClosePane = createKeyBindingAction(QStringLiteral("viewClosePane"));
-    m_actions.viewUserFunctions = createKeyBindingAction(QStringLiteral("viewUserFunctions"));
-    m_actions.viewUserUnits = createKeyBindingAction(QStringLiteral("viewUserUnits"));
-    m_actions.settingsAngleUnitDegree = createKeyBindingAction(QStringLiteral("settingsAngleUnitDegree"));
-    m_actions.settingsAngleUnitRadian = createKeyBindingAction(QStringLiteral("settingsAngleUnitRadian"));
-    m_actions.settingsAngleUnitGradian = createKeyBindingAction(QStringLiteral("settingsAngleUnitGradian"));
-    m_actions.settingsAngleUnitTurn = createKeyBindingAction(QStringLiteral("settingsAngleUnitTurn"));
-    m_actions.settingsAngleUnitRevolution = createKeyBindingAction(QStringLiteral("settingsAngleUnitRevolution"));
-    m_actions.settingsBehaviorAlwaysOnTop = createKeyBindingAction(QStringLiteral("settingsBehaviorAlwaysOnTop"));
-    m_actions.settingsOpenPrivateTabOnStartup = createKeyBindingAction(QStringLiteral("settingsOpenPrivateTabOnStartup"));
-    m_actions.settingsLaunchActivate = createKeyBindingAction(QStringLiteral("settingsLaunchActivate"));
-    m_actions.settingsLaunchNewWindow = createKeyBindingAction(QStringLiteral("settingsLaunchNewWindow"));
-    m_actions.settingsLaunchNewTab = createKeyBindingAction(QStringLiteral("settingsLaunchNewTab"));
-    m_actions.settingsLaunchActivate->setObjectName(QStringLiteral("SubsequentLaunchActivateAction"));
-    m_actions.settingsLaunchNewWindow->setObjectName(QStringLiteral("SubsequentLaunchNewWindowAction"));
-    m_actions.settingsLaunchNewTab->setObjectName(QStringLiteral("SubsequentLaunchNewTabAction"));
-    for (QAction* action : {m_actions.settingsLaunchActivate, m_actions.settingsLaunchNewWindow,
-                            m_actions.settingsLaunchNewTab})
-        action->setCheckable(true);
-    m_actions.settingsLaunchActivate->setData(Settings::ActivateExistingWindow);
-    m_actions.settingsLaunchNewWindow->setData(Settings::OpenNewWindow);
-    m_actions.settingsLaunchNewTab->setData(Settings::OpenNewTab);
-    m_actions.settingsBehaviorAutoAns = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoAns"));
-    m_actions.settingsBehaviorAutoCompletion = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletion"));
-    m_actions.settingsBehaviorAutoCompletionAcceptWithEnter = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionAcceptWithEnter"));
-    m_actions.settingsBehaviorAutoCompletionAcceptWithEnter->setObjectName(QStringLiteral("AutoCompletionAcceptWithEnterAction"));
-    m_actions.settingsBehaviorAutoCompletionBuiltInFunctions = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionBuiltInFunctions"));
-    m_actions.settingsBehaviorAutoCompletionBuiltInVariables = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionBuiltInVariables"));
-    m_actions.settingsBehaviorAutoCompletionLongFormUnits = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionLongFormUnits"));
-    m_actions.settingsBehaviorAutoCompletionUserFunctions = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionUserFunctions"));
-    m_actions.settingsBehaviorAutoCompletionUserVariables = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionUserVariables"));
-    m_actions.settingsBehaviorLeaveLastExpression = createKeyBindingAction(QStringLiteral("settingsBehaviorLeaveLastExpression"));
-    m_actions.settingsResetAll = createKeyBindingAction(QStringLiteral("settingsResetAll"));
-    m_actions.settingsResetAll->setObjectName(QStringLiteral("ResetAllSettingsAction"));
-    m_actions.settingsDialog = createKeyBindingAction(QStringLiteral("settingsDialog"));
-    m_actions.settingsDialog->setObjectName(QStringLiteral("SettingsDialogAction"));
-    // macOS shows it as Settings in the application menu.
-    m_actions.settingsDialog->setMenuRole(QAction::PreferencesRole);
-    m_actions.settingsKeyBindings = createKeyBindingAction(QStringLiteral("settingsKeyBindings"));
-    m_actions.settingsCustomKeypad = createKeyBindingAction(QStringLiteral("settingsCustomKeypad"));
-    m_actions.settingsCustomKeypad->setObjectName(QStringLiteral("EditCustomKeypadAction"));
-    m_actions.settingsDisplayZoomIn = createKeyBindingAction(QStringLiteral("settingsDisplayZoomIn"));
-    m_actions.settingsDisplayZoomOut = createKeyBindingAction(QStringLiteral("settingsDisplayZoomOut"));
-    m_actions.navigationNextTab = createKeyBindingAction(QStringLiteral("navigationNextTab"));
-    m_actions.navigationPreviousTab = createKeyBindingAction(QStringLiteral("navigationPreviousTab"));
-    m_actions.navigationNextFocus = createKeyBindingAction(QStringLiteral("navigationNextFocus"));
-    m_actions.navigationPreviousFocus = createKeyBindingAction(QStringLiteral("navigationPreviousFocus"));
-    m_actions.settingsBehaviorUpDownArrowNever = createKeyBindingAction(QStringLiteral("settingsBehaviorUpDownArrowNever"));
-    m_actions.settingsBehaviorUpDownArrowAlways = createKeyBindingAction(QStringLiteral("settingsBehaviorUpDownArrowAlways"));
-    m_actions.settingsBehaviorUpDownArrowSingleLineOnly = createKeyBindingAction(QStringLiteral("settingsBehaviorUpDownArrowSingleLineOnly"));
-    m_actions.settingsBehaviorPartialResults = createKeyBindingAction(QStringLiteral("settingsBehaviorPartialResults"));
-    m_actions.settingsBehaviorSaveWindowPositionOnExit = createKeyBindingAction(QStringLiteral("settingsBehaviorSaveWindowPositionOnExit"));
-    m_actions.settingsBehaviorSyntaxHighlighting = createKeyBindingAction(QStringLiteral("settingsBehaviorSyntaxHighlighting"));
-    m_actions.settingsEditingInputDigitGrouping = createKeyBindingAction(QStringLiteral("settingsEditingInputDigitGrouping"));
-    m_actions.settingsEditingAutomaticInputAdjustments = createKeyBindingAction(QStringLiteral("settingsEditingAutomaticInputAdjustments"));
-    m_actions.settingsEditingAutomaticInputAdjustments->setObjectName(QStringLiteral("AutomaticInputAdjustmentsAction"));
-    m_actions.settingsEditingInputDigitGrouping->setObjectName(QStringLiteral("InputDigitGroupingAction"));
-    m_actions.settingsEditingCursorBlinking = createKeyBindingAction(QStringLiteral("settingsEditingCursorBlinking"));
-    m_actions.settingsEditingCursorBlinking->setObjectName(QStringLiteral("CursorBlinkingAction"));
-    m_actions.settingsEditingEscapeClearsEditor = createKeyBindingAction(QStringLiteral("settingsEditingEscapeClearsEditor"));
-    m_actions.settingsEditingEscapeClearsEditor->setObjectName(QStringLiteral("EscapeClearsEditorAction"));
-    m_actions.settingsBehaviorHoverHighlightResults = createKeyBindingAction(QStringLiteral("settingsBehaviorHoverHighlightResults"));
-    m_actions.settingsDisplayAlignResultsToBottom = createKeyBindingAction(QStringLiteral("settingsDisplayAlignResultsToBottom"));
-    m_actions.settingsDisplayAlignResultsToBottom->setObjectName(QStringLiteral("AlignResultsToBottomAction"));
-    m_actions.settingsDisplayInlineResults = createKeyBindingAction(QStringLiteral("settingsDisplayInlineResults"));
-    m_actions.settingsDisplayInlineResults->setObjectName(QStringLiteral("InlineResultsAction"));
-    m_actions.settingsDisplayCommentsAbove = createKeyBindingAction(QStringLiteral("settingsDisplayCommentsAbove"));
-    m_actions.settingsDisplayCommentsAbove->setObjectName(QStringLiteral("CommentsAboveAction"));
-    m_actions.settingsBehaviorDigitGroupingNone = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingNone"));
-    m_actions.settingsBehaviorDigitGroupingOneSpace = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingOneSpace"));
-    m_actions.settingsBehaviorDigitGroupingTwoSpaces = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingTwoSpaces"));
-    m_actions.settingsBehaviorDigitGroupingThreeSpaces = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingThreeSpaces"));
-    m_actions.settingsBehaviorDigitGroupingIntegerPartOnly = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingIntegerPartOnly"));
-    m_actions.settingsBehaviorAutoResultToClipboard = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoResultToClipboard"));
-    m_actions.settingsSkipClearSessionConfirmation = createKeyBindingAction(QStringLiteral("settingsSkipClearSessionConfirmation"));
-    m_actions.settingsSkipClearSessionConfirmation->setObjectName(QStringLiteral("SkipClearSessionConfirmationAction"));
-    m_actions.settingsBehaviorSimplifyResultExpressions = createKeyBindingAction(QStringLiteral("settingsBehaviorSimplifyResultExpressions"));
-    m_actions.settingsBehaviorHistorySizeLimit = createKeyBindingAction(QStringLiteral("settingsBehaviorHistorySizeLimit"));
-    m_actions.settingsDisplayFont = createKeyBindingAction(QStringLiteral("settingsDisplayFont"));
-    m_actions.settingsDisplayColorSchemeCustom = createKeyBindingAction(QStringLiteral("settingsDisplayColorSchemeCustom"));
-    m_actions.settingsAppearancePresetClassic = createKeyBindingAction(QStringLiteral("settingsAppearancePresetClassic"));
-    m_actions.settingsAppearancePresetModern = createKeyBindingAction(QStringLiteral("settingsAppearancePresetModern"));
-    m_actions.settingsAppearancePresetHybrid = createKeyBindingAction(QStringLiteral("settingsAppearancePresetHybrid"));
-    m_actions.settingsAppearancePresetCustom = createKeyBindingAction(QStringLiteral("settingsAppearancePresetCustom"));
-    for (QAction* action : {m_actions.settingsAppearancePresetClassic,
-                            m_actions.settingsAppearancePresetModern,
-                            m_actions.settingsAppearancePresetHybrid,
-                            m_actions.settingsAppearancePresetCustom})
-        action->setCheckable(true);
-    m_actions.settingsAppearancePresetCustom->setEnabled(false);
-    m_actions.settingsSystemColorModeFollowSystem = createKeyBindingAction(QStringLiteral("settingsSystemColorModeFollowSystem"));
-    m_actions.settingsSystemColorModeFollowSystem->setCheckable(true);
-    m_actions.settingsSystemColorModeFollowSystem->setData(Settings::SystemColorModeFollowSystem);
-    m_actions.settingsSystemColorModeLight = createKeyBindingAction(QStringLiteral("settingsSystemColorModeLight"));
-    m_actions.settingsSystemColorModeLight->setCheckable(true);
-    m_actions.settingsSystemColorModeLight->setData(Settings::SystemColorModeLight);
-    m_actions.settingsSystemColorModeDark = createKeyBindingAction(QStringLiteral("settingsSystemColorModeDark"));
-    m_actions.settingsSystemColorModeDark->setCheckable(true);
-    m_actions.settingsSystemColorModeDark->setData(Settings::SystemColorModeDark);
-    m_actions.settingsMenuAppearanceSystem = createKeyBindingAction(QStringLiteral("settingsMenuAppearanceSystem"));
-    m_actions.settingsMenuAppearanceSpeedCrunch = createKeyBindingAction(QStringLiteral("settingsMenuAppearanceSpeedCrunch"));
-    m_actions.settingsMenuAppearanceSystem->setCheckable(true);
-    m_actions.settingsMenuAppearanceSystem->setData(Settings::MenuAppearanceSystem);
-    m_actions.settingsMenuAppearanceSpeedCrunch->setCheckable(true);
-    m_actions.settingsMenuAppearanceSpeedCrunch->setData(Settings::MenuAppearanceSpeedCrunch);
-    m_actions.settingsDockAppearanceSystem = createKeyBindingAction(QStringLiteral("settingsDockAppearanceSystem"));
-    m_actions.settingsDockAppearanceSpeedCrunch = createKeyBindingAction(QStringLiteral("settingsDockAppearanceSpeedCrunch"));
-    m_actions.settingsDockAppearanceSystem->setCheckable(true);
-    m_actions.settingsDockAppearanceSystem->setData(Settings::DockAppearanceSystem);
-    m_actions.settingsDockAppearanceSpeedCrunch->setCheckable(true);
-    m_actions.settingsDockAppearanceSpeedCrunch->setData(Settings::DockAppearanceSpeedCrunch);
-    m_actions.settingsStatusBarAppearanceSystem = createKeyBindingAction(QStringLiteral("settingsStatusBarAppearanceSystem"));
-    m_actions.settingsStatusBarAppearanceSpeedCrunch = createKeyBindingAction(QStringLiteral("settingsStatusBarAppearanceSpeedCrunch"));
-    m_actions.settingsStatusBarAppearanceSystem->setCheckable(true);
-    m_actions.settingsStatusBarAppearanceSystem->setData(Settings::StatusBarAppearanceSystem);
-    m_actions.settingsStatusBarAppearanceSpeedCrunch->setCheckable(true);
-    m_actions.settingsStatusBarAppearanceSpeedCrunch->setData(Settings::StatusBarAppearanceSpeedCrunch);
-    m_actions.settingsToolTipAppearanceSystem = createKeyBindingAction(QStringLiteral("settingsToolTipAppearanceSystem"));
-    m_actions.settingsToolTipAppearanceSpeedCrunch = createKeyBindingAction(QStringLiteral("settingsToolTipAppearanceSpeedCrunch"));
-    m_actions.settingsToolTipAppearanceSystem->setCheckable(true);
-    m_actions.settingsToolTipAppearanceSystem->setData(Settings::ToolTipAppearanceSystem);
-    m_actions.settingsToolTipAppearanceSpeedCrunch->setCheckable(true);
-    m_actions.settingsToolTipAppearanceSpeedCrunch->setData(Settings::ToolTipAppearanceSpeedCrunch);
-    m_actions.settingsManualAppearanceSystem = createKeyBindingAction(QStringLiteral("settingsManualAppearanceSystem"));
-    m_actions.settingsManualAppearanceSpeedCrunch = createKeyBindingAction(QStringLiteral("settingsManualAppearanceSpeedCrunch"));
-    m_actions.settingsManualAppearanceSystem->setCheckable(true);
-    m_actions.settingsManualAppearanceSystem->setData(Settings::ManualAppearanceSystem);
-    m_actions.settingsManualAppearanceSpeedCrunch->setCheckable(true);
-    m_actions.settingsManualAppearanceSpeedCrunch->setData(Settings::ManualAppearanceSpeedCrunch);
-    m_actions.settingsKeypadAppearanceClassic = createKeyBindingAction(QStringLiteral("settingsKeypadAppearanceClassic"));
-    m_actions.settingsKeypadAppearanceClassic->setCheckable(true);
-    m_actions.settingsKeypadAppearanceClassic->setData(Settings::KeypadAppearanceClassic);
-    m_actions.settingsKeypadAppearanceModern = createKeyBindingAction(QStringLiteral("settingsKeypadAppearanceModern"));
-    m_actions.settingsKeypadAppearanceModern->setCheckable(true);
-    m_actions.settingsKeypadAppearanceModern->setData(Settings::KeypadAppearanceModern);
-    m_actions.settingsEditorDisplayClassic = createKeyBindingAction(QStringLiteral("settingsEditorDisplayClassic"));
-    m_actions.settingsEditorDisplayClassic->setCheckable(true);
-    m_actions.settingsEditorDisplayClassic->setData(Settings::EditorDisplayClassic);
-    m_actions.settingsEditorDisplayModern = createKeyBindingAction(QStringLiteral("settingsEditorDisplayModern"));
-    m_actions.settingsEditorDisplayModern->setCheckable(true);
-    m_actions.settingsEditorDisplayModern->setData(Settings::EditorDisplayModern);
-    m_actions.settingsLanguage = createKeyBindingAction(QStringLiteral("settingsLanguage"));
-    m_actions.settingsRadixCharComma = createKeyBindingAction(QStringLiteral("settingsRadixCharComma"));
-    m_actions.settingsRadixCharDefault = createKeyBindingAction(QStringLiteral("settingsRadixCharDefault"));
-    m_actions.settingsRadixCharDot = createKeyBindingAction(QStringLiteral("settingsRadixCharDot"));
-    m_actions.settingsRadixCharBoth = createKeyBindingAction(QStringLiteral("settingsRadixCharBoth"));
-    m_actions.settingsResultFormat0Digits = createKeyBindingAction(QStringLiteral("settingsResultFormat0Digits"));
-    m_actions.settingsResultFormat15Digits = createKeyBindingAction(QStringLiteral("settingsResultFormat15Digits"));
-    m_actions.settingsResultFormat2Digits = createKeyBindingAction(QStringLiteral("settingsResultFormat2Digits"));
-    m_actions.settingsResultFormat3Digits = createKeyBindingAction(QStringLiteral("settingsResultFormat3Digits"));
-    m_actions.settingsResultFormat50Digits = createKeyBindingAction(QStringLiteral("settingsResultFormat50Digits"));
-    m_actions.settingsResultFormat8Digits = createKeyBindingAction(QStringLiteral("settingsResultFormat8Digits"));
-    m_actions.settingsResultFormatCustomDigits = createKeyBindingAction(QStringLiteral("settingsResultFormatCustomDigits"));
-    m_actions.settingsResultRoundingHalfAwayFromZero = createKeyBindingAction(QStringLiteral("settingsResultRoundingHalfAwayFromZero"));
-    m_actions.settingsResultRoundingHalfEven = createKeyBindingAction(QStringLiteral("settingsResultRoundingHalfEven"));
-    m_actions.settingsResultRoundingTowardZero = createKeyBindingAction(QStringLiteral("settingsResultRoundingTowardZero"));
-    m_actions.settingsResultRoundingTowardPositiveInfinity = createKeyBindingAction(QStringLiteral("settingsResultRoundingTowardPositiveInfinity"));
-    m_actions.settingsResultRoundingTowardNegativeInfinity = createKeyBindingAction(QStringLiteral("settingsResultRoundingTowardNegativeInfinity"));
-    m_actions.settingsResultFormatAutoPrecision = createKeyBindingAction(QStringLiteral("settingsResultFormatAutoPrecision"));
-    m_actions.settingsResultFormatBinary = createKeyBindingAction(QStringLiteral("settingsResultFormatBinary"));
-    m_actions.settingsResultFormatEngineering = createKeyBindingAction(QStringLiteral("settingsResultFormatEngineering"));
-    m_actions.settingsRemoveTrailingZeroes = createKeyBindingAction(QStringLiteral("settingsRemoveTrailingZeroes"));
-    m_actions.settingsRemoveTrailingZeroes->setObjectName(QStringLiteral("RemoveTrailingZeroesAction"));
-    m_actions.settingsRemoveTrailingZeroes->setCheckable(true);
-    m_actions.settingsResultFormatFixed = createKeyBindingAction(QStringLiteral("settingsResultFormatFixed"));
-    m_actions.settingsResultFormatGeneral = createKeyBindingAction(QStringLiteral("settingsResultFormatGeneral"));
-    m_actions.settingsResultFormatHexadecimal = createKeyBindingAction(QStringLiteral("settingsResultFormatHexadecimal"));
-    m_actions.settingsResultFormatOctal = createKeyBindingAction(QStringLiteral("settingsResultFormatOctal"));
-    m_actions.settingsResultFormatRational = createKeyBindingAction(QStringLiteral("settingsResultFormatRational"));
-    m_actions.settingsResultFormatScientific = createKeyBindingAction(QStringLiteral("settingsResultFormatScientific"));
-    m_actions.settingsResultFormatCartesian = createKeyBindingAction(QStringLiteral("settingsResultFormatCartesian"));
-    m_actions.settingsResultFormatPolar = createKeyBindingAction(QStringLiteral("settingsResultFormatPolar"));
-    m_actions.settingsResultFormatTrigonometric = createKeyBindingAction(QStringLiteral("settingsResultFormatTrigonometric"));
-    m_actions.settingsResultFormatCis = createKeyBindingAction(QStringLiteral("settingsResultFormatCis"));
-    m_actions.settingsResultFormatPolarAngle = createKeyBindingAction(QStringLiteral("settingsResultFormatPolarAngle"));
-    m_actions.settingsImaginaryUnitI = createKeyBindingAction(QStringLiteral("settingsImaginaryUnitI"));
-    m_actions.settingsImaginaryUnitJ = createKeyBindingAction(QStringLiteral("settingsImaginaryUnitJ"));
-    m_actions.settingsResultFormatSexagesimal = createKeyBindingAction(QStringLiteral("settingsResultFormatSexagesimal"));
-    m_actions.settingsUnitNegativeExponentSuperscript = createKeyBindingAction(QStringLiteral("settingsUnitNegativeExponentSuperscript"));
-    m_actions.settingsUnitNegativeExponentFraction = createKeyBindingAction(QStringLiteral("settingsUnitNegativeExponentFraction"));
-    m_actions.helpManual = createKeyBindingAction(QStringLiteral("helpManual"));
-    m_actions.helpFaq = new QAction(this);
-#ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
-    m_actions.helpUpdates = createKeyBindingAction(QStringLiteral("helpUpdates"));
-#endif
-    m_actions.helpFeedback = createKeyBindingAction(QStringLiteral("helpFeedback"));
-    m_actions.helpCommunity = createKeyBindingAction(QStringLiteral("helpCommunity"));
-    m_actions.helpSource = createKeyBindingAction(QStringLiteral("helpSource"));
-    m_actions.helpDonate = createKeyBindingAction(QStringLiteral("helpDonate"));
-    m_actions.helpAbout = createKeyBindingAction(QStringLiteral("helpAbout"));
-    m_actions.helpDiagnostics = createKeyBindingAction(QStringLiteral("helpDiagnostics"));
-    m_actions.helpDiagnostics->setObjectName(QStringLiteral("AppDiagnosticsAction"));
-    m_actions.helpDiagnostics->setMenuRole(QAction::NoRole);
-    m_actions.contextHelp = createKeyBindingAction(QStringLiteral("contextHelp"));
-
-    m_actions.settingsAngleUnitDegree->setCheckable(true);
-    m_actions.settingsAngleUnitRadian->setCheckable(true);
-    m_actions.settingsAngleUnitGradian->setCheckable(true);
-    m_actions.settingsAngleUnitTurn->setCheckable(true);
-    m_actions.settingsAngleUnitRevolution->setCheckable(true);
-    m_actions.settingsBehaviorAlwaysOnTop->setCheckable(true);
-    m_actions.settingsOpenPrivateTabOnStartup->setCheckable(true);
-    m_actions.settingsBehaviorAutoAns->setCheckable(true);
-    m_actions.settingsBehaviorAutoCompletion->setCheckable(true);
-    m_actions.settingsBehaviorAutoCompletionAcceptWithEnter->setCheckable(true);
-    m_actions.settingsBehaviorAutoCompletionBuiltInFunctions->setCheckable(true);
-    m_actions.settingsBehaviorAutoCompletionBuiltInVariables->setCheckable(true);
-    m_actions.settingsBehaviorAutoCompletionLongFormUnits->setCheckable(true);
-    m_actions.settingsBehaviorAutoCompletionUserFunctions->setCheckable(true);
-    m_actions.settingsBehaviorAutoCompletionUserVariables->setCheckable(true);
-    m_actions.settingsBehaviorLeaveLastExpression->setCheckable(true);
-    m_actions.settingsBehaviorUpDownArrowNever->setCheckable(true);
-    m_actions.settingsBehaviorUpDownArrowNever->setData(Settings::UpDownArrowBehaviorNever);
-    m_actions.settingsBehaviorUpDownArrowAlways->setCheckable(true);
-    m_actions.settingsBehaviorUpDownArrowAlways->setData(Settings::UpDownArrowBehaviorAlways);
-    m_actions.settingsBehaviorUpDownArrowSingleLineOnly->setCheckable(true);
-    m_actions.settingsBehaviorUpDownArrowSingleLineOnly->setData(Settings::UpDownArrowBehaviorSingleLineOnly);
-    m_actions.settingsBehaviorPartialResults->setCheckable(true);
-    m_actions.settingsBehaviorSaveWindowPositionOnExit->setCheckable(true);
-    m_actions.settingsBehaviorSyntaxHighlighting->setCheckable(true);
-    m_actions.settingsEditingInputDigitGrouping->setCheckable(true);
-    m_actions.settingsEditingAutomaticInputAdjustments->setCheckable(true);
-    m_actions.settingsEditingCursorBlinking->setCheckable(true);
-    m_actions.settingsEditingEscapeClearsEditor->setCheckable(true);
-    m_actions.settingsBehaviorHoverHighlightResults->setCheckable(true);
-    m_actions.settingsDisplayAlignResultsToBottom->setCheckable(true);
-    m_actions.settingsDisplayInlineResults->setCheckable(true);
-    m_actions.settingsDisplayCommentsAbove->setCheckable(true);
-    m_actions.settingsBehaviorDigitGroupingNone->setCheckable(true);
-    m_actions.settingsBehaviorDigitGroupingNone->setData(0);
-    m_actions.settingsBehaviorDigitGroupingOneSpace->setCheckable(true);
-    m_actions.settingsBehaviorDigitGroupingOneSpace->setData(1);
-    m_actions.settingsBehaviorDigitGroupingTwoSpaces->setCheckable(true);
-    m_actions.settingsBehaviorDigitGroupingTwoSpaces->setData(2);
-    m_actions.settingsBehaviorDigitGroupingThreeSpaces->setCheckable(true);
-    m_actions.settingsBehaviorDigitGroupingThreeSpaces->setData(3);
-    m_actions.settingsBehaviorDigitGroupingIntegerPartOnly->setCheckable(true);
-    m_actions.settingsBehaviorAutoResultToClipboard->setCheckable(true);
-    m_actions.settingsSkipClearSessionConfirmation->setCheckable(true);
-    m_actions.settingsBehaviorSimplifyResultExpressions->setCheckable(true);
-    m_actions.settingsRadixCharComma->setCheckable(true);
-    m_actions.settingsRadixCharDefault->setCheckable(true);
-    m_actions.settingsRadixCharDot->setCheckable(true);
-    m_actions.settingsRadixCharBoth->setCheckable(true);
-    m_actions.settingsResultFormat0Digits->setCheckable(true);
-    m_actions.settingsResultFormat15Digits->setCheckable(true);
-    m_actions.settingsResultFormat2Digits->setCheckable(true);
-    m_actions.settingsResultFormat3Digits->setCheckable(true);
-    m_actions.settingsResultFormat50Digits->setCheckable(true);
-    m_actions.settingsResultFormat8Digits->setCheckable(true);
-    m_actions.settingsResultFormatCustomDigits->setCheckable(true);
-    m_actions.settingsResultRoundingHalfAwayFromZero->setCheckable(true);
-    m_actions.settingsResultRoundingHalfAwayFromZero->setData(Settings::ResultRoundingHalfAwayFromZero);
-    m_actions.settingsResultRoundingHalfEven->setCheckable(true);
-    m_actions.settingsResultRoundingHalfEven->setData(Settings::ResultRoundingHalfEven);
-    m_actions.settingsResultRoundingTowardZero->setCheckable(true);
-    m_actions.settingsResultRoundingTowardZero->setData(Settings::ResultRoundingTowardZero);
-    m_actions.settingsResultRoundingTowardPositiveInfinity->setCheckable(true);
-    m_actions.settingsResultRoundingTowardPositiveInfinity->setData(Settings::ResultRoundingTowardPositiveInfinity);
-    m_actions.settingsResultRoundingTowardNegativeInfinity->setCheckable(true);
-    m_actions.settingsResultRoundingTowardNegativeInfinity->setData(Settings::ResultRoundingTowardNegativeInfinity);
-    m_actions.settingsResultFormatAutoPrecision->setCheckable(true);
-    m_actions.settingsResultFormatBinary->setCheckable(true);
-    m_actions.settingsResultFormatCartesian->setCheckable(true);
-    m_actions.settingsResultFormatEngineering->setCheckable(true);
-    m_actions.settingsResultFormatFixed->setCheckable(true);
-    m_actions.settingsResultFormatGeneral->setCheckable(true);
-    m_actions.settingsResultFormatHexadecimal->setCheckable(true);
-    m_actions.settingsResultFormatOctal->setCheckable(true);
-    m_actions.settingsResultFormatPolar->setCheckable(true);
-    m_actions.settingsResultFormatTrigonometric->setCheckable(true);
-    m_actions.settingsResultFormatCis->setCheckable(true);
-    m_actions.settingsResultFormatPolarAngle->setCheckable(true);
-    m_actions.settingsImaginaryUnitI->setCheckable(true);
-    m_actions.settingsImaginaryUnitJ->setCheckable(true);
-    m_actions.settingsResultFormatRational->setCheckable(true);
-    m_actions.settingsResultFormatScientific->setCheckable(true);
-    m_actions.settingsResultFormatSexagesimal->setCheckable(true);
-    m_actions.settingsUnitNegativeExponentSuperscript->setCheckable(true);
-    m_actions.settingsUnitNegativeExponentSuperscript->setData(
-        static_cast<int>(Settings::UnitNegativeExponentSuperscript));
-    m_actions.settingsUnitNegativeExponentFraction->setCheckable(true);
-    m_actions.settingsUnitNegativeExponentFraction->setData(
-        static_cast<int>(Settings::UnitNegativeExponentFraction));
-    m_actions.viewConstants->setCheckable(true);
-    m_actions.viewFullScreenMode->setCheckable(true);
-    m_actions.viewFunctions->setCheckable(true);
-    m_actions.viewUnits->setCheckable(true);
-    m_actions.viewHistory->setCheckable(true);
-    m_actions.viewKeypadDisabled->setCheckable(true);
-    m_actions.viewKeypadDisabled->setData(Settings::KeypadModeDisabled);
-    m_actions.viewKeypadBasicWide->setCheckable(true);
-    m_actions.viewKeypadBasicWide->setData(Settings::KeypadModeBasicWide);
-    m_actions.viewKeypadScientificWide->setCheckable(true);
-    m_actions.viewKeypadScientificWide->setData(Settings::KeypadModeScientificWide);
-    m_actions.viewKeypadScientificNarrow->setCheckable(true);
-    m_actions.viewKeypadScientificNarrow->setData(Settings::KeypadModeScientificNarrow);
-    m_actions.viewKeypadCustom->setCheckable(true);
-    m_actions.viewKeypadCustom->setData(Settings::KeypadModeCustom);
-    m_actions.viewKeypadZoom50->setCheckable(true);
-    m_actions.viewKeypadZoom50->setData(50);
-    m_actions.viewKeypadZoom75->setCheckable(true);
-    m_actions.viewKeypadZoom75->setData(75);
-    m_actions.viewKeypadZoom100->setCheckable(true);
-    m_actions.viewKeypadZoom100->setData(100);
-    m_actions.viewKeypadZoom150->setCheckable(true);
-    m_actions.viewKeypadZoom150->setData(150);
-    m_actions.viewKeypadZoom200->setCheckable(true);
-    m_actions.viewKeypadZoom200->setData(200);
-    m_actions.viewFormulaBook->setCheckable(true);
-    m_actions.viewExpressionPreview->setCheckable(true);
-    m_actions.viewStatusBar->setCheckable(true);
-    m_actions.viewMenuBar->setCheckable(true);
-    m_actions.viewVariables->setCheckable(true);
-    m_actions.viewBitfield->setCheckable(true);
-    m_actions.viewUserFunctions->setCheckable(true);
-    m_actions.viewUserUnits->setCheckable(true);
-
-    const auto schemes = ColorScheme::enumerate(); // TODO: use qAsConst().
-    for (auto& colorScheme : schemes) {
-        auto action = new QAction(this);
-        action->setCheckable(true);
-        action->setText(colorSchemeDisplayName(colorScheme));
-        action->setData(colorScheme);
-        m_actions.settingsDisplayColorSchemes.append(action);
-    }
-}
-
-void MainWindow::retranslateText()
-{
-    StartupDiagnostics::Scope timing("Load translations and translate UI");
-    UiLanguageFont::apply(m_settings->language);
-    QTranslator* tr = 0;
-    tr = createTranslator(m_settings->language);
-    if (tr) {
-        if (m_translator) {
-            qApp->removeTranslator(m_translator);
-            m_translator->deleteLater();
-        }
-
-        qApp->installTranslator(tr);
-        m_translator = tr;
-        const QString translationLanguage = tr->language().isEmpty()
-            ? QFileInfo(tr->filePath()).completeBaseName() : tr->language();
-        qApp->setProperty("speedcrunchTranslationLanguage", tr->isEmpty()
-                          ? QStringLiteral("English (fallback)") : translationLanguage);
-    } else {
-        qApp->removeTranslator(m_translator);
-        m_translator = 0;
-    }
-#if defined(Q_OS_MACOS)
-    static MacApplicationMenuTranslator* applicationMenuTranslator = nullptr;
-    if (applicationMenuTranslator == nullptr) {
-        applicationMenuTranslator = new MacApplicationMenuTranslator(qApp);
-        qApp->installTranslator(applicationMenuTranslator);
-    }
-    applicationMenuTranslator->retranslate();
-#endif
-
-    setMenusText();
-    setActionsText();
-    for (const QPointer<MainWindow>& ptr : allMainWindows()) {
-        if (MainWindow* window = ptr.data())
-            window->setStatusBarText();
-    }
-    setWidgetsDirection();
-    retranslateSettingsDialog();
-}
-
-void MainWindow::setStatusBarText()
-{
-    if (m_status.angleUnit) {
-        m_status.angleUnitLabel->setText(MainWindow::tr("Angle Mode:"));
-        m_status.resultFormatLabel->setText(MainWindow::tr("Notation:"));
-        m_status.resultPrecisionLabel->setText(MainWindow::tr("Precision:"));
-        m_status.angleUnit->setText(statusBarAngleUnitValue());
-        m_status.resultFormat->setText(statusBarResultFormatValue());
-        m_status.resultPrecision->setText(statusBarResultPrecisionValue());
-        updateStatusBarSectionVisibility();
-    }
-}
-
-void MainWindow::updateStatusBarSectionVisibility()
-{
-    if (!m_status.angleUnit)
-        return;
-
-    QStatusBar* bar = statusBar();
-    const int availableWidth = bar->contentsRect().width();
-    const int spacing = qMax(0, bar->style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing, nullptr, bar));
-
-    struct Section {
-        QWidget* widget;
-        QWidget* separatorBefore;
-        bool enabled;
-    };
-
-    const Section sections[] = {
-        { m_status.resultFormatSection, nullptr, true },
-        { m_status.resultPrecisionSection, m_status.resultPrecisionSeparator, true },
-        { m_status.angleUnitSection, m_status.angleUnitSeparator, true }
-    };
-
-    int usedWidth = 0;
-    bool hasVisibleSection = false;
-    for (const Section& section : sections) {
-        if (!section.enabled) {
-            section.widget->setVisible(false);
-            if (section.separatorBefore != nullptr)
-                section.separatorBefore->setVisible(false);
-            continue;
-        }
-
-        const int sectionWidth = section.widget->sizeHint().width();
-        const int separatorWidth =
-            hasVisibleSection && section.separatorBefore != nullptr
-                ? section.separatorBefore->sizeHint().width()
-                : 0;
-        const int gap = hasVisibleSection
-            ? spacing + (section.separatorBefore != nullptr ? separatorWidth + spacing : 0)
-            : 0;
-        if (usedWidth + gap + sectionWidth <= availableWidth) {
-            if (section.separatorBefore != nullptr)
-                section.separatorBefore->setVisible(hasVisibleSection);
-            section.widget->setVisible(true);
-            usedWidth += gap + sectionWidth;
-            hasVisibleSection = true;
-        } else {
-            if (section.separatorBefore != nullptr)
-                section.separatorBefore->setVisible(false);
-            section.widget->setVisible(false);
-        }
-    }
-}
-
-void MainWindow::updateColorSchemeActionState()
-{
-    const auto schemes = m_actions.settingsDisplayColorSchemes;
-    bool colorSchemeMatched = false;
-    for (auto& action : schemes) {
-        const bool matches = m_settings->colorScheme == action->data().toString();
-        action->setChecked(matches);
-        colorSchemeMatched = colorSchemeMatched || matches;
-    }
-    m_actions.settingsDisplayColorSchemeCustom->setChecked(!colorSchemeMatched
-                                                           && m_settings->colorScheme == QLatin1String("Custom"));
 }
 
 namespace {
@@ -3114,7 +2449,7 @@ void MainWindow::setSystemColorMode(QAction* action)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        for (QAction* choice : window->m_actionGroups.systemColorMode->actions())
+        for (QAction* choice : window->m_controls->actionGroups.systemColorMode->actions())
             choice->setChecked(choice->data().toInt() == mode);
     }
     applySystemColorMode(m_settings->systemColorMode);
@@ -3140,45 +2475,20 @@ void MainWindow::setAppearancePreset(AppearancePreset preset)
     // the SpeedCrunch theme.
     const bool classic = preset != AppearancePreset::Modern;
     const bool systemDocks = preset == AppearancePreset::Classic;
-    setMenuAppearance(classic ? m_actions.settingsMenuAppearanceSystem
-                              : m_actions.settingsMenuAppearanceSpeedCrunch);
-    setDockAppearance(systemDocks ? m_actions.settingsDockAppearanceSystem
-                                  : m_actions.settingsDockAppearanceSpeedCrunch);
-    setStatusBarAppearance(classic ? m_actions.settingsStatusBarAppearanceSystem
-                                   : m_actions.settingsStatusBarAppearanceSpeedCrunch);
-    setToolTipAppearance(classic ? m_actions.settingsToolTipAppearanceSystem
-                                 : m_actions.settingsToolTipAppearanceSpeedCrunch);
-    setManualAppearance(systemDocks ? m_actions.settingsManualAppearanceSystem
-                                    : m_actions.settingsManualAppearanceSpeedCrunch);
-    setKeypadAppearance(classic ? m_actions.settingsKeypadAppearanceClassic
-                                : m_actions.settingsKeypadAppearanceModern);
-    setEditorDisplayStyle(classic ? m_actions.settingsEditorDisplayClassic
-                                  : m_actions.settingsEditorDisplayModern);
-}
-
-void MainWindow::updateAppearancePresetActions()
-{
-    // Every setting except the docks and the user manual; Classic and Hybrid
-    // differ only there.
-    const bool classicExceptDocks = m_settings->menuAppearance == Settings::MenuAppearanceSystem
-        && m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem
-        && m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem
-        && m_settings->keypadAppearance == Settings::KeypadAppearanceClassic
-        && m_settings->editorDisplayStyle == Settings::EditorDisplayClassic;
-    const bool modernExceptDocks = m_settings->menuAppearance == Settings::MenuAppearanceSpeedCrunch
-        && m_settings->statusBarAppearance == Settings::StatusBarAppearanceSpeedCrunch
-        && m_settings->toolTipAppearance == Settings::ToolTipAppearanceSpeedCrunch
-        && m_settings->keypadAppearance == Settings::KeypadAppearanceModern
-        && m_settings->editorDisplayStyle == Settings::EditorDisplayModern;
-    const bool systemDocks = m_settings->dockAppearance == Settings::DockAppearanceSystem;
-    const bool systemManual = m_settings->manualAppearance == Settings::ManualAppearanceSystem;
-    const bool classic = classicExceptDocks && systemDocks && systemManual;
-    const bool modern = modernExceptDocks && !systemDocks && !systemManual;
-    const bool hybrid = classicExceptDocks && !systemDocks && !systemManual;
-    m_actions.settingsAppearancePresetClassic->setChecked(classic);
-    m_actions.settingsAppearancePresetModern->setChecked(modern);
-    m_actions.settingsAppearancePresetHybrid->setChecked(hybrid);
-    m_actions.settingsAppearancePresetCustom->setChecked(!classic && !modern && !hybrid);
+    setMenuAppearance(classic ? m_controls->actions.settingsMenuAppearanceSystem
+                              : m_controls->actions.settingsMenuAppearanceSpeedCrunch);
+    setDockAppearance(systemDocks ? m_controls->actions.settingsDockAppearanceSystem
+                                  : m_controls->actions.settingsDockAppearanceSpeedCrunch);
+    setStatusBarAppearance(classic ? m_controls->actions.settingsStatusBarAppearanceSystem
+                                   : m_controls->actions.settingsStatusBarAppearanceSpeedCrunch);
+    setToolTipAppearance(classic ? m_controls->actions.settingsToolTipAppearanceSystem
+                                 : m_controls->actions.settingsToolTipAppearanceSpeedCrunch);
+    setManualAppearance(systemDocks ? m_controls->actions.settingsManualAppearanceSystem
+                                    : m_controls->actions.settingsManualAppearanceSpeedCrunch);
+    setKeypadAppearance(classic ? m_controls->actions.settingsKeypadAppearanceClassic
+                                : m_controls->actions.settingsKeypadAppearanceModern);
+    setEditorDisplayStyle(classic ? m_controls->actions.settingsEditorDisplayClassic
+                                  : m_controls->actions.settingsEditorDisplayModern);
 }
 
 void MainWindow::setMenuAppearance(QAction* action)
@@ -3191,9 +2501,9 @@ void MainWindow::setMenuAppearance(QAction* action)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        window->m_actions.settingsMenuAppearanceSystem->setChecked(
+        window->m_controls->actions.settingsMenuAppearanceSystem->setChecked(
             m_settings->menuAppearance == Settings::MenuAppearanceSystem);
-        window->m_actions.settingsMenuAppearanceSpeedCrunch->setChecked(
+        window->m_controls->actions.settingsMenuAppearanceSpeedCrunch->setChecked(
             m_settings->menuAppearance == Settings::MenuAppearanceSpeedCrunch);
         window->updateAppearancePresetActions();
         emit window->menuAppearanceChanged();
@@ -3210,9 +2520,9 @@ void MainWindow::setDockAppearance(QAction* action)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        window->m_actions.settingsDockAppearanceSystem->setChecked(
+        window->m_controls->actions.settingsDockAppearanceSystem->setChecked(
             m_settings->dockAppearance == Settings::DockAppearanceSystem);
-        window->m_actions.settingsDockAppearanceSpeedCrunch->setChecked(
+        window->m_controls->actions.settingsDockAppearanceSpeedCrunch->setChecked(
             m_settings->dockAppearance == Settings::DockAppearanceSpeedCrunch);
         window->updateAppearancePresetActions();
         for (QDockWidget* dock : window->m_allDocks) {
@@ -3221,27 +2531,6 @@ void MainWindow::setDockAppearance(QAction* action)
         window->applyDockTabBarAppearance();
         window->updateSplitterStyleSheet();
         window->update();
-    }
-}
-
-void MainWindow::setStatusBarAppearance(QAction* action)
-{
-    if (action == nullptr)
-        return;
-    m_settings->statusBarAppearance = action->data().toInt() == Settings::StatusBarAppearanceSystem
-        ? Settings::StatusBarAppearanceSystem : Settings::StatusBarAppearanceSpeedCrunch;
-    const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-    for (const QPointer<MainWindow>& window : allMainWindows()) {
-        if (!window)
-            continue;
-        window->m_actions.settingsStatusBarAppearanceSystem->setChecked(
-            m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem);
-        window->m_actions.settingsStatusBarAppearanceSpeedCrunch->setChecked(
-            m_settings->statusBarAppearance == Settings::StatusBarAppearanceSpeedCrunch);
-        window->updateAppearancePresetActions();
-        applyStatusBarAppearance(window->findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly),
-                                 surfaces);
-        window->updateStatusBarSectionVisibility();
     }
 }
 
@@ -3254,9 +2543,9 @@ void MainWindow::setToolTipAppearance(QAction* action)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        window->m_actions.settingsToolTipAppearanceSystem->setChecked(
+        window->m_controls->actions.settingsToolTipAppearanceSystem->setChecked(
             m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem);
-        window->m_actions.settingsToolTipAppearanceSpeedCrunch->setChecked(
+        window->m_controls->actions.settingsToolTipAppearanceSpeedCrunch->setChecked(
             m_settings->toolTipAppearance == Settings::ToolTipAppearanceSpeedCrunch);
         window->updateAppearancePresetActions();
         window->applyToolTipAppearance();
@@ -3272,9 +2561,9 @@ void MainWindow::setManualAppearance(QAction* action)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        window->m_actions.settingsManualAppearanceSystem->setChecked(
+        window->m_controls->actions.settingsManualAppearanceSystem->setChecked(
             m_settings->manualAppearance == Settings::ManualAppearanceSystem);
-        window->m_actions.settingsManualAppearanceSpeedCrunch->setChecked(
+        window->m_controls->actions.settingsManualAppearanceSpeedCrunch->setChecked(
             m_settings->manualAppearance == Settings::ManualAppearanceSpeedCrunch);
         window->updateAppearancePresetActions();
         window->applyManualWindowAppearance();
@@ -3320,8 +2609,8 @@ void MainWindow::applyKeypadAppearance()
 {
     StartupDiagnostics::Scope timing("Apply keypad appearance");
     const bool classic = m_settings->keypadAppearance == Settings::KeypadAppearanceClassic;
-    m_actions.settingsKeypadAppearanceClassic->setChecked(classic);
-    m_actions.settingsKeypadAppearanceModern->setChecked(!classic);
+    m_controls->actions.settingsKeypadAppearanceClassic->setChecked(classic);
+    m_controls->actions.settingsKeypadAppearanceModern->setChecked(!classic);
     updateAppearancePresetActions();
     if (m_widgets.keypad)
         m_widgets.keypad->setAppearance(classic ? Keypad::Classic : Keypad::Modern);
@@ -3353,8 +2642,8 @@ void MainWindow::applyResultAlignment()
 {
     const bool enabled = m_settings->alignResultsToBottom;
     {
-        const QSignalBlocker blocker(m_actions.settingsDisplayAlignResultsToBottom);
-        m_actions.settingsDisplayAlignResultsToBottom->setChecked(enabled);
+        const QSignalBlocker blocker(m_controls->actions.settingsDisplayAlignResultsToBottom);
+        m_controls->actions.settingsDisplayAlignResultsToBottom->setChecked(enabled);
     }
     for (ResultDisplay* display : splitPaneDisplays())
         display->setBottomAligned(enabled);
@@ -3373,8 +2662,8 @@ void MainWindow::applyInlineResults()
 {
     const bool enabled = m_settings->inlineResults;
     {
-        const QSignalBlocker blocker(m_actions.settingsDisplayInlineResults);
-        m_actions.settingsDisplayInlineResults->setChecked(enabled);
+        const QSignalBlocker blocker(m_controls->actions.settingsDisplayInlineResults);
+        m_controls->actions.settingsDisplayInlineResults->setChecked(enabled);
     }
     for (ResultDisplay* display : splitPaneDisplays())
         display->setInlineResults(enabled);
@@ -3393,8 +2682,8 @@ void MainWindow::applyCommentsAbove()
 {
     const bool enabled = m_settings->commentsAbove;
     {
-        const QSignalBlocker blocker(m_actions.settingsDisplayCommentsAbove);
-        m_actions.settingsDisplayCommentsAbove->setChecked(enabled);
+        const QSignalBlocker blocker(m_controls->actions.settingsDisplayCommentsAbove);
+        m_controls->actions.settingsDisplayCommentsAbove->setChecked(enabled);
     }
     for (ResultDisplay* display : splitPaneDisplays())
         display->setCommentsAbove(enabled);
@@ -3403,9 +2692,9 @@ void MainWindow::applyCommentsAbove()
 void MainWindow::applyEditorDisplayStyle()
 {
     StartupDiagnostics::Scope timing("Apply editor and display appearance");
-    m_actions.settingsEditorDisplayClassic->setChecked(
+    m_controls->actions.settingsEditorDisplayClassic->setChecked(
         m_settings->editorDisplayStyle == Settings::EditorDisplayClassic);
-    m_actions.settingsEditorDisplayModern->setChecked(
+    m_controls->actions.settingsEditorDisplayModern->setChecked(
         m_settings->editorDisplayStyle == Settings::EditorDisplayModern);
     updateAppearancePresetActions();
     for (ResultDisplay* display : splitPaneDisplays())
@@ -3420,906 +2709,6 @@ void MainWindow::applyEditorDisplayStyle()
                 showStateLabel(m_widgets.state->text());
         });
     }
-}
-
-QString MainWindow::statusBarAngleUnitValue() const
-{
-    return (m_status.selectedAngleUnit == 'r' ? MainWindow::tr("Radian")
-        : (m_status.selectedAngleUnit == 'g') ? MainWindow::tr("Gradian")
-        : (m_status.selectedAngleUnit == 't') ? MainWindow::tr("Turn")
-        : (m_status.selectedAngleUnit == 'v') ? MainWindow::tr("Revolution")
-        : MainWindow::tr("Degree"));
-}
-
-QString MainWindow::statusBarResultFormatValue() const
-{
-    switch (m_status.selectedResultFormat) {
-        case 'b': return MainWindow::tr("Binary");
-        case 'o': return MainWindow::tr("Octal");
-        case 'h': return MainWindow::tr("Hexadecimal");
-        case 's': return MainWindow::tr("Sexagesimal");
-        case 'f': return MainWindow::tr("Fixed-point decimal");
-        case 'n': return MainWindow::tr("Engineering decimal");
-        case 'e': return MainWindow::tr("Scientific decimal");
-        case 'r': return MainWindow::tr("Rational");
-        case 'g': return MainWindow::tr("Automatic decimal");
-        default : return QString();
-    }
-}
-
-QString MainWindow::statusBarResultPrecisionValue() const
-{
-    if (m_status.selectedResultPrecision < 0)
-        return MainWindow::tr("Automatic");
-    return QString::number(m_status.selectedResultPrecision);
-}
-
-void MainWindow::setActionsText()
-{
-    m_actions.sessionExportHtml->setText(QStringLiteral("&HTML"));
-    m_actions.sessionExportMathMlPrint->setText(tr("&Print-friendly"));
-    m_actions.sessionExportMathMlTheme->setText(tr("&Current Theme"));
-    m_actions.sessionExportLatex->setText(QStringLiteral("&LaTeX"));
-    m_actions.sessionExportPdf->setText(QStringLiteral("&PDF"));
-    m_actions.sessionExportJson->setText(QStringLiteral("JSON"));
-    m_actions.sessionExportPlainText->setText(MainWindow::tr("Plain &text"));
-    m_actions.sessionImport->setText(MainWindow::tr("&Import..."));
-    m_actions.sessionImportUserDefinitions->setText(MainWindow::tr("User &Definitions..."));
-    m_actions.sessionNewTab->setText(MainWindow::tr("New &Tab"));
-    m_actions.sessionNewPrivate->setText(MainWindow::tr("New &Private Tab"));
-    m_actions.sessionConvertPrivacy->setText(m_session && m_session->isPrivate()
-        ? tr("Keep") : tr("Make Private..."));
-    m_actions.sessionNewWindow->setText(MainWindow::tr("New &Window"));
-    m_actions.sessionOpen->setText(MainWindow::tr("&Open..."));
-    m_actions.sessionRename->setText(MainWindow::tr("&Rename..."));
-    m_actions.sessionClone->setText(tr("Clo&ne..."));
-    m_actions.sessionClear->setText(tr("Clear &History"));
-    m_actions.sessionClose->setText(tr("&Close Tab"));
-    m_actions.sessionReopen->setText(tr("Reopen Clo&sed Tab"));
-    m_actions.sessionOpenSessionsFolder->setText(MainWindow::tr("Open Sessions &Folder"));
-    m_actions.sessionQuit->setText(MainWindow::tr("&Quit"));
-
-    m_actions.editClearExpression->setText(MainWindow::tr("Clear E&xpression"));
-    m_actions.editUndo->setText(tr("&Undo"));
-    m_actions.editRedo->setText(tr("&Redo"));
-    m_actions.editCut->setText(tr("Cu&t"));
-    m_actions.editClearHistory->setText(MainWindow::tr("R&eset"));
-    m_actions.editCopyLastResult->setText(MainWindow::tr("Copy &Last Result"));
-    m_actions.editCopy->setText(MainWindow::tr("&Copy"));
-    m_actions.editPaste->setText(MainWindow::tr("&Paste"));
-    m_actions.editSelectExpression->setText(MainWindow::tr("&Select Expression"));
-    m_actions.editWrapSelection->setText(MainWindow::tr("&Wrap in Parentheses"));
-
-    m_actions.viewConstants->setText(MainWindow::tr("&Constants"));
-    m_actions.viewFullScreenMode->setText(MainWindow::tr("Full Scr&een Mode"));
-    m_actions.viewFunctions->setText(MainWindow::tr("&Functions"));
-    m_actions.viewUnits->setText(MainWindow::tr("Uni&ts"));
-    m_actions.viewHistory->setText(MainWindow::tr("&History"));
-    updateKeypadDisabledActionText();
-    m_actions.viewKeypadBasicWide->setText(MainWindow::tr("&Basic"));
-    m_actions.viewKeypadScientificWide->setText(MainWindow::tr("&Scientific (wide)"));
-    m_actions.viewKeypadScientificNarrow->setText(MainWindow::tr("Scientific (narrow)"));
-    m_actions.viewKeypadCustom->setText(MainWindow::tr("&Custom"));
-    m_actions.viewKeypadZoom50->setText(QStringLiteral("50%"));
-    m_actions.viewKeypadZoom75->setText(QStringLiteral("75%"));
-    m_actions.viewKeypadZoom100->setText(QStringLiteral("100%"));
-    m_actions.viewKeypadZoom150->setText(QStringLiteral("150%"));
-    m_actions.viewKeypadZoom200->setText(QStringLiteral("200%"));
-    m_actions.viewFormulaBook->setText(MainWindow::tr("Formula &Book"));
-    m_actions.viewExpressionPreview->setText(tr("&Expression Preview"));
-    m_actions.viewStatusBar->setText(MainWindow::tr("&Status Bar"));
-    m_actions.viewMenuBar->setText(MainWindow::tr("Main &Menu"));
-    m_actions.viewVariables->setText(MainWindow::tr("User &Variables"));
-    m_actions.viewBitfield->setText(MainWindow::tr("Bitfield"));
-    m_actions.viewSplitLeft->setText(tr("&Left"));
-    m_actions.viewSplitRight->setText(tr("&Right"));
-    m_actions.viewSplitUp->setText(tr("&Up"));
-    m_actions.viewSplitDown->setText(tr("&Down"));
-    m_actions.viewClosePane->setText(tr("Close Pa&ne"));
-    m_actions.viewUserFunctions->setText(MainWindow::tr("Use&r Functions"));
-    m_actions.viewUserUnits->setText(MainWindow::tr("User &Units"));
-
-    m_actions.settingsAngleUnitDegree->setText(MainWindow::tr("&Degree"));
-    m_actions.settingsAngleUnitRadian->setText(MainWindow::tr("&Radian"));
-    m_actions.settingsAngleUnitGradian->setText(MainWindow::tr("&Gradian"));
-    m_actions.settingsAngleUnitTurn->setText(MainWindow::tr("&Turn"));
-    m_actions.settingsAngleUnitRevolution->setText(MainWindow::tr("Re&volution"));
-    m_actions.settingsBehaviorAlwaysOnTop->setText(MainWindow::tr("Always on &Top"));
-    m_actions.settingsBehaviorAutoAns->setText(MainWindow::tr("Auto-Insert a&ns"));
-    m_actions.settingsBehaviorAutoAns->setToolTip(MainWindow::tr("If a new expression starts with +, -, *, or /, SpeedCrunch inserts \"ans\" first."));
-    m_actions.settingsBehaviorAutoAns->setStatusTip(MainWindow::tr("If a new expression starts with +, -, *, or /, SpeedCrunch inserts \"ans\" first."));
-    m_actions.settingsBehaviorAutoCompletion->setText(MainWindow::tr("Automatic &Completion"));
-    m_actions.settingsBehaviorAutoCompletionAcceptWithEnter->setText(tr("&Accept with Enter"));
-    m_actions.settingsBehaviorAutoCompletionAcceptWithEnter->setToolTip(tr("Accept the current autocomplete suggestion with Enter without first selecting it with the arrow keys."));
-    m_actions.settingsBehaviorAutoCompletionAcceptWithEnter->setStatusTip(m_actions.settingsBehaviorAutoCompletionAcceptWithEnter->toolTip());
-    m_actions.settingsBehaviorAutoCompletionBuiltInFunctions->setText(MainWindow::tr("&Built-in Functions"));
-    m_actions.settingsBehaviorAutoCompletionBuiltInVariables->setText(MainWindow::tr("Built-in &Variables"));
-    m_actions.settingsBehaviorAutoCompletionLongFormUnits->setText(MainWindow::tr("&Units"));
-    m_actions.settingsBehaviorAutoCompletionUserFunctions->setText(MainWindow::tr("User &Functions"));
-    m_actions.settingsBehaviorAutoCompletionUserVariables->setText(MainWindow::tr("User Va&riables"));
-    m_actions.settingsBehaviorPartialResults->setText(MainWindow::tr("Show Live Result &Preview"));
-    m_actions.settingsBehaviorSaveWindowPositionOnExit->setText(MainWindow::tr("Save &Window Position on Exit"));
-    m_actions.settingsOpenPrivateTabOnStartup->setText(tr("Open a Private Tab on Startup"));
-    m_actions.settingsLaunchActivate->setText(tr("Activate Existing Window"));
-    m_actions.settingsLaunchNewWindow->setText(tr("Open New Window"));
-    m_actions.settingsLaunchNewTab->setText(tr("Open New Tab"));
-    m_actions.settingsOpenPrivateTabOnStartup->setToolTip(tr("Open and focus a new private tab whenever SpeedCrunch starts."));
-    m_actions.settingsOpenPrivateTabOnStartup->setStatusTip(m_actions.settingsOpenPrivateTabOnStartup->toolTip());
-    m_actions.settingsBehaviorSyntaxHighlighting->setText(MainWindow::tr("Syntax &Highlighting"));
-    m_actions.settingsEditingInputDigitGrouping->setText(MainWindow::tr("Group Digits in &Input"));
-    m_actions.settingsEditingAutomaticInputAdjustments->setText(MainWindow::tr("Automatic Input &Adjustments"));
-    m_actions.settingsEditingAutomaticInputAdjustments->setToolTip(MainWindow::tr("Automatically adjust operators, spacing, brackets, and powers, and restrict input to valid characters."));
-    m_actions.settingsEditingInputDigitGrouping->setToolTip(MainWindow::tr("Group input digits using the selected number format."));
-    m_actions.settingsEditingCursorBlinking->setText(MainWindow::tr("&Blinking Cursor"));
-    m_actions.settingsEditingCursorBlinking->setToolTip(MainWindow::tr("Blink the cursor in the expression editor."));
-    m_actions.settingsEditingEscapeClearsEditor->setText(MainWindow::tr("&Escape Clears Editor"));
-    m_actions.settingsEditingEscapeClearsEditor->setToolTip(MainWindow::tr("Clear the focused expression editor with Escape after dismissing any popup or preview."));
-    m_actions.settingsBehaviorHoverHighlightResults->setText(MainWindow::tr("Hover Highlighting"));
-    m_actions.settingsDisplayAlignResultsToBottom->setText(MainWindow::tr("Align Results to &Bottom"));
-    m_actions.settingsDisplayInlineResults->setText(MainWindow::tr("I&nline Results"));
-    m_actions.settingsDisplayCommentsAbove->setText(MainWindow::tr("Comments &Above Calculations"));
-    m_actions.settingsBehaviorDigitGroupingNone->setText(MainWindow::tr("Disabled"));
-    m_actions.settingsBehaviorDigitGroupingOneSpace->setText(MainWindow::tr("Small Space"));
-    m_actions.settingsBehaviorDigitGroupingTwoSpaces->setText(MainWindow::tr("Medium Space"));
-    m_actions.settingsBehaviorDigitGroupingThreeSpaces->setText(MainWindow::tr("Large Space"));
-    m_actions.settingsBehaviorDigitGroupingIntegerPartOnly->setText(MainWindow::tr("Group Integer Part Only"));
-    m_actions.settingsBehaviorLeaveLastExpression->setText(MainWindow::tr("Keep Expression After Evaluation"));
-    m_actions.settingsBehaviorLeaveLastExpression->setToolTip(MainWindow::tr("After pressing Enter, keep the entered expression selected in the editor."));
-    m_actions.settingsBehaviorLeaveLastExpression->setStatusTip(MainWindow::tr("After pressing Enter, keep the entered expression selected in the editor."));
-    m_actions.settingsBehaviorUpDownArrowNever->setText(MainWindow::tr("Never"));
-    m_actions.settingsBehaviorUpDownArrowAlways->setText(MainWindow::tr("Always"));
-    m_actions.settingsBehaviorUpDownArrowSingleLineOnly->setText(MainWindow::tr("Only for Single-Line Expressions"));
-    m_actions.settingsBehaviorAutoResultToClipboard->setText(MainWindow::tr("Copy New Results Automatically"));
-    m_actions.settingsSkipClearSessionConfirmation->setText(tr("Skip Clear History Confirmation"));
-    m_actions.settingsBehaviorSimplifyResultExpressions->setText(MainWindow::tr("Simplify Displayed Expressions"));
-    m_actions.settingsBehaviorHistorySizeLimit->setText(MainWindow::tr("History Size &Limit..."));
-    m_actions.settingsRadixCharComma->setText(MainWindow::tr("&Comma"));
-    m_actions.settingsRadixCharDefault->setText(MainWindow::tr("&System Default"));
-    m_actions.settingsRadixCharDot->setText(MainWindow::tr("&Dot"));
-    m_actions.settingsRadixCharBoth->setText(MainWindow::tr("Dot &And Comma"));
-    m_actions.settingsResultFormat0Digits->setText(MainWindow::tr("&0 Digits"));
-    m_actions.settingsResultFormat15Digits->setText(MainWindow::tr("&15 Digits"));
-    m_actions.settingsResultFormat2Digits->setText(MainWindow::tr("&2 Digits"));
-    m_actions.settingsResultFormat3Digits->setText(MainWindow::tr("&3 Digits"));
-    m_actions.settingsResultFormat50Digits->setText(MainWindow::tr("&50 Digits"));
-    m_actions.settingsResultFormat8Digits->setText(MainWindow::tr("&8 Digits"));
-    m_actions.settingsResultFormatCustomDigits->setText(MainWindow::tr("&Custom..."));
-    m_actions.settingsRemoveTrailingZeroes->setText(MainWindow::tr("Remove Trailing &Zeroes"));
-    m_actions.settingsResultRoundingHalfAwayFromZero->setText(
-        MainWindow::tr("Nearest, Half &Away (round)"));
-    m_actions.settingsResultRoundingHalfEven->setText(
-        MainWindow::tr("Nearest, Half &Even (roundeven)"));
-    m_actions.settingsResultRoundingTowardZero->setText(MainWindow::tr("Toward &Zero (trunc)"));
-    m_actions.settingsResultRoundingTowardPositiveInfinity->setText(
-        MainWindow::tr("Round Up (&ceil)"));
-    m_actions.settingsResultRoundingTowardNegativeInfinity->setText(
-        MainWindow::tr("Round Down (&floor)"));
-    m_actions.settingsResultFormatAutoPrecision->setText(MainWindow::tr("&Automatic"));
-    m_actions.settingsResultFormatGeneral->setText(MainWindow::tr("&Automatic"));
-    m_actions.settingsResultFormatFixed->setText(MainWindow::tr("&Fixed-Point"));
-    m_actions.settingsResultFormatEngineering->setText(MainWindow::tr("&Engineering"));
-    m_actions.settingsResultFormatScientific->setText(MainWindow::tr("&Scientific"));
-    m_actions.settingsResultFormatRational->setText(MainWindow::tr("&Rational"));
-    m_actions.settingsResultFormatBinary->setText(MainWindow::tr("&Binary"));
-    m_actions.settingsResultFormatOctal->setText(MainWindow::tr("&Octal"));
-    m_actions.settingsResultFormatHexadecimal->setText(MainWindow::tr("&Hexadecimal"));
-    m_actions.settingsResultFormatSexagesimal->setText(MainWindow::tr("&Sexagesimal"));
-    m_actions.settingsUnitNegativeExponentSuperscript->setText(
-        MainWindow::tr("&Exponential (m·s⁻¹)"));
-    m_actions.settingsUnitNegativeExponentFraction->setText(
-        MainWindow::tr("&Fractional (m/s)"));
-    m_actions.settingsResultFormatCartesian->setText(MainWindow::tr("&Rectangular"));
-    m_actions.settingsResultFormatPolar->setText(MainWindow::tr("Exponential"));
-    m_actions.settingsResultFormatTrigonometric->setText(MainWindow::tr("Trigonometric"));
-    m_actions.settingsResultFormatCis->setText(QStringLiteral("Cis"));
-    m_actions.settingsResultFormatPolarAngle->setText(MainWindow::tr("Phasor"));
-    m_actions.settingsImaginaryUnitI->setText(QStringLiteral("&i"));
-    m_actions.settingsImaginaryUnitJ->setText(QStringLiteral("&j"));
-    m_actions.settingsDisplayFont->setText(MainWindow::tr("&Font..."));
-    m_actions.settingsResetAll->setText(MainWindow::tr("Reset All Settings..."));
-    m_actions.settingsDialog->setText(tr("&Settings..."));
-    m_actions.settingsKeyBindings->setText(tr("&Keyboard Shortcuts..."));
-    m_actions.settingsCustomKeypad->setText(tr("Edit &Custom Keypad..."));
-    m_actions.settingsDisplayZoomIn->setText(tr("Zoom &In"));
-    m_actions.settingsDisplayZoomOut->setText(tr("Zoom &Out"));
-    m_actions.navigationNextTab->setText(tr("Next Session Tab or Pane"));
-    m_actions.navigationPreviousTab->setText(tr("Previous Session Tab or Pane"));
-    m_actions.navigationNextFocus->setText(tr("Focus Next Control"));
-    m_actions.navigationPreviousFocus->setText(tr("Focus Previous Control"));
-    m_actions.settingsDisplayColorSchemeCustom->setText(MainWindow::tr("&Theme..."));
-    m_actions.settingsAppearancePresetClassic->setText(MainWindow::tr("&Classic"));
-    m_actions.settingsAppearancePresetClassic->setStatusTip(
-        MainWindow::tr("Use an appearance similar to SpeedCrunch 0.12"));
-    m_actions.settingsAppearancePresetModern->setText(MainWindow::tr("&Modern"));
-    m_actions.settingsAppearancePresetModern->setStatusTip(
-        MainWindow::tr("Use the SpeedCrunch theme in all parts of the window"));
-    m_actions.settingsAppearancePresetHybrid->setText(MainWindow::tr("&Hybrid"));
-    m_actions.settingsAppearancePresetHybrid->setStatusTip(
-        MainWindow::tr("Use the Classic appearance with SpeedCrunch-themed docks"));
-    m_actions.settingsAppearancePresetCustom->setText(MainWindow::tr("C&ustom"));
-    m_actions.settingsSystemColorModeFollowSystem->setText(MainWindow::tr("&Follow System"));
-    m_actions.settingsSystemColorModeLight->setText(MainWindow::tr("&Light"));
-    m_actions.settingsSystemColorModeDark->setText(MainWindow::tr("&Dark"));
-    m_actions.settingsMenuAppearanceSystem->setText(MainWindow::tr("&System"));
-    m_actions.settingsMenuAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
-    m_actions.settingsDockAppearanceSystem->setText(MainWindow::tr("&System"));
-    m_actions.settingsDockAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
-    m_actions.settingsStatusBarAppearanceSystem->setText(MainWindow::tr("&System"));
-    m_actions.settingsStatusBarAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
-    m_actions.settingsToolTipAppearanceSystem->setText(MainWindow::tr("&System"));
-    m_actions.settingsToolTipAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
-    m_actions.settingsManualAppearanceSystem->setText(MainWindow::tr("&System"));
-    m_actions.settingsManualAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
-    m_actions.settingsKeypadAppearanceClassic->setText(MainWindow::tr("&Classic"));
-    m_actions.settingsKeypadAppearanceModern->setText(MainWindow::tr("&Modern"));
-    m_actions.settingsEditorDisplayClassic->setText(MainWindow::tr("&Classic"));
-    m_actions.settingsEditorDisplayModern->setText(MainWindow::tr("&Modern"));
-    m_actions.settingsLanguage->setText(MainWindow::tr("&Language..."));
-
-    m_actions.helpManual->setText(MainWindow::tr("User &Manual"));
-    m_actions.helpFaq->setText(MainWindow::tr("FA&Q"));
-    m_actions.contextHelp->setText(MainWindow::tr("Context Help"));
-#ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
-    m_actions.helpUpdates->setText(MainWindow::tr("Check for &Updates"));
-#endif
-    m_actions.helpFeedback->setText(MainWindow::tr("Issues and &Feedback"));
-    m_actions.helpCommunity->setText(MainWindow::tr("Community"));
-    m_actions.helpSource->setText(MainWindow::tr("Source Code"));
-    m_actions.helpDonate->setText(MainWindow::tr("&Donate"));
-    m_actions.helpAbout->setText(MainWindow::tr("&About SpeedCrunch"));
-    m_actions.helpDiagnostics->setText(MainWindow::tr("App Diag&nostics"));
-}
-
-void MainWindow::createActionGroups()
-{
-    m_actionGroups.subsequentLaunch = new QActionGroup(this);
-    m_actionGroups.subsequentLaunch->setObjectName(QStringLiteral("SubsequentLaunchActions"));
-    m_actionGroups.subsequentLaunch->addAction(m_actions.settingsLaunchActivate);
-    m_actionGroups.subsequentLaunch->addAction(m_actions.settingsLaunchNewWindow);
-    m_actionGroups.subsequentLaunch->addAction(m_actions.settingsLaunchNewTab);
-    StartupDiagnostics::Scope timing("Create action groups");
-    m_actionGroups.resultFormat = new QActionGroup(this);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatBinary);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatGeneral);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatFixed);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatEngineering);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatScientific);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatRational);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatOctal);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatHexadecimal);
-    m_actionGroups.resultFormat->addAction(m_actions.settingsResultFormatSexagesimal);
-
-
-    m_actionGroups.complexFormat = new QActionGroup(this);
-    m_actionGroups.complexFormat->addAction(m_actions.settingsResultFormatCartesian);
-    m_actionGroups.complexFormat->addAction(m_actions.settingsResultFormatPolar);
-    m_actionGroups.complexFormat->addAction(m_actions.settingsResultFormatTrigonometric);
-    m_actionGroups.complexFormat->addAction(m_actions.settingsResultFormatCis);
-    m_actionGroups.complexFormat->addAction(m_actions.settingsResultFormatPolarAngle);
-
-    m_actionGroups.imaginaryUnit = new QActionGroup(this);
-    m_actionGroups.imaginaryUnit->addAction(m_actions.settingsImaginaryUnitI);
-    m_actionGroups.imaginaryUnit->addAction(m_actions.settingsImaginaryUnitJ);
-
-    m_actionGroups.radixChar = new QActionGroup(this);
-    m_actionGroups.radixChar->addAction(m_actions.settingsRadixCharDefault);
-    m_actionGroups.radixChar->addAction(m_actions.settingsRadixCharDot);
-    m_actionGroups.radixChar->addAction(m_actions.settingsRadixCharComma);
-    m_actionGroups.radixChar->addAction(m_actions.settingsRadixCharBoth);
-
-    m_actionGroups.digits = new QActionGroup(this);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormatAutoPrecision);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormat0Digits);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormat2Digits);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormat3Digits);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormat8Digits);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormat15Digits);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormat50Digits);
-    m_actionGroups.digits->addAction(m_actions.settingsResultFormatCustomDigits);
-
-    m_actionGroups.resultRoundingMode = new QActionGroup(this);
-    m_actionGroups.resultRoundingMode->addAction(m_actions.settingsResultRoundingHalfAwayFromZero);
-    m_actionGroups.resultRoundingMode->addAction(m_actions.settingsResultRoundingHalfEven);
-    m_actionGroups.resultRoundingMode->addAction(m_actions.settingsResultRoundingTowardZero);
-    m_actionGroups.resultRoundingMode->addAction(m_actions.settingsResultRoundingTowardPositiveInfinity);
-    m_actionGroups.resultRoundingMode->addAction(m_actions.settingsResultRoundingTowardNegativeInfinity);
-
-    m_actionGroups.angle = new QActionGroup(this);
-    m_actionGroups.angle->addAction(m_actions.settingsAngleUnitDegree);
-    m_actionGroups.angle->addAction(m_actions.settingsAngleUnitRadian);
-    m_actionGroups.angle->addAction(m_actions.settingsAngleUnitGradian);
-    m_actionGroups.angle->addAction(m_actions.settingsAngleUnitTurn);
-    m_actionGroups.angle->addAction(m_actions.settingsAngleUnitRevolution);
-
-    m_actionGroups.colorScheme = new QActionGroup(this);
-    m_actionGroups.appearancePreset = new QActionGroup(this);
-    m_actionGroups.appearancePreset->setObjectName(QStringLiteral("AppearancePresetActions"));
-    m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetClassic);
-    m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetModern);
-    m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetHybrid);
-    m_actionGroups.appearancePreset->addAction(m_actions.settingsAppearancePresetCustom);
-    m_actionGroups.systemColorMode = new QActionGroup(this);
-    m_actionGroups.systemColorMode->setObjectName(QStringLiteral("SystemColorModeActions"));
-    m_actionGroups.systemColorMode->addAction(m_actions.settingsSystemColorModeFollowSystem);
-    m_actionGroups.systemColorMode->addAction(m_actions.settingsSystemColorModeLight);
-    m_actionGroups.systemColorMode->addAction(m_actions.settingsSystemColorModeDark);
-    m_actionGroups.menuAppearance = new QActionGroup(this);
-    m_actionGroups.menuAppearance->setObjectName(QStringLiteral("MenuAppearanceActions"));
-    m_actionGroups.menuAppearance->addAction(m_actions.settingsMenuAppearanceSystem);
-    m_actionGroups.menuAppearance->addAction(m_actions.settingsMenuAppearanceSpeedCrunch);
-    m_actionGroups.dockAppearance = new QActionGroup(this);
-    m_actionGroups.dockAppearance->setObjectName(QStringLiteral("DockAppearanceActions"));
-    m_actionGroups.dockAppearance->addAction(m_actions.settingsDockAppearanceSystem);
-    m_actionGroups.dockAppearance->addAction(m_actions.settingsDockAppearanceSpeedCrunch);
-    m_actionGroups.statusBarAppearance = new QActionGroup(this);
-    m_actionGroups.statusBarAppearance->setObjectName(QStringLiteral("StatusBarAppearanceActions"));
-    m_actionGroups.statusBarAppearance->addAction(m_actions.settingsStatusBarAppearanceSystem);
-    m_actionGroups.statusBarAppearance->addAction(m_actions.settingsStatusBarAppearanceSpeedCrunch);
-    m_actionGroups.toolTipAppearance = new QActionGroup(this);
-    m_actionGroups.toolTipAppearance->setObjectName(QStringLiteral("ToolTipAppearanceActions"));
-    m_actionGroups.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSystem);
-    m_actionGroups.toolTipAppearance->addAction(m_actions.settingsToolTipAppearanceSpeedCrunch);
-    m_actionGroups.manualAppearance = new QActionGroup(this);
-    m_actionGroups.manualAppearance->setObjectName(QStringLiteral("ManualAppearanceActions"));
-    m_actionGroups.manualAppearance->addAction(m_actions.settingsManualAppearanceSystem);
-    m_actionGroups.manualAppearance->addAction(m_actions.settingsManualAppearanceSpeedCrunch);
-    m_actionGroups.keypadAppearance = new QActionGroup(this);
-    m_actionGroups.keypadAppearance->setObjectName(QStringLiteral("KeypadAppearanceActions"));
-    m_actionGroups.keypadAppearance->addAction(m_actions.settingsKeypadAppearanceClassic);
-    m_actionGroups.keypadAppearance->addAction(m_actions.settingsKeypadAppearanceModern);
-    m_actionGroups.editorDisplayStyle = new QActionGroup(this);
-    m_actionGroups.editorDisplayStyle->setObjectName(QStringLiteral("EditorDisplayStyleActions"));
-    m_actionGroups.editorDisplayStyle->addAction(m_actions.settingsEditorDisplayClassic);
-    m_actionGroups.editorDisplayStyle->addAction(m_actions.settingsEditorDisplayModern);
-    const auto schemes = m_actions.settingsDisplayColorSchemes;
-    for (auto& action : schemes)
-        m_actionGroups.colorScheme->addAction(action);
-
-    m_actionGroups.digitGrouping = new QActionGroup(this);
-    m_actionGroups.digitGrouping->addAction(m_actions.settingsBehaviorDigitGroupingNone);
-    m_actionGroups.digitGrouping->addAction(m_actions.settingsBehaviorDigitGroupingOneSpace);
-    m_actionGroups.digitGrouping->addAction(m_actions.settingsBehaviorDigitGroupingTwoSpaces);
-    m_actionGroups.digitGrouping->addAction(m_actions.settingsBehaviorDigitGroupingThreeSpaces);
-
-    m_actionGroups.upDownArrowBehavior = new QActionGroup(this);
-    m_actionGroups.upDownArrowBehavior->addAction(m_actions.settingsBehaviorUpDownArrowNever);
-    m_actionGroups.upDownArrowBehavior->addAction(m_actions.settingsBehaviorUpDownArrowAlways);
-    m_actionGroups.upDownArrowBehavior->addAction(m_actions.settingsBehaviorUpDownArrowSingleLineOnly);
-
-    m_actionGroups.keypad = new QActionGroup(this);
-    m_actionGroups.keypad->addAction(m_actions.viewKeypadDisabled);
-    m_actionGroups.keypad->addAction(m_actions.viewKeypadBasicWide);
-    m_actionGroups.keypad->addAction(m_actions.viewKeypadScientificWide);
-    m_actionGroups.keypad->addAction(m_actions.viewKeypadScientificNarrow);
-    m_actionGroups.keypad->addAction(m_actions.viewKeypadCustom);
-
-    m_actionGroups.keypadZoom = new QActionGroup(this);
-    m_actionGroups.keypadZoom->addAction(m_actions.viewKeypadZoom50);
-    m_actionGroups.keypadZoom->addAction(m_actions.viewKeypadZoom75);
-    m_actionGroups.keypadZoom->addAction(m_actions.viewKeypadZoom100);
-    m_actionGroups.keypadZoom->addAction(m_actions.viewKeypadZoom150);
-    m_actionGroups.keypadZoom->addAction(m_actions.viewKeypadZoom200);
-
-    m_actionGroups.unitNegativeExponentStyle = new QActionGroup(this);
-    m_actionGroups.unitNegativeExponentStyle->addAction(
-        m_actions.settingsUnitNegativeExponentSuperscript);
-    m_actionGroups.unitNegativeExponentStyle->addAction(
-        m_actions.settingsUnitNegativeExponentFraction);
-}
-
-void MainWindow::createActionShortcuts()
-{
-    StartupDiagnostics::Scope timing("Create shortcuts");
-    QList<QKeySequence> newTabBindings = QKeySequence::keyBindings(QKeySequence::AddTab);
-    for (const QKeySequence& binding : QKeySequence::keyBindings(QKeySequence::New)) {
-        if (!newTabBindings.contains(binding))
-            newTabBindings.append(binding);
-    }
-    m_actions.sessionNewTab->setShortcuts(newTabBindings);
-    m_actions.sessionOpen->setShortcuts(QKeySequence::Open);
-    m_actions.sessionClose->setShortcuts(QKeySequence::Close);
-    m_actions.sessionClear->setShortcut(Qt::CTRL | Qt::Key_L);
-    m_actions.sessionReopen->setShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_T);
-    m_actions.editUndo->setShortcuts(QKeySequence::Undo);
-    m_actions.editRedo->setShortcuts(QKeySequence::Redo);
-    m_actions.editCut->setShortcuts(QKeySequence::Cut);
-    m_actions.sessionNewPrivate->setShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_N);
-    // Let this QAction own Quit; a separate standard-key QShortcut would
-    // duplicate Ctrl+Q on Linux and make the shortcut ambiguous.
-    m_actions.sessionQuit->setShortcut(Qt::CTRL | Qt::Key_Q);
-    m_actions.editCopyLastResult->setShortcut(Qt::CTRL | Qt::Key_R);
-    m_actions.editCopy->setShortcut(Qt::CTRL | Qt::Key_C);
-    m_actions.editPaste->setShortcut(Qt::CTRL | Qt::Key_V);
-    m_actions.editSelectExpression->setShortcut(Qt::CTRL | Qt::Key_A);
-    m_actions.editWrapSelection->setShortcuts({
-        QKeySequence(Qt::CTRL | Qt::Key_ParenLeft),
-        QKeySequence(Qt::CTRL | Qt::Key_ParenRight)
-    });
-    m_actions.viewBitfield->setShortcut(Qt::CTRL | Qt::Key_8);
-    m_actions.viewConstants->setShortcut(Qt::CTRL | Qt::Key_2);
-    m_actions.viewFullScreenMode->setShortcut(Qt::Key_F11);
-    m_actions.viewFunctions->setShortcut(Qt::CTRL | Qt::Key_3);
-    m_actions.viewUnits->setShortcut(Qt::CTRL | Qt::Key_9);
-    m_actions.viewHistory->setShortcut(Qt::CTRL | Qt::Key_7);
-    m_actions.viewFormulaBook->setShortcut(Qt::CTRL | Qt::Key_1);
-    m_actions.viewStatusBar->setShortcut(Qt::CTRL | Qt::Key_B);
-    m_actions.viewVariables->setShortcut(Qt::CTRL | Qt::Key_4);
-    m_actions.viewUserFunctions->setShortcut(Qt::CTRL | Qt::Key_5);
-    m_actions.viewUserUnits->setShortcut(Qt::CTRL | Qt::Key_6);
-    m_actions.settingsResultFormatGeneral->setShortcut(Qt::Key_F2);
-    m_actions.settingsResultFormatFixed->setShortcut(Qt::Key_F3);
-    m_actions.settingsResultFormatEngineering->setShortcut(Qt::Key_F4);
-    m_actions.settingsResultFormatScientific->setShortcut(Qt::Key_F5);
-    m_actions.settingsResultFormatOctal->setShortcut(Qt::Key_F7);
-    m_actions.settingsResultFormatHexadecimal->setShortcut(Qt::Key_F8);
-    m_actions.settingsResultFormatSexagesimal->setShortcut(Qt::Key_F9);
-    m_actions.settingsResultFormatBinary->setShortcut(Qt::Key_F10);
-    m_actions.contextHelp->setShortcut(Qt::Key_F1);
-    // Cmd+, on macOS, as in other apps there.
-    m_actions.settingsDialog->setShortcut(Qt::CTRL | Qt::Key_Comma);
-
-    m_actions.viewSplitRight->setShortcut(QKeySequence(QStringLiteral("Ctrl+\\")));
-    m_actions.viewSplitDown->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+\\")));
-#if defined(Q_OS_MACOS)
-    m_actions.navigationNextTab->setShortcut(Qt::CTRL | Qt::ALT | Qt::Key_Right);
-    m_actions.navigationPreviousTab->setShortcut(Qt::CTRL | Qt::ALT | Qt::Key_Left);
-#else
-    m_actions.navigationNextTab->setShortcut(Qt::CTRL | Qt::Key_PageDown);
-    m_actions.navigationPreviousTab->setShortcut(Qt::CTRL | Qt::Key_PageUp);
-#endif
-    m_actions.navigationNextFocus->setShortcut(Qt::Key_F6);
-    m_actions.navigationPreviousFocus->setShortcut(Qt::SHIFT | Qt::Key_F6);
-    for (const KeyBindings::Action& definition : KeyBindings::editorActions()) {
-        if (QAction* action = m_keyBindingActions.value(definition.id)) {
-            // The editor owns these bindings. Menus still show the same keys.
-            action->setShortcutContext(Qt::WidgetShortcut);
-            action->setShortcuts(definition.defaults);
-        }
-    }
-    for (QAction* action : m_keyBindingActions) {
-        action->setProperty("defaultShortcuts", QVariant::fromValue(action->shortcuts()));
-        if (action->shortcutContext() == Qt::WindowShortcut)
-            addAction(action);
-    }
-    applyKeyBindings();
-
-    // The notation menus are standalone popups, so register their shortcuts
-    // with the window even when those menus and the status bar are hidden.
-    addActions({m_actions.settingsResultFormatGeneral,
-                m_actions.settingsResultFormatFixed,
-                m_actions.settingsResultFormatEngineering,
-                m_actions.settingsResultFormatScientific,
-                m_actions.settingsResultFormatOctal,
-                m_actions.settingsResultFormatHexadecimal,
-                m_actions.settingsResultFormatSexagesimal,
-                m_actions.settingsResultFormatBinary});
-}
-
-void MainWindow::applyKeyBindings()
-{
-    for (auto entry = m_settings->keyBindings.begin(); entry != m_settings->keyBindings.end();) {
-        if (!KeyBindings::isConfigurable(entry.key()))
-            entry = m_settings->keyBindings.erase(entry);
-        else
-            ++entry;
-    }
-    for (auto entry = m_keyBindingActions.cbegin(); entry != m_keyBindingActions.cend(); ++entry) {
-        QAction* action = entry.value();
-        const KeyBindings::Action definition = {
-            entry.key(), {}, {}, action->property("defaultShortcuts").value<QList<QKeySequence>>()
-        };
-        action->setShortcuts(KeyBindings::shortcuts(definition, m_settings->keyBindings));
-    }
-    for (Editor* editor : splitPaneEditors())
-        editor->refreshKeyBindings();
-}
-
-bool MainWindow::matchesKeyBinding(const QString& id, const QKeyEvent* event) const
-{
-    const QAction* action = m_keyBindingActions.value(id);
-    return action && action->isEnabled() && KeyBindings::matchesSingleKey(action->shortcuts(), event);
-}
-
-QList<KeyBindings::Action> MainWindow::keyBindingDefinitions() const
-{
-    QList<KeyBindings::Action> definitions;
-    QSet<QString> seen;
-    const auto append = [&](QAction* action, const QString& category) {
-        const QString id = action->property("keyBindingId").toString();
-        if (id.isEmpty() || !KeyBindings::isConfigurable(id)
-            || seen.contains(id) || action->text().isEmpty()
-            || action == m_actions.settingsAppearancePresetCustom)
-            return;
-        seen.insert(id);
-        const QString label = action == m_actions.viewKeypadDisabled
-            ? tr("Disable") : KeyBindings::plainText(action->text());
-        definitions.append({id, category, label,
-                            action->property("defaultShortcuts").value<QList<QKeySequence>>()});
-    };
-    std::function<void(QMenu*, const QString&)> visitMenu = [&](QMenu* menu, const QString& parent) {
-        const QString title = KeyBindings::plainText(menu->title());
-        const QString category = parent.isEmpty() ? title : parent + QStringLiteral(" / ") + title;
-        for (QAction* action : menu->actions()) {
-            if (QMenu* child = action->menu())
-                visitMenu(child, category);
-            else
-                append(action, category);
-        }
-    };
-    for (QAction* action : menuBar()->actions()) {
-        if (action->menu())
-            visitMenu(action->menu(), QString());
-    }
-    // These menus are used by context popups rather than the menu bar.
-    const QString settingsCategory = KeyBindings::plainText(MainWindow::tr("Se&ttings"));
-    const QString resultsCategory = settingsCategory
-        + QStringLiteral(" / ") + KeyBindings::plainText(MainWindow::tr("&Results"));
-    visitMenu(m_menus.angleUnit, settingsCategory);
-    visitMenu(m_menus.resultFormat, resultsCategory);
-    visitMenu(m_menus.precision, resultsCategory);
-    for (auto entry = m_keyBindingActions.cbegin(); entry != m_keyBindingActions.cend(); ++entry) {
-        // Most settings have no menu now. The Settings dialog shows them.
-        const QString category = entry.key().startsWith(QLatin1String("navigation"))
-            ? tr("Navigation") : entry.key().startsWith(QLatin1String("view"))
-            ? tr("View") : entry.key().startsWith(QLatin1String("settings"))
-            ? settingsCategory : tr("Other");
-        append(entry.value(), category);
-    }
-    for (const KeyBindings::Action& definition : KeyBindings::editorActions()) {
-        if (!seen.contains(definition.id))
-            definitions.append(definition);
-    }
-    return definitions;
-}
-
-void MainWindow::showKeyBindingsDialog()
-{
-    showSettingsPage(QStringLiteral("shortcuts"));
-}
-
-void MainWindow::applyKeyBindingsToAllWindows(const KeyBindings::Overrides& overrides)
-{
-    Settings* settings = Settings::instance();
-    settings->keyBindings = overrides;
-    settings->save();
-    for (const QPointer<MainWindow>& window : allMainWindows()) {
-        if (window)
-            window->applyKeyBindings();
-    }
-}
-
-void MainWindow::createMenus()
-{
-    StartupDiagnostics::Scope timing("Create menus");
-    QMenuBar* bar;
-    {
-        StartupDiagnostics::Scope menuBarTiming("Create menu bar");
-        bar = menuBar();
-    }
-    StartupDiagnostics::Scope contents("Populate application menus");
-    m_menus.session = new QMenu("", this);
-    bar->addMenu(m_menus.session);
-    m_menus.session->addAction(m_actions.sessionNewTab);
-    m_menus.session->addAction(m_actions.sessionNewPrivate);
-    m_menus.session->addAction(m_actions.sessionNewWindow);
-    m_menus.session->addSeparator();
-    m_menus.session->addAction(m_actions.sessionOpen);
-    m_menus.session->addAction(m_actions.sessionRename);
-    m_menus.session->addAction(m_actions.sessionClone);
-    m_menus.session->addAction(m_actions.sessionConvertPrivacy);
-    m_menus.session->addAction(m_actions.editClearHistory);
-    m_menus.session->addSeparator();
-    m_menus.session->addAction(m_actions.sessionImport);
-    m_menus.sessionExport = m_menus.session->addMenu("");
-    m_menus.sessionExport->addAction(m_actions.sessionExportJson);
-    m_menus.sessionExport->addAction(m_actions.sessionExportPlainText);
-    m_menus.sessionExport->addAction(m_actions.sessionExportHtml);
-    m_menus.sessionExportMathMl = m_menus.sessionExport->addMenu("");
-    m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlPrint);
-    m_menus.sessionExportMathMl->addAction(m_actions.sessionExportMathMlTheme);
-    m_menus.sessionExport->addAction(m_actions.sessionExportLatex);
-    m_menus.sessionExport->addAction(m_actions.sessionExportPdf);
-    m_menus.session->addAction(m_actions.sessionOpenSessionsFolder);
-    m_menus.session->addSeparator();
-    m_menus.session->addAction(m_actions.settingsBehaviorHistorySizeLimit);
-    m_menus.session->addSeparator();
-    m_menus.session->addAction(m_actions.sessionClose);
-    m_menus.session->addAction(m_actions.sessionReopen);
-    m_menus.session->addSeparator();
-    m_menus.session->addAction(m_actions.sessionQuit);
-    connect(m_menus.session, &QMenu::aboutToShow, this, [this]() {
-        syncSessionMenuActionState();
-    });
-
-    m_menus.edit = new QMenu("", this);
-    bar->addMenu(m_menus.edit);
-    m_menus.edit->addAction(m_actions.editUndo);
-    m_menus.edit->addAction(m_actions.editRedo);
-    m_menus.edit->addSeparator();
-    m_menus.edit->addAction(m_actions.editCut);
-    m_menus.edit->addAction(m_actions.editCopy);
-    m_menus.edit->addAction(m_actions.editPaste);
-    m_menus.edit->addAction(m_actions.editCopyLastResult);
-    m_menus.edit->addSeparator();
-    m_menus.edit->addAction(m_actions.editSelectExpression);
-    m_menus.edit->addAction(m_actions.editWrapSelection);
-    m_menus.edit->addAction(m_actions.editClearExpression);
-    m_menus.edit->addSeparator();
-    m_menus.edit->addAction(m_actions.sessionClear);
-    // On macOS, Qt moves Settings... to the application menu.
-#if !defined(Q_OS_MACOS)
-    m_menus.edit->addSeparator();
-#endif
-    m_menus.edit->addAction(m_actions.settingsDialog);
-    connect(m_menus.edit, &QMenu::aboutToShow, this, &MainWindow::syncEditMenuActionState);
-
-    m_menus.view = new QMenu("", this);
-    bar->addMenu(m_menus.view);
-    m_menus.keypad = m_menus.view->addMenu("");
-    m_menus.keypad->addAction(m_actions.viewKeypadDisabled);
-    m_menus.keypad->addAction(m_actions.viewKeypadBasicWide);
-    m_menus.keypad->addAction(m_actions.viewKeypadScientificWide);
-    m_menus.keypad->addAction(m_actions.viewKeypadScientificNarrow);
-    m_menus.keypad->addAction(m_actions.viewKeypadCustom);
-    m_menus.view->addAction(m_actions.viewStatusBar);
-    m_menus.view->addSeparator();
-    // The status bar shows this popup. The Settings dialog has the angle mode too.
-    m_menus.angleUnit = new QMenu("", this);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitDegree);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitRadian);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitGradian);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitTurn);
-    m_menus.angleUnit->addAction(m_actions.settingsAngleUnitRevolution);
-    m_menus.view->addAction(m_actions.viewFormulaBook);
-    m_menus.view->addAction(m_actions.viewConstants);
-    m_menus.view->addAction(m_actions.viewFunctions);
-    m_menus.view->addAction(m_actions.viewUnits);
-    m_menus.view->addSeparator();
-    m_menus.view->addAction(m_actions.viewVariables);
-    m_menus.view->addAction(m_actions.viewUserFunctions);
-    m_menus.view->addAction(m_actions.viewUserUnits);
-    m_menus.view->addSeparator();
-    m_menus.view->addAction(m_actions.viewHistory);
-    m_menus.view->addAction(m_actions.viewBitfield);
-    m_menus.view->addAction(m_actions.viewExpressionPreview);
-    m_menus.view->addSeparator();
-    m_menus.split = m_menus.view->addMenu("");
-    m_menus.split->addAction(m_actions.viewSplitLeft);
-    m_menus.split->addAction(m_actions.viewSplitRight);
-    m_menus.split->addAction(m_actions.viewSplitUp);
-    m_menus.split->addAction(m_actions.viewSplitDown);
-    m_menus.view->addAction(m_actions.viewClosePane);
-    m_menus.view->addSeparator();
-    m_menus.view->addAction(m_actions.settingsDisplayZoomIn);
-    m_menus.view->addAction(m_actions.settingsDisplayZoomOut);
-#if !defined(Q_OS_MACOS)
-    m_menus.view->addSeparator();
-    m_menus.view->addAction(m_actions.viewMenuBar);
-    m_menus.view->addAction(m_actions.viewFullScreenMode);
-#endif
-    // These menus are popups of the keypad and of the status bar.
-    m_menus.keypadZoom = new QMenu("", this);
-    m_menus.keypadZoom->setObjectName(QStringLiteral("KeypadZoomMenu"));
-    m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom50);
-    m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom75);
-    m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom100);
-    m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom150);
-    m_menus.keypadZoom->addAction(m_actions.viewKeypadZoom200);
-
-    m_menus.resultFormat = new QMenu("", this);
-    m_menus.decimal = m_menus.resultFormat->addMenu("");
-    m_menus.decimal->addAction(m_actions.settingsResultFormatGeneral);
-    m_menus.decimal->addAction(m_actions.settingsResultFormatFixed);
-    m_menus.decimal->addAction(m_actions.settingsResultFormatEngineering);
-    m_menus.decimal->addAction(m_actions.settingsResultFormatScientific);
-    m_menus.resultFormat->addAction(m_actions.settingsResultFormatRational);
-    m_menus.resultFormat->addAction(m_actions.settingsResultFormatBinary);
-    m_menus.resultFormat->addAction(m_actions.settingsResultFormatOctal);
-    m_menus.resultFormat->addAction(m_actions.settingsResultFormatHexadecimal);
-    m_menus.resultFormat->addAction(m_actions.settingsResultFormatSexagesimal);
-
-    m_menus.precision = new QMenu("", this);
-    m_menus.precision->addAction(m_actions.settingsResultFormatAutoPrecision);
-    m_menus.precision->addAction(m_actions.settingsResultFormat0Digits);
-    m_menus.precision->addAction(m_actions.settingsResultFormat2Digits);
-    m_menus.precision->addAction(m_actions.settingsResultFormat3Digits);
-    m_menus.precision->addAction(m_actions.settingsResultFormat8Digits);
-    m_menus.precision->addAction(m_actions.settingsResultFormat15Digits);
-    m_menus.precision->addAction(m_actions.settingsResultFormat50Digits);
-    m_menus.precision->addSeparator();
-    m_menus.precision->addAction(m_actions.settingsResultFormatCustomDigits);
-
-    m_menus.help = new QMenu("", this);
-    bar->addMenu(m_menus.help);
-    m_menus.help->addAction(m_actions.helpFaq);
-    m_menus.help->addAction(m_actions.helpManual);
-    m_menus.help->addAction(m_actions.contextHelp);
-    m_menus.help->addSeparator();
-    m_menus.help->addAction(m_actions.helpCommunity);
-    m_menus.help->addAction(m_actions.helpFeedback);
-    m_menus.help->addAction(m_actions.helpSource);
-    m_menus.help->addAction(m_actions.helpDonate);
-    m_menus.help->addSeparator();
-#ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
-    m_menus.help->addAction(m_actions.helpUpdates);
-#endif
-    m_menus.help->addAction(m_actions.helpDiagnostics);
-    m_menus.help->addAction(m_actions.helpAbout);
-
-#ifdef Q_OS_MACOS
-    MacHelpMenu::install(
-        m_menus.help,
-        [](const QUrl& url) {
-            if (auto* window = activeMainWindowForMenuAction(lastActiveMainWindow()))
-                window->openManualPage(url);
-        },
-        [](const QString& query) {
-            if (auto* window = activeMainWindowForMenuAction(lastActiveMainWindow())) {
-                window->showManualWindow();
-                window->m_widgets.manual->searchManual(query);
-            }
-        });
-#endif
-
-    addActions(bar->actions());
-}
-
-void MainWindow::setMenusText()
-{
-    MenuStyle::setTitle(m_menus.session, MainWindow::tr("&Session"));
-    MenuStyle::setTitle(m_menus.sessionExport, MainWindow::tr("&Export"));
-    MenuStyle::setTitle(m_menus.sessionExportMathMl, tr("&MathML"));
-    MenuStyle::setTitle(m_menus.edit, MainWindow::tr("&Edit"));
-    MenuStyle::setTitle(m_menus.view, MainWindow::tr("&View"));
-    MenuStyle::setTitle(m_menus.keypad, MainWindow::tr("&Keypad"));
-    MenuStyle::setTitle(m_menus.split, tr("S&plit"));
-    MenuStyle::setTitle(m_menus.keypadZoom, MainWindow::tr("&Zoom"));
-    MenuStyle::setTitle(m_menus.resultFormat, MainWindow::tr("&Notation"));
-    MenuStyle::setTitle(m_menus.decimal, MainWindow::tr("&Decimal"));
-    MenuStyle::setTitle(m_menus.precision, MainWindow::tr("&Precision"));
-    MenuStyle::setTitle(m_menus.angleUnit, MainWindow::tr("Angle &Mode"));
-    MenuStyle::setTitle(m_menus.help, MainWindow::tr("&Help"));
-}
-
-void MainWindow::updateKeypadDisabledActionText()
-{
-    if (m_actions.viewKeypadDisabled->isChecked())
-        m_actions.viewKeypadDisabled->setText(MainWindow::tr("&Disabled"));
-    else
-        m_actions.viewKeypadDisabled->setText(MainWindow::tr("&Disable"));
-}
-
-void MainWindow::updateKeypadModeActionState()
-{
-    const QSignalBlocker keypadBlocker(m_actionGroups.keypad);
-    switch (m_keypadMode) {
-    case Settings::KeypadModeBasicWide:
-        m_actions.viewKeypadBasicWide->setChecked(true);
-        break;
-    case Settings::KeypadModeScientificWide:
-        m_actions.viewKeypadScientificWide->setChecked(true);
-        break;
-    case Settings::KeypadModeScientificNarrow:
-        m_actions.viewKeypadScientificNarrow->setChecked(true);
-        break;
-    case Settings::KeypadModeCustom:
-        m_actions.viewKeypadCustom->setChecked(true);
-        break;
-    case Settings::KeypadModeDisabled:
-    default:
-        m_actions.viewKeypadDisabled->setChecked(true);
-        break;
-    }
-}
-
-void MainWindow::createStatusBar()
-{
-    StartupDiagnostics::Scope timing("Create status bar");
-    QStatusBar* bar = statusBar();
-    if (m_status.angleUnitSection != nullptr) {
-        applyStatusBarAppearance(bar, generatedSurfaceColors(m_settings));
-        bar->show();
-        setStatusBarText();
-        updateStatusBarSectionVisibility();
-        return;
-    }
-
-    m_status.angleUnitSection = new QWidget(bar);
-    m_status.resultFormatSection = new QWidget(bar);
-    m_status.resultPrecisionSection = new QWidget(bar);
-
-    m_status.angleUnitLabel = new QLabel(m_status.angleUnitSection);
-    m_status.resultFormatLabel = new QLabel(m_status.resultFormatSection);
-    m_status.resultPrecisionLabel = new QLabel(m_status.resultPrecisionSection);
-    m_status.resultPrecisionSeparator = new QLabel(QStringLiteral("|"), bar);
-    m_status.angleUnitSeparator = new QLabel(QStringLiteral("|"), bar);
-
-    m_status.angleUnit = new QPushButton(bar);
-    m_status.resultFormat = new QPushButton(bar);
-    m_status.resultPrecision = new QPushButton(bar);
-
-    m_status.angleUnit->setParent(m_status.angleUnitSection);
-    m_status.resultFormat->setParent(m_status.resultFormatSection);
-    m_status.resultPrecision->setParent(m_status.resultPrecisionSection);
-
-    QHBoxLayout* angleLayout = new QHBoxLayout(m_status.angleUnitSection);
-    QHBoxLayout* formatLayout = new QHBoxLayout(m_status.resultFormatSection);
-    QHBoxLayout* precisionLayout = new QHBoxLayout(m_status.resultPrecisionSection);
-    angleLayout->setContentsMargins(0, 0, 0, 0);
-    formatLayout->setContentsMargins(0, 0, 0, 0);
-    precisionLayout->setContentsMargins(0, 0, 0, 0);
-    angleLayout->setSpacing(2);
-    formatLayout->setSpacing(2);
-    precisionLayout->setSpacing(2);
-    angleLayout->addWidget(m_status.angleUnitLabel);
-    angleLayout->addWidget(m_status.angleUnit);
-    formatLayout->addWidget(m_status.resultFormatLabel);
-    formatLayout->addWidget(m_status.resultFormat);
-    precisionLayout->addWidget(m_status.resultPrecisionLabel);
-    precisionLayout->addWidget(m_status.resultPrecision);
-
-    QFont boldFont = m_status.angleUnitLabel->font();
-    boldFont.setBold(true);
-    m_status.angleUnitLabel->setFont(boldFont);
-    m_status.resultFormatLabel->setFont(boldFont);
-    m_status.resultPrecisionLabel->setFont(boldFont);
-    m_status.resultPrecisionSeparator->setContentsMargins(2, 0, 2, 0);
-    m_status.angleUnitSeparator->setContentsMargins(2, 0, 2, 0);
-    m_status.angleUnitLabel->setCursor(Qt::PointingHandCursor);
-    m_status.resultFormatLabel->setCursor(Qt::PointingHandCursor);
-    m_status.resultPrecisionLabel->setCursor(Qt::PointingHandCursor);
-    m_status.angleUnitLabel->installEventFilter(this);
-    m_status.resultFormatLabel->installEventFilter(this);
-    m_status.resultPrecisionLabel->installEventFilter(this);
-
-    m_status.angleUnit->setCursor(Qt::PointingHandCursor);
-    m_status.resultFormat->setCursor(Qt::PointingHandCursor);
-    m_status.resultPrecision->setCursor(Qt::PointingHandCursor);
-
-    m_status.angleUnit->setFocusPolicy(Qt::NoFocus);
-    m_status.resultFormat->setFocusPolicy(Qt::NoFocus);
-    m_status.resultPrecision->setFocusPolicy(Qt::NoFocus);
-
-    m_status.angleUnit->setFlat(true);
-    m_status.resultFormat->setFlat(true);
-    m_status.resultPrecision->setFlat(true);
-
-    m_status.angleUnit->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_status.angleUnit, SIGNAL(customContextMenuRequested(const QPoint&)),
-        SLOT(showAngleModeContextMenu(const QPoint&)));
-
-    m_status.resultFormat->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_status.resultFormat, SIGNAL(customContextMenuRequested(const QPoint&)),
-        SLOT(showResultFormatContextMenu(const QPoint&)));
-    m_status.resultPrecision->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_status.resultPrecision, SIGNAL(customContextMenuRequested(const QPoint&)),
-        SLOT(showPrecisionContextMenu(const QPoint&)));
-
-    connect(m_status.angleUnit, &QPushButton::clicked, this, [this]() {
-        showAngleModeContextMenu(QPoint(0, m_status.angleUnit->height()));
-    });
-    connect(m_status.resultFormat, &QPushButton::clicked, this, [this]() {
-        showResultFormatContextMenu(QPoint(0, m_status.resultFormat->height()));
-    });
-    connect(m_status.resultPrecision, &QPushButton::clicked, this, [this]() {
-        showPrecisionContextMenu(QPoint(0, m_status.resultPrecision->height()));
-    });
-
-    bar->addWidget(m_status.resultFormatSection);
-    bar->addWidget(m_status.resultPrecisionSeparator);
-    bar->addWidget(m_status.resultPrecisionSection);
-    bar->addWidget(m_status.angleUnitSeparator);
-    bar->addWidget(m_status.angleUnitSection);
-    applyStatusBarAppearance(bar, generatedSurfaceColors(m_settings));
-    bar->show();
-
-    setStatusBarText();
-    // When the status bar is recreated via View > Status Bar, geometry might not
-    // be updated yet and width can be 0, which hides all sections. Recompute
-    // once the event loop lays out the status bar.
-    QTimer::singleShot(0, this, [this]() {
-        updateStatusBarSectionVisibility();
-    });
 }
 
 void MainWindow::createFixedWidgets()
@@ -4525,16 +2914,16 @@ QWidget* MainWindow::createEditorDisplayPane(ResultDisplay* display, Editor* edi
         QAction* reopenSessionAction = menu.addAction(tr("Reopen Closed Tab"));
         reopenSessionAction->setEnabled(!m_closedSessionTabs.isEmpty());
         menu.addSeparator();
-        menu.addAction(m_actions.sessionImport);
-        QMenu* exportMenu = menu.addMenu(m_menus.sessionExport->title());
-        exportMenu->addAction(m_actions.sessionExportJson);
-        exportMenu->addAction(m_actions.sessionExportPlainText);
-        exportMenu->addAction(m_actions.sessionExportHtml);
-        QMenu* mathMlMenu = exportMenu->addMenu(m_menus.sessionExportMathMl->title());
-        mathMlMenu->addAction(m_actions.sessionExportMathMlPrint);
-        mathMlMenu->addAction(m_actions.sessionExportMathMlTheme);
-        exportMenu->addAction(m_actions.sessionExportLatex);
-        exportMenu->addAction(m_actions.sessionExportPdf);
+        menu.addAction(m_controls->actions.sessionImport);
+        QMenu* exportMenu = menu.addMenu(m_controls->menus.sessionExport->title());
+        exportMenu->addAction(m_controls->actions.sessionExportJson);
+        exportMenu->addAction(m_controls->actions.sessionExportPlainText);
+        exportMenu->addAction(m_controls->actions.sessionExportHtml);
+        QMenu* mathMlMenu = exportMenu->addMenu(m_controls->menus.sessionExportMathMl->title());
+        mathMlMenu->addAction(m_controls->actions.sessionExportMathMlPrint);
+        mathMlMenu->addAction(m_controls->actions.sessionExportMathMlTheme);
+        exportMenu->addAction(m_controls->actions.sessionExportLatex);
+        exportMenu->addAction(m_controls->actions.sessionExportPdf);
         menu.addSeparator();
         QMenu* splitMenu = menu.addMenu(tr("Split"));
         QAction* splitLeftAction = splitMenu->addAction(tr("Left"));
@@ -5315,61 +3704,61 @@ void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
     const bool statusBarVisible = statusBarIsVisible(source);
     if (statusBarIsVisible(this) != statusBarVisible)
         setStatusBarVisible(statusBarVisible);
-    m_actions.viewStatusBar->setChecked(statusBarVisible);
-    m_status.selectedAngleUnit = source->m_status.selectedAngleUnit;
-    m_status.selectedResultFormat = source->m_status.selectedResultFormat;
-    m_status.selectedResultPrecision = source->m_status.selectedResultPrecision;
+    m_controls->actions.viewStatusBar->setChecked(statusBarVisible);
+    m_controls->status.selectedAngleUnit = source->m_controls->status.selectedAngleUnit;
+    m_controls->status.selectedResultFormat = source->m_controls->status.selectedResultFormat;
+    m_controls->status.selectedResultPrecision = source->m_controls->status.selectedResultPrecision;
     setStatusBarText();
 
     const bool formulaBookVisible = dockIsVisible(source->m_docks.book);
     if (dockIsVisible(m_docks.book) != formulaBookVisible)
         setFormulaBookDockVisible(formulaBookVisible, false);
-    m_actions.viewFormulaBook->setChecked(formulaBookVisible);
+    m_controls->actions.viewFormulaBook->setChecked(formulaBookVisible);
 
     const bool expressionPreviewVisible = dockIsVisible(source->m_docks.expressionPreview);
     if (dockIsVisible(m_docks.expressionPreview) != expressionPreviewVisible)
         setExpressionPreviewDockVisible(expressionPreviewVisible);
-    m_actions.viewExpressionPreview->setChecked(expressionPreviewVisible);
+    m_controls->actions.viewExpressionPreview->setChecked(expressionPreviewVisible);
 
     const bool constantsVisible = dockIsVisible(source->m_docks.constants);
     if (dockIsVisible(m_docks.constants) != constantsVisible)
         setConstantsDockVisible(constantsVisible, false);
-    m_actions.viewConstants->setChecked(constantsVisible);
+    m_controls->actions.viewConstants->setChecked(constantsVisible);
 
     const bool functionsVisible = dockIsVisible(source->m_docks.functions);
     if (dockIsVisible(m_docks.functions) != functionsVisible)
         setFunctionsDockVisible(functionsVisible, false);
-    m_actions.viewFunctions->setChecked(functionsVisible);
+    m_controls->actions.viewFunctions->setChecked(functionsVisible);
 
     const bool unitsVisible = dockIsVisible(source->m_docks.units);
     if (dockIsVisible(m_docks.units) != unitsVisible)
         setUnitsDockVisible(unitsVisible, false);
-    m_actions.viewUnits->setChecked(unitsVisible);
+    m_controls->actions.viewUnits->setChecked(unitsVisible);
 
     const bool historyVisible = dockIsVisible(source->m_docks.history);
     if (dockIsVisible(m_docks.history) != historyVisible)
         setHistoryDockVisible(historyVisible, false);
-    m_actions.viewHistory->setChecked(historyVisible);
+    m_controls->actions.viewHistory->setChecked(historyVisible);
 
     const bool variablesVisible = dockIsVisible(source->m_docks.variables);
     if (dockIsVisible(m_docks.variables) != variablesVisible)
         setVariablesDockVisible(variablesVisible, false);
-    m_actions.viewVariables->setChecked(variablesVisible);
+    m_controls->actions.viewVariables->setChecked(variablesVisible);
 
     const bool userFunctionsVisible = dockIsVisible(source->m_docks.userFunctions);
     if (dockIsVisible(m_docks.userFunctions) != userFunctionsVisible)
         setUserFunctionsDockVisible(userFunctionsVisible, false);
-    m_actions.viewUserFunctions->setChecked(userFunctionsVisible);
+    m_controls->actions.viewUserFunctions->setChecked(userFunctionsVisible);
 
     const bool userUnitsVisible = dockIsVisible(source->m_docks.userUnits);
     if (dockIsVisible(m_docks.userUnits) != userUnitsVisible)
         setUserUnitsDockVisible(userUnitsVisible, false);
-    m_actions.viewUserUnits->setChecked(userUnitsVisible);
+    m_controls->actions.viewUserUnits->setChecked(userUnitsVisible);
 
     const bool bitfieldVisible = dockIsVisible(source->m_docks.bitField);
     if (dockIsVisible(m_docks.bitField) != bitfieldVisible)
         setBitfieldVisible(bitfieldVisible);
-    m_actions.viewBitfield->setChecked(bitfieldVisible);
+    m_controls->actions.viewBitfield->setChecked(bitfieldVisible);
 
     const bool keypadVisible = source->m_widgets.keypad != nullptr;
     restoreWindowKeypadLayout(keypadVisible, static_cast<int>(source->m_keypadMode));
@@ -6140,7 +4529,7 @@ void MainWindow::applyThemeSurfacePalette()
     if (m_widgets.root)
         applyThemeBackgroundRoleToWidget(m_widgets.root, surface.background);
     applyKeypadThemeSurfacePalette();
-    applyStatusBarAppearance(findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly),
+    MainWindowControls::applyStatusBarAppearance(findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly),
                              surfaces);
     // A shown window restyles every dock, so a theme change reaches them all.
     // Native docks are cheap to style and inherit the themed window palette
@@ -6937,7 +5326,7 @@ void MainWindow::addTabifiedDock(QDockWidget* newDock, bool takeFocus, Qt::DockW
         }
     }
     m_allDocks.append(newDock);
-    for (QAction* action : m_keyBindingActions) {
+    for (QAction* action : m_controls->keyBindingActions) {
         if (action->shortcutContext() == Qt::WindowShortcut)
             newDock->addAction(action);
     }
@@ -7161,351 +5550,7 @@ void MainWindow::createFixedConnections()
     connect(this, &MainWindow::colorSchemeChanged, this, &MainWindow::updateSplitterStyleSheet);
     connect(this, &MainWindow::colorSchemeChanged, this, &MainWindow::applyThemeSurfacePalette);
     connect(this, &MainWindow::colorSchemeChanged, this, &MainWindow::refreshPaneThemes);
-    connect(m_actionGroups.menuAppearance, &QActionGroup::triggered,
-            this, &MainWindow::setMenuAppearance);
-    connect(m_actions.settingsAppearancePresetClassic, &QAction::triggered,
-            this, [this]() { setAppearancePreset(AppearancePreset::Classic); });
-    connect(m_actions.settingsAppearancePresetModern, &QAction::triggered,
-            this, [this]() { setAppearancePreset(AppearancePreset::Modern); });
-    connect(m_actions.settingsAppearancePresetHybrid, &QAction::triggered,
-            this, [this]() { setAppearancePreset(AppearancePreset::Hybrid); });
-    connect(m_actionGroups.systemColorMode, &QActionGroup::triggered,
-            this, &MainWindow::setSystemColorMode);
-    connect(m_actionGroups.dockAppearance, &QActionGroup::triggered,
-            this, &MainWindow::setDockAppearance);
-    connect(m_actionGroups.statusBarAppearance, &QActionGroup::triggered,
-            this, &MainWindow::setStatusBarAppearance);
-    connect(m_actionGroups.toolTipAppearance, &QActionGroup::triggered,
-            this, &MainWindow::setToolTipAppearance);
-    connect(m_actionGroups.manualAppearance, &QActionGroup::triggered,
-            this, &MainWindow::setManualAppearance);
-    connect(m_actionGroups.keypadAppearance, &QActionGroup::triggered,
-            this, &MainWindow::setKeypadAppearance);
-    connect(m_actionGroups.editorDisplayStyle, &QActionGroup::triggered,
-            this, &MainWindow::setEditorDisplayStyle);
-    connect(this, &MainWindow::syntaxHighlightingChanged, this, &MainWindow::refreshPaneThemes);
-
-    connect(m_actions.sessionExportJson, SIGNAL(triggered()), SLOT(exportJson()));
-    connect(m_actions.sessionExportHtml, SIGNAL(triggered()), SLOT(exportHtml()));
-    connect(m_actions.sessionExportMathMlPrint, &QAction::triggered, this, [this]() {
-        MainWindow* window = activeMainWindowForMenuAction(this);
-        window->exportMathMl(window->m_widgets.display, false);
-    });
-    connect(m_actions.sessionExportMathMlTheme, &QAction::triggered, this, [this]() {
-        MainWindow* window = activeMainWindowForMenuAction(this);
-        window->exportMathMl(window->m_widgets.display, true);
-    });
-    connect(m_actions.sessionExportLatex, &QAction::triggered, this, [this]() {
-        activeMainWindowForMenuAction(this)->exportLatex();
-    });
-    connect(m_actions.sessionExportPdf, &QAction::triggered, this, [this]() {
-        activeMainWindowForMenuAction(this)->exportPdf();
-    });
-    connect(m_actions.sessionExportPlainText, SIGNAL(triggered()), SLOT(exportPlainText()));
-    connect(m_actions.sessionImport, SIGNAL(triggered()), SLOT(showSessionImportDialog()));
-    connect(m_actions.sessionImportUserDefinitions, &QAction::triggered,
-            this, &MainWindow::showUserDefinitionsImportDialog);
-    connect(m_actions.sessionNewTab, &QAction::triggered, this, [this]() {
-        // On macOS the native menu bar can dispatch a menu action owned by a
-        // window that is no longer frontmost. The target has to come from the
-        // current Qt active window first, not from this QAction's owner.
-        MainWindow* targetWindow = qobject_cast<MainWindow*>(QApplication::activeWindow());
-        if (targetWindow == nullptr) {
-            if (QWidget* focusWidget = QApplication::focusWidget())
-                targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
-        }
-        // Focus bookkeeping can lag behind title-bar activation. These fallbacks
-        // keep keyboard/menu activation working while avoiding stale global
-        // editor state until every foreground-window source has been tried.
-        if (targetWindow == nullptr) {
-            if (QWidget* focusWidget = lastFocusWidgetInActiveWindow())
-                targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
-        }
-        if (targetWindow == nullptr) {
-            if (QWidget* focusWidget = pendingWindowActivationFocusWidget())
-                targetWindow = qobject_cast<MainWindow*>(focusWidget->window());
-        }
-        if (targetWindow == nullptr) {
-            if (Editor* activeEditor = pendingWindowActivationEditor())
-                targetWindow = qobject_cast<MainWindow*>(activeEditor->window());
-        }
-        if (targetWindow == nullptr) {
-            if (Editor* activeEditor = globallyActiveEditor())
-                targetWindow = qobject_cast<MainWindow*>(activeEditor->window());
-        }
-        if (targetWindow == nullptr) {
-            if (ResultDisplay* activeDisplay = globallyActiveDisplay())
-                targetWindow = qobject_cast<MainWindow*>(activeDisplay->window());
-        }
-        if (targetWindow == nullptr)
-            targetWindow = this;
-
-        QPointer<MainWindow> guardedWindow(targetWindow);
-        QTimer::singleShot(0, targetWindow, [guardedWindow]() {
-            if (guardedWindow != nullptr)
-                guardedWindow->showNewSessionDialog();
-        });
-    });
-    connect(m_actions.sessionNewWindow, SIGNAL(triggered()), SLOT(showNewSessionWindow()));
-    connect(m_actions.sessionNewPrivate, &QAction::triggered, this, [this]() {
-        activeMainWindowForMenuAction(this)->showNewPrivateSession();
-    });
-    connect(m_actions.sessionConvertPrivacy, &QAction::triggered, this, [this]() {
-        activeMainWindowForMenuAction(this)->convertSessionPrivacy();
-    });
-    const auto connectWindowAction = [this](QAction* action, void (MainWindow::*operation)()) {
-        connect(action, &QAction::triggered, this, [this, operation]() {
-            (activeMainWindowForMenuAction(this)->*operation)();
-        });
-    };
-    connectWindowAction(m_actions.sessionOpen, &MainWindow::showOpenSessionDialog);
-    connectWindowAction(m_actions.sessionRename, &MainWindow::showRenameSessionDialog);
-    connectWindowAction(m_actions.sessionClone, &MainWindow::showDuplicateSessionDialog);
-    connectWindowAction(m_actions.sessionClear, &MainWindow::clearHistory);
-    connectWindowAction(m_actions.sessionClose, &MainWindow::closeCurrentSession);
-    connect(m_actions.sessionReopen, &QAction::triggered, this, [this]() {
-        MainWindow* target = activeMainWindowForMenuAction(this);
-        QTimer::singleShot(0, target, &MainWindow::restoreClosedSessionTab);
-    });
-    connect(m_actions.sessionOpenSessionsFolder, SIGNAL(triggered()), SLOT(openSessionsFolder()));
-    connect(m_actions.sessionQuit, &QAction::triggered, qApp, &QCoreApplication::quit);
-
-    connectWindowAction(m_actions.editClearExpression, &MainWindow::clearEditorAndBitfield);
-    connectWindowAction(m_actions.editClearHistory, &MainWindow::clearSession);
-    connectWindowAction(m_actions.editCopyLastResult, &MainWindow::copyResultToClipboard);
-    connectWindowAction(m_actions.editCopy, &MainWindow::copy);
-    connectWindowAction(m_actions.editSelectExpression, &MainWindow::selectEditorExpression);
-    connectWindowAction(m_actions.editWrapSelection, &MainWindow::wrapSelection);
-    const auto connectEditorAction = [this](QAction* action, void (QPlainTextEdit::*operation)()) {
-        connect(action, &QAction::triggered, this, [this, operation]() {
-            MainWindow* target = activeMainWindowForMenuAction(this);
-            if (target->m_widgets.editor != nullptr)
-                (target->m_widgets.editor->*operation)();
-            target->syncEditMenuActionState();
-        });
-    };
-    connectEditorAction(m_actions.editUndo, &QPlainTextEdit::undo);
-    connectEditorAction(m_actions.editRedo, &QPlainTextEdit::redo);
-    connectEditorAction(m_actions.editCut, &QPlainTextEdit::cut);
-    connectEditorAction(m_actions.editPaste, &QPlainTextEdit::paste);
-    connectWindowAction(m_actions.viewSplitLeft, &MainWindow::splitActivePaneLeft);
-    connectWindowAction(m_actions.viewSplitRight, &MainWindow::splitActivePaneRight);
-    connectWindowAction(m_actions.viewSplitUp, &MainWindow::splitActivePaneUp);
-    connectWindowAction(m_actions.viewSplitDown, &MainWindow::splitActivePaneDown);
-    connectWindowAction(m_actions.viewClosePane, &MainWindow::closeCurrentPane);
-    connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &MainWindow::syncEditMenuActionState);
-
-    connect(m_actions.viewFullScreenMode, &QAction::triggered, this, [this](bool enabled) {
-        MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-        targetWindow->setFullScreenEnabled(enabled);
-        targetWindow->syncViewMenuActionState();
-    });
-    // Showing a panel can make the window larger, and the window system can
-    // then send the old size, so keep the new size for a short time.
-    const auto connectViewToggleToActiveWindow =
-        [this](QAction* action, auto apply) {
-            connect(action, &QAction::triggered, this, [this, apply](bool checked) {
-                MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-                targetWindow->keepWindowSize(KeptWindowSize::UndoOlderSizes);
-                apply(targetWindow, checked);
-                targetWindow->syncViewMenuActionState();
-            });
-        };
-    connect(m_actionGroups.keypad, &QActionGroup::triggered, this,
-            [this](QAction* action) {
-                MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-                targetWindow->keepWindowSize(KeptWindowSize::UndoOlderSizes);
-                targetWindow->setKeypadMode(action);
-                targetWindow->syncViewMenuActionState();
-            });
-    connect(m_actions.viewKeypadDisabled, &QAction::toggled,
-            this, [this](bool) {
-                updateKeypadDisabledActionText();
-            });
-    connect(m_actionGroups.keypadZoom, &QActionGroup::triggered, this,
-            [this](QAction* action) {
-                MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-                targetWindow->keepWindowSize(KeptWindowSize::UndoOlderSizes);
-                targetWindow->setKeypadZoom(action);
-                targetWindow->syncViewMenuActionState();
-            });
-    connectViewToggleToActiveWindow(
-        m_actions.viewStatusBar,
-        [](MainWindow* window, bool visible) { window->setStatusBarVisible(visible); });
-#if !defined(Q_OS_MACOS)
-    connectViewToggleToActiveWindow(
-        m_actions.viewMenuBar,
-        [](MainWindow* window, bool visible) { window->setMenuBarVisible(visible); });
-#endif
-    connectViewToggleToActiveWindow(
-        m_actions.viewBitfield,
-        [](MainWindow* window, bool visible) {
-            window->setBitfieldVisible(visible);
-            if (visible)
-                window->shrinkLoneEdgeDockToMinimumHeight(window->m_docks.bitField);
-        });
-    connectViewToggleToActiveWindow(
-        m_actions.viewConstants,
-        [](MainWindow* window, bool visible) {
-            window->setConstantsDockVisible(visible);
-            if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.constants);
-        });
-    connectViewToggleToActiveWindow(
-        m_actions.viewFunctions,
-        [](MainWindow* window, bool visible) {
-            window->setFunctionsDockVisible(visible);
-            if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.functions);
-        });
-    connectViewToggleToActiveWindow(
-        m_actions.viewUnits,
-        [](MainWindow* window, bool visible) {
-            window->setUnitsDockVisible(visible);
-            if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.units);
-        });
-    connectViewToggleToActiveWindow(
-        m_actions.viewHistory,
-        [](MainWindow* window, bool visible) { window->setHistoryDockVisible(visible); });
-    connectViewToggleToActiveWindow(
-        m_actions.viewFormulaBook,
-        [](MainWindow* window, bool visible) {
-            window->setFormulaBookDockVisible(visible);
-            if (visible)
-                window->fitLoneSideDockToColumns(window->m_docks.book);
-        });
-    connectViewToggleToActiveWindow(
-        m_actions.viewExpressionPreview,
-        [](MainWindow* window, bool visible) { window->setExpressionPreviewDockVisible(visible); });
-    connectViewToggleToActiveWindow(
-        m_actions.viewVariables,
-        [](MainWindow* window, bool visible) { window->setVariablesDockVisible(visible); });
-    connectViewToggleToActiveWindow(
-        m_actions.viewUserFunctions,
-        [](MainWindow* window, bool visible) { window->setUserFunctionsDockVisible(visible); });
-    connectViewToggleToActiveWindow(
-        m_actions.viewUserUnits,
-        [](MainWindow* window, bool visible) { window->setUserUnitsDockVisible(visible); });
-    connect(m_menus.view, &QMenu::aboutToShow, this, [this]() {
-        activeMainWindowForMenuAction(this)->syncViewMenuActionState();
-    });
-
-    const auto connectToActiveWindow =
-        [this](QAction* action, void (MainWindow::*handler)()) {
-            connect(action, &QAction::triggered, this, [this, handler]() {
-                MainWindow* targetWindow = activeMainWindowForMenuAction(this);
-                (targetWindow->*handler)();
-            });
-        };
-    connectToActiveWindow(m_actions.settingsAngleUnitDegree, &MainWindow::setAngleModeDegree);
-    connectToActiveWindow(m_actions.settingsAngleUnitRadian, &MainWindow::setAngleModeRadian);
-    connectToActiveWindow(m_actions.settingsAngleUnitGradian, &MainWindow::setAngleModeGradian);
-    connectToActiveWindow(m_actions.settingsAngleUnitTurn, &MainWindow::setAngleModeTurn);
-    connectToActiveWindow(m_actions.settingsAngleUnitRevolution, &MainWindow::setAngleModeRevolution);
-
-    if (!isWaylandPlatform())
-        connect(m_actions.settingsBehaviorAlwaysOnTop, SIGNAL(toggled(bool)), SLOT(setAlwaysOnTopEnabled(bool)));
-    connect(m_actions.settingsBehaviorAutoCompletion, SIGNAL(toggled(bool)), SLOT(setAutoCompletionEnabled(bool)));
-    connect(m_actions.settingsBehaviorAutoCompletionAcceptWithEnter, &QAction::toggled,
-            this, &MainWindow::setAutoCompletionAcceptWithEnterEnabled);
-    connect(m_actions.settingsBehaviorAutoCompletionBuiltInFunctions, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInFunctionsEnabled(bool)));
-    connect(m_actions.settingsBehaviorAutoCompletionBuiltInVariables, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInVariablesEnabled(bool)));
-    connect(m_actions.settingsBehaviorAutoCompletionLongFormUnits, SIGNAL(toggled(bool)), SLOT(setAutoCompletionLongFormUnitsEnabled(bool)));
-    connect(m_actions.settingsBehaviorAutoCompletionUserFunctions, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserFunctionsEnabled(bool)));
-    connect(m_actions.settingsBehaviorAutoCompletionUserVariables, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserVariablesEnabled(bool)));
-    connect(m_actions.settingsBehaviorAutoAns, SIGNAL(toggled(bool)), SLOT(setAutoAnsEnabled(bool)));
-    connect(m_actions.settingsBehaviorPartialResults, SIGNAL(toggled(bool)), SLOT(setAutoCalcEnabled(bool)));
-    connect(m_actions.settingsBehaviorHistorySizeLimit, SIGNAL(triggered()), SLOT(setHistorySizeLimit()));
-    connect(m_actions.settingsBehaviorSaveWindowPositionOnExit, SIGNAL(toggled(bool)), SLOT(setWindowPositionSaveEnabled(bool)));
-    connect(m_actions.settingsOpenPrivateTabOnStartup, &QAction::toggled,
-            this, &MainWindow::setOpenPrivateTabOnStartupEnabled);
-    connect(m_actionGroups.subsequentLaunch, &QActionGroup::triggered,
-            this, &MainWindow::setSubsequentLaunchAction);
-    connect(m_actions.settingsBehaviorSyntaxHighlighting, SIGNAL(toggled(bool)), SLOT(setSyntaxHighlightingEnabled(bool)));
-    connect(m_actions.settingsEditingInputDigitGrouping, &QAction::toggled,
-            this, &MainWindow::setInputDigitGroupingEnabled);
-    connect(m_actions.settingsEditingAutomaticInputAdjustments, &QAction::toggled,
-            this, &MainWindow::setAutomaticInputAdjustmentsEnabled);
-    connect(m_actions.settingsEditingCursorBlinking, &QAction::toggled,
-            this, &MainWindow::setCursorBlinkingEnabled);
-    connect(m_actions.settingsEditingEscapeClearsEditor, &QAction::toggled,
-            this, &MainWindow::setEscapeClearsEditorEnabled);
-    connect(m_actions.settingsBehaviorHoverHighlightResults, SIGNAL(toggled(bool)), SLOT(setHoverHighlightResultsEnabled(bool)));
-    connect(m_actions.settingsDisplayAlignResultsToBottom, &QAction::toggled,
-            this, &MainWindow::setAlignResultsToBottomEnabled);
-    connect(m_actions.settingsDisplayInlineResults, &QAction::toggled,
-            this, &MainWindow::setInlineResultsEnabled);
-    connect(m_actions.settingsDisplayCommentsAbove, &QAction::toggled,
-            this, &MainWindow::setCommentsAboveEnabled);
-    connect(m_actionGroups.digitGrouping, SIGNAL(triggered(QAction*)), SLOT(setDigitGrouping(QAction*)));
-    connect(m_actions.settingsBehaviorDigitGroupingIntegerPartOnly, SIGNAL(toggled(bool)), SLOT(setDigitGroupingIntegerPartOnlyEnabled(bool)));
-    connect(m_actions.settingsBehaviorLeaveLastExpression, SIGNAL(toggled(bool)), SLOT(setLeaveLastExpressionEnabled(bool)));
-    connect(m_actionGroups.upDownArrowBehavior, SIGNAL(triggered(QAction*)), SLOT(setUpDownArrowBehavior(QAction*)));
-    connect(m_actions.settingsBehaviorAutoResultToClipboard, SIGNAL(toggled(bool)), SLOT(setAutoResultToClipboardEnabled(bool)));
-    connect(m_actions.settingsSkipClearSessionConfirmation, &QAction::toggled,
-            this, &MainWindow::setSkipClearSessionConfirmationEnabled);
-    connect(m_actions.settingsBehaviorSimplifyResultExpressions, SIGNAL(toggled(bool)), SLOT(setSimplifyResultExpressionsEnabled(bool)));
-    connect(m_actions.settingsRadixCharComma, SIGNAL(triggered()), SLOT(setRadixCharacterComma()));
-    connect(m_actions.settingsRadixCharDefault, SIGNAL(triggered()), SLOT(setRadixCharacterAutomatic()));
-    connect(m_actions.settingsRadixCharDot, SIGNAL(triggered()), SLOT(setRadixCharacterDot()));
-    connect(m_actions.settingsRadixCharBoth, SIGNAL(triggered()), SLOT(setRadixCharacterBoth()));
-
-    connect(m_actions.settingsResultFormat0Digits, &QAction::triggered, this, [this]() {
-        activeMainWindowForMenuAction(this)->setResultPrecision(0);
-    });
-    connectToActiveWindow(m_actions.settingsResultFormat15Digits, &MainWindow::setResultPrecision15Digits);
-    connectToActiveWindow(m_actions.settingsResultFormat2Digits, &MainWindow::setResultPrecision2Digits);
-    connectToActiveWindow(m_actions.settingsResultFormat3Digits, &MainWindow::setResultPrecision3Digits);
-    connectToActiveWindow(m_actions.settingsResultFormat50Digits, &MainWindow::setResultPrecision50Digits);
-    connectToActiveWindow(m_actions.settingsResultFormat8Digits, &MainWindow::setResultPrecision8Digits);
-    connectToActiveWindow(m_actions.settingsResultFormatCustomDigits, &MainWindow::setResultPrecisionCustom);
-    connectToActiveWindow(m_actions.settingsResultFormatAutoPrecision, &MainWindow::setResultPrecisionAutomatic);
-    connectToActiveWindow(m_actions.settingsResultFormatBinary, &MainWindow::setResultFormatBinary);
-    connect(m_actions.settingsResultFormatCartesian, SIGNAL(triggered()), SLOT(setResultFormatCartesian()));
-    connectToActiveWindow(m_actions.settingsResultFormatEngineering, &MainWindow::setResultFormatEngineering);
-    connectToActiveWindow(m_actions.settingsResultFormatFixed, &MainWindow::setResultFormatFixed);
-    connectToActiveWindow(m_actions.settingsResultFormatGeneral, &MainWindow::setResultFormatGeneral);
-    connectToActiveWindow(m_actions.settingsResultFormatHexadecimal, &MainWindow::setResultFormatHexadecimal);
-    connect(m_actions.settingsImaginaryUnitI, SIGNAL(triggered()), SLOT(setImaginaryUnitI()));
-    connect(m_actions.settingsImaginaryUnitJ, SIGNAL(triggered()), SLOT(setImaginaryUnitJ()));
-    connectToActiveWindow(m_actions.settingsResultFormatOctal, &MainWindow::setResultFormatOctal);
-    connect(m_actions.settingsResultFormatPolar, SIGNAL(triggered()), SLOT(setResultFormatPolar()));
-    connect(m_actions.settingsResultFormatTrigonometric, SIGNAL(triggered()), SLOT(setResultFormatTrigonometric()));
-    connect(m_actions.settingsResultFormatCis, SIGNAL(triggered()), SLOT(setResultFormatCis()));
-    connect(m_actions.settingsResultFormatPolarAngle, SIGNAL(triggered()), SLOT(setResultFormatPolarAngle()));
-    connectToActiveWindow(m_actions.settingsResultFormatRational, &MainWindow::setResultFormatRational);
-    connectToActiveWindow(m_actions.settingsResultFormatSexagesimal, &MainWindow::setResultFormatSexagesimal);
-    connectToActiveWindow(m_actions.settingsResultFormatScientific, &MainWindow::setResultFormatScientific);
-    connect(m_actionGroups.unitNegativeExponentStyle, SIGNAL(triggered(QAction*)),
-            SLOT(setUnitNegativeExponentStyle(QAction*)));
-    connect(m_actionGroups.resultRoundingMode, SIGNAL(triggered(QAction*)),
-            SLOT(setResultRoundingMode(QAction*)));
-    connect(m_actions.settingsRemoveTrailingZeroes, &QAction::toggled,
-            this, &MainWindow::setRemoveTrailingZeroesEnabled);
-
-    connect(m_actions.settingsLanguage, SIGNAL(triggered()), SLOT(showLanguageChooserDialog()));
-    connectToActiveWindow(m_actions.settingsResetAll, &MainWindow::resetAllSettings);
-    connectToActiveWindow(m_actions.settingsDialog, &MainWindow::showSettingsDialog);
-    connectToActiveWindow(m_actions.settingsKeyBindings, &MainWindow::showKeyBindingsDialog);
-    connectToActiveWindow(m_actions.settingsCustomKeypad, &MainWindow::editCustomKeypad);
-    connectToActiveWindow(m_actions.settingsDisplayZoomIn, &MainWindow::increaseDisplayFontPointSize);
-    connectToActiveWindow(m_actions.settingsDisplayZoomOut, &MainWindow::decreaseDisplayFontPointSize);
-
-    connect(m_actions.helpManual, SIGNAL(triggered()), SLOT(showManualWindow()));
-    connect(m_actions.helpFaq, &QAction::triggered, this, [this]() {
-        openManualPage(ManualServer::instance()->faqPage());
-    });
-    connect(m_actions.contextHelp, SIGNAL(triggered()), SLOT(showContextHelp()));
-#ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
-    connect(m_actions.helpUpdates, SIGNAL(triggered()), SLOT(checkForUpdates()));
-#endif
-    connect(m_actions.helpFeedback, SIGNAL(triggered()), SLOT(openFeedbackURL()));
-    connect(m_actions.helpCommunity, SIGNAL(triggered()), SLOT(openCommunityURL()));
-    connect(m_actions.helpSource, SIGNAL(triggered()), SLOT(openSourceURL()));
-    connect(m_actions.helpDonate, SIGNAL(triggered()), SLOT(openDonateURL()));
-    connect(m_actions.helpAbout, SIGNAL(triggered()), SLOT(showAboutDialog()));
-    connect(m_actions.helpDiagnostics, &QAction::triggered, this, &MainWindow::showDiagnosticsDialog);
+    connectMenuActions();
 
     connect(m_widgets.editor, &Editor::autoCalcDisabled, this, [this]() {
         if (sender() == m_widgets.editor)
@@ -7602,15 +5647,15 @@ void MainWindow::createFixedConnections()
     connect(this, SIGNAL(syntaxHighlightingChanged()), m_widgets.display, SLOT(rehighlight()));
     connect(this, SIGNAL(syntaxHighlightingChanged()), m_widgets.editor, SLOT(rehighlight()));
 
-    connect(m_actions.settingsDisplayFont, SIGNAL(triggered()), SLOT(showFontDialog()));
-    connect(m_actions.settingsDisplayColorSchemeCustom, SIGNAL(triggered()), SLOT(showCustomThemeDialog()));
+    connect(m_controls->actions.settingsDisplayFont, SIGNAL(triggered()), SLOT(showFontDialog()));
+    connect(m_controls->actions.settingsDisplayColorSchemeCustom, SIGNAL(triggered()), SLOT(showCustomThemeDialog()));
 
     connect(this, SIGNAL(languageChanged()), SLOT(retranslateText()));
 
-    connect(m_actions.navigationNextTab, &QAction::triggered, this, &MainWindow::activateNextChild);
-    connect(m_actions.navigationPreviousTab, &QAction::triggered, this, &MainWindow::activatePreviousChild);
-    connect(m_actions.navigationNextFocus, &QAction::triggered, this, &MainWindow::cycleFocusForward);
-    connect(m_actions.navigationPreviousFocus, &QAction::triggered, this, &MainWindow::cycleFocusBackward);
+    connect(m_controls->actions.navigationNextTab, &QAction::triggered, this, &MainWindow::activateNextChild);
+    connect(m_controls->actions.navigationPreviousTab, &QAction::triggered, this, &MainWindow::activatePreviousChild);
+    connect(m_controls->actions.navigationNextFocus, &QAction::triggered, this, &MainWindow::cycleFocusForward);
+    connect(m_controls->actions.navigationPreviousFocus, &QAction::triggered, this, &MainWindow::cycleFocusBackward);
 }
 
 void MainWindow::applySettings(bool initializing)
@@ -7618,35 +5663,35 @@ void MainWindow::applySettings(bool initializing)
     applyKeyBindings();
     StartupDiagnostics::AppearanceContext context("Apply startup settings");
     StartupDiagnostics::Scope timing("Apply appearance and language");
-    for (QAction* choice : m_actionGroups.systemColorMode->actions())
+    for (QAction* choice : m_controls->actionGroups.systemColorMode->actions())
         choice->setChecked(choice->data().toInt() == m_settings->systemColorMode);
     applySystemColorMode(m_settings->systemColorMode);
     applyKeypadAppearance();
-    m_actions.settingsDockAppearanceSystem->setChecked(
+    m_controls->actions.settingsDockAppearanceSystem->setChecked(
         m_settings->dockAppearance == Settings::DockAppearanceSystem);
-    m_actions.settingsDockAppearanceSpeedCrunch->setChecked(
+    m_controls->actions.settingsDockAppearanceSpeedCrunch->setChecked(
         m_settings->dockAppearance == Settings::DockAppearanceSpeedCrunch);
-    m_actions.settingsStatusBarAppearanceSystem->setChecked(
+    m_controls->actions.settingsStatusBarAppearanceSystem->setChecked(
         m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem);
-    m_actions.settingsStatusBarAppearanceSpeedCrunch->setChecked(
+    m_controls->actions.settingsStatusBarAppearanceSpeedCrunch->setChecked(
         m_settings->statusBarAppearance == Settings::StatusBarAppearanceSpeedCrunch);
-    m_actions.settingsToolTipAppearanceSystem->setChecked(
+    m_controls->actions.settingsToolTipAppearanceSystem->setChecked(
         m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem);
-    m_actions.settingsToolTipAppearanceSpeedCrunch->setChecked(
+    m_controls->actions.settingsToolTipAppearanceSpeedCrunch->setChecked(
         m_settings->toolTipAppearance == Settings::ToolTipAppearanceSpeedCrunch);
-    m_actions.settingsManualAppearanceSystem->setChecked(
+    m_controls->actions.settingsManualAppearanceSystem->setChecked(
         m_settings->manualAppearance == Settings::ManualAppearanceSystem);
-    m_actions.settingsManualAppearanceSpeedCrunch->setChecked(
+    m_controls->actions.settingsManualAppearanceSpeedCrunch->setChecked(
         m_settings->manualAppearance == Settings::ManualAppearanceSpeedCrunch);
     applyEditorDisplayStyle();
-    m_actions.settingsMenuAppearanceSystem->setChecked(
+    m_controls->actions.settingsMenuAppearanceSystem->setChecked(
         m_settings->menuAppearance == Settings::MenuAppearanceSystem);
-    m_actions.settingsMenuAppearanceSpeedCrunch->setChecked(
+    m_controls->actions.settingsMenuAppearanceSpeedCrunch->setChecked(
         m_settings->menuAppearance == Settings::MenuAppearanceSpeedCrunch);
     emit languageChanged();
-    m_status.selectedAngleUnit = m_settings->angleUnit;
-    m_status.selectedResultFormat = m_settings->resultFormat;
-    m_status.selectedResultPrecision = m_settings->resultPrecision;
+    m_controls->status.selectedAngleUnit = m_settings->angleUnit;
+    m_controls->status.selectedResultFormat = m_settings->resultFormat;
+    m_controls->status.selectedResultPrecision = m_settings->resultPrecision;
 
     // Qt needs the saved window state before restoring dock sizes, especially
     // while a hidden window is waiting to become maximized.
@@ -7663,29 +5708,29 @@ void MainWindow::applySettings(bool initializing)
     updateKeypadModeActionState();
     switch (m_keypadZoomPercent) {
     case 50:
-        m_actions.viewKeypadZoom50->setChecked(true);
+        m_controls->actions.viewKeypadZoom50->setChecked(true);
         break;
     case 75:
-        m_actions.viewKeypadZoom75->setChecked(true);
+        m_controls->actions.viewKeypadZoom75->setChecked(true);
         break;
     case 150:
-        m_actions.viewKeypadZoom150->setChecked(true);
+        m_controls->actions.viewKeypadZoom150->setChecked(true);
         break;
     case 200:
-        m_actions.viewKeypadZoom200->setChecked(true);
+        m_controls->actions.viewKeypadZoom200->setChecked(true);
         break;
     case 100:
     default:
-        m_actions.viewKeypadZoom100->setChecked(true);
+        m_controls->actions.viewKeypadZoom100->setChecked(true);
         break;
     }
     setKeypadVisible(isVisibleKeypadMode(m_keypadMode));
-    m_menus.keypadZoom->setEnabled(isVisibleKeypadMode(m_keypadMode));
+    m_controls->menus.keypadZoom->setEnabled(isVisibleKeypadMode(m_keypadMode));
     setStatusBarVisible(m_settings->statusBarVisible);
-    m_actions.viewStatusBar->setChecked(m_settings->statusBarVisible);
+    m_controls->actions.viewStatusBar->setChecked(m_settings->statusBarVisible);
 #if !defined(Q_OS_MACOS)
     setMenuBarVisible(m_settings->menuBarVisible);
-    m_actions.viewMenuBar->setChecked(m_settings->menuBarVisible);
+    m_controls->actions.viewMenuBar->setChecked(m_settings->menuBarVisible);
 #endif
 
     timing.next("Restore window option actions");
@@ -7693,22 +5738,22 @@ void MainWindow::applySettings(bool initializing)
     // session I/O, before choosing a default size and position below.
 
     StartupDiagnostics::Scope optionTiming("Restore fullscreen action state");
-    m_actions.viewFullScreenMode->setChecked(m_settings->windowOnfullScreen);
+    m_controls->actions.viewFullScreenMode->setChecked(m_settings->windowOnfullScreen);
     optionTiming.next("Restore always-on-top action state");
     if (!isWaylandPlatform())
-        m_actions.settingsBehaviorAlwaysOnTop->setChecked(m_settings->windowAlwaysOnTop);
+        m_controls->actions.settingsBehaviorAlwaysOnTop->setChecked(m_settings->windowAlwaysOnTop);
 
     optionTiming.next("Restore angle action state");
     if (m_settings->angleUnit == 'r')
-        m_actions.settingsAngleUnitRadian->setChecked(true);
+        m_controls->actions.settingsAngleUnitRadian->setChecked(true);
     else if (m_settings->angleUnit == 'd')
-        m_actions.settingsAngleUnitDegree->setChecked(true);
+        m_controls->actions.settingsAngleUnitDegree->setChecked(true);
     else if (m_settings->angleUnit == 'g')
-        m_actions.settingsAngleUnitGradian->setChecked(true);
+        m_controls->actions.settingsAngleUnitGradian->setChecked(true);
     else if (m_settings->angleUnit == 't')
-        m_actions.settingsAngleUnitTurn->setChecked(true);
+        m_controls->actions.settingsAngleUnitTurn->setChecked(true);
     else if (m_settings->angleUnit == 'v')
-        m_actions.settingsAngleUnitRevolution->setChecked(true);
+        m_controls->actions.settingsAngleUnitRevolution->setChecked(true);
     optionTiming.finish();
 
     timing.next("Load global definitions and schedule session restore");
@@ -7730,22 +5775,22 @@ void MainWindow::applySettings(bool initializing)
     }
 
     timing.next("Apply calculation, editing and display preferences");
-    m_actions.settingsBehaviorLeaveLastExpression->setChecked(m_settings->leaveLastExpression);
+    m_controls->actions.settingsBehaviorLeaveLastExpression->setChecked(m_settings->leaveLastExpression);
     switch (m_settings->upDownArrowBehavior) {
     case Settings::UpDownArrowBehaviorNever:
-        m_actions.settingsBehaviorUpDownArrowNever->setChecked(true);
+        m_controls->actions.settingsBehaviorUpDownArrowNever->setChecked(true);
         break;
     case Settings::UpDownArrowBehaviorSingleLineOnly:
-        m_actions.settingsBehaviorUpDownArrowSingleLineOnly->setChecked(true);
+        m_controls->actions.settingsBehaviorUpDownArrowSingleLineOnly->setChecked(true);
         break;
     case Settings::UpDownArrowBehaviorAlways:
     default:
-        m_actions.settingsBehaviorUpDownArrowAlways->setChecked(true);
+        m_controls->actions.settingsBehaviorUpDownArrowAlways->setChecked(true);
         break;
     }
-    m_actions.settingsBehaviorSaveWindowPositionOnExit->setChecked(m_settings->windowPositionSave);
-    m_actions.settingsOpenPrivateTabOnStartup->setChecked(m_settings->openPrivateTabOnStartup);
-    for (QAction* action : m_actionGroups.subsequentLaunch->actions())
+    m_controls->actions.settingsBehaviorSaveWindowPositionOnExit->setChecked(m_settings->windowPositionSave);
+    m_controls->actions.settingsOpenPrivateTabOnStartup->setChecked(m_settings->openPrivateTabOnStartup);
+    for (QAction* action : m_controls->actionGroups.subsequentLaunch->actions())
         action->setChecked(action->data().toInt() == int(m_settings->subsequentLaunchAction));
 
 
@@ -7753,73 +5798,73 @@ void MainWindow::applySettings(bool initializing)
     checkInitialResultPrecision();
     checkInitialComplexFormat();
     checkInitialImaginaryUnit();
-    m_actions.settingsRemoveTrailingZeroes->setChecked(m_settings->removeTrailingZeroes);
+    m_controls->actions.settingsRemoveTrailingZeroes->setChecked(m_settings->removeTrailingZeroes);
     switch (m_settings->resultRoundingMode) {
     case Settings::ResultRoundingHalfEven:
-        m_actions.settingsResultRoundingHalfEven->setChecked(true);
+        m_controls->actions.settingsResultRoundingHalfEven->setChecked(true);
         break;
     case Settings::ResultRoundingTowardZero:
-        m_actions.settingsResultRoundingTowardZero->setChecked(true);
+        m_controls->actions.settingsResultRoundingTowardZero->setChecked(true);
         break;
     case Settings::ResultRoundingTowardPositiveInfinity:
-        m_actions.settingsResultRoundingTowardPositiveInfinity->setChecked(true);
+        m_controls->actions.settingsResultRoundingTowardPositiveInfinity->setChecked(true);
         break;
     case Settings::ResultRoundingTowardNegativeInfinity:
-        m_actions.settingsResultRoundingTowardNegativeInfinity->setChecked(true);
+        m_controls->actions.settingsResultRoundingTowardNegativeInfinity->setChecked(true);
         break;
     case Settings::ResultRoundingHalfAwayFromZero:
     default:
-        m_actions.settingsResultRoundingHalfAwayFromZero->setChecked(true);
+        m_controls->actions.settingsResultRoundingHalfAwayFromZero->setChecked(true);
         break;
     }
     setRuntimeResultRoundingMode(m_settings->resultRoundingMode);
     if (m_settings->unitNegativeExponentStyle == Settings::UnitNegativeExponentFraction)
-        m_actions.settingsUnitNegativeExponentFraction->setChecked(true);
+        m_controls->actions.settingsUnitNegativeExponentFraction->setChecked(true);
     else
-        m_actions.settingsUnitNegativeExponentSuperscript->setChecked(true);
+        m_controls->actions.settingsUnitNegativeExponentSuperscript->setChecked(true);
     setRuntimeUnitNegativeExponentStyle(m_settings->unitNegativeExponentStyle);
 
     if (m_settings->autoAns)
-        m_actions.settingsBehaviorAutoAns->setChecked(true);
+        m_controls->actions.settingsBehaviorAutoAns->setChecked(true);
     else
         setAutoAnsEnabled(false);
 
     if (m_settings->autoCalc)
-        m_actions.settingsBehaviorPartialResults->setChecked(true);
+        m_controls->actions.settingsBehaviorPartialResults->setChecked(true);
     else
         setAutoCalcEnabled(false);
 
     if (m_settings->autoCompletion)
-        m_actions.settingsBehaviorAutoCompletion->setChecked(true);
+        m_controls->actions.settingsBehaviorAutoCompletion->setChecked(true);
     else
         setAutoCompletionEnabled(false);
     setAutoCompletionAcceptWithEnterEnabled(m_settings->autoCompletionAcceptWithEnter);
-    m_actions.settingsBehaviorAutoCompletionBuiltInFunctions->setChecked(
+    m_controls->actions.settingsBehaviorAutoCompletionBuiltInFunctions->setChecked(
         m_settings->autoCompletionBuiltInFunctions);
-    m_actions.settingsBehaviorAutoCompletionBuiltInVariables->setChecked(
+    m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables->setChecked(
         m_settings->autoCompletionBuiltInVariables);
-    m_actions.settingsBehaviorAutoCompletionLongFormUnits->setChecked(
+    m_controls->actions.settingsBehaviorAutoCompletionLongFormUnits->setChecked(
         m_settings->autoCompletionLongFormUnits);
-    m_actions.settingsBehaviorAutoCompletionUserFunctions->setChecked(
+    m_controls->actions.settingsBehaviorAutoCompletionUserFunctions->setChecked(
         m_settings->autoCompletionUserFunctions);
-    m_actions.settingsBehaviorAutoCompletionUserVariables->setChecked(
+    m_controls->actions.settingsBehaviorAutoCompletionUserVariables->setChecked(
         m_settings->autoCompletionUserVariables);
 
     if (initializing) {
         // The editors already read these preferences during construction.
         // Refresh once after the restored sessions and final palette are ready.
-        const QSignalBlocker highlighting(m_actions.settingsBehaviorSyntaxHighlighting);
-        const QSignalBlocker grouping(m_actions.settingsEditingInputDigitGrouping);
-        const QSignalBlocker adjustments(m_actions.settingsEditingAutomaticInputAdjustments);
-        m_actions.settingsBehaviorSyntaxHighlighting->setChecked(m_settings->syntaxHighlighting);
-        m_actions.settingsEditingInputDigitGrouping->setChecked(m_settings->inputDigitGrouping);
-        m_actions.settingsEditingAutomaticInputAdjustments->setChecked(m_settings->automaticInputAdjustments);
+        const QSignalBlocker highlighting(m_controls->actions.settingsBehaviorSyntaxHighlighting);
+        const QSignalBlocker grouping(m_controls->actions.settingsEditingInputDigitGrouping);
+        const QSignalBlocker adjustments(m_controls->actions.settingsEditingAutomaticInputAdjustments);
+        m_controls->actions.settingsBehaviorSyntaxHighlighting->setChecked(m_settings->syntaxHighlighting);
+        m_controls->actions.settingsEditingInputDigitGrouping->setChecked(m_settings->inputDigitGrouping);
+        m_controls->actions.settingsEditingAutomaticInputAdjustments->setChecked(m_settings->automaticInputAdjustments);
     } else {
         if (m_settings->syntaxHighlighting)
-            m_actions.settingsBehaviorSyntaxHighlighting->setChecked(true);
+            m_controls->actions.settingsBehaviorSyntaxHighlighting->setChecked(true);
         else
             setSyntaxHighlightingEnabled(false);
-        m_actions.settingsEditingInputDigitGrouping->setChecked(m_settings->inputDigitGrouping);
+        m_controls->actions.settingsEditingInputDigitGrouping->setChecked(m_settings->inputDigitGrouping);
         setAutomaticInputAdjustmentsEnabled(m_settings->automaticInputAdjustments);
     }
     setCursorBlinkingEnabled(m_settings->cursorBlinking);
@@ -7827,7 +5872,7 @@ void MainWindow::applySettings(bool initializing)
     setSkipClearSessionConfirmationEnabled(m_settings->skipClearSessionConfirmation);
 
     if (m_settings->hoverHighlightResults)
-        m_actions.settingsBehaviorHoverHighlightResults->setChecked(true);
+        m_controls->actions.settingsBehaviorHoverHighlightResults->setChecked(true);
     else
         setHoverHighlightResultsEnabled(false);
     applyResultAlignment();
@@ -7835,12 +5880,12 @@ void MainWindow::applySettings(bool initializing)
     applyCommentsAbove();
 
     if (m_settings->autoResultToClipboard)
-        m_actions.settingsBehaviorAutoResultToClipboard->setChecked(true);
+        m_controls->actions.settingsBehaviorAutoResultToClipboard->setChecked(true);
     else
         setAutoResultToClipboardEnabled(false);
 
     if (m_settings->simplifyResultExpressions)
-        m_actions.settingsBehaviorSimplifyResultExpressions->setChecked(true);
+        m_controls->actions.settingsBehaviorSimplifyResultExpressions->setChecked(true);
     else
         setSimplifyResultExpressionsEnabled(false);
 
@@ -8020,15 +6065,15 @@ void MainWindow::showContextHelp()
 void MainWindow::checkInitialResultFormat()
 {
     switch (m_settings->resultFormat) {
-        case 'g': m_actions.settingsResultFormatGeneral->setChecked(true); break;
-        case 'n': m_actions.settingsResultFormatEngineering->setChecked(true); break;
-        case 'e': m_actions.settingsResultFormatScientific->setChecked(true); break;
-        case 'r': m_actions.settingsResultFormatRational->setChecked(true); break;
-        case 'h': m_actions.settingsResultFormatHexadecimal->setChecked(true); break;
-        case 'o': m_actions.settingsResultFormatOctal->setChecked(true); break;
-        case 'b': m_actions.settingsResultFormatBinary->setChecked(true); break;
-        case 's': m_actions.settingsResultFormatSexagesimal->setChecked(true); break;
-        default : m_actions.settingsResultFormatFixed->setChecked(true);
+        case 'g': m_controls->actions.settingsResultFormatGeneral->setChecked(true); break;
+        case 'n': m_controls->actions.settingsResultFormatEngineering->setChecked(true); break;
+        case 'e': m_controls->actions.settingsResultFormatScientific->setChecked(true); break;
+        case 'r': m_controls->actions.settingsResultFormatRational->setChecked(true); break;
+        case 'h': m_controls->actions.settingsResultFormatHexadecimal->setChecked(true); break;
+        case 'o': m_controls->actions.settingsResultFormatOctal->setChecked(true); break;
+        case 'b': m_controls->actions.settingsResultFormatBinary->setChecked(true); break;
+        case 's': m_controls->actions.settingsResultFormatSexagesimal->setChecked(true); break;
+        default : m_controls->actions.settingsResultFormatFixed->setChecked(true);
     }
 }
 
@@ -8042,47 +6087,47 @@ void MainWindow::checkInitialComplexFormat()
     DMath::complexMode = true;
 
     if (m_settings->resultComplexForm == ComplexForm::Exponential)
-        m_actions.settingsResultFormatPolar->setChecked(true);
+        m_controls->actions.settingsResultFormatPolar->setChecked(true);
     else if (m_settings->resultComplexForm == ComplexForm::Trigonometric)
-        m_actions.settingsResultFormatTrigonometric->setChecked(true);
+        m_controls->actions.settingsResultFormatTrigonometric->setChecked(true);
     else if (m_settings->resultComplexForm == ComplexForm::Cis)
-        m_actions.settingsResultFormatCis->setChecked(true);
+        m_controls->actions.settingsResultFormatCis->setChecked(true);
     else if (m_settings->resultComplexForm == ComplexForm::Phasor)
-        m_actions.settingsResultFormatPolarAngle->setChecked(true);
+        m_controls->actions.settingsResultFormatPolarAngle->setChecked(true);
     else
-        m_actions.settingsResultFormatCartesian->setChecked(true);
+        m_controls->actions.settingsResultFormatCartesian->setChecked(true);
 }
 
 void MainWindow::checkInitialImaginaryUnit()
 {
     if (m_settings->imaginaryUnit == 'j')
-        m_actions.settingsImaginaryUnitJ->setChecked(true);
+        m_controls->actions.settingsImaginaryUnitJ->setChecked(true);
     else
-        m_actions.settingsImaginaryUnitI->setChecked(true);
+        m_controls->actions.settingsImaginaryUnitI->setChecked(true);
 }
 
 void MainWindow::checkInitialResultPrecision()
 {
     switch (m_settings->resultPrecision) {
-        case 0: m_actions.settingsResultFormat0Digits->setChecked(true); break;
-        case 2: m_actions.settingsResultFormat2Digits->setChecked(true); break;
-        case 3: m_actions.settingsResultFormat3Digits->setChecked(true); break;
-        case 8: m_actions.settingsResultFormat8Digits->setChecked(true); break;
-        case 15: m_actions.settingsResultFormat15Digits->setChecked(true); break;
-        case 50: m_actions.settingsResultFormat50Digits->setChecked(true); break;
-        case -1: m_actions.settingsResultFormatAutoPrecision->setChecked(true); break;
-        default: m_actions.settingsResultFormatCustomDigits->setChecked(true); break;
+        case 0: m_controls->actions.settingsResultFormat0Digits->setChecked(true); break;
+        case 2: m_controls->actions.settingsResultFormat2Digits->setChecked(true); break;
+        case 3: m_controls->actions.settingsResultFormat3Digits->setChecked(true); break;
+        case 8: m_controls->actions.settingsResultFormat8Digits->setChecked(true); break;
+        case 15: m_controls->actions.settingsResultFormat15Digits->setChecked(true); break;
+        case 50: m_controls->actions.settingsResultFormat50Digits->setChecked(true); break;
+        case -1: m_controls->actions.settingsResultFormatAutoPrecision->setChecked(true); break;
+        default: m_controls->actions.settingsResultFormatCustomDigits->setChecked(true); break;
     }
 }
 
 void MainWindow::checkInitialDigitGrouping()
 {
     switch (m_settings->digitGrouping) {
-        case 1: m_actions.settingsBehaviorDigitGroupingOneSpace->setChecked(true); break;
-        case 2: m_actions.settingsBehaviorDigitGroupingTwoSpaces->setChecked(true); break;
-        case 3: m_actions.settingsBehaviorDigitGroupingThreeSpaces->setChecked(true); break;
+        case 1: m_controls->actions.settingsBehaviorDigitGroupingOneSpace->setChecked(true); break;
+        case 2: m_controls->actions.settingsBehaviorDigitGroupingTwoSpaces->setChecked(true); break;
+        case 3: m_controls->actions.settingsBehaviorDigitGroupingThreeSpaces->setChecked(true); break;
         default:
-        case 0: m_actions.settingsBehaviorDigitGroupingNone->setChecked(true); break;
+        case 0: m_controls->actions.settingsBehaviorDigitGroupingNone->setChecked(true); break;
     }
 }
 
@@ -8363,11 +6408,11 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
         window.insert(QStringLiteral("statusBarVisible"),
                       windowStatusBar != nullptr && !windowStatusBar->isHidden());
         window.insert(QStringLiteral("statusBarAngleUnit"),
-                      QString(QChar::fromLatin1(windowObject->m_status.selectedAngleUnit)));
+                      QString(QChar::fromLatin1(windowObject->m_controls->status.selectedAngleUnit)));
         window.insert(QStringLiteral("statusBarResultFormat"),
-                      QString(QChar::fromLatin1(windowObject->m_status.selectedResultFormat)));
+                      QString(QChar::fromLatin1(windowObject->m_controls->status.selectedResultFormat)));
         window.insert(QStringLiteral("statusBarResultPrecision"),
-                      windowObject->m_status.selectedResultPrecision);
+                      windowObject->m_controls->status.selectedResultPrecision);
         window.insert(QStringLiteral("bitfieldVisible"),
                       windowObject->m_docks.bitField != nullptr && !windowObject->m_docks.bitField->isHidden());
         window.insert(QStringLiteral("openDocks"), QJsonArray::fromStringList(windowObject->openDockNames()));
@@ -8572,6 +6617,7 @@ void MainWindow::initializeApplicationStyle()
 
 MainWindow::MainWindow(bool restorePreviousSession)
     : QMainWindow()
+    , m_controls(std::make_unique<MainWindowControls>(*this))
     , m_restorePreviousSessionOnStartup(restorePreviousSession)
     , m_sessionRestorePending(restorePreviousSession)
 {
@@ -8637,17 +6683,17 @@ MainWindow::MainWindow(bool restorePreviousSession)
     m_docks.userUnits = 0;
     m_docks.bitField = 0;
 
-    m_status.angleUnit = 0;
-    m_status.angleUnitSection = 0;
-    m_status.angleUnitLabel = 0;
-    m_status.resultFormat = 0;
-    m_status.resultFormatSection = 0;
-    m_status.resultFormatLabel = 0;
-    m_status.resultPrecisionSeparator = 0;
-    m_status.resultPrecision = 0;
-    m_status.resultPrecisionSection = 0;
-    m_status.resultPrecisionLabel = 0;
-    m_status.angleUnitSeparator = 0;
+    m_controls->status.angleUnit = 0;
+    m_controls->status.angleUnitSection = 0;
+    m_controls->status.angleUnitLabel = 0;
+    m_controls->status.resultFormat = 0;
+    m_controls->status.resultFormatSection = 0;
+    m_controls->status.resultFormatLabel = 0;
+    m_controls->status.resultPrecisionSeparator = 0;
+    m_controls->status.resultPrecision = 0;
+    m_controls->status.resultPrecisionSection = 0;
+    m_controls->status.resultPrecisionLabel = 0;
+    m_controls->status.angleUnitSeparator = 0;
 
     m_copyWidget = 0;
     m_pendingHistoryEditIndex = -1;
@@ -10103,8 +8149,8 @@ void MainWindow::setOpenPrivateTabOnStartupEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsOpenPrivateTabOnStartup);
-        window->m_actions.settingsOpenPrivateTabOnStartup->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsOpenPrivateTabOnStartup);
+        window->m_controls->actions.settingsOpenPrivateTabOnStartup->setChecked(enabled);
     }
     m_settings->save();
 }
@@ -10118,7 +8164,7 @@ void MainWindow::setSubsequentLaunchAction(QAction* action)
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (!window)
             continue;
-        for (QAction* choice : window->m_actionGroups.subsequentLaunch->actions()) {
+        for (QAction* choice : window->m_controls->actionGroups.subsequentLaunch->actions()) {
             const QSignalBlocker blocker(choice);
             choice->setChecked(choice->data().toInt() == int(m_settings->subsequentLaunchAction));
         }
@@ -10142,8 +8188,8 @@ void MainWindow::setAutoCompletionAcceptWithEnterEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsBehaviorAutoCompletionAcceptWithEnter);
-        window->m_actions.settingsBehaviorAutoCompletionAcceptWithEnter->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsBehaviorAutoCompletionAcceptWithEnter);
+        window->m_controls->actions.settingsBehaviorAutoCompletionAcceptWithEnter->setChecked(enabled);
     }
 }
 
@@ -10195,8 +8241,8 @@ void MainWindow::setAutomaticInputAdjustmentsEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsEditingAutomaticInputAdjustments);
-        window->m_actions.settingsEditingAutomaticInputAdjustments->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsEditingAutomaticInputAdjustments);
+        window->m_controls->actions.settingsEditingAutomaticInputAdjustments->setChecked(enabled);
         for (Editor* editor : window->findChildren<Editor*>())
             editor->refreshInputMode();
         for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
@@ -10213,8 +8259,8 @@ void MainWindow::setInputDigitGroupingEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsEditingInputDigitGrouping);
-        window->m_actions.settingsEditingInputDigitGrouping->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsEditingInputDigitGrouping);
+        window->m_controls->actions.settingsEditingInputDigitGrouping->setChecked(enabled);
         emit window->syntaxHighlightingChanged();
     }
 }
@@ -10228,8 +8274,8 @@ void MainWindow::setCursorBlinkingEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsEditingCursorBlinking);
-        window->m_actions.settingsEditingCursorBlinking->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsEditingCursorBlinking);
+        window->m_controls->actions.settingsEditingCursorBlinking->setChecked(enabled);
         for (Editor* editor : window->findChildren<Editor*>())
             editor->setCursorBlinkingEnabled(enabled);
     }
@@ -10244,8 +8290,8 @@ void MainWindow::setEscapeClearsEditorEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsEditingEscapeClearsEditor);
-        window->m_actions.settingsEditingEscapeClearsEditor->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsEditingEscapeClearsEditor);
+        window->m_controls->actions.settingsEditingEscapeClearsEditor->setChecked(enabled);
     }
 }
 
@@ -10281,8 +8327,8 @@ void MainWindow::setSkipClearSessionConfirmationEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsSkipClearSessionConfirmation);
-        window->m_actions.settingsSkipClearSessionConfirmation->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsSkipClearSessionConfirmation);
+        window->m_controls->actions.settingsSkipClearSessionConfirmation->setChecked(enabled);
     }
 }
 
@@ -10299,78 +8345,6 @@ void MainWindow::setHoverHighlightResultsEnabled(bool b)
     m_settings->hoverHighlightResults = b;
     for (ResultDisplay* display : splitPaneDisplays())
         display->setHoverHighlightEnabled(b);
-}
-
-void MainWindow::setAngleModeDegree()
-{
-    if (m_settings->angleUnit == 'd' && m_status.selectedAngleUnit == 'd')
-        return;
-
-    m_settings->angleUnit = 'd';
-    m_status.selectedAngleUnit = 'd';
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-
-    m_evaluator->initializeAngleUnits();
-    emit angleUnitChanged();
-}
-
-void MainWindow::setAngleModeRadian()
-{
-    if (m_settings->angleUnit == 'r' && m_status.selectedAngleUnit == 'r')
-        return;
-
-    m_settings->angleUnit = 'r';
-    m_status.selectedAngleUnit = 'r';
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-
-    m_evaluator->initializeAngleUnits();
-    emit angleUnitChanged();
-}
-
-void MainWindow::setAngleModeGradian()
-{
-    if (m_settings->angleUnit == 'g' && m_status.selectedAngleUnit == 'g')
-        return;
-
-    m_settings->angleUnit = 'g';
-    m_status.selectedAngleUnit = 'g';
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-
-    m_evaluator->initializeAngleUnits();
-    emit angleUnitChanged();
-}
-
-void MainWindow::setAngleModeTurn()
-{
-    if (m_settings->angleUnit == 't' && m_status.selectedAngleUnit == 't')
-        return;
-
-    m_settings->angleUnit = 't';
-    m_status.selectedAngleUnit = 't';
-
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-
-    m_evaluator->initializeAngleUnits();
-    emit angleUnitChanged();
-}
-
-void MainWindow::setAngleModeRevolution()
-{
-    if (m_settings->angleUnit == 'v' && m_status.selectedAngleUnit == 'v')
-        return;
-
-    m_settings->angleUnit = 'v';
-    m_status.selectedAngleUnit = 'v';
-
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-
-    m_evaluator->initializeAngleUnits();
-    emit angleUnitChanged();
 }
 
 inline static QString documentsLocation()
@@ -10548,230 +8522,6 @@ void MainWindow::setDisplayFont(const QFont& font)
     }
 }
 
-void MainWindow::setStatusBarVisible(bool b)
-{
-    b ? createStatusBar() : deleteStatusBar();
-}
-
-void MainWindow::syncEditMenuActionState()
-{
-    MainWindow* target = activeMainWindowForMenuAction(this);
-    // Focus can change while a window's child widgets are being destroyed.
-    if (!allMainWindows().contains(QPointer<MainWindow>(target)))
-        return;
-    Editor* editor = target->m_widgets.editor;
-    if (editor == nullptr)
-        return;
-
-    const bool dockInput = target->isDockTextInput(QApplication::focusWidget());
-    const bool editing = !editor->isReadOnly() && !dockInput;
-    const bool canCopy = target->m_copyWidget != nullptr
-        && target->m_copyWidget->textCursor().hasSelection()
-        && !dockInput;
-    const QMimeData* clipboardData = QApplication::clipboard()->mimeData();
-    const bool canPaste = editing && clipboardData != nullptr && clipboardData->hasText();
-    for (const QPointer<MainWindow>& window : allMainWindows()) {
-        if (window == nullptr || window->m_widgets.editor == nullptr)
-            continue;
-        window->m_actions.editUndo->setEnabled(editing && editor->document()->isUndoAvailable());
-        window->m_actions.editRedo->setEnabled(editing && editor->document()->isRedoAvailable());
-        window->m_actions.editCut->setEnabled(editing && editor->textCursor().hasSelection());
-        window->m_actions.editCopy->setEnabled(canCopy);
-        window->m_actions.editPaste->setEnabled(canPaste);
-    }
-}
-
-void MainWindow::syncSessionMenuActionState()
-{
-    MainWindow* target = activeMainWindowForMenuAction(this);
-    if (!allMainWindows().contains(QPointer<MainWindow>(target)))
-        return;
-    const bool canClose = target->m_session != nullptr;
-    const bool canReopen = !target->m_closedSessionTabs.isEmpty();
-    const QString privacyLabel = canClose && target->m_session->isPrivate()
-        ? tr("Keep") : tr("Make Private...");
-    for (const QPointer<MainWindow>& window : allMainWindows()) {
-        if (window == nullptr || window->m_actions.sessionClose == nullptr)
-            continue;
-        window->m_actions.sessionClose->setEnabled(canClose);
-        window->m_actions.sessionReopen->setEnabled(canReopen);
-        window->m_actions.sessionConvertPrivacy->setText(privacyLabel);
-    }
-}
-
-void MainWindow::syncViewMenuActionState()
-{
-    QStatusBar* existingStatusBar =
-        findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly);
-    const bool statusBarVisible =
-        existingStatusBar != nullptr && !existingStatusBar->isHidden();
-    const auto dockIsVisible = [](const QDockWidget* dock) {
-        return dock != nullptr && !dock->isHidden();
-    };
-    const bool formulaBookVisible = dockIsVisible(m_docks.book);
-    const bool expressionPreviewVisible = dockIsVisible(m_docks.expressionPreview);
-    const bool constantsVisible = dockIsVisible(m_docks.constants);
-    const bool functionsVisible = dockIsVisible(m_docks.functions);
-    const bool unitsVisible = dockIsVisible(m_docks.units);
-    const bool historyVisible = dockIsVisible(m_docks.history);
-    const bool variablesVisible = dockIsVisible(m_docks.variables);
-    const bool userFunctionsVisible = dockIsVisible(m_docks.userFunctions);
-    const bool userUnitsVisible = dockIsVisible(m_docks.userUnits);
-    const bool bitfieldVisible = dockIsVisible(m_docks.bitField);
-    const Settings::KeypadMode keypadMode = m_widgets.keypad != nullptr
-        ? m_keypadMode
-        : Settings::KeypadModeDisabled;
-    const int keypadZoomPercent = m_keypadZoomPercent;
-    const bool keypadZoomEnabled = keypadMode != Settings::KeypadModeDisabled;
-    const bool menuBarVisible = menuBar() != nullptr && !menuBar()->isHidden();
-    const bool fullScreenEnabled = isFullScreen();
-
-    // Qt can reuse any window's QAction for the native application menu. Mirror
-    // the active window's complete View state into every action copy while
-    // leaving the inactive windows' widgets untouched.
-    for (const QPointer<MainWindow>& ptr : allMainWindows()) {
-        MainWindow* window = ptr.data();
-        if (window == nullptr)
-            continue;
-
-        const auto setChecked = [](QAction* action, bool checked) {
-            if (action == nullptr)
-                return;
-            action->setChecked(checked);
-        };
-        setChecked(window->m_actions.viewFormulaBook, formulaBookVisible);
-        setChecked(window->m_actions.viewExpressionPreview, expressionPreviewVisible);
-        setChecked(window->m_actions.viewConstants, constantsVisible);
-        setChecked(window->m_actions.viewFunctions, functionsVisible);
-        setChecked(window->m_actions.viewUnits, unitsVisible);
-        setChecked(window->m_actions.viewHistory, historyVisible);
-        setChecked(window->m_actions.viewVariables, variablesVisible);
-        setChecked(window->m_actions.viewUserFunctions, userFunctionsVisible);
-        setChecked(window->m_actions.viewUserUnits, userUnitsVisible);
-        setChecked(window->m_actions.viewBitfield, bitfieldVisible);
-        setChecked(window->m_actions.viewStatusBar, statusBarVisible);
-        setChecked(window->m_actions.viewMenuBar, menuBarVisible);
-        setChecked(window->m_actions.viewFullScreenMode, fullScreenEnabled);
-        window->m_menus.keypadZoom->setEnabled(keypadZoomEnabled);
-
-        switch (keypadMode) {
-        case Settings::KeypadModeBasicWide:
-            setChecked(window->m_actions.viewKeypadBasicWide, true);
-            break;
-        case Settings::KeypadModeScientificWide:
-            setChecked(window->m_actions.viewKeypadScientificWide, true);
-            break;
-        case Settings::KeypadModeScientificNarrow:
-            setChecked(window->m_actions.viewKeypadScientificNarrow, true);
-            break;
-        case Settings::KeypadModeCustom:
-            setChecked(window->m_actions.viewKeypadCustom, true);
-            break;
-        case Settings::KeypadModeDisabled:
-        default:
-            setChecked(window->m_actions.viewKeypadDisabled, true);
-            break;
-        }
-        switch (keypadZoomPercent) {
-        case 50:
-            setChecked(window->m_actions.viewKeypadZoom50, true);
-            break;
-        case 75:
-            setChecked(window->m_actions.viewKeypadZoom75, true);
-            break;
-        case 150:
-            setChecked(window->m_actions.viewKeypadZoom150, true);
-            break;
-        case 200:
-            setChecked(window->m_actions.viewKeypadZoom200, true);
-            break;
-        case 100:
-        default:
-            setChecked(window->m_actions.viewKeypadZoom100, true);
-            break;
-        }
-        window->updateKeypadDisabledActionText();
-    }
-}
-
-void MainWindow::setStatusBarSelectionActionState(char angleUnit, char resultFormat,
-                                                  int resultPrecision)
-{
-    switch (angleUnit) {
-    case 'r': m_actions.settingsAngleUnitRadian->setChecked(true); break;
-    case 'g': m_actions.settingsAngleUnitGradian->setChecked(true); break;
-    case 't': m_actions.settingsAngleUnitTurn->setChecked(true); break;
-    case 'v': m_actions.settingsAngleUnitRevolution->setChecked(true); break;
-    default: m_actions.settingsAngleUnitDegree->setChecked(true); break;
-    }
-
-    switch (resultFormat) {
-    case 'g': m_actions.settingsResultFormatGeneral->setChecked(true); break;
-    case 'n': m_actions.settingsResultFormatEngineering->setChecked(true); break;
-    case 'e': m_actions.settingsResultFormatScientific->setChecked(true); break;
-    case 'r': m_actions.settingsResultFormatRational->setChecked(true); break;
-    case 'h': m_actions.settingsResultFormatHexadecimal->setChecked(true); break;
-    case 'o': m_actions.settingsResultFormatOctal->setChecked(true); break;
-    case 'b': m_actions.settingsResultFormatBinary->setChecked(true); break;
-    case 's': m_actions.settingsResultFormatSexagesimal->setChecked(true); break;
-    default: m_actions.settingsResultFormatFixed->setChecked(true); break;
-    }
-
-    switch (resultPrecision) {
-    case 0: m_actions.settingsResultFormat0Digits->setChecked(true); break;
-    case 2: m_actions.settingsResultFormat2Digits->setChecked(true); break;
-    case 3: m_actions.settingsResultFormat3Digits->setChecked(true); break;
-    case 8: m_actions.settingsResultFormat8Digits->setChecked(true); break;
-    case 15: m_actions.settingsResultFormat15Digits->setChecked(true); break;
-    case 50: m_actions.settingsResultFormat50Digits->setChecked(true); break;
-    case -1: m_actions.settingsResultFormatAutoPrecision->setChecked(true); break;
-    default: m_actions.settingsResultFormatCustomDigits->setChecked(true); break;
-    }
-}
-
-void MainWindow::syncStatusBarSelectionMenuActionState()
-{
-    for (const QPointer<MainWindow>& ptr : allMainWindows()) {
-        MainWindow* window = ptr.data();
-        if (window == nullptr)
-            continue;
-        window->setStatusBarSelectionActionState(m_status.selectedAngleUnit,
-                                                 m_status.selectedResultFormat,
-                                                 m_status.selectedResultPrecision);
-    }
-}
-
-void MainWindow::applyStatusBarSelectionState()
-{
-    // Evaluators still consume the shared Settings values. Window activation
-    // projects this window's durable selection into that shared runtime without
-    // overwriting the selections retained by inactive windows.
-    const bool angleChanged = m_settings->angleUnit != m_status.selectedAngleUnit;
-    const bool formatChanged = m_settings->resultFormat != m_status.selectedResultFormat;
-    const bool precisionChanged =
-        m_settings->resultPrecision != m_status.selectedResultPrecision;
-
-    m_settings->angleUnit = m_status.selectedAngleUnit;
-    m_settings->resultFormat = m_status.selectedResultFormat;
-    m_settings->resultPrecision = m_status.selectedResultPrecision;
-    syncStatusBarSelectionMenuActionState();
-
-    if (angleChanged) {
-        m_evaluator->initializeAngleUnits();
-        emit angleUnitChanged();
-    }
-    if (formatChanged)
-        emit resultFormatChanged();
-    if (precisionChanged)
-        emit resultPrecisionChanged();
-}
-
-void MainWindow::setMenuBarVisible(bool b)
-{
-    menuBar()->setVisible(b);
-    m_settings->menuBarVisible = b;
-}
-
 void MainWindow::applyStateLabelTheme()
 {
     const ToolTipStyleUtils::PopupTheme theme = resultToolTipTheme(generatedSurfaceColors(m_settings));
@@ -10899,7 +8649,7 @@ bool MainWindow::event(QEvent* e)
         && !property("speedcrunchStatusBarRefreshPending").toBool()) {
         setProperty("speedcrunchStatusBarRefreshPending", true);
         QTimer::singleShot(0, this, [this]() {
-            applyStatusBarAppearance(findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly),
+            MainWindowControls::applyStatusBarAppearance(findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly),
                                      generatedSurfaceColors(m_settings));
             updateStatusBarSectionVisibility();
             setProperty("speedcrunchStatusBarRefreshPending", false);
@@ -11080,7 +8830,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
                     || keyEvent->matches(QKeySequence::Cut) || keyEvent->matches(QKeySequence::Copy)
                     || keyEvent->matches(QKeySequence::Paste) || keyEvent->matches(QKeySequence::SelectAll));
             if (e->type() == QEvent::ShortcutOverride && !popupKey && !dockEditingKey) {
-                for (QAction* action : m_keyBindingActions) {
+                for (QAction* action : m_controls->keyBindingActions) {
                     if (!action->isEnabled() || action->shortcutContext() != Qt::WindowShortcut)
                         continue;
                     for (const QKeySequence& sequence : action->shortcuts()) {
@@ -11392,40 +9142,40 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         }
     }
 
-    if (o == m_status.angleUnitLabel || o == m_status.resultFormatLabel
-            || o == m_status.resultPrecisionLabel) {
+    if (o == m_controls->status.angleUnitLabel || o == m_controls->status.resultFormatLabel
+            || o == m_controls->status.resultPrecisionLabel) {
         if (e->type() == QEvent::MouseButtonPress) {
             QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
             if (mouseEvent->button() == Qt::LeftButton) {
                 const QPoint popupPoint(0, static_cast<QWidget*>(o)->height());
-                if (o == m_status.angleUnitLabel)
-                    showAngleModeContextMenu(m_status.angleUnit->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
-                else if (o == m_status.resultPrecisionLabel)
-                    showPrecisionContextMenu(m_status.resultPrecision->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
+                if (o == m_controls->status.angleUnitLabel)
+                    showAngleModeContextMenu(m_controls->status.angleUnit->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
+                else if (o == m_controls->status.resultPrecisionLabel)
+                    showPrecisionContextMenu(m_controls->status.resultPrecision->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
                 else
-                    showResultFormatContextMenu(m_status.resultFormat->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
+                    showResultFormatContextMenu(m_controls->status.resultFormat->mapFromGlobal(static_cast<QWidget*>(o)->mapToGlobal(popupPoint)));
                 return true;
             }
             if (mouseEvent->button() == Qt::RightButton) {
                 const QPoint globalPoint = static_cast<QWidget*>(o)->mapToGlobal(mouseEvent->pos());
-                if (o == m_status.angleUnitLabel)
-                    showAngleModeContextMenu(m_status.angleUnit->mapFromGlobal(globalPoint));
-                else if (o == m_status.resultPrecisionLabel)
-                    showPrecisionContextMenu(m_status.resultPrecision->mapFromGlobal(globalPoint));
+                if (o == m_controls->status.angleUnitLabel)
+                    showAngleModeContextMenu(m_controls->status.angleUnit->mapFromGlobal(globalPoint));
+                else if (o == m_controls->status.resultPrecisionLabel)
+                    showPrecisionContextMenu(m_controls->status.resultPrecision->mapFromGlobal(globalPoint));
                 else
-                    showResultFormatContextMenu(m_status.resultFormat->mapFromGlobal(globalPoint));
+                    showResultFormatContextMenu(m_controls->status.resultFormat->mapFromGlobal(globalPoint));
                 return true;
             }
         }
         if (e->type() == QEvent::ContextMenu) {
             QContextMenuEvent* contextMenuEvent = static_cast<QContextMenuEvent*>(e);
             const QPoint globalPoint = contextMenuEvent->globalPos();
-            if (o == m_status.angleUnitLabel)
-                showAngleModeContextMenu(m_status.angleUnit->mapFromGlobal(globalPoint));
-            else if (o == m_status.resultPrecisionLabel)
-                showPrecisionContextMenu(m_status.resultPrecision->mapFromGlobal(globalPoint));
+            if (o == m_controls->status.angleUnitLabel)
+                showAngleModeContextMenu(m_controls->status.angleUnit->mapFromGlobal(globalPoint));
+            else if (o == m_controls->status.resultPrecisionLabel)
+                showPrecisionContextMenu(m_controls->status.resultPrecision->mapFromGlobal(globalPoint));
             else
-                showResultFormatContextMenu(m_status.resultFormat->mapFromGlobal(globalPoint));
+                showResultFormatContextMenu(m_controls->status.resultFormat->mapFromGlobal(globalPoint));
             return true;
         }
     }
@@ -11539,49 +9289,13 @@ void MainWindow::deleteKeypad(bool deferredDeletion)
     m_layouts.keypad = 0;
 }
 
-void MainWindow::deleteStatusBar()
-{
-    QStatusBar* existingStatusBar = findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly);
-    if (existingStatusBar != nullptr)
-        existingStatusBar->hide();
-
-    if (m_status.angleUnitSection)
-        m_status.angleUnitSection->deleteLater();
-    m_status.angleUnit = 0;
-    m_status.angleUnitSection = 0;
-    m_status.angleUnitLabel = 0;
-
-    if (m_status.resultFormatSection)
-        m_status.resultFormatSection->deleteLater();
-    m_status.resultFormat = 0;
-    m_status.resultFormatSection = 0;
-    m_status.resultFormatLabel = 0;
-    if (m_status.resultPrecisionSeparator)
-        m_status.resultPrecisionSeparator->deleteLater();
-    m_status.resultPrecisionSeparator = 0;
-    if (m_status.resultPrecisionSection)
-        m_status.resultPrecisionSection->deleteLater();
-    m_status.resultPrecision = 0;
-    m_status.resultPrecisionSection = 0;
-    m_status.resultPrecisionLabel = 0;
-    if (m_status.angleUnitSeparator)
-        m_status.angleUnitSeparator->deleteLater();
-    m_status.angleUnitSeparator = 0;
-
-    if (existingStatusBar != nullptr) {
-        setStatusBar(0);
-        // Deferred deletion must not leave the old bar in state lookups.
-        existingStatusBar->setParent(nullptr);
-    }
-}
-
 void MainWindow::deleteBitField()
 {
     if (!m_docks.bitField)
         return;
 
     deleteDock(m_docks.bitField);
-    m_actions.viewBitfield->setChecked(false);
+    m_controls->actions.viewBitfield->setChecked(false);
     m_settings->bitfieldVisible = false;
 }
 
@@ -11591,7 +9305,7 @@ void MainWindow::deleteBookDock()
         return;
 
     deleteDock(m_docks.book);
-    m_actions.viewFormulaBook->setChecked(false);
+    m_controls->actions.viewFormulaBook->setChecked(false);
     m_settings->formulaBookDockVisible = false;
 }
 
@@ -11601,7 +9315,7 @@ void MainWindow::deleteConstantsDock()
         return;
 
     deleteDock(m_docks.constants);
-    m_actions.viewConstants->setChecked(false);
+    m_controls->actions.viewConstants->setChecked(false);
     m_settings->constantsDockVisible = false;
 }
 
@@ -11611,7 +9325,7 @@ void MainWindow::deleteFunctionsDock()
         return;
 
     deleteDock(m_docks.functions);
-    m_actions.viewFunctions->setChecked(false);
+    m_controls->actions.viewFunctions->setChecked(false);
     m_settings->functionsDockVisible = false;
 }
 
@@ -11621,7 +9335,7 @@ void MainWindow::deleteUnitsDock()
         return;
 
     deleteDock(m_docks.units);
-    m_actions.viewUnits->setChecked(false);
+    m_controls->actions.viewUnits->setChecked(false);
     m_settings->unitsDockVisible = false;
 }
 
@@ -11631,7 +9345,7 @@ void MainWindow::deleteHistoryDock()
         return;
 
     deleteDock(m_docks.history);
-    m_actions.viewHistory->setChecked(false);
+    m_controls->actions.viewHistory->setChecked(false);
     m_settings->historyDockVisible = false;
 }
 
@@ -11641,7 +9355,7 @@ void MainWindow::deleteVariablesDock()
         return;
 
     deleteDock(m_docks.variables);
-    m_actions.viewVariables->setChecked(false);
+    m_controls->actions.viewVariables->setChecked(false);
     m_settings->variablesDockVisible = false;
 }
 
@@ -11651,7 +9365,7 @@ void MainWindow::deleteUserFunctionsDock()
         return;
 
     deleteDock(m_docks.userFunctions);
-    m_actions.viewUserFunctions->setChecked(false);
+    m_controls->actions.viewUserFunctions->setChecked(false);
     m_settings->userFunctionsDockVisible = false;
 }
 
@@ -11661,7 +9375,7 @@ void MainWindow::deleteUserUnitsDock()
         return;
 
     deleteDock(m_docks.userUnits);
-    m_actions.viewUserUnits->setChecked(false);
+    m_controls->actions.viewUserUnits->setChecked(false);
     m_settings->userUnitsDockVisible = false;
 }
 
@@ -11692,7 +9406,7 @@ void MainWindow::setFormulaBookDockVisible(bool b, bool takeFocus)
 void MainWindow::setExpressionPreviewDockVisible(bool visible)
 {
     m_settings->expressionPreviewDockVisible = visible;
-    m_actions.viewExpressionPreview->setChecked(visible);
+    m_controls->actions.viewExpressionPreview->setChecked(visible);
     if (!visible) {
         if (m_docks.expressionPreview)
             deleteDock(m_docks.expressionPreview);
@@ -11824,7 +9538,7 @@ void MainWindow::editCustomKeypad()
         deleteKeypad();
         createKeypad();
     } else {
-        setKeypadMode(m_actions.viewKeypadCustom);
+        setKeypadMode(m_controls->actions.viewKeypadCustom);
     }
     syncViewMenuActionState();
 }
@@ -11992,11 +9706,6 @@ void MainWindow::setResultFormatPolarAngle()
     DMath::complexMode = true;
     setStatusBarText();
     emit resultFormatChanged();
-}
-
-void MainWindow::showAngleModeContextMenu(const QPoint& point)
-{
-    m_menus.angleUnit->popup(m_status.angleUnit->mapToGlobal(point));
 }
 
 void MainWindow::setResultFormatScientific()
@@ -12866,19 +10575,19 @@ void MainWindow::restoreWindowUiState(const QJsonObject& window, bool restoreLay
         window.value(QStringLiteral("statusBarAngleUnit")).toString();
     if (restoredAngleUnit.size() == 1
         && QByteArray("drgtv").contains(restoredAngleUnit.at(0).toLatin1())) {
-        m_status.selectedAngleUnit = restoredAngleUnit.at(0).toLatin1();
+        m_controls->status.selectedAngleUnit = restoredAngleUnit.at(0).toLatin1();
     }
     const QString restoredResultFormat =
         window.value(QStringLiteral("statusBarResultFormat")).toString();
     if (restoredResultFormat.size() == 1
         && QByteArray("gnerhobsf").contains(restoredResultFormat.at(0).toLatin1())) {
-        m_status.selectedResultFormat = restoredResultFormat.at(0).toLatin1();
+        m_controls->status.selectedResultFormat = restoredResultFormat.at(0).toLatin1();
     }
     if (window.contains(QStringLiteral("statusBarResultPrecision"))) {
         const int restoredPrecision =
             window.value(QStringLiteral("statusBarResultPrecision")).toInt(-1);
         if (restoredPrecision >= -1 && restoredPrecision <= 50)
-            m_status.selectedResultPrecision = restoredPrecision;
+            m_controls->status.selectedResultPrecision = restoredPrecision;
     }
     if (restoreLayout && window.contains(QStringLiteral("statusBarVisible")))
         setStatusBarVisible(window.value(QStringLiteral("statusBarVisible")).toBool(true));
@@ -13825,30 +11534,6 @@ void MainWindow::flushPendingSessionSave()
     queueSessionSave(*m_session, dataPath);
 }
 
-void MainWindow::setResultPrecision(int p)
-{
-    if (m_settings->resultPrecision == p && m_status.selectedResultPrecision == p)
-        return;
-
-    m_settings->resultPrecision = p;
-    m_status.selectedResultPrecision = p;
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-    emit resultPrecisionChanged();
-}
-
-void MainWindow::setResultFormat(char c)
-{
-    if (m_settings->resultFormat == c && m_status.selectedResultFormat == c)
-        return;
-
-    m_settings->resultFormat = c;
-    m_status.selectedResultFormat = c;
-    setStatusBarText();
-    syncStatusBarSelectionMenuActionState();
-    emit resultFormatChanged();
-}
-
 void MainWindow::setUnitNegativeExponentStyle(QAction* action)
 {
     const Settings::UnitNegativeExponentStyle style =
@@ -13876,8 +11561,8 @@ void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        const QSignalBlocker blocker(window->m_actions.settingsRemoveTrailingZeroes);
-        window->m_actions.settingsRemoveTrailingZeroes->setChecked(enabled);
+        const QSignalBlocker blocker(window->m_controls->actions.settingsRemoveTrailingZeroes);
+        window->m_controls->actions.settingsRemoveTrailingZeroes->setChecked(enabled);
         for (Editor* editor : window->findChildren<Editor*>())
             editor->refreshAutoCalc();
     }
@@ -13931,8 +11616,8 @@ void MainWindow::applyResultSlots(const ResultSlots& resultSlots)
     DMath::complexMode = m_settings->complexNumbers;
     if (m_settings->complexNumbers)
         m_evaluator->initializeBuiltInVariables();
-    m_status.selectedResultFormat = m_settings->resultFormat;
-    m_status.selectedResultPrecision = m_settings->resultPrecision;
+    m_controls->status.selectedResultFormat = m_settings->resultFormat;
+    m_controls->status.selectedResultPrecision = m_settings->resultPrecision;
     setStatusBarText();
     syncStatusBarSelectionMenuActionState();
     // The shared settings hold the active window's main line. Give it back to
@@ -13992,90 +11677,4 @@ void MainWindow::setLanguage(const QString& language)
         return;
     m_settings->language = language;
     emit languageChanged();
-}
-
-void MainWindow::showResultFormatContextMenu(const QPoint& point)
-{
-    m_menus.resultFormat->popup(m_status.resultFormat->mapToGlobal(point));
-}
-
-void MainWindow::showPrecisionContextMenu(const QPoint& point)
-{
-    QMenu menu(this);
-    QActionGroup modeGroup(&menu);
-    modeGroup.setExclusive(true);
-
-    QAction* automaticAction = menu.addAction(MainWindow::tr("Automatic"));
-    automaticAction->setCheckable(true);
-    automaticAction->setChecked(m_settings->resultPrecision < 0);
-    modeGroup.addAction(automaticAction);
-    connect(automaticAction, &QAction::triggered, this, [this]() {
-        setResultPrecision(-1);
-    });
-
-    QAction* customAction = menu.addAction(MainWindow::tr("Custom"));
-    customAction->setCheckable(true);
-    customAction->setChecked(m_settings->resultPrecision >= 0);
-    modeGroup.addAction(customAction);
-
-    menu.addSeparator();
-
-    QWidget* precisionEditor = new QWidget(&menu);
-    QHBoxLayout* precisionLayout = new QHBoxLayout(precisionEditor);
-    precisionLayout->setContentsMargins(8, 4, 8, 4);
-    precisionLayout->setSpacing(6);
-
-    QLabel* precisionLabel = new QLabel(MainWindow::tr("Decimal places:"), precisionEditor);
-    MenuPrecisionSpinBox* precisionSpin = new MenuPrecisionSpinBox(precisionEditor);
-    precisionSpin->setRange(0, 50);
-    precisionSpin->setValue(m_settings->resultPrecision < 0 ? 8 : m_settings->resultPrecision);
-    precisionSpin->setEnabled(m_settings->resultPrecision >= 0);
-
-    connect(precisionSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int value) {
-        setResultPrecision(value);
-    });
-    connect(precisionSpin, QOverload<int>::of(&QSpinBox::valueChanged), customAction, [customAction](int) {
-        customAction->setChecked(true);
-    });
-    connect(customAction, &QAction::triggered, this, [this, precisionSpin]() {
-        setResultPrecision(precisionSpin->value());
-    });
-    connect(automaticAction, &QAction::toggled, precisionSpin, [precisionSpin](bool automatic) {
-        precisionSpin->setEnabled(!automatic);
-    });
-
-    precisionLayout->addWidget(precisionLabel);
-    precisionLayout->addWidget(precisionSpin);
-
-    QWidgetAction* editorAction = new QWidgetAction(&menu);
-    editorAction->setDefaultWidget(precisionEditor);
-    menu.addAction(editorAction);
-
-    const auto updateAppearance = [this, &menu, precisionEditor, precisionLabel, precisionSpin]() {
-        MenuStyle::apply(&menu);
-        precisionEditor->setPalette(menu.palette());
-        precisionLabel->setPalette(menu.palette());
-        if (m_settings->menuAppearance == Settings::MenuAppearanceSpeedCrunch)
-            precisionSpin->setThemeSurface(generatedSurfaceColors(m_settings).inputs);
-        else
-            precisionSpin->setSystemAppearance();
-    };
-    connect(this, &MainWindow::menuAppearanceChanged, &menu, updateAppearance);
-    connect(this, &MainWindow::colorSchemeChanged, &menu, updateAppearance);
-    updateAppearance();
-    menu.exec(m_status.resultPrecision->mapToGlobal(point));
-}
-
-void MainWindow::showKeypadContextMenu(const QPoint& point)
-{
-    if (!m_widgets.keypad)
-        return;
-    QMenu menu(this);
-    menu.addActions(m_menus.keypad->actions());
-    menu.addSeparator();
-    menu.addAction(m_actions.settingsCustomKeypad);
-    menu.addSeparator();
-    menu.addMenu(m_menus.keypadZoom);
-    MenuStyle::apply(&menu);
-    menu.exec(m_widgets.keypad->mapToGlobal(point));
 }

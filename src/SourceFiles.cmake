@@ -61,6 +61,7 @@ gui/scriptedtext.h
 gui/symbolfont.h
 gui/lineeditstyleutils.h
 gui/mainwindow.h
+gui/mainwindowcontrols.h
 gui/mainwindowregistry.h
 gui/sessionpanewidgets.h
 gui/resultslotspage.h
@@ -163,6 +164,10 @@ gui/keypad.cpp
 gui/keybindings.cpp
 gui/keybindingspage.cpp
 gui/mainwindow.cpp
+gui/mainwindowactions.cpp
+gui/mainwindowmenus.cpp
+gui/mainwindowshortcuts.cpp
+gui/mainwindowstatusbar.cpp
 gui/mainwindowsettings.cpp
 gui/sessionpanewidgets.cpp
 gui/resultslotspage.cpp
@@ -562,6 +567,10 @@ gui/historywidget.cpp
 gui/keypad.cpp
 gui/dockcomboboxchevron.cpp
 gui/mainwindow.cpp
+gui/mainwindowactions.cpp
+gui/mainwindowmenus.cpp
+gui/mainwindowshortcuts.cpp
+gui/mainwindowstatusbar.cpp
 gui/mainwindowsettings.cpp
 gui/sessionpanewidgets.cpp
 gui/resultslotspage.cpp
