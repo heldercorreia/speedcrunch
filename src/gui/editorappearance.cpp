@@ -5,10 +5,12 @@
 #include "gui/editor.h"
 
 #include "core/evaluator.h"
+#include "core/colorscheme.h"
 #include "core/mathdsl.h"
 #include "core/settings.h"
 #include "gui/constantcompletion.h"
 #include "gui/editorcompletion.h"
+#include "gui/editorcompletiontheme.h"
 #include "gui/editorlayout.h"
 #include "gui/oklchutils.h"
 #include "gui/startupappearance.h"
@@ -472,7 +474,7 @@ void Editor::rehighlight()
 {
     StartupDiagnostics::AppearanceScope timing("Refresh editor highlighting and appearance", this);
     if (StartupDiagnostics::isRecording()) {
-        const QByteArray theme = m_themePreviewColorScheme.has_value()
+        const QByteArray theme = m_themePreviewColorScheme
             ? StartupDiagnostics::themeInputs(*m_themePreviewColorScheme)
             : StartupDiagnostics::configuredThemeInputs();
         StartupDiagnostics::observeHighlightInputs(timing, this, theme,
@@ -482,7 +484,7 @@ void Editor::rehighlight()
     // Qt can emit textChanged while applying styles and highlighting.
     // A theme refresh must not act like an edit or clear a result selection.
     const QSignalBlocker blocker(this);
-    if (m_themePreviewColorScheme.has_value())
+    if (m_themePreviewColorScheme)
         m_highlighter->setColorScheme(
             ColorScheme::fromJsonObject(m_themePreviewColorScheme->toJsonObject()));
     else
@@ -647,7 +649,7 @@ void Editor::setThemePrimaryColor(const QColor& color, bool usePrimaryOutline)
 
 void Editor::setThemePreviewColorScheme(const ColorScheme& scheme)
 {
-    m_themePreviewColorScheme = ColorScheme::fromJsonObject(scheme.toJsonObject());
+    m_themePreviewColorScheme = std::make_unique<ColorScheme>(ColorScheme::fromJsonObject(scheme.toJsonObject()));
     rehighlight();
 }
 
@@ -662,16 +664,16 @@ void Editor::setThemeCompletionColors(const QColor& background,
                                       const QColor& searchButtonFill,
                                       const QColor& searchButtonCross)
 {
-    m_completionBackgroundColor = background;
-    m_completionForegroundColor = foreground;
-    m_completionScrollbarThumbColor = scrollbarThumb;
-    m_completionScrollbarThumbForegroundColor = scrollbarThumbForeground;
-    m_completionSelectedRowColor = selectedRow;
-    m_completionSelectedRowForegroundColor = selectedRowForeground;
-    m_completionOutlineColor = outline;
-    m_completionCornerRadius = cornerRadius;
-    m_completionSearchButtonFill = searchButtonFill;
-    m_completionSearchButtonCross = searchButtonCross;
+    m_completionTheme->backgroundColor = background;
+    m_completionTheme->foregroundColor = foreground;
+    m_completionTheme->scrollbarThumbColor = scrollbarThumb;
+    m_completionTheme->scrollbarThumbForegroundColor = scrollbarThumbForeground;
+    m_completionTheme->selectedRowColor = selectedRow;
+    m_completionTheme->selectedRowForegroundColor = selectedRowForeground;
+    m_completionTheme->outlineColor = outline;
+    m_completionTheme->cornerRadius = cornerRadius;
+    m_completionTheme->searchButtonFill = searchButtonFill;
+    m_completionTheme->searchButtonCross = searchButtonCross;
     m_completion->setThemeColors(background,
                                  foreground,
                                  scrollbarThumb,

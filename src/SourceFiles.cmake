@@ -73,15 +73,15 @@ set(speedcrunch_WIDGET_SOURCES
     gui/dockliststyle.cpp
     gui/editor.cpp
     gui/editorappearance.cpp
-    gui/editorlayout.cpp
-    gui/editorhistory.cpp
-    gui/editorlivepreview.cpp
-    gui/editorime.cpp
-    gui/editorshortcuts.cpp
-    gui/editorinput.cpp
-    gui/editorutils.cpp
     gui/editorcompletion.cpp
     gui/editorcompletionpopup.cpp
+    gui/editorhistory.cpp
+    gui/editorime.cpp
+    gui/editorinput.cpp
+    gui/editorlayout.cpp
+    gui/editorlivepreview.cpp
+    gui/editorshortcuts.cpp
+    gui/editorutils.cpp
     gui/functiontooltiputils.cpp
     gui/historywidget.cpp
     gui/keybindings.cpp

@@ -5,23 +5,24 @@
 #ifndef GUI_EDITOR_H
 #define GUI_EDITOR_H
 
-#include "core/colorscheme.h"
-#include "core/sessionhistory.h"
-#include "gui/keybindings.h"
 
 #include <QColor>
+#include <QMap>
 #include <QPlainTextEdit>
-#include <QTextCharFormat>
 #include <memory>
-#include <optional>
 
+Q_MOC_INCLUDE("math/quantity.h")
+
+class ColorScheme;
 class ConstantCompletion;
+class Quantity;
+class QTextCharFormat;
+struct EditorCompletionTheme;
 class EditorCompletion;
 struct EditorLivePreview;
 struct EditorHistoryNavigation;
 class Evaluator;
 class Session;
-class CNumber;
 class SyntaxHighlighter;
 
 class QEvent;
@@ -199,17 +200,8 @@ private:
     QColor m_themePrimaryColor;
     QColor m_matchedParenthesisBackgroundColor;
     QColor m_matchedParenthesisForegroundColor;
-    QColor m_completionBackgroundColor;
-    QColor m_completionForegroundColor;
-    QColor m_completionScrollbarThumbColor;
-    QColor m_completionScrollbarThumbForegroundColor;
-    QColor m_completionSelectedRowColor;
-    QColor m_completionSelectedRowForegroundColor;
-    QColor m_completionOutlineColor;
-    QColor m_completionSearchButtonFill;
-    QColor m_completionSearchButtonCross;
-    int m_completionCornerRadius = 0;
-    std::optional<ColorScheme> m_themePreviewColorScheme;
+    std::unique_ptr<EditorCompletionTheme> m_completionTheme;
+    std::unique_ptr<ColorScheme> m_themePreviewColorScheme;
     bool m_usePrimaryOutline = false;
     std::unique_ptr<Session> m_ownedSession;
     Session* m_session;
