@@ -52,9 +52,15 @@ QString exportToFile(QAction* action, const QString& path)
         if (!dialog || !dialog->isVisible())
             return;
         driver.stop();
+        auto* fileNameEdit = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"));
+        if (!fileNameEdit) {
+            dialog->reject();
+            return;
+        }
         suffix = dialog->defaultSuffix();
-        dialog->selectFile(path);
-        QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
+        // QFileDialog::selectFile() skips the filename field when it has focus.
+        fileNameEdit->setText(path);
+        static_cast<QDialog*>(dialog)->accept();
     });
     driver.start(0);
     action->trigger();
