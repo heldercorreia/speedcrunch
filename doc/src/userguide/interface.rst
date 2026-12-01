@@ -317,8 +317,14 @@ The expression editor provides some advanced features:
     text follows the cursor, only the opening character is inserted.
 
 * Autocompletion
-    If you start typing a name (e.g. of a variable, function, or unit), a pop-up with matching names will appear below the editor, aligned with the start of
-    the name being completed. It appears above the editor when there is insufficient space below and shifts horizontally to stay on screen.
+    Type part of a variable, function, or unit name to see suggestions.
+    Autocomplete ignores case. With two or more characters, it can match
+    anywhere in a name. Names that start with what you typed come first.
+    Within each group, suggestions with matching case rank higher.
+
+    The popup appears below the editor, aligned with the start of the name
+    being completed. It appears above the editor when there is insufficient
+    space below and shifts horizontally to stay on screen.
     The list becomes shorter and scrollable when needed to avoid covering the editor.
     On Wayland with Qt 6.6 or later, the compositor chooses below or above according to the available screen space.
     With older Qt versions on Wayland, the list stays within the application window.

@@ -163,6 +163,9 @@ private:
     Q_DISABLE_COPY(Editor)
     friend class EditorCompletion;
 
+    enum class FragmentMatchMode { Autocomplete, ManualKeyword };
+    QStringList matchFragment(const QString& id, bool unitContext, FragmentMatchMode mode) const;
+
     bool m_isAutoCalcEnabled;
     bool m_inputEditInProgress = false;
     bool m_shouldBlockAutoCompletionOnce = false;
@@ -241,7 +244,7 @@ public:
                         const QColor& selectedRowForeground,
                         const QColor& outline,
                         int cornerRadius);
-    void showCompletion(const QStringList&);
+    void showCompletion(const QStringList& choices, const QString& fragment = QString());
 
 signals:
     void selectedCompletion(const QString&);

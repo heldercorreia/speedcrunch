@@ -254,6 +254,8 @@ private slots:
     void completion_popup_enter_respects_accept_with_enter();
     void enter_accepts_completion_for_names_and_units_data();
     void enter_accepts_completion_for_names_and_units();
+    void completion_popup_ranks_name_matches_data();
+    void completion_popup_ranks_name_matches();
     void enter_evaluates_without_completion_when_accept_with_enter_is_enabled();
     void completion_popup_arrow_keys_change_selection();
     void unit_completion_arrow_keys_scroll_selected_item_into_view();
@@ -5295,8 +5297,25 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units_data()
                 << QStringLiteral("entervar") << QStringLiteral("entervariable") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "user-function").constData())
                 << QStringLiteral("enterfun") << QStringLiteral("enterfunction()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "built-in-function-substring").constData())
+                << QStringLiteral("BRT") << QStringLiteral("cbrt()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "built-in-variable-case").constData())
+                << QStringLiteral("PI") << QString(UnicodeChars::Pi) << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "user-variable-substring").constData())
+                << QStringLiteral("TERVAR") << QStringLiteral("entervariable") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "user-function-substring").constData())
+                << QStringLiteral("TERFUN") << QStringLiteral("enterfunction()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "function-argument-substring").constData())
+                << QStringLiteral("f(initialRate)=TIAL") << QStringLiteral("f(initialRate)=initialRate")
+                << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "unit").constData())
                 << QStringLiteral("[met") << QStringLiteral("[m") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "pascal-exact").constData())
+                << QStringLiteral("[Pa") << QStringLiteral("[Pa") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "picoampere-exact").constData())
+                << QStringLiteral("[pA") << QStringLiteral("[pA") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "user-unit-substring").constData())
+                << QStringLiteral("[NTERUNIT") << QStringLiteral("[enterUnit") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "fuel-economy").constData())
                 << QStringLiteral("[mpg_i") << QStringLiteral("[mpg_imp") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "fuel-consumption").constData())
@@ -5317,6 +5336,7 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units()
     editor.evaluator()->setVariable(QStringLiteral("entervariable"), Quantity(42));
     editor.evaluator()->setUserFunction(UserFunction(
         QStringLiteral("enterfunction"), QStringList{QStringLiteral("x")}, QStringLiteral("x")));
+    editor.evaluator()->setUserUnit(UserUnit(QStringLiteral("enterUnit"), Units::metre()));
     editor.show();
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
     editor.setFocus();
@@ -5330,6 +5350,48 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units()
     QCOMPARE(editor.text(), expected);
     QCOMPARE(returnPressedSpy.count(), 0);
     QVERIFY(!popup->isVisible());
+}
+
+void TestEditorUi::completion_popup_ranks_name_matches_data()
+{
+    QTest::addColumn<QString>("input");
+    QTest::addColumn<QStringList>("expected");
+    const QStringList prefixes{QStringLiteral("rate"), QStringLiteral("rate_limit"),
+                               QStringLiteral("Rate")};
+    QTest::newRow("one-letter") << QStringLiteral("r") << prefixes;
+    QTest::newRow("whole-name") << QStringLiteral("rate")
+        << (prefixes + QStringList{QStringLiteral("hourly_rate"), QStringLiteral("AnnualRate")});
+}
+
+void TestEditorUi::completion_popup_ranks_name_matches()
+{
+    QFETCH(QString, input);
+    QFETCH(QStringList, expected);
+    Settings::instance()->autoCompletionBuiltInFunctions = false;
+    Settings::instance()->autoCompletionBuiltInVariables = false;
+    Editor editor;
+    for (const QString& name : {QStringLiteral("AnnualRate"), QStringLiteral("hourly_rate"),
+                                QStringLiteral("Rate"), QStringLiteral("rate_limit"),
+                                QStringLiteral("rate")}) {
+        editor.evaluator()->setVariable(name, Quantity(1));
+    }
+
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    editor.setFocus();
+    editor.setText(input);
+    editor.setCursorPosition(input.size());
+    QVERIFY(QMetaObject::invokeMethod(&editor, "triggerAutoComplete", Qt::DirectConnection));
+    QTreeWidget* popup = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((popup = s_completionPopupTree()) != nullptr, 1000);
+    QCOMPARE(popup->topLevelItemCount(), expected.size());
+    for (int i = 0; i < expected.size(); ++i)
+        QCOMPARE(popup->topLevelItem(i)->text(1), expected.at(i));
+    QCOMPARE(popup->currentItem(), popup->topLevelItem(0));
+
+    QTest::keyClick(&editor, Qt::Key_End);
+    QTest::keyClick(&editor, Qt::Key_Tab);
+    QCOMPARE(editor.text(), expected.last());
 }
 
 void TestEditorUi::enter_evaluates_without_completion_when_accept_with_enter_is_enabled()

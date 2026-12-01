@@ -49,13 +49,14 @@
 #include <QPaintEvent>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QSignalBlocker>
-#include <QRegularExpression>
+#include <QStringView>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
@@ -71,6 +72,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 constexpr int kEditorOuterLeft = UiConfig::ModernEditorHorizontalMargin;
 constexpr int kEditorOuterTop = UiConfig::ModernEditorTopMargin;
@@ -1998,17 +2000,68 @@ void Editor::doMatchingRight()
 }
 
 
-// Matches a list of built-in functions, units and variables to a fragment.
+namespace {
+
+enum class CompletionMatch {
+    Exact,
+    Prefix,
+    PrefixIgnoringCase,
+    Substring,
+    SubstringIgnoringCase,
+    None,
+};
+
+bool matchesCompletionPrefix(QStringView name, QStringView fragment, bool unitContext,
+                             Qt::CaseSensitivity sensitivity)
+{
+    if (name.startsWith(fragment, sensitivity))
+        return true;
+
+    // Let users type 'u' for a leading micro sign in units.
+    return unitContext && name.startsWith(UnicodeChars::MicroSign)
+        && fragment.startsWith(QLatin1String("u"), sensitivity)
+        && name.sliced(1).startsWith(fragment.sliced(1), sensitivity);
+}
+
+CompletionMatch completionMatch(QStringView name, QStringView fragment, bool unitContext)
+{
+    if (name == fragment)
+        return CompletionMatch::Exact;
+    if (matchesCompletionPrefix(name, fragment, unitContext, Qt::CaseSensitive))
+        return CompletionMatch::Prefix;
+    if (matchesCompletionPrefix(name, fragment, unitContext, Qt::CaseInsensitive))
+        return CompletionMatch::PrefixIgnoringCase;
+    if (fragment.size() < 2)
+        return CompletionMatch::None;
+    if (name.contains(fragment, Qt::CaseSensitive))
+        return CompletionMatch::Substring;
+    if (name.contains(fragment, Qt::CaseInsensitive))
+        return CompletionMatch::SubstringIgnoringCase;
+    return CompletionMatch::None;
+}
+
+}
+
 QStringList Editor::matchFragment(const QString& id, bool unitContext) const
 {
+    return matchFragment(id, unitContext, FragmentMatchMode::Autocomplete);
+}
+
+QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentMatchMode mode) const
+{
     const Settings* settings = Settings::instance();
+    const auto nameMatches = [&](const QString& name) {
+        if (mode == FragmentMatchMode::ManualKeyword)
+            return matchesCompletionPrefix(name, id, unitContext, Qt::CaseSensitive);
+        return completionMatch(name, id, unitContext) != CompletionMatch::None;
+    };
 
     QStringList choices;
 
     if (!unitContext && settings->autoCompletionBuiltInFunctions) {
         const auto fnames = FunctionRepo::instance()->getListedIdentifiers();
         for (int i = 0; i < fnames.count(); ++i) {
-            if (fnames.at(i).startsWith(id, Qt::CaseSensitive)) {
+            if (nameMatches(fnames.at(i))) {
                 QString str = fnames.at(i);
                 Function* f = FunctionRepo::instance()->find(str);
                 if (f)
@@ -2020,24 +2073,11 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext) const
     }
 
     if (unitContext) {
-        const auto unitNameMatchesFragment = [&id](const QString& unitName) -> bool {
-            if (unitName.startsWith(id, Qt::CaseSensitive))
-                return true;
-
-            // Treat ASCII 'u' as a typing-friendly alias for leading micro sign.
-            if (id.isEmpty()
-                || id.at(0) != QLatin1Char('u')
-                || !unitName.startsWith(UnicodeChars::MicroSign))
-                return false;
-
-            return unitName.mid(1).startsWith(id.mid(1), Qt::CaseSensitive);
-        };
-
         QStringList unitChoices;
         QSet<QString> seenUnitNames;
         const QStringList allUnits = m_evaluator->allUnitIdentifiers();
         for (const QString& unitName : allUnits) {
-            if (!unitNameMatchesFragment(unitName))
+            if (!nameMatches(unitName))
                 continue;
             // Keep parsing support for ASCII microarcsecond alias, but avoid
             // showing it in completion where the preferred symbol is "µas".
@@ -2079,7 +2119,7 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext) const
         if (!includeVariable)
             continue;
 
-        if (variable.identifier().startsWith(id, Qt::CaseSensitive)) {
+        if (nameMatches(variable.identifier())) {
             const QString completionIdentifier = variable.identifier();
             if (seenVariableCompletionIds.contains(completionIdentifier))
                 continue;
@@ -2103,7 +2143,7 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext) const
         QStringList ufchoices;
         auto userFunctions = m_evaluator->getUserFunctions();
         for (int i = 0; i < userFunctions.count(); ++i) {
-            if (userFunctions.at(i).name().startsWith(id, Qt::CaseSensitive)) {
+            if (nameMatches(userFunctions.at(i).name())) {
                 const QString description = userFunctions.at(i).description().trimmed().isEmpty()
                     ? tr("User function")
                     : userFunctions.at(i).description().trimmed();
@@ -2135,7 +2175,8 @@ QString Editor::getKeyword() const
             continue;
         if (token.isIdentifier() || token.isUnitIdentifier()) {
             const QString tokenText = token.text();
-            const auto matches = matchFragment(tokenText, unitContextAtCursor);
+            const auto matches = matchFragment(tokenText, unitContextAtCursor,
+                                               FragmentMatchMode::ManualKeyword);
 
             // Prefer an exact identifier match under cursor; prefix matches
             // are only a fallback for partial identifiers.
@@ -2215,7 +2256,7 @@ void Editor::triggerAutoComplete()
 
     // If we are assigning a user function, find matches in its arguments names
     // and replace variables names that collide.
-    if (m_evaluator->isUserFunctionAssign()) {
+    if (!unitContext && m_evaluator->isUserFunctionAssign()) {
         for (int i=2; i<tokens.size(); ++i) {
             if (tokens[i].asOperator() == Token::ListSeparator)
                 continue;
@@ -2223,8 +2264,8 @@ void Editor::triggerAutoComplete()
                 && tokens[i].text() == QString(MathDsl::GroupEnd))
                 break;
             if (tokens[i].isIdentifier()) {
-                auto arg = tokens[i].text();
-                if (!arg.startsWith(id, Qt::CaseSensitive))
+                const QString arg = tokens[i].text();
+                if (completionMatch(arg, id, false) == CompletionMatch::None)
                     continue;
                 for (int j = 0; j < choices.size(); ++j) {
                     if (choices[j].split(":")[0] == arg) {
@@ -2247,7 +2288,7 @@ void Editor::triggerAutoComplete()
             return;
 
     // Present the user with completion choices.
-    m_completion->showCompletion(choices);
+    m_completion->showCompletion(choices, id);
 }
 
 void Editor::autoComplete(const QString& item)
@@ -5035,7 +5076,7 @@ void EditorCompletion::doneCompletion()
     restoreEditorFocus();
 }
 
-void EditorCompletion::showCompletion(const QStringList& choices)
+void EditorCompletion::showCompletion(const QStringList& choices, const QString& fragment)
 {
     if (!choices.count())
         return;
@@ -5052,15 +5093,35 @@ void EditorCompletion::showCompletion(const QStringList& choices)
         m_editor->textCursor().position());
     m_popup->setColumnHidden(0, unitContextAtCursor);
 
-    QFont markerFont = m_popup->font();
-    markerFont.setItalic(true);
-    for (int i = 0; i < choices.count(); ++i) {
-        const auto pair = choices.at(i).split(':');
-        if (pair.count() < 2)
+    struct Choice {
+        QString identifier;
+        QString description;
+        CompletionMatch match;
+    };
+    QList<Choice> rankedChoices;
+    rankedChoices.reserve(choices.size());
+    for (const QString& choice : choices) {
+        const qsizetype separator = choice.indexOf(QLatin1Char(':'));
+        if (separator < 0)
             continue;
 
-        const auto identifier = pair.at(0);
-        const auto description = pair.mid(1).join(":");
+        const QString identifier = choice.left(separator);
+        rankedChoices.append(Choice{identifier, choice.mid(separator + 1),
+                                  completionMatch(identifier, fragment, unitContextAtCursor)});
+    }
+    std::stable_sort(rankedChoices.begin(), rankedChoices.end(), [](const Choice& a, const Choice& b) {
+        if (a.match != b.match)
+            return a.match < b.match;
+        const int byName = a.identifier.localeAwareCompare(b.identifier);
+        if (byName != 0)
+            return byName < 0;
+        return a.description.localeAwareCompare(b.description) < 0;
+    });
+
+    QFont markerFont = m_popup->font();
+    markerFont.setItalic(true);
+    for (const Choice& choice : std::as_const(rankedChoices)) {
+        const QString& identifier = choice.identifier;
         QString typeSymbol;
         if (!unitContextAtCursor) {
             typeSymbol = QStringLiteral("x");
@@ -5074,7 +5135,7 @@ void EditorCompletion::showCompletion(const QStringList& choices)
         }
 
         QStringList columns;
-        columns << typeSymbol << identifier << description;
+        columns << typeSymbol << identifier << choice.description;
         QTreeWidgetItem* item = new QTreeWidgetItem(m_popup, columns);
 
         if (item && m_editor->layoutDirection() == Qt::RightToLeft)
@@ -5085,9 +5146,7 @@ void EditorCompletion::showCompletion(const QStringList& choices)
         item->setFont(0, markerFont);
     }
 
-    m_popup->sortItems(2, Qt::AscendingOrder);
-    m_popup->sortItems(1, Qt::AscendingOrder);
-    m_popup->setCurrentItem(m_popup->topLevelItem(0));
+    m_popup->setCurrentItem(m_popup->topLevelItem(0), unitContextAtCursor ? 1 : 0);
 
     // Size of the pop-up.
     if (!unitContextAtCursor) {
@@ -5101,7 +5160,7 @@ void EditorCompletion::showCompletion(const QStringList& choices)
 
     const int maxVisibleItems = 8;
     const int height =
-        m_popup->sizeHintForRow(0) * qMin(maxVisibleItems, choices.count()) + 3;
+        m_popup->sizeHintForRow(0) * qMin(maxVisibleItems, rankedChoices.size()) + 3;
     const int width = (unitContextAtCursor ? 0 : m_popup->columnWidth(0))
                       + m_popup->columnWidth(1)
                       + m_popup->columnWidth(2) + 1;
