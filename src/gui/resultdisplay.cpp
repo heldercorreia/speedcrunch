@@ -356,11 +356,13 @@ QString formattedExpressionForDisplay(const HistoryEntry& entry, const Evaluator
 }
 
 QString simplifiedExpressionLineForDisplay(const HistoryEntry& entry, const Evaluator* evaluator,
-                                          const QStringList& renderedLines)
+                                          const QStringList& renderedLines,
+                                          bool checkAllResultFormats = false)
 {
     // Every successful calculation has a numeric result. A single saved output
     // row therefore cannot be a separate simplified expression.
-    if (!Settings::instance()->simplifyResultExpressions || renderedLines.size() < 3)
+    if (renderedLines.size() < 3
+        || (!checkAllResultFormats && !Settings::instance()->simplifyResultExpressions))
         return QString();
 
     const QString interpreted = entry.interpretedExpr().section(MathDsl::CommentSep, 0, 0);
@@ -403,10 +405,11 @@ QString simplifiedExpressionLineForDisplay(const HistoryEntry& entry, const Eval
     if (candidate.indexOf(MathDsl::Equals, 2) >= 0)
         return candidate;
     // An exact alternative can move ahead of a rounded primary result.
-    const bool hasApproximateLine = std::any_of(renderedLines.cbegin() + 2, renderedLines.cend(),
-        [](const QString& line) { return line.startsWith(MathDsl::Approximate); });
+    const bool matchAllResults = checkAllResultFormats
+        || std::any_of(renderedLines.cbegin() + 2, renderedLines.cend(),
+            [](const QString& line) { return line.startsWith(MathDsl::Approximate); });
     const Quantity value = entry.result();
-    if (!hasApproximateLine && !value.isCollection() && value.isDimensionless()
+    if (!matchAllResults && !value.isCollection() && value.isDimensionless()
         && value.unitName().isEmpty() && value.numericValue().imag.isZero()) {
         static const QSet<QString> resultIdentifiers {
             QStringLiteral("i"), QStringLiteral("j"), QStringLiteral("e"),
@@ -424,7 +427,7 @@ QString simplifiedExpressionLineForDisplay(const HistoryEntry& entry, const Eval
         }
     }
     const QStringList results = formatResultLines(entry, evaluator,
-        hasApproximateLine ? HistoryResultMatch::All : HistoryResultMatch::Primary);
+        matchAllResults ? HistoryResultMatch::All : HistoryResultMatch::Primary);
     if (results.contains(candidate))
         return QString();
     // Digit grouping and decimal separators are application preferences, not
@@ -464,8 +467,17 @@ QStringList renderedHistoryLinesForDisplay(const HistoryEntry& entry, const Eval
         QStringList lines = entry.renderedLines();
         if (Settings::instance()->automaticInputAdjustments && !entry.adjustedExpressionLine().isEmpty())
             lines.first() = entry.adjustedExpressionLine();
-        if (lines.size() > 2)
+        if (lines.size() > 2) {
             ResultLineFormatUtils::putExactResultLinesFirst(lines, 1);
+            const QString interpreted = entry.interpretedExpr();
+            const QString expression = interpreted.isEmpty() ? entry.expr() : interpreted;
+            // A user function's definition may have changed since this calculation.
+            if (expression.contains(QLatin1String("rand"), Qt::CaseInsensitive)
+                && Evaluator::expressionUsesRandomFunction(expression)
+                && !simplifiedExpressionLineForDisplay(entry, evaluator, lines, true).isEmpty()) {
+                lines.removeAt(1);
+            }
+        }
         return lines;
     }
 

@@ -719,6 +719,9 @@ inline QString simplifiedExpressionLineForDisplay(const QString& commentedInterp
 
     const QString interpretedExpression = commentedInterpretedExpression.section(MathDsl::CommentSep, 0, 0);
     const QString sourceExpression = commentedSourceExpression.section(MathDsl::CommentSep, 0, 0);
+    const QString& expression = interpretedExpression.isEmpty() ? sourceExpression : interpretedExpression;
+    if (Evaluator::expressionUsesRandomFunction(expression, evaluator))
+        return QString();
 
     auto splitConversionSides = [](const QString& expression,
                                    QString* leftOut,

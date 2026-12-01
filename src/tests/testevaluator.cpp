@@ -13648,6 +13648,70 @@ void test_interpreted_quotient_simplification()
     }
 }
 
+void test_random_result_simplification()
+{
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "hide simplification for rand",
+        QStringLiteral("2*rand()+3*rand()"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "hide simplification for randint",
+        QStringLiteral("2*randint(23)+3*randint(23)"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "hide simplification for a nested random call",
+        QStringLiteral("2*cos(RAND ())+3*cos(RAND ())"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "keep simplification when rand is only in a comment",
+        QStringLiteral("2*cos(pi)+3*cos(pi) ? rand()"), false);
+
+    CHECK_USERFUNC_SET("random_roll()=randint(23)");
+    CHECK_USERFUNC_SET("wrapped_roll()=random_roll()");
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "hide simplification for a user function that calls randint",
+        QStringLiteral("2*wrapped_roll()+3*wrapped_roll()"), true);
+    eval->unsetUserFunction(QStringLiteral("wrapped_roll"));
+    eval->unsetUserFunction(QStringLiteral("random_roll"));
+
+    CHECK_USERFUNC_SET("rand_total(x)=x");
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "keep simplification for a similarly named user function",
+        QStringLiteral("2*rand_total(2)+3*rand_total(2)"), false);
+    eval->unsetUserFunction(QStringLiteral("rand_total"));
+
+    Settings* settings = Settings::instance();
+    const QScopedValueRollback<bool> simplify(settings->simplifyResultExpressions, false);
+    const QString expression = QStringLiteral("2 · randint(23) + 3 · randint(23)");
+    const QString result = QStringLiteral("= 92");
+    EvaluationContext context;
+    context.extras.append({'e', -1, ComplexForm::Default});
+    const QStringList expectedLines = {expression, result, QStringLiteral("= 9.2e1")};
+    QStringList savedLines = expectedLines;
+    savedLines.insert(1, QStringLiteral("= 5 · randint(23)"));
+    HistoryEntry entry(expression, Quantity(92), expression, context);
+    entry.setRenderedLines(savedLines);
+
+    Session session;
+    session.addHistoryEntry(entry);
+    ResultDisplay display;
+    display.setSession(&session);
+    display.setInlineResults(false);
+
+    ++eval_total_tests;
+    const QString expected = expectedLines.join(QLatin1Char('\n'));
+    DisplayErrorOnMismatch(__FILE__, __LINE__, "hide a saved random simplification",
+                           display.toPlainText().trimmed().toStdString(), qPrintable(expected),
+                           eval_failed_tests, eval_new_failed_tests);
+
+    entry.setRenderedLines(expectedLines);
+    session.clearHistory();
+    session.addHistoryEntry(entry);
+    display.refresh();
+
+    ++eval_total_tests;
+    DisplayErrorOnMismatch(__FILE__, __LINE__, "keep numeric formats in saved random results",
+                           display.toPlainText().trimmed().toStdString(), qPrintable(expected),
+                           eval_failed_tests, eval_new_failed_tests);
+}
+
 void test_non_informative_numeric_simplified_row_suppression()
 {
     checkSuppressSimplifiedExpressionLine(
@@ -14444,6 +14508,7 @@ int main(int argc, char* argv[])
     test_result_display_compacts_bracketed_degree_inside_trig_call();
     test_trig_symbolic_fraction_half();
     test_interpreted_quotient_simplification();
+    test_random_result_simplification();
     test_non_informative_numeric_simplified_row_suppression();
 
     test_angle_mode(settings);

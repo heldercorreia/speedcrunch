@@ -134,6 +134,7 @@ public:
     static QString formatIntegerPowersForDisplay(const QString&);
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&);
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&, const Evaluator*);
+    static bool expressionUsesRandomFunction(const QString&, const Evaluator* = nullptr);
     static QString fixNumberRadix(const QString&);
     static QString expandSuperscriptPowers(const QString&);
     static QString expandListBraces(const QString&);

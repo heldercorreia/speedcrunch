@@ -4019,6 +4019,58 @@ static QString simplifyRepeatedMultiplicativeBasesForDisplay(const QString& expr
     return simplified.isEmpty() ? expression : simplified;
 }
 
+static Tokens scanInterpretedExpression(const QString& text)
+{
+    // Interpreted expressions use ungrouped dot-decimal numbers.
+    Settings* settings = Settings::instance();
+    const auto previousStyle = settings->numberFormatStyle;
+    char previousRadix = 0;
+    if (settings->isRadixCharacterBoth()) {
+        previousRadix = MathDsl::MulOpAl1.toLatin1();
+    } else if (!settings->isRadixCharacterAuto()) {
+        previousRadix = settings->radixCharacter();
+    }
+
+    settings->numberFormatStyle = Settings::NumberFormatNoGroupingDot;
+    settings->setRadixCharacter(MathDsl::MulOpAl1.toLatin1());
+    const Tokens tokens = Evaluator::instance()->scan(text);
+    settings->numberFormatStyle = previousStyle;
+    settings->setRadixCharacter(previousRadix);
+    return tokens;
+}
+
+bool Evaluator::expressionUsesRandomFunction(const QString& expression, const Evaluator* evaluator)
+{
+    if (!expression.contains(MathDsl::GroupStart))
+        return false;
+
+    const QString openParenthesis(MathDsl::GroupStart);
+    const FunctionRepo* functions = FunctionRepo::instance();
+    QSet<QString> checkedFunctions;
+    QStringList pendingExpressions{expression};
+    while (!pendingExpressions.isEmpty()) {
+        const Tokens tokens = scanInterpretedExpression(pendingExpressions.takeLast());
+        for (qsizetype i = 1; i < tokens.size(); ++i) {
+            const Token& name = tokens.at(i - 1);
+            if (!name.isIdentifier() || tokens.at(i).text() != openParenthesis)
+                continue;
+
+            const QString identifier = name.text();
+            if (const Function* function = functions->find(identifier)) {
+                if (function->domainType() == FunctionDomain::Random)
+                    return true;
+            } else if (evaluator && !checkedFunctions.contains(identifier)) {
+                if (const UserFunction* function = evaluator->getUserFunction(identifier)) {
+                    checkedFunctions.insert(identifier);
+                    const QString body = function->interpretedExpression();
+                    pendingExpressions.append(body.isEmpty() ? function->expression() : body);
+                }
+            }
+        }
+    }
+    return false;
+}
+
 static QString formatInterpretedExpressionForDisplayImpl(const QString& expression,
                                                          bool simplifyRepeatedMultiplicativeBases,
                                                          const Evaluator* evaluator)
@@ -4096,28 +4148,7 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
              && !expressionPrefix.contains(MathDsl::UnitEnd))
             || hasTrigFunction);
 
-    auto scanForDisplay = [](const QString& text) {
-        // Interpreted expressions already use ungrouped dot-decimal numbers.
-        // Scan with that format so a comma-decimal display cannot reinterpret
-        // an internal value such as 0.123 as the grouped integer 0123.
-        Settings* settings = Settings::instance();
-        const auto previousStyle = settings->numberFormatStyle;
-        char previousRadix = 0;
-        if (settings->isRadixCharacterBoth()) {
-            previousRadix = MathDsl::MulOpAl1.toLatin1();
-        } else if (!settings->isRadixCharacterAuto()) {
-            previousRadix = settings->radixCharacter();
-        }
-
-        settings->numberFormatStyle = Settings::NumberFormatNoGroupingDot;
-        settings->setRadixCharacter(MathDsl::MulOpAl1.toLatin1());
-        const Tokens tokens = Evaluator::instance()->scan(text);
-        settings->numberFormatStyle = previousStyle;
-        settings->setRadixCharacter(previousRadix);
-        return tokens;
-    };
-
-    const Tokens scannedTokens = scanForDisplay(expressionPrefix);
+    const Tokens scannedTokens = scanInterpretedExpression(expressionPrefix);
     if (!scannedTokens.valid() || scannedTokens.isEmpty())
         return expressionPrefix + commentSuffix;
     auto isKnownUnitIdentifier = [](const QString& tokenText) {
@@ -4136,7 +4167,7 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
 
     const QString groupedExpression =
         groupHighPrecedenceAdditiveTermsForDisplay(expressionPrefix, scannedTokens);
-    const Tokens groupedTokens = scanForDisplay(groupedExpression);
+    const Tokens groupedTokens = scanInterpretedExpression(groupedExpression);
     if (!groupedTokens.valid() || groupedTokens.isEmpty())
         return groupedExpression + commentSuffix;
 
@@ -4335,7 +4366,7 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
     } else {
         displayExpression = groupedExpression;
     }
-    const Tokens tokens = scanForDisplay(displayExpression);
+    const Tokens tokens = scanInterpretedExpression(displayExpression);
     if (!tokens.valid() || tokens.isEmpty())
         return displayExpression + commentSuffix;
     bool hasUnitIdentifierTokenInDisplay = false;
@@ -4858,32 +4889,13 @@ QString Evaluator::simplifyInterpretedExpression(const QString& expression)
             return expressionPrefix;
     }
 
-    auto scanForDisplay = [](const QString& text) {
-        // Simplification also scans internal, ungrouped dot-decimal text.
-        Settings* settings = Settings::instance();
-        const auto previousStyle = settings->numberFormatStyle;
-        char previousRadix = 0;
-        if (settings->isRadixCharacterBoth()) {
-            previousRadix = MathDsl::MulOpAl1.toLatin1();
-        } else if (!settings->isRadixCharacterAuto()) {
-            previousRadix = settings->radixCharacter();
-        }
-
-        settings->numberFormatStyle = Settings::NumberFormatNoGroupingDot;
-        settings->setRadixCharacter(MathDsl::MulOpAl1.toLatin1());
-        const Tokens tokens = Evaluator::instance()->scan(text);
-        settings->numberFormatStyle = previousStyle;
-        settings->setRadixCharacter(previousRadix);
-        return tokens;
-    };
-
-    const Tokens scannedTokens = scanForDisplay(expressionPrefix);
+    const Tokens scannedTokens = scanInterpretedExpression(expressionPrefix);
     if (!scannedTokens.valid() || scannedTokens.isEmpty())
         return expressionPrefix;
 
     const QString groupedExpression =
         groupHighPrecedenceAdditiveTermsForDisplay(expressionPrefix, scannedTokens);
-    const Tokens groupedTokens = scanForDisplay(groupedExpression);
+    const Tokens groupedTokens = scanInterpretedExpression(groupedExpression);
     if (!groupedTokens.valid() || groupedTokens.isEmpty())
         return groupedExpression;
 
@@ -4926,7 +4938,7 @@ QString Evaluator::simplifyInterpretedExpression(const QString& expression)
     } while (changed);
 
     if (normalized != simplifiedExpression) {
-        const Tokens normalizedTokens = scanForDisplay(normalized);
+        const Tokens normalizedTokens = scanInterpretedExpression(normalized);
         if (normalizedTokens.valid() && !normalizedTokens.isEmpty())
             simplifiedExpression = simplifyRepeatedMultiplicativeBasesForDisplay(normalized, normalizedTokens);
         else
