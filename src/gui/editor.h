@@ -157,6 +157,9 @@ protected:
 
 private:
     Q_DISABLE_COPY(Editor)
+
+    bool dispatchKeyShortcut(QKeyEvent* event);
+    bool dispatchNavigationKey(QKeyEvent* event);
     friend class EditorCompletion;
 
     enum class FragmentMatchMode { Autocomplete, ManualKeyword };
