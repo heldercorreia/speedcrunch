@@ -214,6 +214,7 @@ private:
     std::unique_ptr<Session> m_ownedSession;
     Session* m_session;
 
+    void configureEditorLayout();
     void updateHeightForWrappedText();
     void updateAppearance();
     void updateHeightAndEnsureCursorVisible();
