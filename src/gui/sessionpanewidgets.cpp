@@ -1103,6 +1103,16 @@ using SessionPaneWidgets::PaneDropZone;
 using SessionPaneWidgets::SessionPane;
 using SessionPaneWidgets::paneWidgetForDisplay;
 
+static void saveMovingSessionDraft(ResultDisplay* display, Session* session)
+{
+    if (session == nullptr || display->session() != session)
+        return;
+
+    QWidget* pane = display->parentWidget();
+    if (Editor* editor = pane ? pane->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr)
+        session->setEditorText(editor->text());
+}
+
 void MainWindow::detachSessionTab(QTabBar* tabBar, const QString& sessionName, const QPoint& globalPos)
 {
     if (sessionName.isEmpty())
@@ -1113,15 +1123,17 @@ void MainWindow::detachSessionTab(QTabBar* tabBar, const QString& sessionName, c
     if (!m_workspace->paneSessionNames(sourceDisplay).contains(sessionName, Qt::CaseInsensitive))
         return;
 
+    Session* sourceSession = m_workspace->loadedSessions.value(sessionName, nullptr);
+    if (sourceSession == nullptr)
+        return;
+    saveMovingSessionDraft(sourceDisplay, sourceSession);
+
     const QString previousLayoutJson = m_settings->sessionLayoutJson;
     m_settings->sessionLayoutJson.clear();
     MainWindow* detachedWindow = new MainWindow(false);
     m_settings->sessionLayoutJson = previousLayoutJson;
     detachedWindow->show();
     detachedWindow->move(globalPos - QPoint(detachedWindow->width() / 4, 18));
-    Session* sourceSession = m_workspace->loadedSessions.value(sessionName, nullptr);
-    if (sourceSession == nullptr)
-        return;
 
     const QStringList detachedNames = detachedWindow->m_workspace->loadedSessions.keys();
     for (const QString& name : detachedNames) {
@@ -1198,6 +1210,7 @@ void MainWindow::moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, co
         if (sourceSession == nullptr)
             return;
 
+        saveMovingSessionDraft(sourceDisplay, sourceSession);
         Session* movedSession = new Session(*sourceSession);
         movedSession->setName(name);
         m_workspace->loadedSessions.insert(name, movedSession);
@@ -1206,7 +1219,6 @@ void MainWindow::moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, co
         if (!targetNames.contains(name, Qt::CaseInsensitive))
             targetNames.insert(qBound(0, targetIndex, targetNames.size()), name);
         m_workspace->paneTabs.insert(targetDisplay, targetNames);
-        m_workspace->currentTabs.insert(targetDisplay, name);
         m_workspace->switchPaneToSession(targetDisplay, name);
 
         sourceWindow->removeSessionTabFromPane(sourceDisplay, name, true);
@@ -1246,6 +1258,7 @@ void MainWindow::moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, co
         return;
     }
 
+    saveMovingSessionDraft(sourceDisplay, m_workspace->loadedSessions.value(name, nullptr));
     sourceNames.removeAll(name);
     if (!targetNames.contains(name, Qt::CaseInsensitive))
         targetNames.insert(qBound(0, targetIndex, targetNames.size()), name);
@@ -1253,7 +1266,6 @@ void MainWindow::moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, co
     if (sourceNames.isEmpty()) {
         if (m_workspace->splitPaneDisplays().size() > 1) {
             m_workspace->paneTabs.insert(targetDisplay, targetNames);
-            m_workspace->currentTabs.insert(targetDisplay, name);
             removePaneForDisplay(sourceDisplay);
             m_workspace->switchPaneToSession(targetDisplay, name);
             updatePaneLoadedSessionCounts();
@@ -1284,7 +1296,6 @@ void MainWindow::moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, co
         }
     }
     m_workspace->paneTabs.insert(targetDisplay, targetNames);
-    m_workspace->currentTabs.insert(targetDisplay, name);
 
     m_workspace->switchPaneToSession(targetDisplay, name);
     updatePaneLoadedSessionCounts();
@@ -1351,11 +1362,11 @@ void MainWindow::moveSessionTabToPane(QTabBar* sourceTabBar, ResultDisplay* targ
             return;
         }
         {
+            saveMovingSessionDraft(sourceDisplay, m_workspace->loadedSessions.value(name, nullptr));
             QStringList targetNames = m_workspace->paneSessionNames(targetDisplay);
             if (!targetNames.contains(name, Qt::CaseInsensitive))
                 targetNames.append(name);
             m_workspace->paneTabs.insert(targetDisplay, targetNames);
-            m_workspace->currentTabs.insert(targetDisplay, name);
             removeSessionTabFromPane(sourceDisplay, name, true);
             m_workspace->switchPaneToSession(targetDisplay, name);
             updatePaneLoadedSessionCounts();
@@ -1406,6 +1417,8 @@ void MainWindow::splitPaneWithSession(QTabBar* sourceTabBar, ResultDisplay* targ
     const int activeSize = activeIndex < parentSizesBefore.size()
         ? parentSizesBefore.at(activeIndex)
         : qMax(1, orientation == Qt::Horizontal ? activePane->width() : activePane->height());
+
+    saveMovingSessionDraft(sourceDisplay, session);
 
     ResultDisplay* display = new ResultDisplay();
     display->setFrameStyle(QFrame::NoFrame);

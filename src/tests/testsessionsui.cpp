@@ -4355,6 +4355,8 @@ void TestSessionsUi::session_tab_drop_moves_history_to_other_window()
     sourceEditor->setText(QStringLiteral("2+3"));
     QTest::keyClick(sourceEditor, Qt::Key_Return);
     QTRY_COMPARE(sourceDisplay->session()->historySize(), 1);
+    const QString draft = QStringLiteral("1234");
+    sourceEditor->setText(draft);
 
     MainWindow target(false);
     target.show();
@@ -4380,6 +4382,14 @@ void TestSessionsUi::session_tab_drop_moves_history_to_other_window()
     QCOMPARE(targetTabs->tabText(targetTabs->currentIndex()), movedName);
     QCOMPARE(targetDisplay->session()->name(), movedName);
     QCOMPARE(targetDisplay->session()->historySize(), 1);
+    Editor* targetEditor = editorForDisplay(targetDisplay);
+    QVERIFY(targetEditor);
+    QCOMPARE(targetEditor->text(), draft);
+    QVERIFY(QMetaObject::invokeMethod(targetEditor, "historyBack"));
+    QCOMPARE(targetEditor->text(), Editor::historyExpressionForInput(
+        targetDisplay->session()->peekHistoryEntry(0).expr()));
+    QVERIFY(QMetaObject::invokeMethod(targetEditor, "historyForward"));
+    QCOMPARE(targetEditor->text(), draft);
 }
 
 int main(int argc, char** argv)
