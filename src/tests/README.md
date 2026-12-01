@@ -85,5 +85,10 @@ sources and resources once in the `mainwindowuitest` object library, then
 links them into each executable. The object library carries the
 `SPEEDCRUNCH_UI_TEST` definition to each suite.
 
-When adding a component suite, register it in CMake's `mainwindow_ui_tests`
-list.
+When adding a component suite, add the target to `mainwindow_ui_tests` in
+`src/CMakeLists.txt` and register it in `UiTestGroups.cmake`. Use Cocoa for cases
+that depend on desktop focus, the native clipboard, window management, or
+native styles. In a mixed suite, name the offscreen functions in
+`UiTestGroups.cmake`. Qt Test runs all data rows of each selected function.
+Run both modes and compare the results by function and data row before moving
+existing coverage offscreen.

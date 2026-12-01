@@ -59,6 +59,7 @@ Workload workload;
 QString stylePreset;
 QString uiLanguage;
 QString reportPath;
+bool captureScreenshot = true;
 constexpr int startupRuns = 10;
 // Keep the fixture usable on the 1024x686 macOS CI display, including its
 // menu bar and window frame. Use the same layout on larger local displays.
@@ -529,22 +530,24 @@ void StartupLoadTest::watch(MainWindow& window)
         };
         const bool summaryWritten = writeFile(outputPath(QStringLiteral(".json")),
                                               QJsonDocument(summary).toJson());
-        const bool screenshotWritten = window.grab().save(outputPath(QStringLiteral(".png")));
+        const bool screenshotWritten = (!captureScreenshot && error.isEmpty())
+            || window.grab().save(outputPath(QStringLiteral(".png")));
         qInfo().noquote() << counts;
         qInfo("Elapsed from main(): %.3f ms. Report: %s", snapshot.elapsedNs / 1e6, qPrintable(reportPath));
         QCoreApplication::exit(error.isEmpty() && reportWritten && summaryWritten && screenshotWritten ? 0 : 1);
     });
-    poll->start(100);
+    poll->start(25);
 }
 
 int main(int argc, char* argv[])
 {
     // The child must enter main.cpp before constructing any Qt application.
-    if (argc == 5 && QByteArray(argv[1]) == "--startup-load-child") {
+    if (argc == 6 && QByteArray(argv[1]) == "--startup-load-child") {
         const QString name = QString::fromLocal8Bit(argv[2]);
         if (!selectScenario(name, QString::fromLocal8Bit(argv[3])))
             return 1;
         reportPath = QString::fromLocal8Bit(argv[4]);
+        captureScreenshot = QByteArray(argv[5]) == "screenshot";
         if (qEnvironmentVariableIsEmpty("SPEEDCRUNCH_UI_TEST_STORAGE"))
             return 1;
         return startupLoadApplicationMain(argc, argv);
@@ -561,6 +564,9 @@ int main(int argc, char* argv[])
     parser.addOption({QStringLiteral("report"), QStringLiteral("Diagnostic report path"), QStringLiteral("path")});
     parser.addOption({QStringLiteral("language"), QStringLiteral("UI language code, such as zh_TW (default: system)"),
                       QStringLiteral("code")});
+    const QCommandLineOption overviewOnly(QStringLiteral("overview-only"),
+        QStringLiteral("Save the overview screenshot and screenshots of failed runs."));
+    parser.addOption(overviewOnly);
     parser.process(application);
     const QString name = parser.value(QStringLiteral("workload"));
     if (!selectScenario(name, parser.value(QStringLiteral("preset")))
@@ -611,8 +617,10 @@ int main(int argc, char* argv[])
         QProcess child;
         child.setProcessEnvironment(environment);
         child.setProcessChannelMode(QProcess::MergedChannels);
+        const bool saveScreenshot = !parser.isSet(overviewOnly) || run == startupRuns;
         child.start(QCoreApplication::applicationFilePath(),
-                    {QStringLiteral("--startup-load-child"), name, stylePreset, runReport});
+                    {QStringLiteral("--startup-load-child"), name, stylePreset, runReport,
+                     saveScreenshot ? QStringLiteral("screenshot") : QStringLiteral("no-screenshot")});
         if (!child.waitForStarted() || !child.waitForFinished(540000)) {
             qCritical("Startup workload run %d fails: %s", run, qPrintable(child.errorString()));
             child.kill();

@@ -18,9 +18,24 @@ The UI test suites use temporary configuration, session and cache directories,
 and reset settings before each test case.
 They use Qt's offscreen platform unless `QT_QPA_PLATFORM` is already set.
 
-Run non-UI tests in parallel and UI tests one at a time so focus and the clipboard
-cannot interfere between suites. All CI build jobs use this split and explicitly
-set `BUILD_TESTING=ON`, including the Windows and macOS packaging jobs.
+Run native UI tests one at a time so focus and the clipboard cannot interfere
+between suites. CI jobs explicitly enable `BUILD_TESTING`, including the Windows
+and macOS packaging jobs.
+
+### Parallel UI tests on macOS
+
+Configure with `-DSPEEDCRUNCH_PARALLEL_UI_TESTS=ON` to run verified cases on
+Qt's offscreen platform while the other cases use Cocoa. CTest gives the Cocoa
+cases a shared desktop lock, so only one suite can use the desktop at a time.
+Run from an active desktop session.
+
+    ctest --test-dir build -C Release -L '^ui$' -LE '^startup-load$' --parallel 6 --output-on-failure
+
+All UI suites still use the `ui` label. Select `ui-offscreen` or `ui-native`
+to run one group. For an all-native comparison, configure with
+`-DSPEEDCRUNCH_PARALLEL_UI_TESTS=OFF` and run the UI pass with
+`QT_QPA_PLATFORM=cocoa` and `--parallel 1`. The macOS Debug workflow offers
+`parallel_ui_tests` for comparing the two modes on GitHub Actions.
 
 CMake saves `BUILD_TESTING` in the build directory's cache. It defaults to `OFF`
 for every variant. Configure again with `-DBUILD_TESTING=OFF` to return to
@@ -90,7 +105,10 @@ They also check pane visibility, dock placement and whether the window fits on
 screen. Each case writes a text diagnostic report, a JSON timing summary and a
 window screenshot under `startup-diagnostics` in the build directory, named for
 the workload and preset, such as `heavy-classic.txt`, `heavy-classic.json`
-and `heavy-classic.png`. The JSON summary includes the preset name.
+and `heavy-classic.png`. The JSON summary includes the preset name. CTest saves
+an overview screenshot from the last launch and a screenshot if a launch fails
+validation. Run `teststartupload` directly with the same workload, preset,
+and report path to save a screenshot for every launch.
 
 Compare Classic and Modern results for the same workload and build configuration.
 Single runs can vary, so repeat the tests before drawing performance conclusions.

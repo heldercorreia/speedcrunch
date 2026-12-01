@@ -336,18 +336,26 @@ if(BUILD_TESTING)
     add_executable(testoklch tests/testoklch.cpp)
     target_link_libraries(testoklch PRIVATE speedcrunch_color Qt6::Test)
 
+    add_library(speedcrunch_ui_fixture OBJECT tests/uitestfixture.cpp)
+    target_link_libraries(speedcrunch_ui_fixture PRIVATE Qt6::Widgets Qt6::Test)
+    target_compile_definitions(speedcrunch_ui_fixture PRIVATE SPEEDCRUNCH_UI_TEST)
+
     foreach(ui_test IN ITEMS testeditorui testdocksui)
         add_executable(${ui_test} tests/${ui_test}.cpp)
         target_link_libraries(${ui_test} PRIVATE speedcrunch_widgets Qt6::Test
-            speedcrunch_ui_test_storage speedcrunch_startup_disabled speedcrunch_test_logging)
+            speedcrunch_ui_fixture speedcrunch_ui_test_storage
+            speedcrunch_startup_disabled speedcrunch_test_logging)
     endforeach()
 
-    foreach(test IN ITEMS testhmath testevaluator testfloatnum testcmath testdmath testserial testeditorui testoklch testdocksui)
+    foreach(test IN ITEMS testhmath testevaluator testfloatnum testcmath testdmath testserial testoklch)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
 
+    set_tests_properties(testfloatnum PROPERTIES COST 10)
+
     add_library(mainwindowuitest OBJECT tests/mainwindowtesthelpers.cpp)
     target_sources(mainwindowuitest INTERFACE
+        $<TARGET_OBJECTS:speedcrunch_ui_fixture>
         $<TARGET_OBJECTS:speedcrunch_resources>
         $<TARGET_OBJECTS:speedcrunch_ui_test_storage>
         $<TARGET_OBJECTS:speedcrunch_startup_recording>
@@ -369,6 +377,7 @@ if(BUILD_TESTING)
             foreach(preset IN ITEMS classic modern)
                 add_test(NAME startup-load-${workload}-${preset}
                     COMMAND teststartupload --workload ${workload} --preset ${preset}
+                        --overview-only
                         --report "${CMAKE_BINARY_DIR}/startup-diagnostics/${workload}-${preset}.txt")
                 set_tests_properties(startup-load-${workload}-${preset} PROPERTIES
                     LABELS "ui;startup-load"
@@ -400,19 +409,18 @@ if(BUILD_TESTING)
     foreach(ui_test IN LISTS mainwindow_ui_tests)
         add_executable(${ui_test} tests/${ui_test}.cpp)
         target_link_libraries(${ui_test} PRIVATE mainwindowuitest)
-        add_test(NAME ${ui_test} COMMAND ${ui_test})
-        set_tests_properties(${ui_test} PROPERTIES LABELS "ui")
     endforeach()
     add_dependencies(testsettingsui speedcrunch_buildversion)
     target_link_libraries(testmenusui PRIVATE speedcrunch_manual)
     target_link_libraries(testsettingsui PRIVATE speedcrunch_manual)
     qt_add_executable(testkeybindingsui tests/testkeybindingsui.cpp)
     target_link_libraries(testkeybindingsui PRIVATE mainwindowuitest)
-    add_test(NAME testkeybindingsui COMMAND testkeybindingsui)
-    set_tests_properties(testkeybindingsui PROPERTIES LABELS "ui")
-    # Start the longer focus suite early when tests run in parallel.
-    set_tests_properties(teststartupfocusui PROPERTIES COST 30)
-    set_tests_properties(testfocusui PROPERTIES COST 10)
+    include(tests/UiTestGroups.cmake)
+    if(SPEEDCRUNCH_PARALLEL_UI_TESTS AND APPLE)
+        set_tests_properties(testdocklayoutui PROPERTIES COST 40)
+        set_tests_properties(testdockappearanceui PROPERTIES COST 25)
+        set_tests_properties(testeditorui-offscreen PROPERTIES COST 10)
+    endif()
     if(APPLE)
         target_sources(testdocklayoutui PRIVATE tests/macdocklayouttesthelpers.mm)
         target_sources(testlaunchui PRIVATE tests/maclaunchtesthelpers.mm)
@@ -420,7 +428,6 @@ if(BUILD_TESTING)
     endif()
     foreach(ui_test IN ITEMS testeditorui testdocksui)
         target_compile_definitions(${ui_test} PRIVATE SPEEDCRUNCH_UI_TEST)
-        set_tests_properties(${ui_test} PROPERTIES LABELS "ui")
     endforeach()
 
     if(WIN32)
