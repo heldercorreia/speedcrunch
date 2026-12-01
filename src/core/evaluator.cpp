@@ -496,6 +496,41 @@ static bool s_isBuiltInUnitIdentifier(const QString& identifier)
     return Units::isBuiltInUnitIdentifier(identifier);
 }
 
+static std::optional<Quantity> s_convertFuelUnits(const Quantity& source, UnitId sourceId,
+                                                  const Quantity& target, const QString& targetName)
+{
+    const UnitId targetId = Units::fuelUnitId(targetName);
+    if (targetId == UnitId::Unknown)
+        return std::nullopt;
+
+    Quantity sourceUnit;
+    Quantity targetUnit;
+    // Both names must refer to the built-in units at their registered scales.
+    if (!Units::tryGetBuiltInUnitValue(source.unitName(), &sourceUnit)
+        || !Units::tryGetBuiltInUnitValue(targetName, &targetUnit)
+        || !source.sameDimension(sourceUnit) || source.unit() != sourceUnit.numericValue()
+        || !target.sameDimension(targetUnit) || target.numericValue() != targetUnit.numericValue()) {
+        return std::nullopt;
+    }
+
+    const bool reciprocal = !source.sameDimension(target);
+    Quantity converted(source);
+    if (reciprocal) {
+        if (source.isInfinite()) {
+            converted = Quantity(0);
+        } else {
+            const CNumber base = source.numericValue();
+            converted = source.isReal() ? CNumber(1) / base.real : CNumber(1) / base;
+        }
+        converted.copyDimension(target);
+        converted.setFormat(source.format());
+    }
+    converted.setDisplayUnit(target.numericValue(), targetName);
+    SymbolicCalculus::refineUnitConversion(source, *Units::fuelUnitRatio(sourceId),
+                                           *Units::fuelUnitRatio(targetId), reciprocal, converted);
+    return converted;
+}
+
 QString Evaluator::expandListBraces(const QString& text)
 {
     QString result;
@@ -7848,19 +7883,6 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
         }
         return checkOperatorResult(result);
     };
-    auto attachUnit = [&checkOperatorResultWithDeferredNoOperand](const Quantity& value, const Quantity& unit) {
-        HNumber affineBaseValue;
-        if (value.isDimensionless()
-            && value.numericValue().isNearReal()
-            && Units::tryConvertAffineToBase(
-                unit.unitName(), value.numericValue().real, &affineBaseValue))
-        {
-            Quantity absolute = Quantity(affineBaseValue) * Units::kelvin();
-            absolute.setDisplayUnit(CNumber(1), unit.unitName());
-            return checkOperatorResultWithDeferredNoOperand(absolute);
-        }
-        return checkOperatorResultWithDeferredNoOperand(DMath::multiplyByUnit(value, unit));
-    };
     const auto lookupUnit = [this](const QString& name, Quantity* value) {
         return tryGetAnyUnitQuantity(name, value);
     };
@@ -7872,6 +7894,35 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
         }
         return hasVariable(name) ? std::optional<Quantity>{getVariable(name).value()}
                                  : std::nullopt;
+    };
+    const auto attachUnit = [&](const Quantity& amount, const Quantity& unit, int attachmentOpcode = -1) {
+        HNumber affineBaseValue;
+        if (amount.isDimensionless()
+            && amount.numericValue().isNearReal()
+            && Units::tryConvertAffineToBase(unit.unitName(), amount.numericValue().real, &affineBaseValue))
+        {
+            Quantity absolute = Quantity(affineBaseValue) * Units::kelvin();
+            absolute.setDisplayUnit(CNumber(1), unit.unitName());
+            return checkOperatorResultWithDeferredNoOperand(absolute);
+        }
+
+        Quantity result = DMath::multiplyByUnit(amount, unit);
+        if (attachmentOpcode > 0 && !amount.hasDimension() && !amount.hasUnit()
+            && opcodes.at(attachmentOpcode - 1).type == Opcode::UnitRef) {
+            const auto scale = Units::fuelUnitRatio(Units::fuelUnitId(unit.unitName()));
+            if (scale)
+                SymbolicCalculus::refineUnitAttachment(*this, opcodes, attachmentOpcode,
+                                                       constants, identifiers, lookupVariable, amount, *scale, result);
+        }
+        return checkOperatorResultWithDeferredNoOperand(result);
+    };
+    const auto beginsFuelQuantity = [&](int pc) {
+        int next = pc + 1;
+        while (next < opcodes.size() && opcodes.at(next).type == Opcode::Neg)
+            ++next;
+        return next + 1 < opcodes.size() && opcodes.at(next).type == Opcode::UnitRef
+            && opcodes.at(next + 1).type == Opcode::Unit
+            && Units::fuelUnitId(identifiers.at(opcodes.at(next).index)) != UnitId::Unknown;
     };
 
     for (int pc = 0; pc < opcodes.count(); ++pc) {
@@ -8008,8 +8059,16 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 }
                 val1IsPercent = false;
                 popStackValue(val1, &val1IsPercent);
-                val1 = checkOperatorResultWithDeferredNoOperand(-val1);
-                pushStackValue(val1, val1IsPercent);
+                {
+                    Quantity result = checkOperatorResultWithDeferredNoOperand(-val1);
+                    if (!result.isZero() && Units::fuelUnitId(val1.unitName()) != UnitId::Unknown
+                        && RegExpPatterns::integerOrFraction().match(val1.exactExpression()).hasMatch()) {
+                        const QString& exact = val1.exactExpression();
+                        result.setExactExpression(exact.startsWith(MathDsl::SubOpAl1)
+                            ? exact.mid(1) : MathDsl::SubOpAl1 + exact);
+                    }
+                    pushStackValue(result, val1IsPercent);
+                }
                 break;
 
             case Opcode::BNot:
@@ -8070,7 +8129,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 }
                 popStackValue(val1);
                 popStackValue(val2);
-                val2 = attachUnit(val2, val1);
+                val2 = attachUnit(val2, val1, pc);
                 pushStackValue(val2);
                 break;
 
@@ -8092,7 +8151,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     if (index)
                         val1 = -val1;
                     val2 = checkOperatorResultWithDeferredNoOperand(val2 / val1);
-                    val2 = attachUnit(val2, unit);
+                    val2 = attachUnit(val2, unit, pc);
                 }
                 pushStackValue(val2);
                 break;
@@ -8301,6 +8360,16 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     m_error = tr("unit must not be zero");
                     return HMath::nan();
                 }
+                const UnitId sourceFuelUnit = Units::fuelUnitId(val2.unitName());
+                if (!hasDeferredOperand && sourceFuelUnit != UnitId::Unknown) {
+                    QString targetName = opcode.text.trimmed();
+                    while (isFullyWrappedByOuterBrackets(targetName) || isFullyWrappedByOuterParens(targetName))
+                        targetName = targetName.mid(1, targetName.size() - 2).trimmed();
+                    if (const auto converted = s_convertFuelUnits(val2, sourceFuelUnit, val1, targetName)) {
+                        pushStackValue(checkOperatorResultWithDeferredNoOperand(*converted));
+                        break;
+                    }
+                }
                 if (!val1.sameDimension(val2)) {
                     if (!hasDeferredOperand) {
                         m_error = tr("Conversion failed - dimension mismatch");
@@ -8388,10 +8457,11 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         pushStackValue(CMath::nan());
                         refs.insert(stack.count(), {fname, pc});
                     } else if ((fname == QString(UnicodeChars::Infinity) || SymbolicCalculus::isNamedInfinity(fname))
-                               && std::any_of(refs.constKeyValueBegin(), refs.constKeyValueEnd(),
-                                              [&stack](const auto& ref) {
-                                   return ref.first <= stack.count() && s_acceptsInfinity(ref.second.name);
-                               })) {
+                               && (beginsFuelQuantity(pc)
+                                   || std::any_of(refs.constKeyValueBegin(), refs.constKeyValueEnd(),
+                                                  [&stack](const auto& ref) {
+                                       return ref.first <= stack.count() && s_acceptsInfinity(ref.second.name);
+                                   }))) {
                         pushStackValue(Quantity::infinity());
                     } else if (fname.compare("n", Qt::CaseInsensitive) == 0
                                && hasPendingDeferredIndexContext(stack.count()))

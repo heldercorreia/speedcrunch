@@ -1432,6 +1432,16 @@ HNumber HMath::multiplyDivide(const HNumber& x, const HNumber& y, const HNumber&
     return result;
 }
 
+HNumber HMath::fromIntegerRatio(const char* numerator, const char* denominator)
+{
+    // Keep all the digits of each integer until the division.
+    HNumber a;
+    HNumber b;
+    float_setscientific(&a.d->fnum, numerator, NULLTERMINATED);
+    float_setscientific(&b.d->fnum, denominator, NULLTERMINATED);
+    return a / b;
+}
+
 /**
  * Returns the cube root of n.
  */

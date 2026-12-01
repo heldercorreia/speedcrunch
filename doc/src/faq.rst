@@ -457,6 +457,9 @@ Use ``->`` or ``in``::
    77[°F] in [°C]
    = 25 °C
 
+For fuel economy, ``40[mpg_us] -> [L100km]`` gives about ``5.88[L100km]``.
+See :ref:`fuel-unit-conversions` for the supported units.
+
 .. _faq-incompatible-units:
 
 Why do I get an error when I convert seconds to meters?
@@ -482,14 +485,6 @@ Yes. Put the new name in brackets on the left::
 
    [earth_radius] = 6371[km]
    1[au] in [earth_radius]
-
-This is very useful for units that SpeedCrunch does not have. For example, to
-convert car fuel use from miles per gallon to liters per 100 km::
-
-   [mpg] = 1[mi/gal_us]
-   [L100km] = 1[L] / 100[km]
-   1 / (40[mpg]) -> [L100km]
-   = 5.88036458333333333333 L100km
 
 To keep your units in every session, add them to
 **Settings... → User Definitions**.

@@ -48,6 +48,7 @@
 #include <QScrollBar>
 #include <QScreen>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QSignalSpy>
 #include <QStyleOptionViewItem>
 #include <QTest>
@@ -56,6 +57,8 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWindow>
+
+#include <algorithm>
 
 namespace {
 QJsonObject themeJson(QJsonObject colors)
@@ -109,6 +112,8 @@ private slots:
     void allows_special_function_symbols_as_leading_chars();
     void allows_list_start_after_operators();
     void highlights_list_braces_as_parentheses();
+    void highlights_fuel_unit_symbols();
+    void accepts_typed_fuel_consumption_unit();
     void input_digit_grouping_formats_only_integer_digits_data();
     void input_digit_grouping_formats_only_integer_digits();
     void input_digit_grouping_preserves_typing_selection_and_undo();
@@ -950,6 +955,47 @@ void TestEditorUi::highlights_list_braces_as_parentheses()
     QCOMPARE(colorAt(5), parensColor);
 
     settings->syntaxHighlighting = oldSyntaxHighlighting;
+}
+
+void TestEditorUi::highlights_fuel_unit_symbols()
+{
+    const QScopedValueRollback<bool> highlighting(Settings::instance()->syntaxHighlighting, true);
+    QPlainTextEdit editor;
+    SyntaxHighlighter highlighter(&editor);
+    const QColor unitColor(QStringLiteral("#123456"));
+    const QJsonObject colors{{QStringLiteral("unit"), unitColor.name()}};
+    highlighter.setColorScheme(ColorScheme(QJsonDocument(themeJson(colors))));
+
+    for (const QString& unit : {QStringLiteral("mpg_us"), QStringLiteral("mpg_imp"), QStringLiteral("L100km")}) {
+        const QString expression = QStringLiteral("65") + MathDsl::UnitStart + unit + MathDsl::UnitEnd;
+        editor.setPlainText(expression);
+        highlighter.rehighlight();
+        const auto formats = editor.document()->firstBlock().layout()->formats();
+        for (int pos = 3; pos < expression.size() - 1; ++pos) {
+            const auto colored = std::find_if(formats.cbegin(), formats.cend(), [pos](const auto& range) {
+                return pos >= range.start && pos < range.start + range.length;
+            });
+            QVERIFY(colored != formats.cend());
+            QCOMPARE(colored->format.foreground().color(), unitColor);
+        }
+    }
+}
+
+void TestEditorUi::accepts_typed_fuel_consumption_unit()
+{
+    const QScopedValueRollback<bool> adjusted(Settings::instance()->automaticInputAdjustments, true);
+    Editor editor;
+    editor.setText(QStringLiteral("65[mpg_us] -> []"));
+    editor.setCursorPosition(editor.text().size() - 1);
+    QTest::keyClicks(&editor, QStringLiteral("L100km"));
+    QVERIFY(editor.text().endsWith(QStringLiteral("[L100km]")));
+
+    Evaluator* evaluator = editor.evaluator();
+    evaluator->setExpression(editor.text());
+    const Quantity result = evaluator->evalUpdateAns();
+    QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
+    QCOMPARE(result.unitName(), QStringLiteral("L100km"));
+    QCOMPARE(result.exactExpression(), QStringLiteral("112903/31200"));
 }
 
 void TestEditorUi::auto_ans_rewrite_helper_handles_tilde_and_factorial()
@@ -5251,6 +5297,10 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units_data()
                 << QStringLiteral("enterfun") << QStringLiteral("enterfunction()") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "unit").constData())
                 << QStringLiteral("[met") << QStringLiteral("[m") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "fuel-economy").constData())
+                << QStringLiteral("[mpg_i") << QStringLiteral("[mpg_imp") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "fuel-consumption").constData())
+                << QStringLiteral("[L100") << QStringLiteral("[L100km") << inputAdjustments << key;
         }
     }
 }

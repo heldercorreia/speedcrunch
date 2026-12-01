@@ -47,6 +47,7 @@ UnitQuantity groupForQuantity(UnitQuantity quantity)
     case UnitQuantity::AffineTemperature: return UnitQuantity::ThermodynamicTemperature;
     case UnitQuantity::Kerma: return UnitQuantity::AbsorbedDose;
     case UnitQuantity::Velocity: return UnitQuantity::Speed;
+    case UnitQuantity::FuelConsumption: return UnitQuantity::FuelEconomy;
     default: return quantity;
     }
 }
@@ -91,6 +92,7 @@ const char* quantityGroupSourceText(UnitQuantity group)
     case UnitQuantity::DynamicViscosity: return QT_TRANSLATE_NOOP("UnitsWidget", "Dynamic viscosity");
     case UnitQuantity::KinematicViscosity: return QT_TRANSLATE_NOOP("UnitsWidget", "Kinematic viscosity");
     case UnitQuantity::MagneticFieldStrength: return QT_TRANSLATE_NOOP("UnitsWidget", "Magnetic field strength");
+    case UnitQuantity::FuelEconomy: return QT_TRANSLATE_NOOP("UnitsWidget", "Fuel economy and consumption");
     case UnitQuantity::Unspecified:
     case UnitQuantity::Stress:
     case UnitQuantity::Work:
@@ -99,6 +101,7 @@ const char* quantityGroupSourceText(UnitQuantity group)
     case UnitQuantity::AffineTemperature:
     case UnitQuantity::Kerma:
     case UnitQuantity::Velocity:
+    case UnitQuantity::FuelConsumption:
         break;
     }
     return nullptr;

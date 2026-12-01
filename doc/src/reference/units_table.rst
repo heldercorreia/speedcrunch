@@ -236,6 +236,25 @@ Frequency
      - ``rpm``
      - ``—``
 
+Fuel economy and consumption
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. list-table::
+   :header-rows: 1
+
+   * - Canonical name
+     - Symbol
+     - Symbol aliases
+   * - ``litre_per_100km``
+     - ``L100km``
+     - ``—``
+   * - ``mile_per_gallon_imp``
+     - ``mpg_imp``
+     - ``—``
+   * - ``mile_per_gallon_us``
+     - ``mpg_us``
+     - ``—``
+
 Illuminance
 ^^^^^^^^^^^
 

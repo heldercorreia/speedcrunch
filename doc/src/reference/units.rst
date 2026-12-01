@@ -245,6 +245,27 @@ The editor displays ``->`` as ``→``.
 If no explicit conversion target is requested, SpeedCrunch applies the
 canonicalization/display policy above.
 
+.. _fuel-unit-conversions:
+
+Fuel economy and consumption
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. versionadded:: 1.3
+
+Use ``mpg_us`` for miles per US gallon, ``mpg_imp`` for miles per Imperial
+gallon, and ``L100km`` for liters per 100 kilometers.
+
+* ``65[mpg_us] -> [L100km]`` gives about ``3.619[L100km]``.
+* ``5[L100km] -> [mpg_imp]`` gives about ``56.496[mpg_imp]``.
+* ``65[mpg_us] -> [mpg_imp]`` gives about ``78.062[mpg_imp]``.
+
+Use one of the named fuel units on each side to convert between miles per
+gallon and liters per 100 kilometers. These conversions take the reciprocal,
+so zero gives a division-by-zero error, infinity gives zero, and negative
+values stay negative. Conversions between the two miles-per-gallon units
+use a fixed multiplier. SpeedCrunch uses the exact unit definitions, so
+Rational mode can show these results as fractions.
+
 Built-in Units Table
 --------------------
 

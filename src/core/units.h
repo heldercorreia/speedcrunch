@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QList>
 #include <QMap>
+#include <optional>
 #include "math/quantity.h"
 #include "math/rational.h"
 
@@ -60,7 +61,9 @@ enum class UnitQuantity {
     Acceleration,
     DynamicViscosity,
     KinematicViscosity,
-    MagneticFieldStrength
+    MagneticFieldStrength,
+    FuelEconomy,
+    FuelConsumption
 };
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
@@ -224,7 +227,10 @@ enum class UnitId {
     Gauss,
     Maxwell,
     Oersted,
-    Kilocalorie
+    Kilocalorie,
+    MilePerGallonUs,
+    MilePerGallonImp,
+    LitrePer100Km
 };
 
 enum class UnitPhraseId {
@@ -374,8 +380,15 @@ struct Unit {
     { }
 };
 
+struct UnitRatio {
+    Quantity numerator;
+    Quantity denominator;
+};
+
 class Units {
 public:
+    static UnitId fuelUnitId(const QString& name);
+    static std::optional<UnitRatio> fuelUnitRatio(UnitId id);
     static QString angleModeUnitSymbol(char angleMode);
     static QString degreeAliasSymbol();
     static QString arcminuteAliasSymbol();
@@ -605,6 +618,9 @@ public:
     static const Quantity speed_of_sound_STP();
     static const Quantity knot();
     static const Quantity mile_per_hour();
+    static const Quantity mile_per_gallon_us();
+    static const Quantity mile_per_gallon_imp();
+    static const Quantity litre_per_100km();
     static const Quantity kilometre_per_hour();
     static const Quantity revolution_per_minute();
     static const Quantity horsepower();

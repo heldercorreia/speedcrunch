@@ -11,6 +11,7 @@
 #include <optional>
 
 class Evaluator;
+struct UnitRatio;
 
 namespace SymbolicCalculus {
 
@@ -44,6 +45,14 @@ void refineRule3(const Evaluator&, const QVector<Opcode>&, int firstArgument, in
                  const QVector<Quantity>& constants, const QStringList& identifiers,
                  const QVector<Quantity>& arguments, const UnitLookup&, const VariableLookup&,
                  Quantity& result);
+
+void refineUnitAttachment(const Evaluator&, const QVector<Opcode>&, int attachmentOpcode,
+                          const QVector<Quantity>& constants,
+                          const QStringList& identifiers, const VariableLookup&,
+                          const Quantity& amount, const UnitRatio& scale, Quantity& result);
+
+void refineUnitConversion(const Quantity& source, const UnitRatio& sourceScale,
+                          const UnitRatio& targetScale, bool reciprocal, Quantity& result);
 
 }
 

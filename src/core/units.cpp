@@ -144,6 +144,9 @@ namespace UnitName {
     inline const QString SquareMile = QStringLiteral("square_mile");
     inline const QString CubicMile = QStringLiteral("cubic_mile");
     inline const QString MilePerHour = QStringLiteral("mile_per_hour");
+    inline const QString MilePerGallonUs = QStringLiteral("mile_per_gallon_us");
+    inline const QString MilePerGallonImp = QStringLiteral("mile_per_gallon_imp");
+    inline const QString LitrePer100Km = QStringLiteral("litre_per_100km");
     inline const QString KilometrePerHour = QStringLiteral("kilometre_per_hour");
     inline const QString Minute = QStringLiteral("minute");
     inline const QString Mole = QStringLiteral("mole");
@@ -295,6 +298,9 @@ namespace UnitSymbol {
     inline const QString SquareMile = QStringLiteral("mi²");
     inline const QString CubicMile = QStringLiteral("mi³");
     inline const QString MilePerHour = QStringLiteral("mph");
+    inline const QString MilePerGallonUs = QStringLiteral("mpg_us");
+    inline const QString MilePerGallonImp = QStringLiteral("mpg_imp");
+    inline const QString LitrePer100Km = QStringLiteral("L100km");
     inline const QString KilometrePerHour = QStringLiteral("kph");
     inline const QString Minute = QStringLiteral("min");
     inline const QString Mole = QStringLiteral("mol");
@@ -723,6 +729,9 @@ const QHash<UnitId, UnitSpec>& s_unitSpecs()
         {UnitId::Maxwell, UnitSpec{UnitName::Maxwell, QT_TRANSLATE_NOOP("Editor", "maxwell"), UnitSymbol::Maxwell, {}, UnitFamily::Cgs, {UnitQuantity::MagneticFlux}, NoPrefixes, &Units::maxwell}},
         {UnitId::Oersted, UnitSpec{UnitName::Oersted, QT_TRANSLATE_NOOP("Editor", "oersted"), UnitSymbol::Oersted, {}, UnitFamily::Cgs, {UnitQuantity::MagneticFieldStrength}, PositiveEngineeringSiPrefixes, &Units::oersted}},
         {UnitId::Kilocalorie, UnitSpec{UnitName::Kilocalorie, QT_TRANSLATE_NOOP("Editor", "kilocalorie"), UnitSymbol::Kilocalorie, {}, UnitFamily::Other, {UnitQuantity::AmountOfHeat}, NoPrefixes, &Units::kilocalorie}},
+        {UnitId::MilePerGallonUs, UnitSpec{UnitName::MilePerGallonUs, QT_TRANSLATE_NOOP("Editor", "mile per US gallon"), UnitSymbol::MilePerGallonUs, {}, UnitFamily::Other, {UnitQuantity::FuelEconomy}, NoPrefixes, &Units::mile_per_gallon_us}},
+        {UnitId::MilePerGallonImp, UnitSpec{UnitName::MilePerGallonImp, QT_TRANSLATE_NOOP("Editor", "mile per Imperial gallon"), UnitSymbol::MilePerGallonImp, {}, UnitFamily::Other, {UnitQuantity::FuelEconomy}, NoPrefixes, &Units::mile_per_gallon_imp}},
+        {UnitId::LitrePer100Km, UnitSpec{UnitName::LitrePer100Km, QT_TRANSLATE_NOOP("Editor", "liter per 100 kilometers"), UnitSymbol::LitrePer100Km, {}, UnitFamily::Other, {UnitQuantity::FuelConsumption}, NoPrefixes, &Units::litre_per_100km}},
     };
     return specs;
 }
@@ -1577,6 +1586,37 @@ UnitId unitIdForName(const QString& name)
         return UnitId::Unknown;
 
     return unitId(normalizeUnitName(name));
+}
+
+UnitId Units::fuelUnitId(const QString& name)
+{
+    if (name == UnitName::MilePerGallonUs || name == UnitSymbol::MilePerGallonUs)
+        return UnitId::MilePerGallonUs;
+    if (name == UnitName::MilePerGallonImp || name == UnitSymbol::MilePerGallonImp)
+        return UnitId::MilePerGallonImp;
+    if (name == UnitName::LitrePer100Km || name == UnitSymbol::LitrePer100Km)
+        return UnitId::LitrePer100Km;
+    return UnitId::Unknown;
+}
+
+std::optional<UnitRatio> Units::fuelUnitRatio(UnitId id)
+{
+    switch (id) {
+    case UnitId::MilePerGallonUs:
+        return UnitRatio{mile(), gallon_us()};
+    case UnitId::MilePerGallonImp:
+        return UnitRatio{mile(), gallon_imp()};
+    case UnitId::LitrePer100Km:
+        return UnitRatio{litre(), HNumber(100) * kilo() * metre()};
+    default:
+        return std::nullopt;
+    }
+}
+
+static Quantity s_fuelUnitValue(UnitId id)
+{
+    const auto ratio = Units::fuelUnitRatio(id);
+    return ratio->numerator / ratio->denominator;
 }
 
 template <typename Builder>
@@ -2937,6 +2977,9 @@ DEFINE_DERIVED_UNIT(speed_of_light, HNumber(299792458) * Units::metre() / Units:
 DEFINE_DERIVED_UNIT(speed_of_sound_STP, HNumber(331) * Units::metre()/Units::second())
 DEFINE_DERIVED_UNIT(knot, Units::nautical_mile()/Units::hour())
 DEFINE_DERIVED_UNIT(mile_per_hour, HNumber("1609.344") * Units::metre() / Units::hour())
+DEFINE_DERIVED_UNIT(mile_per_gallon_us, s_fuelUnitValue(UnitId::MilePerGallonUs))
+DEFINE_DERIVED_UNIT(mile_per_gallon_imp, s_fuelUnitValue(UnitId::MilePerGallonImp))
+DEFINE_DERIVED_UNIT(litre_per_100km, s_fuelUnitValue(UnitId::LitrePer100Km))
 DEFINE_DERIVED_UNIT(kilometre_per_hour, Units::kilo() * Units::metre() / Units::hour())
 DEFINE_DERIVED_UNIT(revolution_per_minute, Units::revolution() / Units::minute())
 

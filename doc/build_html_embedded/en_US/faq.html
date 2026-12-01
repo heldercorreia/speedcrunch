@@ -484,7 +484,9 @@ new features or fixes.</p>
 <span class="mi">77</span><span class="nx">[°F]</span> <span class="ow">in</span> <span class="nx">[°C]</span>
 <span class="ge">= 25 °C</span></pre></div>
 </div>
-</td></tr></tbody></table></section>
+</td></tr></tbody></table><p>For fuel economy, <code class="docutils literal notranslate"><span class="pre">40[mpg_us]</span> <span class="pre">-&gt;</span> <span class="pre">[L100km]</span></code> gives about <code class="docutils literal notranslate"><span class="pre">5.88[L100km]</span></code>.
+See <a class="reference internal" href="reference/units.html#fuel-unit-conversions"><span class="std std-ref">Fuel economy and consumption</span></a> for the supported units.</p>
+</section>
 <section id="why-do-i-get-an-error-when-i-convert-seconds-to-meters">
 <span id="faq-incompatible-units"></span><h3>Why do I get an error when I convert seconds to meters?</h3>
 <p>SpeedCrunch checks dimensions. Time and length cannot be converted into each
@@ -501,15 +503,10 @@ meters, write <code class="docutils literal notranslate"><span class="pre">2[m^2
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nx">[earth_radius]</span> <span class="o">=</span> <span class="mi">6371</span><span class="nx">[km]</span>
 <span class="mi">1</span><span class="nx">[au]</span> <span class="ow">in</span> <span class="nx">[earth_radius]</span></pre></div>
 </div>
-</td></tr></tbody></table><p>This is very useful for units that SpeedCrunch does not have. For example, to
-convert car fuel use from miles per gallon to liters per 100 km:</p>
-<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nx">[mpg]</span> <span class="o">=</span> <span class="mi">1</span><span class="nx">[mi/gal_us]</span>
-<span class="nx">[L100km]</span> <span class="o">=</span> <span class="mi">1</span><span class="nx">[L]</span> <span class="o">/</span> <span class="mi">100</span><span class="nx">[km]</span>
-<span class="mi">1 </span><span class="o">/</span> <span class="p">(</span><span class="mi">40</span><span class="nx">[mpg]</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nx">[L100km]</span>
-<span class="ge">= 5.88036458333333333333 L100km</span></pre></div>
-</div>
 </td></tr></tbody></table><p>To keep your units in every session, add them to
 <strong>Settings… → User Definitions</strong>.</p>
+<p>If you defined <code class="docutils literal notranslate"><span class="pre">[L100km]</span></code> there for fuel conversions, you can remove that
+definition and use the built-in unit.</p>
 </section>
 <section id="where-can-i-find-the-list-of-units">
 <span id="faq-unit-list"></span><h3>Where can I find the list of units?</h3>

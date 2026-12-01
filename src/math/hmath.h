@@ -154,6 +154,7 @@ public:
     static HNumber min(const HNumber&, const HNumber&);
     static HNumber multiplyDivide(const HNumber&, const HNumber&, const HNumber& divisor,
                                   bool* exact = nullptr);
+    static HNumber fromIntegerRatio(const char* numerator, const char* denominator);
     static HNumber abs(const HNumber&);
     static HNumber integer(const HNumber&);
     static HNumber frac(const HNumber&);

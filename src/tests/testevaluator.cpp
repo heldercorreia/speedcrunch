@@ -2604,6 +2604,124 @@ void test_units_conversion_compatibility_and_canonicalization()
     CHECK_EVAL("[volt^2] -> [1 * (ohm * ampere)^2]", "1 1 * (ohm * ampere)²");
 }
 
+void test_fuel_units()
+{
+    const auto evaluate = [](const QString& expression) {
+        eval->setExpression(expression);
+        return eval->evalUpdateAns();
+    };
+    const auto check = [](bool passed, const QString& expression) {
+        ++eval_total_tests;
+        if (!passed) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << "Fuel units: " << qPrintable(expression) << " " << qPrintable(eval->error()) << endl;
+        }
+    };
+
+    const QMap<UnitQuantity, Rational> economy{{UnitQuantity::Length, Rational(-2)}};
+    const QMap<UnitQuantity, Rational> consumption{{UnitQuantity::Length, Rational(2)}};
+    for (const auto& [symbol, name, dimension] : {
+             std::make_tuple("mpg_us", "mile_per_gallon_us", economy),
+             std::make_tuple("mpg_imp", "mile_per_gallon_imp", economy),
+             std::make_tuple("L100km", "litre_per_100km", consumption)}) {
+        const QString symbolExpression = MathDsl::UnitStart + QString::fromLatin1(symbol) + MathDsl::UnitEnd;
+        const Quantity bySymbol = evaluate(symbolExpression);
+        check(eval->error().isEmpty() && bySymbol.getDimensionByQuantity() == dimension, symbolExpression);
+        const QString nameExpression = MathDsl::UnitStart + QString::fromLatin1(name) + MathDsl::UnitEnd;
+        const Quantity byName = evaluate(nameExpression);
+        check(eval->error().isEmpty() && byName == bySymbol, nameExpression);
+    }
+    CHECK_EVAL("[mpg_us] / [mi/gal_us]", "1");
+    CHECK_EVAL("[mpg_imp] / [mi/gal_imp]", "1");
+    CHECK_EVAL("[L100km] -> [metre^2]", "0.00000001 metre²");
+    CHECK_EVAL_FAIL("1[mpg_us] + 1[L100km]");
+
+    const auto checkExact = [&](const QString& expression, const QString& fraction,
+                                const QString& unit, const QString& decimal = {}) {
+        const Quantity result = evaluate(expression);
+        const QString displayed = DMath::format(result, Format::Fixed() + Format::Precision(50));
+        check(eval->error().isEmpty() && result.unitName() == unit && result.exactExpression() == fraction
+              && (decimal.isEmpty() || displayed == decimal + QLatin1Char(' ') + unit),
+              expression + QStringLiteral(" = ") + displayed + QStringLiteral(" (exact ")
+                  + result.exactExpression() + MathDsl::GroupEnd);
+    };
+    checkExact("65[mpg_us] -> [L100km]", "112903/31200", "L100km",
+               "3.61868589743589743589743589743589743589743589743590");
+    checkExact("65[mpg_imp] -> [L100km]", "11365225/2615184", "L100km",
+               "4.34586055895111013221249441721882666764556528336056");
+    checkExact("5[L100km] -> [mpg_us]", "112903/2400", "mpg_us",
+               "47.04291666666666666666666666666666666666666666666667");
+    checkExact("5[L100km] -> [mpg_imp]", "11365225/201168", "mpg_imp",
+               "56.49618726636443171876242742384474667939234868368727");
+    checkExact("65[mpg_us] -> [mpg_imp]", "36936981250/473176473", "mpg_imp",
+               "78.06174515781557042883660025083284307755512603434110");
+    checkExact("65[mpg_imp] -> [mpg_us]", "6151294149/113652250", "mpg_us",
+               "54.12382200088427637816233290585976080543939957193984");
+    checkExact("65[mile_per_gallon_us] in ([litre_per_100km])", "112903/31200", "litre_per_100km");
+    checkExact("-65[mpg_us] -> [L100km]", "-112903/31200", "L100km");
+    checkExact("-5[L100km] -> [mpg_imp]", "-11365225/201168", "mpg_imp");
+    checkExact("1/3[mpg_us] -> [L100km]", "112903/160", "L100km");
+    checkExact("ans -> [mpg_us]", "1/3", "mpg_us");
+    checkExact("(1/7)[L100km] -> [mpg_imp] -> [L100km]", "1/7", "L100km");
+    checkExact("65[mpg_us] -> [mpg_imp] -> [mpg_us]", "65", "mpg_us");
+    checkExact("65[mpg_imp] -> [L100km] -> [mpg_imp]", "65", "mpg_imp");
+
+    const Quantity rational = evaluate(QStringLiteral("65[mpg_us] -> [L100km]"));
+    NumberFormatter::ResultInfo info;
+    const QString shown = NumberFormatter::format(rational, 'r', -1, false, 0, &info);
+    const Quantity reread = evaluate(shown);
+    check(info.showsExactExpression && eval->error().isEmpty() && reread == rational
+          && reread.exactExpression() == rational.exactExpression(), shown);
+
+    const QString precise = QStringLiteral("12.34567890123456789012345678901234567890123456789012345678901234567890123456789");
+    const Quantity original = evaluate(precise + QStringLiteral("[mpg_us]"));
+    check(eval->error().isEmpty() && !original.exactExpression().isEmpty(), precise);
+    const Quantity converted = evaluate(QStringLiteral("ans -> [L100km]"));
+    check(eval->error().isEmpty() && !converted.exactExpression().isEmpty(), QStringLiteral("Convert precise input"));
+    QJsonObject saved;
+    converted.serialize(saved);
+    eval->setVariable(QStringLiteral("ans"), Quantity::deSerialize(saved), Variable::BuiltIn);
+    const Quantity restored = evaluate(QStringLiteral("ans -> [mpg_us]"));
+    check(eval->error().isEmpty() && restored == original && restored.exactExpression() == original.exactExpression(),
+          QStringLiteral("Convert back after saving and restoring"));
+
+    CHECK_EVAL("0[mpg_us] -> [mpg_imp]", "0 mpg_imp");
+    for (const QString& expression : {QStringLiteral("0[mpg_us] -> [L100km]"),
+                                      QStringLiteral("0[L100km] -> [mpg_imp]")}) {
+        const Quantity result = evaluate(expression);
+        check(result.isNan() && eval->error() == QStringLiteral("division by zero"), expression);
+    }
+    CHECK_EVAL("inf[mpg_us] -> [L100km]", "0 L100km");
+    CHECK_EVAL("-inf[L100km] -> [mpg_imp]", "0 mpg_imp");
+    CHECK_EVAL("(-inf)[L100km] -> [mpg_us]", "0 mpg_us");
+    CHECK_EVAL("-inf[mpg_us] -> [mpg_imp]",
+               qUtf8Printable(MathDsl::SubOpAl1 + QString(UnicodeChars::Infinity) + QStringLiteral("[mpg_imp]")));
+    CHECK_EVAL("rule3(1; inf[mpg_imp]; 1) -> [L100km]", "0 L100km");
+
+    Quantity estimate = evaluate(QStringLiteral("65[mpg_us]"));
+    estimate.markApproximate();
+    eval->setVariable(QStringLiteral("fuel_estimate"), estimate);
+    const Quantity approximate = evaluate(QStringLiteral("fuel_estimate -> [L100km]"));
+    check(eval->error().isEmpty() && approximate.isApproximate() && approximate.exactExpression().isEmpty(),
+          QStringLiteral("Preserve an approximate input"));
+    eval->unsetVariable(QStringLiteral("fuel_estimate"));
+
+    for (const QString& expression : {QStringLiteral("[m^-2] -> [m^2]"),
+                                      QStringLiteral("[mi/gal_us] -> [L100km]"),
+                                      QStringLiteral("1[L100km] -> [mpg_us*1]"),
+                                      QStringLiteral("1[mpg_us] -> [m^2]"),
+                                      QStringLiteral("1[m^2] -> [mpg_imp]")}) {
+        const Quantity result = evaluate(expression);
+        check(result.isNan() && eval->error() == QStringLiteral("Conversion failed - dimension mismatch"), expression);
+    }
+
+    CHECK_EVAL_SUCCESS("[mpg] = 1[mi/gal_us]");
+    CHECK_EVAL("1 / (40[mpg]) -> [L100km]", "5.88036458333333333333 L100km");
+    CHECK_EVAL_FAIL("40[mpg] -> [L100km]");
+    eval->unsetUserUnit(QStringLiteral("mpg"));
+}
+
 void test_units_temperature_affine_conversions()
 {
     CHECK_EVAL("25[degree_celsius] -> [kelvin]", "298.15 kelvin");
@@ -3099,6 +3217,7 @@ void test_units()
     test_units_named_derived_canonicalization();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
+    test_fuel_units();
     test_units_temperature_affine_conversions();
     test_units_temperature_affine_negative_values();
     test_units_grouping_and_inverse_presentation();

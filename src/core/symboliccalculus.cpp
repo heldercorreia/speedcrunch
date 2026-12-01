@@ -284,6 +284,48 @@ std::optional<ExactNumber> exactLiteral(const QString& text, int maxDigits = Lit
     return fraction(Integer::fromDigits(digits), Integer::fromDigits(denominator));
 }
 
+std::optional<ExactNumber> storedRational(const QString& text)
+{
+    if (text.isEmpty() || text.size() > 2 * ExactDigits + 2)
+        return std::nullopt;
+    const auto match = RegExpPatterns::integerOrFraction().match(text);
+    if (!match.hasMatch())
+        return std::nullopt;
+    const Integer denominator = match.capturedStart(2) < 0
+        ? Integer(1) : Integer::fromDigits(match.captured(2));
+    return fraction(Integer::fromDigits(match.captured(1)), denominator);
+}
+
+std::optional<ExactNumber> exactScale(const UnitRatio& scale)
+{
+    auto format = HNumber::Format::Scientific() + HNumber::Format::Point()
+        + HNumber::Format::Precision(DECPRECISION);
+    format.removeTrailingZeroes = true;
+    const auto numerator = exactLiteral(HMath::format(scale.numerator.numericValue().real, format));
+    const auto denominator = exactLiteral(HMath::format(scale.denominator.numericValue().real, format));
+    if (!numerator || !denominator)
+        return std::nullopt;
+    return fraction(numerator->numerator * denominator->denominator,
+                    numerator->denominator * denominator->numerator);
+}
+
+void setExactUnitResult(const ExactNumber& base, const ExactNumber& shown, Quantity& result)
+{
+    const HNumber numeric = HMath::fromIntegerRatio(qPrintable(base.numerator.toString()),
+                                                   qPrintable(base.denominator.toString()));
+    if (numeric.isNan())
+        return;
+    Quantity exactResult(numeric);
+    exactResult.copyDimension(result);
+    exactResult.setDisplayUnit(result.unit(), result.unitName());
+    exactResult.setFormat(result.format());
+    QString text = shown.numerator.toString();
+    if (shown.denominator != 1)
+        text += MathDsl::DivOp + shown.denominator.toString();
+    exactResult.setExactExpression(text);
+    result = exactResult;
+}
+
 using Expr = int;
 using CalculusResult = std::variant<Expr, Quantity>;
 constexpr Expr NoExpression = -1;
@@ -365,6 +407,19 @@ public:
     Quantity sumInfinite(int first, int end, const Quantity& lower, const Quantity& upper);
     std::optional<Quantity> product(int first, int end, const Quantity& lower, const Quantity& upper);
     void refineExactPower(const Quantity& exponent, Quantity& result);
+
+    std::optional<ExactNumber> rationalOperand(int first, int divisor, int end, bool negateDivisor)
+    {
+        m_readingProportion = true;
+        Expr value = simplify(readExpression({first, divisor}, 0));
+        if (divisor < end) {
+            Expr denominator = simplify(readExpression({divisor, end}, 0));
+            if (negateDivisor)
+                denominator = negate(denominator);
+            value = divide(value, denominator);
+        }
+        return node(value).number;
+    }
 
     void refineRule3(int first, int end, Quantity& result)
     {
@@ -993,13 +1048,10 @@ private:
 
         const QString& stored = binding.exactExpression();
         if (!stored.isEmpty()) {
-            const auto match = RegExpPatterns::integerOrFraction().match(stored);
-            if (!match.hasMatch() || stored.size() > 2 * ExactDigits + 2)
+            const auto rational = storedRational(stored);
+            if (!rational)
                 throw Failure{};
-            const Integer numerator = Integer::fromDigits(match.captured(1));
-            const Integer denominator = match.capturedStart(2) < 0
-                ? Integer(1) : Integer::fromDigits(match.captured(2));
-            const Expr value = number(exact(numerator, denominator));
+            const Expr value = number(*rational);
             return binding.hasUnit()
                 ? multiply({value, proportionScale(binding.unit(), binding.unitName())}) : value;
         }
@@ -7751,4 +7803,89 @@ void SymbolicCalculus::refineRule3(const Evaluator& evaluator, const QVector<Opc
     } catch (const Failure&) {
         // The numeric result already uses the real values of the arguments.
     }
+}
+
+static int scalarOperandStart(const QVector<Opcode>& opcodes, int end)
+{
+    // Work back from the last opcode until all operands are accounted for.
+    int operands = 1;
+    for (int i = end - 1; i >= 0 && end - i <= MaxScalarOpcodes; --i) {
+        const Opcode& opcode = opcodes.at(i);
+        if (opcode.isCalculus() || opcode.type == Opcode::SummationTerm)
+            break;
+        if (opcode.type == Opcode::Nop)
+            continue;
+        operands += opcode.operandCount() - 1;
+        if (operands == 0)
+            return i;
+    }
+    return -1;
+}
+
+void SymbolicCalculus::refineUnitAttachment(const Evaluator& evaluator,
+                                           const QVector<Opcode>& opcodes, int attachmentOpcode,
+                                           const QVector<Quantity>& constants,
+                                           const QStringList& identifiers,
+                                           const VariableLookup& lookupVariable,
+                                           const Quantity& amount, const UnitRatio& scale,
+                                           Quantity& result)
+{
+    if (!amount.isReal() || amount.isCollection() || amount.isApproximate() || result.isNan())
+        return;
+
+    auto shown = storedRational(amount.exactExpression());
+    if (!shown) {
+        const int end = attachmentOpcode - 1;
+        const Opcode& attachment = opcodes.at(attachmentOpcode);
+        const bool divide = attachment.type == Opcode::DivUnit;
+        const int divisor = divide ? scalarOperandStart(opcodes, end) : end;
+        const int first = scalarOperandStart(opcodes, divisor);
+        if (first < 0)
+            return;
+        try {
+            const EvaluateSpan evaluateSpan;
+            const UnitLookup noUnitLookup = [](const QString&, Quantity*) { return false; };
+            shown = Calculus(evaluator, opcodes, constants, identifiers, evaluateSpan,
+                             noUnitLookup, lookupVariable).rationalOperand(first, divisor, end, attachment.index != 0);
+        } catch (const Failure&) {
+            return;
+        }
+    }
+
+    const auto factor = exactScale(scale);
+    if (!shown || !factor)
+        return;
+    const auto base = fraction(shown->numerator * factor->numerator,
+                               shown->denominator * factor->denominator);
+    if (base)
+        setExactUnitResult(*base, *shown, result);
+}
+
+void SymbolicCalculus::refineUnitConversion(const Quantity& source, const UnitRatio& sourceScale,
+                                           const UnitRatio& targetScale, bool reciprocal,
+                                           Quantity& result)
+{
+    if (!source.isReal() || source.isApproximate() || result.isNan())
+        return;
+
+    auto amount = storedRational(source.exactExpression());
+    if (!amount && CNumber(HMath::abs(source.numericValue().real)) == source.unit())
+        amount = ExactNumber{source.isNegative() ? -1 : 1, 1};
+    if (!amount)
+        return;
+
+    const auto from = exactScale(sourceScale);
+    const auto to = exactScale(targetScale);
+    if (!from || !to)
+        return;
+    auto base = fraction(amount->numerator * from->numerator, amount->denominator * from->denominator);
+    if (!base)
+        return;
+    if (reciprocal)
+        base = fraction(base->denominator, base->numerator);
+    if (!base)
+        return;
+    const auto shown = fraction(base->numerator * to->denominator, base->denominator * to->numerator);
+    if (shown)
+        setExactUnitResult(*base, *shown, result);
 }

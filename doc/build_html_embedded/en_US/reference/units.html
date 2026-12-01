@@ -239,6 +239,25 @@ you want another expression:</p>
 The editor displays <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> as <code class="docutils literal notranslate"><span class="pre">→</span></code>.</p>
 <p>If no explicit conversion target is requested, SpeedCrunch applies the
 canonicalization/display policy above.</p>
+<section id="fuel-economy-and-consumption">
+<span id="fuel-unit-conversions"></span><h3>Fuel economy and consumption</h3>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Use <code class="docutils literal notranslate"><span class="pre">mpg_us</span></code> for miles per US gallon, <code class="docutils literal notranslate"><span class="pre">mpg_imp</span></code> for miles per Imperial
+gallon, and <code class="docutils literal notranslate"><span class="pre">L100km</span></code> for liters per 100 kilometers.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">65[mpg_us]</span> <span class="pre">-&gt;</span> <span class="pre">[L100km]</span></code> gives about <code class="docutils literal notranslate"><span class="pre">3.619[L100km]</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">5[L100km]</span> <span class="pre">-&gt;</span> <span class="pre">[mpg_imp]</span></code> gives about <code class="docutils literal notranslate"><span class="pre">56.496[mpg_imp]</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">65[mpg_us]</span> <span class="pre">-&gt;</span> <span class="pre">[mpg_imp]</span></code> gives about <code class="docutils literal notranslate"><span class="pre">78.062[mpg_imp]</span></code>.</p></li>
+</ul>
+<p>Use one of the named fuel units on each side to convert between miles per
+gallon and liters per 100 kilometers. These conversions take the reciprocal,
+so zero gives a division-by-zero error, infinity gives zero, and negative
+values stay negative. Conversions between the two miles-per-gallon units
+use a fixed multiplier. SpeedCrunch uses the exact unit definitions, so
+Rational mode can show these results as fractions.</p>
+</section>
 </section>
 <section id="built-in-units-table">
 <h2>Built-in Units Table</h2>
@@ -537,6 +556,31 @@ canonicalization/display policy above.</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">revolution_per_minute</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">rpm</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="id1">
+<h4>Fuel economy and consumption</h4>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Canonical name</p></th>
+<th class="head"><p>Symbol</p></th>
+<th class="head"><p>Symbol aliases</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">litre_per_100km</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">L100km</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mile_per_gallon_imp</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mpg_imp</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mile_per_gallon_us</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mpg_us</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
 </tbody>
