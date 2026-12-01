@@ -775,10 +775,16 @@ inline QString simplifiedExpressionLineForDisplay(const QString& commentedInterp
     if (expressionForSimplification.isEmpty())
         return QString();
 
-    QString interpretedDisplay = DisplayFormatUtils::applyDigitGroupingForDisplay(
-        Evaluator::formatInterpretedExpressionForDisplay(expressionForSimplification, evaluator));
-    QString simplifiedDisplay = DisplayFormatUtils::applyDigitGroupingForDisplay(
-        Evaluator::formatInterpretedExpressionSimplifiedForDisplay(expressionForSimplification, evaluator));
+    QString interpretedDisplay =
+        Evaluator::formatInterpretedExpressionForDisplay(expressionForSimplification, evaluator);
+    QString simplifiedDisplay =
+        Evaluator::formatInterpretedExpressionSimplifiedForDisplay(expressionForSimplification, evaluator);
+    if (simplifiedDisplay.isEmpty() || simplifiedDisplay == interpretedDisplay
+        || SimplifiedExpressionUtils::onlyRemovesMultiplicationByOne(interpretedDisplay, simplifiedDisplay))
+        return QString();
+
+    interpretedDisplay = DisplayFormatUtils::applyDigitGroupingForDisplay(interpretedDisplay);
+    simplifiedDisplay = DisplayFormatUtils::applyDigitGroupingForDisplay(simplifiedDisplay);
     if (!sourceExpression.isEmpty()) {
         interpretedDisplay = DisplayFormatUtils::preserveConversionTargetBracketsForDisplay(
             interpretedDisplay, sourceExpression);

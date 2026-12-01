@@ -15,7 +15,6 @@
 #include "gui/functiontooltiputils.h"
 #include "gui/resultdisplay.h"
 #include "gui/resultlineformatutils.h"
-#include "gui/simplifiedexpressionutils.h"
 #include "math/cmath.h"
 #include "math/floatnum/floatconfig.h"
 #include "core/mathdsl.h"
@@ -544,18 +543,16 @@ static void checkSuppressSimplifiedExpressionLine(const char* file, int line, co
         return;
     }
 
-    const QString interpreted =
-        Evaluator::formatInterpretedExpressionForDisplay(eval->interpretedExpression(), eval);
-    const QString simplified =
-        Evaluator::formatInterpretedExpressionSimplifiedForDisplay(eval->interpretedExpression(), eval);
-    const bool suppressed = SimplifiedExpressionUtils::shouldSuppressSimplifiedExpressionLine(
-        interpreted, simplified);
+    const QString interpreted = eval->interpretedExpression();
+    const bool suppressed = ResultLineFormatUtils::simplifiedExpressionLineForDisplay(
+        interpreted, expr, true, eval).isEmpty();
     if (suppressed != expectedSuppressed) {
         ++eval_failed_tests;
         ++eval_new_failed_tests;
         cerr << file << "[" << line << "]\t" << msg << "\t[NEW]" << endl
              << "\tInterpreted: " << interpreted.toUtf8().constData() << endl
-             << "\tSimplified : " << simplified.toUtf8().constData() << endl
+             << "\tSimplified : " << qPrintable(Evaluator::formatInterpretedExpressionSimplifiedForDisplay(
+                 interpreted, eval)) << endl
              << "\tSuppressed : " << (suppressed ? "true" : "false") << endl
              << "\tExpected   : " << (expectedSuppressed ? "true" : "false") << endl;
     }
@@ -13727,6 +13724,21 @@ void test_non_informative_numeric_simplified_row_suppression()
     checkSuppressSimplifiedExpressionLine(
         __FILE__, __LINE__, "suppress additive reorder for 2*cos(3)+3-cbrt(3)",
         QStringLiteral("2*cos(3)+3-cbrt(3)"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "suppress removal of a leading factor of 1",
+        QStringLiteral("1 · area_cube(23)"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "suppress removal of a trailing factor of 1",
+        QStringLiteral("area_cube(23) * 1"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "suppress removal of 1 in a product",
+        QStringLiteral("2 * 1 * area_cube(23)"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "suppress removal of a decimal factor of 1",
+        QStringLiteral("1.0 * area_cube(23)"), true);
+    checkSuppressSimplifiedExpressionLine(
+        __FILE__, __LINE__, "suppress removal of a factor of 1 from a group",
+        QStringLiteral("1 * (area_cube(23) + 2)"), true);
     checkSuppressSimplifiedExpressionLine(
         __FILE__, __LINE__, "do not suppress symbolic reduction with trailing 1 multiplier",
         QStringLiteral("cos (pi)^2/ cos pi  1"), false);

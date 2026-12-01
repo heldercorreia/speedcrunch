@@ -11,6 +11,9 @@
 
 #include <QString>
 #include <QStringList>
+#include <QStringView>
+
+#include <algorithm>
 
 namespace SimplifiedExpressionUtils {
 
@@ -89,6 +92,52 @@ inline QString expressionWithoutTopLevelComment(const QString& expression)
             return expression.left(i).trimmed();
     }
     return expression.trimmed();
+}
+
+inline QList<QStringView> topLevelProductFactors(QStringView expression)
+{
+    QList<QStringView> factors;
+    qsizetype start = 0;
+    int depth = 0;
+    for (qsizetype i = 0; i < expression.size(); ++i) {
+        const QChar ch = expression.at(i);
+        if (ch == MathDsl::GroupStart || ch == MathDsl::UnitStart || ch == MathDsl::ListStart) {
+            ++depth;
+        } else if (ch == MathDsl::GroupEnd || ch == MathDsl::UnitEnd || ch == MathDsl::ListEnd) {
+            --depth;
+        } else if (depth == 0 && (MathDsl::isMultiplicationOperator(ch) || ch == MathDsl::MulOpAl1)) {
+            factors.append(expression.sliced(start, i - start).trimmed());
+            start = i + 1;
+        }
+    }
+    factors.append(expression.sliced(start).trimmed());
+    return factors;
+}
+
+inline bool onlyRemovesMultiplicationByOne(QStringView interpreted, QStringView simplified)
+{
+    auto factors = topLevelProductFactors(interpreted);
+    if (factors.size() < 2)
+        return false;
+
+    // The evaluator supplies ungrouped, dot-decimal text.
+    const qsizetype removed = factors.removeIf([](QStringView factor) {
+        return factor == u"1"
+            || (factor.size() > 2 && factor.at(0) == MathDsl::Dig1 && factor.at(1) == MathDsl::DotSep
+                && std::all_of(factor.begin() + 2, factor.end(), [](QChar digit) {
+                    return digit == MathDsl::Dig0;
+                }));
+    });
+    if (removed == 0)
+        return false;
+
+    if (factors.size() == 1) {
+        const QStringView factor = factors.first();
+        if (factor.startsWith(MathDsl::GroupStart) && factor.endsWith(MathDsl::GroupEnd)
+            && factor.sliced(1, factor.size() - 2).trimmed() == simplified)
+            return true;
+    }
+    return factors == topLevelProductFactors(simplified);
 }
 
 inline bool splitSingleTopLevelBinary(const QString& expression, QChar op,
