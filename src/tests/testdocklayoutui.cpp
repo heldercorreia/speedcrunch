@@ -1486,9 +1486,9 @@ void TestDockLayoutUi::fullscreen_dock_widths_survive_relaunch()
             if (!window.isFullScreen() && !reported.isFullScreen())
                 return true;
             const bool exited = reported.changeFullScreen(false, [&]() { window.showNormal(); });
-            if (exited)
-                QTest::qWait(1500);
-            return exited && !window.isFullScreen();
+            return exited && QTest::qWaitFor([&]() {
+                return !window.isFullScreen() && window.windowHandle() && window.windowHandle()->isExposed();
+            }, 5000);
         };
         auto cleanupFullscreen = qScopeGuard([&]() { exitFullscreen(); });
         if (launch == 0) {
@@ -1524,13 +1524,13 @@ void TestDockLayoutUi::fullscreen_dock_widths_survive_relaunch()
                 .arg(window.isVisible()).arg(window.isFullScreen())));
         QTRY_VERIFY(window.isVisible() && window.isFullScreen());
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QTest::qWait(500);
         QTRY_COMPARE(window.findChildren<QDockWidget*>().size(), names.size());
         if (launch == 0) {
             window.resizeDocks({window.findChild<QDockWidget*>(names.first()),
                                 window.findChild<QDockWidget*>(names.last())},
                                {window.width() / 4, window.width() / 3}, Qt::Horizontal);
-            QTest::qWait(200);
+            QCoreApplication::sendPostedEvents(&window, QEvent::LayoutRequest);
+            window.layout()->activate();
             fullscreenSize = window.size();
             for (const QString& name : names)
                 widths.insert(name, window.findChild<QDockWidget*>(name)->width());

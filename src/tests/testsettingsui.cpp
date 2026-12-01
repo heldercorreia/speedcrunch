@@ -2537,8 +2537,12 @@ void TestSettingsUi::macos_system_constant_popup_search_stays_rounded()
     MainWindow window(false);
     window.resize(900, 600);
     window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.raise();
     window.activateWindow();
-    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QVERIFY2(QTest::qWaitForWindowActive(&window),
+             qPrintable(QStringLiteral("Cocoa window did not activate (application state %1)")
+                        .arg(QGuiApplication::applicationState())));
     Editor* editor = window.findChild<Editor*>();
     QVERIFY(editor);
     editor->setFocus();

@@ -8,11 +8,15 @@ using namespace MainWindowTestHelpers;
 class TestStartupFocusUi : public QObject {
     Q_OBJECT
 
+private:
+    void checkStartupFocus(bool checkDelayedFocus);
+
 private slots:
     void initTestCase();
-    void init() { UiTestFixture::resetSettings(); }
     void startup_focuses_editor_with_visible_dock_input_data();
     void startup_focuses_editor_with_visible_dock_input();
+    void startup_focus_survives_delayed_activation_and_dock_click_data();
+    void startup_focus_survives_delayed_activation_and_dock_click();
 };
 
 void TestStartupFocusUi::initTestCase()
@@ -29,16 +33,17 @@ void TestStartupFocusUi::initTestCase()
     }
 }
 
-void TestStartupFocusUi::startup_focuses_editor_with_visible_dock_input_data()
+static void addStartupFocusColumns()
 {
     QTest::addColumn<QString>("dockName");
     QTest::addColumn<QString>("startupMode");
     QTest::addColumn<bool>("privateTab");
     QTest::addColumn<bool>("backgroundStartup");
-    if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
-        QTest::newRow("ConstantsDock-split-background")
-            << QStringLiteral("ConstantsDock") << QStringLiteral("split") << false << true;
-    }
+}
+
+void TestStartupFocusUi::startup_focuses_editor_with_visible_dock_input_data()
+{
+    addStartupFocusColumns();
     for (const QString& dock : {QStringLiteral("ConstantsDock"), QStringLiteral("FunctionsDock"),
                                QStringLiteral("VariablesDock"), QStringLiteral("UserFunctionsDock"),
                                QStringLiteral("UserUnitsDock")}) {
@@ -58,13 +63,43 @@ void TestStartupFocusUi::startup_focuses_editor_with_visible_dock_input_data()
 
 void TestStartupFocusUi::startup_focuses_editor_with_visible_dock_input()
 {
+    checkStartupFocus(false);
+}
+
+void TestStartupFocusUi::startup_focus_survives_delayed_activation_and_dock_click_data()
+{
+    addStartupFocusColumns();
+    if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
+        QTest::newRow("ConstantsDock-split-background")
+            << QStringLiteral("ConstantsDock") << QStringLiteral("split") << false << true;
+    }
+    // Cover each dock and startup path through a real activation, including
+    // both privacy modes and the split-pane case with a saved active editor.
+    QTest::newRow("FunctionsDock-fresh-ordinary")
+        << QStringLiteral("FunctionsDock") << QStringLiteral("fresh") << false << false;
+    QTest::newRow("VariablesDock-legacy-private")
+        << QStringLiteral("VariablesDock") << QStringLiteral("legacy") << true << false;
+    QTest::newRow("UserFunctionsDock-tabs-ordinary")
+        << QStringLiteral("UserFunctionsDock") << QStringLiteral("tabs") << false << false;
+    QTest::newRow("ConstantsDock-split-private")
+        << QStringLiteral("ConstantsDock") << QStringLiteral("split") << true << false;
+    QTest::newRow("UserUnitsDock-new-window-ordinary")
+        << QStringLiteral("UserUnitsDock") << QStringLiteral("new-window") << false << false;
+}
+
+void TestStartupFocusUi::startup_focus_survives_delayed_activation_and_dock_click()
+{
+    checkStartupFocus(true);
+}
+
+void TestStartupFocusUi::checkStartupFocus(bool checkDelayedFocus)
+{
     QFETCH(QString, dockName);
     QFETCH(QString, startupMode);
     QFETCH(bool, privateTab);
     QFETCH(bool, backgroundStartup);
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    const auto resetSettings = qScopeGuard([]() { UiTestFixture::resetSettings(); });
     Settings* settings = Settings::instance();
     settings->openPrivateTabOnStartup = privateTab;
     settings->constantsDockVisible = dockName == QLatin1String("ConstantsDock");
@@ -158,6 +193,9 @@ void TestStartupFocusUi::startup_focuses_editor_with_visible_dock_input()
         QVERIFY(tabs != nullptr);
         QCOMPARE(tabs->count(), 2);
     }
+
+    if (!checkDelayedFocus)
+        return;
 
     // Delayed window activation must keep the editor selected after restoration.
     QTest::qWait(400);

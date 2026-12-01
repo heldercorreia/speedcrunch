@@ -35,6 +35,32 @@ QByteArray sessionFileContents(const QString& path)
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
+QString exportToFile(QAction* action, const QString& path)
+{
+    // These checks drive QFileDialog directly. The native save panel owns a
+    // separate filename field, which may ignore programmatic changes.
+    const bool nativeDialogsDisabled = QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto restoreDialogMode = qScopeGuard([nativeDialogsDisabled]() {
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, nativeDialogsDisabled);
+    });
+
+    QString suffix;
+    QTimer driver;
+    QObject::connect(&driver, &QTimer::timeout, &driver, [&]() {
+        auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        if (!dialog || !dialog->isVisible())
+            return;
+        driver.stop();
+        suffix = dialog->defaultSuffix();
+        dialog->selectFile(path);
+        QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
+    });
+    driver.start(0);
+    action->trigger();
+    return suffix;
+}
+
 void chooseTabContextAction(QTabBar* tabs, int index, const QStringList& path,
                             const std::function<void(QAction*)>& beforeTrigger = {})
 {
@@ -3782,22 +3808,7 @@ void TestSessionsUi::session_export_mathml_writes_selected_style()
     QTemporaryDir output;
     QVERIFY(output.isValid());
     const QString path = output.filePath(QStringLiteral("MathML export.html"));
-    bool sawDialog = false;
-    QString defaultSuffix;
-    QTimer driver;
-    connect(&driver, &QTimer::timeout, &window, [&]() {
-        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-            driver.stop();
-            sawDialog = true;
-            defaultSuffix = dialog->defaultSuffix();
-            dialog->selectFile(path);
-            QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
-        }
-    });
-    driver.start(20);
-    action->trigger();
-    QVERIFY(sawDialog);
-    QCOMPARE(defaultSuffix, QStringLiteral("html"));
+    QCOMPARE(exportToFile(action, path), QStringLiteral("html"));
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QByteArray html = file.readAll();
@@ -3826,22 +3837,7 @@ void TestSessionsUi::session_export_latex_writes_document()
     QTemporaryDir output;
     QVERIFY(output.isValid());
     const QString path = output.filePath(QStringLiteral("LaTeX export.tex"));
-    bool sawDialog = false;
-    QString defaultSuffix;
-    QTimer driver;
-    connect(&driver, &QTimer::timeout, &window, [&]() {
-        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-            driver.stop();
-            sawDialog = true;
-            defaultSuffix = dialog->defaultSuffix();
-            dialog->selectFile(path);
-            QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
-        }
-    });
-    driver.start(20);
-    action->trigger();
-    QVERIFY(sawDialog);
-    QCOMPARE(defaultSuffix, QStringLiteral("tex"));
+    QCOMPARE(exportToFile(action, path), QStringLiteral("tex"));
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QString latex = QString::fromUtf8(file.readAll());
@@ -3883,22 +3879,7 @@ void TestSessionsUi::session_export_pdf_uses_pdf_settings()
     QTemporaryDir output;
     QVERIFY(output.isValid());
     const QString path = output.filePath(QStringLiteral("PDF export.pdf"));
-    bool sawDialog = false;
-    QString defaultSuffix;
-    QTimer driver;
-    connect(&driver, &QTimer::timeout, &window, [&]() {
-        if (auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-            driver.stop();
-            sawDialog = true;
-            defaultSuffix = dialog->defaultSuffix();
-            dialog->selectFile(path);
-            QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
-        }
-    });
-    driver.start(20);
-    action->trigger();
-    QVERIFY(sawDialog);
-    QCOMPARE(defaultSuffix, QStringLiteral("pdf"));
+    QCOMPARE(exportToFile(action, path), QStringLiteral("pdf"));
     QFile file(path);
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QByteArray pdf = file.readAll();
