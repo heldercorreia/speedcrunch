@@ -12,12 +12,10 @@
 #define GUI_EDITORUTILS_H
 
 #include "core/expressionoperators.h"
-#include "core/unicodechars.h"
-#include "core/mathdsl.h"
 
 #include <QString>
 #include <QStringList>
-#include <algorithm>
+#include <optional>
 
 namespace EditorUtils {
 
@@ -28,9 +26,84 @@ bool isInsideUnmatchedSquareBracketContext(const QString& text, int cursorPositi
 
 bool isUnitIdentifierCharInEditor(const QChar& ch);
 
-QString normalizeTypedTextForSquareBracketContext(const QString& surroundingText,
-                                                         int cursorPosition,
-                                                         QString text);
+QString normalizeTypedTextForSquareBracketContext(const QString& surroundingText, int cursorPosition, QString text);
+
+QString normalizeExpressionTypedInEditor(QString text);
+
+bool isTypedMultiplicationCharacter(const QChar& ch);
+
+QString wrappedShiftLeftToken();
+QString wrappedShiftRightToken();
+
+bool isAfterGroupedSpacedOperator(const QString& text, int cursorPosition);
+
+bool isBeforeGroupedSpacedOperator(const QString& text, int cursorPosition);
+
+int groupedTokenLengthBefore(const QString& text, int cursorPosition);
+
+int groupedTokenLengthAfter(const QString& text, int cursorPosition);
+
+int groupedTokenStartAround(const QString& text, int cursorPosition, int* tokenLength);
+
+bool isRightOfOpeningSquareBracketWithOnlySpaces(const QString& text, int cursorPosition);
+
+bool isCurrentUnitContextEmptyOrOnlySpaces(const QString& text, int cursorPosition);
+
+bool hasOnlySpacesToRight(const QString& text, int cursorPosition);
+
+bool isAnyMultiplicationOperator(const QChar& ch);
+
+bool isAnyAdditionOperator(const QChar& ch);
+
+bool acceptsUnaryMinusAfter(const QChar& ch);
+
+bool isBlockingBinaryOperator(const QChar& ch);
+
+bool textContainsOnlyAdditionAliases(const QString& text);
+
+bool isCaretOperatorAlias(const QChar& ch);
+
+bool textContainsOnlyCaretOperators(const QString& text);
+
+bool textContainsOnlyDivisionAliases(const QString& text);
+
+bool textContainsOnlySubtractionAliases(const QString& text);
+
+QChar previousNonSpaceChar(const QString& text, int cursorPosition);
+
+int previousNonSpaceIndex(const QString& text, int cursorPosition);
+
+bool isAfterBinarySubtraction(const QString& text, int cursorPosition);
+
+bool isExponentTailBeforeIndex(const QString& text, int index);
+
+bool isValidUnitExponentBase(const QChar& ch);
+
+bool isInsideCommentFromQuestionMark(const QString& text, int cursorPosition);
+
+bool hasOnlyWhitespaceToLeft(const QString& text, int cursorPosition);
+
+bool hasAnyNonWhitespace(const QString& text);
+
+bool isCurrencySymbolChar(const QChar& ch);
+
+QString renderUnitAsciiExponentsAsSuperscripts(const QString& unitText);
+
+struct TextEdit {
+    int start;
+    int end;
+    QString text;
+};
+
+std::optional<TextEdit> trailingAsciiUnitExponentEdit(const QString& current, int cursorPos, const QString& suffix);
+
+struct UnitExponent {
+    int start;
+    int end;
+    QChar base;
+};
+
+std::optional<UnitExponent> trailingSuperscriptExponent(const QString& current, int cursorPos);
 
 enum AutoAnsRewriteMode {
     AutoAnsNoRewrite = 0,
@@ -38,464 +111,27 @@ enum AutoAnsRewriteMode {
     AutoAnsAppendAns = 2
 };
 
-inline bool shouldIgnoreTypedSpaceAfterDigit(const QString& text, int cursorPosition)
-{
-    if (cursorPosition <= 0 || cursorPosition > text.size())
-        return false;
+bool shouldIgnoreTypedSpaceAfterDigit(const QString& text, int cursorPosition);
 
-    int i = cursorPosition - 1;
-    while (i >= 0 && text.at(i).isSpace())
-        --i;
-    if (i < 0)
-        return false;
+QString adjustedTypedTextForImplicitMultiplicationAfterDigit(
+    const QString& text, int cursorPosition, const QString& typedText);
 
-    const QChar prevNonSpace = text.at(i);
-    return prevNonSpace.isDigit()
-           || prevNonSpace.isLetter()
-           || MathDsl::isSuperscriptDigit(prevNonSpace)
-           || prevNonSpace == MathDsl::GroupEnd
-           || prevNonSpace == MathDsl::UnitEnd;
-}
+bool isAnyOperator(const QChar& ch);
 
-inline QString adjustedTypedTextForImplicitMultiplicationAfterDigit(
-    const QString& text, int cursorPosition, const QString& typedText)
-{
-    if (typedText.size() != 1)
-        return typedText;
-    if (cursorPosition <= 0 || cursorPosition > text.size())
-        return typedText;
+bool endsWithIncompleteExpressionToken(const QString& text);
 
-    const QChar typed = typedText.at(0);
-    const auto isScientificExponentSignContext = [&]() {
-        int i = cursorPosition - 1;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i < 0)
-            return false;
-        const QChar marker = text.at(i);
-        if (marker != QLatin1Char('e') && marker != QLatin1Char('E'))
-            return false;
+bool expressionWithoutIgnorableTrailingToken(const QString& text, QString* out);
 
-        --i;
-        if (i < 0)
-            return false;
+QStringList parsePastedExpressions(const QString& text);
 
-        bool sawDigit = false;
-        while (i >= 0) {
-            const QChar ch = text.at(i);
-            if (ch.isDigit()) {
-                sawDigit = true;
-                --i;
-                continue;
-            }
-            if (ch == MathDsl::DotSep || ch == MathDsl::CommaSep) {
-                --i;
-                continue;
-            }
-            if (MathDsl::isSubtractionOperatorAlias(ch)
-                || MathDsl::isAdditionOperatorAlias(ch)) {
-                const int boundaryIndex = i - 1;
-                if (boundaryIndex < 0)
-                    return sawDigit;
-                const QChar boundary = text.at(boundaryIndex);
-                return sawDigit
-                       && (boundary.isSpace()
-                           || MathDsl::isExpressionBoundaryOperatorOrSeparator(boundary)
-                           || boundary == MathDsl::GroupStart
-                           || boundary == MathDsl::UnitStart);
-            }
-            return sawDigit
-                   && (ch.isSpace()
-                       || MathDsl::isExpressionBoundaryOperatorOrSeparator(ch)
-                       || ch == MathDsl::GroupStart
-                       || ch == MathDsl::UnitStart);
-        }
-        return sawDigit;
-    };
-    const auto isSingleZeroTermToLeft = [&]() {
-        int i = cursorPosition - 1;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i < 0 || text.at(i) != MathDsl::Dig0)
-            return false;
-        --i;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i < 0)
-            return true;
-        const QChar left = text.at(i);
-        return MathDsl::isExpressionBoundaryOperatorOrSeparator(left)
-               || left == MathDsl::GroupStart
-               || left == MathDsl::UnitStart;
-    };
-    QString operatorPrefix;
-    const auto leftNonSpaceSupportsOperatorInsertion = [&]() {
-        int i = cursorPosition - 1;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i < 0)
-            return false;
-        const QChar prevNonSpace = text.at(i);
-        return prevNonSpace.isDigit()
-            || prevNonSpace.isLetter()
-            || MathDsl::isSuperscriptDigit(prevNonSpace)
-            || prevNonSpace == MathDsl::GroupEnd
-            || prevNonSpace == MathDsl::UnitEnd;
-    };
-    if (typed.isLetter()) {
-        if (typed == QLatin1Char('e') || typed == QLatin1Char('E'))
-            return typedText;
-        if (typed == QLatin1Char('i') || typed == QLatin1Char('I')) {
-            int i = cursorPosition - 1;
-            while (i >= 0 && text.at(i).isSpace())
-                --i;
-            if (i < 0)
-                return typedText;
-            const QChar prevNonSpace = text.at(i);
-            const bool shouldExpandToIn =
-                prevNonSpace.isDigit()
-                || MathDsl::isSuperscriptDigit(prevNonSpace)
-                || prevNonSpace == MathDsl::GroupEnd
-                || prevNonSpace == MathDsl::UnitEnd;
-            if (!shouldExpandToIn)
-                return typedText;
-            return (i == cursorPosition - 1) ? (QStringLiteral(" ") + typedText) : typedText;
-        }
-        if ((typed == QLatin1Char('b') || typed == QLatin1Char('B')
-             || typed == QLatin1Char('o') || typed == QLatin1Char('O')
-             || typed == QLatin1Char('x') || typed == QLatin1Char('X'))
-            && isSingleZeroTermToLeft()) {
-            return typedText;
-        }
-        return typedText;
-    } else if (typed == MathDsl::GroupStart || typed == MathDsl::UnitStart) {
-        int i = cursorPosition - 1;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i < 0)
-            return typedText;
+QStringList parsePastedExpressionsForEditorInput(const QString& text);
+QStringList parsePastedExpressionsWithoutNormalization(const QString& text);
 
-        const QChar prevNonSpace = text.at(i);
-        if (!prevNonSpace.isDigit()
-            && !MathDsl::isSuperscriptDigit(prevNonSpace)
-            && !prevNonSpace.isLetter()) {
-            return typedText;
-        }
-    } else if (typed == MathDsl::AddOp || MathDsl::isAdditionOperatorAlias(typed)) {
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        operatorPrefix = MathDsl::buildWrappedToken(MathDsl::AddOp, MathDsl::AddWrap);
-    } else if (MathDsl::isSubtractionOperatorAlias(typed)) {
-        if (isScientificExponentSignContext())
-            return typedText;
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        operatorPrefix = MathDsl::buildWrappedToken(MathDsl::SubOp, MathDsl::SubWrapSp);
-    } else if (typed == MathDsl::DivOp || MathDsl::isDivisionOperatorAlias(typed)) {
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        operatorPrefix = MathDsl::buildWrappedToken(MathDsl::DivOp, MathDsl::DivWrap);
-    } else if (typed == MathDsl::PhasorOp) {
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        operatorPrefix = MathDsl::buildWrappedToken(MathDsl::PhasorOp, MathDsl::AddWrap);
-    } else if (MathDsl::isMultiplicationOperator(typed)
-               || MathDsl::isMultiplicationOperatorAlias(typed, true)) {
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        const bool useDotSign = typed == MathDsl::MulDotOp;
-        const QChar sign = useDotSign ? MathDsl::MulDotOp : MathDsl::MulCrossOp;
-        const QChar space = useDotSign ? MathDsl::MulDotWrapSp : MathDsl::MulCrossWrapSp;
-        operatorPrefix = MathDsl::buildWrappedToken(sign, space);
-    } else if (typed == MathDsl::Equals) {
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        operatorPrefix = MathDsl::buildWrappedToken(MathDsl::Equals, UnicodeChars::Space);
-    } else if (typed == MathDsl::LessThanOp) {
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        operatorPrefix = MathDsl::buildWrappedToken(MathDsl::ShiftLeftOp);
-    } else if (typed == MathDsl::GreaterThanOp) {
-        if (!leftNonSpaceSupportsOperatorInsertion())
-            return typedText;
-        operatorPrefix = MathDsl::buildWrappedToken(MathDsl::ShiftRightOp);
-    } else {
-        return typedText;
-    }
+AutoAnsRewriteMode autoAnsRewriteModeForLeadingOperator(const QString& operatorText);
 
-    if (!operatorPrefix.isEmpty()) {
-        // Avoid producing double spaces when the cursor is already after a
-        // space and we are about to insert a grouped " <op> " sequence.
-        if (cursorPosition > 0 && text.at(cursorPosition - 1).isSpace()
-            && operatorPrefix.size() >= 3
-            && operatorPrefix.at(0).isSpace()) {
-            return operatorPrefix.mid(1);
-        }
-        return operatorPrefix;
-    }
+QString applyAutoAnsRewrite(const QString& expression, AutoAnsRewriteMode mode);
 
-    if (typed == MathDsl::GroupStart) {
-        int i = cursorPosition - 1;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i >= 0) {
-            const QChar prevNonSpace = text.at(i);
-            bool numericLeftTerm = prevNonSpace.isDigit()
-                                   && !MathDsl::isSuperscriptDigit(prevNonSpace);
-            if (!numericLeftTerm && MathDsl::isSuperscriptDigit(prevNonSpace)) {
-                int baseIndex = i;
-                while (baseIndex >= 0 && MathDsl::isSuperscriptPowerChar(text.at(baseIndex)))
-                    --baseIndex;
-                numericLeftTerm = baseIndex >= 0 && text.at(baseIndex).isDigit();
-            }
-            if (numericLeftTerm) {
-                return MathDsl::buildWrappedToken(MathDsl::MulCrossOp, MathDsl::MulCrossWrapSp)
-                       + typedText;
-            }
-        }
-    }
-
-    return MathDsl::buildWrappedToken(MathDsl::MulDotOp, MathDsl::MulDotWrapSp)
-           + typedText;
-}
-
-inline bool isAnyOperator(const QChar& ch)
-{
-    return ch == MathDsl::AddOp
-           || ch == MathDsl::SubOpAl1
-           || ch == MathDsl::MulOpAl1
-           || ch == QLatin1Char('/')
-           || ch == MathDsl::PhasorOp
-           || ch == MathDsl::PercentOp
-           || ch == MathDsl::PowOp
-           || ch == MathDsl::BitAndOp
-           || ch == MathDsl::BitOrOp
-           || ch == MathDsl::Equals
-           || ch == MathDsl::LessThanOp
-           || ch == MathDsl::GreaterThanOp
-           || MathDsl::isAdditionOperatorAlias(ch)
-           || MathDsl::isSubtractionOperatorAlias(ch)
-           || MathDsl::isDivisionOperatorAlias(ch)
-           || MathDsl::isMultiplicationOperatorAlias(ch, true);
-}
-
-inline bool endsWithIncompleteExpressionToken(const QString& text)
-{
-    const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty())
-        return false;
-
-    const QChar last = trimmed.at(trimmed.size() - 1);
-    return last == MathDsl::GroupStart || MathDsl::isExpressionBoundaryOperatorOrSeparator(last);
-}
-
-inline bool expressionWithoutIgnorableTrailingToken(const QString& text, QString* out)
-{
-    if (!out)
-        return false;
-
-    const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty())
-        return false;
-
-    int i = trimmed.size() - 1;
-    const QChar last = trimmed.at(i);
-    const bool isPlusMinusTail =
-        (last == MathDsl::AddOp || MathDsl::isSubtractionOperatorAlias(last));
-    const bool isMultiplicationTail =
-        (MathDsl::isMultiplicationOperator(last)
-         || MathDsl::isMultiplicationOperatorAlias(last, true));
-    const bool isPhasorTail = last == MathDsl::PhasorOp;
-
-    if (last != MathDsl::GroupStart
-        && !isPlusMinusTail
-        && !isMultiplicationTail
-        && !isPhasorTail
-        && last != MathDsl::FunArgSep
-        && last != QLatin1Char('/')
-        && last != MathDsl::PowOp
-        && last != MathDsl::IntDivOp)
-        return false;
-
-    // Allow safe trailing suffixes:
-    // - one or more '+'
-    // - one or more '−'
-    // - one or more '('
-    // - one or more '\'
-    // - one '/' only
-    if (last == QLatin1Char('/')) {
-        --i;
-        if (i >= 0 && trimmed.at(i) == QLatin1Char('/'))
-            return false;
-    } else if (last == MathDsl::PowOp) {
-        --i;
-        if (i >= 0 && trimmed.at(i) == MathDsl::PowOp)
-            return false;
-    } else if (isPlusMinusTail) {
-        while (i >= 0 && (trimmed.at(i) == MathDsl::AddOp
-                          || MathDsl::isSubtractionOperatorAlias(trimmed.at(i))))
-            --i;
-    } else if (isMultiplicationTail) {
-        --i;
-        if (i >= 0) {
-            const QChar prev = trimmed.at(i);
-            const bool prevIsMultiplication =
-                (MathDsl::isMultiplicationOperator(prev)
-                 || MathDsl::isMultiplicationOperatorAlias(prev, true));
-            if (prevIsMultiplication) {
-                --i;
-                if (i >= 0) {
-                    const QChar prevPrev = trimmed.at(i);
-                    const bool prevPrevIsMultiplication =
-                        (MathDsl::isMultiplicationOperator(prevPrev)
-                         || MathDsl::isMultiplicationOperatorAlias(prevPrev, true));
-                    if (prevPrevIsMultiplication)
-                        return false;
-                }
-            }
-        }
-    } else {
-        while (i >= 0 && trimmed.at(i) == last)
-            --i;
-    }
-
-    const QString prefix = trimmed.left(i + 1).trimmed();
-    if (prefix.isEmpty())
-        return false;
-
-    const QChar prefixLast = prefix.at(prefix.size() - 1);
-    if (prefixLast == MathDsl::GroupStart
-        || MathDsl::isExpressionBoundaryOperatorOrSeparator(prefixLast)
-        || prefixLast == MathDsl::IntDivOp)
-        return false;
-
-    *out = prefix;
-    return true;
-}
-
-template <typename NormalizeExpression>
-inline QStringList parsePastedExpressionsImpl(const QString& text, NormalizeExpression normalizeExpression)
-{
-    QStringList expressions;
-    const QStringList candidates =
-        text.split('\n', Qt::KeepEmptyParts, Qt::CaseSensitive);
-    expressions.reserve(candidates.size());
-
-    const auto isApproximateResultLine = [](QStringView line) {
-        return line.size() > 1 && line.startsWith(MathDsl::Approximate) && line.at(1).isSpace();
-    };
-    const bool hasApproximation = text.contains(MathDsl::Approximate);
-    const bool hasExpression = hasApproximation
-        && std::any_of(candidates.cbegin(), candidates.cend(), [&](const QString& candidate) {
-            const QStringView line = QStringView(candidate).trimmed();
-            return !line.isEmpty() && !isApproximateResultLine(line);
-        });
-    for (const QString& candidate : candidates) {
-        QString line = candidate.trimmed();
-        if (isApproximateResultLine(line)) {
-            if (hasExpression)
-                continue;
-            line = line.mid(1).trimmed();
-        } else if (hasApproximation) {
-            const auto marker = line.indexOf(MathDsl::Approximate);
-            const auto comment = line.indexOf(MathDsl::CommentSep);
-            if (marker > 0 && line.at(marker - 1).isSpace()
-                && marker + 1 < line.size() && line.at(marker + 1).isSpace()
-                && (comment < 0 || marker < comment)) {
-                line = line.left(marker).trimmed();
-            }
-        }
-        const auto expression = normalizeExpression(line);
-        if (!expression.isEmpty())
-            expressions.append(expression);
-    }
-
-    return expressions;
-}
-
-inline QStringList parsePastedExpressions(const QString& text)
-{
-    return parsePastedExpressionsImpl(text, normalizeExpressionOperators);
-}
-
-inline QStringList parsePastedExpressionsForEditorInput(const QString& text)
-{
-    return parsePastedExpressionsImpl(text, normalizeExpressionOperatorsForEditorInput);
-}
-
-inline AutoAnsRewriteMode autoAnsRewriteModeForLeadingOperator(const QString& operatorText)
-{
-    if (operatorText.size() != 1)
-        return AutoAnsNoRewrite;
-
-    const QChar op = normalizeExpressionOperatorsForEditorInput(operatorText).at(0);
-    if (op == QLatin1Char('~'))
-        return AutoAnsAppendAns;
-    if (op == MathDsl::AddOp
-        || MathDsl::isSubtractionOperatorAlias(op)
-        || MathDsl::isMultiplicationOperator(op)
-        || MathDsl::isDivisionOperator(op)
-        || op == MathDsl::PowOp
-        || op == MathDsl::FactorOp) {
-        return AutoAnsPrependAns;
-    }
-    return AutoAnsNoRewrite;
-}
-
-inline QString applyAutoAnsRewrite(const QString& expression, AutoAnsRewriteMode mode)
-{
-    if (mode == AutoAnsAppendAns)
-        return expression + QStringLiteral("ans");
-    if (mode == AutoAnsPrependAns)
-        return QStringLiteral("ans") + expression;
-    return expression;
-}
-
-inline bool isAllowedLeadingCharAtExpressionStart(const QChar& ch, bool autoAnsEnabled)
-{
-    if (ch.isDigit())
-        return true;
-    if (ch == UnicodeChars::LowLine
-        || ch == MathDsl::DollarSign
-        || ch == UnicodeChars::Summation
-        || ch == UnicodeChars::Product
-        || ch == UnicodeChars::SquareRoot
-        || ch == UnicodeChars::CubeRoot) {
-        return true;
-    }
-    if (ch.isLetter()) {
-        // Exclude ordinal indicators that behave like symbols on PT/US layouts
-        // and are not intended to be valid leading tokens.
-        if (ch == UnicodeChars::FeminineOrdinalIndicator || ch == UnicodeChars::MasculineOrdinalIndicator)
-            return false;
-        return true;
-    }
-    if (ch.category() == QChar::Symbol_Currency)
-        return true;
-    if (MathDsl::isSubtractionOperatorAlias(ch))
-        return true;
-    if (ch == QLatin1Char('~')
-        || ch == MathDsl::GroupStart
-        || ch == MathDsl::ListStart
-        || ch == MathDsl::UnitStart
-        || ch == MathDsl::HexPrefixAl1
-        || ch == MathDsl::CommentSep) {
-        return true;
-    }
-    if (!autoAnsEnabled)
-        return false;
-
-    // When auto-ans is enabled, allow leading operator starts that can be
-    // rewritten as "ans <op> ..." or "~ans".
-    return ch == MathDsl::AddOp
-           || MathDsl::isDivisionOperator(ch)
-           || MathDsl::isMultiplicationOperator(ch)
-           || ch == MathDsl::FactorOp
-           || MathDsl::isAdditionOperatorAlias(ch)
-           || MathDsl::isDivisionOperatorAlias(ch)
-           || MathDsl::isMultiplicationOperatorAlias(ch, true)
-           || ch == MathDsl::PowOp;
-}
+bool isAllowedLeadingCharAtExpressionStart(const QChar& ch, bool autoAnsEnabled);
 
 }
 
