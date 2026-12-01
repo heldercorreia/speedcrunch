@@ -7,10 +7,13 @@
 
 #include "core/book.h"
 #include "gui/dockwidget.h"
+#include "gui/tooltipstyleutils.h"
 
 #include <QColor>
 #include <QTextBrowser>
 
+class QFrame;
+class QLabel;
 class QLineEdit;
 class QUrl;
 
@@ -32,6 +35,7 @@ class BookDock : public DockWidget {
 public:
     BookDock(QWidget* parent = 0);
     void setContentSurfaceColors(const QColor& background, const QColor& foreground);
+    void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
     int missingContentWidth() const;
 
 signals:
@@ -45,6 +49,7 @@ public slots:
 
 protected:
     void changeEvent(QEvent*) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private slots:
     void handleAnchorClick(const QUrl&);
@@ -55,6 +60,8 @@ private slots:
 private:
     QString applyPaletteStyle(const QString& content) const;
     void updatePaletteStyle();
+    void updateToolTip(const QPoint& viewportPos, const QPoint& globalPos);
+    void hideToolTip();
 
     Q_DISABLE_COPY(BookDock)
     Book* m_book;
@@ -65,6 +72,9 @@ private:
     QString m_styledContent;
     QColor m_contentBackground;
     QColor m_contentForeground;
+    ToolTipStyleUtils::PopupTheme m_toolTipTheme;
+    QFrame* m_toolTip = nullptr;
+    QLabel* m_toolTipLabel = nullptr;
     bool m_refreshingPaletteStyle = false;
     bool m_paletteStyleRefreshPending = false;
 };

@@ -960,7 +960,7 @@ void MainWindow::applyToolTipAppearance()
     }
     for (QDockWidget* dock : m_dockLayout->allDocks) {
         if (dock != nullptr)
-            DockAppearance::applyDockToolTipAppearance(dock->widget(), surfaces);
+            DockAppearance::applyDockToolTipAppearance(dock, surfaces);
     }
     if (m_widgets.state)
         applyStateLabelTheme();

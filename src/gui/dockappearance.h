@@ -33,7 +33,7 @@ void applyDockAppearanceWhenOnScreen(QMainWindow* owner, QDockWidget* dock,
 void applyPending(QMainWindow* owner, QDockWidget* dock, const Settings* settings);
 void applyToTabBar(QMainWindow* owner, QTabBar* tabBar,
                    const ThemeAppearance::GeneratedThemeSurfaces& surfaces, bool useSystemStyle);
-void applyDockToolTipAppearance(QWidget* content, const ThemeAppearance::GeneratedThemeSurfaces& surfaces);
+void applyDockToolTipAppearance(QDockWidget* dock, const ThemeAppearance::GeneratedThemeSurfaces& surfaces);
 void applyDockTitleButtonIcon(QAbstractButton* button, bool hovered);
 void applyDockSearchClearButtonIcon(QLineEdit* searchBox,
                                     const ThemeAppearance::GeneratedThemeSurfaces& surfaces, bool focused);

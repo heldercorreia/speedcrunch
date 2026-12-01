@@ -19,9 +19,13 @@
 #include <QEvent>
 #include <QFontMetricsF>
 #include <QHBoxLayout>
+#include <QHelpEvent>
+#include <QHoverEvent>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTextBrowser>
 #include <QTextCursor>
@@ -155,6 +159,13 @@ BookDock::BookDock(QWidget* parent)
     m_browser->setOpenLinks(false);
     m_browser->setOpenExternalLinks(false);
     m_browser->setAutoFillBackground(true);
+    m_browser->setMouseTracking(true);
+    m_browser->viewport()->setMouseTracking(true);
+    m_browser->viewport()->setAttribute(Qt::WA_Hover);
+    m_browser->installEventFilter(this);
+    m_browser->viewport()->installEventFilter(this);
+    connect(m_browser->horizontalScrollBar(), &QScrollBar::valueChanged, this, &BookDock::hideToolTip);
+    connect(m_browser->verticalScrollBar(), &QScrollBar::valueChanged, this, &BookDock::hideToolTip);
     updatePaletteStyle();
 
     connect(m_browser, SIGNAL(anchorClicked(const QUrl&)), SLOT(handleAnchorClick(const QUrl&)));
@@ -178,6 +189,88 @@ void BookDock::setContentSurfaceColors(const QColor& background, const QColor& f
     m_contentBackground = background;
     m_contentForeground = foreground;
     schedulePaletteStyleRefresh();
+}
+
+void BookDock::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
+{
+    m_toolTipTheme = theme;
+    ToolTipStyleUtils::applyPopupTheme(m_toolTip, m_toolTipLabel, m_browser, m_toolTipTheme);
+}
+
+bool BookDock::eventFilter(QObject* watched, QEvent* event)
+{
+    QWidget* viewport = m_browser->viewport();
+    if (watched != m_browser && watched != viewport)
+        return DockWidget::eventFilter(watched, event);
+
+    const auto viewportPosition = [&](const QPoint& pos) {
+        return watched == viewport ? pos : viewport->mapFrom(m_browser, pos);
+    };
+    switch (event->type()) {
+    case QEvent::ToolTip: {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        updateToolTip(viewportPosition(help->pos()), help->globalPos());
+        return true;
+    }
+    case QEvent::MouseMove: {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        updateToolTip(viewportPosition(mouse->position().toPoint()), mouse->globalPosition().toPoint());
+        break;
+    }
+    case QEvent::HoverMove: {
+        const auto* hover = static_cast<QHoverEvent*>(event);
+        const QPoint pos = viewportPosition(hover->position().toPoint());
+        updateToolTip(pos, viewport->mapToGlobal(pos));
+        break;
+    }
+    case QEvent::Hide:
+    case QEvent::KeyPress:
+    case QEvent::Leave:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseButtonPress:
+    case QEvent::Resize:
+    case QEvent::Wheel:
+        hideToolTip();
+        break;
+    default:
+        break;
+    }
+    return DockWidget::eventFilter(watched, event);
+}
+
+void BookDock::updateToolTip(const QPoint& viewportPos, const QPoint& globalPos)
+{
+    if (!m_browser->viewport()->rect().contains(viewportPos)) {
+        hideToolTip();
+        return;
+    }
+
+    // The document hit test uses content coordinates, including when scrolled in RTL.
+    const QScrollBar* horizontal = m_browser->horizontalScrollBar();
+    const int xOffset = m_browser->isRightToLeft()
+        ? horizontal->maximum() - horizontal->value() : horizontal->value();
+    const QPoint documentPos = viewportPos + QPoint(xOffset, m_browser->verticalScrollBar()->value());
+    const QString tip = m_browser->document()->documentLayout()
+        ->formatAt(documentPos).toCharFormat().toolTip();
+    if (tip.isEmpty()) {
+        hideToolTip();
+        return;
+    }
+
+    if (m_toolTip == nullptr) {
+        m_toolTip = ToolTipStyleUtils::createPopup(this, QStringLiteral("bookToolTip"),
+                                                  QStringLiteral("bookToolTipLabel"),
+                                                  Qt::PlainText, &m_toolTipLabel);
+        ToolTipStyleUtils::applyPopupTheme(m_toolTip, m_toolTipLabel, m_browser, m_toolTipTheme);
+    }
+    ToolTipStyleUtils::showPopup(m_toolTip, m_toolTipLabel, tip, m_browser, globalPos,
+                                 m_toolTipTheme.cornerRadius);
+}
+
+void BookDock::hideToolTip()
+{
+    if (m_toolTip != nullptr)
+        m_toolTip->hide();
 }
 
 void BookDock::handleAnchorClick(const QUrl& url)
@@ -290,6 +383,7 @@ void BookDock::refreshCurrentPage()
     const QString styledContent = applyPaletteStyle(m_pageContent);
     if (styledContent == m_styledContent)
         return;
+    hideToolTip();
     m_styledContent = styledContent;
     m_browser->setHtml(styledContent);
     setGeometryDiagramFormat(m_browser->document());

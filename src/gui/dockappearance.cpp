@@ -89,15 +89,18 @@ static void setDockPaletteIfChanged(QWidget* widget, const QPalette& palette)
     StartupDiagnostics::setAppearancePalette(widget, palette);
 }
 
-void applyDockToolTipAppearance(QWidget* dockContent, const GeneratedThemeSurfaces& surfaces)
+void applyDockToolTipAppearance(QDockWidget* dock, const GeneratedThemeSurfaces& surfaces)
 {
     const ToolTipStyleUtils::PopupTheme theme = popupToolTipTheme(surfaces);
+    QWidget* dockContent = dock->widget();
     if (BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent))
         bitField->setToolTipThemeColors(theme.background, theme.foreground, theme.outline,
                                         theme.cornerRadius);
     if (ConstantsWidget* constants = qobject_cast<ConstantsWidget*>(dockContent))
         constants->setSummaryPopupThemeColors(theme.background, theme.foreground, theme.outline,
                                               theme.cornerRadius);
+    if (BookDock* book = qobject_cast<BookDock*>(dock))
+        book->setToolTipTheme(theme);
 }
 
 static void saveNativeDockSurface(QWidget* widget);
@@ -572,7 +575,7 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
         }
         if (BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent))
             bitField->setThemeColors(QColor(), QColor());
-        applyDockToolTipAppearance(dockContent, surfaces);
+        applyDockToolTipAppearance(dock, surfaces);
         for (QComboBox* combo : dockContent->findChildren<QComboBox*>())
             DockComboBoxChevron::applySystemAppearance(combo);
         alignDockSearchRow(dockContent);
@@ -643,7 +646,7 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
                                           dockBackground.foreground);
     }
 
-    applyDockToolTipAppearance(dockContent, surfaces);
+    applyDockToolTipAppearance(dock, surfaces);
 
     QList<QAbstractScrollArea*> scrollAreas = dockContent->findChildren<QAbstractScrollArea*>();
     if (auto* scrollArea = qobject_cast<QAbstractScrollArea*>(dockContent))

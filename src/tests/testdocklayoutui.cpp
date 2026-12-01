@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
+#include "gui/dockappearance.h"
 #include "gui/mainwindowdocklayout.h"
 #include "gui/mathpreviewlayout.h"
+#include "gui/themeappearance.h"
 
 #include <QEventLoop>
+#include <QHelpEvent>
+#include <QHoverEvent>
 #include <QXmlStreamReader>
 #include <QSet>
 
@@ -202,6 +206,7 @@ private slots:
     void formula_book_text_requests_single_font_family();
     void formula_book_covers_geometry_catalog();
     void formula_book_inserts_geometry_function_calls();
+    void formula_book_tooltip_follows_hover_and_appearance();
     void formula_book_searches_across_pages();
     void formula_book_search_matches_functions_spacing();
     void functions_dock_lists_cbrt_without_its_symbol();
@@ -3522,6 +3527,72 @@ void TestDockLayoutUi::formula_book_inserts_geometry_function_calls()
         QCOMPARE(editor->textCursor().position(), editor->text().size() - 1);
         QCOMPARE(dock->currentPage(), page);
     }
+}
+
+void TestDockLayoutUi::formula_book_tooltip_follows_hover_and_appearance()
+{
+    MainWindowStateGuard guard;
+    BookDock dock;
+    dock.resize(450, 380);
+    dock.openPage(QUrl(QStringLiteral("geometry/cylinder")));
+    dock.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dock));
+
+    auto* browser = dock.findChild<QTextBrowser*>();
+    QVERIFY(browser);
+    const auto href = QStringLiteral("function:volume_cylinder");
+    QTextCursor link;
+    for (QTextBlock block = browser->document()->begin(); block.isValid() && link.isNull();
+         block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fragment = it.fragment();
+            if (fragment.charFormat().anchorHref() == href) {
+                link = QTextCursor(block);
+                link.setPosition(fragment.position() + fragment.length() / 2);
+                break;
+            }
+        }
+    }
+    QVERIFY(!link.isNull());
+    browser->setTextCursor(link);
+    browser->ensureCursorVisible();
+    QWidget* viewport = browser->viewport();
+    const QPoint point = browser->cursorRect(link).center();
+    QVERIFY(viewport->rect().contains(point));
+    QCOMPARE(browser->anchorAt(point), href);
+    const QPoint global = viewport->mapToGlobal(point);
+
+    guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSpeedCrunch;
+    const auto surfaces = ThemeAppearance::generatedSurfaceColors(guard.settings);
+    DockAppearance::applyDockToolTipAppearance(&dock, surfaces);
+    QMouseEvent move(QEvent::MouseMove, point, global,
+                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(viewport, &move);
+    auto* popup = dock.findChild<QFrame*>(QStringLiteral("bookToolTip"));
+    QVERIFY(popup && popup->isVisible());
+    auto* label = popup->findChild<QLabel*>();
+    QVERIFY(label);
+    QCOMPARE(label->text(), QStringLiteral("volume_cylinder()"));
+    QCOMPARE(popup->palette().color(QPalette::Window).rgba(),
+             ThemeAppearance::popupToolTipTheme(surfaces).background.rgba());
+
+    const QPoint blank(viewport->width() - 1, point.y());
+    QVERIFY(browser->anchorAt(blank).isEmpty());
+    QHoverEvent hover(QEvent::HoverMove, blank, viewport->mapToGlobal(blank), point);
+    QCoreApplication::sendEvent(viewport, &hover);
+    QVERIFY(!popup->isVisible());
+
+    guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSystem;
+    DockAppearance::applyDockToolTipAppearance(&dock, surfaces);
+    QHelpEvent help(QEvent::ToolTip, point, global);
+    QCoreApplication::sendEvent(viewport, &help);
+    QVERIFY(popup->isVisible());
+    const QPalette nativePalette = ToolTipStyleUtils::nativeToolTipPalette();
+    QCOMPARE(popup->palette().color(QPalette::Inactive, QPalette::Window).rgba(),
+             nativePalette.color(QPalette::Inactive, QPalette::Window).rgba());
+
+    dock.openPage(QUrl(QStringLiteral("index")));
+    QVERIFY(!popup->isVisible());
 }
 
 void TestDockLayoutUi::formula_book_searches_across_pages()
