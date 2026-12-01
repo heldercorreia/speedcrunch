@@ -59,10 +59,10 @@ void Editor::triggerKeyBinding(const QString& id)
     if (id == QLatin1String("editorConstants")) {
         showConstantCompletion();
     } else if (id == QLatin1String("editorHistoryPrevious")) {
-        m_currentAutoCalcDismissed = true;
+        dismissCurrentAutoCalc();
         historyBack();
     } else if (id == QLatin1String("editorHistoryNext")) {
-        m_currentAutoCalcDismissed = true;
+        dismissCurrentAutoCalc();
         historyForward();
     } else if (id == QLatin1String("settingsDisplayZoomIn")) {
         emit shiftUpPressed();
@@ -166,7 +166,7 @@ bool Editor::dispatchNavigationKey(QKeyEvent* event)
     case Qt::Key_Down:
     case Qt::Key_Home:
     case Qt::Key_End:
-        m_currentAutoCalcDismissed = true;
+        dismissCurrentAutoCalc();
         break;
     default:
         break;
@@ -186,7 +186,7 @@ bool Editor::dispatchNavigationKey(QKeyEvent* event)
         return true;
 
     case Qt::Key_Escape:
-        m_currentAutoCalcDismissed = true;
+        dismissCurrentAutoCalc();
         emit escapePressed();
         event->accept();
         return true;

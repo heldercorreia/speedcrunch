@@ -1,0 +1,338 @@
+// SPDX-FileCopyrightText: 2007-2010, 2012-2019, 2021, 2024, 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+
+#include "gui/editorlivepreview.h"
+
+#include "core/evaluator.h"
+#include "core/mathdsl.h"
+#include "core/regexpatterns.h"
+#include "gui/editor.h"
+#include "gui/editorutils.h"
+#include "gui/functiontooltiputils.h"
+#include "gui/resultlineformatutils.h"
+
+#include <QDeadlineTimer>
+#include <QMouseEvent>
+
+static bool isOperatorOnlyIncompleteInput(const QString& expression)
+{
+    const QString trimmed = expression.trimmed();
+    if (trimmed.isEmpty())
+        return false;
+
+    bool sawOperator = false;
+    for (int i = 0; i < trimmed.size(); ++i) {
+        const QChar ch = trimmed.at(i);
+        if (ch.isSpace())
+            continue;
+        if (ch == MathDsl::AddOp || MathDsl::isSubtractionOperatorAlias(ch)) {
+            sawOperator = true;
+            continue;
+        }
+        return false;
+    }
+
+    return sawOperator;
+}
+
+static QString formattedLiveResultWithAlternatives(const Quantity& quantity,
+                                                   const QString& expression,
+                                                   const QString& interpretedExpression,
+                                                   const QString& sourceExpression = QString(),
+                                                   const Evaluator* evaluator = nullptr)
+{
+    const QString source = sourceExpression.isEmpty() ? expression : sourceExpression;
+    const QStringList lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+        source,
+        interpretedExpression,
+        quantity,
+        false,
+        true,
+        evaluator,
+        true);
+    QStringList escapedLines;
+    for (const QString& line : lines)
+        escapedLines.append(line.toHtmlEscaped());
+    return escapedLines.join(QStringLiteral("<br/>"));
+}
+
+namespace {
+
+// A live result runs on every key press, so a slow calculation such as a
+// numerical integral must give up instead of blocking the editor.
+constexpr int kLiveResultTimeLimitMs = 100;
+
+class LiveResultTimeLimit {
+public:
+    explicit LiveResultTimeLimit(Evaluator* evaluator)
+        : m_evaluator(evaluator)
+    {
+        m_evaluator->setTimeLimit(QDeadlineTimer(kLiveResultTimeLimitMs));
+    }
+    ~LiveResultTimeLimit() { m_evaluator->setTimeLimit(QDeadlineTimer(QDeadlineTimer::Forever)); }
+
+private:
+    Q_DISABLE_COPY(LiveResultTimeLimit)
+    Evaluator* m_evaluator;
+};
+
+}
+
+void Editor::connectLivePreview()
+{
+    connect(this, &Editor::selectionChanged, this, &Editor::checkSelectionAutoCalc);
+    connect(this, &Editor::textChanged, this, [this]() { m_livePreview->dismissed = false; });
+    connect(this, &Editor::textChanged, this, &Editor::checkAutoCalc);
+}
+
+void Editor::clearLivePreviewTimeout()
+{
+    m_livePreview->timedOutExpression.clear();
+}
+
+void Editor::refreshAutoCalc()
+{
+    m_livePreview->timedOutExpression.clear();
+    if (m_livePreview->enabled) {
+      if (!textCursor().selectedText().isEmpty())
+          checkSelectionAutoCalc();
+      else
+          checkAutoCalc();
+    }
+}
+
+void Editor::dismissCurrentAutoCalc()
+{
+    m_livePreview->dismissed = true;
+}
+
+bool Editor::isAutoCalcEnabled() const
+{
+    return m_livePreview->enabled;
+}
+
+void Editor::setAutoCalcEnabled(bool enable)
+{
+    m_livePreview->enabled = enable;
+}
+
+void Editor::checkAutoCalc()
+{
+    if (m_livePreview->mouseSelectionInProgress)
+        return;
+    if (m_livePreview->dismissed)
+        return;
+
+    if (m_livePreview->enabled)
+        autoCalc();
+}
+
+void Editor::checkSelectionAutoCalc()
+{
+    if (m_livePreview->mouseSelectionInProgress)
+        return;
+
+    if (m_livePreview->enabled)
+        autoCalcSelection();
+}
+
+void Editor::autoCalc()
+{
+    if (!m_livePreview->enabled)
+        return;
+
+    const auto str = m_evaluator->autoFix(text());
+    if (str.isEmpty())
+        return;
+
+    const LiveResultTimeLimit timeLimit(m_evaluator);
+    const auto showTooSlow = [this]() {
+        emit autoCalcMessageAvailable(
+            tr("Current result:<br/>Press Enter to calculate. This takes too long to show while typing."));
+    };
+    // A comment does not change the result, so typing one after a calculation
+    // that took too long does not try it again.
+    const auto evaluateLive = [this](const QString& expression, Quantity& quantity) {
+        const QString calculation = expression.section(MathDsl::CommentSep, 0, 0).trimmed();
+        if (!m_livePreview->timedOutExpression.isEmpty() && calculation == m_livePreview->timedOutExpression)
+            return false;
+        // Same reason as above, do not update "ans".
+        m_evaluator->setExpression(expression);
+        quantity = m_evaluator->evalNoAssign();
+        if (!m_evaluator->stoppedForTimeLimit())
+            return true;
+        m_livePreview->timedOutExpression = calculation;
+        return false;
+    };
+    Quantity quantity;
+    if (!evaluateLive(str, quantity)) {
+        showTooSlow();
+        return;
+    }
+
+    if (m_evaluator->error().isEmpty()) {
+        QString interpretedExpr = m_evaluator->interpretedExpression();
+        if (quantity.isNan() && (m_evaluator->isUserFunctionAssign()
+            || Evaluator::isCommentOnlyExpression(str))) {
+            // Result is not available for user function assignment and
+            // comment-only expressions.
+            emit autoCalcDisabled();
+        } else {
+            const auto formatted =
+                formattedLiveResultWithAlternatives(
+                    quantity, str, interpretedExpr, text(), m_evaluator);
+            auto message = tr("Current result:<br/>%1").arg(formatted);
+            emit autoCalcMessageAvailable(message);
+            emit autoCalcQuantityAvailable(quantity);
+        }
+    } else {
+        if (isOperatorOnlyIncompleteInput(str)) {
+            emit autoCalcDisabled();
+            return;
+        }
+
+        const QString usageTooltip = FunctionTooltipUtils::activeFunctionUsageTooltip(
+            m_evaluator,
+            text(),
+            textCursor().position()
+        );
+        if (usageTooltip.isEmpty()) {
+            QString baseExpression;
+            if (EditorUtils::expressionWithoutIgnorableTrailingToken(str, &baseExpression)) {
+                Quantity baseQuantity;
+                if (!evaluateLive(baseExpression, baseQuantity)) {
+                    showTooSlow();
+                    return;
+                }
+                if (m_evaluator->error().isEmpty()) {
+                    const QString interpretedExpr = m_evaluator->interpretedExpression();
+                    if (baseQuantity.isNan() && (m_evaluator->isUserFunctionAssign()
+                        || Evaluator::isCommentOnlyExpression(baseExpression))) {
+                        emit autoCalcDisabled();
+                    } else {
+                        const auto formatted =
+                            formattedLiveResultWithAlternatives(
+                                baseQuantity, baseExpression, interpretedExpr, text(), m_evaluator);
+                        auto message = tr("Current result:<br/>%1").arg(formatted);
+                        emit autoCalcMessageAvailable(message);
+                        emit autoCalcQuantityAvailable(baseQuantity);
+                    }
+                    return;
+                }
+            }
+        }
+        emit autoCalcMessageAvailable(
+            usageTooltip.isEmpty() ? m_evaluator->error() : usageTooltip
+        );
+    }
+}
+
+void Editor::autoCalcSelection(const QString& custom)
+{
+    if (!m_livePreview->enabled)
+        return;
+
+    const QString rawSelection = custom.isNull() ? textCursor().selectedText() : custom;
+    if (rawSelection.contains(RegExpPatterns::lineBreak())) {
+        emit autoCalcDisabled();
+        return;
+    }
+
+    auto str = rawSelection;
+    str = m_evaluator->autoFix(str);
+    if (str.isEmpty()) {
+        emit autoCalcDisabled();
+        return;
+    }
+
+    // Same reason as above, do not update "ans".
+    m_evaluator->setExpression(str);
+    const LiveResultTimeLimit timeLimit(m_evaluator);
+    const auto showTooSlow = [this]() {
+        emit autoCalcMessageAvailable(tr("Selection result: too slow to calculate here"));
+    };
+    auto quantity = m_evaluator->evalNoAssign();
+    if (m_evaluator->stoppedForTimeLimit()) {
+        showTooSlow();
+        return;
+    }
+
+    if (m_evaluator->error().isEmpty()) {
+        const QString interpretedExpr = m_evaluator->interpretedExpression();
+        if (quantity.isNan() && (m_evaluator->isUserFunctionAssign()
+            || Evaluator::isCommentOnlyExpression(str))) {
+            // Result is not available for user function assignment and
+            // comment-only expressions.
+            auto message = tr("Selection result: n/a");
+            emit autoCalcMessageAvailable(message);
+        } else {
+            const auto formatted =
+                formattedLiveResultWithAlternatives(
+                    quantity, str, interpretedExpr, rawSelection, m_evaluator);
+            auto message = tr("Selection result:<br/>%1").arg(formatted);
+            emit autoCalcMessageAvailable(message);
+            emit autoCalcQuantityAvailable(quantity);
+        }
+    } else {
+        if (isOperatorOnlyIncompleteInput(str)) {
+            emit autoCalcDisabled();
+            return;
+        }
+
+        QString baseExpression;
+        if (EditorUtils::expressionWithoutIgnorableTrailingToken(str, &baseExpression)) {
+            m_evaluator->setExpression(baseExpression);
+            const auto baseQuantity = m_evaluator->evalNoAssign();
+            if (m_evaluator->stoppedForTimeLimit()) {
+                showTooSlow();
+                return;
+            }
+            if (m_evaluator->error().isEmpty()) {
+                const QString interpretedExpr = m_evaluator->interpretedExpression();
+                if (baseQuantity.isNan() && (m_evaluator->isUserFunctionAssign()
+                    || Evaluator::isCommentOnlyExpression(baseExpression))) {
+                    auto message = tr("Selection result: n/a");
+                    emit autoCalcMessageAvailable(message);
+                } else {
+                    const auto formatted =
+                        formattedLiveResultWithAlternatives(
+                            baseQuantity, baseExpression, interpretedExpr, rawSelection, m_evaluator);
+                    auto message = tr("Selection result:<br/>%1").arg(formatted);
+                    emit autoCalcMessageAvailable(message);
+                    emit autoCalcQuantityAvailable(baseQuantity);
+                }
+                return;
+            }
+        }
+        auto message = tr("Selection result: %1").arg(m_evaluator->error());
+        emit autoCalcMessageAvailable(message);
+    }
+}
+
+void Editor::stopAutoCalc()
+{
+    emit autoCalcDisabled();
+}
+
+void Editor::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton) {
+        m_livePreview->mouseSelectionInProgress = true;
+        m_livePreview->dismissed = true;
+    }
+
+    QPlainTextEdit::mousePressEvent(event);
+}
+
+void Editor::mouseReleaseEvent(QMouseEvent* event)
+{
+    QPlainTextEdit::mouseReleaseEvent(event);
+
+    if (event->button() != Qt::LeftButton)
+        return;
+
+    m_livePreview->mouseSelectionInProgress = false;
+    if (textCursor().hasSelection())
+        checkSelectionAutoCalc();
+}

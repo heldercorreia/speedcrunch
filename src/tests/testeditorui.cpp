@@ -89,6 +89,7 @@ private slots:
     void history_recall_respects_input_adjustments_data();
     void history_recall_respects_input_adjustments();
     void live_result_stops_slow_calculations();
+    void live_results_leave_session_state_intact();
     void raw_input_keeps_character_navigation_and_deletion();
     void raw_input_preserves_calculator_commands();
     void raw_input_switch_preserves_document_and_restores_adjustments();
@@ -7750,6 +7751,39 @@ void TestEditorUi::history_recall_respects_input_adjustments()
     evaluator.setExpression(evaluator.autoFix(expected));
     QCOMPARE(NumberFormatter::format(evaluator.eval()), originalResult);
     QVERIFY2(evaluator.error().isEmpty(), qPrintable(evaluator.error()));
+}
+
+void TestEditorUi::live_results_leave_session_state_intact()
+{
+    Session session;
+    Evaluator* evaluator = session.evaluator();
+    evaluator->setVariable(QStringLiteral("preview_x"), Quantity(7));
+    evaluator->setExpression(QStringLiteral("preview_f(n)=n+1"));
+    evaluator->eval();
+    QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
+    QVERIFY(evaluator->hasUserFunction(QStringLiteral("preview_f")));
+    evaluator->setExpression(QStringLiteral("6*7"));
+    const Quantity result = evaluator->evalUpdateAns();
+    QCOMPARE(result, Quantity(42));
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("6*7"), result));
+
+    Editor editor;
+    editor.setSession(&session);
+    editor.setAutoCompletionEnabled(false);
+    QJsonObject before;
+    session.serialize(before);
+
+    QSignalSpy values(&editor, &Editor::autoCalcQuantityAvailable);
+    editor.setText(QStringLiteral("preview_x=9"));
+    editor.autoCalcSelection(QStringLiteral("preview_y=3"));
+    QVERIFY(values.size() >= 2);
+    editor.setText(QStringLiteral("preview_f(n)=n+2"));
+    editor.autoCalcSelection(QStringLiteral("preview_g(n)=n"));
+
+    QJsonObject after;
+    session.serialize(after);
+    QCOMPARE(after, before);
+    QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(42));
 }
 
 void TestEditorUi::live_result_stops_slow_calculations()

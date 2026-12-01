@@ -17,6 +17,7 @@
 
 class ConstantCompletion;
 class EditorCompletion;
+struct EditorLivePreview;
 class Evaluator;
 class Session;
 class CNumber;
@@ -166,7 +167,10 @@ private:
     enum class FragmentMatchMode { Autocomplete, ManualKeyword };
     QStringList matchFragment(const QString& id, bool unitContext, FragmentMatchMode mode) const;
 
-    bool m_isAutoCalcEnabled;
+    void connectLivePreview();
+    void clearLivePreviewTimeout();
+    std::unique_ptr<EditorLivePreview> m_livePreview;
+
     bool m_inputEditInProgress = false;
     bool m_shouldBlockAutoCompletionOnce = false;
     bool m_isAutoCompletionEnabled;
@@ -188,10 +192,7 @@ private:
     bool m_historyArrowNavigationEnabled;
     bool m_canScrollWrappedText = false;
     bool m_updatingWrappedTextHeight = false;
-    bool m_mouseSelectionInProgress = false;
-    bool m_currentAutoCalcDismissed = false;
     // The last live calculation, without its comment, that ran out of time.
-    QString m_tooSlowLiveCalculation;
     bool m_pendingDeadCaretPreedit = false;
     QColor m_themeSurfaceColor;
     QColor m_themeOuterSurfaceColor;
