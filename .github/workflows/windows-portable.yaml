@@ -88,7 +88,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: |
-          ctest --test-dir build -C Release -L '^ui$' --parallel 1 `
+          ctest --test-dir build -C Release -L '^ui$' -LE '^startup-load$' --parallel 1 `
             --timeout 600 --no-tests=error --verbose `
             --test-output-size-failed 0 `
             --output-junit "$env:GITHUB_WORKSPACE/ui-test-results.xml" `

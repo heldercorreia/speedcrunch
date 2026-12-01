@@ -95,32 +95,6 @@ jobs:
             2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE/ui-tests.log"
           exit $LASTEXITCODE
 
-      - name: Capture startup diagnostics
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        # Each scenario measures ten launches. Heavy Debug scenarios take
-        # several minutes each on this runner.
-        timeout-minutes: 15
-        env:
-          QT_QPA_PLATFORM: windows
-        run: |
-          ctest --test-dir build -C Debug -L '^startup-load$' --parallel 1 `
-            --no-tests=error --verbose --test-output-size-failed 0 `
-            --output-junit "$env:GITHUB_WORKSPACE/startup-test-results.xml" `
-            2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE/startup-tests.log"
-          exit $LASTEXITCODE
-
-      - name: Upload startup diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-2022-debug-startup-diagnostics
-          path: |
-            source-revision.txt
-            build/startup-diagnostics/
-            startup-tests.log
-            startup-test-results.xml
-          if-no-files-found: ignore
-
       - name: Upload test logs
         if: failure()
         uses: actions/upload-artifact@v7

@@ -117,12 +117,7 @@ Fixture generation and report writing
 are outside the measurement. These are fresh-process launches, without clearing
 the operating system's file cache. Timings have no pass/fail threshold.
 
-The manually triggered Windows Debug workflow runs all four scenarios with the
-native Windows platform plugin in a separate sequential step. This step allows
-15 minutes for the repeated launches, since the heavy Debug scenarios take
-several minutes each. It uploads
-the reports and test logs even when a scenario fails. Ordinary application
-launches do not select either workload.
+Run these benchmarks locally when measuring startup. CI skips them.
 
 ## Windows
 
