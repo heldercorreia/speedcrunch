@@ -615,29 +615,7 @@ void Editor::keyPressEvent(QKeyEvent* event)
     };
 
     if (key == Qt::Key_Dead_Circumflex) {
-        // PT and similar layouts emit a dead-circumflex key before commit.
-        // Consume it when a caret is already on the left to avoid a second
-        // pending caret from composition.
-        const QChar prev = previousNonSpaceChar(text(), cursorPosition);
-        if (squareBracketContext && !isValidUnitExponentBase(prev)) {
-            event->accept();
-            return;
-        }
-        if (isCaretOperatorAlias(prev)) {
-            event->accept();
-            return;
-        }
-        const bool prevIsBlockingOperator =
-            isAnyAdditionOperator(prev)
-            || MathDsl::isSubtractionOperatorAlias(prev)
-            || MathDsl::isDivisionOperatorAlias(prev)
-            || isAnyMultiplicationOperator(prev);
-        if (prevIsBlockingOperator) {
-            event->accept();
-            return;
-        }
-        insert(QStringLiteral("^"));
-        event->accept();
+        handleDeadCircumflex(event, squareBracketContext);
         return;
     }
 

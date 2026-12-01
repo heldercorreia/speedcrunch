@@ -160,6 +160,7 @@ private:
 
     bool dispatchKeyShortcut(QKeyEvent* event);
     bool dispatchNavigationKey(QKeyEvent* event);
+    void handleDeadCircumflex(QKeyEvent* event, bool squareBracketContext);
     friend class EditorCompletion;
 
     enum class FragmentMatchMode { Autocomplete, ManualKeyword };

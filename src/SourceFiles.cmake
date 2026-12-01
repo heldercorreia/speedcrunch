@@ -72,6 +72,7 @@ set(speedcrunch_WIDGET_SOURCES
     gui/dockcomboboxchevron.cpp
     gui/dockliststyle.cpp
     gui/editor.cpp
+    gui/editorime.cpp
     gui/editorshortcuts.cpp
     gui/editorinput.cpp
     gui/editorutils.cpp
