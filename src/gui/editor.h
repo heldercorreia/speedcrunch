@@ -18,6 +18,7 @@
 class ConstantCompletion;
 class EditorCompletion;
 struct EditorLivePreview;
+struct EditorHistoryNavigation;
 class Evaluator;
 class Session;
 class CNumber;
@@ -169,6 +170,7 @@ private:
 
     void connectLivePreview();
     void clearLivePreviewTimeout();
+    void resetHistoryNavigation();
     std::unique_ptr<EditorLivePreview> m_livePreview;
 
     bool m_inputEditInProgress = false;
@@ -181,9 +183,7 @@ private:
     ConstantCompletion* m_constantCompletion;
     Evaluator* m_evaluator;
     SyntaxHighlighter* m_highlighter;
-    QList<HistoryEntry> m_history;
-    QString m_savedCurrentEditor;
-    int m_currentHistoryIndex;
+    std::unique_ptr<EditorHistoryNavigation> m_historyNavigation;
     QTimer* m_matchingTimer;
     QTimer* m_cursorBlinkTimer;
     bool m_cursorBlinkingEnabled;

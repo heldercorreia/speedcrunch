@@ -3,6 +3,7 @@
 
 
 #include "gui/editor.h"
+#include "gui/editorhistory.h"
 #include "gui/editorlivepreview.h"
 #include "gui/constantcompletion.h"
 #include "gui/editorcompletion.h"
@@ -85,21 +86,14 @@ static QColor editorFillColorForThemeBackground(const QColor& background)
         : background.darker(factor);
 }
 
-static void moveCursorToEnd(Editor* editor)
-{
-    QTextCursor cursor = editor->textCursor();
-    cursor.movePosition(QTextCursor::EndOfBlock);
-    editor->setTextCursor(cursor);
-}
-
 Editor::Editor(QWidget* parent)
     : QPlainTextEdit(parent)
     , m_livePreview(std::make_unique<EditorLivePreview>())
+    , m_historyNavigation(std::make_unique<EditorHistoryNavigation>())
 {
     m_ownedSession.reset(new Session);
     m_session = m_ownedSession.get();
     m_evaluator = m_session->evaluator();
-    m_currentHistoryIndex = 0;
     m_isAutoCompletionEnabled = true;
     m_completion = new EditorCompletion(this);
     m_constantCompletion = 0;
@@ -179,32 +173,6 @@ void Editor::setText(const QString& text)
     updateHeightAndEnsureCursorVisible();
 }
 
-QString Editor::historyExpressionForInput(const QString& text)
-{
-    if (Settings::instance()->automaticInputAdjustments)
-        return text;
-
-    // Older entries can contain adjustments made before the option was disabled.
-    const int commentPos = text.indexOf(MathDsl::CommentSep);
-    const QString expression = Evaluator::expandSuperscriptPowers(
-        commentPos >= 0 ? text.left(commentPos) : text);
-    QString raw;
-    raw.reserve(expression.size());
-    for (QChar ch : expression) {
-        if (MathDsl::isMultiplicationOperator(ch) || MathDsl::isMultiplicationOperatorAlias(ch))
-            raw += MathDsl::MulOpAl1;
-        else if (MathDsl::isDivisionOperatorAlias(ch) || ch == UnicodeChars::BigSolidus)
-            raw += MathDsl::DivOp;
-        else if (MathDsl::isSubtractionOperatorAlias(ch))
-            raw += MathDsl::SubOpAl1;
-        else if (ch == MathDsl::TransOp)
-            raw += QStringLiteral("->");
-        else
-            raw += ch;
-    }
-    return commentPos >= 0 ? raw + text.mid(commentPos) : raw;
-}
-
 char Editor::radixChar() const
 {
     return Settings::instance()->radixCharacter();
@@ -239,12 +207,6 @@ QSize Editor::sizeHint() const
     const int width = metrics.horizontalAdvance('x') * 10;
     const int height = editorLineHeight(font()) + editorVerticalDecorationHeight();
     return QSize(width, height);
-}
-
-void Editor::clearHistory()
-{
-    m_history.clear();
-    m_currentHistoryIndex = 0;
 }
 
 void Editor::setCustomCursorVisible(bool visible)
@@ -720,44 +682,11 @@ void Editor::paintEvent(QPaintEvent* event)
     painter.fillRect(themedCursor, m_themePrimaryColor);
 }
 
-void Editor::historyBack()
-{
-    if (!m_history.count())
-        return;
-    if (!m_currentHistoryIndex)
-        return;
-
-    m_shouldBlockAutoCompletionOnce = true;
-    if (m_currentHistoryIndex == m_history.count())
-        m_savedCurrentEditor = toPlainText();
-    --m_currentHistoryIndex;
-    setText(historyExpressionForInput(m_history.at(m_currentHistoryIndex).expr()));
-    moveCursorToEnd(this);
-    ensureCursorVisible();
-}
-
-void Editor::historyForward()
-{
-    if (!m_history.count())
-        return;
-    if (m_currentHistoryIndex == m_history.count())
-        return;
-
-    m_shouldBlockAutoCompletionOnce = true;
-    m_currentHistoryIndex++;
-    if (m_currentHistoryIndex == m_history.count())
-        setText(m_savedCurrentEditor);
-    else
-        setText(historyExpressionForInput(m_history.at(m_currentHistoryIndex).expr()));
-    moveCursorToEnd(this);
-    ensureCursorVisible();
-}
-
 void Editor::triggerEnter()
 {
     m_completionTimer->stop();
     m_matchingTimer->stop();
-    m_currentHistoryIndex = m_history.count();
+    resetHistoryNavigation();
     emit returnPressed();
 }
 
@@ -1083,45 +1012,4 @@ void Editor::setThemePreviewColorScheme(const ColorScheme& scheme)
 {
     m_themePreviewColorScheme = ColorScheme::fromJsonObject(scheme.toJsonObject());
     rehighlight();
-}
-
-void Editor::updateHistory()
-{
-    // New results can change variables, so slow calculations get another try.
-    clearLivePreviewTimeout();
-    const Session* session = m_session;
-    if (session == nullptr)
-        return;
-    const int sessionHistoryCount = session->historySize();
-
-    // Fast path for appending one new history entry.
-    if (sessionHistoryCount == m_history.count() + 1) {
-        m_history.append(session->historyEntryAtRef(sessionHistoryCount - 1));
-        m_currentHistoryIndex = m_history.count();
-        return;
-    }
-
-    // Fast path for history cap behavior: oldest entry dropped, newest appended.
-    if (sessionHistoryCount == m_history.count() && sessionHistoryCount > 0) {
-        const int count = sessionHistoryCount;
-        if (count == 1) {
-            m_history[0] = session->historyEntryAtRef(count - 1);
-            m_currentHistoryIndex = m_history.count();
-            return;
-        }
-        if (m_history.count() > 1
-            && session->historyEntryAtRef(0).expr() == m_history.at(1).expr())
-        {
-            m_history.removeFirst();
-            m_history.append(session->historyEntryAtRef(count - 1));
-            m_currentHistoryIndex = m_history.count();
-            return;
-        }
-    }
-
-    m_history.clear();
-    m_history.reserve(sessionHistoryCount);
-    for (int i = 0; i < sessionHistoryCount; ++i)
-        m_history.append(session->historyEntryAtRef(i));
-    m_currentHistoryIndex = m_history.count();
 }
