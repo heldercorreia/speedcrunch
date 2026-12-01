@@ -26,6 +26,8 @@ inline constexpr QChar DigitNine(0x0039); // '9'
 inline constexpr QChar LeftToRightMark(0x200E); // LRM
 inline constexpr QChar FunctionApplication(0x2061); // Invisible function application
 inline constexpr QChar InvisibleTimes(0x2062); // Invisible multiplication
+inline constexpr QChar LeftToRightIsolate(0x2066);
+inline constexpr QChar PopDirectionalIsolate(0x2069);
 inline constexpr QChar NoBreakSpace(0x00A0); // ' '
 inline constexpr QChar MediumMathematicalSpace(0x205F); // ' '
 inline constexpr QChar NarrowNoBreakSpace(0x202F); // ' '

@@ -66,6 +66,7 @@ set(speedcrunch_COLOR_SOURCES
 )
 
 set(speedcrunch_WIDGET_SOURCES
+    gui/constantcompletion.cpp
     gui/constantswidget.cpp
     gui/displayformatutils.cpp
     gui/dockcomboboxchevron.cpp
