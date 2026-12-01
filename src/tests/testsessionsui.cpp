@@ -7,6 +7,7 @@
 #include "core/startupdiagnostics.h"
 #include "core/units.h"
 #include "gui/sessionpanewidgets.h"
+#include "gui/editorcompletion.h"
 #include "math/cnumberparser.h"
 #include "math/rational.h"
 

@@ -4,6 +4,8 @@
 
 #include "gui/constantcompletion.h"
 #include "gui/editor.h"
+#include "gui/editorcompletion.h"
+#include "gui/editorcompletionpopup.h"
 #include "gui/editorutils.h"
 #include "gui/oklchutils.h"
 #include "gui/syntaxhighlighter.h"
@@ -6051,7 +6053,7 @@ void TestEditorUi::completion_popup_geometry_avoids_editor_overlap()
     QFETCH(QRect, editor);
     QFETCH(int, height);
     QFETCH(QRect, expected);
-    const QRect popup = EditorUtils::completionPopupGeometry(editor, 50, QSize(200, height), bounds);
+    const QRect popup = CompletionPopupUtils::geometry(editor, 50, QSize(200, height), bounds);
     QCOMPARE(popup, expected);
     QVERIFY(!popup.intersects(editor));
     if (popup.isValid())
@@ -6197,9 +6199,9 @@ void TestEditorUi::completion_popup_compositor_geometry()
     QFETCH(QSize, requested);
     QFETCH(QRect, expectedAnchor);
     QFETCH(QRect, expectedPopup);
-    const QRect anchor = EditorUtils::completionPopupAnchorRect(editor, cursorX);
+    const QRect anchor = CompletionPopupUtils::anchorRect(editor, cursorX);
     QCOMPARE(anchor, expectedAnchor);
-    const QRect popup = EditorUtils::completionPopupCompositorGeometry(anchor, requested, QSize(800, 600));
+    const QRect popup = CompletionPopupUtils::compositorGeometry(anchor, requested, QSize(800, 600));
     QCOMPARE(popup, expectedPopup);
     QVERIFY(!popup.intersects(editor));
     if (popup.isValid()) {

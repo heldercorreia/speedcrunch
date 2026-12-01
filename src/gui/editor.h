@@ -30,7 +30,6 @@ class QKeyEvent;
 class QMimeData;
 class QMouseEvent;
 class QTimer;
-class QTreeWidget;
 class QWheelEvent;
 class QWidget;
 class QResizeEvent;
@@ -219,55 +218,6 @@ private:
     QTextCharFormat matchedParenthesisFormat() const;
     bool shouldPaintThemedCursor() const;
     QRect themedCursorRect() const;
-};
-
-class EditorCompletion : public QObject {
-    Q_OBJECT
-
-public:
-    EditorCompletion(Editor*);
-    ~EditorCompletion();
-
-    bool eventFilter(QObject*, QEvent*);
-    bool isVisible() const;
-    bool handleEditorKeyPress(QKeyEvent* event);
-    void hideCompletion();
-    bool handleEditorWheelEvent(QWheelEvent* event);
-    void setThemeColors(const QColor& background,
-                        const QColor& foreground,
-                        const QColor& scrollbarThumb,
-                        const QColor& scrollbarThumbForeground,
-                        const QColor& selectedRow,
-                        const QColor& selectedRowForeground,
-                        const QColor& outline,
-                        int cornerRadius);
-    void showCompletion(const QStringList& choices, const QString& fragment = QString());
-
-signals:
-    void selectedCompletion(const QString&);
-
-public slots:
-    void doneCompletion();
-    void selectItem(const QString&);
-
-private:
-    Q_DISABLE_COPY(EditorCompletion)
-
-    Editor* m_editor;
-    QTreeWidget* m_popup;
-    bool m_popupInteracted = false;
-    QColor m_backgroundColor;
-    QColor m_foregroundColor;
-    QColor m_scrollbarThumbColor;
-    QColor m_scrollbarThumbForegroundColor;
-    QColor m_selectedRowColor;
-    QColor m_selectedRowForegroundColor;
-    QColor m_outlineColor;
-    int m_cornerRadius = 0;
-
-    bool handleCompletionKey(QKeyEvent* event);
-    void applyThemeColors();
-    void restoreEditorFocus();
 };
 
 #endif

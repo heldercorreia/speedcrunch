@@ -18,6 +18,9 @@ class QWidget;
 namespace CompletionPopupUtils {
 
 bool usesWaylandPositioner();
+QRect anchorRect(const QRect& editor, int anchorX);
+QRect compositorGeometry(const QRect& anchor, const QSize& requestedSize, const QSize& availableSize);
+QRect geometry(const QRect& editor, int anchorX, const QSize& requestedSize, const QRect& bounds);
 QRect placementAnchor(QWidget* popup, Editor* editor, const QTextCursor& cursor);
 QRect geometry(Editor* editor, const QTextCursor& cursor, const QSize& size);
 void holdMouseSelection(Editor* editor);
