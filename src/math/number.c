@@ -624,6 +624,47 @@ bc_add (bc_num n1, bc_num n2, bc_num *result, int scale_min)
   *result = sum;
 }
 
+/* Products and carries in base 10^8 fit in a uint64_t. */
+enum
+{
+  DECIMAL_BLOCK_DIGITS = 8,
+  DECIMAL_BLOCK_BASE = 100000000,
+  MAX_PACKED_BLOCKS = 32,
+  MAX_PACKED_DIGITS = MAX_PACKED_BLOCKS * DECIMAL_BLOCK_DIGITS
+};
+
+/* Pack digits from most to least significant, padding with zeros as needed. */
+static int
+pack_decimal_blocks (uint32_t *blocks, const char *digits, int length, int padded_length)
+{
+  int width = (padded_length - 1) % DECIMAL_BLOCK_DIGITS + 1;
+  int index = 0;
+  for (int pos = 0; pos < padded_length;)
+    {
+      uint32_t block = 0;
+      const int end = pos + width;
+      for (; pos < end; ++pos)
+        block = block * 10 + (pos < length ? digits[pos] : 0);
+      blocks[index++] = block;
+      width = DECIMAL_BLOCK_DIGITS;
+    }
+  return index;
+}
+
+/* Copy the low blocks to the right of a zero-filled digit buffer. */
+static void
+unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int count)
+{
+  while (count > 0 && length > 0)
+    {
+      uint32_t block = blocks[--count];
+      const int end = MAX (0, length - DECIMAL_BLOCK_DIGITS);
+      for (; length > end; block /= 10)
+        digits[--length] = (char)(block % 10);
+    }
+}
+
+
 /* Recursive vs non-recursive multiply crossover ranges. */
 #if defined(MULDIGITS)
 #include "muldigits.h"
@@ -854,6 +895,47 @@ _bc_rec_mul (bc_num u, int ulen, bc_num v, int vlen, bc_num *prod,
   bc_free_num (&d2);
 }
 
+/* At most one product per factor block contributes to each diagonal.
+   The sum of those products and the carry must all fit in uint64_t. */
+_Static_assert (UINT64_MAX / DECIMAL_BLOCK_BASE / DECIMAL_BLOCK_BASE >= MAX_PACKED_BLOCKS,
+                "packed multiplication must fit in uint64_t");
+
+static bc_num
+multiply_packed (const bc_struct *n1, int n1len, const bc_struct *n2, int n2len)
+{
+  uint32_t left[MAX_PACKED_BLOCKS];
+  uint32_t right_storage[MAX_PACKED_BLOCKS];
+  uint32_t product[2 * MAX_PACKED_BLOCKS];
+  const int left_blocks = pack_decimal_blocks (left, n1->n_value, n1len, n1len);
+  const uint32_t *right = left;
+  int right_blocks = left_blocks;
+  if (n1 != n2)
+    {
+      right = right_storage;
+      right_blocks = pack_decimal_blocks (right_storage, n2->n_value, n2len, n2len);
+    }
+
+  const int product_blocks = left_blocks + right_blocks;
+  uint64_t carry = 0;
+  for (int diagonal = product_blocks - 2; diagonal >= 0; --diagonal)
+    {
+      const int first = MAX (0, diagonal - right_blocks + 1);
+      const int last = MIN (diagonal, left_blocks - 1);
+      uint64_t sum = carry;
+      for (int i = first; i <= last; ++i)
+        sum += (uint64_t)left[i] * right[diagonal - i];
+      product[diagonal + 1] = (uint32_t)(sum % DECIMAL_BLOCK_BASE);
+      carry = sum / DECIMAL_BLOCK_BASE;
+    }
+  product[0] = (uint32_t)carry;
+
+  /* Keep the full product so the caller can apply its usual scale. */
+  bc_num result = bc_new_num (n1len + n2len + 1, 0);
+  unpack_decimal_blocks (result->n_value, result->n_len, product, product_blocks);
+  return result;
+}
+
+
 /* The multiply routine.  N2 times N1 is put int PROD with the scale of
    the result being MIN(N2 scale+N1 scale, MAX (SCALE, N2 scale, N1 scale)).
    */
@@ -872,7 +954,11 @@ bc_multiply (bc_num n1, bc_num n2, bc_num *prod, int scale)
   prod_scale = MIN(full_scale,MAX(scale,MAX(n1->n_scale,n2->n_scale)));
 
   /* Do the multiply */
-  _bc_rec_mul (n1, len1, n2, len2, &pval, full_scale);
+  if (len1 >= 4 * DECIMAL_BLOCK_DIGITS && len2 >= 4 * DECIMAL_BLOCK_DIGITS
+      && len1 <= MAX_PACKED_DIGITS && len2 <= MAX_PACKED_DIGITS)
+    pval = multiply_packed (n1, len1, n2, len2);
+  else
+    _bc_rec_mul (n1, len1, n2, len2, &pval, full_scale);
 
   /* Assign to prod and clean up the number. */
   pval->n_sign = ( n1->n_sign == n2->n_sign ? PLUS : MINUS );
@@ -923,33 +1009,6 @@ _one_mult (unsigned char *num, int size, int digit, unsigned char *result)
 }
 
 
-/* Products and carries in base 10^8 fit in a uint64_t. */
-enum
-{
-  DIV_BLOCK_DIGITS = 8,
-  DIV_BLOCK_BASE = 100000000,
-  DIV_MAX_BLOCKS = 32,
-  DIV_MAX_DIGITS = DIV_MAX_BLOCKS * DIV_BLOCK_DIGITS
-};
-
-/* Pack digits from most to least significant, padding with zeros as needed. */
-static int
-pack_decimal_blocks (uint32_t *blocks, const char *digits, int length, int padded_length)
-{
-  int width = (padded_length - 1) % DIV_BLOCK_DIGITS + 1;
-  int index = 0;
-  for (int pos = 0; pos < padded_length;)
-    {
-      uint32_t block = 0;
-      const int end = pos + width;
-      for (; pos < end; ++pos)
-        block = block * 10 + (pos < length ? digits[pos] : 0);
-      blocks[index++] = block;
-      width = DIV_BLOCK_DIGITS;
-    }
-  return index;
-}
-
 static uint32_t
 scale_decimal_blocks (uint32_t *blocks, int length, uint32_t factor)
 {
@@ -957,8 +1016,8 @@ scale_decimal_blocks (uint32_t *blocks, int length, uint32_t factor)
   for (int i = length - 1; i >= 0; --i)
     {
       const uint64_t product = (uint64_t)blocks[i] * factor + carry;
-      blocks[i] = (uint32_t)(product % DIV_BLOCK_BASE);
-      carry = product / DIV_BLOCK_BASE;
+      blocks[i] = (uint32_t)(product % DECIMAL_BLOCK_BASE);
+      carry = product / DECIMAL_BLOCK_BASE;
     }
   return (uint32_t)carry;
 }
@@ -968,15 +1027,15 @@ scale_decimal_blocks (uint32_t *blocks, int length, uint32_t factor)
 static uint32_t
 divide_decimal_block (uint32_t *dividend, const uint32_t *divisor, int length)
 {
-  const uint64_t prefix = (uint64_t)dividend[0] * DIV_BLOCK_BASE + dividend[1];
+  const uint64_t prefix = (uint64_t)dividend[0] * DECIMAL_BLOCK_BASE + dividend[1];
   uint64_t quotient = prefix / divisor[0];
   uint64_t remainder = prefix % divisor[0];
-  while (quotient >= DIV_BLOCK_BASE
-         || quotient * divisor[1] > remainder * DIV_BLOCK_BASE + dividend[2])
+  while (quotient >= DECIMAL_BLOCK_BASE
+         || quotient * divisor[1] > remainder * DECIMAL_BLOCK_BASE + dividend[2])
     {
       --quotient;
       remainder += divisor[0];
-      if (remainder >= DIV_BLOCK_BASE)
+      if (remainder >= DECIMAL_BLOCK_BASE)
         break;
     }
   if (quotient == 0)
@@ -987,11 +1046,11 @@ divide_decimal_block (uint32_t *dividend, const uint32_t *divisor, int length)
   for (int i = length - 1; i >= 0; --i)
     {
       const uint64_t product = quotient * divisor[i] + carry;
-      const uint32_t low = (uint32_t)(product % DIV_BLOCK_BASE);
+      const uint32_t low = (uint32_t)(product % DECIMAL_BLOCK_BASE);
       const uint32_t digit = dividend[i + 1];
       const int borrow = digit < low;
-      dividend[i + 1] = digit + (borrow ? DIV_BLOCK_BASE : 0) - low;
-      carry = product / DIV_BLOCK_BASE + borrow;
+      dividend[i + 1] = digit + (borrow ? DECIMAL_BLOCK_BASE : 0) - low;
+      carry = product / DECIMAL_BLOCK_BASE + borrow;
     }
 
   /* If the product was too large, add the divisor back once. */
@@ -1002,8 +1061,8 @@ divide_decimal_block (uint32_t *dividend, const uint32_t *divisor, int length)
       for (int i = length - 1; i >= 0; --i)
         {
           const uint32_t sum = dividend[i + 1] + divisor[i] + add_carry;
-          add_carry = sum >= DIV_BLOCK_BASE;
-          dividend[i + 1] = sum - (add_carry ? DIV_BLOCK_BASE : 0);
+          add_carry = sum >= DECIMAL_BLOCK_BASE;
+          dividend[i + 1] = sum - (add_carry ? DECIMAL_BLOCK_BASE : 0);
         }
     }
   return (uint32_t)quotient;
@@ -1017,8 +1076,8 @@ divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_d
                int divisor_digits, int scale)
 {
   /* The first numerator block holds the carry from scaling. */
-  uint32_t numerator[2 * DIV_MAX_BLOCKS + 1];
-  uint32_t denominator[DIV_MAX_BLOCKS];
+  uint32_t numerator[2 * MAX_PACKED_BLOCKS + 1];
+  uint32_t denominator[MAX_PACKED_BLOCKS];
   const int denominator_blocks = pack_decimal_blocks (denominator, divisor->n_value,
                                                        divisor_digits, divisor_digits);
   const int numerator_blocks = pack_decimal_blocks (numerator + 1, dividend->n_value,
@@ -1026,7 +1085,7 @@ divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_d
                                                      scaled_digits);
 
   numerator[0] = 0;
-  const uint32_t factor = DIV_BLOCK_BASE / (denominator[0] + 1);
+  const uint32_t factor = DECIMAL_BLOCK_BASE / (denominator[0] + 1);
   if (factor != 1)
     {
       scale_decimal_blocks (denominator, denominator_blocks, factor);
@@ -1040,14 +1099,7 @@ divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_d
 
   const int integer_digits = MAX (1, dividend->n_len - divisor->n_len + 1);
   bc_num result = bc_new_num (integer_digits, scale);
-  int remaining = integer_digits + scale;
-  for (int i = quotient_blocks; i > 0 && remaining > 0;)
-    {
-      uint32_t block = numerator[--i];
-      const int end = MAX (0, remaining - DIV_BLOCK_DIGITS);
-      for (; remaining > end; block /= 10)
-        result->n_value[--remaining] = (char)(block % 10);
-    }
+  unpack_decimal_blocks (result->n_value, integer_digits + scale, numerator, quotient_blocks);
   return result;
 }
 
@@ -1110,8 +1162,8 @@ bc_divide (bc_num n1, bc_num n2, bc_num *quot, int scale)
 
   /* Long divisors benefit from packing when they fit the stack buffers. */
   const int64_t dividend_digits = (int64_t)len1 + scale;
-  if (len2 > 2 * DIV_BLOCK_DIGITS && len2 <= DIV_MAX_DIGITS
-      && scale >= 0 && dividend_digits >= len2 && dividend_digits <= 2 * DIV_MAX_DIGITS
+  if (len2 > 2 * DECIMAL_BLOCK_DIGITS && len2 <= MAX_PACKED_DIGITS
+      && scale >= 0 && dividend_digits >= len2 && dividend_digits <= 2 * MAX_PACKED_DIGITS
       && *n2->n_value != 0)
     {
       qval = divide_packed (n1, n2, (int)dividend_digits, (int)len2, scale);
