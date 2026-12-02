@@ -14432,6 +14432,82 @@ void test_non_informative_numeric_simplified_row_suppression()
 }
 
 
+void test_unit_name_aliases()
+{
+    Session session;
+    Evaluator& evaluator = *session.evaluator();
+    const auto evaluate = [&](const QString& expression) {
+        evaluator.setExpression(evaluator.autoFix(expression));
+        return evaluator.evalUpdateAns();
+    };
+    const auto check = [](bool passed, const QString& message) {
+        ++eval_total_tests;
+        if (!passed) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << "Unit name alias: " << qPrintable(message) << "\t[NEW]" << endl;
+        }
+    };
+    const auto expect = [&](const QString& expression, const Quantity& expected) {
+        const Quantity result = evaluate(expression);
+        check(evaluator.error().isEmpty() && result.sameDimension(expected)
+              && result.numericValue() == expected.numericValue(),
+              expression + QStringLiteral(": ") + evaluator.error());
+    };
+
+    const std::pair<const char*, const char*> aliases[] = {
+        {"meter", "metre"}, {"kilometer", "kilometre"}, {"liter", "litre"},
+        {"milliliter", "millilitre"}, {"decameter", "decametre"},
+        {"dekameter", "decametre"}, {"dekametre", "decametre"},
+        {"square_meter", "square_metre"}, {"cubic_centimeter", "cubic_centimetre"},
+        {"kilometer_per_hour", "kilometre_per_hour"},
+        {"millimeter_of_mercury", "millimetre_of_mercury"}, {"metric_ton", "tonne"},
+        {"litres", "litre"}, {"liters", "litre"}, {"meters", "metre"},
+        {"kilometres", "kilometre"}, {"kilometers", "kilometre"},
+        {"centimeters", "centimetre"}, {"kilograms", "kilogram"},
+        {"square_miles", "square_mile"}, {"square_inches", "square_inch"},
+        {"feet", "foot"}, {"square_feet", "square_foot"}, {"cubic_feet", "cubic_foot"},
+        {"inches", "inch"}, {"cubic_yards", "cubic_yard"},
+        {"kibibytes", "kibibyte"}, {"millihenries", "millihenry"},
+        {"gallons_us", "gallon_us"}, {"centuries_julian", "century_julian"},
+        {"kilometers_per_hour", "kilometre_per_hour"},
+        {"millimeters_of_mercury", "millimetre_of_mercury"},
+        {"degrees_celsius", "degree_celsius"}, {"arcseconds", "arcsecond"},
+        {"milliradians", "milliradian"}, {"revolutions_per_minute", "revolution_per_minute"},
+    };
+    for (const auto& [alias, canonical] : aliases) {
+        const QString name = QString::fromLatin1(alias);
+        const QString source = QStringLiteral("2[%1]").arg(QString::fromLatin1(canonical));
+        const Quantity expected = evaluate(source);
+        check(evaluator.error().isEmpty(), source + QStringLiteral(": ") + evaluator.error());
+        expect(QStringLiteral("2%1").arg(name), expected);
+        expect(QStringLiteral("2[%1]").arg(name), expected);
+        expect(source + QStringLiteral(" -> ") + name, expected);
+    }
+
+    const Quantity fuelConsumption = evaluate(QStringLiteral("65[mpg_us] -> [L100km]"));
+    check(evaluator.error().isEmpty(), QStringLiteral("canonical fuel conversion"));
+    expect(QStringLiteral("65 miles_per_gallon_us -> liters_per_100km"), fuelConsumption);
+    const Quantity fahrenheit = evaluate(QStringLiteral("0[°C] -> [°F]"));
+    check(evaluator.error().isEmpty(), QStringLiteral("canonical temperature conversion"));
+    expect(QStringLiteral("0 degrees_celsius -> degrees_fahrenheit"), fahrenheit);
+    expect(QStringLiteral("2 meters + 30 centimeters"), Quantity(HNumber("2.3")) * Units::metre());
+    expect(QStringLiteral("2 liters -> milliliters"), Quantity(2) * Units::litre());
+
+    for (const QString& name : {QStringLiteral("Meters"), QStringLiteral("Kilometers"),
+                                QStringLiteral("fts"), QStringLiteral("kgs"),
+                                QStringLiteral("hertzs"), QStringLiteral("stokeses")}) {
+        evaluate(QStringLiteral("2[%1]").arg(name));
+        check(evaluator.error().contains(QStringLiteral("unknown unit")), name);
+    }
+    expect(QStringLiteral("2 ms"), Units::second() / Quantity(500));
+    expect(QStringLiteral("meters = 4"), Quantity(4));
+    evaluate(QStringLiteral("2 meters"));
+    check(evaluator.hasBareUnitAmbiguity(), QStringLiteral("a plural name can also be a variable"));
+    expect(QStringLiteral("2[meters]"), Quantity(2) * Units::metre());
+    expect(QStringLiteral("2@meters"), Quantity(8));
+}
+
 void test_unit_lookup_registry_aliases()
 {
     const auto check = [](bool passed, const QString& message) {
@@ -14677,6 +14753,7 @@ int main(int argc, char* argv[])
     test_unary();
     test_binary();
     test_units();
+    test_unit_name_aliases();
     test_unit_lookup_registry_aliases();
     test_unit_registry_prefix_values_and_display_units();
     test_unit_lookup_angle_changes_and_caller_isolation();

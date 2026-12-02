@@ -286,7 +286,7 @@ QString shortDisplayName(const QString& name)
         return trimmed;
 
     const int suffixStart = superscriptSuffixStart(trimmed);
-    const QString baseName = trimmed.left(suffixStart);
+    const QString baseName = Units::resolveUnitNameAlias(trimmed.left(suffixStart));
     const QString exponentSuffix = trimmed.mid(suffixStart);
 
     const QString shortName = shortNameForIdentifier(baseName);

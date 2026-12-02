@@ -266,6 +266,8 @@ private slots:
     void completion_popup_enter_respects_accept_with_enter();
     void enter_accepts_completion_for_names_and_units_data();
     void enter_accepts_completion_for_names_and_units();
+    void unit_completion_hides_plural_aliases_data();
+    void unit_completion_hides_plural_aliases();
     void completion_popup_ranks_name_matches_data();
     void completion_popup_ranks_name_matches();
     void enter_evaluates_without_completion_when_accept_with_enter_is_enabled();
@@ -5323,6 +5325,8 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units_data()
                 << QStringLiteral("2metr") << QStringLiteral("2m") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "bare-prefixed").constData())
                 << QStringLiteral("1e3kilometr") << QStringLiteral("1e3km") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "bare-us-spelling").constData())
+                << QStringLiteral("2kilomete") << QStringLiteral("2km") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "bare-symbol").constData())
                 << QStringLiteral("2pA") << QStringLiteral("2pA") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "bare-micro").constData())
@@ -5371,6 +5375,37 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units()
     QCOMPARE(editor.text(), expected);
     QCOMPARE(returnPressedSpy.count(), 0);
     QVERIFY(!popup->isVisible());
+}
+
+void TestEditorUi::unit_completion_hides_plural_aliases_data()
+{
+    QTest::addColumn<QString>("input");
+    QTest::newRow("bare") << QStringLiteral("2kilomet");
+    QTest::newRow("bracketed") << QStringLiteral("2[kilomet");
+    QTest::newRow("conversion-target") << QStringLiteral("2m → kilomet");
+}
+
+void TestEditorUi::unit_completion_hides_plural_aliases()
+{
+    QFETCH(QString, input);
+    Editor editor;
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    editor.setFocus();
+    editor.setText(input);
+    editor.setCursorPosition(editor.text().size());
+
+    QVERIFY(QMetaObject::invokeMethod(&editor, "triggerAutoComplete", Qt::DirectConnection));
+    QTreeWidget* popup = nullptr;
+    QTRY_VERIFY((popup = s_completionPopupTree()) != nullptr);
+    QStringList names;
+    for (int i = 0; i < popup->topLevelItemCount(); ++i)
+        names.append(popup->topLevelItem(i)->text(1));
+    QVERIFY(names.contains(QStringLiteral("kilometre")));
+    QVERIFY(names.contains(QStringLiteral("kilometer")));
+    QVERIFY(!names.contains(QStringLiteral("kilometres")));
+    QVERIFY(!names.contains(QStringLiteral("kilometers")));
+    QVERIFY(!names.contains(QStringLiteral("kilometers_per_hour")));
 }
 
 void TestEditorUi::completion_popup_ranks_name_matches_data()

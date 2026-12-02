@@ -518,9 +518,19 @@ void TestDocksUi::units_dock_lists_filters_and_inserts_built_in_units()
         const QList<QTreeWidgetItem*> rows = list->findItems(name, Qt::MatchExactly, 0);
         return rows.size() == 1 ? rows.first() : nullptr;
     };
+    const auto aliasesInRow = [](const QTreeWidgetItem* row) {
+        return row->text(2).split(QStringLiteral(", "));
+    };
     QTreeWidgetItem* metre = findRow(unitName(UnitId::Metre));
     QVERIFY(metre);
     QCOMPARE(metre->text(1), unitSymbol(UnitId::Metre));
+    QVERIFY(aliasesInRow(metre).contains(QStringLiteral("meter")));
+    QVERIFY(aliasesInRow(metre).contains(QStringLiteral("meters")));
+    QVERIFY(aliasesInRow(metre).contains(QStringLiteral("metres")));
+    QVERIFY(!findRow(QStringLiteral("meters")));
+    QTreeWidgetItem* squareFoot = findRow(unitName(UnitId::SquareFoot));
+    QVERIFY(squareFoot);
+    QVERIFY(aliasesInRow(squareFoot).contains(QStringLiteral("square_feet")));
     QTreeWidgetItem* celsius = findRow(unitName(UnitId::DegreeCelsius));
     QVERIFY(celsius);
     QCOMPARE(celsius->text(2), unitAliases(UnitId::DegreeCelsius).join(QStringLiteral(", ")));
@@ -578,6 +588,9 @@ void TestDocksUi::units_dock_lists_filters_and_inserts_built_in_units()
     QTreeWidgetItem* kilometre = findRow(kilometreName);
     QVERIFY(kilometre);
     QCOMPARE(kilometre->text(1), QStringLiteral("km"));
+    QVERIFY(aliasesInRow(kilometre).contains(QStringLiteral("kilometer")));
+    QVERIFY(aliasesInRow(kilometre).contains(QStringLiteral("kilometers")));
+    QVERIFY(aliasesInRow(kilometre).contains(QStringLiteral("kilometres")));
     QTreeWidgetItem* kibibyte = findRow(QStringLiteral("kibi") + unitName(UnitId::Byte));
     QVERIFY(kibibyte);
     QCOMPARE(kibibyte->text(1), QStringLiteral("Ki") + unitSymbol(UnitId::Byte));
@@ -684,6 +697,8 @@ void TestDocksUi::units_dock_lists_filters_and_inserts_built_in_units()
     // An alias.
     search->setText(QStringLiteral("degC"));
     QTRY_COMPARE(onlyRow(), unitName(UnitId::DegreeCelsius));
+    search->setText(QStringLiteral("square_feet"));
+    QTRY_COMPARE(onlyRow(), unitName(UnitId::SquareFoot));
     // The name in the user's language, which is not shown.
     search->setText(QStringLiteral("astronomical unit"));
     QTRY_COMPARE(onlyRow(), unitName(UnitId::AstronomicalUnit));

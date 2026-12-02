@@ -37,6 +37,17 @@ Unit symbols, aliases, and full names are case-sensitive. For example, ``2Pa``
 uses pascals, ``2pA`` uses picoamperes, and ``2metre`` uses the full name for
 meters. The same names work inside square brackets.
 
+.. versionadded:: 1.3
+
+   Built-in unit names accept US spellings such as ``meter``, ``kilometer``,
+   and ``liter``. Most spelled-out names also accept plurals, including
+   ``kilometres``, ``kilometers``, ``feet``, and ``square_inches``.
+   Use them in calculations and conversion targets. For example,
+   ``2 meters + 30 centimeters`` gives ``2.3 m``, and
+   ``2 liters -> milliliters`` gives ``2000 mL``.
+   The Units dock shows plural forms in the **Aliases** column.
+   Autocomplete suggests the singular forms and symbols.
+
 Assignments such as ``mg = 5`` define variables. When a bare unit name is
 also a variable, SpeedCrunch checks which meaning works in the full
 expression. If both meanings work, it highlights the name. After ``mg = 5``,

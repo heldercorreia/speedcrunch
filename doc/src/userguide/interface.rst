@@ -63,10 +63,10 @@ column order between launches, including for panels that are hidden.
 
 * Units
     The units widget lists all built-in units. The columns show each unit's
-    name, symbol, and other accepted symbols. Use the ``Quantity`` selector to
-    show only the units of one quantity, such as ``Length``. Search by name or
-    symbol, or by the unit's name. Turn on ``Include prefixed units`` to also
-    list the prefixed forms of each unit, such as ``kilometre`` or ``kibibyte``.
+    name, symbol, and aliases, including US spellings and plural forms. Use the
+    ``Quantity`` selector to show only the units of one quantity, such as
+    ``Length``. Search by name, symbol, or alias. Turn on ``Include prefixed units``
+    to list the prefixed forms of each unit, such as ``kilometre`` or ``kibibyte``.
     Press :kbd:`Enter` or double-click an entry to insert its symbol, for
     example ``[m]`` for ``metre``.
 
@@ -319,8 +319,8 @@ The expression editor provides some advanced features:
 
 * Autocompletion
     Type part of a variable, function, or unit name to see suggestions.
-    Unit symbols and full names, including prefixed forms, are available
-    with or without square brackets and in conversion targets.
+    Unit symbols and singular names, including prefixed forms and US spellings,
+    are available with or without square brackets and in conversion targets.
     Choosing a standalone unit inserts it in square brackets.
     Autocomplete ignores case. With two or more characters, it can match
     anywhere in a name. Names that start with what you typed come first.

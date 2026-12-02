@@ -208,7 +208,7 @@ public:
 
     QList<UserUnit> getUserUnits() const;
     QStringList userUnitIdentifiers() const;
-    QStringList allUnitIdentifiers() const;
+    QStringList unitCompletionIdentifiers() const;
     void setUserUnit(const UserUnit&);
     void unsetUserUnit(const QString&);
     void unsetAllUserUnits();

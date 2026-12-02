@@ -72,7 +72,7 @@ void useUnprefixedSiUnitForScientificDisplay(Quantity* quantity)
 
         // Match the exact case first, so mG stays milligauss and does not
         // become milligram. The case-folded pass below keeps older behavior.
-        const QString exact = unitName.trimmed();
+        const QString exact = Units::resolveUnitNameAlias(unitName.trimmed());
         for (const PrefixText& prefix : sortedPrefixes(false)) {
             if (prefix.text.isEmpty()
                 || !exact.startsWith(prefix.text)
@@ -90,7 +90,7 @@ void useUnprefixedSiUnitForScientificDisplay(Quantity* quantity)
             }
         }
 
-        const QString normalized = normalizeUnitName(unitName);
+        const QString normalized = normalizeUnitName(exact);
         for (const PrefixText& prefix : sortedPrefixes(true)) {
             if (prefix.text.isEmpty()
                 || !normalized.startsWith(prefix.text)

@@ -9341,9 +9341,9 @@ QStringList Evaluator::userUnitIdentifiers() const
     return identifiers;
 }
 
-QStringList Evaluator::allUnitIdentifiers() const
+QStringList Evaluator::unitCompletionIdentifiers() const
 {
-    QStringList identifiers = builtInUnitIdentifiers();
+    QStringList identifiers = Units::builtInUnitCompletionIdentifiers();
     const QStringList userUnits = userUnitIdentifiers();
     for (const QString& unit : userUnits) {
         if (!identifiers.contains(unit))

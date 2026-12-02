@@ -802,10 +802,13 @@ struct UnitDefinition {
     UnitId id;
     // Prefix lists have static storage and never change after initialization.
     const PrefixSpec* prefix = nullptr;
+    QString nameAliasTarget = {};
+    bool pluralAlias = false;
 };
 
 struct UnitRegistry {
     QHash<QString, UnitDefinition> definitionsByIdentifier;
+    QHash<QString, QStringList> nameAliasesByIdentifier;
     QHash<QString, QString> localizedByIdentifier;
     QSet<QString> prefixedIdentifiers;
     QSet<QString> angleIdentifiers;
@@ -1264,7 +1267,7 @@ const char* unitLocalizedName(UnitId id)
 
 QString unitLocalizedIdentifierName(const QString& identifier)
 {
-    const auto it = s_unitRegistry().localizedByIdentifier.constFind(identifier);
+    const auto it = s_unitRegistry().localizedByIdentifier.constFind(Units::resolveUnitNameAlias(identifier));
     if (it != s_unitRegistry().localizedByIdentifier.constEnd())
         return it.value();
 
@@ -1321,7 +1324,9 @@ const QList<UnitId>& builtInUnitIds()
 QStringList unitAliases(UnitId id)
 {
     const auto it = s_unitSpecs().constFind(id);
-    return it == s_unitSpecs().constEnd() ? QStringList() : it.value().aliases;
+    if (it == s_unitSpecs().constEnd())
+        return {};
+    return it.value().aliases + s_unitRegistry().nameAliasesByIdentifier.value(it.value().name);
 }
 
 QList<UnitQuantity> unitQuantities(UnitId id)
@@ -1365,6 +1370,7 @@ QList<PrefixedUnitVariant> prefixedUnitVariants(UnitId id)
             if (!alias.isEmpty())
                 variant.aliases.append(alias);
         }
+        variant.aliases += registry.nameAliasesByIdentifier.value(variant.name);
         variant.localizedName = registry.localizedByIdentifier.value(variant.name);
         variants.append(variant);
     };
@@ -1582,19 +1588,24 @@ UnitId unitIdForName(const QString& name)
     // case folding would read kG (kilogauss) as kg.
     const auto& definitions = s_unitRegistry().definitionsByIdentifier;
     const auto definition = definitions.constFind(text);
-    if (definition != definitions.constEnd() && definition.value().prefix)
-        return UnitId::Unknown;
+    if (definition != definitions.constEnd()) {
+        if (definition->prefix)
+            return UnitId::Unknown;
+        if (!definition->nameAliasTarget.isEmpty())
+            return definition->id;
+    }
 
     return unitId(normalizeUnitName(name));
 }
 
 UnitId Units::fuelUnitId(const QString& name)
 {
-    if (name == UnitName::MilePerGallonUs || name == UnitSymbol::MilePerGallonUs)
+    const QString identifier = resolveUnitNameAlias(name);
+    if (identifier == UnitName::MilePerGallonUs || identifier == UnitSymbol::MilePerGallonUs)
         return UnitId::MilePerGallonUs;
-    if (name == UnitName::MilePerGallonImp || name == UnitSymbol::MilePerGallonImp)
+    if (identifier == UnitName::MilePerGallonImp || identifier == UnitSymbol::MilePerGallonImp)
         return UnitId::MilePerGallonImp;
-    if (name == UnitName::LitrePer100Km || name == UnitSymbol::LitrePer100Km)
+    if (identifier == UnitName::LitrePer100Km || identifier == UnitSymbol::LitrePer100Km)
         return UnitId::LitrePer100Km;
     return UnitId::Unknown;
 }
@@ -2331,6 +2342,66 @@ Quantity s_scaleUnitForPrefix(const Quantity& value, const Quantity& prefix)
     return prefix * value;
 }
 
+QStringList s_unitNameSpellings(const QString& name, const PrefixSpec* prefix)
+{
+    QStringList spellings{name};
+    QString american = name;
+    american.replace(QLatin1String("metre"), QLatin1String("meter"));
+    american.replace(QLatin1String("litre"), QLatin1String("liter"));
+    if (name == UnitName::Tonne)
+        american = QStringLiteral("metric_ton");
+    if (american != name)
+        spellings.append(american);
+
+    if (prefix && prefix->id == PrefixId::Deca) {
+        const qsizetype count = spellings.size();
+        for (qsizetype i = 0; i < count; ++i)
+            spellings.append(QStringLiteral("deka") + spellings.at(i).mid(prefix->longName.size()));
+    }
+    return spellings;
+}
+
+QString s_pluralUnitName(const QString& name, UnitId id)
+{
+    // These names already serve as plurals.
+    switch (id) {
+    case UnitId::Gauss:
+    case UnitId::Hertz:
+    case UnitId::Horsepower:
+    case UnitId::Lux:
+    case UnitId::PoundsPerSqinch:
+    case UnitId::Siemens:
+    case UnitId::Stokes:
+        return {};
+    default:
+        break;
+    }
+
+    // Inflect the noun before a qualifier, as in miles_per_hour and gallons_us.
+    static const QSet<QString> qualifiers{
+        QStringLiteral("per"), QStringLiteral("of"), QStringLiteral("celsius"),
+        QStringLiteral("fahrenheit"), QStringLiteral("au"), QStringLiteral("imp"),
+        QStringLiteral("jp"), QStringLiteral("us"), QStringLiteral("julian"),
+        QStringLiteral("sidereal"), QStringLiteral("tropical"), QStringLiteral("oil"),
+        QStringLiteral("beer")
+    };
+    QStringList words = name.split(QLatin1Char('_'));
+    const auto qualifier = std::find_if(words.cbegin() + 1, words.cend(), [](const QString& word) {
+        return qualifiers.contains(word);
+    });
+    const qsizetype nounIndex = qualifier - words.cbegin() - 1;
+    QString& noun = words[nounIndex];
+    if (noun == QLatin1String("foot")) {
+        noun = QStringLiteral("feet");
+    } else if (noun == QLatin1String("century") || noun.endsWith(QLatin1String("henry"))) {
+        noun.chop(1);
+        noun += QLatin1String("ies");
+    } else {
+        noun += noun == QLatin1String("inch") ? QLatin1String("es") : QLatin1String("s");
+    }
+    return words.join(QLatin1Char('_'));
+}
+
 // Register names without constructing quantities. Completion and identifier
 // checks need this metadata even when no calculation uses a unit.
 static UnitRegistry s_buildUnitRegistry()
@@ -2338,6 +2409,7 @@ static UnitRegistry s_buildUnitRegistry()
     StartupDiagnostics::Scope timing("Build built-in unit registry");
     UnitRegistry registry;
     QList<UnitAliasSpec> unitAliasSpecs;
+    QStringList spelledOutNames;
     const QHash<UnitId, UnitSpec>& specs = s_unitSpecs();
     unitAliasSpecs.reserve(specs.size());
 
@@ -2347,7 +2419,7 @@ static UnitRegistry s_buildUnitRegistry()
                                bool prefixedIdentifier = false,
                                bool planeAngle = false) {
         if (name.isEmpty() || registry.definitionsByIdentifier.contains(name))
-            return;
+            return false;
         registry.definitionsByIdentifier.insert(name, definition);
         if (planeAngle)
             registry.angleIdentifiers.insert(name);
@@ -2355,6 +2427,13 @@ static UnitRegistry s_buildUnitRegistry()
             registry.localizedByIdentifier.insert(name, localizedName);
         if (prefixedIdentifier)
             registry.prefixedIdentifiers.insert(name);
+        return true;
+    };
+
+    const auto addLongName = [&](const QString& name, UnitDefinition definition,
+                                 const QString& localized, bool keepPrefixedDisplay, bool planeAngle) {
+        if (addUnique(name, definition, localized, keepPrefixedDisplay, planeAngle))
+            spelledOutNames.append(name);
     };
 
     const auto localizedFromSpec = [](const UnitSpec& spec) {
@@ -2374,7 +2453,7 @@ static UnitRegistry s_buildUnitRegistry()
         // canonical name/symbol/aliases are all registered from this single source.
         const QString localized = localizedFromSpec(spec);
         const bool planeAngle = spec.quantities.contains(UnitQuantity::PlaneAngle);
-        addUnique(spec.name, {id}, localized, false, planeAngle);
+        addLongName(spec.name, {id}, localized, false, planeAngle);
         const QString symbol = spec.symbol;
 
         if (!symbol.isEmpty())
@@ -2428,7 +2507,7 @@ static UnitRegistry s_buildUnitRegistry()
             const QString localized = prefixedLocalizedName(prefix.longName, unit.localized);
             const bool keepPrefixedDisplay = prefix.power > 0 && prefix.power < 3;
             // Long form: kilo + metre => kilometre
-            addUnique(prefix.longName + unit.longName, {unit.id, &prefix}, localized, keepPrefixedDisplay, unit.planeAngle);
+            addLongName(prefix.longName + unit.longName, {unit.id, &prefix}, localized, keepPrefixedDisplay, unit.planeAngle);
             if (!unit.shortName.isEmpty()
                 && shouldAddSiPrefixedShortAlias(prefix.symbol, unit.shortName))
                 // Symbol form: k + m => km; k + m² => km²; k + m³ => km³
@@ -2447,9 +2526,32 @@ static UnitRegistry s_buildUnitRegistry()
             if (!unitPrefixPolicyAllows(unit.prefixPolicy, prefix, true))
                 continue;
             const QString localized = prefixedLocalizedName(prefix.longName, unit.localized);
-            addUnique(prefix.longName + unit.longName, {unit.id, &prefix}, localized, false, unit.planeAngle);
+            addLongName(prefix.longName + unit.longName, {unit.id, &prefix}, localized, false, unit.planeAngle);
             if (!unit.shortName.isEmpty())
                 addUnique(prefix.symbol + unit.shortName, {unit.id, &prefix}, localized, false, unit.planeAngle);
+        }
+    }
+
+    // Register these after all existing names and symbols so those keep
+    // their meaning if an alias would use the same text.
+    phaseTiming.next("Register alternate spellings and plural unit names");
+    for (const QString& canonical : spelledOutNames) {
+        UnitDefinition definition = registry.definitionsByIdentifier.value(canonical);
+        const QStringList spellings = s_unitNameSpellings(canonical, definition.prefix);
+        definition.nameAliasTarget = canonical;
+        QStringList acceptedSpellings{canonical};
+        for (qsizetype i = 1; i < spellings.size(); ++i) {
+            const QString& spelling = spellings.at(i);
+            if (addUnique(spelling, definition)) {
+                acceptedSpellings.append(spelling);
+                registry.nameAliasesByIdentifier[canonical].append(spelling);
+            }
+        }
+        definition.pluralAlias = true;
+        for (const QString& spelling : acceptedSpellings) {
+            const QString plural = s_pluralUnitName(spelling, definition.id);
+            if (addUnique(plural, definition))
+                registry.nameAliasesByIdentifier[canonical].append(plural);
         }
     }
 
@@ -2508,6 +2610,15 @@ Quantity s_rawUnitValue(const UnitDefinition& definition)
     return definition.prefix ? s_scaleUnitForPrefix(value, definition.prefix->value) : value;
 }
 
+void s_addUnitNameAliasValues(QHash<QString, Quantity>& values)
+{
+    const auto& definitions = s_unitRegistry().definitionsByIdentifier;
+    for (auto it = definitions.constBegin(); it != definitions.constEnd(); ++it) {
+        if (!it->nameAliasTarget.isEmpty())
+            values.insert(it.key(), values.value(it->nameAliasTarget));
+    }
+}
+
 } // namespace
 
 const QStringList& Units::builtInUnitIdentifiers()
@@ -2518,6 +2629,29 @@ const QStringList& Units::builtInUnitIdentifiers()
         return names;
     }();
     return identifiers;
+}
+
+const QStringList& Units::builtInUnitCompletionIdentifiers()
+{
+    static const QStringList identifiers = [] {
+        QStringList names;
+        const auto& definitions = s_unitRegistry().definitionsByIdentifier;
+        for (auto it = definitions.constBegin(); it != definitions.constEnd(); ++it) {
+            if (!it->pluralAlias)
+                names.append(it.key());
+        }
+        names.sort();
+        return names;
+    }();
+    return identifiers;
+}
+
+QString Units::resolveUnitNameAlias(const QString& identifier)
+{
+    const auto& definitions = s_unitRegistry().definitionsByIdentifier;
+    const auto it = definitions.constFind(identifier);
+    return it != definitions.constEnd() && !it->nameAliasTarget.isEmpty()
+        ? it->nameAliasTarget : identifier;
 }
 
 bool Units::isBuiltInUnitIdentifier(const QString& identifier)
@@ -2543,8 +2677,11 @@ const QHash<QString, Quantity>& Units::builtInUnitValues()
         QHash<QString, Quantity> result;
         const auto& definitions = s_unitRegistry().definitionsByIdentifier;
         result.reserve(definitions.size());
-        for (auto it = definitions.constBegin(); it != definitions.constEnd(); ++it)
-            result.insert(it.key(), s_rawUnitValue(it.value()));
+        for (auto it = definitions.constBegin(); it != definitions.constEnd(); ++it) {
+            if (it->nameAliasTarget.isEmpty())
+                result.insert(it.key(), s_rawUnitValue(it.value()));
+        }
+        s_addUnitNameAliasValues(result);
         return result;
     }();
     return values;
@@ -2619,8 +2756,10 @@ QHash<QString, Quantity> s_buildUnitDisplayLookup()
     QHash<QString, Quantity> lookup;
     const auto& definitions = s_unitRegistry().definitionsByIdentifier;
     lookup.reserve(definitions.size());
-    for (auto it = definitions.constBegin(); it != definitions.constEnd(); ++it)
-        lookup.insert(it.key(), s_displayUnitValue(it.key(), it.value()));
+    for (auto it = definitions.constBegin(); it != definitions.constEnd(); ++it) {
+        if (it->nameAliasTarget.isEmpty())
+            lookup.insert(it.key(), s_displayUnitValue(it.key(), it.value()));
+    }
     return lookup;
 }
 
@@ -2647,22 +2786,23 @@ bool Units::tryGetBuiltInUnitQuantity(const QString& identifier, char angleMode,
     if (!valueOut)
         return true;
 
+    const QString& name = definition->nameAliasTarget.isEmpty() ? identifier : definition->nameAliasTarget;
     static QHash<QString, Quantity> ordinaryValues;
     static QHash<QString, Quantity> angleValues;
     static char cachedAngleMode = '\0';
-    const bool angleDependent = registry.angleIdentifiers.contains(identifier)
+    const bool angleDependent = registry.angleIdentifiers.contains(name)
         || definition.value().id == UnitId::RevolutionPerMinute;
     auto& cache = angleDependent ? angleValues : ordinaryValues;
     if (angleDependent && cachedAngleMode != angleMode) {
         angleValues.clear();
         cachedAngleMode = angleMode;
     }
-    auto cached = cache.constFind(identifier);
+    auto cached = cache.constFind(name);
     if (cached == cache.constEnd()) {
         StartupDiagnostics::Scope timing("Initialize requested built-in unit");
         Quantity value;
         if (angleDependent
-            && tryGetPrefixedExplicitAngleUnitValueForMode(identifier, angleMode, &value)) {
+            && tryGetPrefixedExplicitAngleUnitValueForMode(name, angleMode, &value)) {
             // Prefixed arcsecond aliases take precedence over the plain-angle
             // spelling, matching the complete lookup table.
         } else if (definition.value().id == UnitId::RevolutionPerMinute) {
@@ -2671,12 +2811,12 @@ bool Units::tryGetBuiltInUnitQuantity(const QString& identifier, char angleMode,
                                  composeAnglePerSecondUnitName(angleModeUnitSymbol(angleMode)));
         } else {
             const AngleUnitKind kind = angleDependent
-                ? angleUnitKindFromName(identifier) : AngleUnitKind::None;
+                ? angleUnitKindFromName(name) : AngleUnitKind::None;
             value = kind != AngleUnitKind::None
                 ? angleUnitValueForMode(kind, angleMode)
-                : s_displayUnitValue(identifier, definition.value());
+                : s_displayUnitValue(name, definition.value());
         }
-        cached = cache.insert(identifier, value);
+        cached = cache.insert(name, value);
     }
     *valueOut = cached.value();
     return true;
@@ -2729,18 +2869,21 @@ QHash<QString, Quantity> Units::builtInUnitLookup(char angleMode)
             lookup.insert(identifier, prefixedAngleValue);
     }
 
+    // Aliases share the canonical value after applying the angle mode.
+    s_addUnitNameAliasValues(lookup);
     return lookup;
 }
 
 bool Units::isExplicitAngleUnitName(const QString& unitName)
 {
-    return angleUnitKindFromName(unitName) != AngleUnitKind::None;
+    return angleUnitKindFromName(resolveUnitNameAlias(unitName.trimmed())) != AngleUnitKind::None;
 }
 
 bool Units::isAffineUnitName(const QString& unitName)
 {
     const QString normalized = UnicodeChars::normalizeUnitSymbolAliases(unitName.trimmed());
-    return !normalized.isEmpty() && s_unitRegistry().affineByIdentifier.contains(normalized);
+    return !normalized.isEmpty()
+        && s_unitRegistry().affineByIdentifier.contains(resolveUnitNameAlias(normalized));
 }
 
 bool Units::tryConvertAffineToBase(const QString& unitName,
@@ -2753,7 +2896,7 @@ bool Units::tryConvertAffineToBase(const QString& unitName,
     const QString normalized = UnicodeChars::normalizeUnitSymbolAliases(unitName.trimmed());
     if (normalized.isEmpty())
         return false;
-    const auto it = s_unitRegistry().affineByIdentifier.constFind(normalized);
+    const auto it = s_unitRegistry().affineByIdentifier.constFind(resolveUnitNameAlias(normalized));
     if (it == s_unitRegistry().affineByIdentifier.constEnd() || !it.value().toBase)
         return false;
     *baseValueOut = it.value().toBase(value);
@@ -2770,7 +2913,7 @@ bool Units::tryConvertAffineFromBase(const QString& unitName,
     const QString normalized = UnicodeChars::normalizeUnitSymbolAliases(unitName.trimmed());
     if (normalized.isEmpty())
         return false;
-    const auto it = s_unitRegistry().affineByIdentifier.constFind(normalized);
+    const auto it = s_unitRegistry().affineByIdentifier.constFind(resolveUnitNameAlias(normalized));
     if (it == s_unitRegistry().affineByIdentifier.constEnd() || !it.value().fromBase)
         return false;
     *valueOut = it.value().fromBase(baseValue);

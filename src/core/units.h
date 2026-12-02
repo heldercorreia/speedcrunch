@@ -397,6 +397,10 @@ public:
     static void findUnit(Quantity& q);
     // Names and membership checks do not construct unit quantities.
     static const QStringList& builtInUnitIdentifiers();
+    static const QStringList& builtInUnitCompletionIdentifiers();
+    // Map alternate spellings and plurals to the registered unit name.
+    // Other identifiers are returned as entered.
+    static QString resolveUnitNameAlias(const QString& identifier);
     static bool isBuiltInUnitIdentifier(const QString& identifier);
     // Raw values retain their base scale. Evaluator quantities also apply
     // display rules and the active angle mode. Missing names leave output alone.

@@ -257,7 +257,7 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
     if (unitContext && (mode == FragmentMatchMode::ManualKeyword || settings->autoCompletionLongFormUnits)) {
         QStringList unitChoices;
         QSet<QString> seenUnitNames;
-        const QStringList allUnits = m_evaluator->allUnitIdentifiers();
+        const QStringList allUnits = m_evaluator->unitCompletionIdentifiers();
         for (const QString& unitName : allUnits) {
             if (!nameMatches(unitName))
                 continue;
