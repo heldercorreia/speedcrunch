@@ -1084,18 +1084,33 @@ divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_d
                                                      dividend->n_len + dividend->n_scale,
                                                      scaled_digits);
 
-  numerator[0] = 0;
-  const uint32_t factor = DECIMAL_BLOCK_BASE / (denominator[0] + 1);
-  if (factor != 1)
-    {
-      scale_decimal_blocks (denominator, denominator_blocks, factor);
-      numerator[0] = scale_decimal_blocks (numerator + 1, numerator_blocks, factor);
-    }
-
   /* Each division step leaves its first block free for the quotient. */
   const int quotient_blocks = numerator_blocks - denominator_blocks + 1;
-  for (int i = 0; i < quotient_blocks; ++i)
-    numerator[i] = divide_decimal_block (numerator + i, denominator, denominator_blocks);
+  if (denominator_blocks == 1)
+    {
+      const uint32_t divisor_block = denominator[0];
+      uint64_t remainder = 0;
+      for (int i = 0; i < quotient_blocks; ++i)
+        {
+          const uint64_t value = remainder * DECIMAL_BLOCK_BASE + numerator[i + 1];
+          const uint32_t block = (uint32_t)(value / divisor_block);
+          numerator[i] = block;
+          remainder = value - (uint64_t)block * divisor_block;
+        }
+    }
+  else
+    {
+      numerator[0] = 0;
+      const uint32_t factor = DECIMAL_BLOCK_BASE / (denominator[0] + 1);
+      if (factor != 1)
+        {
+          scale_decimal_blocks (denominator, denominator_blocks, factor);
+          numerator[0] = scale_decimal_blocks (numerator + 1, numerator_blocks, factor);
+        }
+
+      for (int i = 0; i < quotient_blocks; ++i)
+        numerator[i] = divide_decimal_block (numerator + i, denominator, denominator_blocks);
+    }
 
   const int integer_digits = MAX (1, dividend->n_len - divisor->n_len + 1);
   bc_num result = bc_new_num (integer_digits, scale);
@@ -1160,9 +1175,9 @@ bc_divide (bc_num n1, bc_num n2, bc_num *quot, int scale)
   len1 = n1->n_len + scale2;
   len2 = n2->n_len + scale2;
 
-  /* Long divisors benefit from packing when they fit the stack buffers. */
+  /* Use packed division when the operands fit the stack buffers. */
   const int64_t dividend_digits = (int64_t)len1 + scale;
-  if (len2 > 2 * DECIMAL_BLOCK_DIGITS && len2 <= MAX_PACKED_DIGITS
+  if (len2 != 0 && len2 <= MAX_PACKED_DIGITS
       && scale >= 0 && dividend_digits >= len2 && dividend_digits <= 2 * MAX_PACKED_DIGITS
       && *n2->n_value != 0)
     {
