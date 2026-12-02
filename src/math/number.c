@@ -706,15 +706,31 @@ pack_decimal_blocks (uint32_t *blocks, const char *digits, int length, int padde
   return count;
 }
 
+/* Store both raw digits of every pair, including leading zeros. */
+#define DECIMAL_PAIR_ROW(tens) \
+  { tens, 0 }, { tens, 1 }, { tens, 2 }, { tens, 3 }, { tens, 4 }, \
+  { tens, 5 }, { tens, 6 }, { tens, 7 }, { tens, 8 }, { tens, 9 }
+
+static const char decimal_pairs[100][2] =
+{
+  DECIMAL_PAIR_ROW (0), DECIMAL_PAIR_ROW (1), DECIMAL_PAIR_ROW (2), DECIMAL_PAIR_ROW (3),
+  DECIMAL_PAIR_ROW (4), DECIMAL_PAIR_ROW (5), DECIMAL_PAIR_ROW (6), DECIMAL_PAIR_ROW (7),
+  DECIMAL_PAIR_ROW (8), DECIMAL_PAIR_ROW (9)
+};
+
+#undef DECIMAL_PAIR_ROW
+
+static void
+unpack_two_decimal_digits (char *digits, uint32_t value)
+{
+  memcpy (digits, decimal_pairs[value], sizeof(decimal_pairs[0]));
+}
+
 static void
 unpack_four_decimal_digits (char *digits, uint32_t value)
 {
-  const uint32_t high = value / 100;
-  const uint32_t low = value % 100;
-  digits[0] = (char)(high / 10);
-  digits[1] = (char)(high % 10);
-  digits[2] = (char)(low / 10);
-  digits[3] = (char)(low % 10);
+  unpack_two_decimal_digits (digits, value / 100);
+  unpack_two_decimal_digits (digits + 2, value % 100);
 }
 
 static void
@@ -737,8 +753,13 @@ unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int cou
   if (count > 0 && length > 0)
     {
       uint32_t block = blocks[count - 1];
-      for (; length > 0; block /= 10)
-        digits[--length] = (char)(block % 10);
+      for (; length >= 2; block /= 100)
+        {
+          length -= 2;
+          unpack_two_decimal_digits (digits + length, block % 100);
+        }
+      if (length > 0)
+        digits[0] = (char)(block % 10);
     }
 }
 
