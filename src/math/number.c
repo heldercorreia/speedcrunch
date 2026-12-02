@@ -1,6 +1,7 @@
 /* number.c: Implements arbitrary precision numbers. */
 /*
     Copyright (C) 1991, 1992, 1993, 1994, 1997, 2000 Free Software Foundation, Inc.
+    Copyright (C) 2026 SpeedCrunch developers.
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -40,6 +41,7 @@
 
 #include "number.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <assert.h>
 #include <stdlib.h>
@@ -921,6 +923,145 @@ _one_mult (unsigned char *num, int size, int digit, unsigned char *result)
 }
 
 
+/* Products and carries in base 10^8 fit in a uint64_t. */
+enum
+{
+  DIV_BLOCK_DIGITS = 8,
+  DIV_BLOCK_BASE = 100000000,
+  DIV_MAX_BLOCKS = 32,
+  DIV_MAX_DIGITS = DIV_MAX_BLOCKS * DIV_BLOCK_DIGITS
+};
+
+/* Pack digits from most to least significant, padding with zeros as needed. */
+static int
+pack_decimal_blocks (uint32_t *blocks, const char *digits, int length, int padded_length)
+{
+  int width = (padded_length - 1) % DIV_BLOCK_DIGITS + 1;
+  int index = 0;
+  for (int pos = 0; pos < padded_length;)
+    {
+      uint32_t block = 0;
+      const int end = pos + width;
+      for (; pos < end; ++pos)
+        block = block * 10 + (pos < length ? digits[pos] : 0);
+      blocks[index++] = block;
+      width = DIV_BLOCK_DIGITS;
+    }
+  return index;
+}
+
+static uint32_t
+scale_decimal_blocks (uint32_t *blocks, int length, uint32_t factor)
+{
+  uint64_t carry = 0;
+  for (int i = length - 1; i >= 0; --i)
+    {
+      const uint64_t product = (uint64_t)blocks[i] * factor + carry;
+      blocks[i] = (uint32_t)(product % DIV_BLOCK_BASE);
+      carry = product / DIV_BLOCK_BASE;
+    }
+  return (uint32_t)carry;
+}
+
+/* One step of Knuth's long division. The leading divisor block is at
+   least half the base, so the estimate needs at most two corrections. */
+static uint32_t
+divide_decimal_block (uint32_t *dividend, const uint32_t *divisor, int length)
+{
+  const uint64_t prefix = (uint64_t)dividend[0] * DIV_BLOCK_BASE + dividend[1];
+  uint64_t quotient = prefix / divisor[0];
+  uint64_t remainder = prefix % divisor[0];
+  while (quotient >= DIV_BLOCK_BASE
+         || quotient * divisor[1] > remainder * DIV_BLOCK_BASE + dividend[2])
+    {
+      --quotient;
+      remainder += divisor[0];
+      if (remainder >= DIV_BLOCK_BASE)
+        break;
+    }
+  if (quotient == 0)
+    return 0;
+
+  /* Subtract the estimated product, combining carries and borrows. */
+  uint64_t carry = 0;
+  for (int i = length - 1; i >= 0; --i)
+    {
+      const uint64_t product = quotient * divisor[i] + carry;
+      const uint32_t low = (uint32_t)(product % DIV_BLOCK_BASE);
+      const uint32_t digit = dividend[i + 1];
+      const int borrow = digit < low;
+      dividend[i + 1] = digit + (borrow ? DIV_BLOCK_BASE : 0) - low;
+      carry = product / DIV_BLOCK_BASE + borrow;
+    }
+
+  /* If the product was too large, add the divisor back once. */
+  if (dividend[0] < carry)
+    {
+      --quotient;
+      uint32_t add_carry = 0;
+      for (int i = length - 1; i >= 0; --i)
+        {
+          const uint32_t sum = dividend[i + 1] + divisor[i] + add_carry;
+          add_carry = sum >= DIV_BLOCK_BASE;
+          dividend[i + 1] = sum - (add_carry ? DIV_BLOCK_BASE : 0);
+        }
+    }
+  return (uint32_t)quotient;
+}
+
+/* Divide the digit strings as integers, with the dividend adjusted
+   to the requested quotient scale. Discarding extra digits on the right
+   is exact because division truncates the quotient toward zero. */
+static bc_num
+divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_digits,
+               int divisor_digits, int scale)
+{
+  /* The first numerator block holds the carry from scaling. */
+  uint32_t numerator[2 * DIV_MAX_BLOCKS + 1];
+  uint32_t denominator[DIV_MAX_BLOCKS];
+  const int denominator_blocks = pack_decimal_blocks (denominator, divisor->n_value,
+                                                       divisor_digits, divisor_digits);
+  const int numerator_blocks = pack_decimal_blocks (numerator + 1, dividend->n_value,
+                                                     dividend->n_len + dividend->n_scale,
+                                                     scaled_digits);
+
+  numerator[0] = 0;
+  const uint32_t factor = DIV_BLOCK_BASE / (denominator[0] + 1);
+  if (factor != 1)
+    {
+      scale_decimal_blocks (denominator, denominator_blocks, factor);
+      numerator[0] = scale_decimal_blocks (numerator + 1, numerator_blocks, factor);
+    }
+
+  /* Each division step leaves its first block free for the quotient. */
+  const int quotient_blocks = numerator_blocks - denominator_blocks + 1;
+  for (int i = 0; i < quotient_blocks; ++i)
+    numerator[i] = divide_decimal_block (numerator + i, denominator, denominator_blocks);
+
+  const int integer_digits = MAX (1, dividend->n_len - divisor->n_len + 1);
+  bc_num result = bc_new_num (integer_digits, scale);
+  int remaining = integer_digits + scale;
+  for (int i = quotient_blocks; i > 0 && remaining > 0;)
+    {
+      uint32_t block = numerator[--i];
+      const int end = MAX (0, remaining - DIV_BLOCK_DIGITS);
+      for (; remaining > end; block /= 10)
+        result->n_value[--remaining] = (char)(block % 10);
+    }
+  return result;
+}
+
+static void
+store_quotient (bc_num dividend, bc_num divisor, bc_num *quot, bc_num result)
+{
+  if (dividend->n_sign != divisor->n_sign && !bc_is_zero (result))
+    result->n_sign = MINUS;
+  _bc_rm_leading_zeros (result);
+  bc_free_num (quot);
+  *quot = result;
+}
+
+
 /* The full division routine. This computes N1 / N2.  It returns
    0 if the division is ok and the result is in QUOT.  The number of
    digits after the decimal point is SCALE. It returns -1 if division
@@ -965,6 +1106,19 @@ bc_divide (bc_num n1, bc_num n2, bc_num *quot, int scale)
   while ((scale2 > 0) && (*n2ptr-- == 0)) scale2--;
 
   len1 = n1->n_len + scale2;
+  len2 = n2->n_len + scale2;
+
+  /* Long divisors benefit from packing when they fit the stack buffers. */
+  const int64_t dividend_digits = (int64_t)len1 + scale;
+  if (len2 > 2 * DIV_BLOCK_DIGITS && len2 <= DIV_MAX_DIGITS
+      && scale >= 0 && dividend_digits >= len2 && dividend_digits <= 2 * DIV_MAX_DIGITS
+      && *n2->n_value != 0)
+    {
+      qval = divide_packed (n1, n2, (int)dividend_digits, (int)len2, scale);
+      store_quotient (n1, n2, quot, qval);
+      return 0;
+    }
+
   scale1 = n1->n_scale - scale2;
   if (scale1 < scale)
     extra = scale - scale1;
@@ -975,7 +1129,6 @@ bc_divide (bc_num n1, bc_num n2, bc_num *quot, int scale)
   memset (num1, 0, n1->n_len+n1->n_scale+extra+2);
   memcpy (num1+1, n1->n_value, n1->n_len+n1->n_scale);
 
-  len2 = n2->n_len + scale2;
   num2 = (unsigned char *) malloc (len2+1);
   if (num2 == NULL) bc_out_of_memory();
   memcpy (num2, n2->n_value, len2);
@@ -1101,11 +1254,7 @@ bc_divide (bc_num n1, bc_num n2, bc_num *quot, int scale)
     }
 
   /* Clean up and return the number. */
-  qval->n_sign = ( n1->n_sign == n2->n_sign ? PLUS : MINUS );
-  if (bc_is_zero (qval)) qval->n_sign = PLUS;
-  _bc_rm_leading_zeros (qval);
-  bc_free_num (quot);
-  *quot = qval;
+  store_quotient (n1, n2, quot, qval);
 
   /* Clean up temporary storage. */
   free (mval);
