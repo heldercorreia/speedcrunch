@@ -342,6 +342,41 @@ bc_is_near_zero (bc_num num, int scale)
     return TRUE;
 }
 
+#if CHAR_BIT == 8
+/* Decimal carry runs from the low byte to the high byte of a word. */
+static uint64_t
+decimal_word_order (uint64_t word)
+{
+  const uint64_t one = 1;
+  if (*(const unsigned char *)&one == 0)
+    return word;
+
+  const uint64_t bytes = UINT64_C (0x00ff00ff00ff00ff);
+  const uint64_t pairs = UINT64_C (0x0000ffff0000ffff);
+  word = ((word & bytes) << 8) | ((word >> 8) & bytes);
+  word = ((word & pairs) << 16) | ((word >> 16) & pairs);
+  return (word << 32) | (word >> 32);
+}
+
+static int
+add_decimal_word (char *out, const char *left, const char *right, int carry)
+{
+  uint64_t a, b;
+  memcpy (&a, left, sizeof(a));
+  memcpy (&b, right, sizeof(b));
+
+  /* Add 246 to each byte so a decimal carry wraps it at 256.
+     Bytes that keep their high bit still hold the bias. */
+  const uint64_t ones = UINT64_C (0x0101010101010101);
+  const uint64_t bias = 256 - BASE;
+  const uint64_t biased = decimal_word_order (a) + decimal_word_order (b) + ones * bias + carry;
+  const uint64_t kept_bias = ((biased >> 7) & ones) * bias;
+  const uint64_t digits = decimal_word_order (biased - kept_bias);
+  memcpy (out, &digits, sizeof(digits));
+  return (biased >> 63) == 0;
+}
+#endif
+
 
 /* Perform addition: N1 is added to N2 and the value is
    returned.  The signs of N1 and N2 are ignored.
@@ -350,83 +385,55 @@ bc_is_near_zero (bc_num num, int scale)
 static bc_num
 _bc_do_add (bc_num n1, bc_num n2, int scale_min)
 {
-  bc_num sum;
-  int sum_scale, sum_digits;
-  char *n1ptr, *n2ptr, *sumptr;
-  int carry, n1bytes, n2bytes;
-  int count;
+  const int scale = MAX (n1->n_scale, n2->n_scale);
+  const int common_scale = MIN (n1->n_scale, n2->n_scale);
+  const int digits = MAX (n1->n_len, n2->n_len) + 1;
+  bc_num sum = bc_new_num (digits, MAX (scale, scale_min));
+  const char *left = n1->n_value + (n1->n_len + common_scale);
+  const char *right = n2->n_value + (n2->n_len + common_scale);
+  char *out = sum->n_value + digits + scale;
 
-  /* Prepare sum. */
-  sum_scale = MAX (n1->n_scale, n2->n_scale);
-  sum_digits = MAX (n1->n_len, n2->n_len) + 1;
-  sum = bc_new_num (sum_digits, MAX(sum_scale, scale_min));
-
-  /* Zero extra digits made by scale_min. */
-  if (scale_min > sum_scale)
+  /* The longer fraction ends in digits that can be copied directly. */
+  const int tail = scale - common_scale;
+  if (tail > 0)
     {
-      sumptr = (char *) (sum->n_value + sum_scale + sum_digits);
-      for (count = scale_min - sum_scale; count > 0; count--)
-	*sumptr++ = 0;
+      out -= tail;
+      memcpy (out, n1->n_scale == scale ? left : right, tail);
     }
 
-  /* Start with the fraction part.  Initialize the pointers. */
-  n1bytes = n1->n_scale;
-  n2bytes = n2->n_scale;
-  n1ptr = (char *) (n1->n_value + n1->n_len + n1bytes - 1);
-  n2ptr = (char *) (n2->n_value + n2->n_len + n2bytes - 1);
-  sumptr = (char *) (sum->n_value + sum_scale + sum_digits - 1);
-
-  /* Add the fraction part.  First copy the longer fraction.*/
-  if (n1bytes != n2bytes)
+  int overlap = MIN (n1->n_len, n2->n_len) + common_scale;
+  int carry = 0;
+#if CHAR_BIT == 8
+  const int word_digits = sizeof(uint64_t);
+  for (; overlap >= word_digits; overlap -= word_digits)
     {
-      if (n1bytes > n2bytes)
-	while (n1bytes>n2bytes)
-	  { *sumptr-- = *n1ptr--; n1bytes--;}
-      else
-	while (n2bytes>n1bytes)
-	  { *sumptr-- = *n2ptr--; n2bytes--;}
+      left -= word_digits;
+      right -= word_digits;
+      out -= word_digits;
+      carry = add_decimal_word (out, left, right, carry);
+    }
+#endif
+  for (; overlap > 0; --overlap)
+    {
+      const int value = *--left + *--right + carry;
+      carry = value >= BASE;
+      *--out = (char)(value - carry * BASE);
     }
 
-  /* Now add the remaining fraction part and equal size integer parts. */
-  n1bytes += n1->n_len;
-  n2bytes += n2->n_len;
-  carry = 0;
-  while ((n1bytes > 0) && (n2bytes > 0))
+  /* Propagate the carry, then copy the rest of the longer integer part. */
+  const char *prefix = n1->n_len > n2->n_len ? left : right;
+  int remaining = MAX (n1->n_len, n2->n_len) - MIN (n1->n_len, n2->n_len);
+  while (carry && remaining > 0)
     {
-      *sumptr = (char)(*n1ptr-- + *n2ptr-- + carry);
-      if (*sumptr > (BASE-1))
-	{
-	   carry = 1;
-	   *sumptr -= BASE;
-	}
-      else
-	carry = 0;
-      sumptr--;
-      n1bytes--;
-      n2bytes--;
+      const int value = *--prefix + carry;
+      carry = value >= BASE;
+      *--out = (char)(value - carry * BASE);
+      --remaining;
     }
+  if (remaining > 0)
+    memcpy (out - remaining, prefix - remaining, remaining);
 
-  /* Now add carry the longer integer part. */
-  if (n1bytes == 0)
-    { n1bytes = n2bytes; n1ptr = n2ptr; }
-  while (n1bytes-- > 0)
-    {
-      *sumptr = (char)(*n1ptr-- + carry);
-      if (*sumptr > (BASE-1))
-	{
-	   carry = 1;
-	   *sumptr -= BASE;
-	 }
-      else
-	carry = 0;
-      sumptr--;
-    }
-
-  /* Set final carry. */
-  if (carry == 1)
-    *sumptr += 1;
-
-  /* Adjust sum and return. */
+  sum->n_value[0] = (char)carry;
   _bc_rm_leading_zeros (sum);
   return sum;
 }
