@@ -633,33 +633,73 @@ enum
   MAX_PACKED_DIGITS = MAX_PACKED_BLOCKS * DECIMAL_BLOCK_DIGITS
 };
 
+static uint32_t
+pack_four_decimal_digits (const char *digits)
+{
+  return (digits[0] * 10 + digits[1]) * 100 + digits[2] * 10 + digits[3];
+}
+
+static uint32_t
+pack_partial_decimal_block (const char *digits, int length, int width)
+{
+  uint32_t block = 0;
+  for (int i = 0; i < length; ++i)
+    block = block * 10 + digits[i];
+  for (int i = length; i < width; ++i)
+    block *= 10;
+  return block;
+}
+
 /* Pack digits from most to least significant, padding with zeros as needed. */
 static int
 pack_decimal_blocks (uint32_t *blocks, const char *digits, int length, int padded_length)
 {
-  int width = (padded_length - 1) % DECIMAL_BLOCK_DIGITS + 1;
+  const int count = (padded_length + DECIMAL_BLOCK_DIGITS - 1) / DECIMAL_BLOCK_DIGITS;
+  const int first_width = padded_length - (count - 1) * DECIMAL_BLOCK_DIGITS;
+  const int available = MIN (length, padded_length);
   int index = 0;
-  for (int pos = 0; pos < padded_length;)
+  int pos = 0;
+  if (first_width < DECIMAL_BLOCK_DIGITS)
     {
-      uint32_t block = 0;
-      const int end = pos + width;
-      for (; pos < end; ++pos)
-        block = block * 10 + (pos < length ? digits[pos] : 0);
-      blocks[index++] = block;
-      width = DECIMAL_BLOCK_DIGITS;
+      blocks[index++] = pack_partial_decimal_block (digits, MIN (available, first_width), first_width);
+      pos = first_width;
     }
-  return index;
+  for (; pos + DECIMAL_BLOCK_DIGITS <= available; pos += DECIMAL_BLOCK_DIGITS)
+    blocks[index++] = pack_four_decimal_digits (digits + pos) * 10000
+                      + pack_four_decimal_digits (digits + pos + 4);
+  if (pos < available)
+    blocks[index++] = pack_partial_decimal_block (digits + pos, available - pos, DECIMAL_BLOCK_DIGITS);
+  if (index < count)
+    memset (blocks + index, 0, (count - index) * sizeof(*blocks));
+  return count;
+}
+
+static void
+unpack_four_decimal_digits (char *digits, uint32_t value)
+{
+  const uint32_t high = value / 100;
+  const uint32_t low = value % 100;
+  digits[0] = (char)(high / 10);
+  digits[1] = (char)(high % 10);
+  digits[2] = (char)(low / 10);
+  digits[3] = (char)(low % 10);
 }
 
 /* Copy the low blocks to the right of a zero-filled digit buffer. */
 static void
 unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int count)
 {
-  while (count > 0 && length > 0)
+  while (count > 0 && length >= DECIMAL_BLOCK_DIGITS)
     {
-      uint32_t block = blocks[--count];
-      const int end = MAX (0, length - DECIMAL_BLOCK_DIGITS);
-      for (; length > end; block /= 10)
+      const uint32_t block = blocks[--count];
+      length -= DECIMAL_BLOCK_DIGITS;
+      unpack_four_decimal_digits (digits + length, block / 10000);
+      unpack_four_decimal_digits (digits + length + 4, block % 10000);
+    }
+  if (count > 0 && length > 0)
+    {
+      uint32_t block = blocks[count - 1];
+      for (; length > 0; block /= 10)
         digits[--length] = (char)(block % 10);
     }
 }
