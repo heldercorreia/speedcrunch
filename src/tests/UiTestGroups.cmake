@@ -31,6 +31,9 @@ add_speedcrunch_ui_test(testeditorui
     synthetic_keys_edit_unfocused_widgets
     raw_input_preserves_text
     history_recall_respects_input_adjustments
+    bare_unit_ambiguities
+    bare_units_can_be_typed_with_input_adjustments
+    recalled_bare_units_use_current_variables
     live_result_stops_slow_calculations
     live_results_leave_session_state_intact
     raw_input_keeps_character_navigation_and_deletion

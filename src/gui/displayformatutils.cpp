@@ -231,7 +231,7 @@ QString applyOperatorSpacingForDisplay(const QString& input)
         while (rhsPos < input.size() && input.at(rhsPos).isSpace())
             ++rhsPos;
         const bool isValueUnitAttachment =
-            op == Token::Multiplication
+            unitBracketDepth == 0 && op == Token::Multiplication
             && rhsPos < input.size()
             && input.at(rhsPos) == MathDsl::UnitStart;
         const bool isUnitCompositeOperator =

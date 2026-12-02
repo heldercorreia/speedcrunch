@@ -1250,7 +1250,12 @@ QString Token::description() const
     case stxIdentifier:
         desc = "Identifier";
         break;
+    case stxVariableIdentifier:
+    case stxUnitVariableFactor:
+        desc = "Variable Identifier";
+        break;
     case stxUnitIdentifier:
+    case stxBareUnitIdentifier:
         desc = "Unit Identifier";
         break;
     case stxOpenPar:
@@ -4151,10 +4156,10 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
     const Tokens scannedTokens = scanInterpretedExpression(expressionPrefix);
     if (!scannedTokens.valid() || scannedTokens.isEmpty())
         return expressionPrefix + commentSuffix;
-    auto isKnownUnitIdentifier = [](const QString& tokenText) {
-        Evaluator* evaluator = Evaluator::instance();
+    const Evaluator* displayEvaluator = evaluator ? evaluator : Evaluator::instance();
+    const auto isKnownUnitIdentifier = [displayEvaluator](const QString& tokenText) {
         return s_isBuiltInUnitIdentifier(tokenText)
-            || (evaluator && evaluator->hasUserUnit(tokenText));
+            || displayEvaluator->hasUserUnit(tokenText);
     };
     bool hasUnitIdentifierToken = false;
     for (const Token& token : scannedTokens) {
@@ -4369,6 +4374,18 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
     const Tokens tokens = scanInterpretedExpression(displayExpression);
     if (!tokens.valid() || tokens.isEmpty())
         return displayExpression + commentSuffix;
+    // Keep the spaces that attach a bare suffix or multiply its factors.
+    // Dropping one would turn "m s²" into "ms²".
+    QSet<int> bareUnitSpaces;
+    const Tokens unitSyntax = displayEvaluator->resolveUnitSyntax(tokens, displayExpression);
+    for (int i = 0; i + 1 < unitSyntax.size(); ++i) {
+        const Token& token = unitSyntax.at(i);
+        if (token.size() == 0 && unitSyntax.at(i + 1).size() > 0
+            && (token.text() == QString(MathDsl::UnitStart)
+                || token.asOperator() == Token::Multiplication)) {
+            bareUnitSpaces.insert(token.pos());
+        }
+    }
     bool hasUnitIdentifierTokenInDisplay = false;
     bool unitOnlyAddSubExpression = true;
     for (const Token& token : tokens) {
@@ -4777,6 +4794,8 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
         }
 
         if (!isSpacingOperator) {
+            if (bareUnitSpaces.contains(token.pos()) && !formatted.isEmpty() && !formatted.back().isSpace())
+                formatted += MathDsl::QuantSp;
             formatted += displayTokenText;
             continue;
         }
@@ -5278,6 +5297,8 @@ bool Evaluator::isSeparatorChar(const QChar& ch)
         || ch == UnicodeChars::SquareRoot
         || ch == UnicodeChars::CubeRoot
         || ch == MathDsl::PhasorOp
+        || ch == MathDsl::VariablePrefix
+        || MathDsl::isSuperscriptSign(ch)
         || isDegreeSign(ch))
         return false;
 
@@ -5689,57 +5710,6 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
     state = Init;
     int i = 0;
     QString ex = UnicodeChars::normalizeUnitSymbolAliases(expr);
-    // Accept editor-produced spacing in unit conversion aliases:
-    // "− >" or "- >" should tokenize as "->".
-    if (ex.contains(QLatin1Char('>'))) {
-        static const QRegularExpression spacedConversionArrow(QStringLiteral("([\\-−])\\s+>"));
-        ex.replace(spacedConversionArrow, QStringLiteral("->"));
-    }
-    // Accept superscript shorthand aliases for unit symbols (m², mm³, etc.)
-    // only inside explicit unit brackets.
-    int superscriptUnitBracketDepth = 0;
-    for (int p = 0; p < ex.size();) {
-        const QChar current = ex.at(p);
-        if (current == MathDsl::UnitStart) {
-            ++superscriptUnitBracketDepth;
-            ++p;
-            continue;
-        }
-        if (current == MathDsl::UnitEnd) {
-            if (superscriptUnitBracketDepth > 0)
-                --superscriptUnitBracketDepth;
-            ++p;
-            continue;
-        }
-        if (superscriptUnitBracketDepth == 0 || !isIdentifierStart(current)) {
-            ++p;
-            continue;
-        }
-
-        int identEnd = p + 1;
-        while (identEnd < ex.size() && isIdentifierContinue(ex.at(identEnd)))
-            ++identEnd;
-
-        int superscriptStart = identEnd;
-        if (superscriptStart < ex.size() && MathDsl::isSuperscriptSign(ex.at(superscriptStart)))
-            ++superscriptStart;
-
-        int superscriptEnd = superscriptStart;
-        while (superscriptEnd < ex.size() && MathDsl::isSuperscriptDigit(ex.at(superscriptEnd)))
-            ++superscriptEnd;
-
-        if (superscriptEnd == superscriptStart) {
-            p = identEnd;
-            continue;
-        }
-
-        const QString identifier = ex.mid(p, identEnd - p);
-        const QString superscript = ex.mid(identEnd, superscriptEnd - identEnd);
-        const QString replacement =
-            identifier + MathDsl::PowOp + superscriptDigitsToAscii(superscript);
-        ex.replace(p, superscriptEnd - p, replacement);
-        p += replacement.size();
-    }
     QString tokenText, tokenUnit;
     int tokenStart = 0; // Includes leading spaces.
     Token::Type type;
@@ -5748,6 +5718,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
     int expStart = -1;  // Index of the exponent part in the expression.
     QString expText;    // Start of the exponent text matching /E[\+\-]*/
     int unitBracketDepth = 0;
+    bool explicitVariable = false;
 
     // Force a terminator.
     ex.append(QChar());
@@ -5762,6 +5733,44 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
             || c == MathDsl::ArcsecOp
             || c == MathDsl::ArcminOpAl1
             || c == MathDsl::ArcsecOpAl1;
+    };
+    const auto startsDegreeUnit = [&ex](int position) {
+        return isDegreeSign(ex.at(position)) && ex.at(position + 1).isLetter();
+    };
+    const auto isNumberSeparator = [&ex](int position) {
+        const QChar ch = ex.at(position);
+        if (ch != MathDsl::VariablePrefix)
+            return isSeparatorChar(ch);
+        // Keep the existing digit grouping in literals such as "1@234".
+        // Before a name the same sign starts an explicit variable reference.
+        return ex.at(position + 1).isDigit();
+    };
+    const auto baseFromPrefix = [](QChar prefix) {
+        switch (prefix.toUpper().unicode()) {
+        case 'B': return 2;
+        case 'O': return 8;
+        case 'D': return 10;
+        case 'X': return 16;
+        default: return 0;
+        }
+    };
+    const auto useNumberBasePrefix = [&](int position, int base) {
+        if (base == 0)
+            return false;
+        int next = position + 1;
+        while (isNumberSeparator(next))
+            ++next;
+        const QChar ch = ex.at(next);
+        if (ch.isDigit() || isRadixChar(ch)
+            || (ch.unicode() < DIGIT_MAP_COUNT && s_digitMap[ch.unicode()] <= base)) {
+            return true;
+        }
+        // A based literal with digits takes priority. With no digits, check
+        // the complete unit name, as in "0byte" and "1e0bar".
+        int end = position + 1;
+        while (isIdentifierContinue(ex.at(end)))
+            ++end;
+        return !tryGetAnyUnitQuantity(ex.mid(position, end - position), nullptr);
     };
 
     // Main loop.
@@ -5786,6 +5795,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
             expText = "";
             numberBase = 10;
             expBase = 0;
+            explicitVariable = false;
 
             // C++17: [[fallthrough]];
             // fall through
@@ -5796,7 +5806,31 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                 ++i;
             else if (ch == MathDsl::CommentSep) // Comment.
                 state = Finish;
-            else if (ch.isDigit()) {
+            else if (ch == MathDsl::VariablePrefix) {
+                if (unitBracketDepth > 0 || !isIdentifierStart(ex.at(i + 1))) {
+                    state = Bad;
+                    break;
+                }
+                explicitVariable = true;
+                tokenText.append(ex.at(i++));
+                state = InIdentifier;
+            } else if (MathDsl::isSuperscriptDigit(ch)
+                       || (MathDsl::isSuperscriptSign(ch)
+                           && MathDsl::isSuperscriptDigit(ex.at(i + 1)))) {
+                // Keep the ranges in the original text, including after a
+                // superscript such as the one in "1[cm²] + 2cm".
+                tokens.append(Token(Token::stxOperator, QString(MathDsl::PowOp), i, 0));
+                if (MathDsl::isSuperscriptSign(ch)) {
+                    const QChar sign = ch == MathDsl::PowNeg ? MathDsl::SubOpAl1 : MathDsl::AddOp;
+                    tokens.append(Token(Token::stxOperator, QString(sign), i++, 1));
+                }
+                const int start = i;
+                while (MathDsl::isSuperscriptDigit(ex.at(i)))
+                    ++i;
+                tokens.append(Token(Token::stxNumber,
+                                    superscriptDigitsToAscii(ex.mid(start, i - start)), start, i - start));
+                state = Init;
+            } else if (ch.isDigit()) {
                 // Check for number
                 state = InNumberPrefix;
             } else if (ch == MathDsl::HexPrefixAl1) {
@@ -5816,10 +5850,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                 // degree starts from temperature/unit identifiers:
                 // - "°34", "°'56" -> number
                 // - "°C", "°F"    -> identifier
-                const QChar next = ex.at(i + 1);
-                if (next.isLetter()
-                    || next == UnicodeChars::MicroSign
-                    || next == UnicodeChars::GreekCapitalOmega) {
+                if (startsDegreeUnit(i)) {
                     // Seed identifier token with the degree sign to avoid
                     // stalling on the same character in InIdentifier state.
                     tokenText.append(ex.at(i++));
@@ -5853,14 +5884,26 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                          && (isDegreeSign(ch) || isUnitArcSymbol(ch)))) // Identifier or alphanumeric operator
                 state = InIdentifier;
             else { // Look for operator match.
-                int op;
-                QString s;
-                s = QString(ch).append(ex.at(i+1));
-                op = matchOperator(s);
+                QString s = QString(ch).append(ex.at(i + 1));
+                int op = matchOperator(s);
+                int length = 2;
+                // Tokenize editor-produced "- >" and "− >" as arrows
+                // without shifting the ranges of later tokens.
+                if (op == Token::Invalid && isMinus(ch) && ex.at(i + 1).isSpace()) {
+                    int next = i + 2;
+                    while (ex.at(next).isSpace())
+                        ++next;
+                    if (ex.at(next) == MathDsl::GreaterThanOp) {
+                        s = QStringLiteral("->");
+                        op = Token::UnitConversion;
+                        length = next + 1 - i;
+                    }
+                }
                 // Check for one-char operator.
                 if (op == Token::Invalid) {
                     s = QString(ch);
                     op = matchOperator(s);
+                    length = 1;
                 }
                 // Any matched operator?
                 if (op != Token::Invalid) {
@@ -5876,10 +5919,9 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                             break;
                         default: type = Token::stxOperator;
                     }
-                    int len = s.length();
-                    i += len;
+                    i += length;
                     int tokenSize = i - tokenStart;
-                    const QString opText = s.left(len);
+                    const QString opText = s;
                     tokens.append(Token(type, opText, tokenStart, tokenSize));
                     if (opText == QString(MathDsl::UnitStart)) {
                         ++unitBracketDepth;
@@ -5917,21 +5959,19 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                         identifier = microIdentifier;
                 }
                 int tokenSize = i - tokenStart;
-                if (!isUnitContextIdentifier && matchOperator(identifier)) {
-                    tokens.append(Token(Token::stxOperator, identifier,
-                                        tokenStart, tokenSize));
-                } else {
-                    const Token::Type identifierType = isUnitContextIdentifier
-                        ? Token::stxUnitIdentifier
-                        : Token::stxIdentifier;
-                    tokens.append(Token(identifierType, identifier, tokenStart, tokenSize));
-                }
+                Token::Type identifierType = Token::stxIdentifier;
+                if (explicitVariable)
+                    identifierType = Token::stxVariableIdentifier;
+                else if (isUnitContextIdentifier)
+                    identifierType = Token::stxUnitIdentifier;
+                tokens.append(Token(identifierType, identifier, tokenStart, tokenSize));
                 state = Init;
             }
             break;
 
         // Find out the number base.
-        case InNumberPrefix:
+        case InNumberPrefix: {
+            const int prefixedBase = baseFromPrefix(ch);
             if (ch.isDigit()) {
                 // Only consume the first digit and the second digit
                 // if the first was 0.
@@ -5940,7 +5980,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                     numberBase = 10;
                     state = InNumber;
                 }
-            } else if (isArcTime(ch)) {
+            } else if (isArcTime(ch) && !startsDegreeUnit(i)) {
                 // Time/Degree notation
                 numberBase = 10;
                 tokenText.append(ex.at(i++));
@@ -5964,31 +6004,12 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                 numberBase = 10;
                 state = InNumber;
                 ++i;
-            } else if (ch.toUpper() == 'X' && tokenText == "0") {
-                // Hexadecimal number.
-                numberBase = 16;
-                tokenText.append('x');
+            } else if (tokenText == "0" && useNumberBasePrefix(i, prefixedBase)) {
+                numberBase = prefixedBase;
+                tokenText.append(ch.toLower());
                 ++i;
                 state = InNumber;
-            } else if (ch.toUpper() == 'B' && tokenText == "0") {
-                // Binary number.
-                numberBase = 2;
-                tokenText.append('b');
-                ++i;
-                state = InNumber;
-            } else if (ch.toUpper() == 'O' && tokenText == "0") {
-                // Octal number.
-                numberBase = 8;
-                tokenText.append('o');
-                ++i;
-                state = InNumber;
-            } else if (ch.toUpper() == 'D' && tokenText == "0") {
-                // Decimal number (with prefix).
-                numberBase = 10;
-                tokenText.append('d');
-                ++i;
-                state = InNumber;
-            } else if (isSeparatorChar(ch)) {
+            } else if (isNumberSeparator(i)) {
                 // Ignore thousand separators.
                 ++i;
             } else if (tokenText.isEmpty() && (ch == '+' || isMinus(ch))) {
@@ -6007,6 +6028,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                 }
             }
             break;
+        }
 
         // Parse the number digits.
         case InNumber: {
@@ -6016,7 +6038,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
             if (isDigit) {
                 // Consume as long as it's a digit
                 tokenText.append(ex.at(i++).toUpper());
-            } else if (isArcTime(ch)) {
+            } else if (isArcTime(ch) && !startsDegreeUnit(i)) {
                 // Time/Degree notation
                 tokenText.append(ex.at(i++));
             } else if (isExponent(ch, numberBase)) {
@@ -6034,7 +6056,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                 // Collect it and decide later.
                 tokenText.append(ch);
                 ++i;
-            } else if (isSeparatorChar(ch)) {
+            } else if (isNumberSeparator(i)) {
                 // Ignore thousand separators.
                 ++i;
             } else {
@@ -6077,7 +6099,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                     tokenText.append(expText);
                     state = InExponent;
                 }
-            } else if (isSeparatorChar(ch)) {
+            } else if (isNumberSeparator(i)) {
                 // Ignore thousand separators.
                 ++i;
             } else {
@@ -6092,23 +6114,8 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
 
         // Detect exponent base.
         case InExponentBase: {
-            int base = -1;
-            switch (ch.toUpper().unicode()) {
-                case 'B':
-                    base = 2;
-                    break;
-                case 'O':
-                    base = 8;
-                    break;
-                case 'D':
-                    base = 10;
-                    break;
-                case 'X':
-                    base = 16;
-                    break;
-            }
-
-            if (base != -1) {
+            const int base = baseFromPrefix(ch);
+            if (useNumberBasePrefix(i, base)) {
                 // Specific exponent base found
                 expBase = base;
                 tokenText.append(expText);
@@ -6132,12 +6139,12 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
             if (isDigit) {
                 // Consume as long as it's a digit.
                 tokenText.append(ex.at(i++));
-            } else if (isArcTime(ch)) {
+            } else if (isArcTime(ch) && !startsDegreeUnit(i)) {
                 // Allow sexagesimal markers right after scientific notation,
                 // e.g. "8.4381406e4\"" or "8.4381406e4″".
                 tokenText.append(ex.at(i++));
                 state = InNumber;
-            } else if (isSeparatorChar(ch)) {
+            } else if (isNumberSeparator(i)) {
                 // Ignore thousand separators.
                 ++i;
             } else {
@@ -6190,6 +6197,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
         // the case Bad won't be run.
         tokens.setValid(false);
 
+    classifyConversionAliases(tokens, ex);
     if (normalizedSource) {
         ex.chop(1);
         *normalizedSource = std::move(ex);
@@ -6218,7 +6226,16 @@ static QString calculusName(Opcode::Type type)
     }
 }
 
-void Evaluator::compile(const Tokens& tokens, const QString& source)
+static bool hasMixedStandaloneExplicitAngleTermAddSub(const Tokens& tokens);
+
+void Evaluator::compile(const Tokens& scannedTokens, const QString& source)
+{
+    bool unitOnlyTargets = true;
+    const Tokens tokens = resolveUnitSyntax(scannedTokens, source, &unitOnlyTargets);
+    compileUnitSyntax(tokens, source, unitOnlyTargets);
+}
+
+void Evaluator::compileUnitSyntax(const Tokens& tokens, const QString& source, bool unitOnlyTargets)
 {
 #ifdef EVALUATOR_DEBUG
     QFile debugFile("eval.log");
@@ -6265,6 +6282,16 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
     m_interpretedExpression = QString();
     m_interpretedExpressionWithInfinityBounds.clear();
     m_hasImplicitMultiplication = false;
+
+    if (!unitOnlyTargets) {
+        m_error = tr("conversion target must be a unit");
+        return;
+    }
+
+    if (hasMixedStandaloneExplicitAngleTermAddSub(tokens)) {
+        m_error = tr("dimension mismatch - quantities with different dimensions cannot be compared, added, etc.");
+        return;
+    }
 
     // Sanity check.
     if (tokens.count() == 0)
@@ -6500,7 +6527,22 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                    ruleFound = true;
                    lhs.setExplicitUnitAttachment(true);
                    syntaxStack.reduce(4, std::move(lhs), MAX_PRECEDENCE);
-                   m_codes.append(Opcode(Opcode::Unit));
+                   Opcode attachment(Opcode::Unit);
+                   if (left.size() == 0 && unitExpr.size() > 0) {
+                       attachment.text = source.mid(left.pos(), right.pos() - left.pos()).trimmed();
+                       // The unit lexer already knows which ASCII u spellings
+                       // stand for a registered micro-prefixed unit.
+                       if (attachment.text.contains(QLatin1Char('u'))) {
+                           const Tokens units = scan(MathDsl::UnitStart + attachment.text + MathDsl::UnitEnd);
+                           for (auto it = units.crbegin(); it != units.crend(); ++it) {
+                               if (it->isUnitIdentifier() && it->text().startsWith(UnicodeChars::MicroSign)) {
+                                   const auto start = it->pos() + it->size() - it->text().size() - 1;
+                                   attachment.text.replace(start, it->text().size(), it->text());
+                               }
+                           }
+                       }
+                   }
+                   m_codes.append(attachment);
 #ifdef EVALUATOR_DEBUG
                    dbg << "\tRule for unit attachment X[U] -> X\n";
 #endif
@@ -6801,7 +6843,8 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                            && unitIndex >= 0
                            && m_codes.at(unitIndex).type == Opcode::Unit) {
                            m_codes.resize(unitIndex + 1);
-                           m_codes.last() = Opcode(Opcode::DivUnit, negateDivisor);
+                           m_codes.last().type = Opcode::DivUnit;
+                           m_codes.last().index = negateDivisor;
                        } else {
                            m_codes.append(Opcode::Div);
                        }
@@ -6836,8 +6879,7 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
                            "(^[0-9e\\+\\-\\.,]|[0-9e\\.,]$)",
                            QRegularExpression::CaseInsensitiveOption
                        );
-                       QString unitName =
-                           m_expression.mid(b.pos(), b.size()).simplified();
+                       QString unitName = source.mid(b.pos(), b.size()).simplified();
                        // Make sure the whole unit name can be used
                        // as a single operand in multiplications.
                        if (b.minPrecedence() <
@@ -6972,18 +7014,17 @@ void Evaluator::compile(const Tokens& tokens, const QString& source)
         syntaxStack.push(token);
 
         // For identifiers, generate code to load from references.
-        if (tokenType == Token::stxIdentifier
-            || tokenType == Token::stxUnitIdentifier)
+        if (token.isIdentifier() || token.isUnitIdentifier() || token.isExplicitVariable())
         {
-            m_identifiers.append(token.text());
-            const Opcode::Type refOpcodeType =
-                tokenType == Token::stxUnitIdentifier
-                ? Opcode::UnitRef
-                : Opcode::Ref;
-            if (refOpcodeType == Opcode::Ref && calculusOpcode(token.text()) != Opcode::Ref) {
+            m_identifiers.append(token.isExplicitVariable() ? token.text().mid(1) : token.text());
+            const Opcode::Type refOpcodeType = token.isUnitIdentifier() ? Opcode::UnitRef : Opcode::Ref;
+            if (token.isIdentifier() && calculusOpcode(token.text()) != Opcode::Ref) {
                 calculusReferences.insert(token.pos(), m_codes.size());
             }
-            m_codes.append(Opcode(refOpcodeType, m_identifiers.count() - 1));
+            Opcode reference(refOpcodeType, m_identifiers.count() - 1);
+            if (token.isExplicitVariable())
+                reference.text = MathDsl::VariablePrefix;
+            m_codes.append(reference);
 #ifdef EVALUATOR_DEBUG
             dbg << "\tPush " << token.text() << " to identifier pools" << "\n";
 #endif
@@ -7091,8 +7132,11 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             QString leftText = left.text;
             if (left.precedence < precedence)
                 leftText = wrapInParentheses(leftText);
+            const QString& bareUnit = m_codes.at(opcodeIndex).text;
             return RenderNode{
-                leftText + MathDsl::UnitStart + right.text + MathDsl::UnitEnd,
+                bareUnit.isEmpty()
+                    ? QString(leftText + MathDsl::UnitStart + right.text + MathDsl::UnitEnd)
+                    : QString(leftText + MathDsl::QuantSp + bareUnit),
                 precedence,
                 opcodeType,
                 left.isLiteralSymbol || right.isLiteralSymbol,
@@ -7295,11 +7339,13 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             const QString identifier = opcode.isCalculus() ? calculusName(opcode.type)
                                                           : m_identifiers.value(opcode.index);
             const bool isUnitReference = opcode.type == Opcode::UnitRef;
+            const bool explicitVariable = opcode.type == Opcode::Ref
+                && opcode.text == QString(MathDsl::VariablePrefix);
             const bool unboundInfinity = adjustInfinity && opcode.type == Opcode::Ref
-                && SymbolicCalculus::isNamedInfinity(identifier)
+                && !explicitVariable && SymbolicCalculus::isNamedInfinity(identifier)
                 && !hasVariable(identifier);
             stack.append({
-                identifier,
+                explicitVariable ? MathDsl::VariablePrefix + identifier : identifier,
                 MAX_PRECEDENCE,
                 Opcode::Nop,
                 true,
@@ -7308,7 +7354,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 unboundInfinity ? 1 : 0
             });
 
-            if (isUnitReference)
+            if (isUnitReference || explicitVariable)
                 break;
 
             if (m_assignArg.contains(identifier) || hasVariable(identifier))
@@ -7623,9 +7669,34 @@ static void replacePowerOfTenScientificNotationWithDecimalExponent(QString& expr
     }
 }
 
+int Evaluator::functionAssignmentBody(const Tokens& tokens, QStringList* arguments)
+{
+    if (tokens.size() < 4 || !tokens.at(0).isIdentifier()
+        || tokens.at(1).text() != QString(MathDsl::GroupStart)) {
+        return -1;
+    }
+
+    QStringList names;
+    int i = 2;
+    while (i < tokens.size() && tokens.at(i).isIdentifier()) {
+        names.append(tokens.at(i++).text());
+        if (i >= tokens.size() || tokens.at(i).asOperator() != Token::ListSeparator)
+            break;
+        if (++i >= tokens.size() || !tokens.at(i).isIdentifier())
+            return -1;
+    }
+    if (i + 1 >= tokens.size() || tokens.at(i).text() != QString(MathDsl::GroupEnd)
+        || tokens.at(i + 1).asOperator() != Token::Assignment) {
+        return -1;
+    }
+    *arguments = std::move(names);
+    return i + 2;
+}
+
 Quantity Evaluator::evalNoAssign()
 {
     Quantity result;
+    m_unresolvedBareUnits.clear();
 
     if (m_dirty) {
         // Reset.
@@ -7706,63 +7777,23 @@ Quantity Evaluator::evalNoAssign()
             m_assignId = tokens.at(0).text();
             tokens.erase(tokens.begin());
             tokens.erase(tokens.begin());
-        } else if (tokens.count() > 2
-                   && tokens.at(0).isIdentifier()
-                   && tokens.at(1).asOperator() == Token::AssociationStart
-                   && tokens.at(1).text() == QLatin1String("("))
-        {
-            // Check for function assignment.
-            // Syntax:
-            // ident opLeftPar (ident (opSemiColon ident)*)? opRightPar opEqual
-            int t;
-            if (tokens.count() > 4
-                && tokens.at(2).asOperator() == Token::AssociationEnd)
-            {
-                // Functions with no argument.
-                t = 3;
-                if (tokens.at(3).asOperator() == Token::Assignment)
-                    m_assignFunc = true;
-            } else {
-                for (t = 2; t + 1 < tokens.count(); t += 2)  {
-                    if (!tokens.at(t).isIdentifier())
-                        break;
-
-                    m_assignArg.append(tokens.at(t).text());
-
-                    if (tokens.at(t+1).asOperator() == Token::AssociationEnd) {
-                        t += 2;
-                        if (t < tokens.count()
-                            && tokens.at(t).asOperator() == Token::Assignment)
-                        {
-                            m_assignFunc = true;
-                        }
-
-                        break;
-                    } else if (tokens.at(t + 1)
-                               .asOperator() != Token::ListSeparator)
-                        break;
-                }
-            }
-
-            if (m_assignFunc) {
-                m_assignId = tokens.at(0).text();
-                m_assignFuncExpr = expressionToParse.section("=", 1, 1).trimmed();
-                for (; t >= 0; --t)
-                    tokens.erase(tokens.begin());
-            } else
-                m_assignArg.clear();
+        } else if (const int body = functionAssignmentBody(tokens, &m_assignArg); body >= 0) {
+            m_assignFunc = true;
+            m_assignId = tokens.at(0).text();
+            m_assignFuncExpr = expressionToParse.section("=", 1, 1).trimmed();
+            tokens.erase(tokens.begin(), tokens.begin() + body);
         }
 
-        if (hasMixedStandaloneExplicitAngleTermAddSub(tokens)) {
-            m_error = tr("dimension mismatch - quantities with "
-                         "different dimensions cannot be compared, "
-                         "added, etc.");
-            m_interpretedExpression = QString();
-            m_hasImplicitMultiplication = false;
-            return CNumber(0);
-        }
+        bool unitOnlyTargets = true;
+        Tokens unitSyntax = resolveUnitSyntax(tokens, source, &unitOnlyTargets);
+        const bool hasBareUnits = std::any_of(unitSyntax.cbegin(), unitSyntax.cend(),
+            [](const Token& token) { return token.isBareUnitIdentifier(); });
+        if (unitOnlyTargets && !chooseBareUnitSyntax(unitSyntax, source))
+            return CMath::nan();
 
-        compile(tokens, source);
+        compileUnitSyntax(unitSyntax, source, unitOnlyTargets);
+        // A later evaluation of the same text must use the current symbols.
+        m_dirty = hasBareUnits;
         if (!m_valid) {
             if (m_error.isEmpty())
                 m_error = tr("syntax error");
@@ -7800,6 +7831,9 @@ Quantity Evaluator::evalNoAssign()
     if (m_assignFunc && m_skipUserFunctionDryRun)
         return CMath::nan();
 
+    if (!m_valid)
+        return CNumber(0);
+    m_error.clear();
     result = exec(m_codes, m_constants, m_identifiers);
     return result;
 }
@@ -8342,7 +8376,6 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     m_error = tr("invalid expression");
                     return HMath::nan();
                 }
-                const bool targetIsDeferred = stack.top().isDeferred;
                 popStackValue(val1);
                 popStackValue(val2);
                 auto targetContainsUnitIdentifier = [this](const QString& targetText) {
@@ -8360,13 +8393,6 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 if (!targetContainsUnitIdentifier(opcode.text)) {
                     m_error = tr("conversion target must be a unit");
                     return HMath::nan();
-                }
-                if (targetIsDeferred) {
-                    // The target scale is unknown until the function is called.
-                    Quantity converted = CMath::nan();
-                    converted.copyDimension(val2);
-                    pushStackValue(converted);
-                    break;
                 }
                 if (val1.isZero()) {
                     m_error = tr("unit must not be zero");
@@ -8454,6 +8480,9 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 } else if (hasVariable(fname)) {
                     // Variable.
                     pushStackValue(getVariable(fname).value());
+                } else if (opcode.text == QString(MathDsl::VariablePrefix)) {
+                    m_error = "<b>" + fname + "</b>: " + tr("unknown variable");
+                    return CMath::nan();
                 } else {
                     // Function.
                     function = FunctionRepo::instance()->find(fname);
@@ -8492,10 +8521,6 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
 
             case Opcode::UnitRef:
                 fname = identifiers.at(index);
-                if (m_assignArg.contains(fname)) {
-                    pushDeferredValue();
-                    break;
-                }
                 if (tryGetAnyUnitQuantity(fname, &val1)) {
                     pushStackValue(val1);
                     break;
@@ -8753,12 +8778,26 @@ Quantity Evaluator::execUserFunction(const UserFunction* function,
     }
     m_functionsInUse.insert(function->name());
 
-    QHash<QString, Quantity> parameters;
     const QStringList names = function->arguments();
-    for (int i = 0; i < names.size(); ++i)
-        parameters.insert(names.at(i), arguments.at(i));
-
-    auto result = exec(function->opcodes, function->constants, function->identifiers, &parameters);
+    Quantity result;
+    if (function->usesBareUnits) {
+        // Bare names are resolved against the variables at the time of the call.
+        Evaluator body;
+        body.copySymbolContextFrom(*this);
+        body.m_functionsInUse = m_functionsInUse;
+        body.setTimeLimit(m_timeLimit);
+        for (int i = 0; i < names.size(); ++i)
+            body.setVariable(names.at(i), arguments.at(i), Variable::BuiltIn);
+        body.setExpression(function->expression());
+        result = body.evalNoAssign();
+        m_error = body.error();
+        m_stoppedForTimeLimit = body.stoppedForTimeLimit();
+    } else {
+        QHash<QString, Quantity> parameters;
+        for (int i = 0; i < names.size(); ++i)
+            parameters.insert(names.at(i), arguments.at(i));
+        result = exec(function->opcodes, function->constants, function->identifiers, &parameters);
+    }
     if (!m_error.isEmpty()) {
         // Tell the user where the error happened.
         m_error = "<b>" + function->name() + "</b>: " + m_error;
@@ -8893,6 +8932,7 @@ Quantity Evaluator::eval()
             userFunction.constants = m_constants;
             userFunction.identifiers = m_identifiers;
             userFunction.opcodes = m_codes;
+            userFunction.usesBareUnits = m_dirty;
 
             setUserFunction(userFunction);
 
@@ -9376,6 +9416,12 @@ const UserUnit* Evaluator::getUserUnit(const QString& name) const
 
 bool Evaluator::tryGetAnyUnitQuantity(const QString& identifier, Quantity* valueOut) const
 {
+    if (identifier.size() > 1 && identifier.startsWith(QLatin1Char('u'))) {
+        QString microIdentifier(identifier);
+        microIdentifier[0] = UnicodeChars::MicroSign;
+        if (s_tryGetBuiltInUnitQuantity(microIdentifier, valueOut))
+            return true;
+    }
     if (s_tryGetBuiltInUnitQuantity(identifier, valueOut))
         return true;
     const UserUnit* unit = getUserUnit(identifier);

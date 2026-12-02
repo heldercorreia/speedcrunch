@@ -38,6 +38,7 @@ Editor::Editor(QWidget* parent)
     m_constantCompletion = 0;
     m_completionTimer = new QTimer(this);
     m_highlighter = new SyntaxHighlighter(this, true);
+    m_highlighter->setEvaluator(m_evaluator);
     updateMatchedParenthesisColors();
     m_matchingTimer = new QTimer(this);
     m_cursorBlinkTimer = new QTimer(this);
@@ -54,7 +55,7 @@ Editor::Editor(QWidget* parent)
         viewport()->update(themedCursorRect());
     });
     connect(m_completion, &EditorCompletion::selectedCompletion,
-            this, &Editor::autoComplete);
+            this, &Editor::insertCompletion);
     connect(m_completionTimer, SIGNAL(timeout()), SLOT(triggerAutoComplete()));
     connect(m_matchingTimer, SIGNAL(timeout()), SLOT(doMatchingPar()));
     connectLivePreview();

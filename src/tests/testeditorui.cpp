@@ -41,6 +41,7 @@
 #include <QInputMethodEvent>
 #include <QFontDatabase>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -56,6 +57,7 @@
 #include <QStyleOptionViewItem>
 #include <QTest>
 #include <QTextLayout>
+#include <QToolTip>
 #include <QElapsedTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -88,6 +90,12 @@ private slots:
     void raw_input_preserves_text();
     void history_recall_respects_input_adjustments_data();
     void history_recall_respects_input_adjustments();
+    void bare_unit_ambiguities_data();
+    void bare_unit_ambiguities();
+    void bare_units_can_be_typed_with_input_adjustments();
+    void scalar_variable_allows_bare_unit_conversion_data();
+    void scalar_variable_allows_bare_unit_conversion();
+    void recalled_bare_units_use_current_variables();
     void live_result_stops_slow_calculations();
     void live_results_leave_session_state_intact();
     void raw_input_keeps_character_navigation_and_deletion();
@@ -159,9 +167,9 @@ private slots:
     void does_not_insert_implicit_mul_sequence_before_open_paren_after_number_or_symbol();
     void does_not_insert_implicit_mul_for_zero_radix_prefix_letters();
     void allows_unit_conversion_tail_after_spaced_subtraction_operator();
-    void converts_arrow_sequence_to_unit_conversion_with_placeholder();
+    void converts_arrow_sequence_to_unit_conversion();
     void converts_arrow_sequence_to_unit_conversion_after_masculine_ordinal_degree();
-    void inserts_unit_conversion_with_placeholder_when_typing_arrow_symbol();
+    void inserts_unit_conversion_when_typing_arrow_symbol();
     void treats_spaced_unit_conversion_as_atomic_navigation_and_edit_token();
     void treats_spaced_shift_operators_as_atomic_navigation_and_edit_tokens();
     void backspace_removes_typed_operator_after_unit();
@@ -1966,7 +1974,7 @@ void TestEditorUi::allows_unit_conversion_tail_after_spaced_subtraction_operator
 {
     // State: "1", then subtraction operator formatting.
     // Action: type GreaterThanSign via text-based key event.
-    // Expected: convert to spaced "→ []", cursor inside brackets, parser sees UnitConversion.
+    // Expected: convert to spaced "→ " and leave the cursor after the arrow.
     Editor editor;
     editor.show();
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
@@ -1987,11 +1995,11 @@ void TestEditorUi::allows_unit_conversion_tail_after_spaced_subtraction_operator
     const QString arrowSequence =
         QString(MathDsl::SubWrapSp)
         + QString(MathDsl::TransOp)
-        + QString(MathDsl::SubWrapSp)
-        + QStringLiteral("[]");
+        + QString(MathDsl::SubWrapSp);
     QVERIFY(afterGreater.contains(arrowSequence));
+    QVERIFY(!afterGreater.contains(MathDsl::UnitStart));
     QVERIFY(!afterGreater.contains(UnicodeChars::GreaterThanSign));
-    QCOMPARE(editor.textCursor().position(), afterGreater.size() - 1);
+    QCOMPARE(editor.textCursor().position(), afterGreater.size());
 
     const Tokens tokens = Evaluator::instance()->scan(afterGreater);
     bool hasUnitConversion = false;
@@ -2004,11 +2012,11 @@ void TestEditorUi::allows_unit_conversion_tail_after_spaced_subtraction_operator
     QVERIFY(hasUnitConversion);
 }
 
-void TestEditorUi::converts_arrow_sequence_to_unit_conversion_with_placeholder()
+void TestEditorUi::converts_arrow_sequence_to_unit_conversion()
 {
     // State: "1".
     // Action: type '->'.
-    // Expected: convert to spaced "→ []", cursor inside brackets, parser sees UnitConversion.
+    // Expected: convert to spaced "→ " and leave room for a bare unit.
     Editor editor;
     editor.show();
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
@@ -2023,10 +2031,9 @@ void TestEditorUi::converts_arrow_sequence_to_unit_conversion_with_placeholder()
     const QString arrowSequence =
         QString(MathDsl::SubWrapSp)
         + QString(MathDsl::TransOp)
-        + QString(MathDsl::SubWrapSp)
-        + QStringLiteral("[]");
-    QVERIFY(afterArrow.contains(arrowSequence));
-    QCOMPARE(editor.textCursor().position(), afterArrow.size() - 1);
+        + QString(MathDsl::SubWrapSp);
+    QCOMPARE(afterArrow, QStringLiteral("1") + arrowSequence);
+    QCOMPARE(editor.textCursor().position(), afterArrow.size());
 
     const Tokens tokens = Evaluator::instance()->scan(afterArrow);
     bool hasUnitConversion = false;
@@ -2049,8 +2056,7 @@ void TestEditorUi::converts_arrow_sequence_to_unit_conversion_after_masculine_or
     const QString conversion =
         QString(MathDsl::SubWrapSp)
         + QString(MathDsl::TransOp)
-        + QString(MathDsl::SubWrapSp)
-        + QStringLiteral("[]");
+        + QString(MathDsl::SubWrapSp);
     const QPair<QString, QString> cases[] = {
         {QString::fromUtf8("12º"), QString::fromUtf8("12°") + conversion},
         {QString::fromUtf8("23°"), QString::fromUtf8("23°") + conversion},
@@ -2066,15 +2072,15 @@ void TestEditorUi::converts_arrow_sequence_to_unit_conversion_after_masculine_or
 
         const QString actual = editor.document()->toRawText();
         QCOMPARE(actual, tc.second);
-        QCOMPARE(editor.textCursor().position(), actual.size() - 1);
+        QCOMPARE(editor.textCursor().position(), actual.size());
     }
 }
 
-void TestEditorUi::inserts_unit_conversion_with_placeholder_when_typing_arrow_symbol()
+void TestEditorUi::inserts_unit_conversion_when_typing_arrow_symbol()
 {
     // State: "1".
     // Action: type "→" directly.
-    // Expected: insert " → []", with cursor inside brackets.
+    // Expected: insert a spaced arrow with the cursor at the end.
     Editor editor;
     editor.show();
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
@@ -2091,10 +2097,9 @@ void TestEditorUi::inserts_unit_conversion_with_placeholder_when_typing_arrow_sy
         QStringLiteral("1")
         + QString(MathDsl::SubWrapSp)
         + QString(MathDsl::TransOp)
-        + QString(MathDsl::SubWrapSp)
-        + QStringLiteral("[]");
+        + QString(MathDsl::SubWrapSp);
     QCOMPARE(editor.document()->toRawText(), expected);
-    QCOMPARE(editor.textCursor().position(), expected.size() - 1);
+    QCOMPARE(editor.textCursor().position(), expected.size());
 }
 
 void TestEditorUi::treats_spaced_unit_conversion_as_atomic_navigation_and_edit_token()
@@ -2908,9 +2913,7 @@ void TestEditorUi::treats_leading_question_comment_as_atomic_navigation_and_edit
 
 void TestEditorUi::ignores_space_right_after_spaced_unit_conversion_operator()
 {
-    // State: after conversion to spaced "→ []" token with cursor inside [].
-    // Action: type SPACE.
-    // Expected: ignored because current [] unit context is empty.
+    // The arrow already ends in a space, so another space is ignored.
     Editor editor;
     editor.show();
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
@@ -5299,6 +5302,8 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units_data()
                 + (key == Qt::Key_Return ? "enter-" : "tab-");
             QTest::newRow(QByteArray(prefix + "user-variable").constData())
                 << QStringLiteral("entervar") << QStringLiteral("entervariable") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "explicit-variable").constData())
+                << QStringLiteral("@enter") << QStringLiteral("@entervariable") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "user-function").constData())
                 << QStringLiteral("enterfun") << QStringLiteral("enterfunction()") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "built-in-function-substring").constData())
@@ -5314,6 +5319,18 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units_data()
                 << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "unit").constData())
                 << QStringLiteral("[met") << QStringLiteral("[m") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "bare-canonical").constData())
+                << QStringLiteral("2metr") << QStringLiteral("2m") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "bare-prefixed").constData())
+                << QStringLiteral("1e3kilometr") << QStringLiteral("1e3km") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "bare-symbol").constData())
+                << QStringLiteral("2pA") << QStringLiteral("2pA") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "bare-micro").constData())
+                << QStringLiteral("2ug") << QStringLiteral("2µg") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "bare-target").constData())
+                << QStringLiteral("2m → centim") << QStringLiteral("2m → cm") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "standalone-unit").constData())
+                << QStringLiteral("centim") << QStringLiteral("[cm]") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "pascal-exact").constData())
                 << QStringLiteral("[Pa") << QStringLiteral("[Pa") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "picoampere-exact").constData())
@@ -5373,6 +5390,7 @@ void TestEditorUi::completion_popup_ranks_name_matches()
     QFETCH(QStringList, expected);
     Settings::instance()->autoCompletionBuiltInFunctions = false;
     Settings::instance()->autoCompletionBuiltInVariables = false;
+    Settings::instance()->autoCompletionLongFormUnits = false;
     Editor editor;
     for (const QString& name : {QStringLiteral("AnnualRate"), QStringLiteral("hourly_rate"),
                                 QStringLiteral("Rate"), QStringLiteral("rate_limit"),
@@ -6976,8 +6994,7 @@ void TestEditorUi::rewrites_operators_in_scrolled_expression_data()
     QTest::addColumn<int>("cursorOffset");
     QTest::addColumn<bool>("inputMethod");
     QTest::addColumn<int>("style");
-    const QString conversion = MathDsl::buildWrappedToken(MathDsl::TransOp, MathDsl::SubWrapSp)
-        + QStringLiteral("[]");
+    const QString conversion = MathDsl::buildWrappedToken(MathDsl::TransOp, MathDsl::SubWrapSp);
     const QString doubleMinus = MathDsl::buildWrappedToken(MathDsl::SubOp, MathDsl::SubWrapSp)
         + MathDsl::SubOp;
     for (int style : {int(Settings::EditorDisplayModern), int(Settings::EditorDisplayClassic)}) {
@@ -6985,7 +7002,7 @@ void TestEditorUi::rewrites_operators_in_scrolled_expression_data()
         QTest::newRow(QByteArray(prefix + "double-minus").constData())
             << QStringLiteral("--") << doubleMinus << 0 << false << style;
         QTest::newRow(QByteArray(prefix + "arrow").constData())
-            << QStringLiteral("->") << conversion << 1 << false << style;
+            << QStringLiteral("->") << conversion << 0 << false << style;
         QTest::newRow(QByteArray(prefix + "power").constData())
             << QStringLiteral("**") << QStringLiteral("^") << 0 << false << style;
         QTest::newRow(QByteArray(prefix + "superscript").constData())
@@ -7751,6 +7768,220 @@ void TestEditorUi::history_recall_respects_input_adjustments()
     evaluator.setExpression(evaluator.autoFix(expected));
     QCOMPARE(NumberFormatter::format(evaluator.eval()), originalResult);
     QVERIFY2(evaluator.error().isEmpty(), qPrintable(evaluator.error()));
+}
+
+void TestEditorUi::bare_unit_ambiguities_data()
+{
+    QTest::addColumn<QString>("source");
+    QTest::addColumn<QStringList>("names");
+    QTest::addColumn<QList<int>>("starts");
+    QTest::addColumn<QString>("corrected");
+
+    QTest::newRow("sum") << QStringLiteral("3mg + 1g") << QStringList{"mg"}
+        << QList<int>{1} << QStringLiteral("3[mg] + 1g");
+    QTest::newRow("conversion") << QStringLiteral("5mg in g") << QStringList{"mg"}
+        << QList<int>{1} << QStringLiteral("5[mg] in g");
+    QTest::newRow("group") << QStringLiteral("(2+3)mg") << QStringList{"mg"}
+        << QList<int>{5} << QStringLiteral("(2+3)[mg]");
+    QTest::newRow("group-space") << QStringLiteral("(2+3) mg") << QStringList{"mg"}
+        << QList<int>{6} << QStringLiteral("(2+3) @mg");
+    QTest::newRow("denominator") << QStringLiteral("60 km/h") << QStringList{"h"}
+        << QList<int>{6} << QStringLiteral("60 km/[h]");
+    QTest::newRow("after-denominator") << QStringLiteral("60 km/h/2") << QStringList{"h"}
+        << QList<int>{6} << QStringLiteral("60 km/@h/2");
+    QTest::newRow("inch") << QStringLiteral("10in in mm") << QStringList{"in"}
+        << QList<int>{2} << QStringLiteral("10[in] in mm");
+    QTest::newRow("inch-target") << QStringLiteral("1in in in") << QStringList{"in"}
+        << QList<int>{1} << QStringLiteral("1[in] in in");
+    QTest::newRow("function-argument") << QStringLiteral("abs(3mg)") << QStringList{"mg"}
+        << QList<int>{5} << QStringLiteral("abs(3@mg)");
+    QTest::newRow("superscript") << QStringLiteral("  1[cm²] + 2 m^2") << QStringList{"m"}
+        << QList<int>{13} << QStringLiteral("1[cm²] + 2[m²]");
+    QTest::newRow("spaced-arrow") << QStringLiteral("99[m] - > cm + 2m") << QStringList{"m"}
+        << QList<int>{16} << QStringLiteral("99[m] - > cm + 2[m]");
+    QTest::newRow("multiple") << QStringLiteral("2s*m") << QStringList{"s", "m"}
+        << QList<int>{1, 3} << QStringLiteral("2[s*m]");
+    QTest::newRow("grouped-unit-power") << QStringLiteral("2kg/(m·s²)") << QStringList{"s"}
+        << QList<int>{7} << QStringLiteral("2kg/(m·@s²)");
+}
+
+void TestEditorUi::bare_unit_ambiguities()
+{
+    QFETCH(QString, source);
+    QFETCH(QStringList, names);
+    QFETCH(QList<int>, starts);
+    QFETCH(QString, corrected);
+    const QScopedValueRollback<bool> raw(Settings::instance()->automaticInputAdjustments, false);
+    Editor editor;
+    editor.resize(680, 80);
+    editor.setAutoCompletionEnabled(false);
+    for (const QString& name : names) {
+        Quantity value(5);
+        if (name == QLatin1String("mg"))
+            value = value * Units::gram();
+        else if (name == QLatin1String("in"))
+            value = value * Units::inch();
+        else if (name == QLatin1String("m") && names.size() == 1)
+            value = value * Units::metre();
+        editor.evaluator()->setVariable(name, value);
+    }
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    QSignalSpy messages(&editor, &Editor::autoCalcMessageAvailable);
+    const auto messageFor = [](const QString& name) {
+        return QStringLiteral("'%1' can be a unit or variable. Use '[%1]' or '@%1' to resolve ambiguity.")
+            .arg(name);
+    };
+    const auto diagnosticFormats = [&]() {
+        QList<QTextLayout::FormatRange> result;
+        const auto* layout = editor.document()->firstBlock().layout();
+        if (!layout)
+            return result;
+        for (const auto& range : layout->formats()) {
+            if (range.format.underlineStyle() == QTextCharFormat::WaveUnderline)
+                result.append(range);
+        }
+        return result;
+    };
+
+    editor.setText(source);
+    QTRY_VERIFY(!messages.isEmpty());
+    QCOMPARE(messages.last().at(0).toString(), messageFor(names.first()));
+    QTRY_COMPARE(diagnosticFormats().size(), names.size());
+    const auto formats = diagnosticFormats();
+    for (int i = 0; i < names.size(); ++i) {
+        const auto& range = formats.at(i);
+        QCOMPARE(range.start, starts.at(i));
+        QCOMPARE(range.length, names.at(i).size());
+        QCOMPARE(range.format.toolTip(), messageFor(names.at(i)));
+
+        QTextCursor start(editor.document()), end(editor.document());
+        start.setPosition(range.start);
+        end.setPosition(range.start + 1);
+        const QRect firstCharacter = editor.cursorRect(start);
+        const QPoint point((firstCharacter.x() + editor.cursorRect(end).x()) / 2,
+                           firstCharacter.center().y());
+        QHelpEvent help(QEvent::ToolTip, point, editor.viewport()->mapToGlobal(point));
+        QApplication::sendEvent(editor.viewport(), &help);
+        QCOMPARE(QToolTip::text(), messageFor(names.at(i)));
+    }
+
+    editor.setText(corrected);
+    QTRY_VERIFY(diagnosticFormats().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!QToolTip::isVisible(), 1000);
+    QVERIFY(messages.last().at(0).toString().startsWith(QStringLiteral("Current result:<br/>")));
+}
+
+void TestEditorUi::bare_units_can_be_typed_with_input_adjustments()
+{
+    const QScopedValueRollback<bool> adjusted(Settings::instance()->automaticInputAdjustments, true);
+    Editor editor;
+    editor.setAutoCompletionEnabled(false);
+    editor.evaluator()->setVariable(QStringLiteral("h"), Quantity(2));
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    editor.setFocus();
+    const Quantity metre = Units::metre();
+    const std::pair<const char*, Quantity> examples[] = {
+        {"1in in in", Units::inch()},
+        {"60 km/[h]", Quantity(60000) * metre / Units::hour()},
+        {"60 km/@h", Quantity(30000) * metre},
+        {"@h+2", Quantity(4)},
+        {"2km / h -> m / s -> km / h", Quantity(2000) * metre / Units::hour()},
+        {"2kg/(m*s^2)", Quantity(2) * Units::kilogram() / (metre * Units::second() * Units::second())},
+        {"4 J/(kg K)", Quantity(4) * Units::joule() / (Units::kilogram() * Units::kelvin())},
+        {"10 (km/[h])", Quantity(10000) * metre / Units::hour()},
+        {"(2+3)ug", Quantity(HNumber("0.000005")) * Units::gram()},
+    };
+    for (const auto& [keys, expected] : examples) {
+        editor.clear();
+        QTest::keyClicks(&editor, QString::fromLatin1(keys));
+        if (QString::fromLatin1(keys).startsWith(QStringLiteral("1in")))
+            QCOMPARE(editor.text(), QString::fromLatin1(keys));
+        Evaluator& evaluator = *editor.evaluator();
+        evaluator.setExpression(evaluator.autoFix(editor.text()));
+        const Quantity result = evaluator.evalUpdateAns();
+        QVERIFY2(evaluator.error().isEmpty(),
+                 qPrintable(editor.text() + " (" + evaluator.expression() + "): " + evaluator.error()));
+        QVERIFY(result.sameDimension(expected));
+        const Quantity difference = DMath::abs(result - expected);
+        QVERIFY(!difference.isNan() && difference.numericValue().real < HNumber("1e-30"));
+    }
+}
+
+void TestEditorUi::scalar_variable_allows_bare_unit_conversion_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::newRow("bracketed-target") << QStringLiteral("2mg → [g]");
+    QTest::newRow("bare-target") << QStringLiteral("2 mg → g");
+}
+
+void TestEditorUi::scalar_variable_allows_bare_unit_conversion()
+{
+    QFETCH(QString, expression);
+    Editor editor;
+    editor.setAutoCompletionEnabled(false);
+    editor.evaluator()->setVariable(QStringLiteral("mg"), Quantity(34));
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    QSignalSpy messages(&editor, &Editor::autoCalcMessageAvailable);
+    editor.setText(expression);
+    QTRY_VERIFY(!messages.isEmpty());
+    for (const auto& message : std::as_const(messages)) {
+        QVERIFY2(message.at(0).toString().startsWith(QStringLiteral("Current result:<br/>")),
+                 qPrintable(message.at(0).toString()));
+    }
+    QVERIFY(messages.last().at(0).toString().contains(QStringLiteral("0.002")));
+    const QTextLayout* layout = editor.document()->firstBlock().layout();
+    QVERIFY(layout);
+    for (const auto& range : layout->formats())
+        QVERIFY(range.format.underlineStyle() != QTextCharFormat::WaveUnderline);
+
+    Evaluator& evaluator = *editor.evaluator();
+    evaluator.setExpression(evaluator.autoFix(editor.text()));
+    const Quantity result = evaluator.evalUpdateAns();
+    QVERIFY2(evaluator.error().isEmpty(), qPrintable(evaluator.error()));
+    const Quantity expected = Units::gram() / Quantity(500);
+    QVERIFY(result.sameDimension(expected));
+    QCOMPARE(result.numericValue(), expected.numericValue());
+    QCOMPARE(result.unitName(), QStringLiteral("g"));
+}
+
+void TestEditorUi::recalled_bare_units_use_current_variables()
+{
+    const QString expression = QStringLiteral("3mg");
+    Session session;
+    Evaluator& evaluator = *session.evaluator();
+    evaluator.setExpression(expression);
+    const Quantity original = evaluator.evalUpdateAns();
+    QVERIFY(evaluator.error().isEmpty());
+    QVERIFY(original.hasDimension());
+    session.addHistoryEntry(HistoryEntry(expression, original));
+    Editor editor;
+    editor.setSession(&session);
+    editor.setAutoCompletionEnabled(false);
+    QSignalSpy messages(&editor, &Editor::autoCalcMessageAvailable);
+
+    evaluator.setExpression(QStringLiteral("mg = 5"));
+    evaluator.evalUpdateAns();
+    QVERIFY(evaluator.error().isEmpty());
+    QVERIFY(QMetaObject::invokeMethod(&editor, "historyBack"));
+    QCOMPARE(editor.text(), expression);
+    QVERIFY(!messages.isEmpty());
+    QCOMPARE(messages.last().at(0).toString(), QStringLiteral(
+        "'mg' can be a unit or variable. Use '[mg]' or '@mg' to resolve ambiguity."));
+
+    QVERIFY(QMetaObject::invokeMethod(&editor, "historyForward"));
+    evaluator.unsetVariable(QStringLiteral("mg"));
+    QVERIFY(QMetaObject::invokeMethod(&editor, "historyBack"));
+    QCOMPARE(editor.text(), expression);
+    QVERIFY(messages.last().at(0).toString().startsWith(QStringLiteral("Current result:<br/>")));
+    evaluator.setExpression(editor.text());
+    const Quantity recalled = evaluator.evalUpdateAns();
+    QVERIFY(evaluator.error().isEmpty());
+    QVERIFY(recalled.sameDimension(original));
+    QCOMPARE(recalled.numericValue(), original.numericValue());
+    QCOMPARE(session.historyEntryAtRef(0).expr(), expression);
 }
 
 void TestEditorUi::live_results_leave_session_state_intact()

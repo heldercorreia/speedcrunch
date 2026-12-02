@@ -18,6 +18,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QHash>
+#include <QScopedValueRollback>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -152,6 +153,12 @@ static std::mt19937_64& s_randomEngine()
         return std::mt19937_64(seed);
     }());
     return engine;
+}
+
+void FunctionRepo::withPreservedRandomState(const std::function<void()>& operation)
+{
+    const QScopedValueRollback saved(s_randomEngine());
+    operation();
 }
 
 static Quantity s_randomFraction(int digits)

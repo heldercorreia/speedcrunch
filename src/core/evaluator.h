@@ -25,6 +25,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 #include <QVector>
 
 class Token {
@@ -45,7 +46,9 @@ public:
         Function // For managing shift/reduce conflicts.
     };
     enum Type {
-        stxUnknown, stxNumber, stxIdentifier, stxUnitIdentifier, stxAbstract, // isOperand
+        stxUnknown, stxNumber, stxIdentifier, stxUnitIdentifier, stxBareUnitIdentifier,
+        stxVariableIdentifier, stxUnitVariableFactor,
+        stxAbstract, // isOperand
         stxOperator, stxOpenPar, stxClosePar, stxSep // isOperator
     };
 
@@ -62,10 +65,14 @@ public:
     bool isNumber() const { return m_type == stxNumber; }
     bool isOperator() const { return m_type >= stxOperator; }
     bool isIdentifier() const { return m_type == stxIdentifier; }
-    bool isUnitIdentifier() const { return m_type == stxUnitIdentifier; }
+    bool isUnitIdentifier() const { return m_type == stxUnitIdentifier || isBareUnitIdentifier(); }
+    bool isBareUnitIdentifier() const { return m_type == stxBareUnitIdentifier; }
+    bool isExplicitVariable() const { return m_type == stxVariableIdentifier || isUnitVariableFactor(); }
+    bool isUnitVariableFactor() const { return m_type == stxUnitVariableFactor; }
     bool isAbstract() const { return m_type == stxAbstract; }
     bool isOperand() const { return isNumber() || isIdentifier()
-                                    || isUnitIdentifier() || isAbstract(); }
+                                    || isUnitIdentifier() || isExplicitVariable()
+                                    || isAbstract(); }
     int pos() const { return m_pos; }
     void setPos(int pos) { m_pos = pos; }
     int size() const { return m_size; }
@@ -121,6 +128,14 @@ class Evaluator : public QObject {
     using ForceBuiltinVariableErasure = bool;
 
 public:
+    struct UnitAmbiguity {
+        int start;
+        int length;
+        QString name;
+
+        QString message() const;
+    };
+
     static Evaluator* instance();
     Evaluator();
     void reset();
@@ -153,6 +168,11 @@ public:
     bool hasImplicitMultiplication() const;
     bool isValid();
     Tokens scan(const QString&, QString* normalizedSource = nullptr) const;
+    // Apply unit rules to scanned tokens, adding unit brackets where needed.
+    Tokens resolveUnitSyntax(const Tokens&, QStringView source,
+                             bool* validConversionTargets = nullptr) const;
+    QList<UnitAmbiguity> bareUnitAmbiguities(const QString& source) const;
+    bool hasBareUnitAmbiguity() const { return !m_unresolvedBareUnits.isEmpty(); }
     void setExpression(const QString&);
     Tokens tokens() const;
     bool isUserFunctionAssign() const;
@@ -231,6 +251,7 @@ private:
     QVector<Opcode> m_codes;
     QVector<Quantity> m_constants;
     QStringList m_identifiers;
+    QList<int> m_unresolvedBareUnits;
     QSet<int> m_implicitMultiplicationOpcodeIndices;
     SymbolContext m_symbols;
     QSet<QString> m_functionsInUse;
@@ -257,6 +278,13 @@ private:
                               QVector<Quantity>& arguments);
     const UserFunction* getUserFunction(const QString&) const;
     bool tryGetAnyUnitQuantity(const QString& identifier, Quantity* valueOut) const;
+    static int functionAssignmentBody(const Tokens&, QStringList* arguments);
+    static void classifyConversionAliases(Tokens&, QStringView source);
+    static bool resolveConversionTargets(Tokens&);
+    Tokens expandBareUnitSuffixes(const Tokens&, QStringView source) const;
+    void compileUnitSyntax(const Tokens&, const QString& source, bool validConversionTargets);
+    QList<int> bareUnitCandidates(const Tokens&, const QStringList& arguments) const;
+    bool chooseBareUnitSyntax(Tokens&, const QString& source);
 
     bool isFunction(Token token) {
         return token.isIdentifier()

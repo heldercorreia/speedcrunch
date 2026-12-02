@@ -26,6 +26,7 @@ public:
     QVector<Quantity> constants;
     QStringList identifiers;
     QVector<Opcode> opcodes;
+    bool usesBareUnits = false;
 
     UserFunction(QString name, QStringList arguments, QString expression,
                  QString description = QString(),

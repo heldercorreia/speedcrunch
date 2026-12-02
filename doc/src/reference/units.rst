@@ -9,6 +9,59 @@ dimensionally consistent and then formatted with readability-oriented
 canonicalization rules.
 
 
+.. _bare-units:
+
+Bare Units
+----------
+
+.. versionadded:: 1.3
+
+Write a unit after a number or a parenthesized expression. A space before the
+unit is optional. For example, ``1cm + 3 mm`` gives ``13 mm``, and both
+``(2+3)mg`` and ``(2+3) mg`` give ``5 mg``. SpeedCrunch reads the full
+number and unit name. For example, ``1e3m`` means ``1e3[m]``.
+
+* Use a space or ``*`` between unit factors. ``2m s`` and ``2m*s`` both mean
+  ``2[m*s]``. ``2ms`` uses the single unit ``ms`` for milliseconds.
+* Use ``/`` to divide units. Products and division bind from left to right.
+  Both ``2kg/m s²`` and ``2kg/m*s²`` give ``2 kg·m⁻¹·s²``.
+* Use parentheses to group units. ``2kg/(m·s²)`` means ``2[kg/(m·s²)]``,
+  ``4 J/(kg K)`` means ``4[J/(kg K)]``, and ``10 (km/h)`` means
+  ``10[km/h]``. A slash followed by a number or a group containing a
+  quantity ends the unit suffix. ``60 km/h/2`` means ``60[km/h]/2``, and
+  ``2m / (3s)`` means ``2[m] / (3[s])``.
+* A power applies to the unit next to it. ``2m^2`` means ``2[m^2]``. To
+  square the whole quantity, use ``(2m)^2``.
+
+Unit symbols, aliases, and full names are case-sensitive. For example, ``2Pa``
+uses pascals, ``2pA`` uses picoamperes, and ``2metre`` uses the full name for
+meters. The same names work inside square brackets.
+
+Assignments such as ``mg = 5`` define variables. When a bare unit name is
+also a variable, SpeedCrunch checks which meaning works in the full
+expression. If both meanings work, it highlights the name. After ``mg = 5``,
+write ``3[mg]`` for three milligrams or ``3@mg`` for ``15``. A multiplication
+sign before the first name also uses the variable. For example, ``2*m``
+multiplies by the variable ``m``.
+
+After ``mg = 34``, both ``2mg → [g]`` and ``2 mg → g`` give ``0.002 g``.
+Only the unit meaning can convert to grams. If you set ``mg = 34[g]``
+instead, both meanings can convert to grams and SpeedCrunch asks you to
+choose one.
+
+Each name in a compound suffix can be ambiguous. After ``h = 2``, write
+``60 km/[h]`` or ``60[km/h]`` for 60 kilometers per hour. Write
+``60 km/@h`` to divide 60 kilometers by the variable, giving 30 kilometers.
+
+Conversion targets use units, even if a variable has the same name.
+``5m -> cm`` gives ``500 cm`` after ``cm = 2``. In ``1in in km``, the
+first ``in`` means inches and the second is the conversion operator.
+``1in in in`` uses inches on both sides. After ``in = 5.7``, the source
+still resolves to inches because the variable has no length unit.
+``1[in] in in`` makes the source unit explicit. ``10*in in mm`` uses the
+variable and gives a conversion error because the source has no length unit.
+
+
 Display Policy
 --------------
 
@@ -239,8 +292,27 @@ Use explicit conversion to request a specific target unit expression:
 * ``[V] -> [J/C]``
 * ``10[m] in [cm]``
 
-Use ``->`` or the keyword alias ``in`` for unit conversion.
-The editor displays ``->`` as ``→``.
+Use ``->``, ``→``, or ``in`` for unit conversion. The editor replaces
+typed ``->`` with ``→`` followed by a space. Enter a bare target or type
+square brackets to make it explicit. You can chain conversions. For
+example, ``2km / h → m / s → km / h`` gives ``2 km·h⁻¹``.
+
+.. versionchanged:: 1.3
+
+   **Breaking change.** Names in conversion targets resolve only as units.
+   In earlier versions, a variable could supply the scale if the target
+   also contained a recognized unit name. For example, after ``cm = 2[m]``,
+   ``10[m] -> cm`` used the variable's value of 2 meters as the scale.
+   It now converts to centimeters and gives ``1000 cm``.
+
+   To keep a custom scale, define a user unit with square brackets around
+   the name. You can then use that name as a bare conversion target.
+
+   .. code-block:: text
+
+       [stride] = 2m
+       10m -> stride
+       = 5 stride
 
 If no explicit conversion target is requested, SpeedCrunch applies the
 canonicalization/display policy above.

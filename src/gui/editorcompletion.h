@@ -34,10 +34,11 @@ public:
                         const QColor& selectedRowForeground,
                         const QColor& outline,
                         int cornerRadius);
-    void showCompletion(const QStringList& choices, const QString& fragment = QString());
+    void showCompletion(const QStringList& choices, const QString& fragment = QString(),
+                        const QStringList& units = {});
 
 signals:
-    void selectedCompletion(const QString&);
+    void selectedCompletion(const QString&, bool unit);
 
 public slots:
     void doneCompletion();

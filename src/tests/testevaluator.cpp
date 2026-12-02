@@ -5,6 +5,7 @@
 #include "core/evaluator.h"
 #include "core/colorscheme.h"
 #include "core/complexform.h"
+#include "core/mathpreviewexpression.h"
 #include "core/numberformatter.h"
 #include "core/settings.h"
 #include "core/session.h"
@@ -2008,12 +2009,305 @@ void test_units_conversion_target_expressions()
                  << "\n\tExpression: " << source
                  << "\n\tResult    : " << qPrintable(displayed) << qPrintable(error)
                  << (rereadMatches ? "" : " (reread differs)")
+                 << "\n\tUnit      : " << qPrintable(result.unitName())
                  << "\n\tExpected  : " << expected << endl;
         }
     }
 
     settings->unitNegativeExponentStyle = oldStyle;
     setRuntimeUnitNegativeExponentStyle(oldStyle);
+}
+
+void test_unit_and_variable_references()
+{
+    CHECK_EVAL("in = 5.7", "5.7");
+    CHECK_EVAL("in + @in", "11.4");
+    CHECK_EVAL("10*in", "57");
+    CHECK_EVAL("3@in", "17.1");
+    CHECK_EVAL("1[in] in in", "1 in");
+    CHECK_EVAL_FAIL("10*in in mm");
+    CHECK_EVAL_FAIL("@sin");
+    CHECK_EVAL_FAIL("@in = 1");
+
+    CHECK_EVAL("cm = 2", "2");
+    CHECK_EVAL("x = 2[m]", "2 metre");
+    CHECK_EVAL("5[m] -> cm", "500 cm");
+    CHECK_EVAL("5[m] -> [cm]", "500 cm");
+    CHECK_EVAL("5[m] -> (2*cm)", "250 (2*cm)");
+    CHECK_EVAL_FAIL("5[m] -> x");
+    CHECK_EVAL_FAIL("5[m] -> @x");
+    CHECK_EVAL_FAIL("5[m] -> (@cm * [m])");
+    CHECK_EVAL_FAIL("5[m] -> (x * [cm] / [m])");
+    eval->unsetVariable(QStringLiteral("in"));
+    eval->unsetVariable(QStringLiteral("cm"));
+    eval->unsetVariable(QStringLiteral("x"));
+}
+
+void test_bare_units()
+{
+    Session session;
+    Evaluator& evaluator = *session.evaluator();
+    const Quantity m = Units::metre();
+    const Quantity g = Units::gram();
+    const Quantity s = Units::second();
+    const Quantity inch = Units::inch();
+    const Quantity speed = Quantity(60000) * m / Units::hour();
+    const Quantity squareMetre = m * m;
+    const Quantity microMetre = m / Quantity(1000000);
+
+    const auto check = [](bool passed, const QString& message) {
+        ++eval_total_tests;
+        if (!passed) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << qPrintable(message) << "\t[NEW]" << endl;
+        }
+    };
+    const auto evaluate = [&](const QString& expression, bool autoFix = false) {
+        evaluator.setExpression(autoFix ? evaluator.autoFix(expression) : expression);
+        return evaluator.evalUpdateAns();
+    };
+    const auto expect = [&](const QString& expression, const Quantity& expected,
+                            const QString& target = QString()) {
+        for (const bool autoFix : {false, true}) {
+            const Quantity actual = evaluate(expression, autoFix);
+            const Quantity difference = DMath::abs(actual - expected);
+            check(evaluator.error().isEmpty() && actual.sameDimension(expected)
+                      && !difference.isNan() && difference.numericValue().real < HNumber("1e-30")
+                      && (target.isEmpty() || actual.unitName() == target),
+                  expression + (autoFix ? " after input cleanup" : "") + ": "
+                      + DMath::format(actual) + " instead of " + DMath::format(expected)
+                      + " (" + evaluator.error() + ")");
+        }
+    };
+    const auto fail = [&](const QString& expression, const QString& message = QString()) {
+        evaluate(expression);
+        check(!evaluator.error().isEmpty() && evaluator.error().contains(message),
+              expression + ": " + evaluator.error());
+    };
+    const auto ambiguous = [&](const QString& expression, const QStringList& names) {
+        const auto diagnostics = evaluator.bareUnitAmbiguities(expression);
+        QStringList actualNames;
+        for (const auto& diagnostic : diagnostics) {
+            actualNames.append(diagnostic.name);
+            check(expression.mid(diagnostic.start, diagnostic.length) == diagnostic.name,
+                  expression + ": incorrect range for " + diagnostic.name);
+        }
+        check(actualNames == names, expression + ": found " + actualNames.join(", "));
+        const QString& name = names.first();
+        const QString message = QStringLiteral(
+            "'%1' can be a unit or variable. Use '[%1]' or '@%1' to resolve ambiguity.").arg(name);
+        evaluate(expression);
+        check(evaluator.error() == message, expression + ": " + evaluator.error());
+        evaluate(expression, true);
+        check(evaluator.error() == message, expression + " after input cleanup: " + evaluator.error());
+    };
+
+    expect("1cm + 3 mm", m * Quantity(HNumber("0.013")));
+    expect("2m*s", Quantity(2) * m * s);
+    expect("2[m*s]", Quantity(2) * m * s);
+    expect("2m s", Quantity(2) * m * s);
+    expect(QStringLiteral("2 m\u202Fs"), Quantity(2) * m * s);
+    expect("2 ms", s / Quantity(500));
+    expect("2ms", s / Quantity(500));
+    expect("2m^2", Quantity(2) * squareMetre);
+    expect("2[m^2]", Quantity(2) * squareMetre);
+    expect("2m**2", Quantity(2) * squareMetre);
+    expect(QStringLiteral("2m²"), Quantity(2) * squareMetre);
+    expect("2m ^ (1+2)", Quantity(2) * squareMetre * m);
+    expect("2m^-2", Quantity(2) / squareMetre);
+    expect("(2m)^2", Quantity(4) * squareMetre);
+    expect("60 km/h/2", speed / Quantity(2));
+    expect("60[km/h]/2", speed / Quantity(2));
+    expect("2m / (3s)", Quantity(2) * m / (Quantity(3) * s));
+    expect("2[m] / (3[s])", Quantity(2) * m / (Quantity(3) * s));
+    const Quantity kg = Units::kilogram();
+    const Quantity metreSecondsSquared = m * s * s;
+    expect(QStringLiteral("2kg/(m·s²)"), Quantity(2) * kg / metreSecondsSquared);
+    expect(QStringLiteral("2kg / (m × s²)"), Quantity(2) * kg / metreSecondsSquared);
+    expect(QStringLiteral("2[kg/(m·s²)]"), Quantity(2) * kg / metreSecondsSquared);
+    expect("4 J/(kg K)", Quantity(4) * Units::joule() / (kg * Units::kelvin()));
+    expect("4 [J/(kg K)]", Quantity(4) * Units::joule() / (kg * Units::kelvin()));
+    expect("10 (km/h)", speed / Quantity(6));
+    expect("10[km/h]", speed / Quantity(6));
+    const Quantity product = Quantity(2) * kg / m * s * s;
+    expect(QStringLiteral("2kg/m s²"), product);
+    expect(QStringLiteral("2kg/m*s²"), product);
+    expect(QStringLiteral("2[kg/m·s²]"), product);
+    expect(QStringLiteral("2km / h → m / s → km / h"), speed / Quantity(30),
+           QStringLiteral("km·h⁻¹"));
+    expect("2m*3s", Quantity(6) * m * s);
+    expect("2m + 3m*4", Quantity(14) * m);
+    expect("(2+3)mg", g / Quantity(200));
+    expect("(2+3) mg", g / Quantity(200));
+    expect(QStringLiteral("(2+3)\u00A0mg"), g / Quantity(200));
+    expect("1e3m", Quantity(1000) * m);
+    expect("1e3[m]", Quantity(1000) * m);
+    expect("1E-3 m", m / Quantity(1000));
+    expect("0x1Fm", Quantity(31) * m);
+    expect("0byte", Quantity(0) * Units::byte());
+    expect("1e0bar", Units::bar());
+    expect("1eV", Units::electronvolt());
+    expect("1in in km", inch, "km");
+    expect("1in in in", inch, "in");
+    expect("1 in in km", inch, "km");
+    expect("1[in]IN[mm]", inch, "mm");
+    expect("1[in] in -[mm]", inch);
+    expect(QStringLiteral("1in → mm"), inch, "mm");
+    expect(QStringLiteral("10m → mi"), Quantity(10) * m, "mi");
+    expect("2metre", Quantity(2) * m);
+    expect("1centimetre", m / Quantity(100));
+    expect("1um", microMetre);
+    expect(QStringLiteral("1µm"), microMetre);
+    for (const auto& [source, expected] : {
+             std::pair{QStringLiteral("(2+3)ug"), QStringLiteral("(2 + 3) µg")},
+             std::pair{QStringLiteral("(2+3)[ug]"), QStringLiteral("(2 + 3)[µg]")},
+         }) {
+        evaluate(source, true);
+        const QString displayed = ResultLineFormatUtils::formattedExpressionLineForDisplay(
+            source, evaluator.interpretedExpression(), &evaluator).simplified();
+        check(evaluator.error().isEmpty() && displayed == expected, source + ": " + displayed);
+    }
+    expect("2Pa", Quantity(2) * Units::pascal());
+    expect("2pA", Units::ampere() / Quantity(HNumber("5e11")));
+    expect("25degC", Quantity(HNumber("298.15")) * Units::kelvin());
+    expect(QStringLiteral("25°C"), Quantity(HNumber("298.15")) * Units::kelvin());
+    expect("min(2;3) + 2min(3;4)", Quantity(8));
+
+    using MathPreview::Expression;
+    const auto preview = MathPreview::parse(QStringLiteral("2m^2"), evaluator);
+    check(preview.kind == Expression::Quantity && preview.children.size() == 2
+              && preview.children.last().kind == Expression::Unit
+              && preview.children.last().children.size() == 1
+              && preview.children.last().children.first().kind == Expression::Binary,
+          "expression preview places the power inside the unit");
+    const auto variablePreview = MathPreview::parse(QStringLiteral("@mg"), evaluator);
+    check(variablePreview.kind == Expression::Identifier && variablePreview.text == QStringLiteral("@mg"),
+          "expression preview keeps an explicit variable reference");
+
+    for (const char* expression : {"2nosuchunit", "2ms_extra", "2Metre", "2[Metre]",
+                                   "2m^", "2m/^2", "2m///s", "2m + 3s", "@", "@2",
+                                   "@sin(2)", "2@ m", "2m -> 5", "2m -> s", "2m in nosuchunit"})
+        fail(expression);
+
+    expect("m = 7", Quantity(7));
+    expect("2*m", Quantity(14));
+    ambiguous("2m/[s]", {"m"});
+    ambiguous("2m*s", {"m"});
+    ambiguous("2s*m", {"m"});
+    expect("s = 3", Quantity(3));
+    ambiguous("2m*s", {"m", "s"});
+    ambiguous("2s m", {"s", "m"});
+    expect("2m*s -> m", Quantity(6) * m, "m");
+    expect("2m*s -> s", Quantity(14) * s, "s");
+    expect("2m*m*m*m*m*m*m -> m^7", Quantity(2) * m * m * m * m * m * m * m);
+    fail("2m*s -> g", "dimension mismatch");
+    expect("s = 3[s]", Quantity(3) * s);
+    ambiguous("2m*s -> s", {"s"});
+    expect("2[m*s]", Quantity(2) * m * s);
+    expect("2[m]/[s]", Quantity(2) * m / s);
+    expect("2@m", Quantity(14));
+    evaluator.unsetVariable("m");
+    expect("s = 3", Quantity(3));
+    ambiguous(QStringLiteral("2kg/(m·s²)"), {"s"});
+    expect(QStringLiteral("2kg/(m·[s]^2)"), Quantity(2) * kg / metreSecondsSquared);
+    expect(QStringLiteral("2kg/(m·@s²)"), Quantity(2) * kg / (m * Quantity(9)));
+    expect(QStringLiteral("2kg/(m·s²) → kg/m"), Quantity(2) * kg / (m * Quantity(9)));
+    evaluator.unsetVariable("s");
+
+    ambiguous("masscalc(mg) = 2mg", {"mg"});
+    evaluate("masscalc(mg) = 2@mg");
+    check(evaluator.error().isEmpty() && evaluator.hasUserFunction("masscalc"),
+          "define a function with an explicit reference to its argument");
+    expect("masscalc(5)", Quantity(10));
+    evaluate("massconvert() = 2mg → g");
+    check(evaluator.error().isEmpty() && evaluator.hasUserFunction("massconvert"),
+          "define a function with a bare unit conversion");
+    expect("mg = 34", Quantity(34));
+    expect("massconvert()", g / Quantity(500), "g");
+    expect(QStringLiteral("2mg → [g]"), g / Quantity(500), "g");
+    expect(QStringLiteral("2 mg → g"), g / Quantity(500), "g");
+    check(evaluator.bareUnitAmbiguities(QStringLiteral("2 mg → g")).isEmpty(),
+          "a scalar variable does not make a mass conversion ambiguous");
+    expect("2mg + 3", Quantity(71));
+    expect("3mg + 1g", Quantity(HNumber("1.003")) * g);
+    expect("5mg in g", g / Quantity(200), "g");
+    expect("mg = 34[s]", Quantity(34) * s);
+    expect(QStringLiteral("2mg → [g]"), g / Quantity(500), "g");
+    expect("mg = 34[g]", Quantity(34) * g);
+    fail("massconvert()", "'mg' can be a unit or variable.");
+    ambiguous(QStringLiteral("2mg → [g]"), {"mg"});
+    ambiguous(QStringLiteral("2 mg → g"), {"mg"});
+    ambiguous("3mg + 1g", {"mg"});
+    expect("mg = 5", Quantity(5));
+    ambiguous("(2+3)mg", {"mg"});
+    ambiguous("(2+3) mg", {"mg"});
+    expect("3[mg] + 1g", Quantity(HNumber("1.003")) * g);
+    expect("3[mg]", Quantity(3) * g / Quantity(1000));
+    expect("3@mg", Quantity(15));
+    expect("(2+3)[mg]", g / Quantity(200));
+    expect("(2+3) @mg", Quantity(25));
+    expect("5[mg] in g", g / Quantity(200), "g");
+    expect("h = 2", Quantity(2));
+    ambiguous("60 km/h", {"h"});
+    ambiguous("60 km/h/2", {"h"});
+    expect("60 km/[h]", speed);
+    expect("60[km/h]", speed);
+    expect("60 km/@h", Quantity(30000) * m);
+    expect("cm = 2", Quantity(2));
+    expect("5m -> cm", Quantity(5) * m, "cm");
+    expect("5m -> cm + 3[m]", Quantity(8) * m);
+    expect("5m -> 2cm", Quantity(5) * m);
+    expect("5[m/s] -> cm/h", Quantity(5) * m / s);
+    fail("5m -> @cm", "conversion target must be a unit");
+
+    expect("in = 5.7", Quantity(HNumber("5.7")));
+    expect("10in in mm", Quantity(10) * inch, "mm");
+    expect("1in in in", inch, "in");
+    expect("in = 2[in]", Quantity(2) * inch);
+    ambiguous("10in in mm", {"in"});
+    ambiguous("1in in in", {"in"});
+    expect("in = 5.7", Quantity(HNumber("5.7")));
+    expect("10[in] in mm", Quantity(10) * inch, "mm");
+    expect("1[in] in in", inch, "in");
+    expect("10@in", Quantity(57));
+    const QString displayedVariable = Evaluator::formatInterpretedExpressionForDisplay(
+        evaluator.interpretedExpression(), &evaluator);
+    check(displayedVariable.contains(QStringLiteral("@in")),
+          "the displayed expression keeps the variable prefix");
+    expect(displayedVariable, Quantity(57));
+    fail("10*in in mm", "Conversion failed - dimension mismatch");
+
+    expect("metre = 2", Quantity(2));
+    ambiguous("2metre", {"metre"});
+    expect("2[metre]", Quantity(2) * m);
+    expect("2 m", Quantity(2) * m);
+    expect("Pa = 2", Quantity(2));
+    ambiguous("2Pa", {"Pa"});
+    expect("2pA", Units::ampere() / Quantity(HNumber("5e11")));
+    expect("um = 2", Quantity(2));
+    ambiguous("1um", {"um"});
+    expect("1[um]", microMetre);
+    expect(QStringLiteral("1µm"), microMetre);
+
+    expect("[pace_9] = 2[m]", Quantity(2) * m);
+    expect("3pace_9", Quantity(6) * m);
+    expect("pace_9 = 2", Quantity(2));
+    ambiguous("3pace_9", {"pace_9"});
+    expect("3[pace_9]", Quantity(6) * m);
+    expect("3@pace_9", Quantity(6));
+    fail("3[PACE_9]", "unknown unit");
+
+    // Cached opcodes also use the current variable values and names.
+    evaluator.setExpression(QStringLiteral("2mg"));
+    evaluator.evalUpdateAns();
+    check(evaluator.error().contains("resolve ambiguity"), "cached expression with mg defined");
+    evaluator.unsetVariable(QStringLiteral("mg"));
+    const Quantity result = evaluator.evalUpdateAns();
+    check(evaluator.error().isEmpty() && result.sameDimension(g)
+              && result.numericValue() == (g / Quantity(500)).numericValue(),
+          "cached expression after removing mg");
+    expect("massconvert()", g / Quantity(500), "g");
 }
 
 void test_units_display_propagation()
@@ -3205,6 +3499,8 @@ void test_units()
     test_unit_division_uses_numerator_quantity();
     test_units_conversion_parentheses();
     test_units_conversion_target_expressions();
+    test_unit_and_variable_references();
+    test_bare_units();
     test_units_display_propagation();
     test_units_short_aliases_and_si_prefixes();
     test_units_energy_per_geometry_display_scale();
@@ -7350,9 +7646,8 @@ void test_user_function_conversions()
     CHECK_EVAL_SUCCESS("lengthcount(x) = (((x + 1 [m]) -> [cm]) / [m])!");
     CHECK_EVAL("lengthcount(2 [m])", "6");
 
-    CHECK_EVAL_SUCCESS("scaledlength(x) = 1 [m] in (x * [s])");
-    CHECK_EVAL("numval(scaledlength(2 [m/s]))", "0.5");
-    CHECK_EVAL_FAIL("scaledlength(0 [m/s])");
+    CHECK_USERFUNC_SET_FAIL("scaledlength(x) = 1 [m] in (x * [s])");
+    CHECK_USERFUNC_SET_FAIL("scaledlength(x) = 1 [m] in (@x * [s])");
 
     CHECK_USERFUNC_SET_FAIL("badconversion(x) = x + (1 [s] in [cm])");
     CHECK_USERFUNC_SET_FAIL("badconversion(x) = x + ((1 [s] + 1 [m]) in [cm])");
@@ -9687,13 +9982,13 @@ void test_expression_operator_normalization()
         EditorUtils::adjustedTypedTextForImplicitMultiplicationAfterDigit(
             QStringLiteral("2"), 1, QStringLiteral("i"));
     {
-        const QString expected = QStringLiteral(" i");
+        const QString expected = QStringLiteral("i");
         ++eval_total_tests;
         if (inOperatorPrefixWithLowerI != expected) {
             ++eval_failed_tests;
             ++eval_new_failed_tests;
             cerr << __FILE__ << "[" << __LINE__
-                 << "]\ttyped in-operator prefix lower i exception\t[NEW]" << endl
+                 << "]\ttyped lower i stays next to the number\t[NEW]" << endl
                  << "\tResult   : " << inOperatorPrefixWithLowerI.toUtf8().constData() << endl
                  << "\tExpected : " << expected.toUtf8().constData() << endl;
         }
@@ -9703,13 +9998,13 @@ void test_expression_operator_normalization()
         EditorUtils::adjustedTypedTextForImplicitMultiplicationAfterDigit(
             QStringLiteral("2"), 1, QStringLiteral("I"));
     {
-        const QString expected = QStringLiteral(" I");
+        const QString expected = QStringLiteral("I");
         ++eval_total_tests;
         if (inOperatorPrefixWithUpperI != expected) {
             ++eval_failed_tests;
             ++eval_new_failed_tests;
             cerr << __FILE__ << "[" << __LINE__
-                 << "]\ttyped in-operator prefix upper I exception\t[NEW]" << endl
+                 << "]\ttyped upper I stays next to the number\t[NEW]" << endl
                  << "\tResult   : " << inOperatorPrefixWithUpperI.toUtf8().constData() << endl
                  << "\tExpected : " << expected.toUtf8().constData() << endl;
         }

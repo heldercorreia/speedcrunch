@@ -60,6 +60,7 @@ public:
 
         // The scanner adds a unit to sexagesimal literals. Keep their typed form.
         m_tokens.removeIf([](const Token& token) { return token.size() == 0; });
+        m_tokens = evaluator.resolveUnitSyntax(m_tokens, m_source);
         const QString tail = m_source.mid(sourceEnd).trimmed();
         if (!tail.isEmpty())
             m_tokens.append(Token(Token::stxUnknown, tail, sourceEnd, tail.size()));
@@ -177,6 +178,8 @@ private:
         }
         if (token.isIdentifier())
             return identifier(text, depth);
+        if (token.isExplicitVariable())
+            return {Expression::Identifier, text, {}};
         if (token.isUnitIdentifier())
             return {Expression::UnitName, text, {}};
         return {Expression::Text, text, {}};

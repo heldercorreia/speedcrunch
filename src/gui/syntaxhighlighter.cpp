@@ -158,8 +158,17 @@ void SyntaxHighlighter::highlightBlock(const QString& text)
         return;
     }
     highlightSyntaxBlock(text, blockData && blockData->highlightResultExpressionSyntax);
-    if (m_inputEditor && Settings::instance()->inputDigitGrouping)
-        groupInputDigits(text);
+    if (m_inputEditor) {
+        if (Settings::instance()->inputDigitGrouping)
+            groupInputDigits(text);
+
+        for (const auto& ambiguity : evaluator()->bareUnitAmbiguities(text)) {
+            QTextCharFormat underlined = format(ambiguity.start);
+            underlined.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+            underlined.setToolTip(ambiguity.message());
+            setFormat(ambiguity.start, ambiguity.length, underlined);
+        }
+    }
 }
 
 void SyntaxHighlighter::groupInputDigits(const QString& text)
@@ -340,6 +349,9 @@ void SyntaxHighlighter::highlightSyntaxBlock(const QString& text, bool highlight
                 if (token.text() == QString(MathDsl::UnitStart) || token.text() == QString(MathDsl::UnitEnd))
                     color = colorForRole(ColorScheme::Unit);
                 break;
+            case Token::stxVariableIdentifier:
+                color = colorForRole(ColorScheme::Variable);
+                break;
             case Token::stxIdentifier:
                 color = colorForRole(ColorScheme::Variable);
                 if (evaluator()->hasUserFunction(token.text())
@@ -436,6 +448,9 @@ void SyntaxHighlighter::highlightSyntaxBlock(const QString& text, bool highlight
                 color = colorForRole(ColorScheme::Unit);
             break;
 
+        case Token::stxVariableIdentifier:
+            color = colorForRole(ColorScheme::Variable);
+            break;
         case Token::stxIdentifier:
             color = colorForRole(ColorScheme::Variable);
             if (evaluator()->hasUserFunction(token.text())

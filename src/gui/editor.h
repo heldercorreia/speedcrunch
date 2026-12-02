@@ -145,6 +145,7 @@ protected:
     QMap<QString, QAction*> m_keyBindingActions;
     void changeEvent(QEvent*) override;
     bool event(QEvent*) override;
+    bool viewportEvent(QEvent*) override;
     void focusInEvent(QFocusEvent*) override;
     void focusOutEvent(QFocusEvent*) override;
     void inputMethodEvent(QInputMethodEvent*) override;
@@ -159,6 +160,7 @@ protected:
     void wheelEvent(QWheelEvent*) override;
 
 private:
+    void insertCompletion(const QString&, bool unit);
     Q_DISABLE_COPY(Editor)
 
     bool dispatchKeyShortcut(QKeyEvent* event);

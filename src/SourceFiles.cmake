@@ -36,6 +36,7 @@ set(speedcrunch_CORE_SOURCES
     core/constants.cpp
     core/colorscheme.cpp
     core/evaluator.cpp
+    core/evaluatorunits.cpp
     core/symboliccalculus.cpp
     core/numericalintegration.cpp
     core/functions.cpp

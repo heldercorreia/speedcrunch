@@ -171,25 +171,18 @@ static void replacePreviousSubtractionAtCursorWithUnitConversion(Editor* editor)
     cursor.setPosition(start);
     cursor.setPosition(end, QTextCursor::KeepAnchor);
     cursor.removeSelectedText();
-    const QString insertion =
-        MathDsl::buildWrappedToken(MathDsl::TransOp, MathDsl::SubWrapSp)
-        + QStringLiteral("[]");
-    cursor.insertText(insertion);
-    cursor.setPosition(start + insertion.size() - 1);
+    cursor.insertText(MathDsl::buildWrappedToken(MathDsl::TransOp, MathDsl::SubWrapSp));
     editor->setTextCursor(cursor);
 }
 
-static void insertUnitConversionAtCursorWithUnitPlaceholder(Editor* editor)
+static void insertUnitConversionAtCursor(Editor* editor)
 {
     QTextCursor cursor = editor->textCursor();
     const int start = cursor.position();
-    QString insertion =
-        MathDsl::buildWrappedToken(MathDsl::TransOp, MathDsl::SubWrapSp)
-        + QStringLiteral("[]");
+    QString insertion = MathDsl::buildWrappedToken(MathDsl::TransOp, MathDsl::SubWrapSp);
     if (start > 0 && editor->text().at(start - 1).isSpace() && insertion.at(0).isSpace())
         insertion.remove(0, 1);
     cursor.insertText(insertion);
-    cursor.setPosition(start + insertion.size() - 1);
     editor->setTextCursor(cursor);
 }
 
@@ -762,10 +755,15 @@ void Editor::keyPressEvent(QKeyEvent* event)
             QTextCursor cursor = textCursor();
             const QString unitBody = currentText.mid(openPos + 1, cursorPos - (openPos + 1));
             const QString normalizedBody = renderUnitAsciiExponentsAsSuperscripts(unitBody);
-            cursor.setPosition(openPos + 1);
-            cursor.setPosition(cursorPos, QTextCursor::KeepAnchor);
-            cursor.insertText(normalizedBody);
-            cursor.insertText(QStringLiteral("]"));
+            if (normalizedBody != unitBody) {
+                cursor.setPosition(openPos + 1);
+                cursor.setPosition(cursorPos, QTextCursor::KeepAnchor);
+                cursor.insertText(normalizedBody);
+            }
+            if (cursorPos < currentText.size() && currentText.at(cursorPos) == MathDsl::UnitEnd)
+                cursor.movePosition(QTextCursor::Right);
+            else
+                cursor.insertText(QString(MathDsl::UnitEnd));
             setTextCursor(cursor);
             event->accept();
             return;
@@ -783,6 +781,19 @@ void Editor::keyPressEvent(QKeyEvent* event)
         || normalizedEventText == QLatin1String("(");
     if (isTypedGroupStart && tryHandleTypedGroupStart())
         return;
+
+    const bool isTypedGroupEnd =
+        key == Qt::Key_ParenRight
+        || event->text() == QLatin1String(")")
+        || normalizedEventText == QLatin1String(")");
+    if (isTypedGroupEnd && !textCursor().hasSelection()
+        && cursorPosition < text().size() && text().at(cursorPosition) == MathDsl::GroupEnd) {
+        QTextCursor cursor = textCursor();
+        cursor.movePosition(QTextCursor::Right);
+        setTextCursor(cursor);
+        event->accept();
+        return;
+    }
 
     const bool isTypedRadixSeparator =
         key == Qt::Key_Period
@@ -870,6 +881,8 @@ void Editor::keyPressEvent(QKeyEvent* event)
                 || ch.isDigit()
                 || isCurrencySymbolChar(ch);
         };
+        const bool startsExplicitReference = !squareBracketContext
+            && (typedForRules == MathDsl::UnitStart || typedForRules == MathDsl::VariablePrefix);
 
         if (typedForRules == MathDsl::GreaterThanOp
             && MathDsl::isSubtractionOperatorAlias(prev)) {
@@ -885,7 +898,7 @@ void Editor::keyPressEvent(QKeyEvent* event)
             return;
         }
         if (typedForRules == MathDsl::TransOp && !squareBracketContext) {
-            insertUnitConversionAtCursorWithUnitPlaceholder(this);
+            insertUnitConversionAtCursor(this);
             event->accept();
             return;
         }
@@ -917,6 +930,7 @@ void Editor::keyPressEvent(QKeyEvent* event)
                 acceptsUnaryMinusAfter(prev)
                 && MathDsl::isSubtractionOperatorAlias(typedForRules);
             if (!isGroupStartLetterDigitOrCurrency(typedForRules)
+                && !startsExplicitReference
                 && !isRadixSeparator
                 && !isUnitConversionTail
                 && !isUnaryMinus) {
@@ -925,6 +939,7 @@ void Editor::keyPressEvent(QKeyEvent* event)
             }
         } else if (isCaretOperatorAlias(prev)) {
             if (!(MathDsl::isSubtractionOperatorAlias(typedForRules)
+                  || startsExplicitReference
                   || typedForRules == MathDsl::GroupStart
                   || typedForRules == MathDsl::ListStart
                   || typedForRules.isLetter()
@@ -935,6 +950,7 @@ void Editor::keyPressEvent(QKeyEvent* event)
             }
         } else if (isAnyMultiplicationOperator(prev)) {
             if (typedForRules == MathDsl::GroupStart
+                || startsExplicitReference
                 || typedForRules == MathDsl::ListStart
                 || typedForRules.isLetter()
                 || isCurrencySymbolChar(typedForRules)
@@ -1337,9 +1353,12 @@ void Editor::keyPressEvent(QKeyEvent* event)
         }
         break;
     case Qt::Key_At:
-        insert(QString(MathDsl::Deg)); // U+00B0 ° DEGREE SIGN
-        event->accept();
-        return;
+        if (squareBracketContext) {
+            insert(QString(MathDsl::Deg));
+            event->accept();
+            return;
+        }
+        break;
     case Qt::Key_ParenLeft:
         break;
     default:;

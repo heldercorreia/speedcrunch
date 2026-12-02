@@ -293,6 +293,7 @@ to enter text without automatic text adjustments or character restrictions.
 
 With automatic adjustments enabled, you can subtract a negative number by
 typing ``3--2``, which gives ``5``. For unit conversion, use ``->`` or ``in``.
+Typing ``->`` inserts ``→`` followed by a space.
 
 The expression editor provides some advanced features:
 
@@ -318,6 +319,9 @@ The expression editor provides some advanced features:
 
 * Autocompletion
     Type part of a variable, function, or unit name to see suggestions.
+    Unit symbols and full names, including prefixed forms, are available
+    with or without square brackets and in conversion targets.
+    Choosing a standalone unit inserts it in square brackets.
     Autocomplete ignores case. With two or more characters, it can match
     anywhere in a name. Names that start with what you typed come first.
     Within each group, suggestions with matching case rank higher.

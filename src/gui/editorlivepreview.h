@@ -13,6 +13,7 @@ struct EditorLivePreview {
     bool dismissed = false;
     // Keep the expression without its comment.
     QString timedOutExpression;
+    QString hoveredUnitAmbiguity;
 };
 
 #endif

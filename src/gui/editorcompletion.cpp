@@ -163,30 +163,20 @@ static Tokens scanForCompletionContext(Evaluator* evaluator,
     return tokens;
 }
 
-static int trailingIdentifierStart(const QString& text, int endPosition)
+static Token completionToken(const Tokens& tokens, int end)
 {
-    const int safeEnd = qBound(0, endPosition, text.size());
-    if (safeEnd <= 0)
-        return -1;
+    for (auto it = tokens.crbegin(); it != tokens.crend(); ++it) {
+        if (it->size() > 0 && it->pos() + it->size() == end
+            && (it->isIdentifier() || it->isUnitIdentifier() || it->isExplicitVariable())) {
+            return *it;
+        }
+    }
+    return Token::null;
+}
 
-    auto isIdentifierStartChar = [](const QChar& ch) {
-        return isUnitIdentifierCharInEditor(ch)
-               && !ch.isDigit()
-               && !MathDsl::isSuperscriptPowerChar(ch);
-    };
-    auto isIdentifierContinueChar = [](const QChar& ch) {
-        return isUnitIdentifierCharInEditor(ch)
-               && !MathDsl::isSuperscriptPowerChar(ch);
-    };
-
-    int start = safeEnd;
-    while (start > 0 && isIdentifierContinueChar(text.at(start - 1)))
-        --start;
-    while (start < safeEnd && !isIdentifierStartChar(text.at(start)))
-        ++start;
-    if (start == safeEnd)
-        return -1;
-    return start;
+static int tokenSpellingStart(const Token& token)
+{
+    return token.pos() + token.size() - token.text().size();
 }
 
 namespace {
@@ -233,7 +223,10 @@ CompletionMatch completionMatch(QStringView name, QStringView fragment, bool uni
 
 QStringList Editor::matchFragment(const QString& id, bool unitContext) const
 {
-    return matchFragment(id, unitContext, FragmentMatchMode::Autocomplete);
+    auto choices = matchFragment(id, unitContext, FragmentMatchMode::Autocomplete);
+    if (!unitContext)
+        choices += matchFragment(id, true, FragmentMatchMode::Autocomplete);
+    return choices;
 }
 
 QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentMatchMode mode) const
@@ -261,7 +254,7 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
         choices.sort();
     }
 
-    if (unitContext) {
+    if (unitContext && (mode == FragmentMatchMode::ManualKeyword || settings->autoCompletionLongFormUnits)) {
         QStringList unitChoices;
         QSet<QString> seenUnitNames;
         const QStringList allUnits = m_evaluator->allUnitIdentifiers();
@@ -408,40 +401,30 @@ void Editor::triggerAutoComplete()
 
     // Tokenize the expression (this is very fast).
     auto subtext = text().left(currentPosition);
-    const bool unitContext = isInsideUnmatchedSquareBracketContext(text(), currentPosition);
-    const auto tokens = scanForCompletionContext(m_evaluator, subtext, unitContext);
+    const bool squareBrackets = isInsideUnmatchedSquareBracketContext(text(), currentPosition);
+    const auto tokens = scanForCompletionContext(m_evaluator, subtext, squareBrackets);
     if (!tokens.valid() || tokens.count() < 1)
         return;
 
-    Token lastToken;
-    bool foundIdentifierToken = false;
-    for (int i = tokens.count() - 1; i >= 0; --i) {
-        const Token candidate = tokens.at(i);
-        if (!candidate.isIdentifier() && !candidate.isUnitIdentifier())
-            continue;
-        if (!candidate.size())
-            continue;
-        if (candidate.pos() > subtext.length())
-            continue;
-        lastToken = candidate;
-        foundIdentifierToken = true;
-        break;
+    const Token lastToken = completionToken(tokens, currentPosition);
+    if (lastToken.size() <= 0)
+        return;
+    const int start = tokenSpellingStart(lastToken) + (lastToken.isExplicitVariable() ? 1 : 0);
+    const QString id = subtext.mid(start);
+    if (id.isEmpty())
+        return;
+
+    const Tokens unitSyntax = m_evaluator->resolveUnitSyntax(tokens, subtext);
+    const Token unitToken = completionToken(unitSyntax, currentPosition);
+    const bool unitContext = squareBrackets || (unitToken.isUnitIdentifier() && !unitToken.isBareUnitIdentifier());
+    QStringList choices = unitContext ? QStringList() : matchFragment(id, false, FragmentMatchMode::Autocomplete);
+    if (lastToken.isExplicitVariable()) {
+        choices.removeIf([this](const QString& choice) {
+            return !m_evaluator->hasVariable(choice.section(':', 0, 0));
+        });
     }
-    if (!foundIdentifierToken)
-        return;
-    const int rawIdStart = trailingIdentifierStart(subtext, subtext.length());
-    const QString id = rawIdStart >= 0
-        ? subtext.mid(rawIdStart)
-        : lastToken.text();
-    if (id.length() < 1)
-        return;
-
-    // No space after identifier.
-    const int rawIdEnd = rawIdStart >= 0 ? subtext.length() : (lastToken.pos() + lastToken.size());
-    if (rawIdEnd < subtext.length())
-        return;
-
-    QStringList choices(matchFragment(id, unitContext));
+    const QStringList units = lastToken.isExplicitVariable()
+        ? QStringList() : matchFragment(id, true, FragmentMatchMode::Autocomplete);
 
     // If we are assigning a user function, find matches in its arguments names
     // and replace variables names that collide.
@@ -468,19 +451,24 @@ void Editor::triggerAutoComplete()
     }
 
     // No match, don't bother with completion.
-    if (!choices.count())
+    const int count = choices.size() + units.size();
+    if (count == 0)
         return;
 
     // Single perfect match, no need to give choices.
-    if (choices.count() == 1)
-        if (choices.at(0).split(":").first() == id)
-            return;
+    if (count == 1 && (choices.isEmpty() ? units.first() : choices.first()).section(':', 0, 0) == id)
+        return;
 
     // Present the user with completion choices.
-    m_completion->showCompletion(choices, id);
+    m_completion->showCompletion(choices, id, units);
 }
 
 void Editor::autoComplete(const QString& item)
+{
+    insertCompletion(item, isInsideUnmatchedSquareBracketContext(text(), textCursor().position()));
+}
+
+void Editor::insertCompletion(const QString& item, bool unit)
 {
     if (!m_isAutoCompletionEnabled || item.isEmpty())
         return;
@@ -489,33 +477,19 @@ void Editor::autoComplete(const QString& item)
     m_shouldBlockAutoCompletionOnce = true;
 
     const int currentPosition = textCursor().position();
-    const bool unitContext = isInsideUnmatchedSquareBracketContext(text(), currentPosition);
+    const bool squareBrackets = isInsideUnmatchedSquareBracketContext(text(), currentPosition);
     const auto subtext = text().left(currentPosition);
-    const auto tokens = scanForCompletionContext(m_evaluator, subtext, unitContext);
+    const auto tokens = scanForCompletionContext(m_evaluator, subtext, squareBrackets);
     if (!tokens.valid() || tokens.count() < 1)
         return;
 
-    Token lastToken;
-    bool foundIdentifierToken = false;
-    for (int i = tokens.count() - 1; i >= 0; --i) {
-        const Token candidate = tokens.at(i);
-        if (!candidate.isIdentifier() && !candidate.isUnitIdentifier())
-            continue;
-        if (!candidate.size())
-            continue;
-        if (candidate.pos() > subtext.length())
-            continue;
-        lastToken = candidate;
-        foundIdentifierToken = true;
-        break;
-    }
-    if (!foundIdentifierToken)
+    const Token lastToken = completionToken(tokens, currentPosition);
+    if (lastToken.size() <= 0)
         return;
 
     const auto str = item.split(':');
-    // Add leading space characters if any.
     auto newTokenText = str.at(0);
-    if (unitContext) {
+    if (unit) {
         newTokenText = UnicodeChars::normalizeUnitSymbolAliases(newTokenText);
         const QString preferredShortUnitText = UnitDisplayFormat::shortDisplayName(newTokenText);
         if (preferredShortUnitText != newTokenText) {
@@ -539,17 +513,23 @@ void Editor::autoComplete(const QString& item)
                 newTokenText = symbol;
         }
     }
-    if (newTokenText == QLatin1String("pi"))
+    if (!unit && newTokenText == QLatin1String("pi"))
         newTokenText = QString(UnicodeChars::Pi);
-    const int rawIdStart = trailingIdentifierStart(subtext, subtext.length());
-    const int replaceStart = rawIdStart >= 0 ? rawIdStart : lastToken.pos();
-    const int replaceSize = rawIdStart >= 0 ? (subtext.length() - rawIdStart) : lastToken.size();
-    const int leadingSpaces = rawIdStart >= 0
-        ? 0
-        : (lastToken.size() - lastToken.text().length());
-    if (leadingSpaces > 0)
-        newTokenText = newTokenText.rightJustified(
-            leadingSpaces + newTokenText.length(), ' ');
+    const int replaceStart = tokenSpellingStart(lastToken) + (lastToken.isExplicitVariable() ? 1 : 0);
+    const int replaceSize = currentPosition - replaceStart;
+    if (!squareBrackets && !lastToken.isExplicitVariable()) {
+        QString completed = text();
+        completed.replace(replaceStart, replaceSize, newTokenText);
+        const Tokens completedTokens = m_evaluator->resolveUnitSyntax(m_evaluator->scan(completed), completed);
+        const auto token = std::find_if(completedTokens.cbegin(), completedTokens.cend(), [&](const Token& candidate) {
+            return candidate.isUnitIdentifier() && tokenSpellingStart(candidate) == replaceStart;
+        });
+        const bool bareUnit = token != completedTokens.cend() && token->isBareUnitIdentifier();
+        if (unit && (token == completedTokens.cend() || (bareUnit && m_evaluator->hasVariable(token->text()))))
+            newTokenText = MathDsl::UnitStart + newTokenText + MathDsl::UnitEnd;
+        else if (!unit && bareUnit && m_evaluator->hasVariable(newTokenText))
+            newTokenText.prepend(MathDsl::VariablePrefix);
+    }
 
     blockSignals(true);
     QTextCursor cursor = textCursor();
@@ -567,7 +547,7 @@ void Editor::autoComplete(const QString& item)
         auto nextChar = cursor.selectedText();
         hasParensAlready = (nextChar == QString(MathDsl::GroupStart));
     }
-    bool isFunction = !unitContext
+    bool isFunction = !unit && !lastToken.isExplicitVariable()
                       && (FunctionRepo::instance()->find(str.at(0))
                           || m_evaluator->hasUserFunction(str.at(0)));
     bool shouldAutoInsertParens = isFunction && !hasParensAlready;
@@ -922,13 +902,15 @@ void EditorCompletion::doneCompletion()
 {
     m_popup->hide();
     QTreeWidgetItem* item = m_popup->currentItem();
-    emit selectedCompletion(item ? item->text(1) : QString());
+    emit selectedCompletion(item ? item->text(1) : QString(),
+                            item && item->data(1, Qt::UserRole).toBool());
     restoreEditorFocus();
 }
 
-void EditorCompletion::showCompletion(const QStringList& choices, const QString& fragment)
+void EditorCompletion::showCompletion(const QStringList& choices, const QString& fragment,
+                                      const QStringList& units)
 {
-    if (!choices.count())
+    if (choices.isEmpty() && units.isEmpty())
         return;
     m_popupInteracted = false;
     applyThemeColors();
@@ -947,18 +929,22 @@ void EditorCompletion::showCompletion(const QStringList& choices, const QString&
         QString identifier;
         QString description;
         CompletionMatch match;
+        bool unit;
     };
     QList<Choice> rankedChoices;
-    rankedChoices.reserve(choices.size());
-    for (const QString& choice : choices) {
-        const qsizetype separator = choice.indexOf(QLatin1Char(':'));
-        if (separator < 0)
-            continue;
-
-        const QString identifier = choice.left(separator);
-        rankedChoices.append(Choice{identifier, choice.mid(separator + 1),
-                                  completionMatch(identifier, fragment, unitContextAtCursor)});
-    }
+    rankedChoices.reserve(choices.size() + units.size());
+    const auto appendChoices = [&](const QStringList& rows, bool unit) {
+        for (const QString& row : rows) {
+            const qsizetype separator = row.indexOf(QLatin1Char(':'));
+            if (separator < 0)
+                continue;
+            const QString identifier = row.left(separator);
+            rankedChoices.append(Choice{identifier, row.mid(separator + 1),
+                                        completionMatch(identifier, fragment, unit), unit});
+        }
+    };
+    appendChoices(choices, unitContextAtCursor);
+    appendChoices(units, true);
     std::stable_sort(rankedChoices.begin(), rankedChoices.end(), [](const Choice& a, const Choice& b) {
         if (a.match != b.match)
             return a.match < b.match;
@@ -975,7 +961,9 @@ void EditorCompletion::showCompletion(const QStringList& choices, const QString&
         QString typeSymbol;
         if (!unitContextAtCursor) {
             typeSymbol = QStringLiteral("x");
-            if (FunctionRepo::instance()->find(identifier)
+            if (choice.unit) {
+                typeSymbol = QStringLiteral("u");
+            } else if (FunctionRepo::instance()->find(identifier)
                 || evaluator->hasUserFunction(identifier)) {
                 typeSymbol = QStringLiteral("f");
             } else if (evaluator->hasVariable(identifier)
@@ -987,6 +975,7 @@ void EditorCompletion::showCompletion(const QStringList& choices, const QString&
         QStringList columns;
         columns << typeSymbol << identifier << choice.description;
         QTreeWidgetItem* item = new QTreeWidgetItem(m_popup, columns);
+        item->setData(1, Qt::UserRole, choice.unit);
 
         if (item && m_editor->layoutDirection() == Qt::RightToLeft)
             item->setTextAlignment(1, Qt::AlignRight);

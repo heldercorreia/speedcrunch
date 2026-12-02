@@ -83,7 +83,11 @@ Units
 
 SpeedCrunch includes a powerful system for units and unit conversions. It provides an extensive list of built-in units and easily allows you to define your own.
 
-Units are attached to the term on their left using square brackets::
+Square brackets attach units to the value on their left. See :ref:`bare-units`
+for how to write units without brackets after a number or a parenthesized
+expression.
+
+.. code-block:: text
 
     5 [ft]
     = 1.524 [m]
@@ -130,8 +134,9 @@ By default SpeedCrunch converts the quantity into SI units::
     60[mi/h]
     = 26.8224 [m⋅s⁻¹]
 
-This alone would not be terribly useful. However, it is possible to convert the value to a different unit using the conversion operator ``->``
-(``in`` can be used as an alias)::
+Use ``->``, ``→``, or ``in`` to convert a value to a different unit.
+
+.. code-block:: text
 
     50[yd] + 2[ft] in [cm]
     = 4632.96 [cm]
@@ -144,20 +149,16 @@ the numeric value and the unit block, for example ``1.23 [m]``. Input
 accepts unit attachment with or without that separator (for example both
 ``1[m]`` and ``1 [m]``).
 
-In the result display, final value-with-unit result lines are shown without
-unit brackets (for example ``1.23 m``) to improve readability. Interpreted
-and simplified expression lines keep bracketed units (for example ``→ [m]``)
-so conversion targets remain explicit. When a result is inserted back into the
-editor (for example by double-clicking), SpeedCrunch uses canonical bracketed
-unit syntax again.
+Result lines show values with units without brackets, as in ``1.23 m``.
+The interpreted expression also keeps bare units unbracketed. For example,
+``(2+3)ug`` is shown as ``(2 + 3) µg``. Brackets stay visible where you
+entered them, as in ``→ [m]``. When you insert a result back into the
+editor, for example by double-clicking it, SpeedCrunch uses bracketed units.
 
-Note that all built-in unit names are singular and use American English spelling. This is independent of the language selected for SpeedCrunch's interface.
-
-As seen in the example above, you can use any SI prefixes such as ``k`` or ``c``.
-They are treated like any other unit, so separate them with a space from the base unit they refer to inside brackets.
+Use the spelling shown in the built-in units list. Unit names are case-sensitive
+and stay the same in every interface language. Write SI prefixes together with
+the unit, as in ``cm`` or ``centimetre``.
 For astronomical distances, ``pc`` supports positive SI-prefixed forms such as ``kpc`` and ``Mpc``.
-
-Since units are now explicit in brackets, short identifiers such as ``a``, ``mg`` and ``l`` are free to use as variable names without conflicting with units.
 
 Information units (bit/byte)
 ----------------------------
@@ -232,7 +233,9 @@ Defining a custom unit uses bracketed unit assignment::
     3.5[au] in [earth_radius]
     ≈ 77799.78416790490341753343 [earth_radius]
 
-Any variable or expression can be used as the right-hand side of a conversion expression::
+Conversion targets can use units and numbers, including a grouped expression.
+
+.. code-block:: text
 
     10[m] in (1[yd] + 2[ft])
     ≈ 6.56167979002624671916 (1 yd + 2 ft)

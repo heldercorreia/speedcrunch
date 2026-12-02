@@ -863,22 +863,6 @@ QString adjustedTypedTextForImplicitMultiplicationAfterDigit(
         }
         return sawDigit;
     };
-    const auto isSingleZeroTermToLeft = [&]() {
-        int i = cursorPosition - 1;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i < 0 || text.at(i) != MathDsl::Dig0)
-            return false;
-        --i;
-        while (i >= 0 && text.at(i).isSpace())
-            --i;
-        if (i < 0)
-            return true;
-        const QChar left = text.at(i);
-        return MathDsl::isExpressionBoundaryOperatorOrSeparator(left)
-               || left == MathDsl::GroupStart
-               || left == MathDsl::UnitStart;
-    };
     QString operatorPrefix;
     const auto leftNonSpaceSupportsOperatorInsertion = [&]() {
         int i = cursorPosition - 1;
@@ -893,33 +877,7 @@ QString adjustedTypedTextForImplicitMultiplicationAfterDigit(
             || prevNonSpace == MathDsl::GroupEnd
             || prevNonSpace == MathDsl::UnitEnd;
     };
-    if (typed.isLetter()) {
-        if (typed == QLatin1Char('e') || typed == QLatin1Char('E'))
-            return typedText;
-        if (typed == QLatin1Char('i') || typed == QLatin1Char('I')) {
-            int i = cursorPosition - 1;
-            while (i >= 0 && text.at(i).isSpace())
-                --i;
-            if (i < 0)
-                return typedText;
-            const QChar prevNonSpace = text.at(i);
-            const bool shouldExpandToIn =
-                prevNonSpace.isDigit()
-                || MathDsl::isSuperscriptDigit(prevNonSpace)
-                || prevNonSpace == MathDsl::GroupEnd
-                || prevNonSpace == MathDsl::UnitEnd;
-            if (!shouldExpandToIn)
-                return typedText;
-            return (i == cursorPosition - 1) ? (QStringLiteral(" ") + typedText) : typedText;
-        }
-        if ((typed == QLatin1Char('b') || typed == QLatin1Char('B')
-             || typed == QLatin1Char('o') || typed == QLatin1Char('O')
-             || typed == QLatin1Char('x') || typed == QLatin1Char('X'))
-            && isSingleZeroTermToLeft()) {
-            return typedText;
-        }
-        return typedText;
-    } else if (typed == MathDsl::GroupStart || typed == MathDsl::UnitStart) {
+    if (typed == MathDsl::GroupStart || typed == MathDsl::UnitStart) {
         int i = cursorPosition - 1;
         while (i >= 0 && text.at(i).isSpace())
             --i;
@@ -1213,6 +1171,7 @@ bool isAllowedLeadingCharAtExpressionStart(const QChar& ch, bool autoAnsEnabled)
         return true;
     if (ch == UnicodeChars::LowLine
         || ch == MathDsl::DollarSign
+        || ch == MathDsl::VariablePrefix
         || ch == UnicodeChars::Summation
         || ch == UnicodeChars::Product
         || ch == UnicodeChars::SquareRoot

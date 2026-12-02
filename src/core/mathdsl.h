@@ -38,6 +38,7 @@ inline constexpr QChar PercentOp = UnicodeChars::PercentSign;
 inline constexpr QChar FactorOp = UnicodeChars::ExclamationMark;
 inline constexpr QChar CommentSep = UnicodeChars::QuestionMark;
 inline constexpr QChar DollarSign = UnicodeChars::DollarSign;
+inline constexpr QChar VariablePrefix = UnicodeChars::CommercialAt;
 inline constexpr QChar BitAndOp = UnicodeChars::Ampersand;
 inline constexpr QChar BitOrOp = UnicodeChars::VerticalLine;
 inline constexpr QChar LessThanOp = UnicodeChars::LessThanSign;

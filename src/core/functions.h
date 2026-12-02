@@ -8,6 +8,8 @@
 #include "core/errors.h"
 #include "math/quantity.h"
 
+#include <functional>
+
 #include <QHash>
 #include <QObject>
 #include <QStringList>
@@ -87,6 +89,7 @@ class FunctionRepo : public QObject {
     Q_OBJECT
 public:
     static FunctionRepo* instance();
+    static void withPreservedRandomState(const std::function<void()>& operation);
 
     void insert(Function*);
     QStringList getIdentifiers() const;

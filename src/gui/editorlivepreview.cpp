@@ -13,7 +13,11 @@
 #include "gui/resultlineformatutils.h"
 
 #include <QDeadlineTimer>
+#include <QHelpEvent>
 #include <QMouseEvent>
+#include <QTextBlock>
+#include <QTextLayout>
+#include <QToolTip>
 
 static bool isOperatorOnlyIncompleteInput(const QString& expression)
 {
@@ -82,8 +86,42 @@ private:
 void Editor::connectLivePreview()
 {
     connect(this, &Editor::selectionChanged, this, &Editor::checkSelectionAutoCalc);
-    connect(this, &Editor::textChanged, this, [this]() { m_livePreview->dismissed = false; });
+    connect(this, &Editor::textChanged, this, [this]() {
+        m_livePreview->dismissed = false;
+        if (!m_livePreview->hoveredUnitAmbiguity.isEmpty()
+            && QToolTip::text() == m_livePreview->hoveredUnitAmbiguity) {
+            QToolTip::hideText();
+        }
+        m_livePreview->hoveredUnitAmbiguity.clear();
+    });
     connect(this, &Editor::textChanged, this, &Editor::checkAutoCalc);
+}
+
+bool Editor::viewportEvent(QEvent* event)
+{
+    if (event->type() == QEvent::ToolTip) {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        const QTextBlock block = cursorForPosition(help->pos()).block();
+        const QPointF point = help->pos() - blockBoundingGeometry(block).translated(contentOffset()).topLeft();
+        const QTextLayout* layout = block.layout();
+        for (int i = 0; layout && i < layout->lineCount(); ++i) {
+            const QTextLine line = layout->lineAt(i);
+            if (!line.naturalTextRect().contains(point))
+                continue;
+            const int position = line.xToCursor(point.x(), QTextLine::CursorOnCharacter);
+            for (const auto& range : layout->formats()) {
+                if (position < range.start || position >= range.start + range.length)
+                    continue;
+                const QString tip = range.format.toolTip();
+                if (!tip.isEmpty()) {
+                    m_livePreview->hoveredUnitAmbiguity = tip;
+                    QToolTip::showText(help->globalPos(), tip, viewport());
+                    return true;
+                }
+            }
+        }
+    }
+    return QPlainTextEdit::viewportEvent(event);
 }
 
 void Editor::clearLivePreviewTimeout()
@@ -187,6 +225,10 @@ void Editor::autoCalc()
             emit autoCalcQuantityAvailable(quantity);
         }
     } else {
+        if (m_evaluator->hasBareUnitAmbiguity()) {
+            emit autoCalcMessageAvailable(m_evaluator->error());
+            return;
+        }
         if (isOperatorOnlyIncompleteInput(str)) {
             emit autoCalcDisabled();
             return;
@@ -275,6 +317,10 @@ void Editor::autoCalcSelection(const QString& custom)
             emit autoCalcQuantityAvailable(quantity);
         }
     } else {
+        if (m_evaluator->hasBareUnitAmbiguity()) {
+            emit autoCalcMessageAvailable(m_evaluator->error());
+            return;
+        }
         if (isOperatorOnlyIncompleteInput(str)) {
             emit autoCalcDisabled();
             return;

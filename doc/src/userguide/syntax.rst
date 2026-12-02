@@ -181,7 +181,11 @@ Sexagesimal values in SpeedCrunch are angle degrees or time values represented w
 
 When sexagesimal mode is selected in :menuselection:`Settings... --> Results --> Format`, dimensionless and time results are displayed as sexagesimal values. All other results are displayed as fixed-point decimal values. Actual sexagesimal math depends on the result. Dimensionless results are handled as degrees with minutes and seconds generated from the decimal part. With time dimension results, base unit is second and the integer part is divided to minutes and hours.
 
-In input, characters ``°`` (degree), ``:`` (colon), ``′`` (prime) and ``″`` (double prime) can be used for entering sexagesimal values. Degree sign ``°`` separates degrees and minutes. First colon character ``:`` separates hours and minutes. Prime ``′`` or second colon character ``:`` separates minutes and seconds. Additionally, postfix double prime ``″`` can be used as an arc second unit. ASCII single quote ``'`` and double quote ``"`` are accepted as aliases and are normalized to ``′`` and ``″`` on editor insertion/paste. Because the degree sign is difficult to produce from keyboard, at sign ``@`` is automatically converted to it.
+In input, characters ``°`` (degree), ``:`` (colon), ``′`` (prime) and ``″`` (double prime) can be used for entering sexagesimal values. Degree sign ``°`` separates degrees and minutes. First colon character ``:`` separates hours and minutes. Prime ``′`` or second colon character ``:`` separates minutes and seconds. Additionally, postfix double prime ``″`` can be used as an arc second unit. ASCII single quote ``'`` and double quote ``"`` are accepted as aliases and are normalized to ``′`` and ``″`` on editor insertion/paste.
+
+Use ``°`` or ``º`` to enter degrees. Inside a unit bracket, typing ``@``
+also enters ``°``. Outside brackets, ``@name`` is an explicit variable
+reference. See :ref:`bare-units`.
 
 Amount of minutes or seconds is not limited to values below 60. It is possible to input time 90 minutes after noon::
 
@@ -437,9 +441,9 @@ SpeedCrunch supports the following operators, listed in order of decreasing prec
 | ``a | b``                     | **Bitwise OR**                                                | ``0b10 | 0b01 = 0b11``  |
 |                               |   See also :func:`or`.                                        |                         |
 +-------------------------------+---------------------------------------------------------------+-------------------------+
-| ``->``, ``in``                | **Unit conversion**                                           | ``10[m] in [mi]``       |
-|                               |   Convert the operand into the given                          |                         |
-|                               |   unit. Both forms are equivalent. See                        | ``10[m] -> [mi]``       |
+| ``->``, ``→``, ``in``         | **Unit conversion**                                           | ``10[m] in [mi]``       |
+|                               |   Convert the operand to the given unit.                      | ``10m → mi``            |
+|                               |   All three forms are equivalent. See                         | ``10[m] -> [mi]``       |
 |                               |   :ref:`units` for more information.                          |                         |
 +-------------------------------+---------------------------------------------------------------+-------------------------+
 
