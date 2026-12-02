@@ -29,6 +29,62 @@
 <p>SpeedCrunch supports unit-aware arithmetic and conversions. Results are
 dimensionally consistent and then formatted with readability-oriented
 canonicalization rules.</p>
+<section id="bare-units">
+<span id="id1"></span><h2>Bare Units</h2>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Write a unit after a number or a parenthesized expression. A space before the
+unit is optional. For example, <code class="docutils literal notranslate"><span class="pre">1cm</span> <span class="pre">+</span> <span class="pre">3</span> <span class="pre">mm</span></code> gives <code class="docutils literal notranslate"><span class="pre">13</span> <span class="pre">mm</span></code>, and both
+<code class="docutils literal notranslate"><span class="pre">(2+3)mg</span></code> and <code class="docutils literal notranslate"><span class="pre">(2+3)</span> <span class="pre">mg</span></code> give <code class="docutils literal notranslate"><span class="pre">5</span> <span class="pre">mg</span></code>. SpeedCrunch reads the full
+number and unit name. For example, <code class="docutils literal notranslate"><span class="pre">1e3m</span></code> means <code class="docutils literal notranslate"><span class="pre">1e3[m]</span></code>.</p>
+<ul class="simple">
+<li><p>Use a space or <code class="docutils literal notranslate"><span class="pre">*</span></code> between unit factors. <code class="docutils literal notranslate"><span class="pre">2m</span> <span class="pre">s</span></code> and <code class="docutils literal notranslate"><span class="pre">2m*s</span></code> both mean
+<code class="docutils literal notranslate"><span class="pre">2[m*s]</span></code>. <code class="docutils literal notranslate"><span class="pre">2ms</span></code> uses the single unit <code class="docutils literal notranslate"><span class="pre">ms</span></code> for milliseconds.</p></li>
+<li><p>Use <code class="docutils literal notranslate"><span class="pre">/</span></code> to divide units. Products and division bind from left to right.
+Both <code class="docutils literal notranslate"><span class="pre">2kg/m</span> <span class="pre">s²</span></code> and <code class="docutils literal notranslate"><span class="pre">2kg/m*s²</span></code> give <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">kg·m⁻¹·s²</span></code>.</p></li>
+<li><p>Use parentheses to group units. <code class="docutils literal notranslate"><span class="pre">2kg/(m·s²)</span></code> means <code class="docutils literal notranslate"><span class="pre">2[kg/(m·s²)]</span></code>,
+<code class="docutils literal notranslate"><span class="pre">4</span> <span class="pre">J/(kg</span> <span class="pre">K)</span></code> means <code class="docutils literal notranslate"><span class="pre">4[J/(kg</span> <span class="pre">K)]</span></code>, and <code class="docutils literal notranslate"><span class="pre">10</span> <span class="pre">(km/h)</span></code> means
+<code class="docutils literal notranslate"><span class="pre">10[km/h]</span></code>. A slash followed by a number or a group containing a
+quantity ends the unit suffix. <code class="docutils literal notranslate"><span class="pre">60</span> <span class="pre">km/h/2</span></code> means <code class="docutils literal notranslate"><span class="pre">60[km/h]/2</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">2m</span> <span class="pre">/</span> <span class="pre">(3s)</span></code> means <code class="docutils literal notranslate"><span class="pre">2[m]</span> <span class="pre">/</span> <span class="pre">(3[s])</span></code>.</p></li>
+<li><p>A power applies to the unit next to it. <code class="docutils literal notranslate"><span class="pre">2m^2</span></code> means <code class="docutils literal notranslate"><span class="pre">2[m^2]</span></code>. To
+square the whole quantity, use <code class="docutils literal notranslate"><span class="pre">(2m)^2</span></code>.</p></li>
+</ul>
+<p>Unit symbols, aliases, and full names are case-sensitive. For example, <code class="docutils literal notranslate"><span class="pre">2Pa</span></code>
+uses pascals, <code class="docutils literal notranslate"><span class="pre">2pA</span></code> uses picoamperes, and <code class="docutils literal notranslate"><span class="pre">2metre</span></code> uses the full name for
+meters. The same names work inside square brackets.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3: </span>Built-in unit names accept US spellings such as <code class="docutils literal notranslate"><span class="pre">meter</span></code>, <code class="docutils literal notranslate"><span class="pre">kilometer</span></code>,
+and <code class="docutils literal notranslate"><span class="pre">liter</span></code>. Most spelled-out names also accept plurals, including
+<code class="docutils literal notranslate"><span class="pre">kilometres</span></code>, <code class="docutils literal notranslate"><span class="pre">kilometers</span></code>, <code class="docutils literal notranslate"><span class="pre">feet</span></code>, and <code class="docutils literal notranslate"><span class="pre">square_inches</span></code>.
+Use them in calculations and conversion targets. For example,
+<code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">meters</span> <span class="pre">+</span> <span class="pre">30</span> <span class="pre">centimeters</span></code> gives <code class="docutils literal notranslate"><span class="pre">2.3</span> <span class="pre">m</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">liters</span> <span class="pre">-&gt;</span> <span class="pre">milliliters</span></code> gives <code class="docutils literal notranslate"><span class="pre">2000</span> <span class="pre">mL</span></code>.
+The Units dock shows plural forms in the <strong>Aliases</strong> column.
+Autocomplete suggests the singular forms and symbols.</p>
+</div>
+<p>Assignments such as <code class="docutils literal notranslate"><span class="pre">mg</span> <span class="pre">=</span> <span class="pre">5</span></code> define variables. When a bare unit name is
+also a variable, SpeedCrunch checks which meaning works in the full
+expression. If both meanings work, it highlights the name. After <code class="docutils literal notranslate"><span class="pre">mg</span> <span class="pre">=</span> <span class="pre">5</span></code>,
+write <code class="docutils literal notranslate"><span class="pre">3[mg]</span></code> for three milligrams or <code class="docutils literal notranslate"><span class="pre">3&#64;mg</span></code> for <code class="docutils literal notranslate"><span class="pre">15</span></code>. A multiplication
+sign before the first name also uses the variable. For example, <code class="docutils literal notranslate"><span class="pre">2*m</span></code>
+multiplies by the variable <code class="docutils literal notranslate"><span class="pre">m</span></code>.</p>
+<p>After <code class="docutils literal notranslate"><span class="pre">mg</span> <span class="pre">=</span> <span class="pre">34</span></code>, both <code class="docutils literal notranslate"><span class="pre">2mg</span> <span class="pre">→</span> <span class="pre">[g]</span></code> and <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">mg</span> <span class="pre">→</span> <span class="pre">g</span></code> give <code class="docutils literal notranslate"><span class="pre">0.002</span> <span class="pre">g</span></code>.
+Only the unit meaning can convert to grams. If you set <code class="docutils literal notranslate"><span class="pre">mg</span> <span class="pre">=</span> <span class="pre">34[g]</span></code>
+instead, both meanings can convert to grams and SpeedCrunch asks you to
+choose one.</p>
+<p>Each name in a compound suffix can be ambiguous. After <code class="docutils literal notranslate"><span class="pre">h</span> <span class="pre">=</span> <span class="pre">2</span></code>, write
+<code class="docutils literal notranslate"><span class="pre">60</span> <span class="pre">km/[h]</span></code> or <code class="docutils literal notranslate"><span class="pre">60[km/h]</span></code> for 60 kilometers per hour. Write
+<code class="docutils literal notranslate"><span class="pre">60</span> <span class="pre">km/&#64;h</span></code> to divide 60 kilometers by the variable, giving 30 kilometers.</p>
+<p>Conversion targets use units, even if a variable has the same name.
+<code class="docutils literal notranslate"><span class="pre">5m</span> <span class="pre">-&gt;</span> <span class="pre">cm</span></code> gives <code class="docutils literal notranslate"><span class="pre">500</span> <span class="pre">cm</span></code> after <code class="docutils literal notranslate"><span class="pre">cm</span> <span class="pre">=</span> <span class="pre">2</span></code>. In <code class="docutils literal notranslate"><span class="pre">1in</span> <span class="pre">in</span> <span class="pre">km</span></code>, the
+first <code class="docutils literal notranslate"><span class="pre">in</span></code> means inches and the second is the conversion operator.
+<code class="docutils literal notranslate"><span class="pre">1in</span> <span class="pre">in</span> <span class="pre">in</span></code> uses inches on both sides. After <code class="docutils literal notranslate"><span class="pre">in</span> <span class="pre">=</span> <span class="pre">5.7</span></code>, the source
+still resolves to inches because the variable has no length unit.
+<code class="docutils literal notranslate"><span class="pre">1[in]</span> <span class="pre">in</span> <span class="pre">in</span></code> makes the source unit explicit. <code class="docutils literal notranslate"><span class="pre">10*in</span> <span class="pre">in</span> <span class="pre">mm</span></code> uses the
+variable and gives a conversion error because the source has no length unit.</p>
+</section>
 <section id="display-policy">
 <h2>Display Policy</h2>
 <p>The formatter prefers meaningful derived units over full SI base expansion when
@@ -235,8 +291,23 @@ you want another expression:</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">[V]</span> <span class="pre">-&gt;</span> <span class="pre">[J/C]</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">10[m]</span> <span class="pre">in</span> <span class="pre">[cm]</span></code></p></li>
 </ul>
-<p>Use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> or the keyword alias <code class="docutils literal notranslate"><span class="pre">in</span></code> for unit conversion.
-The editor displays <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> as <code class="docutils literal notranslate"><span class="pre">→</span></code>.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">→</span></code>, or <code class="docutils literal notranslate"><span class="pre">in</span></code> for unit conversion. The editor replaces
+typed <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> with <code class="docutils literal notranslate"><span class="pre">→</span></code> followed by a space. Enter a bare target or type
+square brackets to make it explicit. You can chain conversions. For
+example, <code class="docutils literal notranslate"><span class="pre">2km</span> <span class="pre">/</span> <span class="pre">h</span> <span class="pre">→</span> <span class="pre">m</span> <span class="pre">/</span> <span class="pre">s</span> <span class="pre">→</span> <span class="pre">km</span> <span class="pre">/</span> <span class="pre">h</span></code> gives <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">km·h⁻¹</span></code>.</p>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 1.3: </span><strong>Breaking change.</strong> Names in conversion targets resolve only as units.
+In earlier versions, a variable could supply the scale if the target
+also contained a recognized unit name. For example, after <code class="docutils literal notranslate"><span class="pre">cm</span> <span class="pre">=</span> <span class="pre">2[m]</span></code>,
+<code class="docutils literal notranslate"><span class="pre">10[m]</span> <span class="pre">-&gt;</span> <span class="pre">cm</span></code> used the variable’s value of 2 meters as the scale.
+It now converts to centimeters and gives <code class="docutils literal notranslate"><span class="pre">1000</span> <span class="pre">cm</span></code>.</p>
+<p>To keep a custom scale, define a user unit with square brackets around
+the name. You can then use that name as a bare conversion target.</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span>[stride] = 2m
+10m -&gt; stride
+= 5 stride</pre></div>
+</div>
+</td></tr></tbody></table></div>
 <p>If no explicit conversion target is requested, SpeedCrunch applies the
 canonicalization/display policy above.</p>
 <section id="fuel-economy-and-consumption">
@@ -561,7 +632,7 @@ Rational mode can show these results as fractions.</p>
 </tbody>
 </table>
 </section>
-<section id="id1">
+<section id="id2">
 <h4>Fuel economy and consumption</h4>
 <table class="docutils align-default">
 <thead>

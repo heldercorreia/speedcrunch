@@ -85,9 +85,11 @@ your own functions can be very useful when you find yourself repeating a similar
 <p><span class="versionmodified added">Added in version 0.12.</span></p>
 </div>
 <p>SpeedCrunch includes a powerful system for units and unit conversions. It provides an extensive list of built-in units and easily allows you to define your own.</p>
-<p>Units are attached to the term on their left using square brackets:</p>
-<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">5</span> <span class="nx">[ft]</span>
-<span class="ge">= 1.524 [m]</span></pre></div>
+<p>Square brackets attach units to the value on their left. See <a class="reference internal" href="../reference/units.html#bare-units"><span class="std std-ref">Bare Units</span></a>
+for how to write units without brackets after a number or a parenthesized
+expression.</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span>5 [ft]
+= 1.524 [m]</pre></div>
 </div>
 </td></tr></tbody></table><p>If the left-hand side is parenthesized, the bracket applies to the whole parenthesized expression:</p>
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="p">(</span><span class="mi">5</span><span class="o">+</span><span class="mi">6</span><span class="p">)</span><span class="nx">[ly]</span>
@@ -124,29 +126,26 @@ to square the whole quantity, or <code class="docutils literal notranslate"><spa
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">60</span><span class="nx">[mi/h]</span>
 <span class="ge">= 26.8224 [m⋅s⁻¹]</span></pre></div>
 </div>
-</td></tr></tbody></table><p>This alone would not be terribly useful. However, it is possible to convert the value to a different unit using the conversion operator <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>
-(<code class="docutils literal notranslate"><span class="pre">in</span></code> can be used as an alias):</p>
-<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">50</span><span class="nx">[yd]</span> <span class="o">+</span> <span class="mi">2</span><span class="nx">[ft]</span> <span class="ow">in</span> <span class="nx">[cm]</span>
-<span class="ge">= 4632.96 [cm]</span>
+</td></tr></tbody></table><p>Use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">→</span></code>, or <code class="docutils literal notranslate"><span class="pre">in</span></code> to convert a value to a different unit.</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span>50[yd] + 2[ft] in [cm]
+= 4632.96 [cm]
 
-<span class="mi">10</span><span class="nx">[kn]</span> <span class="o">-&gt;</span> <span class="nx">[km/h]</span>
-<span class="ge">= 18.52 [km/h]</span></pre></div>
+10[kn] -&gt; [km/h]
+= 18.52 [km/h]</pre></div>
 </div>
 </td></tr></tbody></table><p>Displayed value-unit formatting uses a narrow no-break space (U+202F) between
 the numeric value and the unit block, for example <code class="docutils literal notranslate"><span class="pre">1.23 [m]</span></code>. Input
 accepts unit attachment with or without that separator (for example both
 <code class="docutils literal notranslate"><span class="pre">1[m]</span></code> and <code class="docutils literal notranslate"><span class="pre">1 [m]</span></code>).</p>
-<p>In the result display, final value-with-unit result lines are shown without
-unit brackets (for example <code class="docutils literal notranslate"><span class="pre">1.23 m</span></code>) to improve readability. Interpreted
-and simplified expression lines keep bracketed units (for example <code class="docutils literal notranslate"><span class="pre">→</span> <span class="pre">[m]</span></code>)
-so conversion targets remain explicit. When a result is inserted back into the
-editor (for example by double-clicking), SpeedCrunch uses canonical bracketed
-unit syntax again.</p>
-<p>Note that all built-in unit names are singular and use American English spelling. This is independent of the language selected for SpeedCrunch’s interface.</p>
-<p>As seen in the example above, you can use any SI prefixes such as <code class="docutils literal notranslate"><span class="pre">k</span></code> or <code class="docutils literal notranslate"><span class="pre">c</span></code>.
-They are treated like any other unit, so separate them with a space from the base unit they refer to inside brackets.
+<p>Result lines show values with units without brackets, as in <code class="docutils literal notranslate"><span class="pre">1.23 m</span></code>.
+The interpreted expression also keeps bare units unbracketed. For example,
+<code class="docutils literal notranslate"><span class="pre">(2+3)ug</span></code> is shown as <code class="docutils literal notranslate"><span class="pre">(2</span> <span class="pre">+</span> <span class="pre">3)</span> <span class="pre">µg</span></code>. Brackets stay visible where you
+entered them, as in <code class="docutils literal notranslate"><span class="pre">→</span> <span class="pre">[m]</span></code>. When you insert a result back into the
+editor, for example by double-clicking it, SpeedCrunch uses bracketed units.</p>
+<p>Use the spelling shown in the built-in units list. Unit names are case-sensitive
+and stay the same in every interface language. Write SI prefixes together with
+the unit, as in <code class="docutils literal notranslate"><span class="pre">cm</span></code> or <code class="docutils literal notranslate"><span class="pre">centimetre</span></code>.
 For astronomical distances, <code class="docutils literal notranslate"><span class="pre">pc</span></code> supports positive SI-prefixed forms such as <code class="docutils literal notranslate"><span class="pre">kpc</span></code> and <code class="docutils literal notranslate"><span class="pre">Mpc</span></code>.</p>
-<p>Since units are now explicit in brackets, short identifiers such as <code class="docutils literal notranslate"><span class="pre">a</span></code>, <code class="docutils literal notranslate"><span class="pre">mg</span></code> and <code class="docutils literal notranslate"><span class="pre">l</span></code> are free to use as variable names without conflicting with units.</p>
 </section>
 <section id="information-units-bit-byte">
 <h2>Information units (bit/byte)</h2>
@@ -213,9 +212,9 @@ For instance, if you intend to express the unit ‘newtons per centimeter’, do
 <span class="mf">3.5</span><span class="nx">[au]</span> <span class="ow">in</span> <span class="nx">[earth_radius]</span>
 ≈ <span class="mf">77799.78416790490341753343</span> <span class="nx">[earth_radius]</span></pre></div>
 </div>
-</td></tr></tbody></table><p>Any variable or expression can be used as the right-hand side of a conversion expression:</p>
-<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">10</span><span class="nx">[m]</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="nx">[yd]</span> <span class="o">+</span> <span class="mi">2</span><span class="nx">[ft]</span><span class="p">)</span>
-≈ <span class="mf">6.56167979002624671916 </span><span class="p">(</span><span class="mi">1 </span><span class="n">yd</span> <span class="o">+</span> <span class="mi">2 </span><span class="n">ft</span><span class="p">)</span></pre></div>
+</td></tr></tbody></table><p>Conversion targets can use units and numbers, including a grouped expression.</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-text notranslate"><div class="highlight"><pre><span></span>10[m] in (1[yd] + 2[ft])
+≈ 6.56167979002624671916 (1 yd + 2 ft)</pre></div>
 </div>
 </td></tr></tbody></table><p>Use unit symbols by default (for example <code class="docutils literal notranslate"><span class="pre">m</span></code>, <code class="docutils literal notranslate"><span class="pre">s</span></code>, <code class="docutils literal notranslate"><span class="pre">B</span></code>, <code class="docutils literal notranslate"><span class="pre">b</span></code>). Full
 built-in names are accepted as an alternative input form.</p>

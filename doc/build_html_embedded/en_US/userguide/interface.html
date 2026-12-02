@@ -87,10 +87,10 @@ Additionally, it is possible to delete a variable by selecting it and pressing t
 </li>
 <li><dl class="simple">
 <dt>Units</dt><dd><p>The units widget lists all built-in units. The columns show each unit’s
-name, symbol, and other accepted symbols. Use the <code class="docutils literal notranslate"><span class="pre">Quantity</span></code> selector to
-show only the units of one quantity, such as <code class="docutils literal notranslate"><span class="pre">Length</span></code>. Search by name or
-symbol, or by the unit’s name. Turn on <code class="docutils literal notranslate"><span class="pre">Include</span> <span class="pre">prefixed</span> <span class="pre">units</span></code> to also
-list the prefixed forms of each unit, such as <code class="docutils literal notranslate"><span class="pre">kilometre</span></code> or <code class="docutils literal notranslate"><span class="pre">kibibyte</span></code>.
+name, symbol, and aliases, including US spellings and plural forms. Use the
+<code class="docutils literal notranslate"><span class="pre">Quantity</span></code> selector to show only the units of one quantity, such as
+<code class="docutils literal notranslate"><span class="pre">Length</span></code>. Search by name, symbol, or alias. Turn on <code class="docutils literal notranslate"><span class="pre">Include</span> <span class="pre">prefixed</span> <span class="pre">units</span></code>
+to list the prefixed forms of each unit, such as <code class="docutils literal notranslate"><span class="pre">kilometre</span></code> or <code class="docutils literal notranslate"><span class="pre">kibibyte</span></code>.
 Press <kbd class="kbd docutils literal notranslate">Enter</kbd> or double-click an entry to insert its symbol, for
 example <code class="docutils literal notranslate"><span class="pre">[m]</span></code> for <code class="docutils literal notranslate"><span class="pre">metre</span></code>.</p>
 </dd>
@@ -305,7 +305,8 @@ the app is running still creates an ordinary session.</p>
 <p>Turn off <span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Automatic input adjustments</span>
 to enter text without automatic text adjustments or character restrictions.</p>
 <p>With automatic adjustments enabled, you can subtract a negative number by
-typing <code class="docutils literal notranslate"><span class="pre">3--2</span></code>, which gives <code class="docutils literal notranslate"><span class="pre">5</span></code>. For unit conversion, use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">in</span></code>.</p>
+typing <code class="docutils literal notranslate"><span class="pre">3--2</span></code>, which gives <code class="docutils literal notranslate"><span class="pre">5</span></code>. For unit conversion, use <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">in</span></code>.
+Typing <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> inserts <code class="docutils literal notranslate"><span class="pre">→</span></code> followed by a space.</p>
 <p>The expression editor provides some advanced features:</p>
 <ul>
 <li><dl>
@@ -331,9 +332,19 @@ text follows the cursor, only the opening character is inserted.</p>
 </dd>
 </dl>
 </li>
-<li><dl class="simple">
-<dt>Autocompletion</dt><dd><p>If you start typing a name (e.g. of a variable, function, or unit), a pop-up with matching names will appear below the editor, aligned with the start of
-the name being completed. It appears above the editor when there is insufficient space below and shifts horizontally to stay on screen.
+<li><dl>
+<dt>Autocompletion</dt><dd><p>Type part of a variable, function, or unit name to see suggestions.
+Unit symbols and singular names, including prefixed forms and US spellings,
+are available with or without square brackets and in conversion targets.
+Typing part of a plural also finds the singular unit. For example,
+typing <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">fee</span></code> suggests <code class="docutils literal notranslate"><span class="pre">foot</span></code>.
+Choosing a standalone unit inserts it in square brackets.
+Autocomplete ignores case. With two or more characters, it can match
+anywhere in a name. Names that start with what you typed come first.
+Within each group, suggestions with matching case rank higher.</p>
+<p>The popup appears below the editor, aligned with the start of the name
+being completed. It appears above the editor when there is insufficient
+space below and shifts horizontally to stay on screen.
 The list becomes shorter and scrollable when needed to avoid covering the editor.
 On Wayland with Qt 6.6 or later, the compositor chooses below or above according to the available screen space.
 With older Qt versions on Wayland, the list stays within the application window.

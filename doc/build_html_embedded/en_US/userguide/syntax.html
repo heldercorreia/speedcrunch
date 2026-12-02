@@ -171,7 +171,10 @@ calculations and thus susceptible to rounding errors.</p>
 </div></blockquote>
 <p>Sexagesimal values in SpeedCrunch are angle degrees or time values represented with minutes and seconds.</p>
 <p>When sexagesimal mode is selected in <span class="menuselection">Settings… ‣ Results ‣ Format</span>, dimensionless and time results are displayed as sexagesimal values. All other results are displayed as fixed-point decimal values. Actual sexagesimal math depends on the result. Dimensionless results are handled as degrees with minutes and seconds generated from the decimal part. With time dimension results, base unit is second and the integer part is divided to minutes and hours.</p>
-<p>In input, characters <code class="docutils literal notranslate"><span class="pre">°</span></code> (degree), <code class="docutils literal notranslate"><span class="pre">:</span></code> (colon), <code class="docutils literal notranslate"><span class="pre">′</span></code> (prime) and <code class="docutils literal notranslate"><span class="pre">″</span></code> (double prime) can be used for entering sexagesimal values. Degree sign <code class="docutils literal notranslate"><span class="pre">°</span></code> separates degrees and minutes. First colon character <code class="docutils literal notranslate"><span class="pre">:</span></code> separates hours and minutes. Prime <code class="docutils literal notranslate"><span class="pre">′</span></code> or second colon character <code class="docutils literal notranslate"><span class="pre">:</span></code> separates minutes and seconds. Additionally, postfix double prime <code class="docutils literal notranslate"><span class="pre">″</span></code> can be used as an arc second unit. ASCII single quote <code class="docutils literal notranslate"><span class="pre">'</span></code> and double quote <code class="docutils literal notranslate"><span class="pre">&quot;</span></code> are accepted as aliases and are normalized to <code class="docutils literal notranslate"><span class="pre">′</span></code> and <code class="docutils literal notranslate"><span class="pre">″</span></code> on editor insertion/paste. Because the degree sign is difficult to produce from keyboard, at sign <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> is automatically converted to it.</p>
+<p>In input, characters <code class="docutils literal notranslate"><span class="pre">°</span></code> (degree), <code class="docutils literal notranslate"><span class="pre">:</span></code> (colon), <code class="docutils literal notranslate"><span class="pre">′</span></code> (prime) and <code class="docutils literal notranslate"><span class="pre">″</span></code> (double prime) can be used for entering sexagesimal values. Degree sign <code class="docutils literal notranslate"><span class="pre">°</span></code> separates degrees and minutes. First colon character <code class="docutils literal notranslate"><span class="pre">:</span></code> separates hours and minutes. Prime <code class="docutils literal notranslate"><span class="pre">′</span></code> or second colon character <code class="docutils literal notranslate"><span class="pre">:</span></code> separates minutes and seconds. Additionally, postfix double prime <code class="docutils literal notranslate"><span class="pre">″</span></code> can be used as an arc second unit. ASCII single quote <code class="docutils literal notranslate"><span class="pre">'</span></code> and double quote <code class="docutils literal notranslate"><span class="pre">&quot;</span></code> are accepted as aliases and are normalized to <code class="docutils literal notranslate"><span class="pre">′</span></code> and <code class="docutils literal notranslate"><span class="pre">″</span></code> on editor insertion/paste.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">°</span></code> or <code class="docutils literal notranslate"><span class="pre">º</span></code> to enter degrees. Inside a unit bracket, typing <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>
+also enters <code class="docutils literal notranslate"><span class="pre">°</span></code>. Outside brackets, <code class="docutils literal notranslate"><span class="pre">&#64;name</span></code> is an explicit variable
+reference. See <a class="reference internal" href="../reference/units.html#bare-units"><span class="std std-ref">Bare Units</span></a>.</p>
 <p>Amount of minutes or seconds is not limited to values below 60. It is possible to input time 90 minutes after noon:</p>
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">12</span><span class="o">:</span><span class="mi">90</span>
 <span class="ge">= 13:30:00</span></pre></div>
@@ -521,17 +524,17 @@ and <a class="reference internal" href="../reference/integer.html#sc.shr" title=
 </td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0b10</span> <span class="pre">|</span> <span class="pre">0b01</span> <span class="pre">=</span> <span class="pre">0b11</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">in</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">-&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">→</span></code>, <code class="docutils literal notranslate"><span class="pre">in</span></code></p></td>
 <td><dl class="simple">
-<dt><strong>Unit conversion</strong></dt><dd><p>Convert the operand into the given
-unit. Both forms are equivalent. See
+<dt><strong>Unit conversion</strong></dt><dd><p>Convert the operand to the given unit.
+All three forms are equivalent. See
 <a class="reference internal" href="advanced.html#units"><span class="std std-ref">Units</span></a> for more information.</p>
 </dd>
 </dl>
 </td>
-<td><p><code class="docutils literal notranslate"><span class="pre">10[m]</span> <span class="pre">in</span> <span class="pre">[mi]</span></code></p>
-<p><code class="docutils literal notranslate"><span class="pre">10[m]</span> <span class="pre">-&gt;</span> <span class="pre">[mi]</span></code></p>
-</td>
+<td><p><code class="docutils literal notranslate"><span class="pre">10[m]</span> <span class="pre">in</span> <span class="pre">[mi]</span></code>
+<code class="docutils literal notranslate"><span class="pre">10m</span> <span class="pre">→</span> <span class="pre">mi</span></code>
+<code class="docutils literal notranslate"><span class="pre">10[m]</span> <span class="pre">-&gt;</span> <span class="pre">[mi]</span></code></p></td>
 </tr>
 </tbody>
 </table>
