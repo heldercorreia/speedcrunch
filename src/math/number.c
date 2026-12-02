@@ -363,19 +363,22 @@ bc_is_near_zero (bc_num num, int scale)
 }
 
 #if CHAR_BIT == 8
-/* Decimal carry runs from the low byte to the high byte of a word. */
 static uint64_t
-decimal_word_order (uint64_t word)
+reverse_decimal_bytes (uint64_t word)
 {
-  const uint64_t one = 1;
-  if (*(const unsigned char *)&one == 0)
-    return word;
-
   const uint64_t bytes = UINT64_C (0x00ff00ff00ff00ff);
   const uint64_t pairs = UINT64_C (0x0000ffff0000ffff);
   word = ((word & bytes) << 8) | ((word >> 8) & bytes);
   word = ((word & pairs) << 16) | ((word >> 16) & pairs);
   return (word << 32) | (word >> 32);
+}
+
+/* Decimal carry runs from the low byte to the high byte of a word. */
+static uint64_t
+decimal_word_order (uint64_t word)
+{
+  const uint64_t one = 1;
+  return *(const unsigned char *)&one == 0 ? word : reverse_decimal_bytes (word);
 }
 
 static int
@@ -661,15 +664,27 @@ enum
 };
 
 static uint32_t
-pack_four_decimal_digits (const char *digits)
-{
-  return (digits[0] * 10 + digits[1]) * 100 + digits[2] * 10 + digits[3];
-}
-
-static uint32_t
 pack_full_decimal_block (const char *digits)
 {
-  return pack_four_decimal_digits (digits) * 10000 + pack_four_decimal_digits (digits + 4);
+#if CHAR_BIT == 8
+  const uint64_t one = 1;
+  uint64_t bytes;
+  memcpy (&bytes, digits, sizeof(bytes));
+  if (*(const unsigned char *)&one == 0)
+    bytes = reverse_decimal_bytes (bytes);
+
+  /* Each byte holds two adjacent digits as a value from 0 to 99. */
+  const uint64_t pairs = bytes * 10 + (bytes >> 8);
+  const uint64_t mask = UINT64_C (0x000000ff000000ff);
+  /* Place the four pairs at their decimal positions in the high word. */
+  const uint64_t even = (pairs & mask) * ((UINT64_C (1000000) << 32) + 100);
+  const uint64_t odd = ((pairs >> 16) & mask) * ((UINT64_C (10000) << 32) + 1);
+  return (uint32_t)((even + odd) >> 32);
+#else
+  const uint32_t high = (digits[0] * 10 + digits[1]) * 100 + digits[2] * 10 + digits[3];
+  const uint32_t low = (digits[4] * 10 + digits[5]) * 100 + digits[6] * 10 + digits[7];
+  return high * 10000 + low;
+#endif
 }
 
 static uint32_t
@@ -1021,38 +1036,75 @@ _bc_rec_mul (bc_num u, int ulen, bc_num v, int vlen, bc_num *prod,
 _Static_assert (UINT64_MAX / DECIMAL_BLOCK_BASE / DECIMAL_BLOCK_BASE >= MAX_PACKED_BLOCKS,
                 "packed multiplication must fit in uint64_t");
 
-static bc_num
-multiply_packed (const bc_struct *n1, int n1len, const bc_struct *n2, int n2len)
+static void
+square_packed_blocks (uint32_t *product, const uint32_t *blocks, int length)
 {
-  uint32_t left[MAX_PACKED_BLOCKS];
-  uint32_t right_storage[MAX_PACKED_BLOCKS];
-  uint32_t product[2 * MAX_PACKED_BLOCKS];
-  const int left_blocks = pack_decimal_blocks (left, n1->n_value, n1len, n1len);
-  const uint32_t *right = left;
-  int right_blocks = left_blocks;
-  if (n1 != n2)
-    {
-      right = right_storage;
-      right_blocks = pack_decimal_blocks (right_storage, n2->n_value, n2len, n2len);
-    }
-
-  const int product_blocks = left_blocks + right_blocks;
   uint64_t carry = 0;
-  for (int diagonal = product_blocks - 2; diagonal >= 0; --diagonal)
+  for (int diagonal = 2 * length - 2; diagonal >= 0; --diagonal)
     {
-      const int first = MAX (0, diagonal - right_blocks + 1);
-      const int last = MIN (diagonal, left_blocks - 1);
-      uint64_t sum = carry;
-      for (int i = first; i <= last; ++i)
-        sum += (uint64_t)left[i] * right[diagonal - i];
+      const int first = MAX (0, diagonal - length + 1);
+      const int middle = (diagonal + 1) / 2;
+      /* Compute each pair of different blocks once and count it twice. */
+      uint64_t cross = 0;
+      for (int i = first; i < middle; ++i)
+        cross += (uint64_t)blocks[i] * blocks[diagonal - i];
+      uint64_t sum = carry + 2 * cross;
+      if (diagonal % 2 == 0)
+        sum += (uint64_t)blocks[middle] * blocks[middle];
       product[diagonal + 1] = (uint32_t)(sum % DECIMAL_BLOCK_BASE);
       carry = sum / DECIMAL_BLOCK_BASE;
     }
   product[0] = (uint32_t)carry;
+}
 
-  /* Keep the full product so the caller can apply its usual scale. */
-  bc_num result = bc_new_num (n1len + n2len + 1, 0);
-  unpack_decimal_blocks (result->n_value, result->n_len, product, product_blocks);
+static bc_num
+multiply_packed (const bc_struct *n1, int n1len, const bc_struct *n2, int n2len,
+                 int discarded_digits)
+{
+  uint32_t left[MAX_PACKED_BLOCKS];
+  uint32_t product[2 * MAX_PACKED_BLOCKS];
+  const int left_blocks = pack_decimal_blocks (left, n1->n_value, n1len, n1len);
+  int product_blocks;
+  if (n1 == n2)
+    {
+      product_blocks = 2 * left_blocks;
+      square_packed_blocks (product, left, left_blocks);
+    }
+  else
+    {
+      uint32_t right[MAX_PACKED_BLOCKS];
+      const int right_blocks = pack_decimal_blocks (right, n2->n_value, n2len, n2len);
+      product_blocks = left_blocks + right_blocks;
+      uint64_t carry = 0;
+      for (int diagonal = product_blocks - 2; diagonal >= 0; --diagonal)
+        {
+          const int first = MAX (0, diagonal - right_blocks + 1);
+          const int last = MIN (diagonal, left_blocks - 1);
+          uint64_t sum = carry;
+          for (int i = first; i <= last; ++i)
+            sum += (uint64_t)left[i] * right[diagonal - i];
+          product[diagonal + 1] = (uint32_t)(sum % DECIMAL_BLOCK_BASE);
+          carry = sum / DECIMAL_BLOCK_BASE;
+        }
+      product[0] = (uint32_t)carry;
+    }
+
+  /* Use every block for carry, and unpack only the digits the caller keeps. */
+  const int output_length = n1len + n2len + 1 - discarded_digits;
+  const int kept_blocks = product_blocks - discarded_digits / DECIMAL_BLOCK_DIGITS;
+  const int partial_digits = discarded_digits % DECIMAL_BLOCK_DIGITS;
+  bc_num result = bc_new_num (output_length, 0);
+  if (partial_digits == 0)
+    unpack_decimal_blocks (result->n_value, output_length, product, kept_blocks);
+  else
+    {
+      const int tail_digits = DECIMAL_BLOCK_DIGITS - partial_digits;
+      const int leading_digits = output_length - tail_digits;
+      char tail[DECIMAL_BLOCK_DIGITS];
+      unpack_full_decimal_block (tail, product[kept_blocks - 1]);
+      memcpy (result->n_value + leading_digits, tail, tail_digits);
+      unpack_decimal_blocks (result->n_value, leading_digits, product, kept_blocks - 1);
+    }
   return result;
 }
 
@@ -1077,7 +1129,7 @@ bc_multiply (bc_num n1, bc_num n2, bc_num *prod, int scale)
   /* Do the multiply */
   if (len1 > DECIMAL_BLOCK_DIGITS && len2 > DECIMAL_BLOCK_DIGITS
       && len1 <= MAX_PACKED_DIGITS && len2 <= MAX_PACKED_DIGITS)
-    pval = multiply_packed (n1, len1, n2, len2);
+    pval = multiply_packed (n1, len1, n2, len2, full_scale - prod_scale);
   else
     _bc_rec_mul (n1, len1, n2, len2, &pval, full_scale);
 
