@@ -32,6 +32,7 @@ foreach(category IN ITEMS
         printsupport styles tls networkinformation imageformats iconengines platforminputcontexts)
     file(GLOB category_plugins RELATIVE "${qt_plugins_dir}" "${qt_plugins_dir}/${category}/*.dylib")
     list(FILTER category_plugins EXCLUDE REGEX "_debug\\.dylib$")
+    list(FILTER category_plugins EXCLUDE REGEX "/libqsvg(icon)?\\.dylib$")
     list(APPEND plugins ${category_plugins})
 endforeach()
 foreach(plugin IN LISTS plugins)

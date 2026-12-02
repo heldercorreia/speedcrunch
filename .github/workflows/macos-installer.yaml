@@ -40,10 +40,10 @@ jobs:
           # aqtinstall 3.3.0 does not support Qt 6.12's repository layout.
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7'
           cache: 'true'
-          cache-key-prefix: macos-15-arm64-qt-packaging-v1
+          cache-key-prefix: macos-15-arm64-qt-packaging-v2
           modules: 'qtimageformats'
           source: 'true'
-          src-archives: 'qtbase qtsvg qtimageformats'
+          src-archives: 'qtbase qtimageformats'
 
       - name: Verify toolchain
         run: |
@@ -103,7 +103,6 @@ jobs:
             Contents/Resources/Licenses/README.txt \
             Contents/Resources/Licenses/SpeedCrunch-GPL-2.0.txt \
             Contents/Resources/Licenses/Qt/qtbase/qtbase-6.12.0.spdx \
-            Contents/Resources/Licenses/Qt/qtsvg/qtsvg-6.12.0.spdx \
             Contents/Resources/Licenses/Qt/qtimageformats/qtimageformats-6.12.0.spdx; do
             test -f "$app/$file" || { echo "Missing bundled file: $file" >&2; exit 1; }
           done

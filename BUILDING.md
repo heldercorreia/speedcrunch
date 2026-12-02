@@ -289,9 +289,8 @@ looks for them in the `Src` directory beside the selected desktop kit. For
 another location, set `-DSPEEDCRUNCH_QT_SOURCE_DIR=/path/to/qt/sources`.
 
 The SDK must include the `sbom/<module>-<version>.spdx` file for `qtbase`.
-macOS also requires `qtsvg` and `qtimageformats`. Windows includes
-notices for those optional modules when their SPDX files are present in the
-selected kit, covering plugins added by `windeployqt` as well. These files are
+macOS also requires `qtimageformats`. Windows includes its notices when the
+matching SPDX file is present in the selected kit. These files are
 available in recent official Qt kits. With license installation enabled,
 installation and packaging stop if the required license texts, versions or
 notices are missing. Ordinary application builds do not need these files.
