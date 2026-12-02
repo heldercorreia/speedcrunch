@@ -108,8 +108,9 @@ acquire_number (int length, int scale)
   return storage;
 }
 
-bc_num
-bc_new_num (int length, int scale)
+/* The caller fills the digits after allocation. */
+static bc_num
+allocate_digit_buffer (int length, int scale)
 {
   bc_storage *storage = acquire_number (length, scale);
   bc_num number = &storage->number;
@@ -118,7 +119,14 @@ bc_new_num (int length, int scale)
   number->n_ptr = bytes <= sizeof(storage->digits) ? storage->digits : malloc (bytes);
   if (number->n_ptr == NULL) bc_out_of_memory ();
   number->n_value = number->n_ptr;
-  memset (number->n_ptr, 0, digits);
+  return number;
+}
+
+bc_num
+bc_new_num (int length, int scale)
+{
+  bc_num number = allocate_digit_buffer (length, scale);
+  memset (number->n_value, 0, length + scale);
   return number;
 }
 
@@ -398,6 +406,22 @@ add_decimal_word (char *out, const char *left, const char *right, int carry)
   memcpy (out, &digits, sizeof(digits));
   return (biased >> 63) == 0;
 }
+
+static int
+subtract_decimal_word (char *out, const char *left, const char *right, int borrow)
+{
+  uint64_t a, b;
+  memcpy (&a, left, sizeof(a));
+  memcpy (&b, right, sizeof(b));
+
+  /* A byte that borrows wraps at 256. Adjust it to wrap at 10. */
+  const uint64_t ones = UINT64_C (0x0101010101010101);
+  const uint64_t difference = decimal_word_order (a) - decimal_word_order (b) - borrow;
+  const uint64_t correction = ((difference >> 7) & ones) * (256 - BASE);
+  const uint64_t digits = decimal_word_order (difference - correction);
+  memcpy (out, &digits, sizeof(digits));
+  return (int)(difference >> 63);
+}
 #endif
 
 
@@ -411,10 +435,12 @@ _bc_do_add (bc_num n1, bc_num n2, int scale_min)
   const int scale = MAX (n1->n_scale, n2->n_scale);
   const int common_scale = MIN (n1->n_scale, n2->n_scale);
   const int digits = MAX (n1->n_len, n2->n_len) + 1;
-  bc_num sum = bc_new_num (digits, MAX (scale, scale_min));
+  bc_num sum = allocate_digit_buffer (digits, MAX (scale, scale_min));
   const char *left = n1->n_value + (n1->n_len + common_scale);
   const char *right = n2->n_value + (n2->n_len + common_scale);
   char *out = sum->n_value + digits + scale;
+  if (scale_min > scale)
+    memset (out, 0, scale_min - scale);
 
   /* The longer fraction ends in digits that can be copied directly. */
   const int tail = scale - common_scale;
@@ -470,92 +496,76 @@ _bc_do_add (bc_num n1, bc_num n2, int scale_min)
 static bc_num
 _bc_do_sub (bc_num n1, bc_num n2, int scale_min)
 {
-  bc_num diff;
-  int diff_scale, diff_len;
-  int min_scale, min_len;
-  char *n1ptr, *n2ptr, *diffptr;
-  int borrow, count, val;
+  const int scale = MAX (n1->n_scale, n2->n_scale);
+  const int common_scale = MIN (n1->n_scale, n2->n_scale);
+  const int digits = n1->n_len;
+  bc_num diff = allocate_digit_buffer (digits, MAX (scale, scale_min));
+  const char *left = n1->n_value + n1->n_len + common_scale;
+  const char *right = n2->n_value + n2->n_len + common_scale;
+  char *out = diff->n_value + digits + scale;
+  if (scale_min > scale)
+    memset (out, 0, scale_min - scale);
 
-  /* Allocate temporary storage. */
-  diff_len = MAX (n1->n_len, n2->n_len);
-  diff_scale = MAX (n1->n_scale, n2->n_scale);
-  min_len = MIN  (n1->n_len, n2->n_len);
-  min_scale = MIN (n1->n_scale, n2->n_scale);
-  diff = bc_new_num (diff_len, MAX(diff_scale, scale_min));
-
-  /* Zero extra digits made by scale_min. */
-  if (scale_min > diff_scale)
+  /* Only the longer fraction contributes to its trailing digits. */
+  const int tail = scale - common_scale;
+  int borrow = 0;
+#if CHAR_BIT == 8
+  const int word_digits = sizeof(uint64_t);
+#endif
+  if (n1->n_scale > common_scale)
     {
-      diffptr = (char *) (diff->n_value + diff_len + diff_scale);
-      for (count = scale_min - diff_scale; count > 0; count--)
-	*diffptr++ = 0;
+      out -= tail;
+      memcpy (out, left, tail);
+    }
+  else if (tail > 0)
+    {
+      out -= tail;
+      int i = tail;
+#if CHAR_BIT == 8
+      const char zero[sizeof(uint64_t)] = {0};
+      while (i >= word_digits)
+        {
+          i -= word_digits;
+          borrow = subtract_decimal_word (out + i, zero, right + i, borrow);
+        }
+#endif
+      for (--i; i >= 0; --i)
+        {
+          const int value = -right[i] - borrow;
+          borrow = value < 0;
+          out[i] = (char)(value + borrow * BASE);
+        }
     }
 
-  /* Initialize the subtract. */
-  n1ptr = (char *) (n1->n_value + n1->n_len + n1->n_scale -1);
-  n2ptr = (char *) (n2->n_value + n2->n_len + n2->n_scale -1);
-  diffptr = (char *) (diff->n_value + diff_len + diff_scale -1);
-
-  /* Subtract the numbers. */
-  borrow = 0;
-
-  /* Take care of the longer scaled number. */
-  if (n1->n_scale != min_scale)
+  int overlap = n2->n_len + common_scale;
+#if CHAR_BIT == 8
+  for (; overlap >= word_digits; overlap -= word_digits)
     {
-      /* n1 has the longer scale */
-      for (count = n1->n_scale - min_scale; count > 0; count--)
-	*diffptr-- = *n1ptr--;
+      left -= word_digits;
+      right -= word_digits;
+      out -= word_digits;
+      borrow = subtract_decimal_word (out, left, right, borrow);
     }
-  else
+#endif
+  for (; overlap > 0; --overlap)
     {
-      /* n2 has the longer scale */
-      for (count = n2->n_scale - min_scale; count > 0; count--)
-	{
-	  val = - *n2ptr-- - borrow;
-	  if (val < 0)
-	    {
-	      val += BASE;
-	      borrow = 1;
-	    }
-	  else
-	    borrow = 0;
-	  *diffptr-- = (char)val;
-	}
+      const int value = *--left - *--right - borrow;
+      borrow = value < 0;
+      *--out = (char)(value + borrow * BASE);
     }
 
-  /* Now do the equal length scale and integer parts. */
-
-  for (count = 0; count < min_len + min_scale; count++)
+  /* Propagate the borrow, then copy the rest of the longer integer part. */
+  int remaining = n1->n_len - n2->n_len;
+  while (borrow && remaining > 0)
     {
-      val = *n1ptr-- - *n2ptr-- - borrow;
-      if (val < 0)
-	{
-	  val += BASE;
-	  borrow = 1;
-	}
-      else
-	borrow = 0;
-      *diffptr-- = (char)val;
+      const int value = *--left - borrow;
+      borrow = value < 0;
+      *--out = (char)(value + borrow * BASE);
+      --remaining;
     }
+  if (remaining > 0)
+    memcpy (out - remaining, left - remaining, remaining);
 
-  /* If n1 has more digits then n2, we now do that subtract. */
-  if (diff_len != min_len)
-    {
-      for (count = diff_len - min_len; count > 0; count--)
-	{
-	  val = *n1ptr-- - borrow;
-	  if (val < 0)
-	    {
-	      val += BASE;
-	      borrow = 1;
-	    }
-	  else
-	    borrow = 0;
-	  *diffptr-- = (char)val;
-	}
-    }
-
-  /* Clean up and return. */
   _bc_rm_leading_zeros (diff);
   return diff;
 }
@@ -593,7 +603,6 @@ bc_sub (bc_num n1, bc_num n2, bc_num *result, int scale_min)
 	  /* They are equal! return zero! */
 	  res_scale = MAX (scale_min, MAX(n1->n_scale, n2->n_scale));
 	  diff = bc_new_num (1, res_scale);
-	  memset (diff->n_value, 0, res_scale+1);
 	  break;
 	case  1:
 	  /* n2 is less than n1, subtract n2 from n1. */
@@ -640,7 +649,6 @@ bc_add (bc_num n1, bc_num n2, bc_num *result, int scale_min)
 	  /* They are equal! return zero with the correct scale! */
 	  res_scale = MAX (scale_min, MAX(n1->n_scale, n2->n_scale));
 	  sum = bc_new_num (1, res_scale);
-	  memset (sum->n_value, 0, res_scale+1);
 	  break;
 	case  1:
 	  /* n2 is less than n1, subtract n2 from n1. */
@@ -755,7 +763,7 @@ unpack_full_decimal_block (char *digits, uint32_t block)
   unpack_four_decimal_digits (digits + 4, block % 10000);
 }
 
-/* Copy the low blocks to the right of a zero-filled digit buffer. */
+/* Copy the low blocks and fill any leading digits with zeros. */
 static void
 unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int count)
 {
@@ -765,8 +773,13 @@ unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int cou
       length -= DECIMAL_BLOCK_DIGITS;
       unpack_full_decimal_block (digits + length, block);
     }
-  if (count > 0 && length > 0)
+  if (length > 0)
     {
+      if (count == 0)
+        {
+          memset (digits, 0, length);
+          return;
+        }
       uint32_t block = blocks[count - 1];
       for (; length >= 2; block /= 100)
         {
@@ -1093,7 +1106,7 @@ multiply_packed (const bc_struct *n1, int n1len, const bc_struct *n2, int n2len,
   const int output_length = n1len + n2len + 1 - discarded_digits;
   const int kept_blocks = product_blocks - discarded_digits / DECIMAL_BLOCK_DIGITS;
   const int partial_digits = discarded_digits % DECIMAL_BLOCK_DIGITS;
-  bc_num result = bc_new_num (output_length, 0);
+  bc_num result = allocate_digit_buffer (output_length, 0);
   if (partial_digits == 0)
     unpack_decimal_blocks (result->n_value, output_length, product, kept_blocks);
   else
@@ -1288,7 +1301,7 @@ divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_d
     }
 
   const int integer_digits = MAX (1, dividend->n_len - divisor->n_len + 1);
-  bc_num result = bc_new_num (integer_digits, scale);
+  bc_num result = allocate_digit_buffer (integer_digits, scale);
   unpack_decimal_blocks (result->n_value, integer_digits + scale, numerator, quotient_blocks);
   return result;
 }
