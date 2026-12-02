@@ -1054,7 +1054,7 @@ bc_multiply (bc_num n1, bc_num n2, bc_num *prod, int scale)
   prod_scale = MIN(full_scale,MAX(scale,MAX(n1->n_scale,n2->n_scale)));
 
   /* Do the multiply */
-  if (len1 >= 4 * DECIMAL_BLOCK_DIGITS && len2 >= 4 * DECIMAL_BLOCK_DIGITS
+  if (len1 > DECIMAL_BLOCK_DIGITS && len2 > DECIMAL_BLOCK_DIGITS
       && len1 <= MAX_PACKED_DIGITS && len2 <= MAX_PACKED_DIGITS)
     pval = multiply_packed (n1, len1, n2, len2);
   else
