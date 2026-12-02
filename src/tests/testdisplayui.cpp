@@ -889,13 +889,19 @@ void TestDisplayUi::spaced_conversion_arrows_preserve_tokens()
         const Tokens actual = evaluator->scan(QStringLiteral("1[metre]%1[centimetre]").arg(arrow));
         QVERIFY(actual.valid());
         QCOMPARE(actual.size(), expected.size());
+        qsizetype sourceOffset = 0;
         for (int i = 0; i < actual.size(); ++i) {
-            QCOMPARE(actual.at(i).type(), expected.at(i).type());
-            QCOMPARE(actual.at(i).text(), expected.at(i).text());
-            QCOMPARE(actual.at(i).pos(), expected.at(i).pos());
-            QCOMPARE(actual.at(i).size(), expected.at(i).size());
-            if (actual.at(i).isOperator())
-                QCOMPARE(actual.at(i).asOperator(), expected.at(i).asOperator());
+            const Token& token = actual.at(i);
+            const Token& expectedToken = expected.at(i);
+            const qsizetype sourceLength = expectedToken.asOperator() == Token::UnitConversion
+                ? arrow.size() : expectedToken.size();
+            QCOMPARE(token.type(), expectedToken.type());
+            QCOMPARE(token.text(), expectedToken.text());
+            QCOMPARE(token.pos(), expectedToken.pos() + sourceOffset);
+            QCOMPARE(token.size(), sourceLength);
+            if (token.isOperator())
+                QCOMPARE(token.asOperator(), expectedToken.asOperator());
+            sourceOffset += sourceLength - expectedToken.size();
         }
     }
 }

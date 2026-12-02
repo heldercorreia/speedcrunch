@@ -187,12 +187,12 @@ void TestKeypadUi::classic_keypad_boundary_restores_nested_panes()
     restored.resize(1000, 900);
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QTRY_COMPARE(restored.findChildren<ResultDisplay*>().size(), 3);
     QCoreApplication::processEvents();
     Keypad* keypad = restored.findChild<Keypad*>();
     QVERIFY(keypad);
     const int keypadTop = keypad->parentWidget()->mapToGlobal(QPoint()).y();
     const auto displays = restored.findChildren<ResultDisplay*>();
-    QCOMPARE(displays.size(), 3);
     QVERIFY(restored.findChildren<QWidget*>(QStringLiteral("ClassicKeypadSeparator")).isEmpty());
     int borderingCount = 0;
     for (ResultDisplay* display : displays) {
