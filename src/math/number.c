@@ -640,6 +640,12 @@ pack_four_decimal_digits (const char *digits)
 }
 
 static uint32_t
+pack_full_decimal_block (const char *digits)
+{
+  return pack_four_decimal_digits (digits) * 10000 + pack_four_decimal_digits (digits + 4);
+}
+
+static uint32_t
 pack_partial_decimal_block (const char *digits, int length, int width)
 {
   uint32_t block = 0;
@@ -665,8 +671,7 @@ pack_decimal_blocks (uint32_t *blocks, const char *digits, int length, int padde
       pos = first_width;
     }
   for (; pos + DECIMAL_BLOCK_DIGITS <= available; pos += DECIMAL_BLOCK_DIGITS)
-    blocks[index++] = pack_four_decimal_digits (digits + pos) * 10000
-                      + pack_four_decimal_digits (digits + pos + 4);
+    blocks[index++] = pack_full_decimal_block (digits + pos);
   if (pos < available)
     blocks[index++] = pack_partial_decimal_block (digits + pos, available - pos, DECIMAL_BLOCK_DIGITS);
   if (index < count)
@@ -685,6 +690,13 @@ unpack_four_decimal_digits (char *digits, uint32_t value)
   digits[3] = (char)(low % 10);
 }
 
+static void
+unpack_full_decimal_block (char *digits, uint32_t block)
+{
+  unpack_four_decimal_digits (digits, block / 10000);
+  unpack_four_decimal_digits (digits + 4, block % 10000);
+}
+
 /* Copy the low blocks to the right of a zero-filled digit buffer. */
 static void
 unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int count)
@@ -693,8 +705,7 @@ unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int cou
     {
       const uint32_t block = blocks[--count];
       length -= DECIMAL_BLOCK_DIGITS;
-      unpack_four_decimal_digits (digits + length, block / 10000);
-      unpack_four_decimal_digits (digits + length + 4, block % 10000);
+      unpack_full_decimal_block (digits + length, block);
     }
   if (count > 0 && length > 0)
     {
@@ -739,6 +750,28 @@ new_sub_num (int length, int scale, char *value)
 }
 
 static void
+multiply_by_decimal_block (const char *digits, int length, uint32_t factor,
+                           char *result, int result_length)
+{
+  /* Leave room at the front for the extra digits from the factor. */
+  const int offset = result_length - length;
+  uint64_t carry = 0;
+  while (length >= DECIMAL_BLOCK_DIGITS)
+    {
+      length -= DECIMAL_BLOCK_DIGITS;
+      const uint64_t product = (uint64_t)pack_full_decimal_block (digits + length) * factor + carry;
+      unpack_full_decimal_block (result + offset + length, (uint32_t)(product % DECIMAL_BLOCK_BASE));
+      carry = product / DECIMAL_BLOCK_BASE;
+    }
+
+  /* The partial block and final carry produce at most two blocks. */
+  const uint64_t leading = (uint64_t)pack_partial_decimal_block (digits, length, length) * factor + carry;
+  const uint32_t blocks[] = { (uint32_t)(leading / DECIMAL_BLOCK_BASE),
+                              (uint32_t)(leading % DECIMAL_BLOCK_BASE) };
+  unpack_decimal_blocks (result, offset + length, blocks, 2);
+}
+
+static void
 _bc_simp_mul (bc_num n1, int n1len, bc_num n2, int n2len, bc_num *prod,
               int full_scale)
 {
@@ -750,6 +783,18 @@ _bc_simp_mul (bc_num n1, int n1len, bc_num n2, int n2len, bc_num *prod,
   (void)full_scale;
 
   *prod = bc_new_num (prodlen, 0);
+
+  const int short_length = MIN (n1len, n2len);
+  const int long_length = MAX (n1len, n2len);
+  if (short_length > 0 && short_length <= DECIMAL_BLOCK_DIGITS
+      && long_length >= 2 * DECIMAL_BLOCK_DIGITS)
+    {
+      const char *short_digits = n1len < n2len ? n1->n_value : n2->n_value;
+      const char *long_digits = n1len < n2len ? n2->n_value : n1->n_value;
+      const uint32_t factor = pack_partial_decimal_block (short_digits, short_length, short_length);
+      multiply_by_decimal_block (long_digits, long_length, factor, (*prod)->n_value, prodlen);
+      return;
+    }
 
   n1end = (char *) (n1->n_value + n1len - 1);
   n2end = (char *) (n2->n_value + n2len - 1);
