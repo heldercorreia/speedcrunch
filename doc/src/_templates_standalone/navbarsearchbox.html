@@ -1,9 +1,0 @@
-{#- Search field for the manual, in the top bar. #}
-{%- if pagename != "search" %}
-<form class="site-search" action="{{ pathto('search') }}" method="get" role="search">
-  <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-  <input type="search" name="q" placeholder="{{ _('Search')|e }}" aria-label="{{ _('Search the manual')|e }}">
-  <input type="hidden" name="check_keywords" value="yes">
-  <input type="hidden" name="area" value="default">
-</form>
-{%- endif %}

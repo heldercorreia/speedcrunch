@@ -27,11 +27,6 @@ file_filter = locale/<lang>/LC_MESSAGES/reference.po
 source_file = locale/pot/reference.pot
 source_lang = en
 
-[test-439.sphinx]
-file_filter = locale/<lang>/LC_MESSAGES/sphinx.po
-source_file = locale/pot/sphinx.pot
-source_lang = en
-
 [test-439.userguide]
 file_filter = locale/<lang>/LC_MESSAGES/userguide.po
 source_file = locale/pot/userguide.pot

@@ -10,12 +10,11 @@ update-prebuilt-manual: build-bundled
 	rm -rf ../build_html_embedded
 	cp -r _build-bundled ../build_html_embedded
 
-update-translations: locale/pot
+update-translations:
+	$(SPHINX_BUILD) -b gettext . locale/pot
+	$(PYGETTEXT) -d extra-doc-strings -p locale/pot extensions/*.py
 	$(SPHINX_INTL) update
 	$(SPHINX_INTL) update-txconfig-resources
-
-build-html: \
-	_build-html/en_US
 
 build-bundled:
 	rm -rf _build-bundled
@@ -25,11 +24,4 @@ build-bundled:
 	done
 	$(PYTHON) extensions/sc_manual_indexes.py _build-bundled $(MANUAL_LANGUAGES)
 
-_build-html/%:
-	$(SPHINX_BUILD) -b html -Dlanguage=$* . $@
-
-locale/pot:
-	$(SPHINX_BUILD) -b gettext . $@
-	$(PYGETTEXT) -d extra-doc-strings -p $@ extensions/*.py
-
-.PHONY: default update-prebuilt-manual update-translations build-bundled build-html
+.PHONY: default update-prebuilt-manual update-translations build-bundled

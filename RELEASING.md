@@ -53,8 +53,9 @@ releases there.
   sources or HTML templates, not generated HTML. Automated assistants must not
   run repository scripts or modify `doc/build_html_embedded/`.
 - [ ] Prepare the new release section in
-  `doc/src/_templates_standalone/download.html`. Put it above older releases,
-  keep older downloads accessible, and include the release notes and credits.
+  `speedcrunch-website-source/_templates_standalone/download.html`. Put it above
+  older releases, keep earlier downloads available, and include the release
+  notes and credits.
   Use the intended tag and exact artifact filenames in download URLs. Keep the
   Flathub link pointed at the existing app page.
 
@@ -159,8 +160,11 @@ releases there.
   portable ZIP. Confirm the release is stable rather than a prerelease.
 - [ ] Publish the release and verify each asset can be downloaded. Check that
   the website template's URLs match the published filenames exactly.
-- [ ] Build and deploy the website through the normal maintainer workflow.
-  Verify the live Downloads page, release notes, credits, and manual links.
+- [ ] Build the site with `doc/rebuild-website.sh` from the app checkout.
+  Follow the README in `speedcrunch-website-source` to preview and copy the
+  generated files to `speedcrunch.github.io`. Record the app and website
+  commit IDs. Verify the live downloads, release notes, credits, and manual
+  links.
 - [ ] Update the published `https://speedcrunch.org/version` endpoint to the
   application version only after the release and download page are available.
   Check that the endpoint returns the expected version and that an older
