@@ -268,6 +268,8 @@ private slots:
     void enter_accepts_completion_for_names_and_units();
     void unit_completion_hides_plural_aliases_data();
     void unit_completion_hides_plural_aliases();
+    void unit_completion_matches_plural_aliases_data();
+    void unit_completion_matches_plural_aliases();
     void completion_popup_ranks_name_matches_data();
     void completion_popup_ranks_name_matches();
     void enter_evaluates_without_completion_when_accept_with_enter_is_enabled();
@@ -5406,6 +5408,44 @@ void TestEditorUi::unit_completion_hides_plural_aliases()
     QVERIFY(!names.contains(QStringLiteral("kilometres")));
     QVERIFY(!names.contains(QStringLiteral("kilometers")));
     QVERIFY(!names.contains(QStringLiteral("kilometers_per_hour")));
+}
+
+void TestEditorUi::unit_completion_matches_plural_aliases_data()
+{
+    QTest::addColumn<QString>("input");
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QString>("plural");
+    QTest::addColumn<QString>("completed");
+    QTest::newRow("irregular-prefix") << QStringLiteral("2 fee") << QStringLiteral("foot")
+        << QStringLiteral("feet") << QStringLiteral("2 ft");
+    QTest::newRow("irregular-exact") << QStringLiteral("2[feet") << QStringLiteral("foot")
+        << QStringLiteral("feet") << QStringLiteral("2[ft");
+    QTest::newRow("us-plural-target") << QStringLiteral("2m → kilometers") << QStringLiteral("kilometre")
+        << QStringLiteral("kilometers") << QStringLiteral("2m → km");
+}
+
+void TestEditorUi::unit_completion_matches_plural_aliases()
+{
+    QFETCH(QString, input);
+    QFETCH(QString, name);
+    QFETCH(QString, plural);
+    QFETCH(QString, completed);
+    Editor editor;
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    editor.setFocus();
+    editor.setText(input);
+    editor.setCursorPosition(editor.text().size());
+
+    QVERIFY(QMetaObject::invokeMethod(&editor, "triggerAutoComplete", Qt::DirectConnection));
+    QTreeWidget* popup = nullptr;
+    QTRY_VERIFY((popup = s_completionPopupTree()) != nullptr);
+    QVERIFY(popup->currentItem());
+    QCOMPARE(popup->currentItem()->text(1), name);
+    QCOMPARE(popup->findItems(name, Qt::MatchExactly, 1).size(), 1);
+    QVERIFY(popup->findItems(plural, Qt::MatchExactly, 1).isEmpty());
+    QTest::keyClick(&editor, Qt::Key_Tab);
+    QCOMPARE(editor.text(), completed);
 }
 
 void TestEditorUi::completion_popup_ranks_name_matches_data()

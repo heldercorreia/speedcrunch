@@ -219,6 +219,20 @@ CompletionMatch completionMatch(QStringView name, QStringView fragment, bool uni
     return CompletionMatch::None;
 }
 
+CompletionMatch unitCompletionMatch(const QString& name, QStringView fragment, const Evaluator& evaluator)
+{
+    CompletionMatch match = completionMatch(name, fragment, true);
+    if (match <= CompletionMatch::Prefix || evaluator.hasUserUnit(name))
+        return match;
+
+    for (const QString& alias : Units::pluralUnitAliases(name)) {
+        // Keep exact matches for the names displayed in the popup.
+        const auto aliasMatch = std::max(CompletionMatch::Prefix, completionMatch(alias, fragment, true));
+        match = std::min(match, aliasMatch);
+    }
+    return match;
+}
+
 }
 
 QStringList Editor::matchFragment(const QString& id, bool unitContext) const
@@ -259,7 +273,10 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
         QSet<QString> seenUnitNames;
         const QStringList allUnits = m_evaluator->unitCompletionIdentifiers();
         for (const QString& unitName : allUnits) {
-            if (!nameMatches(unitName))
+            const bool matches = mode == FragmentMatchMode::ManualKeyword
+                ? nameMatches(unitName)
+                : unitCompletionMatch(unitName, id, *m_evaluator) != CompletionMatch::None;
+            if (!matches)
                 continue;
             // Keep parsing support for ASCII microarcsecond alias, but avoid
             // showing it in completion where the preferred symbol is "µas".
@@ -939,8 +956,9 @@ void EditorCompletion::showCompletion(const QStringList& choices, const QString&
             if (separator < 0)
                 continue;
             const QString identifier = row.left(separator);
-            rankedChoices.append(Choice{identifier, row.mid(separator + 1),
-                                        completionMatch(identifier, fragment, unit), unit});
+            const auto match = unit ? unitCompletionMatch(identifier, fragment, *evaluator)
+                                    : completionMatch(identifier, fragment, false);
+            rankedChoices.append(Choice{identifier, row.mid(separator + 1), match, unit});
         }
     };
     appendChoices(choices, unitContextAtCursor);

@@ -2646,6 +2646,16 @@ const QStringList& Units::builtInUnitCompletionIdentifiers()
     return identifiers;
 }
 
+QStringList Units::pluralUnitAliases(const QString& canonicalName)
+{
+    const UnitRegistry& registry = s_unitRegistry();
+    QStringList aliases = registry.nameAliasesByIdentifier.value(canonicalName);
+    aliases.removeIf([&](const QString& alias) {
+        return !registry.definitionsByIdentifier.constFind(alias)->pluralAlias;
+    });
+    return aliases;
+}
+
 QString Units::resolveUnitNameAlias(const QString& identifier)
 {
     const auto& definitions = s_unitRegistry().definitionsByIdentifier;

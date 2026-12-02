@@ -321,6 +321,8 @@ The expression editor provides some advanced features:
     Type part of a variable, function, or unit name to see suggestions.
     Unit symbols and singular names, including prefixed forms and US spellings,
     are available with or without square brackets and in conversion targets.
+    Typing part of a plural also finds the singular unit. For example,
+    typing ``2 fee`` suggests ``foot``.
     Choosing a standalone unit inserts it in square brackets.
     Autocomplete ignores case. With two or more characters, it can match
     anywhere in a name. Names that start with what you typed come first.

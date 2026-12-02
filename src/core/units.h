@@ -398,6 +398,7 @@ public:
     // Names and membership checks do not construct unit quantities.
     static const QStringList& builtInUnitIdentifiers();
     static const QStringList& builtInUnitCompletionIdentifiers();
+    static QStringList pluralUnitAliases(const QString& canonicalName);
     // Map alternate spellings and plurals to the registered unit name.
     // Other identifiers are returned as entered.
     static QString resolveUnitNameAlias(const QString& identifier);
