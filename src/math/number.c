@@ -78,45 +78,65 @@ bc_num _two_;
 
 static bc_num _bc_Free_list = NULL;
 
-/* new_num allocates a number and sets fields to known values. */
+/* Small digit buffers stay with their records on the free list. */
+enum { BC_INLINE_BYTES = 128 };
+
+typedef struct
+{
+  bc_struct number;
+  char digits[BC_INLINE_BYTES];
+} bc_storage;
+
+static bc_storage *
+acquire_number (int length, int scale)
+{
+  bc_storage *storage;
+  if (_bc_Free_list != NULL)
+    {
+      storage = (bc_storage *)_bc_Free_list;
+      _bc_Free_list = storage->number.n_next;
+    }
+  else
+    {
+      storage = malloc (sizeof(*storage));
+      if (storage == NULL) bc_out_of_memory ();
+    }
+  storage->number.n_sign = PLUS;
+  storage->number.n_len = length;
+  storage->number.n_scale = scale;
+  storage->number.n_refs = 1;
+  return storage;
+}
 
 bc_num
 bc_new_num (int length, int scale)
 {
-  bc_num temp;
-
-  if (_bc_Free_list != NULL) {
-    temp = _bc_Free_list;
-    _bc_Free_list = temp->n_next;
-  } else {
-    temp = (bc_num) malloc (sizeof(bc_struct));
-    if (temp == NULL) bc_out_of_memory ();
-  }
-  temp->n_sign = PLUS;
-  temp->n_len = length;
-  temp->n_scale = scale;
-  temp->n_refs = 1;
-  temp->n_ptr = (char *) malloc (length+scale+1);
-  if (temp->n_ptr == NULL) bc_out_of_memory();
-  temp->n_value = temp->n_ptr;
-  memset (temp->n_ptr, 0, length+scale);
-  return temp;
+  bc_storage *storage = acquire_number (length, scale);
+  bc_num number = &storage->number;
+  const size_t digits = (size_t)(length + scale);
+  const size_t bytes = digits + 1;
+  number->n_ptr = bytes <= sizeof(storage->digits) ? storage->digits : malloc (bytes);
+  if (number->n_ptr == NULL) bc_out_of_memory ();
+  number->n_value = number->n_ptr;
+  memset (number->n_ptr, 0, digits);
+  return number;
 }
 
-/* "Frees" a bc_num NUM.  Actually decreases reference count and only
-   frees the storage if reference count is zero. */
+/* Return the record to the free list when the last reference is released. */
 
 void
 bc_free_num (bc_num *num)
 {
-  if (*num == NULL) return;
-  (*num)->n_refs--;
-  if ((*num)->n_refs == 0) {
-    if ((*num)->n_ptr)
-      free ((*num)->n_ptr);
-    (*num)->n_next = _bc_Free_list;
-    _bc_Free_list = *num;
-  }
+  bc_num number = *num;
+  if (number == NULL) return;
+  if (--number->n_refs == 0)
+    {
+      const bc_storage *storage = (const bc_storage *)number;
+      if (number->n_ptr != NULL && number->n_ptr != storage->digits)
+        free (number->n_ptr);
+      number->n_next = _bc_Free_list;
+      _bc_Free_list = number;
+    }
   *num = NULL;
 }
 
@@ -738,19 +758,7 @@ int mul_base_digits = MUL_BASE_DIGITS;
 static bc_num
 new_sub_num (int length, int scale, char *value)
 {
-  bc_num temp;
-
-  if (_bc_Free_list != NULL) {
-    temp = _bc_Free_list;
-    _bc_Free_list = temp->n_next;
-  } else {
-    temp = (bc_num) malloc (sizeof(bc_struct));
-    if (temp == NULL) bc_out_of_memory ();
-  }
-  temp->n_sign = PLUS;
-  temp->n_len = length;
-  temp->n_scale = scale;
-  temp->n_refs = 1;
+  bc_num temp = &acquire_number (length, scale)->number;
   temp->n_ptr = NULL;
   temp->n_value = value;
   return temp;
