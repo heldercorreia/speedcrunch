@@ -698,12 +698,16 @@ pack_full_decimal_block (const char *digits)
 static uint32_t
 pack_partial_decimal_block (const char *digits, int length, int width)
 {
+  static const uint32_t powers_of_ten[] = {
+    1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, DECIMAL_BLOCK_BASE
+  };
   uint32_t block = 0;
-  for (int i = 0; i < length; ++i)
+  int i = 0;
+  for (; i + 1 < length; i += 2)
+    block = block * 100 + digits[i] * 10 + digits[i + 1];
+  if (i < length)
     block = block * 10 + digits[i];
-  for (int i = length; i < width; ++i)
-    block *= 10;
-  return block;
+  return width > length ? block * powers_of_ten[width - length] : block;
 }
 
 /* Pack digits from most to least significant, padding with zeros as needed. */
@@ -729,45 +733,52 @@ pack_decimal_blocks (uint32_t *blocks, const char *digits, int length, int padde
   return count;
 }
 
-/* Store both raw digits of every pair, including leading zeros. */
-#define DECIMAL_PAIR_ROW(tens) \
-  { tens, 0 }, { tens, 1 }, { tens, 2 }, { tens, 3 }, { tens, 4 }, \
-  { tens, 5 }, { tens, 6 }, { tens, 7 }, { tens, 8 }, { tens, 9 }
+/* Store each group of four raw digits, including leading zeros. */
+#define DECIMAL_FOUR_TENS(a, b, c) \
+  { a, b, c, 0 }, { a, b, c, 1 }, { a, b, c, 2 }, { a, b, c, 3 }, { a, b, c, 4 }, \
+  { a, b, c, 5 }, { a, b, c, 6 }, { a, b, c, 7 }, { a, b, c, 8 }, { a, b, c, 9 }
+#define DECIMAL_FOUR_HUNDRED(a, b) \
+  DECIMAL_FOUR_TENS (a, b, 0), DECIMAL_FOUR_TENS (a, b, 1), DECIMAL_FOUR_TENS (a, b, 2), \
+  DECIMAL_FOUR_TENS (a, b, 3), DECIMAL_FOUR_TENS (a, b, 4), DECIMAL_FOUR_TENS (a, b, 5), \
+  DECIMAL_FOUR_TENS (a, b, 6), DECIMAL_FOUR_TENS (a, b, 7), DECIMAL_FOUR_TENS (a, b, 8), \
+  DECIMAL_FOUR_TENS (a, b, 9)
+#define DECIMAL_FOUR_THOUSAND(a) \
+  DECIMAL_FOUR_HUNDRED (a, 0), DECIMAL_FOUR_HUNDRED (a, 1), DECIMAL_FOUR_HUNDRED (a, 2), \
+  DECIMAL_FOUR_HUNDRED (a, 3), DECIMAL_FOUR_HUNDRED (a, 4), DECIMAL_FOUR_HUNDRED (a, 5), \
+  DECIMAL_FOUR_HUNDRED (a, 6), DECIMAL_FOUR_HUNDRED (a, 7), DECIMAL_FOUR_HUNDRED (a, 8), \
+  DECIMAL_FOUR_HUNDRED (a, 9)
 
-static const char decimal_pairs[100][2] =
+static const char decimal_groups[10000][4] =
 {
-  DECIMAL_PAIR_ROW (0), DECIMAL_PAIR_ROW (1), DECIMAL_PAIR_ROW (2), DECIMAL_PAIR_ROW (3),
-  DECIMAL_PAIR_ROW (4), DECIMAL_PAIR_ROW (5), DECIMAL_PAIR_ROW (6), DECIMAL_PAIR_ROW (7),
-  DECIMAL_PAIR_ROW (8), DECIMAL_PAIR_ROW (9)
+  DECIMAL_FOUR_THOUSAND (0), DECIMAL_FOUR_THOUSAND (1), DECIMAL_FOUR_THOUSAND (2),
+  DECIMAL_FOUR_THOUSAND (3), DECIMAL_FOUR_THOUSAND (4), DECIMAL_FOUR_THOUSAND (5),
+  DECIMAL_FOUR_THOUSAND (6), DECIMAL_FOUR_THOUSAND (7), DECIMAL_FOUR_THOUSAND (8),
+  DECIMAL_FOUR_THOUSAND (9)
 };
 
-#undef DECIMAL_PAIR_ROW
+#undef DECIMAL_FOUR_TENS
+#undef DECIMAL_FOUR_HUNDRED
+#undef DECIMAL_FOUR_THOUSAND
 
 static void
 unpack_two_decimal_digits (char *digits, uint32_t value)
 {
-  memcpy (digits, decimal_pairs[value], sizeof(decimal_pairs[0]));
-}
-
-static void
-unpack_four_decimal_digits (char *digits, uint32_t value)
-{
-  unpack_two_decimal_digits (digits, value / 100);
-  unpack_two_decimal_digits (digits + 2, value % 100);
+  memcpy (digits, decimal_groups[value] + 2, 2);
 }
 
 static void
 unpack_full_decimal_block (char *digits, uint32_t block)
 {
-  unpack_four_decimal_digits (digits, block / 10000);
-  unpack_four_decimal_digits (digits + 4, block % 10000);
+  memcpy (digits, decimal_groups[block / 10000], sizeof(decimal_groups[0]));
+  memcpy (digits + 4, decimal_groups[block % 10000], sizeof(decimal_groups[0]));
 }
 
 /* Copy the low blocks and fill any leading digits with zeros. */
 static void
 unpack_decimal_blocks (char *digits, int length, const uint32_t *blocks, int count)
 {
-  while (count > 0 && length >= DECIMAL_BLOCK_DIGITS)
+  const int full_blocks = MIN (count, length / DECIMAL_BLOCK_DIGITS);
+  for (int i = 0; i < full_blocks; ++i)
     {
       const uint32_t block = blocks[--count];
       length -= DECIMAL_BLOCK_DIGITS;
