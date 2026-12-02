@@ -1133,20 +1133,22 @@ divide_decimal_block (uint32_t *dividend, const uint32_t *divisor, int length)
   if (quotient == 0)
     return 0;
 
-  /* Subtract the estimated product, combining carries and borrows. */
-  uint64_t carry = 0;
+  /* Split each product before applying the previous high block and borrow.
+     The difference can need to borrow one or two blocks. */
+  int high = 0;
+  int borrow = 0;
   for (int i = length - 1; i >= 0; --i)
     {
-      const uint64_t product = quotient * divisor[i] + carry;
-      const uint32_t low = (uint32_t)(product % DECIMAL_BLOCK_BASE);
-      const uint32_t digit = dividend[i + 1];
-      const int borrow = digit < low;
-      dividend[i + 1] = digit + (borrow ? DECIMAL_BLOCK_BASE : 0) - low;
-      carry = product / DECIMAL_BLOCK_BASE + borrow;
+      const uint64_t product = quotient * divisor[i];
+      const int low = (int)(product % DECIMAL_BLOCK_BASE);
+      const int difference = (int)dividend[i + 1] - low - high - borrow;
+      borrow = (difference < 0) + (difference < -DECIMAL_BLOCK_BASE);
+      dividend[i + 1] = (uint32_t)(difference + borrow * DECIMAL_BLOCK_BASE);
+      high = (int)(product / DECIMAL_BLOCK_BASE);
     }
 
   /* If the product was too large, add the divisor back once. */
-  if (dividend[0] < carry)
+  if (dividend[0] < (uint32_t)(high + borrow))
     {
       --quotient;
       uint32_t add_carry = 0;
