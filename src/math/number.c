@@ -695,12 +695,13 @@ pack_full_decimal_block (const char *digits)
 #endif
 }
 
+static const uint32_t powers_of_ten[] = {
+  1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, DECIMAL_BLOCK_BASE
+};
+
 static uint32_t
 pack_partial_decimal_block (const char *digits, int length, int width)
 {
-  static const uint32_t powers_of_ten[] = {
-    1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, DECIMAL_BLOCK_BASE
-  };
   uint32_t block = 0;
   int i = 0;
   for (; i + 1 < length; i += 2)
@@ -1288,6 +1289,95 @@ divide_decimal_block (uint32_t *dividend, const uint32_t *divisor, int length)
   return (uint32_t)quotient;
 }
 
+static uint32_t
+divide_short_block (uint64_t *remainder, uint32_t input, uint32_t base, uint32_t divisor)
+{
+  const uint64_t value = *remainder * base + input;
+  const uint32_t quotient = (uint32_t)(value / divisor);
+  *remainder = value - (uint64_t)quotient * divisor;
+  return quotient;
+}
+
+static void
+divide_short_block_pair (char *out, uint64_t *remainder, uint64_t input, uint32_t divisor)
+{
+  const uint64_t pair_base = (uint64_t)DECIMAL_BLOCK_BASE * DECIMAL_BLOCK_BASE;
+  const uint64_t value = *remainder * pair_base + input;
+  const uint64_t quotient = value / divisor;
+  *remainder = value - quotient * divisor;
+  unpack_full_decimal_block (out, (uint32_t)(quotient / DECIMAL_BLOCK_BASE));
+  unpack_full_decimal_block (out + DECIMAL_BLOCK_DIGITS, (uint32_t)(quotient % DECIMAL_BLOCK_BASE));
+}
+
+static bc_num
+divide_short_packed (const bc_struct *dividend, uint32_t divisor, int scaled_digits,
+                     int integer_digits, int scale)
+{
+  bc_num result = allocate_digit_buffer (integer_digits, scale);
+  char *out = result->n_value;
+  const char *digits = dividend->n_value;
+  const int available = MIN (dividend->n_len + dividend->n_scale, scaled_digits);
+  const int output_digits = MIN (integer_digits + scale, scaled_digits);
+  const int padding = integer_digits + scale - output_digits;
+  if (padding > 0)
+    {
+      memset (out, 0, padding);
+      out += padding;
+    }
+
+  /* Any input before the first quotient digit is smaller than the divisor. */
+  int pos = scaled_digits - output_digits;
+  uint64_t remainder = pack_partial_decimal_block (digits, MIN (available, pos), pos);
+  const int leading = output_digits % DECIMAL_BLOCK_DIGITS;
+  if (leading > 0)
+    {
+      const int readable = MIN (available - pos, leading);
+      const uint32_t input = readable > 0 ? pack_partial_decimal_block (digits + pos, readable, leading) : 0;
+      const uint32_t block = divide_short_block (&remainder, input, powers_of_ten[leading], divisor);
+      unpack_decimal_blocks (out, leading, &block, 1);
+      pos += leading;
+      out += leading;
+    }
+
+  const uint64_t pair_base = (uint64_t)DECIMAL_BLOCK_BASE * DECIMAL_BLOCK_BASE;
+  const int pair_digits = 2 * DECIMAL_BLOCK_DIGITS;
+  /* A small divisor lets two input blocks fit in one uint64_t division. */
+  if (divisor <= UINT64_MAX / pair_base)
+    for (; pos + pair_digits <= available; pos += pair_digits)
+      {
+        const uint64_t first = pack_full_decimal_block (digits + pos);
+        const uint32_t second = pack_full_decimal_block (digits + pos + DECIMAL_BLOCK_DIGITS);
+        divide_short_block_pair (out, &remainder, first * DECIMAL_BLOCK_BASE + second, divisor);
+        out += pair_digits;
+      }
+
+  for (; pos + DECIMAL_BLOCK_DIGITS <= available; pos += DECIMAL_BLOCK_DIGITS)
+    {
+      const uint32_t input = pack_full_decimal_block (digits + pos);
+      const uint32_t block = divide_short_block (&remainder, input, DECIMAL_BLOCK_BASE, divisor);
+      unpack_full_decimal_block (out, block);
+      out += DECIMAL_BLOCK_DIGITS;
+    }
+  if (pos < available)
+    {
+      const uint32_t input = pack_partial_decimal_block (digits + pos, available - pos, DECIMAL_BLOCK_DIGITS);
+      const uint32_t block = divide_short_block (&remainder, input, DECIMAL_BLOCK_BASE, divisor);
+      unpack_full_decimal_block (out, block);
+      pos += DECIMAL_BLOCK_DIGITS;
+      out += DECIMAL_BLOCK_DIGITS;
+    }
+  /* Once the remainder reaches zero, the rest of the quotient is padding. */
+  for (; pos < scaled_digits && remainder != 0; pos += DECIMAL_BLOCK_DIGITS)
+    {
+      const uint32_t block = divide_short_block (&remainder, 0, DECIMAL_BLOCK_BASE, divisor);
+      unpack_full_decimal_block (out, block);
+      out += DECIMAL_BLOCK_DIGITS;
+    }
+  if (pos < scaled_digits)
+    memset (out, 0, scaled_digits - pos);
+  return result;
+}
+
 /* Divide the digit strings as integers, with the dividend adjusted
    to the requested quotient scale. Discarding extra digits on the right
    is exact because division truncates the quotient toward zero. */
@@ -1295,6 +1385,13 @@ static bc_num
 divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_digits,
                int divisor_digits, int scale)
 {
+  const int integer_digits = MAX (1, dividend->n_len - divisor->n_len + 1);
+  if (divisor_digits <= DECIMAL_BLOCK_DIGITS)
+    {
+      const uint32_t block = pack_partial_decimal_block (divisor->n_value, divisor_digits, divisor_digits);
+      return divide_short_packed (dividend, block, scaled_digits, integer_digits, scale);
+    }
+
   /* The first numerator block holds the carry from scaling. */
   uint32_t numerator[2 * MAX_PACKED_BLOCKS + 1];
   uint32_t denominator[MAX_PACKED_BLOCKS];
@@ -1306,33 +1403,17 @@ divide_packed (const bc_struct *dividend, const bc_struct *divisor, int scaled_d
 
   /* Each division step leaves its first block free for the quotient. */
   const int quotient_blocks = numerator_blocks - denominator_blocks + 1;
-  if (denominator_blocks == 1)
+  numerator[0] = 0;
+  const uint32_t factor = DECIMAL_BLOCK_BASE / (denominator[0] + 1);
+  if (factor != 1)
     {
-      const uint32_t divisor_block = denominator[0];
-      uint64_t remainder = 0;
-      for (int i = 0; i < quotient_blocks; ++i)
-        {
-          const uint64_t value = remainder * DECIMAL_BLOCK_BASE + numerator[i + 1];
-          const uint32_t block = (uint32_t)(value / divisor_block);
-          numerator[i] = block;
-          remainder = value - (uint64_t)block * divisor_block;
-        }
-    }
-  else
-    {
-      numerator[0] = 0;
-      const uint32_t factor = DECIMAL_BLOCK_BASE / (denominator[0] + 1);
-      if (factor != 1)
-        {
-          scale_decimal_blocks (denominator, denominator_blocks, factor);
-          numerator[0] = scale_decimal_blocks (numerator + 1, numerator_blocks, factor);
-        }
-
-      for (int i = 0; i < quotient_blocks; ++i)
-        numerator[i] = divide_decimal_block (numerator + i, denominator, denominator_blocks);
+      scale_decimal_blocks (denominator, denominator_blocks, factor);
+      numerator[0] = scale_decimal_blocks (numerator + 1, numerator_blocks, factor);
     }
 
-  const int integer_digits = MAX (1, dividend->n_len - divisor->n_len + 1);
+  for (int i = 0; i < quotient_blocks; ++i)
+    numerator[i] = divide_decimal_block (numerator + i, denominator, denominator_blocks);
+
   bc_num result = allocate_digit_buffer (integer_digits, scale);
   unpack_decimal_blocks (result->n_value, integer_digits + scale, numerator, quotient_blocks);
   return result;
