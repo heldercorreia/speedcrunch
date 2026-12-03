@@ -37,6 +37,18 @@
     The other one lets a conversion of an integer succeed, even if
     the most negative integer is passed as argument
 
+    In December 2026, Helder Correia updated the arithmetic backend for
+    SpeedCrunch. The update speeds up square roots and uses eight-digit blocks
+    for multiplication and division. It handles small factors in blocks, uses
+    block multiplication for smaller operands, reuses products when squaring,
+    and converts only the product digits needed at the requested precision.
+    It adds and subtracts eight digits at a time, reuses small digit buffers,
+    and skips redundant clearing of result buffers. It packs short inputs in
+    pairs and uses a four-digit lookup table to unpack blocks. Long division
+    reuses the leading remainder and shortens carry and borrow chains. Short
+    division writes quotient digits directly, processes two blocks at once for
+    small divisors, and fills trailing zeros once the remainder reaches zero.
+
 *************************************************************************/
 
 #include "number.h"

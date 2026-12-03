@@ -16,7 +16,7 @@ set(speedcrunch_FLOAT_SOURCES
     math/floatnum/floatpower.c
     math/floatnum/floatseries.c
     math/floatnum/floattrig.c
-    math/number.c
+    math/floatnum/bc/number.c
 )
 
 set(speedcrunch_MATH_SOURCES

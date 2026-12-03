@@ -4,7 +4,7 @@
 #ifndef FLOATNUM_H
 # define FLOATNUM_H
 
-#include "number.h"
+#include "bc/number.h"
 #include "floatconfig.h"
 #include "floatio.h"
 
