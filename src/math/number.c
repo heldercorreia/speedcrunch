@@ -1226,34 +1226,55 @@ divide_decimal_block (uint32_t *dividend, const uint32_t *divisor, int length)
 {
   const uint64_t prefix = (uint64_t)dividend[0] * DECIMAL_BLOCK_BASE + dividend[1];
   uint64_t quotient = prefix / divisor[0];
-  uint64_t remainder = prefix % divisor[0];
-  while (quotient >= DECIMAL_BLOCK_BASE
-         || quotient * divisor[1] > remainder * DECIMAL_BLOCK_BASE + dividend[2])
+  const uint64_t remainder = prefix % divisor[0];
+  /* Keep the leading remainder as the quotient estimate is corrected. */
+  int64_t leading_remainder = (int64_t)(remainder * DECIMAL_BLOCK_BASE + dividend[2])
+                              - (int64_t)(quotient * divisor[1]);
+  while (quotient >= DECIMAL_BLOCK_BASE || leading_remainder < 0)
     {
       --quotient;
-      remainder += divisor[0];
-      if (remainder >= DECIMAL_BLOCK_BASE)
-        break;
+      leading_remainder += (int64_t)divisor[0] * DECIMAL_BLOCK_BASE + divisor[1];
     }
   if (quotient == 0)
     return 0;
 
-  /* Split each product before applying the previous high block and borrow.
-     The difference can need to borrow one or two blocks. */
+  /* Compute each local borrow before applying the previous block's borrow. */
   int high = 0;
-  int borrow = 0;
-  for (int i = length - 1; i >= 0; --i)
+  int previous_borrow = 0;
+  uint32_t provisional_digits = 0;
+  for (int i = length - 1; i >= 2; --i)
     {
       const uint64_t product = quotient * divisor[i];
-      const int low = (int)(product % DECIMAL_BLOCK_BASE);
-      const int difference = (int)dividend[i + 1] - low - high - borrow;
-      borrow = (difference < 0) + (difference < -DECIMAL_BLOCK_BASE);
-      dividend[i + 1] = (uint32_t)(difference + borrow * DECIMAL_BLOCK_BASE);
+      const int difference = (int)dividend[i + 1] - (int)(product % DECIMAL_BLOCK_BASE) - high;
+      const int local_borrow = (difference < 0) + (difference < -DECIMAL_BLOCK_BASE);
+      const uint32_t digit = (uint32_t)(difference + local_borrow * DECIMAL_BLOCK_BASE - previous_borrow);
+      dividend[i + 1] = digit;
+      provisional_digits |= digit;
+      previous_borrow = local_borrow;
       high = (int)(product / DECIMAL_BLOCK_BASE);
     }
 
+  /* A negative digit sets bit 31 when stored as uint32_t.
+     Fix those digits and propagate their borrow when needed. */
+  uint32_t correction = 0;
+  if (provisional_digits >> 31)
+    for (int i = length; i > 2; --i)
+      {
+        const uint32_t digit = dividend[i] - correction;
+        correction = digit >= DECIMAL_BLOCK_BASE;
+        dividend[i] = digit + correction * DECIMAL_BLOCK_BASE;
+      }
+
+  /* The estimate already accounts for the two leading divisor blocks. */
+  leading_remainder -= (int64_t)high + previous_borrow + correction;
+  const int add_back = leading_remainder < 0;
+  const int64_t pair_base = (int64_t)DECIMAL_BLOCK_BASE * DECIMAL_BLOCK_BASE;
+  const uint64_t leading_digits = (uint64_t)(leading_remainder + add_back * pair_base);
+  dividend[1] = (uint32_t)(leading_digits / DECIMAL_BLOCK_BASE);
+  dividend[2] = (uint32_t)(leading_digits % DECIMAL_BLOCK_BASE);
+
   /* If the product was too large, add the divisor back once. */
-  if (dividend[0] < (uint32_t)(high + borrow))
+  if (add_back)
     {
       --quotient;
       uint32_t add_carry = 0;
