@@ -49,6 +49,49 @@ evaluation. The code in this directory provides:
 - Specialized families: `floatexp`, `floatlog`, `floattrig`, `floatpower`, `floatgamma`, `floaterf`, `floatlogic`
 - Orchestration/top-level composition: `floathmath`, then `floatincgamma`
 
+## December 2026 update
+
+Helder Correia updated the following routines in commit `e820f8b5`.
+
+- [`floatconst.c`](floatconst.c)
+  Initialization prepares Stirling coefficients and odd reciprocals for
+  reuse in Gamma and the inverse tangent series. Pi/2 is derived from the
+  full stored value of pi to improve accuracy near cosine zeros.
+- [`floatexp.c`](floatexp.c)
+  The exponential series now evaluates exp(x)-1 directly on a reduced
+  argument and recovers the result by repeated doubling. Small exponents
+  use this path directly. Powers of ten split the integer and fractional
+  parts before multiplying by ln(10), which preserves the fractional
+  digits for large exponents.
+- [`floatgamma.c`](floatgamma.c)
+  Gamma reuses Stirling coefficients and pairs factors during the shift
+  to the asymptotic range. Positive integer arguments use a balanced
+  product tree when it is faster, with small factors grouped into native
+  integers. Extra precision before exponentiation and reduction of the
+  fraction before reflection improve accuracy for large arguments and
+  near negative integer poles.
+- [`floathmath.c`](floathmath.c)
+  The base-10 logarithm keeps the argument intact just below 1 to avoid
+  cancellation. Hyperbolic cosine keeps guard digits before adding 1.
+  Factorial preserves the distance to negative integer poles when
+  forming x+1.
+- [`floatlog.c`](floatlog.c)
+  Logarithms handle powers of ten directly and use stored logarithms for
+  selected single-digit significands. The reduction uses one fewer addition,
+  and the reduced series uses Horner evaluation with stored reciprocals. Extra
+  digits protect the log1p and inverse hyperbolic tangent calculations.
+- [`floatseries.c`](floatseries.c)
+  The arctangent and inverse hyperbolic tangent series use Horner
+  evaluation with stored odd reciprocals and increase the working
+  precision as terms gain significance. Cosine and hyperbolic cosine
+  share a single argument scaling step and recover the result by squaring.
+- [`floattrig.c`](floattrig.c)
+  Inverse tangent uses nearby multiples of 1/16 to avoid repeated square
+  roots. Sine uses a Taylor series at a reduced argument and recovers
+  the result by tripling the angle. The sine-of-pi-times-x helper reduces
+  the fractional part before multiplying by pi to retain accuracy near
+  integers.
+
 ## Tests
 
 This module has a dedicated test target, `testfloatnum`, focused on validating the `floatnum`

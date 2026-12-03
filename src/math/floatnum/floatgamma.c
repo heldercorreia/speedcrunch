@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2007-2008 SpeedCrunch developers
+// SPDX-FileCopyrightText: 2007-2008, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "floatgamma.h"
@@ -7,6 +7,7 @@
 #include "floatlog.h"
 #include "floatexp.h"
 #include "floattrig.h"
+#include <limits.h>
 
 /* asymptotic series of the Binet function
    for x >= 77 and a 100 digit computation, the
@@ -43,7 +44,7 @@ binetasymptotic(floatnum x,
 
   float_copy(&pwr, &c1, EXACT);
   float_setzero(&sum);
-  float_div(&smd, &c1, &c12, digits+1);
+  float_copy(&smd, &cStirlingCoeff[0], digits+1);
   workprec = digits - 2*float_getexponent(x)+3;
   i = 1;
   if (workprec > 0)
@@ -56,9 +57,7 @@ binetasymptotic(floatnum x,
       workprec = digits + float_getexponent(&smd) + 3;
       float_add(&sum, &sum, &smd, digits+1);
       float_mul(&pwr, &recsqr, &pwr, workprec);
-      float_muli(&smd, &cBernoulliDen[i-1], 2*i*(2*i-1), workprec);
-      float_div(&smd, &pwr, &smd, workprec);
-      float_mul(&smd, &smd, &cBernoulliNum[i-1], workprec);
+      float_mul(&smd, &pwr, &cStirlingCoeff[i-1], workprec);
     }
   }
   else
@@ -156,6 +155,92 @@ _pochhammer_su(
   return result;
 }
 
+/* For positive x, pair the first and last factors of the rising
+   product. Each pair equals base + i*(n-1-i), where base is
+   x*(x+n-1). The addition has no cancellation in this domain. */
+static char
+pochhammerPairs(
+  floatnum product,
+  cfloatnum base,
+  int n,
+  int first,
+  int last,
+  int digits)
+{
+  int middle;
+  floatstruct right;
+  char ok;
+
+  if (first == last)
+    return float_addi(product, base, first*(n-1-first), digits);
+
+  middle = first + (last-first)/2;
+  float_create(&right);
+  ok = pochhammerPairs(product, base, n, first, middle, digits)
+       && pochhammerPairs(&right, base, n, middle+1, last, digits)
+       && float_mul(product, product, &right, digits);
+  float_free(&right);
+  return ok;
+}
+
+static char
+gammaShiftProduct(
+  floatnum result,
+  int count,
+  int digits)
+{
+  floatstruct base, center;
+  char ok;
+
+  if (count < 4)
+    return _pochhammer_su(result, count, digits);
+
+  float_create(&base);
+  float_create(&center);
+  ok = float_addi(&base, result, count-1, digits+3)
+       && float_mul(&base, &base, result, digits+3);
+  if (ok && (count & 1))
+    ok = float_addi(&center, result, count/2, digits+3);
+  if (ok)
+    ok = pochhammerPairs(result, &base, count, 0, count/2-1, digits+3);
+  if (ok && (count & 1))
+    ok = float_mul(result, result, &center, digits+3);
+  float_free(&center);
+  float_free(&base);
+  return ok;
+}
+
+/* Product of consecutive positive integers. A balanced tree keeps
+   most multiplications short. Each leaf packs consecutive factors into
+   a native int before using decimal arithmetic. */
+static char
+factorialProduct(
+  floatnum value,
+  int first,
+  int last,
+  int digits)
+{
+  floatstruct right;
+  int i, product, middle;
+  char ok;
+
+  product = 1;
+  for (i = first; i <= last && product <= INT_MAX/i; ++i)
+    product *= i;
+  if (i > last)
+  {
+    float_setinteger(value, product);
+    return !float_isnan(value);
+  }
+  middle = first + (last-first)/2;
+  float_create(&right);
+  ok = factorialProduct(value, first, middle, digits)
+       && factorialProduct(&right, middle+1, last, digits)
+       && float_mul(value, value, &right, digits);
+  float_free(&right);
+  return ok;
+}
+
 /* evaluates ln(Gamma(x)) for all those x big
    enough to let the asymptotic series converge directly.
    Returns 0, if the result overflows
@@ -199,9 +284,9 @@ _lngamma_prim_xgt0(
 
   ofs = _ofs(x, digits);
   float_copy(revfactor, x, digits+1);
-  _pochhammer_su(revfactor, ofs, digits);
-  float_addi(x, x, ofs, digits+2);
-  return _lngammabigx(x, digits);
+  return gammaShiftProduct(revfactor, ofs, digits)
+         && float_addi(x, x, ofs, digits+2)
+         && _lngammabigx(x, digits);
 }
 
 static char
@@ -218,7 +303,7 @@ _lngamma_prim(
   *infinity = 0;
   if (float_getsign(x) > 0)
     return _lngamma_prim_xgt0(x, revfactor, digits);
-  float_copy(revfactor, x, digits + 2);
+  float_copy(revfactor, x, EXACT);
   float_sub(x, &c1, x, digits+2);
   float_create(&tmp);
   result = _lngamma_prim_xgt0(x, &tmp, digits);
@@ -268,23 +353,39 @@ _lngamma(
   return result;
 }
 
-char
-_gammagtminus20(
+/* Log-gamma error becomes relative error after exponentiation.
+   Keep the integer places of log-gamma in addition to the requested
+   digits. For small x, allow for the shift used by the Stirling series. */
+static int
+gammaWorkPrecision(
+  cfloatnum x,
+  int digits)
+{
+  int exponent, workprec;
+
+  exponent = float_getexponent(x);
+  workprec = digits + (exponent > 1 ? exponent + 3 : 4);
+  return workprec <= float_getprecision()-9 ? workprec : digits;
+}
+
+static char
+gammaPositive(
   floatnum x,
   int digits)
 {
   floatstruct factor;
-  int ofs;
+  int ofs, workprec;
   char result;
 
   float_create(&factor);
-  ofs = _ofs(x, digits+1);
-  float_copy(&factor, x, digits+1);
-  _pochhammer_su(&factor, ofs, digits);
-  float_addi(x, x, ofs, digits+2);
-  result = _lngammabigx(x, digits)
-           && _exp(x, digits)
-           && float_div(x, x, &factor, digits+1);
+  workprec = gammaWorkPrecision(x, digits);
+  ofs = _ofs(x, workprec+1);
+  float_copy(&factor, x, workprec+1);
+  result = gammaShiftProduct(&factor, ofs, workprec)
+           && float_addi(x, x, ofs, workprec+2)
+           && _lngammabigx(x, workprec)
+           && _exp(x, workprec)
+           && float_div(x, x, &factor, digits+2);
   float_free(&factor);
   if (!result)
     float_setnan(x);
@@ -297,16 +398,17 @@ _gamma(
   int digits)
 {
   floatstruct tmp;
-  int infinity;
+  int infinity, workprec;
   char result;
 
-  if (float_cmp(&cMinus20, x) > 0)
+  if (float_getsign(x) < 0)
   {
     float_create(&tmp);
-    result = _lngamma_prim(x, &tmp, &infinity, digits)
+    workprec = gammaWorkPrecision(x, digits);
+    result = _lngamma_prim(x, &tmp, &infinity, workprec)
              && infinity == 0
-             && _exp(x, digits)
-             && float_div(x, x, &tmp, digits + 1);
+             && _exp(x, workprec)
+             && float_div(x, x, &tmp, digits+2);
     float_free(&tmp);
     if (infinity != 0)
       return _seterror(x, ZeroDivide);
@@ -314,7 +416,7 @@ _gamma(
       float_setnan(x);
     return result;
   }
-  return _gammagtminus20(x, digits);
+  return gammaPositive(x, digits);
 }
 
 char
@@ -324,11 +426,15 @@ _gammaint(
 {
   int ofs;
 
-  if (float_getexponent(integer) >=2)
-    return _gammagtminus20(integer, digits);
-  ofs = float_asinteger(integer);
-  float_copy(integer, &c1, EXACT);
-  return _pochhammer_su(integer, ofs-1, digits);
+  if (float_getexponent(integer) < 3)
+  {
+    ofs = float_asinteger(integer);
+    /* A direct product wins over a wider range at higher precision.
+       Stay below the crossover measured at 16, 40, 83 and 100 digits. */
+    if (ofs-1 <= 3*digits + 40)
+      return factorialProduct(integer, 2, ofs-1, digits+2);
+  }
+  return gammaPositive(integer, digits);
 }
 
 char

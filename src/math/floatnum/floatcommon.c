@@ -50,24 +50,6 @@ chckmathparam(
   return _chckparam(x, digits, MATHPRECISION, 1);
 }
 
-int
-logexp(
-  cfloatnum x)
-{
-  int expx, result;
-
-  expx = float_getexponent(x);
-  if (expx < 0)
-    expx = -expx;
-  result = -1;
-  while (expx != 0)
-  {
-    expx <<= 1;
-    ++result;
-  }
-  return result;
-}
-
 void
 float_setasciiz(
   floatnum x,

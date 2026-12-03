@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2007 SpeedCrunch developers
+// SPDX-FileCopyrightText: 2007, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "floatseries.h"
@@ -17,8 +17,8 @@
    precision is adjusted, so that the relative error for
    100-digit arguments is around 5.0e-100. This means, the error
    is 1 in the 100-th place (or less) */
-void
-arctanseries(
+static void
+arctanseriesForward(
   floatnum x,
   int digits,
   char alternating)
@@ -92,8 +92,61 @@ arctanseries(
   float_free(&sum);
 }
 
-/* series expansion of cos/cosh - 1 used for small x,
-   |x| <= 0.01.
+/* arctan(x) or artanh(x) = x + x*z*(1/3 + z/5 + z^2/7 + ...),
+   with z = -x^2 or x^2. The decimal exponent of z bounds the tail,
+   and lets us start Horner evaluation with a shorter precision. */
+void
+arctanseries(
+  floatnum x,
+  int digits,
+  char alternating)
+{
+  floatstruct z, polynomial;
+  int i, places, workprec;
+
+  if (float_iszero(x) || 2*float_getexponent(x)+2 < -digits)
+    return;
+  if (float_getexponent(x) >= -1 || digits+3 > float_getprecision())
+  {
+    arctanseriesForward(x, digits, alternating);
+    return;
+  }
+  float_create(&z);
+  float_mul(&z, x, x, digits+3);
+  if (float_isnan(&z) || float_iszero(&z))
+  {
+    float_free(&z);
+    return;
+  }
+  float_setsign(&z, alternating ? -1 : 1);
+  places = -float_getexponent(&z)-1;
+  i = (digits+2)/places;
+  if (i > MAXODDRECIPROCALS)
+  {
+    arctanseriesForward(x, digits, alternating);
+    float_free(&z);
+    return;
+  }
+  if (i > 0)
+  {
+    float_create(&polynomial);
+    workprec = digits+3 - i*places;
+    float_copy(&polynomial, &cOddReciprocal[--i], workprec);
+    while (i > 0)
+    {
+      workprec += places;
+      float_mul(&polynomial, &polynomial, &z, workprec+1);
+      float_add(&polynomial, &polynomial, &cOddReciprocal[--i], workprec);
+    }
+    float_mul(&polynomial, &polynomial, &z, workprec+1);
+    float_mul(&polynomial, &polynomial, x, workprec+1);
+    float_add(x, x, &polynomial, digits+1);
+    float_free(&polynomial);
+  }
+  float_free(&z);
+}
+
+/* Series expansion of cos/cosh - 1 for |x| < 0.02.
    The function returns 0, if an underflow occurs.
    The relative error seems to be less than 5e-100 for
    a 100-digit calculation with |x| < 0.01 */
@@ -140,5 +193,66 @@ cosminus1series(
   float_add(x, x, &sum, digits+1);
   float_free(&sum);
   float_free(&smd);
+  return 1;
+}
+
+/* Scale |x| below .02 with one exact dyadic factor. Callers pass |x| <= 1. */
+int
+halveForSeries(
+  floatnum x,
+  int digits)
+{
+  static const char* const factors[] =
+  {
+    ".5", ".25", ".125", ".0625", ".03125", ".015625"
+  };
+  floatstruct factor;
+  int exponent, halvings, milli;
+
+  exponent = float_getexponent(x);
+  if (exponent < -2)
+    return 0;
+  milli = leadingdigits(x, 4 + exponent);
+  if (milli < 0)
+    milli = -milli;
+  for (halvings = 0; milli >= 20; ++halvings)
+    milli /= 2;
+  if (halvings == 0)
+    return 0;
+  float_create(&factor);
+  float_setscientific(&factor, factors[halvings-1], NULLTERMINATED);
+  float_mul(x, x, &factor, digits);
+  float_free(&factor);
+  return halvings;
+}
+
+/* cos(2x)-1 and cosh(2x)-1 both equal 2*(2*y+y*y),
+   where y is cos(x)-1 or cosh(x)-1, respectively. This form uses
+   the backend's faster squaring path. */
+char
+cosminus1scaled(
+  floatnum x,
+  int digits,
+  char alternating)
+{
+  floatstruct square;
+  int reductions;
+
+  if (float_iszero(x))
+    return 1;
+  float_abs(x);
+  reductions = halveForSeries(x, digits + 2);
+  if (reductions == 0)
+    return cosminus1series(x, digits, alternating) || !float_iszero(x);
+  cosminus1series(x, digits, alternating);
+  float_create(&square);
+  while (reductions-- > 0)
+  {
+    float_mul(&square, x, x, digits);
+    float_add(x, x, x, digits+2);
+    float_add(x, x, &square, digits+2);
+    float_add(x, x, x, digits+2);
+  }
+  float_free(&square);
   return 1;
 }

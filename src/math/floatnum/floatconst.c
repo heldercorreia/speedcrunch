@@ -1,7 +1,8 @@
-// SPDX-FileCopyrightText: 2007-2008 SpeedCrunch developers
+// SPDX-FileCopyrightText: 2007-2008, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "floatconst.h"
+#include "floatcommon.h"
 
 static char sExp[] =
 "2.7182818284""5904523536""0287471352""6624977572""4709369995"
@@ -43,11 +44,6 @@ static char sPi[] =
   "8214808651""3282306647""0938446095""5058223172""5359408128"
   "4811174502""8410270193""8521105559""6446229489""5493038196"
   "4428810976";
-
-static char sPiDiv2[] =
-"1.5707963267""9489661923""1321691639""7514420985""8469968755"
-  "2910487472""2961539082""0314310449""9314017412""6710585339"
-  "9107404325""6641153324";
 
 static char sPiDiv4[] =
 "0.7853981633""9744830961""5660845819""8757210492""9234984377"
@@ -226,15 +222,15 @@ static char* sBernoulli[] =
 
 floatstruct cBernoulliNum[68];
 floatstruct cBernoulliDen[68];
+floatstruct cStirlingCoeff[MAXBERNOULLIIDX];
+floatstruct cOddReciprocal[MAXODDRECIPROCALS];
 
 floatstruct c1;
 floatstruct c2;
 floatstruct c3;
-floatstruct c12;
 floatstruct c16;
 floatstruct cExp;
 floatstruct cMinus1;
-floatstruct cMinus20;
 floatstruct c1Div2;
 floatstruct cLn2;
 floatstruct cLn3;
@@ -263,7 +259,11 @@ floatstruct erfct3;
 void
 floatmath_init(void)
 {
+  floatstruct denominator;
   int i, save;
+  const int coefficientDigits = MATHPRECISION + 5 < MAXDIGITS
+                                ? MATHPRECISION + 5 : MAXDIGITS;
+
   floatnum_init();
 
   save = float_setprecision(MAXDIGITS);
@@ -273,14 +273,10 @@ floatmath_init(void)
   float_setinteger(&c2, 2);
   float_create(&c3);
   float_setinteger(&c3, 3);
-  float_create(&c12);
-  float_setinteger(&c12, 12);
   float_create(&c16);
   float_setinteger(&c16, 16);
   float_create(&cMinus1);
   float_setinteger(&cMinus1, -1);
-  float_create(&cMinus20);
-  float_setinteger(&cMinus20, -20);
   float_create(&c1Div2);
   float_setscientific(&c1Div2, ".5", NULLTERMINATED);
   float_create(&cExp);
@@ -298,7 +294,7 @@ floatmath_init(void)
   float_create(&cPi);
   float_setscientific(&cPi, sPi, NULLTERMINATED);
   float_create(&cPiDiv2);
-  float_setscientific(&cPiDiv2, sPiDiv2, NULLTERMINATED);
+  float_mul(&cPiDiv2, &cPi, &c1Div2, EXACT);
   float_create(&cPiDiv4);
   float_setscientific(&cPiDiv4, sPiDiv4, NULLTERMINATED);
   float_create(&c2Pi);
@@ -316,12 +312,23 @@ floatmath_init(void)
   float_setscientific(&c2DivSqrtPi, s2DivSqrtPi, NULLTERMINATED);
   float_create(&cMinus0_4);
   float_setscientific(&cMinus0_4, "-.4", NULLTERMINATED);
-  for (i = -1; ++i < MAXBERNOULLIIDX;)
+  float_create(&denominator);
+  for (i = 0; i < MAXBERNOULLIIDX; ++i)
   {
     float_create(&cBernoulliNum[i]);
     float_create(&cBernoulliDen[i]);
     float_setscientific(&cBernoulliNum[i], sBernoulli[2*i], NULLTERMINATED);
     float_setscientific(&cBernoulliDen[i], sBernoulli[2*i+1], NULLTERMINATED);
+    /* Coefficients of x^(-2n+1) in the Stirling correction. */
+    float_create(&cStirlingCoeff[i]);
+    float_muli(&denominator, &cBernoulliDen[i], (2*i+2)*(2*i+1), EXACT);
+    float_div(&cStirlingCoeff[i], &cBernoulliNum[i], &denominator, coefficientDigits);
+  }
+  float_free(&denominator);
+  for (i = 0; i < MAXODDRECIPROCALS; ++i)
+  {
+    float_create(&cOddReciprocal[i]);
+    float_divi(&cOddReciprocal[i], &c1, 2*i+3, coefficientDigits);
   }
   float_create(&cUnsignedBound);
   float_copy(&cUnsignedBound, &c1, EXACT);
@@ -344,10 +351,8 @@ floatmath_exit(void)
   float_free(&c1);
   float_free(&c2);
   float_free(&c3);
-  float_free(&c12);
   float_free(&c16);
   float_free(&cMinus1);
-  float_free(&cMinus20);
   float_free(&c1Div2);
   float_free(&cExp);
   float_free(&cLn2);
@@ -369,7 +374,10 @@ floatmath_exit(void)
   {
     float_free(&cBernoulliNum[i]);
     float_free(&cBernoulliDen[i]);
+    float_free(&cStirlingCoeff[i]);
   }
+  for (i = 0; i < MAXODDRECIPROCALS; ++i)
+    float_free(&cOddReciprocal[i]);
   float_free(&cUnsignedBound);
   for (i = -1; ++i < MAXERFCIDX;)
     float_free(&erfccoeff[i]);

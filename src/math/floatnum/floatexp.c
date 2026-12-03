@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2007-2008 SpeedCrunch developers
+// SPDX-FileCopyrightText: 2007-2008, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "floatconst.h"
@@ -6,45 +6,12 @@
 #include "floatseries.h"
 #include "floatexp.h"
 
-/* uses the addition theorem
-   cosh(2x)-1 == 2*(cosh x - 1)*(cosh x + 1)
-   to reduce the argument to the range |x| < 0.01.
-   Starting with x == 1, you need 7 reduction steps
-   to achieve the desired magnitude.
-   The relative error is < 8e-100 for a 100 digit result.
-   The return value is 0, if the result underflows.
-   |x| < 1, otherwise the final process, where
-   the reductions are unwinded, becomes too
-   unstable */
 char
 _coshminus1lt1(
   floatnum x,
   int digits)
 {
-  floatstruct tmp;
-  int reductions;
-
-  if (float_iszero(x))
-    return 1;
-  float_abs(x);
-  reductions = 0;
-  while(float_getexponent(x) >= -2)
-  {
-    float_mul(x, x, &c1Div2, digits+1);
-    ++reductions;
-  }
-  if (!coshminus1near0(x, digits) && reductions == 0)
-    return !float_iszero(x);
-  float_create(&tmp);
-  for(; reductions-- > 0;)
-  {
-    float_mul(&tmp, x, x, digits);
-    float_add(x, x, x, digits+2);
-    float_add(x, x, &tmp, digits+2);
-    float_add(x, x, x, digits+2);
-  }
-  float_free(&tmp);
-  return 1;
+  return cosminus1scaled(x, digits, 0);
 }
 
 /* sinh x == sqrt((cosh x - 1) * (cosh x + 1)) */
@@ -81,28 +48,44 @@ _sinhlt1(
   float_setsign(x, sgn);
 }
 
-/* evaluates exp(x) - 1. This value can be obtained
-   by exp(x) - 1 == sinh(x) + cosh(x) - 1
-   relative error < 8e-100 for a 100 digit result */
+/* Evaluate exp(x)-1 at a small argument, then undo the halvings
+   using exp(2x)-1 = (exp(x)-1)*(2 + exp(x)-1). */
 void
 _expminus1lt1(
   floatnum x,
   int digits)
 {
-  floatstruct tmp;
-  signed char sgn;
+  floatstruct term, sum, factor;
+  int exponent, order, reductions, workprec;
 
-  if (float_getexponent(x) < -digits || float_iszero(x))
-    /* for very small x: exp(x)-1 approx.== x */
+  if (float_iszero(x) || float_getexponent(x) < -digits)
     return;
-  float_create(&tmp);
-  sgn = float_getsign(x);
-  _coshminus1lt1(x, digits);
-  float_copy(&tmp, x, EXACT);
-  _sinhfromcoshminus1(x, digits);
-  float_setsign(x, sgn);
-  float_add(x, x, &tmp, digits+1);
-  float_free(&tmp);
+  float_create(&term);
+  float_create(&sum);
+  float_create(&factor);
+  reductions = halveForSeries(x, digits + 3);
+  exponent = float_getexponent(x);
+  float_copy(&term, x, digits + 3);
+  float_copy(&sum, x, digits + 3);
+  workprec = digits + exponent + 4;
+  for (order = 2; workprec > 0; ++order)
+  {
+    float_mul(&term, &term, x, workprec + 1);
+    float_divi(&term, &term, order, workprec);
+    if (float_iszero(&term))
+      break;
+    float_add(&sum, &sum, &term, digits + 3);
+    workprec = digits + float_getexponent(&term) + 4;
+  }
+  float_move(x, &sum);
+  while (reductions-- > 0)
+  {
+    float_add(&factor, &c2, x, digits + 3);
+    float_mul(x, x, &factor, digits + 3);
+  }
+  float_free(&factor);
+  float_free(&sum);
+  float_free(&term);
 }
 
 /* exp(x) for 0 <= x < ln 10
@@ -169,26 +152,27 @@ _exp(
     return 1;
   }
   expx = float_getexponent(x);
+  if (expx < 0)
+  {
+    _expminus1lt1(x, digits);
+    return float_add(x, x, &c1, digits+1);
+  }
   if (expx >= (int)(BITS_IN_EXP >> 1))
     /* obvious overflow or underflow */
     return 0;
 
   float_create(&exp);
   float_create(&tmp);
-  float_setzero(&exp);
 
-  if (expx >= 0)
+  float_div(&exp, x, &cLn10, expx+1);
+  float_int(&exp);
+  extra = float_getexponent(&exp)+1;
+  float_mul(&tmp, &exp, &cLn10, digits+extra);
+  float_sub(x, x, &tmp, digits+extra);
+  if (float_cmp(x, &cLn10) >= 0)
   {
-    float_div(&exp, x, &cLn10, expx+1);
-    float_int(&exp);
-    extra = float_getexponent(&exp)+1;
-    float_mul(&tmp, &exp, &cLn10, digits+extra);
-    float_sub(x, x, &tmp, digits+extra);
-    if (float_cmp(x, &cLn10) >= 0)
-    {
-      float_add(&exp, &exp, &c1, EXACT);
-      float_sub(x, x, &cLn10, digits);
-    }
+    float_add(&exp, &exp, &c1, EXACT);
+    float_sub(x, x, &cLn10, digits);
   }
   if (float_getsign(x) < 0)
   {
@@ -219,8 +203,13 @@ _0_5exp(
   floatnum x,
   int digits)
 {
-  float_sub(x, x, &cLn2, digits + (3*logexp(x)/10)+1);
-  return _exp(x, digits);
+  int exponent = float_getexponent(x);
+
+  if (exponent >= (int)(BITS_IN_EXP >> 1))
+    return 0;
+  /* The subtraction must preserve absolute accuracy before exp. */
+  return float_sub(x, x, &cLn2, digits + (exponent > 0 ? exponent : 0) + 3)
+         && _exp(x, digits);
 }
 
 /* exp(x)-1 for all x. Overflow is
@@ -231,8 +220,6 @@ _expminus1(
   floatnum x,
   int digits)
 {
-  int expr;
-
   if (float_abscmp(x, &c1Div2) < 0)
   {
     _expminus1lt1(x, digits);
@@ -240,20 +227,13 @@ _expminus1(
   }
   if (float_getsign(x) < 0)
   {
-    expr = (2*float_getexponent(x)/5);
-    if (expr >= digits)
-      float_setinteger(x, -1);
-    else
-    {
-      _exp(x, digits-expr);
-      float_sub(x, x, &c1, digits);
-    }
-    return 1;
+    int exponent = float_getexponent(x);
+    /* If x <= -3*(digits+1), exp(x) is too small to affect -1. */
+    if (exponent >= 3
+        || (exponent >= 0 && -leadingdigits(x, exponent+1) >= 3*(digits+1)))
+      return float_copy(x, &cMinus1, EXACT);
   }
-  if (!_exp(x, digits))
-    return 0;
-  float_sub(x, x, &c1, digits);
-  return 1;
+  return _exp(x, digits) && float_sub(x, x, &c1, digits);
 }
 
 static void
@@ -383,14 +363,19 @@ _power10(
 {
   int exp;
 
+  /* Split x before multiplying by ln(10). Otherwise the integer
+     part consumes significant digits needed for the fraction. */
+  exp = float_asinteger(x);
+  if ((exp == 0 && float_getexponent(x) >= 0) || !float_isvalidexp(exp))
+    return 0;
   if (float_isinteger(x))
-  {
-    exp = float_asinteger(x);
-    if (exp == 0 && !float_iszero(x))
-      return 0;
     float_copy(x, &c1, EXACT);
-    float_setexponent(x, exp);
-    return !float_isnan(x);
+  else
+  {
+    float_frac(x);
+    if (!float_mul(x, x, &cLn10, digits+2) || !_exp(x, digits))
+      return 0;
   }
-  return float_mul(x, x, &cLn10, digits+2) && _exp(x, digits);
+  float_addexp(x, exp);
+  return !float_isnan(x);
 }

@@ -15,6 +15,8 @@
 extern "C" {
 #endif
 
+int halveForSeries(floatnum x, int digits);
+char cosminus1scaled(floatnum x, int digits, char alternating);
 void arctanseries(floatnum x, int digits, char alternating);
 char cosminus1series(floatnum x, int digits, char alternating);
 

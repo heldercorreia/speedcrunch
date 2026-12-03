@@ -46,10 +46,6 @@ extern "C" {
    functions, and returns 0 in this case */
 char chckmathparam(floatnum x, int digits);
 
-/* helper, determines, how many decimal digits the exponent of <x> has.
-   If the exponent is 0, -1 is returned */
-int logexp(cfloatnum x);
-
 /* helper, returns the <digits> first decimal digits and the sign of a
    significand, encoded in an integer. */
 int leadingdigits(cfloatnum x, int digits);

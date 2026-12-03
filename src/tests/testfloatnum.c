@@ -7061,6 +7061,89 @@ static int test_erfi()
   return 1;
 }
 
+static int test_transcendental_boundaries(void)
+{
+  static const struct
+  {
+    char (*function)(floatnum, int);
+    const char* input;
+    int digits;
+    const char* expected;
+  } cases[] = {
+    {float_sin, "0.7853981634", 83,
+     "7.0710678118835184197509678372375305872547589114437194626115"
+     "8337905943228829359345463047e-1"},
+    {float_cos, "1.570796326794896619231321", 100,
+     "6.9163975144209858469968755291048747229615390820308796172811"
+     "7649528043983364291287503633115530114659818014e-25"},
+    {float_tan, "0.7853981634", 83,
+     "1.0000000000051033807686913306078836600071600937580140560790"
+     "6814578089515220897877678621"},
+    {float_arctan, "0.34375", 100,
+     "3.3109607670413209494433878775694454546857032459624006279714"
+     "7861077983329908235499163484110728742877172894e-1"},
+    {float_exp, "-1e-80", 40, "1"},
+    {float_expminus1, "-0.499", 100,
+     "-3.928625062612103662043599115896908104753913379709126360348"
+     "07507252314081872790304732450032382724774831696e-1"},
+    {float_expminus1, "-1e50", 83, "-1"},
+    {float_cosh, "0.0799999999999999999999999999999999999999", 100,
+     "1.0032017070307971686733738041236386551211403094552758180439"
+     "4480471537842671445346374691872770386426126104"},
+    {float_power10, "100000000.1", 83,
+     "1.2589254117941672104239541063958006060936174094669310691079"
+     "2301952664761578250202412105e100000000"},
+    {float_ln, "7e-100000000", 83,
+     "-2.302585073534944193464858403630836773169304192257925680214"
+     "71601637367111030155385271530e8"},
+    {float_lg, "0.999999999999999999999999999999999999999999999999999999999999", 83,
+     "-4.342944819032518276511289189166050822943970058036665661144"
+     "54000313105600834784600293684e-61"},
+    {float_lnxplus1, "1e-120", 100, "1e-120"},
+    {float_gamma, "-21.000000000000000000000000000000000000000000000000000000000001", 40,
+     "1.95729410633912612308475743735054303552874737901e40"},
+    {float_factorial, "160", 83,
+     "4.7147236359920613224069432117619437795119262304546020497690"
+     "4578317542573467421580346978e284"},
+    {float_factorial, "1000000", 100,
+     "8.2639316883312400623766461031726662911353479789638730451677"
+     "7588556337961103564508444653051131146397335161e5565708"},
+  };
+  floatstruct value, expected;
+  size_t i;
+  int ok = 1;
+
+  float_create(&value);
+  float_create(&expected);
+  for (i = 0; i < sizeof cases / sizeof *cases; ++i)
+  {
+    float_setasciiz(&value, cases[i].input);
+    float_setasciiz(&expected, cases[i].expected);
+    float_geterror();
+    if (!cases[i].function(&value, cases[i].digits)
+        || float_isnan(&value)
+        || float_geterror() != Success
+        || !_cmprelerror(&value, &expected, 1-cases[i].digits))
+    {
+      fprintf(stderr, "Transcendental case %zu FAILED for %s at %d digits\n",
+              i+1, cases[i].input, cases[i].digits);
+      ok = 0;
+    }
+  }
+  float_setinteger(&value, -21);
+  if (float_gamma(&value, 40) || !float_isnan(&value) || float_geterror() != ZeroDivide)
+    ok = 0;
+  float_setinteger(&value, -1);
+  if (float_factorial(&value, 40) || !float_isnan(&value) || float_geterror() != ZeroDivide)
+    ok = 0;
+  float_setzero(&value);
+  if (float_ln(&value, 40) || !float_isnan(&value) || float_geterror() != OutOfDomain)
+    ok = 0;
+  float_free(&expected);
+  float_free(&value);
+  return ok;
+}
+
 static int testfailed(char* msg)
 {
   fprintf(stderr, "%s FAILED\n", msg);
@@ -7186,6 +7269,7 @@ int main(void)
   if(!test_gamma()) return testfailed("_gamma");
   if(!test_gammaint()) return testfailed("_gammaint");
   if(!test_gamma0_5()) return testfailed("_gamma0_5");
+  if(!test_transcendental_boundaries()) return testfailed("transcendental boundaries");
   if(!test_erfnear0()) return testfailed("erfnear0");
   if(!test_erfcasymptotic()) return testfailed("erfcasymptotic");
   if(!test_erfcsum()) return testfailed("erfcsum");

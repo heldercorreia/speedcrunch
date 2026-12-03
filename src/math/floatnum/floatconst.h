@@ -8,6 +8,7 @@
 
 #define MAXBERNOULLIIDX 68
 #define MAXERFCIDX 80
+#define MAXODDRECIPROCALS 48
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,10 +17,8 @@ extern "C" {
 extern floatstruct c1;
 extern floatstruct c2;
 extern floatstruct c3;
-extern floatstruct c12;
 extern floatstruct cExp;
 extern floatstruct cMinus1;
-extern floatstruct cMinus20;
 extern floatstruct c1Div2;
 extern floatstruct cLn2;
 extern floatstruct cLn3;
@@ -38,6 +37,8 @@ extern floatstruct c2DivSqrtPi;
 extern floatstruct cMinus0_4;
 extern floatstruct cBernoulliNum[68];
 extern floatstruct cBernoulliDen[68];
+extern floatstruct cStirlingCoeff[MAXBERNOULLIIDX];
+extern floatstruct cOddReciprocal[MAXODDRECIPROCALS];
 extern floatstruct cUnsignedBound;
 
 extern int erfcdigits;

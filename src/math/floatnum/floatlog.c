@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2007-2008 SpeedCrunch developers
+// SPDX-FileCopyrightText: 2007-2008, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "floatlog.h"
@@ -15,7 +15,7 @@ typedef struct
   char c10;
 } _lincomb;
 
-static _lincomb _lincombtbl[] =
+static const _lincomb _lincombtbl[] =
 {
   {0,3,3,2,5},{12,4,0,2,7},{4,0,0,0,1},{0,2,2,1,3},{13,3,0,1,6}, /* -.40 */
   {7,5,0,2,6},{10,1,0,2,5},{4,3,0,3,5},{1,6,0,0,3},{4,2,0,0,2},  /* -.35 */
@@ -59,9 +59,11 @@ _lnxplus1near0(
 {
   floatstruct tmp;
 
+  if (float_iszero(x) || float_getexponent(x) < -digits)
+    return;
   float_create(&tmp);
-  float_add(&tmp, &c2, x, digits);
-  float_div(x, x, &tmp, digits);
+  float_add(&tmp, &c2, x, digits+1);
+  float_div(x, x, &tmp, digits+1);
   artanhnear0(x, digits);
   float_add(x, x, x, EXACT);
   float_free(&tmp);
@@ -151,10 +153,9 @@ _lnreduce(
   idx += pos;
   float_setinteger(&tmp1, _factor(idx));
   float_setexponent(&tmp1, -pos);
+  float_mul(&tmp2, x, &tmp1, digits+2);
   float_sub(&tmp1, &tmp1, &c1, EXACT);
-  float_mul(&tmp2, x, &tmp1, digits);
-  float_add(&tmp1, &tmp1, &tmp2, digits+1);
-  float_add(x, x, &tmp1, digits);
+  float_add(x, &tmp2, &tmp1, digits+1);
   _lnguess(lnguess, digits+4, idx);
   float_free(&tmp1);
   float_free(&tmp2);
@@ -203,12 +204,39 @@ _ln(
   char coef3;
   char dgt;
 
-  float_create(&tmp);
   coef10 = float_getexponent(x);
+  dgt = (char)leadingdigits(x, 1);
+  if (float_getlength(x) == 1)
+  {
+    /* Use the exact decimal scaling and the existing logarithms of
+       small primes for the most common single-digit significands. */
+    cfloatnum logarithm = 0;
+    switch (dgt)
+    {
+    case 1:
+      float_muli(x, &cLn10, coef10, digits+1);
+      return;
+    case 2:
+      logarithm = &cLn2;
+      break;
+    case 3:
+      logarithm = &cLn3;
+      break;
+    case 7:
+      logarithm = &cLn7;
+      break;
+    }
+    if (logarithm)
+    {
+      float_muli(x, &cLn10, coef10, digits+2);
+      float_add(x, x, logarithm, digits+1);
+      return;
+    }
+  }
+  float_create(&tmp);
 
   /* reducing the significand to 0.6 <= x < 2
      by simple multiplication */
-  dgt = (char)leadingdigits(x, 1);
   coef3 = 0;
   if (dgt == 1)
     float_setexponent(x, 0);
@@ -294,10 +322,10 @@ _artanhlt0_5(
   else
   {
     float_create(&tmp);
-    float_sub(&tmp, &c1, x, digits+1);
-    float_add(x, x, x, digits);
-    float_div(x, x, &tmp, digits);
-    _lnxplus1(x, digits);
+    float_sub(&tmp, &c1, x, digits+2);
+    float_add(x, x, x, digits+2);
+    float_div(x, x, &tmp, digits+2);
+    _lnxplus1(x, digits+1);
     float_mul(x, x, &c1Div2, digits);
     float_free(&tmp);
   }

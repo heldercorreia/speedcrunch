@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2007-2008 SpeedCrunch developers
+// SPDX-FileCopyrightText: 2007-2008, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "floathmath.h"
@@ -135,6 +135,13 @@ float_lg(
     return 0;
   if (float_getsign(x) <= 0)
     return _seterror(x, OutOfDomain);
+  /* Close to 1 from below, splitting the exponent out would
+     subtract two nearly equal logarithms and hide the small result. */
+  if (float_getexponent(x) == -1 && leadingdigits(x, 1) >= 6)
+  {
+    _ln(x, digits);
+    return float_div(x, x, &cLn10, digits);
+  }
   float_create(&tmp);
   expx = float_getexponent(x);
   float_setexponent(x, 0);
@@ -194,12 +201,15 @@ float_cosh(
   floatnum x,
   int digits)
 {
-  int expx;
+  int expx, workprec;
 
   if (!chckmathparam(x, digits))
     return 0;
   expx = float_getexponent(x);
-  if (2*expx+2 <= -digits || !_coshminus1(x, digits+2*expx))
+  /* Near zero, cosh(x)-1 is of order x^2. Keep guard digits before
+     adding 1, since x may be near the upper end of its decimal decade. */
+  workprec = digits + (expx < 0 ? 2*expx+3 : 3);
+  if ((expx < 0 && 2*expx+2 <= -digits) || !_coshminus1(x, workprec))
   {
     if (expx > 0)
       return _seterror(x, Overflow);
@@ -521,9 +531,17 @@ float_factorial(
   floatnum x,
   int digits)
 {
-  if (!float_isnan(x))
-    float_add(x, x, &c1, digits);
-  return float_gamma(x, digits);
+  int workprec;
+
+  if (!chckmathparam(x, digits))
+    return 0;
+  /* Retain the distance to negative integer poles when adding 1. */
+  workprec = float_getlength(x);
+  if (workprec < digits+3)
+    workprec = digits+3;
+  if (workprec > float_getprecision())
+    workprec = float_getprecision();
+  return float_add(x, x, &c1, workprec) && float_gamma(x, digits);
 }
 
 char
