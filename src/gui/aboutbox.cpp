@@ -49,7 +49,6 @@ AboutBox::AboutBox(QWidget* parent, Qt::WindowFlags f)
     msg +=
         THANKS(Felix Krull)
         THANKS(Hadrien Theveneau)
-        THANKS(Pol Welter)
         THANKS(Teyut)
         ;
 
@@ -133,6 +132,7 @@ AboutBox::AboutBox(QWidget* parent, Qt::WindowFlags f)
         THANKS(Pieter Pareit)
         THANKS(Piotr Halama)
         THANKS(@playerofgames)
+        THANKS(Pol Welter)
         THANKS(@rafa4mat)
         THANKS(Rafael Fraga)
         THANKS(@RedNova84)
