@@ -8,11 +8,19 @@
 #include <QColor>
 #include <QObject>
 #include <QStringList>
+#include <QStringView>
 
 class Editor;
 class QKeyEvent;
 class QTreeWidget;
 class QWheelEvent;
+
+namespace CompletionMatching {
+
+enum class Match { Exact, Prefix, PrefixIgnoringCase, Substring, SubstringIgnoringCase, None };
+Match rank(QStringView name, QStringView fragment, bool unitContext = false);
+
+}
 
 class EditorCompletion : public QObject {
     Q_OBJECT

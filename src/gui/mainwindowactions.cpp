@@ -91,6 +91,7 @@ void MainWindowControls::createActions()
     actions.viewKeypadZoom200 = createKeyBindingAction(QStringLiteral("viewKeypadZoom200"));
     actions.viewFormulaBook = createKeyBindingAction(QStringLiteral("viewFormulaBook"));
     actions.viewExpressionPreview = createKeyBindingAction(QStringLiteral("viewExpressionPreview"));
+    actions.viewPlots = createKeyBindingAction(QStringLiteral("viewPlots"));
     actions.viewStatusBar = createKeyBindingAction(QStringLiteral("viewStatusBar"));
     actions.viewMenuBar = createKeyBindingAction(QStringLiteral("viewMenuBar"));
     actions.viewVariables = createKeyBindingAction(QStringLiteral("viewVariables"));
@@ -410,6 +411,7 @@ void MainWindowControls::createActions()
     actions.viewKeypadZoom200->setData(200);
     actions.viewFormulaBook->setCheckable(true);
     actions.viewExpressionPreview->setCheckable(true);
+    actions.viewPlots->setCheckable(true);
     actions.viewStatusBar->setCheckable(true);
     actions.viewMenuBar->setCheckable(true);
     actions.viewVariables->setCheckable(true);
@@ -617,6 +619,7 @@ void MainWindow::setActionsText()
     m_controls->actions.viewKeypadZoom200->setText(QStringLiteral("200%"));
     m_controls->actions.viewFormulaBook->setText(MainWindow::tr("Formula &Book"));
     m_controls->actions.viewExpressionPreview->setText(MainWindow::tr("&Expression Preview"));
+    m_controls->actions.viewPlots->setText(MainWindow::tr("Plots"));
     m_controls->actions.viewStatusBar->setText(MainWindow::tr("&Status Bar"));
     m_controls->actions.viewMenuBar->setText(MainWindow::tr("Main &Menu"));
     m_controls->actions.viewVariables->setText(MainWindow::tr("User &Variables"));
@@ -795,8 +798,7 @@ void MainWindow::updateColorSchemeActionState()
 
 void MainWindow::updateAppearancePresetActions()
 {
-    // Every setting except the docks and the user manual; Classic and Hybrid
-    // differ only there.
+    // Classic and Hybrid differ in the docks and the user manual.
     const bool classicExceptDocks = m_settings->menuAppearance == Settings::MenuAppearanceSystem
         && m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem
         && m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem
@@ -1028,6 +1030,9 @@ void MainWindow::connectMenuActions()
     connectViewToggleToActiveWindow(
         m_controls->actions.viewExpressionPreview,
         [](MainWindow* window, bool visible) { window->setExpressionPreviewDockVisible(visible); });
+    connectViewToggleToActiveWindow(
+        m_controls->actions.viewPlots,
+        [](MainWindow* window, bool visible) { window->setPlotsDockVisible(visible); });
     connectViewToggleToActiveWindow(
         m_controls->actions.viewVariables,
         [](MainWindow* window, bool visible) { window->setVariablesDockVisible(visible); });

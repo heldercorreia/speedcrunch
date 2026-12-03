@@ -225,42 +225,13 @@ static bool appendSuffixAfterTrailingSuperscriptExponent(Editor* editor,
 static bool rewriteTrailingSuperscriptExponentToParenthesizedAscii(Editor* editor, const QString& suffix)
 {
     QTextCursor cursor = editor->textCursor();
-    const QString current = editor->text();
-    const int cursorPos = cursor.position();
-    const auto exponent = EditorUtils::trailingSuperscriptExponent(current, cursorPos);
-    if (!exponent)
+    const auto edit = EditorUtils::decimalPowerEdit(editor->text(), cursor.position(), suffix);
+    if (!edit)
         return false;
-
-    const int exponentStart = exponent->start;
-    QString asciiExponent;
-    asciiExponent.reserve(exponent->end - exponentStart + 1);
-    for (int i = exponentStart; i <= exponent->end; ++i) {
-        const QChar ch = current.at(i);
-        if (MathDsl::isSuperscriptDigit(ch)) {
-            const QChar asciiDigit = MathDsl::superscriptDigitToAscii(ch);
-            if (asciiDigit.isNull())
-                return false;
-            asciiExponent += asciiDigit;
-            continue;
-        }
-        if (ch == MathDsl::PowNeg) {
-            asciiExponent += MathDsl::SubOpAl1;
-            continue;
-        }
-        if (ch == MathDsl::PowPos) {
-            asciiExponent += MathDsl::AddOp;
-            continue;
-        }
-        return false;
-    }
-    if (asciiExponent.isEmpty())
-        return false;
-
-    const QString replacement = QStringLiteral("^(%1%2)").arg(asciiExponent, suffix);
-    cursor.setPosition(exponentStart);
-    cursor.setPosition(exponent->end + 1, QTextCursor::KeepAnchor);
-    cursor.insertText(replacement);
-    cursor.setPosition(exponentStart + replacement.size() - 1);
+    cursor.setPosition(edit->start);
+    cursor.setPosition(edit->end, QTextCursor::KeepAnchor);
+    cursor.insertText(edit->text);
+    cursor.setPosition(edit->start + edit->text.size() - 1);
     editor->setTextCursor(cursor);
     return true;
 }
@@ -544,45 +515,14 @@ void Editor::keyPressEvent(QKeyEvent* event)
             return false;
         }
 
-        const QChar typed = normalizedEventText.at(0);
-        const bool isTypedDigit = typed.isDigit();
-        const bool isTypedMinus = MathDsl::isSubtractionOperatorAlias(typed)
-                                  || typed == MathDsl::PowNeg;
-        if (!isTypedDigit && !isTypedMinus)
-            return false;
-
-        const int cursorPos = textCursor().position();
-        const int prevIndex = previousNonSpaceIndex(text(), cursorPos);
-        if (prevIndex < 0)
-            return false;
-        const QChar prev = text().at(prevIndex);
-        const int baseIndex = previousNonSpaceIndex(text(), prevIndex);
-        const QChar baseBeforeCaret = baseIndex >= 0 ? text().at(baseIndex) : QChar();
-        const bool afterCaret = isCaretOperatorAlias(prev);
-        const bool continuingSuperscript = prev == MathDsl::PowNeg
-                                           || MathDsl::isSuperscriptDigit(prev);
-        const bool chainedAfterSuperscriptBase =
-            afterCaret && MathDsl::isSuperscriptPowerChar(baseBeforeCaret);
-
-        if (!afterCaret && !continuingSuperscript)
-            return false;
-        if (isTypedMinus && (!afterCaret || chainedAfterSuperscriptBase || continuingSuperscript))
-            return false;
-
-        const QChar superscript = isTypedDigit
-            ? MathDsl::asciiDigitToSuperscript(typed)
-            : MathDsl::PowNeg;
-        if (superscript.isNull())
-            return false;
-
         QTextCursor cursor = textCursor();
-        if (afterCaret) {
-            cursor.setPosition(prevIndex);
-            cursor.setPosition(prevIndex + 1, QTextCursor::KeepAnchor);
-            cursor.insertText(QString(superscript));
-        } else {
-            cursor.insertText(QString(superscript));
-        }
+        const auto edit = EditorUtils::superscriptPowerEdit(text(), cursor.position(),
+                                                            normalizedEventText.at(0));
+        if (!edit)
+            return false;
+        cursor.setPosition(edit->start);
+        cursor.setPosition(edit->end, QTextCursor::KeepAnchor);
+        cursor.insertText(edit->text);
         setTextCursor(cursor);
         event->accept();
         return true;

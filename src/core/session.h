@@ -13,6 +13,7 @@
 #include <QList>
 #include <QString>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <functional>
 #include <memory>
 

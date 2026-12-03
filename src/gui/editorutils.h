@@ -95,6 +95,10 @@ struct TextEdit {
     QString text;
 };
 
+std::optional<TextEdit> superscriptPowerEdit(const QString& text, int cursorPos, QChar typed,
+                                             bool deadCaret = false, bool blockRepeatedMinus = false);
+std::optional<TextEdit> decimalPowerEdit(const QString& text, int cursorPos, const QString& radix);
+
 std::optional<TextEdit> trailingAsciiUnitExponentEdit(const QString& current, int cursorPos, const QString& suffix);
 
 struct UnitExponent {

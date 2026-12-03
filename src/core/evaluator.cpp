@@ -5559,15 +5559,24 @@ Evaluator::Evaluator()
 void Evaluator::initializeBuiltInVariables()
 {
     StartupDiagnostics::Scope timing("Initialize evaluator built-in variables");
-    setVariable(QLatin1String("e"), DMath::e(), Variable::BuiltIn);
-    setVariable(QString::fromUtf8("ℯ"), DMath::e(), Variable::BuiltIn);
-
-    setVariable(QLatin1String("pi"), DMath::pi(), Variable::BuiltIn);
-    setVariable(QString::fromUtf8("π"), DMath::pi(), Variable::BuiltIn);
+    const auto setConstant = [this](const QString& name, const Quantity& value) {
+        const Variable current = getVariable(name);
+        const Quantity existing = current.value();
+        if (current.type() != Variable::BuiltIn || existing != value || existing.hasUnit()
+            || existing.isApproximate() != value.isApproximate()
+            || existing.exactExpression() != value.exactExpression() || !existing.format().isNull()
+            || !current.description().isEmpty() || !current.formattedValue().isEmpty()) {
+            setVariable(name, value, Variable::BuiltIn);
+        }
+    };
+    setConstant(QLatin1String("e"), DMath::e());
+    setConstant(QString::fromUtf8("ℯ"), DMath::e());
+    setConstant(QLatin1String("pi"), DMath::pi());
+    setConstant(QString::fromUtf8("π"), DMath::pi());
 
     if (Settings::instance()->complexNumbers) {
-        setVariable(QLatin1String("i"), DMath::i(), Variable::BuiltIn);
-        setVariable(QLatin1String("j"), DMath::i(), Variable::BuiltIn);
+        setConstant(QLatin1String("i"), DMath::i());
+        setConstant(QLatin1String("j"), DMath::i());
     } else {
         if (hasVariable("i"))
             unsetVariable("i", ForceBuiltinVariableErasure(true));
@@ -9432,7 +9441,7 @@ bool Evaluator::tryGetAnyUnitQuantity(const QString& identifier, Quantity* value
     return true;
 }
 
-QString Evaluator::autoFix(const QString& expr)
+QString Evaluator::autoFix(const QString& expr, ImplicitFunctionArgument implicitArgument)
 {
     QString result;
     // Only expression text needs character cleanup. Preserve whitespace and
@@ -9879,7 +9888,7 @@ QString Evaluator::autoFix(const QString& expr)
 
     // Special treatment for simple function
     // e.g. "cos" is regarded as "cos(ans)".
-    if (!result.isEmpty()) {
+    if (implicitArgument == ImplicitFunctionArgument::UseAns && !result.isEmpty()) {
         Tokens functionTokens = Evaluator::scan(result);
 
         if (functionTokens.count() == 1

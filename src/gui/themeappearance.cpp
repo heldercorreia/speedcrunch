@@ -230,19 +230,17 @@ QString scrollBarStyleSheet(const ThemeScrollBarColors& colors)
              colors.pressedThumb.name());
 }
 
-void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurfaces& surfaces)
+ToolTipStyleUtils::TreePopupTheme completionPopupTheme(const GeneratedThemeSurfaces& surfaces,
+                                                      bool useSystemStyle)
 {
-    if (Settings::instance()->toolTipAppearance == Settings::ToolTipAppearanceSystem) {
+    if (useSystemStyle) {
         // Invalid colors leave the lists to the system style. Native macOS
         // popups have rounded corners, so keep them there.
+        ToolTipStyleUtils::TreePopupTheme theme;
 #ifdef Q_OS_MACOS
-        const int cornerRadius = UiConfig::CompletionPopupCornerRadius;
-#else
-        const int cornerRadius = 0;
+        theme.cornerRadius = UiConfig::CompletionPopupCornerRadius;
 #endif
-        editor->setThemeCompletionColors(QColor(), QColor(), QColor(), QColor(), QColor(),
-                                         QColor(), QColor(), cornerRadius, QColor(), QColor());
-        return;
+        return theme;
     }
     const ThemeSurfaceColors completionPopup =
         themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupBackgroundShade);
@@ -252,16 +250,22 @@ void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurface
         themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupSelectedRowShade);
     const ThemeSurfaceColors completionOutline =
         themeSurfaceForShadeIndex(surfaces, UiConfig::CompletionPopupOutlineShade);
-    editor->setThemeCompletionColors(completionPopup.background,
-                                     completionPopup.foreground,
-                                     completionScrollbarThumb.background,
-                                     completionScrollbarThumb.foreground,
-                                     completionSelectedRow.background,
-                                     completionSelectedRow.foreground,
-                                     completionOutline.background,
-                                     UiConfig::CompletionPopupCornerRadius,
-                                     surfaces.primary.background,
-                                     surfaces.primary.foreground);
+    return {completionPopup.background, completionPopup.foreground,
+            completionScrollbarThumb.background, completionScrollbarThumb.foreground,
+            completionSelectedRow.background, completionSelectedRow.foreground,
+            completionOutline.background, UiConfig::CompletionPopupCornerRadius};
+}
+
+void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurfaces& surfaces)
+{
+    const bool system = Settings::instance()->toolTipAppearance == Settings::ToolTipAppearanceSystem;
+    const auto theme = completionPopupTheme(surfaces, system);
+    editor->setThemeCompletionColors(theme.background, theme.foreground,
+                                     theme.scrollbarThumb, theme.scrollbarThumbForeground,
+                                     theme.selectedRow, theme.selectedRowForeground,
+                                     theme.outline, theme.cornerRadius,
+                                     system ? QColor() : surfaces.primary.background,
+                                     system ? QColor() : surfaces.primary.foreground);
 }
 
 void applyThemeBackgroundRoleToWidget(QWidget* widget, const QColor& background)

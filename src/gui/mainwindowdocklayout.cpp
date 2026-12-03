@@ -3,6 +3,7 @@
 
 #include "gui/mainwindowdocklayout.h"
 
+#include "core/session.h"
 #include "core/numberformatter.h"
 #include "core/startupdiagnostics.h"
 #include "gui/bitfieldwidget.h"
@@ -18,6 +19,7 @@
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowworkspace.h"
+#include "gui/plotswidget.h"
 #include "gui/menustyleutils.h"
 #include "gui/startupappearance.h"
 #include "gui/themeappearance.h"
@@ -33,6 +35,7 @@
 #include <QDockWidget>
 #include <QHeaderView>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLayout>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -50,7 +53,7 @@ QStringList allDockNames()
         QStringLiteral("FunctionsDock"), QStringLiteral("UnitsDock"), QStringLiteral("HistoryDock"),
         QStringLiteral("VariablesDock"), QStringLiteral("UserFunctionsDock"),
         QStringLiteral("UserUnitsDock"), QStringLiteral("BitfieldDock"),
-        QStringLiteral("ExpressionPreviewDock")};
+        QStringLiteral("ExpressionPreviewDock"), QStringLiteral("PlotsDock")};
 }
 
 QStringList legacyOpenDockNames(const QByteArray& state, bool* valid)
@@ -156,7 +159,7 @@ QStringList MainWindowDockLayout::configuredOpenDockNames() const
         settings.functionsDockVisible, settings.unitsDockVisible, settings.historyDockVisible,
         settings.variablesDockVisible, settings.userFunctionsDockVisible,
         settings.userUnitsDockVisible, settings.bitfieldVisible,
-        settings.expressionPreviewDockVisible};
+        settings.expressionPreviewDockVisible, settings.plotsDockVisible};
     QStringList names;
     const QStringList available = allDockNames();
     for (int i = 0; i < available.size(); ++i) {
@@ -179,6 +182,7 @@ void MainWindowDockLayout::applyOpenDocks(const QStringList& names)
     m_window.setUserUnitsDockVisible(names.contains(QStringLiteral("UserUnitsDock")), false);
     m_window.setBitfieldVisible(names.contains(QStringLiteral("BitfieldDock")));
     m_window.setExpressionPreviewDockVisible(names.contains(QStringLiteral("ExpressionPreviewDock")));
+    m_window.setPlotsDockVisible(names.contains(QStringLiteral("PlotsDock")));
     m_window.syncViewMenuActionState();
 }
 
@@ -893,6 +897,67 @@ void MainWindow::setExpressionPreviewDockVisible(bool visible)
     dock->scheduleRefresh();
 }
 
+void MainWindow::setPlotsDockVisible(bool visible)
+{
+    m_settings->plotsDockVisible = visible;
+    m_controls->actions.viewPlots->setChecked(visible);
+    auto*& dock = m_dockLayout->docks.plots;
+    if (!visible) {
+        if (dock)
+            deleteDock(dock);
+        return;
+    }
+    if (dock) {
+        dock->show();
+        dock->raise();
+        return;
+    }
+
+    dock = new GenericDock<PlotsWidget>("MainWindow", QT_TR_NOOP("Plots"), this);
+    dock->setObjectName(QStringLiteral("PlotsDock"));
+    dock->setAllowedAreas(Qt::AllDockWidgetAreas);
+    dock->installEventFilter(this);
+    auto* plots = dock->widget();
+    const QJsonObject state = QJsonDocument::fromJson(m_settings->plotsStateJson.toUtf8()).object();
+    plots->restoreState(state.value(QStringLiteral("expressions")).toArray(),
+                        state.value(QStringLiteral("view")).toObject());
+    const auto refresh = [this]() { refreshPlotsEvaluator(); };
+    const auto savePlotState = [this, plots]() {
+        const QJsonObject state{{QStringLiteral("expressions"), plots->expressions()},
+                                {QStringLiteral("view"), plots->viewState()}};
+        m_settings->plotsStateJson = QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
+    };
+    connect(plots, &PlotsWidget::expressionsChanged, this, savePlotState);
+    connect(plots, &PlotsWidget::expressionsChanged, this, refresh);
+    connect(plots, &PlotsWidget::expressionRowAdded, this, [this, dock]() {
+        DockAppearance::applyDockAppearance(this, dock, generatedSurfaceColors(m_settings), false);
+    });
+    connect(plots, &PlotsWidget::viewChanged, this, savePlotState);
+    connect(this, &MainWindow::variablesChanged, plots, refresh);
+    connect(this, &MainWindow::functionsChanged, plots, refresh);
+    connect(this, &MainWindow::unitsChanged, plots, refresh);
+    connect(this, &MainWindow::historyChanged, plots, refresh);
+    connect(this, &MainWindow::angleUnitChanged, plots, refresh);
+    connect(this, &MainWindow::complexNumbersChanged, plots, refresh);
+    connect(this, &MainWindow::radixCharacterChanged, plots, refresh);
+    connect(this, &MainWindow::resultRoundingModeChanged, plots, refresh);
+    addTabifiedDock(dock, false, Qt::RightDockWidgetArea);
+    DockListStyle::refreshWhenExposed(plots, [plots]() { plots->resumeSampling(); });
+    refresh();
+}
+
+void MainWindow::refreshPlotsEvaluator()
+{
+    // Pane focus also sends session notifications to the other docks.
+    if (m_sessionRestorePending || m_notifyingSessionActivation)
+        return;
+
+    if (auto* dock = m_dockLayout->docks.plots) {
+        dock->widget()->setEvaluator(m_workspace->activeSession ? m_evaluator : nullptr,
+                                     m_controls->status.selectedAngleUnit);
+    }
+}
+
 void MainWindow::setConstantsDockVisible(bool b, bool takeFocus)
 {
     if (b)
@@ -961,6 +1026,11 @@ std::optional<bool> MainWindowDockLayout::filterDockClose(QObject* o, QEvent* e)
 
     if (o == docks.expressionPreview && e->type() == QEvent::Close) {
         m_window.setExpressionPreviewDockVisible(false);
+        return true;
+    }
+
+    if (o == docks.plots && e->type() == QEvent::Close) {
+        m_window.setPlotsDockVisible(false);
         return true;
     }
 

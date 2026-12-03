@@ -14,7 +14,7 @@ class QPalette;
 class Settings;
 class QWidget;
 
-namespace ToolTipStyleUtils { struct PopupTheme; }
+namespace ToolTipStyleUtils { struct PopupTheme; struct TreePopupTheme; }
 
 namespace ThemeAppearance {
 
@@ -77,6 +77,8 @@ ToolTipStyleUtils::PopupTheme popupToolTipTheme(const GeneratedThemeSurfaces& su
 ToolTipStyleUtils::PopupTheme resultToolTipTheme(const GeneratedThemeSurfaces& surfaces);
 
 void applyEditorCompletionAppearance(Editor* editor, const GeneratedThemeSurfaces& surfaces);
+ToolTipStyleUtils::TreePopupTheme completionPopupTheme(const GeneratedThemeSurfaces& surfaces,
+                                                      bool useSystemStyle);
 void applyThemeBackgroundRoleToWidget(QWidget* widget, const QColor& background);
 bool setStyleSheetIfChanged(QWidget* widget, const QString& styleSheet);
 

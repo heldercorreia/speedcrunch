@@ -5,6 +5,7 @@
 #include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowdocklayout.h"
 #include "gui/mainwindowworkspace.h"
+#include "gui/plotswidget.h"
 
 #include "core/session.h"
 #include "core/startupdiagnostics.h"
@@ -225,6 +226,7 @@ void MainWindow::createMenus()
     m_controls->menus.view->addAction(m_controls->actions.viewHistory);
     m_controls->menus.view->addAction(m_controls->actions.viewBitfield);
     m_controls->menus.view->addAction(m_controls->actions.viewExpressionPreview);
+    m_controls->menus.view->addAction(m_controls->actions.viewPlots);
     m_controls->menus.view->addSeparator();
     m_controls->menus.split = m_controls->menus.view->addMenu("");
     m_controls->menus.split->addAction(m_controls->actions.viewSplitLeft);
@@ -381,6 +383,7 @@ void MainWindow::syncViewMenuActionState()
     };
     const bool formulaBookVisible = dockIsVisible(m_dockLayout->docks.book);
     const bool expressionPreviewVisible = dockIsVisible(m_dockLayout->docks.expressionPreview);
+    const bool plotsVisible = dockIsVisible(m_dockLayout->docks.plots);
     const bool constantsVisible = dockIsVisible(m_dockLayout->docks.constants);
     const bool functionsVisible = dockIsVisible(m_dockLayout->docks.functions);
     const bool unitsVisible = dockIsVisible(m_dockLayout->docks.units);
@@ -412,6 +415,7 @@ void MainWindow::syncViewMenuActionState()
         };
         setChecked(window->m_controls->actions.viewFormulaBook, formulaBookVisible);
         setChecked(window->m_controls->actions.viewExpressionPreview, expressionPreviewVisible);
+        setChecked(window->m_controls->actions.viewPlots, plotsVisible);
         setChecked(window->m_controls->actions.viewConstants, constantsVisible);
         setChecked(window->m_controls->actions.viewFunctions, functionsVisible);
         setChecked(window->m_controls->actions.viewUnits, unitsVisible);

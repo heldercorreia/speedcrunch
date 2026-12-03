@@ -7,24 +7,30 @@
 #include "gui/displayformatutils.h"
 #include "gui/keybindingspage.h"
 #include "gui/notationandprecisiondialog.h"
+#include "gui/plotcanvas.h"
 #include "gui/settingsdialog.h"
+#include "gui/themeappearance.h"
+#include "gui/uiconfig.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QFocusFrame>
+#include <QGroupBox>
 #include <QKeySequenceEdit>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QStyleOption>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -218,6 +224,7 @@ private slots:
     void ok_applies_shared_settings_to_all_windows();
     void number_format_is_shared_and_refreshes_all_input_panes();
     void style_presets_and_window_parts_follow_each_other();
+    void plots_follow_dock_style();
     void keypad_section_changes_the_window_keypad();
     void export_layout_settings_apply_and_reload_data();
     void export_layout_settings_apply_and_reload();
@@ -623,6 +630,75 @@ void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()
     QCOMPARE(settings->menuAppearance, Settings::MenuAppearanceSystem);
     QVERIFY(actionWithId(window, QStringLiteral("settingsAppearancePresetHybrid"))->isChecked());
     QCOMPARE(preset->currentText(), QStringLiteral("Hybrid"));
+}
+
+void TestSettingsDialogUi::plots_follow_dock_style()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = guard.settings;
+    settings->dockAppearance = Settings::DockAppearanceSystem;
+    settings->colorScheme = QStringLiteral("One Dark");
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QAction* showPlots = actionWithId(window, QStringLiteral("viewPlots"));
+    QVERIFY(showPlots);
+    showPlots->trigger();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    auto* canvas = dock->findChild<PlotCanvas*>();
+    auto* add = dock->findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
+    auto* group = dock->findChild<QGroupBox*>();
+    auto* scroll = dock->findChild<QScrollArea*>();
+    auto* error = dock->findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && add && group && scroll && error);
+    const QColor systemBackground = canvas->palette().color(QPalette::Base);
+    const QColor themeBackground = ThemeAppearance::themeSurfaceForShadeIndex(
+        ThemeAppearance::generatedSurfaceColors(settings), UiConfig::DockBackgroundShade).background;
+
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QComboBox* choice = comboForLabel(dialog, QStringLiteral("Docks"));
+    auto* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(choice && apply);
+    choice->setCurrentIndex(choice->findText(QStringLiteral("SpeedCrunch Theme")));
+    apply->click();
+    QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSpeedCrunch);
+    QCOMPARE(canvas->palette().color(QPalette::Base).rgb(), themeBackground.rgb());
+    QVERIFY(!dock->styleSheet().isEmpty());
+    QVERIFY(!add->styleSheet().isEmpty());
+    QVERIFY(!scroll->verticalScrollBar()->styleSheet().isEmpty());
+    add->click();
+    const auto rows = dock->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QCOMPARE(rows.size(), 2);
+    for (const auto* row : rows)
+        QVERIFY(!row->styleSheet().isEmpty());
+
+    QCoreApplication::processEvents();
+    auto* remove = rows.first()->parentWidget()->findChild<QToolButton*>();
+    QVERIFY(remove);
+    const QImage image = group->grab().toImage();
+    const auto pixelAt = [group, &image](QWidget* widget, QPoint point) {
+        return image.pixelColor((QPointF(widget->mapTo(group, point)) * image.devicePixelRatio()).toPoint()).rgb();
+    };
+    const int rowCenter = scroll->geometry().center().y();
+    QCOMPARE(pixelAt(group, {qMax(3, scroll->x() / 2), rowCenter}), themeBackground.rgb());
+    QCOMPARE(pixelAt(scroll->widget(), {1, 1}), themeBackground.rgb());
+    QCOMPARE(pixelAt(remove, {2, remove->height() / 2}), themeBackground.rgb());
+    QCOMPARE(pixelAt(error, error->rect().center()), themeBackground.rgb());
+
+    settings->load();
+    QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSpeedCrunch);
+    choice->setCurrentIndex(choice->findText(QStringLiteral("System")));
+    apply->click();
+    QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSystem);
+    QCOMPARE(canvas->palette().color(QPalette::Base).rgb(), systemBackground.rgb());
+    QVERIFY(dock->styleSheet().isEmpty());
+    QVERIFY(add->styleSheet().isEmpty());
+    QVERIFY(scroll->verticalScrollBar()->styleSheet().isEmpty());
+    for (const auto* row : rows)
+        QVERIFY(row->styleSheet().isEmpty());
 }
 
 void TestSettingsDialogUi::keypad_section_changes_the_window_keypad()

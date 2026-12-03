@@ -33,6 +33,8 @@
 using EditorUtils::isInsideUnmatchedSquareBracketContext;
 using EditorUtils::isUnitIdentifierCharInEditor;
 using EditorUtils::normalizeTypedTextForSquareBracketContext;
+using CompletionMatch = CompletionMatching::Match;
+using CompletionMatching::rank;
 
 class EditorCompletionPopup : public CompletionPopup<QTreeWidget>
 {
@@ -181,15 +183,6 @@ static int tokenSpellingStart(const Token& token)
 
 namespace {
 
-enum class CompletionMatch {
-    Exact,
-    Prefix,
-    PrefixIgnoringCase,
-    Substring,
-    SubstringIgnoringCase,
-    None,
-};
-
 bool matchesCompletionPrefix(QStringView name, QStringView fragment, bool unitContext,
                              Qt::CaseSensitivity sensitivity)
 {
@@ -202,7 +195,9 @@ bool matchesCompletionPrefix(QStringView name, QStringView fragment, bool unitCo
         && name.sliced(1).startsWith(fragment.sliced(1), sensitivity);
 }
 
-CompletionMatch completionMatch(QStringView name, QStringView fragment, bool unitContext)
+}
+
+CompletionMatch CompletionMatching::rank(QStringView name, QStringView fragment, bool unitContext)
 {
     if (name == fragment)
         return CompletionMatch::Exact;
@@ -219,15 +214,17 @@ CompletionMatch completionMatch(QStringView name, QStringView fragment, bool uni
     return CompletionMatch::None;
 }
 
+namespace {
+
 CompletionMatch unitCompletionMatch(const QString& name, QStringView fragment, const Evaluator& evaluator)
 {
-    CompletionMatch match = completionMatch(name, fragment, true);
+    CompletionMatch match = rank(name, fragment, true);
     if (match <= CompletionMatch::Prefix || evaluator.hasUserUnit(name))
         return match;
 
     for (const QString& alias : Units::pluralUnitAliases(name)) {
         // Keep exact matches for the names displayed in the popup.
-        const auto aliasMatch = std::max(CompletionMatch::Prefix, completionMatch(alias, fragment, true));
+        const auto aliasMatch = std::max(CompletionMatch::Prefix, rank(alias, fragment, true));
         match = std::min(match, aliasMatch);
     }
     return match;
@@ -249,7 +246,7 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
     const auto nameMatches = [&](const QString& name) {
         if (mode == FragmentMatchMode::ManualKeyword)
             return matchesCompletionPrefix(name, id, unitContext, Qt::CaseSensitive);
-        return completionMatch(name, id, unitContext) != CompletionMatch::None;
+        return rank(name, id, unitContext) != CompletionMatch::None;
     };
 
     QStringList choices;
@@ -454,7 +451,7 @@ void Editor::triggerAutoComplete()
                 break;
             if (tokens[i].isIdentifier()) {
                 const QString arg = tokens[i].text();
-                if (completionMatch(arg, id, false) == CompletionMatch::None)
+                if (rank(arg, id) == CompletionMatch::None)
                     continue;
                 for (int j = 0; j < choices.size(); ++j) {
                     if (choices[j].split(":")[0] == arg) {
@@ -957,7 +954,7 @@ void EditorCompletion::showCompletion(const QStringList& choices, const QString&
                 continue;
             const QString identifier = row.left(separator);
             const auto match = unit ? unitCompletionMatch(identifier, fragment, *evaluator)
-                                    : completionMatch(identifier, fragment, false);
+                                    : rank(identifier, fragment);
             rankedChoices.append(Choice{identifier, row.mid(separator + 1), match, unit});
         }
     };

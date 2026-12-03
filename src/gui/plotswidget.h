@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#ifndef GUI_PLOTSWIDGET_H
+#define GUI_PLOTSWIDGET_H
+
+#include "gui/plotcanvas.h"
+
+#include <QJsonArray>
+#include <QPointer>
+#include <QTimer>
+
+#include <memory>
+#include <optional>
+
+class Evaluator;
+class QCheckBox;
+class QGroupBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QScrollArea;
+class QToolButton;
+class QVBoxLayout;
+
+class PlotsWidget : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit PlotsWidget(QWidget* parent);
+    ~PlotsWidget() override;
+
+    void setEvaluator(Evaluator* evaluator, char angleUnit);
+    void resumeSampling();
+    void restoreState(const QJsonArray& expressions, const QJsonObject& view);
+    QJsonArray expressions() const;
+    QJsonObject viewState() const;
+
+signals:
+    void expressionRowAdded();
+    void expressionsChanged();
+    void viewChanged();
+
+protected:
+    void changeEvent(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    struct EvaluationState;
+
+    struct SampleInterval {
+        QPointF left;
+        QPointF right;
+    };
+
+    struct Row {
+        QWidget* widget;
+        QCheckBox* visible;
+        QLabel* swatch;
+        QLineEdit* expression;
+        QToolButton* remove;
+        QString error;
+        int style;
+        QVector<QPointF> samples;
+    };
+
+    void addExpression(bool focus, const QString& text = {}, bool enabled = true);
+    void removeExpression(QWidget* widget);
+    void configureRow(Row& row);
+    void fitExpressionList();
+    void showAxisRangeDialog();
+    void scheduleSampling();
+    void sampleNextBatch();
+    bool beginSampling(Row& row);
+    std::optional<QPointF> sampleAt(double x);
+    bool sampleInterval();
+    void finishSampling(Row& row, QString error = {});
+    void updateCurves();
+    void updateErrorMessage();
+    void selectCurve(QWidget* focus);
+
+    QPointer<Evaluator> m_sourceEvaluator;
+    std::unique_ptr<Evaluator> m_evaluator;
+    std::unique_ptr<EvaluationState> m_evaluationState;
+    PlotCanvas* m_canvas;
+    QGroupBox* m_functions;
+    QScrollArea* m_scroll;
+    QWidget* m_rows;
+    QVBoxLayout* m_rowsLayout;
+    QPushButton* m_add;
+    QPushButton* m_reset;
+    QPushButton* m_axisRange;
+    QCheckBox* m_grid;
+    QLabel* m_errorMessage;
+    QList<Row> m_expressions;
+    int m_nextStyle = 0;
+    int m_selectedStyle = -1;
+    QTimer m_samplingTimer;
+    qsizetype m_rowIndex = 0;
+    PlotRange m_samplingRange;
+    QVector<QPointF> m_pendingSamples;
+    QVector<SampleInterval> m_pendingIntervals;
+    double m_sampleStep = 0;
+    double m_sampleIndex = 0;
+    double m_lastSampleIndex = 0;
+    int m_refinements = 0;
+    qint64 m_sampleTimeNs = 0;
+    QString m_sampleError;
+    bool m_hasValue = false;
+    bool m_samplingRow = false;
+};
+
+#endif

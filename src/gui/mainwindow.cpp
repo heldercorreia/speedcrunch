@@ -53,6 +53,7 @@
 #include "gui/historywidget.h"
 #include "gui/manualwindow.h"
 #include "gui/mathpreviewlayout.h"
+#include "gui/plotswidget.h"
 #include "gui/notationandprecisiondialog.h"
 #include "gui/oklchutils.h"
 #include "gui/pdfsessionexport.h"
@@ -132,6 +133,7 @@
 #include <QScrollBar>
 #include <QTextBrowser>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QStatusBar>
 #include <QStyle>
@@ -844,8 +846,7 @@ void MainWindow::setSystemColorMode(QAction* action)
 
 void MainWindow::setAppearancePreset(AppearancePreset preset)
 {
-    // Hybrid is Classic except for the docks and the user manual, which keep
-    // the SpeedCrunch theme.
+    // Hybrid keeps the SpeedCrunch theme for the docks and the manual.
     const bool classic = preset != AppearancePreset::Modern;
     const bool systemDocks = preset == AppearancePreset::Classic;
     setMenuAppearance(classic ? m_controls->actions.settingsMenuAppearanceSystem
@@ -1207,6 +1208,11 @@ void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
     if (dockIsVisible(m_dockLayout->docks.expressionPreview) != expressionPreviewVisible)
         setExpressionPreviewDockVisible(expressionPreviewVisible);
     m_controls->actions.viewExpressionPreview->setChecked(expressionPreviewVisible);
+
+    const bool plotsVisible = dockIsVisible(source->m_dockLayout->docks.plots);
+    if (dockIsVisible(m_dockLayout->docks.plots) != plotsVisible)
+        setPlotsDockVisible(plotsVisible);
+    m_controls->actions.viewPlots->setChecked(plotsVisible);
 
     const bool constantsVisible = dockIsVisible(source->m_dockLayout->docks.constants);
     if (dockIsVisible(m_dockLayout->docks.constants) != constantsVisible)
@@ -2565,6 +2571,7 @@ void MainWindow::saveSettings()
     const QStringList openDocks = defaultWindow->m_dockLayout->openDockNames();
     m_settings->formulaBookDockVisible = openDocks.contains(QStringLiteral("BookDock"));
     m_settings->expressionPreviewDockVisible = openDocks.contains(QStringLiteral("ExpressionPreviewDock"));
+    m_settings->plotsDockVisible = openDocks.contains(QStringLiteral("PlotsDock"));
     m_settings->constantsDockVisible = openDocks.contains(QStringLiteral("ConstantsDock"));
     m_settings->functionsDockVisible = openDocks.contains(QStringLiteral("FunctionsDock"));
     m_settings->unitsDockVisible = openDocks.contains(QStringLiteral("UnitsDock"));
@@ -2875,7 +2882,7 @@ void MainWindow::openImportedSession(Session* session)
     saveSessionLayout(false);
 }
 
-void MainWindow::activateSession(Session* session)
+void MainWindow::activateSession(Session* session, bool refreshPlots)
 {
     StartupDiagnostics::AppearanceContext context("Activate session");
     if (session == nullptr)
@@ -2931,14 +2938,16 @@ void MainWindow::activateSession(Session* session)
         m_workspace->activeDisplay->refresh();
     if (m_dockLayout->docks.history)
         m_dockLayout->docks.history->widget()->updateHistory();
-    emit variablesChanged();
-    emit functionsChanged();
-    emit unitsChanged();
-    QTimer::singleShot(0, this, [this]() {
+    const auto notifySessionActivation = [this]() {
+        const QScopedValueRollback notifying(m_notifyingSessionActivation, true);
         emit variablesChanged();
         emit functionsChanged();
         emit unitsChanged();
-    });
+    };
+    notifySessionActivation();
+    QTimer::singleShot(0, this, notifySessionActivation);
+    if (refreshPlots)
+        refreshPlotsEvaluator();
     if (m_workspace->activeDisplay == nullptr) {
         m_conditions.autoAns = !m_workspace->activeSession->historyIsEmpty();
         updatePaneEditorCursorVisibility();
@@ -3355,6 +3364,7 @@ void MainWindow::finishStartupSessionRestore(bool restoredSession)
             m_workspace->activeEditor->setFocus(Qt::OtherFocusReason);
     }
     m_sessionRestorePending = false;
+    refreshPlotsEvaluator();
     if (m_showAfterSessionRestore)
         showWhenReady();
 }
@@ -5167,13 +5177,16 @@ bool MainWindow::event(QEvent* e)
         const QString activeName = m_workspace->currentTabs.value(m_workspace->activeDisplay);
         if (!activeName.isEmpty()) {
             if (Session* activeSession = m_workspace->loadedSessions.value(activeName, nullptr))
-                activateSession(activeSession);
+                activateSession(activeSession, false);
         } else if (m_workspace->activeSession != nullptr) {
             m_evaluator = m_workspace->activeSession->evaluator();
             m_evaluator->initializeBuiltInVariables();
         }
 
-        applyStatusBarSelectionState();
+        {
+            const QScopedValueRollback notifying(m_notifyingSessionActivation, true);
+            applyStatusBarSelectionState();
+        }
         syncViewMenuActionState();
     }
 

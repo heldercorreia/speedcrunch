@@ -1,5 +1,5 @@
 .. meta::
-   :description: Explore SpeedCrunch's interface, session tabs and panes, calculation history, result formats, complex numbers, keyboard shortcuts and appearance settings.
+   :description: Explore SpeedCrunch's interface, function plots, session tabs and panes, calculation history, result formats, complex numbers, keyboard shortcuts and appearance settings.
 
 User Interface
 ==============
@@ -37,6 +37,10 @@ column order between launches, including for panels that are hidden.
     Comments are skipped. Right-click the preview and choose
     :guilabel:`Copy as MathML` or :guilabel:`Copy as LaTeX` to copy the
     formatted expression for a document or another program.
+
+* Plots
+    Open :menuselection:`View --> Plots` to draw one or more functions of
+    ``x``. See :ref:`plots` for the plot controls and limits.
 
 * Formula Book
     The formula book provides access to commonly used formulas and calculations. Simply insert
@@ -183,6 +187,75 @@ column order between launches, including for panels that are hidden.
     .. versionadded:: 1.0
 
 .. _tracker: https://speedcrunch.org/issues.html
+
+
+.. _plots:
+
+Plots
+-----
+
+Choose :menuselection:`View --> Plots` and enter an expression in the field
+after ``y =``. For example, enter ``sin(x)``, then use
+:guilabel:`Add Expression` to add ``x^2`` to the same chart. Each row has a
+color dot that matches its curve. Clear the checkbox to hide a curve, or use
+the cross at the end of the row to remove the expression. Focusing a field
+highlights its curve when several curves are visible.
+
+Use ``x`` for the horizontal coordinate. Expressions can use variables,
+user-defined functions, and the angle unit from the session used to evaluate
+the plot. Moving focus to another session pane by itself keeps the current
+curves in view. Call functions with an argument, such as ``sin(x)``.
+A bare function name never inserts ``ans`` in Plots.
+
+When autocomplete and :guilabel:`Built-in functions` are enabled under
+:menuselection:`Settings... --> Editing --> Autocomplete`, Plots suggests
+these functions:
+
+* ``abs``, ``cbrt``, ``ceil``, ``floor``, ``frac``, ``int``, ``sgn``,
+  ``sqrt``, ``round``, ``roundeven``, and ``trunc``
+* ``exp``, ``ln``, ``log10``, and ``log2``
+* ``sin``, ``cos``, ``tan``, ``cot``, ``sec``, ``csc``, ``arcsin``,
+  ``arccos``, and ``arctan``
+* ``erf``, ``erfc``, ``erfi``, ``gamma``, and ``lngamma``
+
+Press :kbd:`Tab` or :kbd:`Enter` to accept a suggestion. The cursor moves
+inside the parentheses so you can enter the argument. Press :kbd:`Escape`
+to dismiss the list. With :guilabel:`Automatic input adjustments` enabled
+under :menuselection:`Settings... --> Editing --> Input`, typing ``x*2``
+changes it to ``x×2``, and typing ``x**2`` gives ``x²``.
+
+To move around the chart:
+
+* Drag inside the chart to pan. Scroll inside the chart to zoom around its
+  center.
+* Scroll over the bottom labels to scale X only, or over the left labels to
+  scale Y only. Inside the chart, hold :kbd:`Shift` while scrolling for X,
+  or :kbd:`Alt` (:kbd:`Option` on macOS) for Y.
+* Click the chart or reach it with :kbd:`F6` (:guilabel:`Focus Next Control`
+  by default), then use the arrow keys to pan and :kbd:`+` or :kbd:`-`
+  to zoom.
+* Use :guilabel:`Axis Range…` to enter the minimum and maximum for each
+  axis. Both axes stay within −100 and 100. The smallest span is 0.02,
+  which gives −0.01 to 0.01 when centered at zero.
+* Use :guilabel:`Reset View` to return both axes to −10 through 10, and
+  :guilabel:`Grid` to show or hide the grid.
+
+Plots draws finite real numbers without units. Values that are undefined,
+complex, or too large to represent can leave gaps. Assignments and random
+functions are rejected. The chart samples expressions at points across
+the visible range, so very sharp changes or fast oscillations may need a
+closer view. Plots uses 32 significant digits for sample calculations.
+Subtracting nearly equal large values can lose detail even when the
+result is small enough to fit in the chart. If an expression takes too
+long to sample, Plots shows a message below the function rows.
+
+SpeedCrunch saves the expressions, their visibility, the axis ranges, and
+the grid choice in app settings between launches.
+The chart, controls, and autocomplete follow
+:menuselection:`Settings... --> Appearance --> Style --> Docks`. The chart's
+help popup follows :guilabel:`Tooltips` on the same tab.
+
+.. versionadded:: 1.3
 
 
 Session Tabs and Panes
@@ -1003,6 +1076,9 @@ These settings are in :menuselection:`Settings... --> Editing`, on the
     editors and are saved between launches. Switching modes leaves existing
     text unchanged.
 
+    The :ref:`Plots dock <plots>` uses this option for typed operators and
+    superscript powers.
+
     .. versionadded:: 1.1
 
 .. _automatic_result_reuse:
@@ -1155,15 +1231,16 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
     Apply a set of appearance choices in one step:
 
     * :guilabel:`Classic` uses the system appearance for menus, docks, the
-      status bar, and tooltips, with Classic input, results, and keypad styles.
+      user manual, the status bar, and tooltips, with Classic input, results,
+      and keypad styles.
       It gives SpeedCrunch an appearance similar to version 0.12.
     * :guilabel:`Modern` uses the SpeedCrunch theme for menus, docks, the
-      status bar, and tooltips, with Modern input, results, and keypad styles.
-    * :guilabel:`Hybrid` matches :guilabel:`Classic`, except that docks use the
-      SpeedCrunch theme.
+      user manual, the status bar, and tooltips, with Modern input, results,
+      and keypad styles.
+    * :guilabel:`Hybrid` matches :guilabel:`Classic`, except that docks and the
+      user manual use the SpeedCrunch theme.
 
-    The list shows which preset matches these six settings, which are on the
-    :guilabel:`Window Parts` and :guilabel:`Keypad` tabs. It shows
+    The list shows which preset matches the individual style settings. It shows
     :guilabel:`Custom` when no preset matches. :guilabel:`Custom` is an
     indicator, not a selectable preset. Changing an individual setting updates
     the preset automatically, including when you restore a matching
@@ -1244,10 +1321,10 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
       theme for dock content, title bars, and tabs, including list selections and
       search fields.
 
-    The choice applies to all SpeedCrunch windows and is saved
-    between launches. With :guilabel:`Follow System` selected under
-    :menuselection:`System Color Mode`, system colors follow changes to the
-    system theme while SpeedCrunch is running.
+    The Plots chart and controls follow this setting. The choice applies to all
+    SpeedCrunch windows and is saved between launches. With :guilabel:`Follow System`
+    selected under :menuselection:`System Color Mode`, system colors follow changes
+    to the system theme while SpeedCrunch is running.
 
     .. versionadded:: 1.1
 

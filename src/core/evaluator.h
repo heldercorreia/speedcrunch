@@ -156,7 +156,8 @@ public:
     static QString fixSexagesimal(const QString&, QString& unit);
     static QStringList builtInUnitIdentifiers();
 
-    QString autoFix(const QString&);
+    enum class ImplicitFunctionArgument { UseAns, Disabled };
+    QString autoFix(const QString&, ImplicitFunctionArgument = ImplicitFunctionArgument::UseAns);
     QString dump();
     QString error() const;
     QString interpretedExpression() const;

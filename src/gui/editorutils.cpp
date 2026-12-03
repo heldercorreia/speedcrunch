@@ -740,6 +740,58 @@ QString normalizeTypedTextForSquareBracketContext(const QString& surroundingText
     return normalized;
 }
 
+std::optional<TextEdit> superscriptPowerEdit(const QString& text, int cursorPos, QChar typed,
+                                             bool deadCaret, bool blockRepeatedMinus)
+{
+    const bool digit = typed.isDigit();
+    const bool minus = MathDsl::isSubtractionOperatorAlias(typed) || typed == MathDsl::PowNeg;
+    if (!digit && !minus)
+        return std::nullopt;
+
+    const int previous = previousNonSpaceIndex(text, cursorPos);
+    const QChar ch = previous >= 0 ? text.at(previous) : QChar();
+    const bool rawCaret = isCaretOperatorAlias(ch);
+    const bool continuing = ch == MathDsl::PowNeg || MathDsl::isSuperscriptDigit(ch);
+    if (!rawCaret && !deadCaret && !continuing)
+        return std::nullopt;
+
+    const int base = rawCaret ? previousNonSpaceIndex(text, previous) : -1;
+    const bool chained = base >= 0 && MathDsl::isSuperscriptPowerChar(text.at(base));
+    if (minus && ((!rawCaret && !deadCaret) || chained || continuing)) {
+        if (blockRepeatedMinus)
+            return TextEdit{cursorPos, cursorPos, {}};
+        return std::nullopt;
+    }
+
+    const QChar superscript = digit ? MathDsl::asciiDigitToSuperscript(typed) : MathDsl::PowNeg;
+    if (superscript.isNull())
+        return std::nullopt;
+    return rawCaret ? TextEdit{previous, previous + 1, QString(superscript)}
+                    : TextEdit{cursorPos, cursorPos, QString(superscript)};
+}
+
+std::optional<TextEdit> decimalPowerEdit(const QString& text, int cursorPos, const QString& radix)
+{
+    const auto exponent = trailingSuperscriptExponent(text, cursorPos);
+    if (!exponent)
+        return std::nullopt;
+
+    QString ascii;
+    for (int i = exponent->start; i <= exponent->end; ++i) {
+        const QChar ch = text.at(i);
+        if (ch == MathDsl::PowNeg)
+            ascii += MathDsl::SubOpAl1;
+        else if (ch == MathDsl::PowPos)
+            ascii += MathDsl::AddOp;
+        else if (const QChar digit = MathDsl::superscriptDigitToAscii(ch); !digit.isNull())
+            ascii += digit;
+        else
+            return std::nullopt;
+    }
+    return TextEdit{exponent->start, exponent->end + 1,
+                    QStringLiteral("^(%1%2)").arg(ascii, radix)};
+}
+
 std::optional<TextEdit> trailingAsciiUnitExponentEdit(const QString& current, int cursorPos, const QString& suffix)
 {
     int pos = qBound(0, cursorPos, current.size()) - 1;

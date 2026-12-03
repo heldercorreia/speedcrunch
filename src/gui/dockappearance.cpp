@@ -12,6 +12,8 @@
 #include "gui/dockliststyle.h"
 #include "gui/lineeditstyleutils.h"
 #include "gui/menustyleutils.h"
+#include "gui/oklchutils.h"
+#include "gui/plotswidget.h"
 #include "gui/startupappearance.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
@@ -27,6 +29,7 @@
 #include <QDockWidget>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGroupBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -36,10 +39,12 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QProxyStyle>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QStyleOption>
 #include <QTabBar>
 #include <QTextBrowser>
+#include <QToolButton>
 #include <QTreeWidget>
 
 #include <algorithm>
@@ -101,6 +106,8 @@ void applyDockToolTipAppearance(QDockWidget* dock, const GeneratedThemeSurfaces&
                                               theme.cornerRadius);
     if (BookDock* book = qobject_cast<BookDock*>(dock))
         book->setToolTipTheme(theme);
+    if (auto* canvas = dockContent ? dockContent->findChild<PlotCanvas*>() : nullptr)
+        canvas->setToolTipTheme(theme);
 }
 
 static void saveNativeDockSurface(QWidget* widget);
@@ -245,7 +252,8 @@ static void applyNoMatchLabelSurface(QAbstractItemView* view, const ThemeSurface
 
 static bool isStructuralDockBackgroundWidget(QWidget* widget)
 {
-    if (widget == nullptr || widget->window()->windowType() == Qt::Popup)
+    if (widget == nullptr || widget->window()->windowType() == Qt::Popup
+        || widget->window()->windowType() == Qt::ToolTip)
         return false;
     if (qobject_cast<QAbstractButton*>(widget)
         || qobject_cast<QAbstractScrollArea*>(widget)
@@ -553,6 +561,51 @@ static void alignDockSearchRow(QWidget* content)
     layout->setContentsMargins(margins);
 }
 
+static void applyPlotGroupAppearance(QGroupBox* group, const ThemeSurfaceColors& surface,
+                                     const QColor& outline)
+{
+    setDockPaletteIfChanged(group, paletteForThemeSurface(group->palette(), surface));
+    group->setAttribute(Qt::WA_StyledBackground, true);
+    setStyleSheetIfChanged(group, QStringLiteral(
+        "QGroupBox { background-color: %1; color: %2; border: 1px solid %3;"
+        " border-radius: %4px; margin-top: 0.6em; padding-top: 4px; }"
+        "QGroupBox::title { subcontrol-origin: margin; padding: 0 4px;"
+        " background-color: %1; color: %2; }")
+        .arg(surface.background.name(), surface.foreground.name(), outline.name())
+        .arg(UiConfig::ControlCornerRadius));
+}
+
+static void applyPlotButtonAppearance(const QList<QWidget*>& widgets, const ThemeSurfaceColors& surface,
+                                      const GeneratedThemeSurfaces& surfaces)
+{
+    const auto normal = themeSurfaceForShadeIndex(surfaces, UiConfig::DockHeaderShade);
+    const auto hover = themeSurfaceForShadeIndex(surfaces, UiConfig::DockHoveredItemShade);
+    const auto pressed = surfaces.hoverAndInactiveTabs;
+    const QColor focus = legibleForegroundForBackground(normal.background, surfaces.primary.background, 3.0);
+    const QString style = QStringLiteral(
+        "QPushButton, QToolButton {"
+        " background-color: %1; color: %2; border: 1px solid transparent;"
+        " border-radius: %8px; padding: 3px 8px;"
+        "}"
+        "QToolButton { background-color: transparent; color: %9; }"
+        "QPushButton:hover, QToolButton:hover { background-color: %3; color: %4; }"
+        "QPushButton:pressed, QToolButton:pressed { background-color: %5; color: %6; }"
+        "QPushButton:focus, QToolButton:focus { border-color: %7; }")
+        .arg(normal.background.name(), normal.foreground.name(), hover.background.name(),
+             hover.foreground.name(), pressed.background.name(), pressed.foreground.name(),
+             focus.name())
+        .arg(UiConfig::ControlCornerRadius)
+        .arg(surface.foreground.name());
+    for (QWidget* widget : widgets) {
+        const bool removeButton = qobject_cast<QToolButton*>(widget) != nullptr;
+        if (removeButton || qobject_cast<QPushButton*>(widget)) {
+            setDockPaletteIfChanged(widget, paletteForThemeSurface(widget->palette(),
+                                                                    removeButton ? surface : normal));
+            setStyleSheetIfChanged(widget, style);
+        }
+    }
+}
+
 static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
                                 const GeneratedThemeSurfaces& surfaces,
                                 const QList<QWidget*>& widgets, bool forceNativePolish)
@@ -601,16 +654,30 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
     BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent);
     const QList<QComboBox*> comboBoxes = dockContent->findChildren<QComboBox*>();
     const ThemeSurfaceColors& dockSurface = dockBackground;
+    const bool isPlots = qobject_cast<PlotsWidget*>(dockContent) != nullptr;
 
     setDockPaletteIfChanged(dockContent, paletteForThemeSurface(dockContent->palette(), dockSurface));
     dockContent->setAutoFillBackground(true);
     applySurfaceToStructuralDockWidget(dockContent, dockSurface);
-    for (QWidget* child : dockContent->findChildren<QWidget*>())
+    auto* plotGroup = isPlots ? dockContent->findChild<QGroupBox*>() : nullptr;
+    for (QWidget* child : dockContent->findChildren<QWidget*>()) {
+        if (child == plotGroup) {
+            applyPlotGroupAppearance(plotGroup, dockSurface, dockHeader.background);
+            continue;
+        }
         applySurfaceToStructuralDockWidget(child, dockSurface);
+    }
     for (QCheckBox* checkBox : dockContent->findChildren<QCheckBox*>()) {
         checkBox->setProperty(DockChrome::ThemedDockCheckBoxProperty, true);
         setDockPaletteIfChanged(checkBox, paletteForThemeSurface(checkBox->palette(), dockSurface));
         checkBox->update();
+    }
+    if (isPlots) {
+        for (QWidget* widget : widgets) {
+            if (auto* label = qobject_cast<QLabel*>(widget))
+                setDockPaletteIfChanged(label, paletteForThemeSurface(label->palette(), dockSurface));
+        }
+        applyPlotButtonAppearance(widgets, dockSurface, surfaces);
     }
     if (bitField != nullptr) {
         const ThemeSurfaceColors bitfieldHover =
@@ -654,6 +721,11 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
     for (QAbstractScrollArea* scrollArea : std::as_const(scrollAreas)) {
         if (qobject_cast<QAbstractItemView*>(scrollArea))
             continue;
+        if (isPlots) {
+            setDockPaletteIfChanged(scrollArea, paletteForThemeSurface(scrollArea->palette(), dockSurface));
+            QWidget* viewport = scrollArea->viewport();
+            setDockPaletteIfChanged(viewport, paletteForThemeSurface(viewport->palette(), dockSurface));
+        }
         applyScrollBarColorsToScrollArea(scrollArea, listScrollBars);
     }
 
@@ -868,6 +940,7 @@ void applyDockAppearance(QMainWindow* owner, QDockWidget* dock,
     QList<QWidget*> widgets;
     if (QWidget* content = dock->widget()) {
         widgets = content->findChildren<QWidget*>();
+        widgets.removeIf([](QWidget* widget) { return widget->window()->windowType() == Qt::ToolTip; });
         widgets.prepend(content);
         // Capture native state before the parent's stylesheet can polish children.
         for (QWidget* widget : widgets) {

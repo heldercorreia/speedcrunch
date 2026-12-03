@@ -233,6 +233,9 @@ public:
     CustomKeypad customKeypad;
     bool formulaBookDockVisible;
     bool expressionPreviewDockVisible;
+    bool plotsDockVisible;
+    bool plotsGridVisible;
+    QString plotsStateJson;
     bool statusBarVisible;
     bool menuBarVisible;
     bool variablesDockVisible;

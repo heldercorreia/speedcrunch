@@ -28,7 +28,6 @@ using EditorUtils::isValidUnitExponentBase;
 using EditorUtils::normalizeExpressionTypedInEditor;
 using EditorUtils::normalizeTypedTextForSquareBracketContext;
 using EditorUtils::previousNonSpaceChar;
-using EditorUtils::previousNonSpaceIndex;
 using EditorUtils::textContainsOnlyAdditionAliases;
 using EditorUtils::textContainsOnlyCaretOperators;
 using EditorUtils::textContainsOnlySubtractionAliases;
@@ -157,61 +156,27 @@ void Editor::inputMethodEvent(QInputMethodEvent* event)
         const bool isTypedMinus = MathDsl::isSubtractionOperatorAlias(typed)
                                   || typed == MathDsl::PowNeg;
         if (isTypedDigit || isTypedMinus) {
-            const int cursorPos = textCursor().position();
-            const int prevIndex = previousNonSpaceIndex(text(), cursorPos);
-            const QChar prevChar = prevIndex >= 0 ? text().at(prevIndex) : QChar();
-            const int baseIndex = previousNonSpaceIndex(text(), prevIndex);
-            const QChar baseBeforeCaret = baseIndex >= 0 ? text().at(baseIndex) : QChar();
-            const bool preeditCarriesCaret = textContainsOnlyCaretOperators(normalizedPreedit);
-            const bool afterCaretRaw = isCaretOperatorAlias(prevChar);
-            const bool afterCaretFromIme = preeditCarriesCaret || m_pendingDeadCaretPreedit;
-            const bool afterCaret = afterCaretRaw || afterCaretFromIme;
-            const bool continuingSuperscript =
-                prevChar == MathDsl::PowNeg
-                || MathDsl::isSuperscriptDigit(prevChar);
-            const bool chainedAfterSuperscriptBase =
-                afterCaretRaw && MathDsl::isSuperscriptPowerChar(baseBeforeCaret);
-
-            if (squareBracketContext && afterCaretFromIme && !afterCaretRaw) {
-                const bool validExponentBase =
-                    prevChar.isLetterOrNumber()
-                    || prevChar == MathDsl::GroupEnd
-                    || prevChar == MathDsl::UnitEnd;
-                if (!validExponentBase) {
-                    event->accept();
-                    return;
-                }
-            }
-
-            const bool invalidSuperscriptMinus =
-                isTypedMinus
-                && (!afterCaret || chainedAfterSuperscriptBase || continuingSuperscript);
-
-            if ((afterCaret || continuingSuperscript) && invalidSuperscriptMinus) {
-                // Do not let raw IME minus/superscript-minus commit leak through
-                // while inside an existing superscript exponent chain.
+            const bool deadCaret = textContainsOnlyCaretOperators(normalizedPreedit)
+                || m_pendingDeadCaretPreedit;
+            if (squareBracketContext && deadCaret && !isCaretOperatorAlias(prev)
+                && !isValidUnitExponentBase(prev)) {
                 event->accept();
                 return;
             }
 
-            if ((afterCaret || continuingSuperscript) && !invalidSuperscriptMinus) {
-                const QChar superscript = isTypedDigit
-                    ? MathDsl::asciiDigitToSuperscript(typed)
-                    : MathDsl::PowNeg;
-                if (!superscript.isNull()) {
-                    QTextCursor cursor = textCursor();
-                    if (isCaretOperatorAlias(prevChar)) {
-                        cursor.setPosition(prevIndex);
-                        cursor.setPosition(prevIndex + 1, QTextCursor::KeepAnchor);
-                        cursor.insertText(QString(superscript));
-                    } else {
-                        cursor.insertText(QString(superscript));
-                    }
+            QTextCursor cursor = textCursor();
+            const auto edit = EditorUtils::superscriptPowerEdit(text(), cursor.position(), typed,
+                                                                deadCaret, true);
+            if (edit) {
+                if (!edit->text.isEmpty()) {
+                    cursor.setPosition(edit->start);
+                    cursor.setPosition(edit->end, QTextCursor::KeepAnchor);
+                    cursor.insertText(edit->text);
                     setTextCursor(cursor);
                     m_pendingDeadCaretPreedit = false;
-                    event->accept();
-                    return;
                 }
+                event->accept();
+                return;
             }
         }
     }

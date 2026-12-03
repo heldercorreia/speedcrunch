@@ -56,6 +56,10 @@ private:
 class SessionVariableRepository {
 public:
     void add(const Variable& variable) { m_variables[variable.identifier()] = variable; }
+    bool sharesStorageWith(const SessionVariableRepository& other) const
+    {
+        return m_variables.isSharedWith(other.m_variables);
+    }
     bool contains(const QString& id) const { return m_variables.contains(id); }
     void remove(const QString& id) { m_variables.remove(id); }
     void clear() { m_variables.clear(); }
@@ -80,6 +84,10 @@ private:
 class SessionFunctionRepository {
 public:
     void add(const UserFunction& function) { m_functions[function.name()] = function; }
+    bool sharesStorageWith(const SessionFunctionRepository& other) const
+    {
+        return m_functions.isSharedWith(other.m_functions);
+    }
     bool contains(const QString& name) const { return m_functions.contains(name); }
     void remove(const QString& name) { m_functions.remove(name); }
     void clear() { m_functions.clear(); }
@@ -104,6 +112,10 @@ private:
 class SessionUnitRepository {
 public:
     void add(const UserUnit& unit) { m_units[unit.name()] = unit; }
+    bool sharesStorageWith(const SessionUnitRepository& other) const
+    {
+        return m_units.isSharedWith(other.m_units);
+    }
     bool contains(const QString& name) const { return m_units.contains(name); }
     void remove(const QString& name) { m_units.remove(name); }
     void clear() { m_units.clear(); }
@@ -135,6 +147,13 @@ public:
 
     SessionUnitRepository& units() { return m_units; }
     const SessionUnitRepository& units() const { return m_units; }
+
+    bool sharesStorageWith(const SymbolContext& other) const
+    {
+        return m_variables.sharesStorageWith(other.m_variables)
+            && m_functions.sharesStorageWith(other.m_functions)
+            && m_units.sharesStorageWith(other.m_units);
+    }
 
     GlobalSymbols& globals() { return GlobalSymbols::instance(); }
     const GlobalSymbols& globals() const { return GlobalSymbols::instance(); }

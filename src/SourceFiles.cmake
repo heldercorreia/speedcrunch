@@ -106,6 +106,8 @@ set(speedcrunch_WINDOW_SOURCES
     gui/customkeypaddialog.cpp
     gui/dockwidget.h
     gui/expressionpreviewdock.cpp
+    gui/plotcanvas.cpp
+    gui/plotswidget.cpp
     gui/fontdialogstyles.cpp
     gui/functionswidget.cpp
     gui/genericdock.h

@@ -22,6 +22,7 @@ class ExpressionPreviewDock;
 class FunctionsWidget;
 class HistoryWidget;
 class MainWindow;
+class PlotsWidget;
 class QDockWidget;
 class QEvent;
 class QObject;
@@ -65,6 +66,7 @@ public:
     struct {
         BookDock* book;
         ExpressionPreviewDock* expressionPreview = nullptr;
+        GenericDock<PlotsWidget>* plots;
         GenericDock<ConstantsWidget>* constants;
         GenericDock<FunctionsWidget>* functions;
         GenericDock<UnitsWidget>* units;

@@ -208,6 +208,7 @@ private slots:
     void setHistorySizeLimit();
     void setConstantsDockVisible(bool, bool takeFocus = true);
     void setExpressionPreviewDockVisible(bool);
+    void setPlotsDockVisible(bool);
     void setFormulaBookDockVisible(bool, bool takeFocus = true);
     void setFullScreenEnabled(bool);
     void setFunctionsDockVisible(bool, bool takeFocus = true);
@@ -380,6 +381,7 @@ private:
     void checkInitialResultPrecision();
     void checkInitialLanguage();
     void checkInitialDigitGrouping();
+    void refreshPlotsEvaluator();
     void restoreSession(bool restoreHistory = true);
     bool restoreSessionLayout(bool restoreHistory);
     void deleteKeypad(bool deferredDeletion = true);
@@ -408,7 +410,7 @@ private:
                                     QHash<QString, int> scrollValues);
     void deferSessionFile(Session* session, const QString& filePath, bool restoreHistory);
     void openImportedSession(Session* session);
-    void activateSession(Session* session);
+    void activateSession(Session* session, bool refreshPlots = true);
     void restoreEditorTextFromCurrentSession();
     QAbstractItemView* dockItemViewFocusTarget(QWidget* widget) const;
     QDockWidget* dockWidgetForDescendant(QWidget* widget) const;
@@ -526,6 +528,7 @@ private:
     qint64 m_showEventNs = -1;
     int m_windowGeometryRestoreGeneration = 0;
     bool m_sessionRestorePending = false;
+    bool m_notifyingSessionActivation = false;
     bool m_showAfterSessionRestore = false;
     bool m_startupPrivateTabPending = false;
     QTimer* m_deferredSessionSaveTimer;

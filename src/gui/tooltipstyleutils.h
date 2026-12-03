@@ -15,7 +15,7 @@
 class QLabel;
 class QFrame;
 class QSize;
-class QTreeWidget;
+class QTreeView;
 class QWidget;
 
 namespace ToolTipStyleUtils {
@@ -51,7 +51,7 @@ void applyPopupTheme(QFrame* popup,
                      QLabel* label,
                      QWidget* paletteSource,
                      const PopupTheme& theme);
-void applyTreePopupTheme(QTreeWidget* popup, const TreePopupTheme& theme);
+void applyTreePopupTheme(QTreeView* popup, const TreePopupTheme& theme);
 QPoint constrainedPopupPosition(QWidget* anchor,
                                 const QPoint& globalPos,
                                 const QSize& popupSize);

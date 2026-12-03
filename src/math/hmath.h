@@ -125,6 +125,17 @@ public:
 
 class HMath {
 public:
+    class ScopedWorkingPrecision {
+    public:
+        explicit ScopedWorkingPrecision(int significantDigits);
+        ~ScopedWorkingPrecision();
+        ScopedWorkingPrecision(const ScopedWorkingPrecision&) = delete;
+        ScopedWorkingPrecision& operator=(const ScopedWorkingPrecision&) = delete;
+
+    private:
+        int m_previous;
+    };
+
     class ScopedExtraPrecision {
     public:
         explicit ScopedExtraPrecision(int extraDigits);

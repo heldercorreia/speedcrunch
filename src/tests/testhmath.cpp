@@ -1042,7 +1042,29 @@ void test_erfi()
         CHECK_PRECISE(HMath::erfi(x) / HNumber(value), "1.00000000000000000000000000000000000000000000000000");
         CHECK_PRECISE(HMath::erfi(-x) / HNumber(value), "-1.00000000000000000000000000000000000000000000000000");
     }
+    const HNumber tiny("1e-500000000");
+    CHECK_PRECISE(HMath::erfi(tiny) / tiny, "1.12837916709551257389615890312154517168810125865800");
+    CHECK_PRECISE(HMath::erfi(500) / HNumber("1e108570"),
+                  "4.70903307548126612603990049777666523620741333799470");
     CHECK(HMath::erfi(HNumber("1e10")), "NaN");
+}
+
+void test_scoped_working_precision()
+{
+    const HNumber large("1e40");
+    const HNumber moderate("1e20");
+    CHECK((large + HNumber(7)) - large, "7");
+    {
+        const HMath::ScopedWorkingPrecision plotPrecision(32);
+        CHECK((large + HNumber(7)) - large, "0");
+        CHECK((moderate + HNumber(7)) - moderate, "7");
+        {
+            const HMath::ScopedWorkingPrecision higherPrecision(60);
+            CHECK((large + HNumber(7)) - large, "7");
+        }
+        CHECK((large + HNumber(7)) - large, "0");
+    }
+    CHECK((large + HNumber(7)) - large, "7");
 }
 
 int main(int argc, char* argv[])
@@ -1061,6 +1083,7 @@ int main(int argc, char* argv[])
     test_op();
     test_functions();
     test_erfi();
+    test_scoped_working_precision();
 
     if (!hmath_failed_tests)
         return 0;

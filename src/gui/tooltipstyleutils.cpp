@@ -22,7 +22,7 @@
 #include <QStyleOption>
 #include <QStylePainter>
 #include <QToolTip>
-#include <QTreeWidget>
+#include <QTreeView>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -481,7 +481,7 @@ void applyPopupTheme(QFrame* popup,
     applyRoundedPopupMask(popup, cornerRadius);
 }
 
-void applyTreePopupTheme(QTreeWidget* popup, const TreePopupTheme& theme)
+void applyTreePopupTheme(QTreeView* popup, const TreePopupTheme& theme)
 {
     if (popup == nullptr)
         return;
@@ -550,13 +550,13 @@ void applyTreePopupTheme(QTreeWidget* popup, const TreePopupTheme& theme)
     popup->viewport()->setCursor(Qt::PointingHandCursor);
 
     popup->setStyleSheet(QStringLiteral(
-        "QTreeWidget {"
+        "QTreeView {"
         " background: %1; color: %2;"
         " selection-background-color: %3; selection-color: %4;"
         " border: %8px solid %6;"
         " border-radius: %7px;"
         "}"
-        "QTreeWidget::item:selected {"
+        "QTreeView::item:selected {"
         " background: %3; color: %4;"
         "}"
         "QScrollBar:vertical {"

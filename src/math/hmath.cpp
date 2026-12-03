@@ -34,6 +34,17 @@ int evaluationPrecision()
 }
 }
 
+HMath::ScopedWorkingPrecision::ScopedWorkingPrecision(int significantDigits)
+    : m_previous(workingPrecision)
+{
+    workingPrecision = qBound(1, significantDigits, MATHPRECISION - 2);
+}
+
+HMath::ScopedWorkingPrecision::~ScopedWorkingPrecision()
+{
+    workingPrecision = m_previous;
+}
+
 HMath::ScopedExtraPrecision::ScopedExtraPrecision(int extraDigits)
     : m_previous(workingPrecision)
 {

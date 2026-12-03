@@ -88,6 +88,7 @@ public:
         QAction* viewKeypadZoom200;
         QAction* viewFormulaBook;
         QAction* viewExpressionPreview;
+        QAction* viewPlots;
         QAction* viewConstants;
         QAction* viewFunctions;
         QAction* viewUnits;

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2007-2009 SpeedCrunch developers
+// SPDX-FileCopyrightText: 2007-2009, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "floaterf.h"
@@ -60,7 +60,8 @@ erfiseries(floatnum x,
   floatstruct xsqr, smd, pwr;
   int i, workprec;
 
-  if (float_iszero(x))
+  /* For tiny x the first term suffices. Squaring x may underflow. */
+  if (float_iszero(x) || float_getexponent(x) < -digits)
     return 1;
   float_create(&xsqr);
   float_create(&smd);
@@ -73,13 +74,20 @@ erfiseries(floatnum x,
     float_mul(&pwr, &pwr, &xsqr, digits + 5);
     float_divi(&pwr, &pwr, i, digits + 5);
     float_divi(&smd, &pwr, 2 * i++ + 1, digits + 5);
+    if (float_isnan(&smd))
+    {
+      float_copy(x, &smd, EXACT);
+      break;
+    }
+    if (float_iszero(&smd))
+      break;
     float_add(x, x, &smd, digits + 5);
     workprec = digits + float_getexponent(&smd) - float_getexponent(x) + 2;
   } while (workprec > 0 && float_isvalidexp(float_getexponent(&pwr)));
   float_free(&pwr);
   float_free(&smd);
   float_free(&xsqr);
-  return 1;
+  return !float_isnan(x);
 }
 
 /* Returns sum( (2*i-1)!! * (sign/(2*x*x))^i ) for i >= 0. With sign -1, this
@@ -268,7 +276,7 @@ _asymptotic_good(
   float_addexp(x, 2);
   ix = float_asinteger(x);
   float_addexp(x, -2);
-  return ix == 0 || ix >= 0x10000 || ix * ix >= n;
+  return ix == 0 || ix >= 0x10000 || (long long)ix * ix >= n;
 }
 
 static int _logexpxsqr(int exp)
@@ -425,8 +433,7 @@ _erfi(
   }
   else
   {
-    erfiseries(x, digits);
-    float_mul(x, x, &c2DivSqrtPi, digits + 2);
+    result = erfiseries(x, digits) && float_mul(x, x, &c2DivSqrtPi, digits + 2);
   }
   if (result)
     float_setsign(x, sign);

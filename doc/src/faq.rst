@@ -60,14 +60,18 @@ Is it available in my language?
 Probably. SpeedCrunch is translated into more than 40 languages. Change it in
 **Settings → Language**.
 
+How do I plot a function?
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Choose :menuselection:`View --> Plots` and enter an expression in ``x``,
+such as ``sin(x)``. See :ref:`plots` for the chart controls and limits.
+
 .. _faq-limitations:
 
 What can SpeedCrunch NOT do?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-SpeedCrunch is a calculator, not a full math program. It does not draw graphs,
-solve equations, or do symbolic algebra (for example, derivatives or
-integrals in symbolic form).
+SpeedCrunch does not solve equations or do symbolic algebra (yet).
 
 
 Installation and updates

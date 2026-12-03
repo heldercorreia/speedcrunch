@@ -13,6 +13,7 @@
 #include "gui/mainwindowdocklayout.h"
 #include "gui/mainwindowregistry.h"
 #include "gui/menustyleutils.h"
+#include "gui/plotcanvas.h"
 #include "gui/resultdisplay.h"
 #include "gui/sessionpanewidgets.h"
 #include "gui/splittertreeutils.h"
@@ -677,7 +678,7 @@ void MainWindowWorkspace::setActiveEditorDisplayPane(ResultDisplay* display, Edi
         bindActivePane(display, editor, true);
 
         if (paneSession != nullptr && paneSession != activeSession)
-            m_window.activateSession(paneSession);
+            m_window.activateSession(paneSession, false);
         if (m_window.m_dockLayout->docks.expressionPreview)
             m_window.m_dockLayout->docks.expressionPreview->scheduleRefresh();
     }
@@ -827,7 +828,9 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
             QDockWidget* dock = m_window.dockWidgetForDescendant(widget);
             if (dock != nullptr) {
                 QWidget* focusTarget = dock;
-                if (QAbstractItemView* view = m_window.dockItemViewFocusTarget(widget)) {
+                if (auto* canvas = qobject_cast<PlotCanvas*>(widget)) {
+                    focusTarget = canvas;
+                } else if (QAbstractItemView* view = m_window.dockItemViewFocusTarget(widget)) {
                     view->setFocusPolicy(Qt::StrongFocus);
                     focusTarget = view;
                 } else {
@@ -1088,6 +1091,8 @@ QList<QWidget*> MainWindow::focusCycleTargets() const
         QWidget* dockWidget = dock->widget();
         if (dockWidget == nullptr || !dockWidget->isEnabled() || !dockWidget->isVisibleTo(const_cast<MainWindow*>(this)))
             continue;
+
+        addTarget(dockWidget->findChild<PlotCanvas*>());
 
         const QList<QLineEdit*> textInputs = dockWidget->findChildren<QLineEdit*>();
         for (QLineEdit* textInput : textInputs)
