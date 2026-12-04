@@ -13,6 +13,7 @@
 
 #include <QDoubleSpinBox>
 #include <QCompleter>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QGroupBox>
 #include <QInputMethodEvent>
@@ -22,6 +23,8 @@
 #include <QWheelEvent>
 #include <QXmlStreamReader>
 #include <QSet>
+
+#include <algorithm>
 
 using namespace MainWindowTestHelpers;
 
@@ -223,6 +226,7 @@ private slots:
     void plots_keep_dense_curve_on_reactivation();
     void plots_keep_poles_stable_when_panning();
     void plots_reuse_samples_only_for_the_same_settings();
+    void plots_preview_only_curves_the_rough_grid_follows();
     void plots_show_focus_frame_only_for_keyboard_focus();
     void plots_accept_keyboard_on_focus();
     void plots_tooltip_uses_tooltip_appearance();
@@ -1313,6 +1317,45 @@ void TestDockLayoutUi::plots_reuse_samples_only_for_the_same_settings()
     plots.setEvaluator(&evaluator, 'r');
     QTRY_VERIFY(hasCurveNear(pi / 2, 1));
     QVERIFY(!hasCurveNear(pi / 2, std::sin(pi / 2 * pi / 180)));
+}
+
+void TestDockLayoutUi::plots_preview_only_curves_the_rough_grid_follows()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    // Every sample of the rough grid in this view falls on a zero of the
+    // curve, while the full grid follows its waves.
+    plots.restoreState(QJsonArray{QJsonObject{
+        {QStringLiteral("expression"), QStringLiteral("sin(2*pi*x)")},
+        {QStringLiteral("visible"), true}
+    }}, QJsonObject{{QStringLiteral("range"), QJsonObject{
+        {QStringLiteral("xMin"), -100}, {QStringLiteral("xMax"), 100},
+        {QStringLiteral("yMin"), -1.5}, {QStringLiteral("yMax"), 1.5}
+    }}});
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    plots.setEvaluator(&evaluator, 'r');
+
+    const QList<double> positions{-60.3, -20.7, 20.7, 60.3};
+    const auto curveAtAll = [&](double y) {
+        return std::all_of(positions.cbegin(), positions.cend(),
+                           [&](double x) { return plotHasCurveNear(canvas, x, y); });
+    };
+    QElapsedTimer timer;
+    timer.start();
+    bool waves = false;
+    while (!waves && timer.elapsed() < 5000) {
+        QTest::qWait(1);
+        waves = curveAtAll(0.7);
+        // A preview from the rough grid alone would be a flat line.
+        QVERIFY(waves || !curveAtAll(0));
+    }
+    QVERIFY(waves);
 }
 
 void TestDockLayoutUi::plots_show_focus_frame_only_for_keyboard_focus()

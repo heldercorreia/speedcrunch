@@ -426,6 +426,9 @@ constexpr int curveTimeLimitMs = 1000;
 constexpr int samplePrecisionDigits = 32;
 constexpr int sampleIntervals = 768;
 constexpr int maxIntervalRefinements = 12;
+// A new curve is first sampled on a grid this many times coarser, so it shows
+// sooner. The full pass reuses those values, which lie on its own grid.
+constexpr int roughStepFactor = 4;
 // Well above the samples of one pass, which refines each interval at most
 // maxIntervalRefinements times.
 constexpr qsizetype maxCachedSamples = 1 << 16;
@@ -643,7 +646,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
 
 void PlotsWidget::resumeSampling()
 {
-    if (m_evaluator && !m_samplingTimer.isActive() && m_rowIndex < m_expressions.size()
+    if (m_evaluator && !m_samplingTimer.isActive() && samplingPending()
         && !DockListStyle::shouldDeferPopulation(this)) {
         m_samplingTimer.start(0);
     }
@@ -878,6 +881,9 @@ void PlotsWidget::scheduleSampling(int delayMs)
     m_pendingIntervals.clear();
     m_samplingRow = false;
     m_rowIndex = 0;
+    m_roughPhase = true;
+    for (Row& row : m_expressions)
+        row.roughTimeNs = 0;
     ++m_samplingPass;
     m_samplingRange = m_canvas->range();
     if (m_evaluator && !DockListStyle::shouldDeferPopulation(this))
@@ -892,13 +898,27 @@ void PlotsWidget::clearSampleCaches()
         row.cache.clear();
 }
 
+bool PlotsWidget::samplingPending() const
+{
+    return m_roughPhase || m_rowIndex < m_expressions.size();
+}
+
 bool PlotsWidget::beginSampling(Row& row)
 {
-    const QString text = row.expression->text().trimmed();
-    if (!row.visible->isChecked() || text.isEmpty() || Evaluator::isCommentOnlyExpression(text)) {
-        finishSampling(row);
+    // The rough pass only previews curves that show nothing yet. Errors and
+    // the other curves wait for the full pass.
+    const auto skip = [this, &row](const QString& error = QString()) {
+        if (m_roughPhase)
+            ++m_rowIndex;
+        else
+            finishSampling(row, error);
         return false;
-    }
+    };
+    if (m_roughPhase && !row.samples.isEmpty())
+        return skip();
+    const QString text = row.expression->text().trimmed();
+    if (!row.visible->isChecked() || text.isEmpty() || Evaluator::isCommentOnlyExpression(text))
+        return skip();
 
     const QString expression = m_evaluator->autoFix(text, Evaluator::ImplicitFunctionArgument::Disabled);
     const Tokens tokens = m_evaluator->scan(expression.section(MathDsl::CommentSep, 0, 0));
@@ -906,28 +926,29 @@ bool PlotsWidget::beginSampling(Row& row)
         const QString name = tokens.at(0).text();
         if (!m_evaluator->hasVariable(name)
             && (FunctionRepo::instance()->find(name) || m_evaluator->hasUserFunction(name))) {
-            finishSampling(row, tr("Enter a function argument, such as x."));
-            return false;
+            return skip(tr("Enter a function argument, such as x."));
         }
     }
     if (std::any_of(tokens.cbegin(), tokens.cend(), [](const Token& token) {
             return token.asOperator() == Token::Assignment;
         })) {
-        finishSampling(row, tr("Enter an expression without an assignment."));
-        return false;
+        return skip(tr("Enter an expression without an assignment."));
     }
     m_evaluator->setExpression(expression);
     // Anchor samples to the X axis. A small pan changes which points are
     // visible without moving the points or changing their distance to poles.
     const double targetStep = m_samplingRange.width() / sampleIntervals;
     m_sampleStep = std::exp2(std::floor(std::log2(targetStep) + 1e-10));
+    if (m_roughPhase)
+        m_sampleStep *= roughStepFactor;
     m_sampleIndex = std::floor(m_samplingRange.xMin / m_sampleStep);
     m_lastSampleIndex = std::ceil(m_samplingRange.xMax / m_sampleStep);
     m_pendingSamples.reserve(2 * sampleIntervals + 1);
     m_sampleError.clear();
     m_hasValue = false;
     m_samplingRow = true;
-    m_sampleTimeNs = 0;
+    // The time limit of a curve covers its rough pass too.
+    m_sampleTimeNs = m_roughPhase ? 0 : std::exchange(row.roughTimeNs, 0);
     return true;
 }
 
@@ -1042,12 +1063,22 @@ void PlotsWidget::sampleNextBatch()
     scopedContext.apply(m_evaluationState->context);
     QElapsedTimer batch;
     batch.start();
-    while (m_rowIndex < m_expressions.size() && batch.elapsed() < 8) {
+    while (samplingPending() && batch.elapsed() < 8) {
+        if (m_rowIndex >= m_expressions.size()) {
+            // Every new curve has a preview now. Sample all curves in full.
+            m_roughPhase = false;
+            m_rowIndex = 0;
+            continue;
+        }
         Row& row = m_expressions[m_rowIndex];
         if (!m_samplingRow && !beginSampling(row))
             continue;
 
-        if (m_sampleIndex >= m_lastSampleIndex && m_pendingIntervals.isEmpty()) {
+        const bool sampled = m_sampleIndex >= m_lastSampleIndex && m_pendingIntervals.isEmpty();
+        if (m_roughPhase) {
+            if (sampled || !sampleInterval())
+                finishRoughSampling(row, sampled);
+        } else if (sampled) {
             // Keep only the values this view used.
             row.cache.removeIf([pass = m_samplingPass](QHash<double, CachedSample>::iterator entry) {
                 return entry->pass != pass;
@@ -1062,7 +1093,7 @@ void PlotsWidget::sampleNextBatch()
         }
     }
 
-    if (m_rowIndex < m_expressions.size())
+    if (samplingPending())
         m_samplingTimer.start(0);
 }
 
@@ -1076,14 +1107,78 @@ void PlotsWidget::finishSampling(Row& row, QString error)
     m_pendingIntervals.clear();
     m_samplingRow = false;
     ++m_rowIndex;
-    if (row.error != error) {
-        row.error = std::move(error);
-        row.expression->setAccessibleDescription(row.error);
-        row.expression->setToolTip(row.error.isEmpty() ? QString() :
-                                   QStringLiteral("<qt>%1</qt>").arg(row.error.toHtmlEscaped()));
-        updateErrorMessage();
-    }
+    setRowError(row, std::move(error));
     updateCurves();
+}
+
+void PlotsWidget::setRowError(Row& row, QString error)
+{
+    if (row.error == error)
+        return;
+    row.error = std::move(error);
+    row.expression->setAccessibleDescription(row.error);
+    row.expression->setToolTip(row.error.isEmpty() ? QString() :
+                               QStringLiteral("<qt>%1</qt>").arg(row.error.toHtmlEscaped()));
+    updateErrorMessage();
+}
+
+bool PlotsWidget::roughSamplesMatchFinerGrid()
+{
+    // A curve that changes faster than the rough grid can look smooth but
+    // wrong there. Between rough samples that the pass did not refine, check
+    // the midpoints of the full grid. They show the finest detail of the full
+    // pass, which reuses them.
+    const QRectF graph = m_canvas->graphRect();
+    if (graph.height() <= 0)
+        return false;
+    const double tolerance = 2 * m_samplingRange.height() / graph.height();
+    const double spacing = 2 * m_sampleStep / roughStepFactor;
+    const auto hidden = [&](double a, double b) {
+        return (a > m_samplingRange.yMax + tolerance && b > m_samplingRange.yMax + tolerance)
+            || (a < m_samplingRange.yMin - tolerance && b < m_samplingRange.yMin - tolerance);
+    };
+    QVector<qsizetype> candidates;
+    for (qsizetype i = 1; i < m_pendingSamples.size(); ++i) {
+        const QPointF& a = m_pendingSamples.at(i - 1);
+        const QPointF& b = m_pendingSamples.at(i);
+        if (b.x() - a.x() == spacing && a.x() >= m_samplingRange.xMin && b.x() <= m_samplingRange.xMax
+            && std::isfinite(a.y()) && std::isfinite(b.y()) && !hidden(a.y(), b.y())) {
+            candidates.append(i);
+        }
+    }
+    if (candidates.isEmpty())
+        return false;
+
+    constexpr qsizetype maxChecks = 32;
+    const qsizetype checks = qMin(maxChecks, candidates.size());
+    for (qsizetype k = 0; k < checks; ++k) {
+        const qsizetype i = candidates.at((2 * k + 1) * candidates.size() / (2 * checks));
+        const QPointF a = m_pendingSamples.at(i - 1);
+        const QPointF b = m_pendingSamples.at(i);
+        const double quarter = (b.x() - a.x()) / 4;
+        const std::optional<QPointF> finer = sampleAt(k % 2 ? b.x() - quarter : a.x() + quarter);
+        if (!finer || !std::isfinite(finer->y()) || finer->y() < qMin(a.y(), b.y()) - tolerance
+            || finer->y() > qMax(a.y(), b.y()) + tolerance) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void PlotsWidget::finishRoughSampling(Row& row, bool completed)
+{
+    if (completed && m_hasValue && roughSamplesMatchFinerGrid()) {
+        // The full pass reaches these values too, so an earlier error is out
+        // of date. Only its time limit can still stop it.
+        row.samples = std::move(m_pendingSamples);
+        setRowError(row, {});
+        updateCurves();
+    }
+    row.roughTimeNs = m_sampleTimeNs;
+    m_pendingSamples.clear();
+    m_pendingIntervals.clear();
+    m_samplingRow = false;
+    ++m_rowIndex;
 }
 
 void PlotsWidget::selectCurve(QWidget* focus)
