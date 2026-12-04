@@ -7868,6 +7868,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
         bool indexed = false;
     };
     QStack<StackEntry> stack;
+    // The stack never holds more values than there are opcodes.
+    stack.reserve(qMin<qsizetype>(opcodes.size(), 32));
     QHash<int, FunctionReference> refs;
     int index;
     Quantity val1, val2;
@@ -7880,21 +7882,22 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
     QString fname;
     Function* function;
     const UserFunction* userFunction = nullptr;
-    auto pushStackValue = [&](const Quantity& value, bool isPercentValue = false) {
-        stack.push(StackEntry{value, isPercentValue, hasDeferredOperand});
+    auto pushStackValue = [&](Quantity value, bool isPercentValue = false) {
+        const bool symbolic = value.isSymbolic();
+        stack.push(StackEntry{std::move(value), isPercentValue, hasDeferredOperand});
         if (hasApproximateOperand)
             stack.top().value.markApproximate();
-        hasSymbolicValue = hasSymbolicValue || value.isSymbolic();
+        hasSymbolicValue = hasSymbolicValue || symbolic;
     };
     // Track function placeholders through operations so conversions can wait.
     auto pushDeferredValue = [&stack]() {
         stack.push(StackEntry{CMath::nan(), false, true});
     };
     auto popStackValue = [&](Quantity& value, bool* isPercentValue = nullptr) {
-        const StackEntry entry = stack.pop();
+        StackEntry entry = stack.pop();
         hasDeferredOperand = hasDeferredOperand || entry.isDeferred;
         hasApproximateOperand = hasApproximateOperand || entry.value.isApproximate();
-        value = entry.value;
+        value = std::move(entry.value);
         if (isPercentValue)
             *isPercentValue = entry.isPercentValue;
     };
@@ -7951,8 +7954,9 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
             if (binding != parameters->constEnd())
                 return binding.value();
         }
-        return hasVariable(name) ? std::optional<Quantity>{getVariable(name).value()}
-                                 : std::nullopt;
+        if (const Variable* variable = name.isEmpty() ? nullptr : m_symbols.variables().find(name))
+            return variable->value();
+        return std::nullopt;
     };
     const auto attachUnit = [&](const Quantity& amount, const Quantity& unit, int attachmentOpcode = -1) {
         HNumber affineBaseValue;
@@ -8490,9 +8494,9 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 if (m_assignArg.contains(fname)) {
                     // Argument.
                     pushDeferredValue();
-                } else if (hasVariable(fname)) {
-                    // Variable.
-                    pushStackValue(getVariable(fname).value());
+                } else if (const Variable* variable = fname.isEmpty() ? nullptr
+                               : m_symbols.variables().find(fname)) {
+                    pushStackValue(variable->value());
                 } else if (opcode.text == QString(MathDsl::VariablePrefix)) {
                     m_error = "<b>" + fname + "</b>: " + tr("unknown variable");
                     return CMath::nan();
@@ -8572,9 +8576,9 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
 
                 args.clear();
                 for (; index; --index) {
-                    const Quantity value = stack.pop().value;
+                    Quantity value = stack.pop().value;
                     hasApproximateOperand = hasApproximateOperand || value.isApproximate();
-                    args.prepend(value);
+                    args.prepend(std::move(value));
                 }
 
                 // Remove the NaN we put on the stack (needed to make the user

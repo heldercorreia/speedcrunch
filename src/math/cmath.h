@@ -29,6 +29,7 @@ public:
     CNumber(const HNumber&);
     CNumber(const HNumber&, const HNumber&);
     CNumber(const CNumber&);
+    CNumber(CNumber&&) noexcept = default;
     CNumber(int);
     CNumber(const char*);
     CNumber(const QJsonObject&);
@@ -50,6 +51,7 @@ public:
     Error error() const;
 
     CNumber& operator=(const CNumber&);
+    CNumber& operator=(CNumber&&) noexcept = default;
     CNumber operator+(const CNumber&) const;
     CNumber& operator+=(const CNumber&);
     CNumber& operator-=(const CNumber&);

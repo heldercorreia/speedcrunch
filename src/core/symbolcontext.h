@@ -64,6 +64,11 @@ public:
     void remove(const QString& id) { m_variables.remove(id); }
     void clear() { m_variables.clear(); }
     Variable get(const QString& id) const { return m_variables.value(id); }
+    const Variable* find(const QString& id) const
+    {
+        auto it = m_variables.constFind(id);
+        return it == m_variables.constEnd() ? nullptr : &it.value();
+    }
     QList<Variable> toList() const
     {
         QList<Variable> variables = m_variables.values();

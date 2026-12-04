@@ -34,6 +34,7 @@ class HNumber {
 public:
     HNumber();
     HNumber(const HNumber&);
+    HNumber(HNumber&&) noexcept;
     HNumber(int);
     HNumber(const char*);
     HNumber(const QJsonObject&);
@@ -54,6 +55,7 @@ public:
     Error error() const;
 
     HNumber& operator=(const HNumber&);
+    HNumber& operator=(HNumber&&) noexcept;
     HNumber operator+(const HNumber&) const;
     HNumber& operator+=(const HNumber&);
     HNumber& operator-=(const HNumber&);

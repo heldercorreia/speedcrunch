@@ -41,6 +41,7 @@ class Quantity {
 public:
     Quantity();
     Quantity(const Quantity&);
+    Quantity(Quantity&&) noexcept;
     Quantity(int);
     Quantity(const QJsonObject&);
     Quantity(const HNumber&);
@@ -96,6 +97,7 @@ public:
     Error error() const;
 
     Quantity& operator=(const Quantity&);
+    Quantity& operator=(Quantity&&) noexcept;
     Quantity operator+(const Quantity&) const;
     Quantity& operator+=(const Quantity&);
     Quantity& operator-=(const Quantity&);

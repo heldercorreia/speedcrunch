@@ -2256,6 +2256,20 @@ Function* FunctionRepo::find(const QString& identifier) const
 {
     if (identifier.isNull())
         return 0;
+    // Expressions call this for every function they evaluate. Most names are
+    // short and ASCII, so convert those without allocating a new string.
+    constexpr qsizetype bufferSize = 32;
+    if (identifier.size() <= bufferSize) {
+        char16_t upper[bufferSize];
+        bool ascii = true;
+        for (qsizetype i = 0; i < identifier.size() && ascii; ++i) {
+            const char16_t ch = identifier.at(i).unicode();
+            ascii = ch < 0x80;
+            upper[i] = ch >= u'a' && ch <= u'z' ? char16_t(ch - u'a' + u'A') : ch;
+        }
+        if (ascii)
+            return m_functions.value(QString::fromRawData(reinterpret_cast<const QChar*>(upper), identifier.size()), 0);
+    }
     return m_functions.value(identifier.toUpper(), 0);
 }
 

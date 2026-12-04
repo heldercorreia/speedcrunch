@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+#include <utility>
 
 #define RATIONAL_TOL HNumber("1e-20")
 
@@ -272,6 +273,14 @@ HNumber::HNumber(const HNumber& hn) : d(new HNumberPrivate)
 }
 
 /**
+ * Takes the value of another number, which can then only be assigned to or
+ * destroyed.
+ */
+HNumber::HNumber(HNumber&& hn) noexcept : d(std::exchange(hn.d, nullptr))
+{
+}
+
+/**
  * Creates a new number from an integer value.
  */
 HNumber::HNumber(int i) : d(new HNumberPrivate)
@@ -389,10 +398,18 @@ int HNumber::toInt() const
  */
 HNumber& HNumber::operator=(const HNumber& hn)
 {
+    if (!d)
+        d = new HNumberPrivate;
     d->error = hn.error();
 
     float_copy(&d->fnum, &hn.d->fnum, EXACT);
 
+    return *this;
+}
+
+HNumber& HNumber::operator=(HNumber&& hn) noexcept
+{
+    std::swap(d, hn.d);
     return *this;
 }
 

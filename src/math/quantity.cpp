@@ -18,6 +18,9 @@
 #include <QJsonArray>
 #include <QStringList>
 
+#include <algorithm>
+#include <utility>
+
 #include <limits>
 #include <optional>
 
@@ -1138,6 +1141,24 @@ Quantity::Quantity(const Quantity& other)
     cleanDimension();
 }
 
+// Leaves the same state as a copy. The moved-from quantity can then only be
+// assigned to or destroyed.
+Quantity::Quantity(Quantity&& other) noexcept
+    : m_numericValue(std::move(other.m_numericValue))
+    , m_dimension(std::move(other.m_dimension))
+    // Collections have no unit, and their matrix is not moved yet.
+    , m_unit(other.hasUnit() ? std::exchange(other.m_unit, nullptr) : nullptr)
+    , m_unitName(std::move(other.m_unitName))
+    , m_format(other.m_format)
+    , m_matrix(std::move(other.m_matrix))
+    , m_collectionIsMatrix(other.m_collectionIsMatrix)
+    , m_symbolicExpression(std::move(other.m_symbolicExpression))
+    , m_exactExpression(std::move(other.m_exactExpression))
+    , m_approximate(other.m_approximate)
+{
+    cleanDimension();
+}
+
 Quantity::Quantity(int i)
     : Quantity(CNumber(i))
 {
@@ -1479,9 +1500,18 @@ QMap<QString, Rational> Quantity::getDimension() const
 
 QMap<UnitQuantity, Rational> Quantity::getDimensionByQuantity() const
 {
-    Quantity temp(*this);
-    temp.cleanDimension();
-    return temp.m_dimension;
+    // Products of plain numbers compare dimensions many times. Share the
+    // stored map unless it has exponents of zero to leave out.
+    const auto zero = std::find_if(m_dimension.cbegin(), m_dimension.cend(),
+                                   [](const Rational& exponent) { return exponent.isZero(); });
+    if (zero == m_dimension.cend())
+        return m_dimension;
+    QMap<UnitQuantity, Rational> dimension;
+    for (auto i = m_dimension.cbegin(); i != m_dimension.cend(); ++i) {
+        if (!i.value().isZero())
+            dimension.insert(i.key(), i.value());
+    }
+    return dimension;
 }
 
 void Quantity::modifyDimension(const QString& key, const Rational& exponent)
@@ -1677,6 +1707,28 @@ Quantity& Quantity::operator=(const Quantity& other)
         m_unitName = other.m_unitName;
     }
     m_exactExpression = other.m_exactExpression;
+    cleanDimension();
+    return *this;
+}
+
+Quantity& Quantity::operator=(Quantity&& other) noexcept
+{
+    if (this == &other)
+        return *this;
+    const bool otherHasUnit = other.hasUnit();
+    m_numericValue = std::move(other.m_numericValue);
+    m_dimension = std::move(other.m_dimension);
+    m_format = other.m_format;
+    m_matrix = std::move(other.m_matrix);
+    m_collectionIsMatrix = other.m_collectionIsMatrix;
+    m_symbolicExpression = std::move(other.m_symbolicExpression);
+    m_approximate = other.m_approximate;
+    stripUnits();
+    if (otherHasUnit) {
+        m_unit = std::exchange(other.m_unit, nullptr);
+        m_unitName = std::move(other.m_unitName);
+    }
+    m_exactExpression = std::move(other.m_exactExpression);
     cleanDimension();
     return *this;
 }
@@ -3313,9 +3365,10 @@ Quantity DMath::raise(const Quantity& n1, const Quantity& n2)
     Quantity result(COMPLEX_WRAP_2(raise, n1.m_numericValue, n2.m_numericValue));
 
     if (n1.isDimensionless()) {
-        Rational exponent(n2.m_numericValue.real);
-        if (n1.hasUnit()
-            && abs(exponent.toHNumber() - n2.m_numericValue.real) < RATIONAL_TOL
+        if (!n1.hasUnit())
+            return result;
+        const Rational exponent(n2.m_numericValue.real);
+        if (abs(exponent.toHNumber() - n2.m_numericValue.real) < RATIONAL_TOL
             && exponent.denominator() == 1
             && exponent.numerator() != 0)
         {
