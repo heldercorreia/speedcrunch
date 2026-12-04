@@ -22,6 +22,7 @@ typedef Quantity::Format Format;
 #define CHECK_FORMAT(f,x,y) check_format(__FILE__,__LINE__,#x,x,f,y)
 #define CHECK_PRECISE(x,y) check_precise(__FILE__,__LINE__,#x,x,y)
 #define CHECK_KNOWN_ISSUE(x,y,n) check_value(__FILE__,__LINE__,#x,x,y,n)
+#define CHECK_BOOL(x,y) CHECK_STRING(string((x) ? "true" : "false"), (y) ? "true" : "false")
 #define CHECK_STRING(x,y) {++dmath_total_tests; DisplayErrorOnMismatch(__FILE__,__LINE__,#x,x,y,dmath_failed_tests,dmath_new_failed_tests);}
 
 static int dmath_total_tests  = 0;
@@ -97,6 +98,23 @@ void test_basic()
     CHECK(DMath::raise(Units::metre(), Quantity(0)) + DMath::raise(Units::second(), Quantity(0)),"2");
 }
 
+void test_collection_comparison()
+{
+    const Quantity list = Quantity::list({Quantity(1), Quantity(2)});
+    const Quantity sameList = Quantity::list({Quantity(1), Quantity(2)});
+    const Quantity otherList = Quantity::list({Quantity(1), Quantity(3)});
+    const Quantity matrix = Quantity::matrix({{Quantity(1), Quantity(2)}});
+
+    CHECK_BOOL(list == sameList, true);
+    CHECK_BOOL(list != sameList, false);
+    CHECK_BOOL(list == otherList, false);
+    CHECK_BOOL(list != otherList, true);
+    CHECK_BOOL(list != Quantity(0), true);
+    CHECK_BOOL(Quantity(0) != list, true);
+    CHECK_BOOL(list == Quantity(0), false);
+    CHECK_BOOL(list != matrix, !(list == matrix));
+}
+
 void test_functions()
 {
     Quantity tmp1;
@@ -163,6 +181,7 @@ int main(int argc, char* argv[])
 
     test_create();
     test_basic();
+    test_collection_comparison();
     test_functions();
     test_format();
 

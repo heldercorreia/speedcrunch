@@ -290,8 +290,43 @@ Quantity Function::exec(const Function::ArgumentList& args)
         return CMath::nan(NotImplemented);
     }
     setError(Success);
+    if (m_mapsOverCollections && !args.isEmpty() && args.at(0).isCollection()
+        && std::none_of(args.constBegin() + 1, args.constEnd(),
+                        [](const Quantity& arg) { return arg.isCollection(); }))
+    {
+        return execOnElements(args);
+    }
     Quantity result = (*m_ptr)(this, args);
     if(result.error())
+        setError(result.error());
+    return result;
+}
+
+Quantity Function::execOnElements(const Function::ArgumentList& args)
+{
+    const Quantity& collection = args.at(0);
+    ArgumentList elementArgs(args);
+    QVector<QVector<Quantity>> resultRows;
+    resultRows.reserve(collection.rows());
+    for (const QVector<Quantity>& row : collection.matrix()) {
+        QVector<Quantity> resultRow;
+        resultRow.reserve(row.size());
+        for (const Quantity& element : row) {
+            elementArgs[0] = element;
+            Quantity result = (*m_ptr)(this, elementArgs);
+            if (result.error() && !error())
+                setError(result.error());
+            if (error())
+                return result;
+            resultRow.append(result);
+        }
+        resultRows.append(resultRow);
+    }
+
+    Quantity result = collection.isList()
+        ? Quantity::list(resultRows.value(0))
+        : Quantity::matrix(resultRows);
+    if (result.error())
         setError(result.error());
     return result;
 }
@@ -2215,6 +2250,41 @@ void FunctionRepo::createFunctions()
     FUNCTION_INSERT(FunctionDomain::Trigonometry, sinh);
     FUNCTION_INSERT(FunctionDomain::Trigonometry, tan);
     FUNCTION_INSERT(FunctionDomain::Trigonometry, tanh);
+
+    // Functions of one value that run on each element of a list or matrix.
+    static const char* const elementwiseFunctions[] = {
+        // Arithmetic.
+        "abs", "cbrt", "ceil", "floor", "frac", "int", "round", "roundeven",
+        "sgn", "sqrt", "trunc",
+        // Exponential and logarithmic.
+        "exp", "ln", "log10", "log2",
+        // Trigonometric and hyperbolic.
+        "arccos", "arcosh", "arcsin", "arctan", "arsinh", "artanh", "cis", "cos",
+        "cosh", "cot", "csc", "sec", "sin", "sinh", "tan", "tanh",
+        // Angle conversion.
+        "degrees", "gradians", "radians", "turns",
+        // Special functions.
+        "erf", "erfc", "erfi", "gamma", "lngamma",
+        // Complex numbers.
+        "conj", "imag", "phase", "real",
+        "cisform", "expform", "phasorform", "rectform", "trigform",
+        // Number formatting and base conversion.
+        "bin", "binpad", "dec", "dms", "eng", "hex", "hexpad", "numval", "oct",
+        "octpad", "rat", "sci",
+        // Bitwise.
+        "not", "popcount",
+        // IEEE 754.
+        "ieee754_half_decode", "ieee754_half_encode",
+        "ieee754_single_decode", "ieee754_single_encode",
+        "ieee754_double_decode", "ieee754_double_encode",
+        "ieee754_quad_decode", "ieee754_quad_encode",
+        "ieee754_round_half", "ieee754_round_float",
+        "ieee754_round_double", "ieee754_round_quad",
+        "ieee754_half_residual", "ieee754_float_residual",
+        "ieee754_double_residual", "ieee754_quad_residual",
+    };
+    for (const char* identifier : elementwiseFunctions)
+        find(QString::fromLatin1(identifier))->setMapsOverCollections(true);
 
     GeometryFunctions::registerFunctions(*this);
 

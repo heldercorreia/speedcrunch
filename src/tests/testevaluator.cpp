@@ -1955,6 +1955,95 @@ void test_lists_and_matrices()
     CHECK_EVAL_FAIL("{1; 2} * [m]");
 }
 
+void test_elementwise_functions()
+{
+    // Lists and matrices keep their shape.
+    CHECK_EVAL("sqrt({1; 4; 9})", "{1; 2; 3}");
+    CHECK_EVAL("sqrt({{1; 4}; {9; 16}})", "{{1; 2}; {3; 4}}");
+    CHECK_EVAL("abs({{-1; 2}})", "{{1; 2}}");
+    CHECK_EVAL("abs({-1})", "{1}");
+    CHECK_EVAL("elementwise_list = {-4; 0; 4}", "{-4; 0; 4}");
+    CHECK_EVAL("abs(elementwise_list)", "{4; 0; 4}");
+    CHECK_EVAL("sgn(elementwise_list)", "{-1; 0; 1}");
+
+    // Results combine with other list operations.
+    CHECK_EVAL("sum(sqrt({1; 4; 9}))", "6");
+    CHECK_EVAL("sqrt({1; 4}) + {1; 1}", "{2; 3}");
+    CHECK_EVAL("2 * abs({-1; -2})", "{2; 4}");
+    CHECK_EVAL("sqrt(abs({-16; 81}))", "{4; 9}");
+    CHECK_EVAL("sqrt(transpose({{1; 4}; {9; 16}}))", "{{1; 3}; {2; 4}}");
+
+    // Arithmetic.
+    CHECK_EVAL("cbrt({-8; 0; 27})", "{-2; 0; 3}");
+    CHECK_EVAL("floor({-1.5; 1.5})", "{-2; 1}");
+    CHECK_EVAL("ceil({-1.5; 1.5})", "{-1; 2}");
+    CHECK_EVAL("trunc({-1.5; 1.5})", "{-1; 1}");
+    CHECK_EVAL("int({-1.25; 1.25})", "{-1; 1}");
+    CHECK_EVAL("frac({-1.25; 1.25})", "{-0.25; 0.25}");
+    CHECK_EVAL("round({1.5; 2.5; -2.5})", "{2; 3; -3}");
+    CHECK_EVAL("roundeven({1.5; 2.5; -2.5})", "{2; 2; -2}");
+
+    // The other arguments apply to every element.
+    CHECK_EVAL("round({1.25; 3.14159}; 2)", "{1.25; 3.14}");
+    CHECK_EVAL("round({1.25; 3.14159}; 1)", "{1.3; 3.1}");
+    CHECK_EVAL("trunc({{1.99; -1.99}}; 1)", "{{1.9; -1.9}}");
+    CHECK_EVAL_FAIL("round({1.25; 3.14159}; {1; 2})");
+    CHECK_EVAL_FAIL("round(1.25; {1; 2})");
+    CHECK_EVAL_FAIL("round(1.25; {0})");
+    CHECK_EVAL_FAIL("roundeven(1.25; {1; 2})");
+    CHECK_EVAL_FAIL("trunc(1.25; {{1; 2}})");
+
+    // Exponential and logarithmic.
+    CHECK_EVAL("exp({0; 1})", "{1; 2.71828182845904523536}");
+    CHECK_EVAL("ln({1; e})", "{0; 1}");
+    CHECK_EVAL("log10({1; 1000})", "{0; 3}");
+    CHECK_EVAL("log2({1; 1024})", "{0; 10}");
+
+    // Trigonometric, hyperbolic and special functions.
+    CHECK_EVAL("sin({0})", "{0}");
+    CHECK_EVAL("cos({0})", "{1}");
+    CHECK_EVAL("tan({0})", "{0}");
+    CHECK_EVAL("arcsin({0})", "{0}");
+    CHECK_EVAL("arctan({0})", "{0}");
+    CHECK_EVAL("sinh({0})", "{0}");
+    CHECK_EVAL("cosh({0})", "{1}");
+    CHECK_EVAL("tanh({0})", "{0}");
+    CHECK_EVAL("erf({0})", "{0}");
+    CHECK_EVAL("erfc({0})", "{1}");
+    CHECK_EVAL("gamma({1; 5})", "{1; 24}");
+    CHECK_EVAL("lngamma({1; 2})", "{0; 0}");
+
+    // Angle conversion.
+    CHECK_EVAL("degrees({0; pi})", "{0; 180}");
+    CHECK_EVAL("radians({0; 180})", "{0; 3.14159265358979323846}");
+    CHECK_EVAL("gradians({0; pi})", "{0; 200}");
+    CHECK_EVAL("turns({0; 2pi})", "{0; 1}");
+
+    // Complex numbers.
+    CHECK_EVAL("real({3; 4})", "{3; 4}");
+    CHECK_EVAL("imag({3; 4})", "{0; 0}");
+    CHECK_EVAL("conj({3})", "{3}");
+
+    // Formats apply to each element.
+    CHECK_EVAL("hex({255; 16})", "{0xFF; 0x10}");
+    CHECK_EVAL("bin({{5; 2}})", "{{0b101; 0b10}}");
+    CHECK_EVAL("oct({8})", "{0o10}");
+    CHECK_EVAL("dec(hex({255}))", "{255}");
+
+    // Bitwise.
+    CHECK_EVAL("not({0; 5})", "{-1; -6}");
+    CHECK_EVAL("popcount({7; 8})", "{3; 1}");
+
+    // An error in any element fails the whole call.
+    CHECK_EVAL_FAIL("popcount({7; 2^300})");
+    CHECK_EVAL_FAIL("popcount({{2^300; 7}})");
+    CHECK_EVAL_FAIL("round({1.5; 2}; 0.5)");
+
+    // Functions of a whole list or matrix are unchanged.
+    CHECK_EVAL("norm({3; 4})", "5");
+    CHECK_EVAL("max({1; -7})", "1");
+}
+
 void test_units_conversion_parentheses()
 {
     // Check that parentheses are added in unit conversion results when needed.
@@ -15090,6 +15179,7 @@ int main(int argc, char* argv[])
     test_function_discrete();
     test_function_simplified();
     test_lists_and_matrices();
+    test_elementwise_functions();
 
     test_auto_fix_parentheses();
     test_auto_fix_ans();

@@ -64,16 +64,22 @@ public:
     FunctionDomain domainType() const { return m_domainType; }
     QString domain() const;
     Error error() const { return m_error; }
+    // True when a list or matrix as first argument makes the function run on
+    // each element. The other arguments stay the same for every element.
+    bool mapsOverCollections() const { return m_mapsOverCollections; }
     Quantity exec(const ArgumentList&);
 
     void setName(const QString& name) { m_name = name; }
     void setUsage(const QString& usage) { m_usage = usage; }
     void setDescription(const QString& description) { m_description = description; }
     void setError(Error error) { m_error = error; }
+    void setMapsOverCollections(bool maps) { m_mapsOverCollections = maps; }
 
 private:
     Q_DISABLE_COPY(Function)
     Function();
+
+    Quantity execOnElements(const ArgumentList&);
 
     QString m_identifier;
     QString m_name;
@@ -83,6 +89,7 @@ private:
     FunctionImpl m_ptr;
     FunctionDomain m_domainType;
     int m_argumentCount;
+    bool m_mapsOverCollections = false;
 };
 
 class FunctionRepo : public QObject {

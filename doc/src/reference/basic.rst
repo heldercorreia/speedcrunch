@@ -312,6 +312,22 @@ division are not supported::
     {{1}; {2}; {3}} * {4; 5; 6}
     = {{4; 5; 6}; {8; 10; 12}; {12; 15; 18}}
 
+Functions of one value accept a list or matrix and apply to each element. The
+result has the same shape. This covers the arithmetic, rounding, exponential,
+logarithmic, trigonometric, hyperbolic, angle conversion, special, complex
+number, number format, base conversion, bitwise and IEEE 754 functions of one
+value. Any other arguments, like the precision of :func:`round`, apply to every
+element. If one element gives an error, the whole call fails::
+
+    sqrt({1; 4; 9})
+    = {1; 2; 3}
+
+    round({1.25; 3.14159}; 1)
+    = {1.3; 3.1}
+
+    hex({{255; 16}})
+    = {{0xFF; 0x10}}
+
 The aggregation and statistics functions :func:`count`, :func:`sum`,
 :func:`prod`, :func:`min`, :func:`max`, :func:`average`, :func:`mean`, :func:`median`,
 :func:`varp`, :func:`vars`, :func:`stdevp`, and :func:`stdevs` accept a list or

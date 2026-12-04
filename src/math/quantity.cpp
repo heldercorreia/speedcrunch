@@ -1089,7 +1089,7 @@ bool operator==(const Quantity& l, const Quantity& r)
 // Returns TRUE upon dimension mismatch.
 bool operator!=(const Quantity& l, const Quantity& r)
 {
-    if (l.isSymbolic() || r.isSymbolic())
+    if (l.isSymbolic() || r.isSymbolic() || l.isCollection() || r.isCollection())
         return !(l == r);
     if (l.sameDimension(r))
         return l.m_numericValue != r.m_numericValue;

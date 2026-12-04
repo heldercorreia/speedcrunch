@@ -94,6 +94,8 @@
 
 ### Other improvements
 
+- Apply functions of one value to each element of a list or matrix. For
+  example, `sqrt({1; 4; 9})` gives `{1; 2; 3}`.
 - Speed up startup and history display, especially with many saved tabs.
 - Check for updates at most once a week. Manual checks remain available
   at any time.
