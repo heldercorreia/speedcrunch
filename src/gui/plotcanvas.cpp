@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPolygonF>
 
 #include <cmath>
 #include <limits>
@@ -112,6 +113,134 @@ QList<Tick> verticalTicks(const PlotRange& range, int height, const QFontMetrics
     return ticks(range.yMin, range.yMax, qMax(2, graphHeight / (metrics.height() + 6)));
 }
 
+QRectF graphRectFor(const QRect& bounds, const QList<Tick>& yTicks, const QFontMetrics& metrics)
+{
+    int labelWidth = 0;
+    for (const Tick& tick : yTicks)
+        labelWidth = qMax(labelWidth, metrics.horizontalAdvance(tick.label));
+    const int left = qMin(labelWidth + 9, bounds.width() / 3);
+    return bounds.adjusted(left, metrics.height() / 2 + 3, -7, -metrics.height() - 7);
+}
+
+struct PlotTransform {
+    const PlotRange& range;
+    const QRectF& graph;
+
+    double x(double value) const
+    {
+        return graph.left() + graph.width() * qBound(-64.0, (value - range.xMin) / range.width(), 65.0);
+    }
+    double y(double value) const
+    {
+        return graph.bottom() - graph.height() * qBound(-64.0, (value - range.yMin) / range.height(), 65.0);
+    }
+};
+
+// Drops points that stay within a vertical distance of the line between the
+// points that remain. X grows along a run, so this needs a single pass.
+void appendSimplified(const QPolygonF& run, double tolerance, QList<QPolygonF>& runs)
+{
+    if (run.size() < 2)
+        return;
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    QPolygonF simplified;
+    simplified.reserve(run.size());
+    QPointF anchor = run.first();
+    QPointF last = anchor;
+    simplified.append(anchor);
+    double lowest = -infinity;
+    double highest = infinity;
+    for (qsizetype i = 1; i < run.size(); ++i) {
+        const QPointF point = run.at(i);
+        double dx = point.x() - anchor.x();
+        double dy = point.y() - anchor.y();
+        if (i > 1 && (dx <= 0 || dy < lowest * dx || dy > highest * dx)) {
+            simplified.append(last);
+            anchor = last;
+            dx = point.x() - anchor.x();
+            dy = point.y() - anchor.y();
+            lowest = -infinity;
+            highest = infinity;
+        }
+        if (dx > 0) {
+            lowest = qMax(lowest, (dy - tolerance) / dx);
+            highest = qMin(highest, (dy + tolerance) / dx);
+        } else {
+            // Keep the next point when two points share an X position.
+            lowest = infinity;
+            highest = -infinity;
+        }
+        last = point;
+    }
+    simplified.append(last);
+    runs.append(std::move(simplified));
+}
+
+struct CurveGeometry {
+    QList<QPolygonF> runs;
+    bool dense = false;
+};
+
+CurveGeometry curveGeometry(const QVector<QPointF>& samples, const PlotTransform& transform,
+                            double margin, double tolerance)
+{
+    const PlotRange& range = transform.range;
+    const QRectF& graph = transform.graph;
+    CurveGeometry geometry;
+    QPolygonF run;
+    qsizetype runEnd = -1;
+    const auto flush = [&]() {
+        appendSimplified(run, tolerance, geometry.runs);
+        run.clear();
+    };
+    const auto hidden = [&](const QPointF& a, const QPointF& b) {
+        return (a.y() < graph.top() - margin && b.y() < graph.top() - margin)
+            || (a.y() > graph.bottom() + margin && b.y() > graph.bottom() + margin)
+            || (a.x() < graph.left() - margin && b.x() < graph.left() - margin)
+            || (a.x() > graph.right() + margin && b.x() > graph.right() + margin);
+    };
+    const auto addSegment = [&](qsizetype from, const QPointF& a, const QPointF& b) {
+        if (hidden(a, b)) {
+            flush();
+            return;
+        }
+        if (from != runEnd) {
+            flush();
+            run.append(a);
+        }
+        run.append(b);
+        runEnd = from + 1;
+    };
+
+    double verticalTravel = 0;
+    const auto visibleY = [&](double y) { return qBound(graph.top(), y, graph.bottom()); };
+    // Treat each odd sample as a midpoint. A large jump that fails this
+    // check is likely to cross a pole or a gap in the function's domain.
+    for (qsizetype i = 2; i < samples.size(); i += 2) {
+        const QPointF a = samples.at(i - 2);
+        const QPointF mid = samples.at(i - 1);
+        const QPointF b = samples.at(i);
+        if (b.x() < range.xMin || a.x() > range.xMax
+            || !std::isfinite(a.y()) || !std::isfinite(mid.y()) || !std::isfinite(b.y()))
+            continue;
+        const double y1 = transform.y(a.y());
+        const double ym = transform.y(mid.y());
+        const double y2 = transform.y(b.y());
+        const bool crossesView = qMin(y1, y2) < graph.top() && qMax(y1, y2) > graph.bottom();
+        const bool midpointOutsideSegment = mid.y() < qMin(a.y(), b.y()) || mid.y() > qMax(a.y(), b.y());
+        if (crossesView && midpointOutsideSegment)
+            continue;
+        verticalTravel += qAbs(visibleY(y1) - visibleY(ym)) + qAbs(visibleY(ym) - visibleY(y2));
+        const QPointF midpoint(transform.x(mid.x()), ym);
+        addSegment(i - 2, QPointF(transform.x(a.x()), y1), midpoint);
+        addSegment(i - 1, midpoint, QPointF(transform.x(b.x()), y2));
+    }
+    flush();
+    // Dense curves can cover the same pixels hundreds of times.
+    geometry.dense = verticalTravel > qMax(graph.width() * 12, graph.height() * 8);
+    return geometry;
+}
+
 }
 
 bool PlotRange::validAxis(double minimum, double maximum)
@@ -206,11 +335,7 @@ QPen PlotCanvas::curvePen(int style, const QPalette& palette)
 QRectF PlotCanvas::graphRect() const
 {
     const QFontMetrics metrics = fontMetrics();
-    int labelWidth = 0;
-    for (const Tick& tick : verticalTicks(m_range, height(), metrics))
-        labelWidth = qMax(labelWidth, metrics.horizontalAdvance(tick.label));
-    const int left = qMin(labelWidth + 9, width() / 3);
-    return rect().adjusted(left, metrics.height() / 2 + 3, -7, -metrics.height() - 7);
+    return graphRectFor(rect(), verticalTicks(m_range, height(), metrics), metrics);
 }
 
 void PlotCanvas::setRange(const PlotRange& range)
@@ -269,17 +394,15 @@ void PlotCanvas::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
     painter.fillRect(rect(), palette().base());
-    const QRectF graph = graphRect();
-    const auto xPixel = [&](double x) {
-        return graph.left() + graph.width() * qBound(-64.0, (x - m_range.xMin) / m_range.width(), 65.0);
-    };
-    const auto yPixel = [&](double y) {
-        return graph.bottom() - graph.height() * qBound(-64.0, (y - m_range.yMin) / m_range.height(), 65.0);
-    };
+    const QFontMetrics metrics = fontMetrics();
+    const QList<Tick> yTicks = verticalTicks(m_range, height(), metrics);
+    const QRectF graph = graphRectFor(rect(), yTicks, metrics);
+    const PlotTransform transform{m_range, graph};
+    const auto xPixel = [&](double x) { return transform.x(x); };
+    const auto yPixel = [&](double y) { return transform.y(y); };
     const QColor text = palette().color(QPalette::Text);
     QColor grid = text;
     grid.setAlpha(38);
-    const QFontMetrics metrics = fontMetrics();
     const int xTicks = qMax(2, int(graph.width()) / 75);
     double rightmostLabel = -5;
     for (const Tick& tick : ticks(m_range.xMin, m_range.xMax, xTicks)) {
@@ -296,7 +419,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             rightmostLabel = left + labelWidth;
         }
     }
-    for (const Tick& tick : verticalTicks(m_range, height(), metrics)) {
+    for (const Tick& tick : yTicks) {
         const double y = yPixel(tick.value);
         if (m_gridVisible) {
             painter.setPen(grid);
@@ -319,48 +442,32 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     painter.save();
     painter.setClipRect(graph);
     painter.setRenderHint(QPainter::Antialiasing);
+    // Points this close to a straight line, in device pixels, do not change
+    // the stroke on screen, but each one adds a join to stroke.
+    const double tolerance = 0.05 / painter.device()->devicePixelRatioF();
     const auto drawCurve = [&](const Curve& curve) {
-        // Stroke each segment separately. Qt's stroker can spend seconds
-        // joining a single path whose sharp turns overlap at this scale.
-        QVector<QLineF> segments;
-        segments.reserve(curve.samples.size());
-        double verticalTravel = 0;
-        const auto visibleY = [&](double y) { return qBound(graph.top(), y, graph.bottom()); };
-        // Treat each odd sample as a midpoint. A large jump that fails this
-        // check is likely to cross a pole or a gap in the function's domain.
-        for (qsizetype i = 2; i < curve.samples.size(); i += 2) {
-            const QPointF a = curve.samples.at(i - 2);
-            const QPointF mid = curve.samples.at(i - 1);
-            const QPointF b = curve.samples.at(i);
-            if (b.x() < m_range.xMin || a.x() > m_range.xMax
-                || !std::isfinite(a.y()) || !std::isfinite(mid.y()) || !std::isfinite(b.y()))
-                continue;
-            const double y1 = yPixel(a.y());
-            const double ym = yPixel(mid.y());
-            const double y2 = yPixel(b.y());
-            const bool crossesView = qMin(y1, y2) < graph.top()
-                && qMax(y1, y2) > graph.bottom();
-            const bool midpointOutsideSegment = mid.y() < qMin(a.y(), b.y())
-                || mid.y() > qMax(a.y(), b.y());
-            if (crossesView && midpointOutsideSegment)
-                continue;
-            verticalTravel += qAbs(visibleY(y1) - visibleY(ym)) + qAbs(visibleY(ym) - visibleY(y2));
-            const QPointF midpoint(xPixel(mid.x()), ym);
-            segments.append(QLineF(QPointF(xPixel(a.x()), y1), midpoint));
-            segments.append(QLineF(midpoint, QPointF(xPixel(b.x()), y2)));
-        }
         QPen pen = curvePen(curve.style, palette());
         if (m_curves.size() > 1 && curve.style == m_focusedStyle)
             pen.setWidthF(3.5);
-        // Dense curves can cover the same pixels hundreds of times. Use Qt's
-        // narrow raster line there instead of smoothing every overlapping edge.
-        const bool dense = verticalTravel > qMax(graph.width() * 12, graph.height() * 8);
-        painter.setRenderHint(QPainter::Antialiasing, !dense);
-        pen.setCapStyle(dense ? Qt::FlatCap : Qt::RoundCap);
-        if (dense)
+        const CurveGeometry geometry = curveGeometry(curve.samples, transform, pen.widthF() + 1, tolerance);
+        // Use Qt's narrow raster line for dense curves instead of smoothing
+        // every overlapping edge.
+        painter.setRenderHint(QPainter::Antialiasing, !geometry.dense);
+        pen.setCapStyle(geometry.dense ? Qt::FlatCap : Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        if (geometry.dense)
             pen.setWidth(0);
         painter.setPen(pen);
-        painter.drawLines(segments);
+        // Stroke each run as a few short polylines. Stroking every segment
+        // alone costs far more, while the time Qt needs to fill one stroke
+        // grows quickly when a long path turns back over itself.
+        constexpr qsizetype polylinePoints = 64;
+        for (const QPolygonF& run : geometry.runs) {
+            for (qsizetype start = 0; start + 1 < run.size(); start += polylinePoints - 1) {
+                const qsizetype count = qMin(polylinePoints, run.size() - start);
+                painter.drawPolyline(run.constData() + start, int(count));
+            }
+        }
     };
     const Curve* focused = nullptr;
     for (const Curve& curve : m_curves) {
