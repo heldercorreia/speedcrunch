@@ -37,7 +37,8 @@ enum class FunctionDomain {
     DateTime,
     LinearAlgebra,
     Geometry,
-    Calculus
+    Calculus,
+    UserDefinitions
 };
 
 class Function : public QObject {

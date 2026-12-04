@@ -92,6 +92,8 @@ inline const QString ShiftLeftOp = QString(LessThanOp) + QString(LessThanOp);
 inline const QString ShiftRightOp = QString(GreaterThanOp) + QString(GreaterThanOp);
 inline constexpr QChar HexPrefixAl1 = UnicodeChars::NumberSign;
 inline const QString TransOpAl1 = QStringLiteral("in");
+// del(name; ...) deletes user definitions. It must be a whole expression.
+inline const QString DeleteStatement = QStringLiteral("del");
 inline constexpr QChar Powers[] = { Pow0, Pow1, Pow2, Pow3, Pow4, Pow5, Pow6, Pow7, Pow8, Pow9 };
 inline constexpr QChar Digits[] = { Dig0, Dig1, Dig2, Dig3, Dig4, Dig5, Dig6, Dig7, Dig8, Dig9 };
 

@@ -287,5 +287,35 @@ User unit definitions can also include a trailing comment::
 
 Like user variables and functions, comments are shown in the corresponding dock widget and in autocomplete suggestions.
 
+.. _deleting_user_definitions:
+
+Deleting User Definitions
+-------------------------
+
+.. function:: del(name1; name2; ...)
+
+    .. versionadded:: 1.3
+
+    Deletes one or more user functions, user variables and user units::
+
+        x = 5
+        f(t) = 2*t
+        [ten_metres] = 10[m]
+        del(x; f; [ten_metres])
+
+    The parentheses are optional. Without them, separate the names with spaces or semicolons,
+    as in ``del x f ten_metres`` or ``del x; f``.
+
+    ``del`` has no result. When it succeeds, nothing is added to the history and ``ans`` does not change.
+
+    Give each name without arguments or a value. A unit name does not need square brackets.
+    If a user variable and a user unit have the same name, ``del(name)`` gives an error.
+    Write ``@name`` to delete the variable or ``[name]`` to delete the unit.
+
+    ``del`` must be the whole expression. Expressions such as ``1 + del(x)`` or ``y = del(x)``
+    give an error. If a name is not a user definition, SpeedCrunch shows an error and deletes
+    nothing. Built-in names, such as ``pi`` or ``[m]``, cannot be deleted. Neither can global user
+    definitions. Change those in :menuselection:`Settings... --> User Definitions`.
+
 
 Some of the built-in functions are able to handle arguments with a dimension. Refer to the documentation of a particular function for more information.

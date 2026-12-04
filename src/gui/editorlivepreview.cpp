@@ -212,8 +212,9 @@ void Editor::autoCalc()
     if (m_evaluator->error().isEmpty()) {
         QString interpretedExpr = m_evaluator->interpretedExpression();
         if (quantity.isNan() && (m_evaluator->isUserFunctionAssign()
+            || m_evaluator->isUserDefinitionDelete()
             || Evaluator::isCommentOnlyExpression(str))) {
-            // Result is not available for user function assignment and
+            // Result is not available for user function assignment, del and
             // comment-only expressions.
             emit autoCalcDisabled();
         } else {
@@ -250,6 +251,7 @@ void Editor::autoCalc()
                 if (m_evaluator->error().isEmpty()) {
                     const QString interpretedExpr = m_evaluator->interpretedExpression();
                     if (baseQuantity.isNan() && (m_evaluator->isUserFunctionAssign()
+                        || m_evaluator->isUserDefinitionDelete()
                         || Evaluator::isCommentOnlyExpression(baseExpression))) {
                         emit autoCalcDisabled();
                     } else {
@@ -303,8 +305,9 @@ void Editor::autoCalcSelection(const QString& custom)
     if (m_evaluator->error().isEmpty()) {
         const QString interpretedExpr = m_evaluator->interpretedExpression();
         if (quantity.isNan() && (m_evaluator->isUserFunctionAssign()
+            || m_evaluator->isUserDefinitionDelete()
             || Evaluator::isCommentOnlyExpression(str))) {
-            // Result is not available for user function assignment and
+            // Result is not available for user function assignment, del and
             // comment-only expressions.
             auto message = tr("Selection result: n/a");
             emit autoCalcMessageAvailable(message);
@@ -337,6 +340,7 @@ void Editor::autoCalcSelection(const QString& custom)
             if (m_evaluator->error().isEmpty()) {
                 const QString interpretedExpr = m_evaluator->interpretedExpression();
                 if (baseQuantity.isNan() && (m_evaluator->isUserFunctionAssign()
+                    || m_evaluator->isUserDefinitionDelete()
                     || Evaluator::isCommentOnlyExpression(baseExpression))) {
                     auto message = tr("Selection result: n/a");
                     emit autoCalcMessageAvailable(message);

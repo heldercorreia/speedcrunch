@@ -180,6 +180,8 @@ public:
     bool isUserFunctionAssign() const;
     bool isUserUnitAssign() const;
     bool isUserVariableAssign() const;
+    // True for a del(...) statement, which deletes user definitions.
+    bool isUserDefinitionDelete() const;
 
     // Live results set a time limit, so a slow calculation cannot block typing.
     // Slow code asks shouldStopForTimeLimit() and gives up when it says yes.
@@ -250,6 +252,13 @@ private:
     QString m_assignUnitExpr;
     QString m_assignFuncDescription;
     bool m_assignUnit;
+    struct DeleteTarget {
+        enum class Kind { Function, Variable, Unit };
+        QString name;
+        Kind kind;
+    };
+    bool m_deleteStatement = false;
+    QVector<DeleteTarget> m_deleteTargets;
     QVector<Opcode> m_codes;
     QVector<Quantity> m_constants;
     QStringList m_identifiers;
@@ -282,6 +291,10 @@ private:
     const UserFunction* getUserFunction(const QString&) const;
     bool tryGetAnyUnitQuantity(const QString& identifier, Quantity* valueOut) const;
     static int functionAssignmentBody(const Tokens&, QStringList* arguments);
+    static bool isDeleteStatement(const Tokens&);
+    static bool containsDeleteCall(const Tokens&);
+    void compileDeleteStatement(const Tokens&, const QString& trailingComment);
+    void applyDeleteStatement();
     static void classifyConversionAliases(Tokens&, QStringView source);
     static bool resolveConversionTargets(Tokens&);
     Tokens expandBareUnitSuffixes(const Tokens&, QStringView source) const;

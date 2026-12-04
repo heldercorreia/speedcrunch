@@ -55,6 +55,7 @@ static QString domainToDisplay(FunctionDomain domain)
     case FunctionDomain::LinearAlgebra: return FunctionRepo::tr("Linear algebra");
     case FunctionDomain::Geometry: return FunctionRepo::tr("Geometry");
     case FunctionDomain::Calculus: return FunctionRepo::tr("Calculus");
+    case FunctionDomain::UserDefinitions: return FunctionRepo::tr("User definitions");
     }
     return QString();
 }
@@ -2062,6 +2063,8 @@ void FunctionRepo::createFunctions()
     insert(new Function(QStringLiteral("diff"), nullptr, FunctionDomain::Calculus, this));
     insert(new Function(QStringLiteral("integrate"), nullptr, FunctionDomain::Calculus, this));
     insert(new Function(QStringLiteral("lim"), nullptr, FunctionDomain::Calculus, this));
+    // The evaluator handles del(...), which takes names instead of values.
+    insert(new Function(MathDsl::DeleteStatement, nullptr, FunctionDomain::UserDefinitions, this));
 
     // Aggregation.
     FUNCTION_INSERT(FunctionDomain::Aggregation, max);
@@ -2418,7 +2421,8 @@ const QStringList& FunctionRepo::domains() const
         << domainToDisplay(FunctionDomain::Bitwise)
         << domainToDisplay(FunctionDomain::FloatingPoint)
         << domainToDisplay(FunctionDomain::SpecialFunctions)
-        << domainToDisplay(FunctionDomain::Chemistry);
+        << domainToDisplay(FunctionDomain::Chemistry)
+        << domainToDisplay(FunctionDomain::UserDefinitions);
     return result;
 }
 
@@ -2555,6 +2559,7 @@ void FunctionRepo::setTranslatableFunctionUsages()
     FUNCTION_USAGE_TR(binompmf, tr("hits; trials; probability"));
     FUNCTION_USAGE_TR(binomvar, tr("trials; probability"));
     FUNCTION_USAGE_TR(datetime, tr("unix_timestamp; x hours offset to GMT"));
+    FUNCTION_USAGE_TR(del, tr("name<sub>1</sub>; name<sub>2</sub>; ..."));
     FUNCTION_USAGE_TR(diff, tr("expression [; variable or order] [; order]"));
     FUNCTION_USAGE_TR(epoch, tr("yyyymmdd.hhmmss; x hours offset to GMT"));
     FUNCTION_USAGE_TR(hypercdf, tr("max; total; hits; trials"));
@@ -2627,6 +2632,9 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(epoch, tr("Convert Date to Unix timestamp"));
     FUNCTION_NAME(dec, tr("Convert to Decimal Representation"));
     FUNCTION_NAME(degrees, tr("Degrees of Arc"));
+    FUNCTION_NAME(del, tr("Delete User Definitions"));
+    find(MathDsl::DeleteStatement)->setDescription(
+        tr("Deletes user functions, variables and units."));
     FUNCTION_NAME(det, tr("Determinant"));
     FUNCTION_NAME(dms, tr("Convert to Sexagesimal Notation"));
     FUNCTION_NAME(dot, tr("Dot Product"));

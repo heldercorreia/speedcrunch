@@ -5639,6 +5639,8 @@ void Evaluator::reset()
     m_assignUnitExpr = QString();
     m_assignFuncDescription = QString();
     m_assignUnit = false;
+    m_deleteStatement = false;
+    m_deleteTargets.clear();
     m_functionsInUse.clear();
     m_hasImplicitMultiplication = false;
     m_allowGlobalUserDefinitionsOverride = false;
@@ -7722,6 +7724,8 @@ Quantity Evaluator::evalNoAssign()
         m_assignUnitExpr = QString();
         m_assignFuncDescription = QString();
         m_assignUnit = false;
+        m_deleteStatement = false;
+        m_deleteTargets.clear();
         m_interpretedExpression = QString();
         m_interpretedExpressionWithInfinityBounds.clear();
         m_hasImplicitMultiplication = false;
@@ -7773,6 +7777,11 @@ Quantity Evaluator::evalNoAssign()
             return CMath::nan();
         }
 
+        if (isDeleteStatement(tokens)) {
+            compileDeleteStatement(tokens, trailingComment);
+            return CMath::nan();
+        }
+
         // User unit assignment?
         if (s_isUserUnitLhsTokens(tokens)) {
             m_assignId = tokens.at(1).text();
@@ -7795,6 +7804,12 @@ Quantity Evaluator::evalNoAssign()
             m_assignId = tokens.at(0).text();
             m_assignFuncExpr = expressionToParse.section("=", 1, 1).trimmed();
             tokens.erase(tokens.begin(), tokens.begin() + body);
+        }
+
+        if (containsDeleteCall(tokens)) {
+            m_error = tr("del must be used on its own");
+            m_interpretedExpression = QString();
+            return CMath::nan();
         }
 
         bool unitOnlyTargets = true;
@@ -8912,6 +8927,11 @@ Quantity Evaluator::eval()
     if (!m_error.isEmpty())
         return result;
 
+    if (m_deleteStatement) {
+        applyDeleteStatement();
+        return CMath::nan();
+    }
+
     if (!m_assignUnit && isBuiltInVariable(m_assignId)) {
         m_error = tr("%1 is a reserved name, "
                      "please choose another").arg(m_assignId);
@@ -9023,7 +9043,7 @@ Quantity Evaluator::eval()
 Quantity Evaluator::evalUpdateAns()
 {
     auto result = eval();
-    if (m_error.isEmpty() && !m_assignFunc && !m_assignUnit
+    if (m_error.isEmpty() && !m_assignFunc && !m_assignUnit && !m_deleteStatement
         && !isCommentOnlyExpression(m_expression))
         setVariable(QLatin1String("ans"), result, Variable::BuiltIn);
     return result;
@@ -9511,6 +9531,18 @@ QString Evaluator::autoFix(const QString& expr, ImplicitFunctionArgument implici
     while (result.endsWith("="))
         result = result.left(result.length() - 1);
 
+    // "del x y" lists names, so it must not get implicit multiplication.
+    if (const Tokens deleteTokens = scan(result);
+        isDeleteStatement(deleteTokens) && deleteTokens.size() > 1
+        && deleteTokens.at(1).text() != QString(MathDsl::GroupStart)) {
+        if (commentPos >= 0) {
+            result += QLatin1String(" ?");
+            if (!commentText.isEmpty())
+                result += QLatin1String(" ") + commentText;
+        }
+        return result;
+    }
+
     auto closeUnmatchedListBraces = [&]() {
         QString closingStack;
         for (int i = 0; i < result.size(); ++i) {
@@ -9930,12 +9962,13 @@ QString Evaluator::autoFix(const QString& expr, ImplicitFunctionArgument implici
     normalizeParenthesizedUnitAttachment();
 
     // Special treatment for simple function
-    // e.g. "cos" is regarded as "cos(ans)".
+    // e.g. "cos" is regarded as "cos(ans)". del takes names, never ans.
     if (implicitArgument == ImplicitFunctionArgument::UseAns && !result.isEmpty()) {
         Tokens functionTokens = Evaluator::scan(result);
 
         if (functionTokens.count() == 1
             && functionTokens.at(0).isIdentifier()
+            && !isDeleteStatement(functionTokens)
             && FunctionRepo::instance()->find(functionTokens.at(0).text()))
         {
             result.append("(ans)");

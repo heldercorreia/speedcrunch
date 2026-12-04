@@ -39,6 +39,7 @@ private slots:
     void history_reuse_respects_input_adjustments();
     void user_definition_comments_survive_creation_and_editing_data();
     void user_definition_comments_survive_creation_and_editing();
+    void del_statement_deletes_definitions_without_history();
     void result_display_keeps_comments_literal_data();
     void result_display_keeps_comments_literal();
     void symbolic_derivative_is_displayed_and_copied();
@@ -1570,6 +1571,90 @@ void TestDisplayUi::user_definition_comments_survive_creation_and_editing()
             QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
         }
     }
+}
+
+void TestDisplayUi::del_statement_deletes_definitions_without_history()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    settings->variablesDockVisible = true;
+    settings->userFunctionsDockVisible = true;
+    settings->userUnitsDockVisible = true;
+    settings->leaveLastExpression = false;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    Editor* editor = window.findChild<Editor*>();
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(editor);
+    QVERIFY(display);
+    const Session* session = display->session();
+    QVERIFY(session);
+
+    const auto evaluate = [&](const QString& expression) {
+        editor->setText(expression);
+        return QMetaObject::invokeMethod(&window, "evaluateEditorExpression");
+    };
+    // Functions show as "name(x)" in the first column of their dock.
+    const auto dockHas = [&](const QString& dockName, const QString& name) {
+        auto* dock = window.findChild<QDockWidget*>(dockName);
+        if (!dock)
+            return false;
+        // Hidden or covered docks wait to fill their lists.
+        dock->show();
+        dock->raise();
+        QMetaObject::invokeMethod(dock->widget(), "updateList");
+        auto* tree = dock->widget()->findChild<QTreeWidget*>();
+        for (int i = 0; tree && i < tree->topLevelItemCount(); ++i) {
+            const QString text = tree->topLevelItem(i)->text(0);
+            if (text == name || text.startsWith(name + QLatin1Char('(')))
+                return true;
+        }
+        return false;
+    };
+
+    QVERIFY(evaluate(QStringLiteral("delvar = 4")));
+    QVERIFY(evaluate(QStringLiteral("delfunc(x) = x*2")));
+    QVERIFY(evaluate(QStringLiteral("[delunit] = 4[m]")));
+    QCOMPARE(session->historySize(), 3);
+    QTRY_VERIFY(dockHas(QStringLiteral("VariablesDock"), QStringLiteral("delvar")));
+    QTRY_VERIFY(dockHas(QStringLiteral("UserFunctionsDock"), QStringLiteral("delfunc")));
+    QTRY_VERIFY(dockHas(QStringLiteral("UserUnitsDock"), QStringLiteral("delunit")));
+
+    // del used inside an expression changes nothing and keeps the input.
+    const QString notStandalone = QStringLiteral("1 + del(delvar)");
+    QVERIFY(evaluate(notStandalone));
+    QCOMPARE(session->historySize(), 3);
+    QCOMPARE(editor->text(), notStandalone);
+    QVERIFY(session->hasVariable(QStringLiteral("delvar")));
+
+    // A standalone del changes the definitions but not the history.
+    const QString textBefore = display->toPlainText();
+    QVERIFY(evaluate(QStringLiteral("del(delvar; delfunc; [delunit])")));
+    QCOMPARE(session->historySize(), 3);
+    QCOMPARE(display->toPlainText(), textBefore);
+    QVERIFY(editor->text().isEmpty());
+    QVERIFY(!session->hasVariable(QStringLiteral("delvar")));
+    QVERIFY(session->UserFunctionsToList().isEmpty());
+    QVERIFY(session->userUnitsToList().isEmpty());
+    QTRY_VERIFY(!dockHas(QStringLiteral("VariablesDock"), QStringLiteral("delvar")));
+    QTRY_VERIFY(!dockHas(QStringLiteral("UserFunctionsDock"), QStringLiteral("delfunc")));
+    QTRY_VERIFY(!dockHas(QStringLiteral("UserUnitsDock"), QStringLiteral("delunit")));
+
+    QVERIFY(!display->toPlainText().contains(QStringLiteral("del(")));
+
+    // The parentheses are optional, and a lone del does not use ans.
+    QVERIFY(evaluate(QStringLiteral("again = 1")));
+    QCOMPARE(session->historySize(), 4);
+    QVERIFY(evaluate(QStringLiteral("again2 = 2")));
+    QCOMPARE(session->historySize(), 5);
+    QVERIFY(evaluate(QStringLiteral("del again again2")));
+    QCOMPARE(session->historySize(), 5);
+    QVERIFY(!session->hasVariable(QStringLiteral("again")));
+    QVERIFY(!session->hasVariable(QStringLiteral("again2")));
+    QVERIFY(evaluate(QStringLiteral("del")));
+    QCOMPARE(session->historySize(), 5);
+    QCOMPARE(editor->text(), QStringLiteral("del"));
 }
 
 void TestDisplayUi::result_display_keeps_comments_literal_data()

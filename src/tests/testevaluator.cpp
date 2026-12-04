@@ -8036,6 +8036,245 @@ void test_user_units()
     CHECK_USERUNIT_DESC("unit_desc", "speed alias");
 }
 
+static void test_delete_user_definitions()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+
+    const auto check = [](bool passed, const QString& description) {
+        ++eval_total_tests;
+        if (!passed) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << "del: " << qPrintable(description) << "\t[NEW]" << endl;
+        }
+    };
+    const auto evaluate = [&](const QString& expression) {
+        evaluator.setExpression(expression);
+        return evaluator.evalUpdateAns();
+    };
+    const auto define = [&](const QString& expression) {
+        evaluate(expression);
+        check(evaluator.error().isEmpty(), expression + " returned " + evaluator.error());
+    };
+    const auto expectDeleted = [&](const QString& expression) {
+        const Quantity result = evaluate(expression);
+        check(evaluator.error().isEmpty() && result.isNan()
+                  && evaluator.isUserDefinitionDelete(),
+              expression + " returned " + evaluator.error());
+    };
+    const auto expectError = [&](const QString& expression, const QString& message) {
+        const Quantity result = evaluate(expression);
+        check(result.isNan() && evaluator.error().contains(message),
+              expression + " returned " + evaluator.error());
+    };
+
+    define("delvar = 5");
+    define("delfunc(x) = x + 1");
+    define("[delunit] = 3[m]");
+    define("7");
+
+    // One call can delete each kind of user definition.
+    expectDeleted("del(delvar; delfunc; [delunit])");
+    check(!evaluator.hasVariable("delvar"), "del removes the variable");
+    check(!evaluator.hasUserFunction("delfunc"), "del removes the function");
+    check(!evaluator.hasUserUnit("delunit"), "del removes the unit");
+    check(evaluator.interpretedExpression() == "del(delvar;delfunc;[delunit])",
+          "interpreted del is " + evaluator.interpretedExpression());
+    check(evaluator.getVariable("ans").value() == Quantity(7), "del keeps ans");
+    expectError("delvar", "");
+    expectError("delfunc(1)", "");
+    expectError("1[delunit]", "");
+
+    // A bare name finds a unit, and @name means a variable.
+    define("[bareunit] = 2[s]");
+    expectDeleted("del(bareunit)");
+    check(!evaluator.hasUserUnit("bareunit"), "del removes a unit given by a bare name");
+    define("explicitvar = 3");
+    expectDeleted("del(@explicitvar)");
+    check(!evaluator.hasVariable("explicitvar"), "del removes an explicit variable");
+    define("casevar = 4");
+    expectDeleted("DEL(casevar)");
+    check(!evaluator.hasVariable("casevar"), "del works in any letter case");
+
+    // The parentheses are optional.
+    define("nopar1 = 1");
+    define("nopar2(x) = x");
+    define("[nopar3] = 1[m]");
+    expectDeleted("del nopar1");
+    check(!evaluator.hasVariable("nopar1"), "del without parentheses removes a variable");
+    expectDeleted("del nopar2; [nopar3]");
+    check(!evaluator.hasUserFunction("nopar2") && !evaluator.hasUserUnit("nopar3"),
+          "del without parentheses removes several names");
+    check(evaluator.interpretedExpression() == "del(nopar2;[nopar3])",
+          "interpreted del without parentheses is " + evaluator.interpretedExpression());
+
+    // Without parentheses, spaces can separate the names.
+    define("spaced1 = 1");
+    define("spaced2(x) = x");
+    define("[spaced3] = 1[m]");
+    define("spaced4 = 4");
+    define("[spaced5] = 1[s]");
+    expectDeleted("del spaced1 spaced2 spaced3");
+    check(!evaluator.hasVariable("spaced1") && !evaluator.hasUserFunction("spaced2")
+              && !evaluator.hasUserUnit("spaced3"),
+          "del x y z removes every name");
+    check(evaluator.interpretedExpression() == "del(spaced1;spaced2;spaced3)",
+          "interpreted spaced del is " + evaluator.interpretedExpression());
+    expectDeleted("del @spaced4 [spaced5]");
+    check(!evaluator.hasVariable("spaced4") && !evaluator.hasUserUnit("spaced5"),
+          "spaced del takes @name and [name]");
+
+    // autoFix never gives del an implicit ans argument.
+    check(evaluator.autoFix("del") == "del", "autoFix(del) is " + evaluator.autoFix("del"));
+    check(evaluator.autoFix("DEL") == "DEL", "autoFix(DEL) is " + evaluator.autoFix("DEL"));
+    check(evaluator.autoFix("sin") == "sin(ans)", "autoFix(sin) is " + evaluator.autoFix("sin"));
+    for (const char* text : {"del x", "del x y z", "del x @y [u]", "del x; [u]", "del(x; @y; [u])"}) {
+        const QString fixed = evaluator.autoFix(QString::fromLatin1(text));
+        check(fixed == QString::fromLatin1(text), QString::fromLatin1(text) + " autoFixed to " + fixed);
+    }
+    expectError(evaluator.autoFix("del"), "usage");
+    check(evaluator.autoFix("del x y ? note") == "del x y ? note",
+          "autoFix(del x y ? note) is " + evaluator.autoFix("del x y ? note"));
+
+    // A bare name is ambiguous when a variable and a unit share it.
+    define("samename = 1");
+    define("[samename] = 2[m]");
+    expectError("del(samename)", "samename is both a user variable and a user unit");
+    expectError("del samename", "use @samename or [samename]");
+    check(evaluator.hasVariable("samename") && evaluator.hasUserUnit("samename"),
+          "an ambiguous name deletes nothing");
+    expectDeleted("del([samename])");
+    check(evaluator.hasVariable("samename") && !evaluator.hasUserUnit("samename"),
+          "[name] deletes only the unit");
+    define("[samename] = 2[m]");
+    expectDeleted("del(@samename)");
+    check(!evaluator.hasVariable("samename") && evaluator.hasUserUnit("samename"),
+          "@name deletes only the variable");
+    expectDeleted("del samename");
+    check(!evaluator.hasUserUnit("samename"), "the bare name then deletes the unit");
+
+    // A built-in variable does not hide a user unit with the same name.
+    define("[e] = 3[m]");
+    expectDeleted("del e");
+    check(!evaluator.hasUserUnit("e") && evaluator.hasVariable("e"),
+          "del e deletes the user unit and keeps the built-in e");
+    expectError("del e", "e is built in");
+
+    // Nothing is deleted when one of the names is wrong.
+    define("keepvar = 1");
+    define("keepfunc(x) = x");
+    expectError("del(keepvar; keepfunc; missing)", "missing is not a user function, variable or unit");
+    check(evaluator.hasVariable("keepvar") && evaluator.hasUserFunction("keepfunc"),
+          "a failed del keeps every definition");
+
+    // Repeated names and comments are allowed.
+    expectDeleted("del(keepvar; keepvar) ? clean up");
+    check(!evaluator.hasVariable("keepvar"), "del removes a repeated name once");
+    check(evaluator.interpretedExpression() == "del(keepvar;keepvar) ? clean up",
+          "interpreted del with a comment is " + evaluator.interpretedExpression());
+
+    // Only names of user definitions are accepted.
+    expectError("del()", "at least one name");
+    expectError("del", "usage");
+    expectError("del keepfunc keepvar_gone", "keepvar_gone is not a user function");
+    expectError("del keepfunc 2", "only names");
+    expectError("del keepfunc;; keepfunc", "only names");
+    expectError("del(keepfunc keepfunc)", "only names");
+    expectError("del keepfunc;", "only names");
+    expectError("del keepfunc + 1", "only names");
+    expectError("del 1", "only names");
+    expectError("del )", "only names");
+    expectError("del(keepfunc", "usage");
+    expectError("del(1)", "only names");
+    expectError("del(keepfunc + 1)", "only names");
+    expectError("del(keepfunc;)", "only names");
+    expectError("del(keepfunc; 2)", "only names");
+    expectError("del([m/s])", "only names");
+    expectError("del(pi)", "pi is built in");
+    expectError("del(sin)", "sin is built in");
+    expectError("del(ans)", "ans is built in");
+    expectError("del(del)", "del is built in");
+    expectError("del([m])", "m is built in");
+    expectError("del(m)", "m is built in");
+    expectError("del([nounit])", "nounit is not a user unit");
+    expectError("del(@novar)", "novar is not a user variable");
+    expectError("del(@keepfunc)", "keepfunc is not a user variable");
+    check(evaluator.hasUserFunction("keepfunc"), "invalid del calls keep the function");
+
+    // del must be the whole expression.
+    const char* const notStandalone[] = {
+        "1 + del(keepfunc)",
+        "del(keepfunc) + 1",
+        "del(keepfunc) 2",
+        "2 del(keepfunc)",
+        "-del(keepfunc)",
+        "(del(keepfunc))",
+        "sin(del(keepfunc))",
+        "{del(keepfunc)}",
+        "del(keepfunc)(1)",
+        "del(keepfunc) -> [m]",
+        "delresult = del(keepfunc)",
+        "delbody(x) = del(keepfunc)",
+        "[delresultunit] = del(keepfunc)",
+        "del(keepfunc) = 1",
+    };
+    for (const char* expression : notStandalone)
+        expectError(QString::fromLatin1(expression), "del must be used on its own");
+    check(evaluator.hasUserFunction("keepfunc"), "del inside an expression keeps the function");
+    check(!evaluator.hasVariable("delresult") && !evaluator.hasUserFunction("delbody")
+              && !evaluator.hasUserUnit("delresultunit"),
+          "del inside an assignment defines nothing");
+
+    // The name del is reserved.
+    expectError("del = 3", "reserved");
+    expectError("del(x) = x", "must be used on its own");
+
+    // A live result checks the names but deletes nothing.
+    evaluator.setExpression("del(keepfunc)");
+    Quantity result = evaluator.evalNoAssign();
+    check(evaluator.error().isEmpty() && result.isNan() && evaluator.isUserDefinitionDelete()
+              && evaluator.hasUserFunction("keepfunc"),
+          "evalNoAssign does not delete");
+    evaluator.setExpression("del(nothere)");
+    evaluator.evalNoAssign();
+    check(evaluator.error().contains("nothere"), "evalNoAssign reports unknown names");
+
+    // Evaluating the same text again checks the current definitions.
+    evaluator.setExpression("del(keepfunc)");
+    evaluator.eval();
+    check(evaluator.error().isEmpty() && !evaluator.hasUserFunction("keepfunc"),
+          "first del of a function");
+    evaluator.eval();
+    check(evaluator.error().contains("keepfunc is not a user function"),
+          "second del of the same function returned " + evaluator.error());
+
+    // Other expressions are not marked as deletions.
+    define("1 + 1");
+    check(!evaluator.isUserDefinitionDelete(), "plain expression is not a del");
+
+    // Global user definitions stay.
+    define("globalvar = 1");
+    evaluator.registerGlobalUserVariable("globalvar");
+    expectError("del(globalvar)", "global user definition");
+    check(evaluator.hasVariable("globalvar"), "del keeps a global variable");
+    evaluator.clearGlobalUserDefinitionRegistry();
+    expectDeleted("del(globalvar)");
+
+    // Restricted evaluators, such as the plot dock, reject del.
+    Evaluator restricted(QStringList{QStringLiteral("sin")});
+    restricted.initializeBuiltInVariables();
+    restricted.setVariable("plotvar", Quantity(1));
+    restricted.setExpression("del(plotvar)");
+    restricted.eval();
+    check(restricted.error().contains("unavailable") && restricted.hasVariable("plotvar"),
+          "restricted evaluator returned " + restricted.error());
+
+    const Function* function = FunctionRepo::instance()->find("del");
+    check(function && function->domainType() == FunctionDomain::UserDefinitions,
+          "del is listed with the user definition functions");
+}
+
 void test_cubic_centimetre_display()
 {
     CHECK_EVAL(u8"0.999 [cm³]", u8"999 µL");
@@ -15198,6 +15437,7 @@ int main(int argc, char* argv[])
     test_user_functions();
     test_user_function_conversions();
     test_user_units();
+    test_delete_user_definitions();
     test_cubic_centimetre_display();
 
     test_implicit_multiplication();

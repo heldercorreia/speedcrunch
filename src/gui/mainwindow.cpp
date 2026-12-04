@@ -6628,6 +6628,28 @@ void MainWindow::evaluateEditorExpression()
             m_bulkUnitsChanged = true;
         else
             emit unitsChanged();
+    } else if (m_evaluator->isUserDefinitionDelete()) {
+        // A successful del leaves no trace in the history.
+        if (m_bulkEvaluationInProgress) {
+            m_bulkFunctionsChanged = true;
+            m_bulkVariablesChanged = true;
+            m_bulkUnitsChanged = true;
+        } else {
+            emit functionsChanged();
+            emit variablesChanged();
+            emit unitsChanged();
+        }
+        if (m_settings->leaveLastExpression)
+            m_workspace->activeEditor->selectAll();
+        else
+            m_workspace->activeEditor->clear();
+        m_workspace->activeEditor->stopAutoCalc();
+        m_workspace->activeEditor->stopAutoComplete();
+        if (m_bulkEvaluationInProgress)
+            m_sessionSavePending = true;
+        else
+            saveSessionToDefaultPath();
+        return;
     } else if (result.isNan() && !isCommentOnly)
         return;
 
