@@ -295,14 +295,26 @@ _erf(
 {
   int workprec;
   signed char sign;
+  Error saveerr;
 
   sign = float_getsign(x);
   float_abs(x);
   if (float_cmp(x, &c1Div2) > 0)
   {
     workprec = digits - _logexpxsqr(float_getexponent(x));
-    if (workprec < 0 || !_erfc(x, workprec))
+    if (workprec < 0)
       float_setzero(x);
+    else
+    {
+      /* Above x = 35150 or so, erfc(x) is below the number range and
+         _erfc() reports an underflow. erf(x) is then 1 to any precision,
+         so that error must not reach the caller. */
+      saveerr = float_geterror();
+      if (!_erfc(x, workprec))
+        float_setzero(x);
+      float_geterror();
+      float_seterror(saveerr);
+    }
     float_sub(x, &c1, x, digits + 1);
   }
   else

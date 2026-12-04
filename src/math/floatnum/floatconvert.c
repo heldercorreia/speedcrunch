@@ -642,9 +642,38 @@ _outfixpdec(
   digits = float_getexponent(x) + scale + 1;
   if (digits <= 0)
   {
-    /* In fixed mode, values below the selected decimal place round to zero. */
-    float_setzero(x);
-    n->prefix.sign = IO_SIGN_NONE;
+    /* x is below one unit of the last shown place, so it rounds to zero or
+       to one unit. To the nearest, it rounds up only if its first digit is
+       the next one and at least 5: 0.84 with no decimals shows as 1, not 0.
+       A directed mode rounds any such x up when it points away from zero. */
+    char up;
+    switch (s_output_rounding_mode)
+    {
+    case IO_ROUND_TOWARD_ZERO:
+      up = 0;
+      break;
+    case IO_ROUND_TOWARD_PLUS_INFINITY:
+      up = n->prefix.sign > 0;
+      break;
+    case IO_ROUND_TOWARD_MINUS_INFINITY:
+      up = n->prefix.sign < 0;
+      break;
+    default:
+      /* An exact half goes to the even 0 unless it rounds away from zero. */
+      up = digits == 0 && float_getdigit(x, 0) >= 5
+           && (s_output_rounding_mode == IO_ROUND_HALF_AWAY_FROM_ZERO || !_isexacthalf(x, 0));
+      break;
+    }
+    if (up)
+    {
+      float_copy(x, &c1, EXACT);
+      float_setexponent(x, -scale);
+    }
+    else
+    {
+      float_setzero(x);
+      n->prefix.sign = IO_SIGN_NONE;
+    }
     _setfndesc(n, x);
     return desc2str(tokens, n, scale);
   }

@@ -268,6 +268,10 @@ _coshminus1(
 {
   if (float_getexponent(x) < 0 || float_iszero(x))
     return _coshminus1lt1(x, digits);
+  /* cosh is even. _addreciproc() needs exp(|x|)/2 >= 1: for x <= -1,
+     exp(x)/2 is tiny and its reciprocal would need more than
+     MAXDIGITS digits once x <= -195. */
+  float_abs(x);
   if(!_0_5exp(x, digits))
     return 0;
   _addreciproc(x, digits, 1);
@@ -283,13 +287,19 @@ _sinh(
   floatnum x,
   int digits)
 {
+  signed char sgn;
+
   if (float_getexponent(x) < 0 || float_iszero(x))
     _sinhlt1(x, digits);
   else
   {
+    /* sinh is odd. Work with |x| for the reason given in _coshminus1(). */
+    sgn = float_getsign(x);
+    float_abs(x);
     if(!_0_5exp(x, digits))
       return 0;
     _addreciproc(x, digits, -1);
+    float_setsign(x, sgn);
   }
   return 1;
 }

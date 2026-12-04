@@ -28,6 +28,9 @@
 
 static constexpr int MAX_PRECEDENCE = INT_MAX;
 static constexpr int INVALID_PRECEDENCE = INT_MIN;
+// The most terms a sum or product with finite bounds adds or multiplies one
+// by one.
+static constexpr int MaxIndexedTerms = 1000000;
 
 static bool isSubscriptDigit(QChar ch);
 static bool isSubscriptLetter(QChar ch);
@@ -38,20 +41,10 @@ static bool normalizeUnsignedIntegerEquivalentDecimalText(QString& text);
 
 static Quantity s_cisFromAngle(Quantity angle)
 {
-    const bool convertedExplicitAngleUnit =
-        Units::tryConvertExplicitAngleToRadians(&angle);
-    if (!convertedExplicitAngleUnit && Settings::instance()->angleUnit == 'd') {
-        if (angle.isReal())
-            angle = DMath::deg2rad(angle);
-    } else if (!convertedExplicitAngleUnit && Settings::instance()->angleUnit == 'g') {
-        if (angle.isReal())
-            angle = DMath::gon2rad(angle);
-    } else if (!convertedExplicitAngleUnit && (Settings::instance()->angleUnit == 't'
-                                               || Settings::instance()->angleUnit == 'v')) {
-        if (angle.isReal())
-            angle *= Quantity(2) * DMath::pi();
-    }
-
+    Quantity reduced;
+    if (cisOfAngle(angle, &reduced))
+        return reduced;
+    // A complex angle outside radians mode stays as it is.
     Quantity result = DMath::cos(angle) + (DMath::i() * DMath::sin(angle));
     result.stripUnits();
     return result;
@@ -8672,8 +8665,52 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     const bool product = s_isProductFunctionIdentifier(fname);
                     Quantity indexedResult(product ? 1 : 0);
 
+                    // Terms are evaluated one by one here, so a long range
+                    // would keep the app busy for hours: sum(1; 1e9; n)
+                    // needs a billion evaluations. Infinite bounds and the
+                    // products that have an exact form do not get here.
+                    if (DMath::abs(end - start) >= Quantity(MaxIndexedTerms)) {
+                        restoreN();
+                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                                + tr("indexed calculation limit exceeded");
+                        return CMath::nan();
+                    }
+
+                    // Compile the term once and keep it for every index.
+                    // Restore the outer expression only at the end.
+                    const bool savedDirty = m_dirty;
+                    const QString savedExpression = m_expression;
+                    const bool savedValid = m_valid;
+                    const QString savedInterpretedExpression = m_interpretedExpression;
+                    const QString savedInfinityExpression = m_interpretedExpressionWithInfinityBounds;
+                    const QString savedAssignId = m_assignId;
+                    const bool savedAssignFunc = m_assignFunc;
+                    const QStringList savedAssignArg = m_assignArg;
+                    const QVector<Opcode> savedCodes = m_codes;
+                    const QVector<Quantity> savedConstants = m_constants;
+                    const QStringList savedIdentifiers = m_identifiers;
+                    const QString savedError = m_error;
+                    const auto restoreExpression = [&]() {
+                        m_dirty = savedDirty;
+                        m_expression = savedExpression;
+                        m_valid = savedValid;
+                        m_interpretedExpression = savedInterpretedExpression;
+                        m_interpretedExpressionWithInfinityBounds = savedInfinityExpression;
+                        m_assignId = savedAssignId;
+                        m_assignFunc = savedAssignFunc;
+                        m_assignArg = savedAssignArg;
+                        m_codes = savedCodes;
+                        m_constants = savedConstants;
+                        m_identifiers = savedIdentifiers;
+                        m_error = savedError;
+                    };
+                    if (hasExpression)
+                        setExpression(opcode.text);
+
                     for (Quantity n = start; step > 0 ? (n <= end) : (n >= end); n += step) {
                         if (shouldStopForTimeLimit() || (n != end && n + step == n)) {
+                            if (hasExpression)
+                                restoreExpression();
                             restoreN();
                             m_error = tr("indexed calculation limit exceeded");
                             return CMath::nan();
@@ -8682,37 +8719,10 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
 
                         Quantity term = args.at(2);
                         if (hasExpression) {
-                            const bool savedDirty = m_dirty;
-                            const QString savedExpression = m_expression;
-                            const bool savedValid = m_valid;
-                            const QString savedInterpretedExpression = m_interpretedExpression;
-                            const QString savedInfinityExpression = m_interpretedExpressionWithInfinityBounds;
-                            const QString savedAssignId = m_assignId;
-                            const bool savedAssignFunc = m_assignFunc;
-                            const QStringList savedAssignArg = m_assignArg;
-                            const QVector<Opcode> savedCodes = m_codes;
-                            const QVector<Quantity> savedConstants = m_constants;
-                            const QStringList savedIdentifiers = m_identifiers;
-                            const QString savedError = m_error;
-
-                            setExpression(opcode.text);
                             term = evalNoAssign();
                             const QString termError = m_error;
-
-                            m_dirty = savedDirty;
-                            m_expression = savedExpression;
-                            m_valid = savedValid;
-                            m_interpretedExpression = savedInterpretedExpression;
-                            m_interpretedExpressionWithInfinityBounds = savedInfinityExpression;
-                            m_assignId = savedAssignId;
-                            m_assignFunc = savedAssignFunc;
-                            m_assignArg = savedAssignArg;
-                            m_codes = savedCodes;
-                            m_constants = savedConstants;
-                            m_identifiers = savedIdentifiers;
-                            m_error = savedError;
-
                             if (!termError.isEmpty()) {
+                                restoreExpression();
                                 restoreN();
                                 m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
                                         + termError;
@@ -8721,19 +8731,37 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         }
 
                         if (term.isSymbolic()) {
+                            if (hasExpression)
+                                restoreExpression();
                             restoreN();
                             m_error = QStringLiteral("<b>%1</b>: ").arg(fname)
                                 + tr("this operation needs numeric values");
                             return CMath::nan();
                         }
-                        if (product)
+                        // Start from the first term, so terms with units
+                        // add up. A dimension mismatch between terms gives
+                        // the usual operator error rather than a bare NaN.
+                        if (n == start)
+                            indexedResult = term;
+                        else if (product)
                             indexedResult *= term;
                         else
                             indexedResult += term;
+                        if (indexedResult.isNan() && indexedResult.error() != Success) {
+                            if (hasExpression)
+                                restoreExpression();
+                            restoreN();
+                            checkOperatorResult(indexedResult);
+                            if (!m_error.isEmpty())
+                                m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname) + m_error;
+                            return CMath::nan();
+                        }
                         if (n == end)
                             break;
                     }
 
+                    if (hasExpression)
+                        restoreExpression();
                     restoreN();
                     pushStackValue(indexedResult);
                 } else if (hasPendingDeferredOperandContext(stack.count())

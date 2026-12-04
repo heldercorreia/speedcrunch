@@ -339,6 +339,13 @@ float_arccosxplus1(
   return 1;
 }
 
+/* sin, cos and tan reduce their argument by multiples of pi, which is
+   known to 160 digits (sPi in floatconst.c). Removing k*pi from x needs
+   about exponent(x) + digits digits of pi, so arguments from 1e77 on
+   (exponent >= DECPRECISION - 1) give EvalUnstable. Reducing arbitrary
+   exponents would need pi to as many digits as the exponent range allows.
+   The angle modes other than radians reduce exactly, in decimal, before
+   calling these. */
 char
 float_cos(
   floatnum x,

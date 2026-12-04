@@ -28,6 +28,7 @@
 #include "tests/malformednumbergroupingcases.h"
 #include "tests/decimalinputcases.h"
 #include "tests/interpretednumbercases.h"
+#include "tests/functionreferencecases.h"
 
 #include <QApplication>
 #include <QFontMetrics>
@@ -1152,6 +1153,21 @@ static void test_calculus_integration()
         {"erfi(5)", "8298273880.676803516146223190746919951872735737541398"},
         {"erfi(20)/1.474797539628786202447733153131835124599259283304478e172", "1"},
         {"erfi(3)+erfi(-3)", "0"},
+        // A polynomial over a quadratic.
+        {"integrate(1/(x^2-9))", "ln(abs((x-3)/(x+3)))/6"},
+        {"integrate(1/(x^2+2*x+5))", "arctan((x+1)/2)/2"},
+        {"integrate((2*x+3)/(x^2+3*x+2))", "ln(abs(x^2+3*x+2))"},
+        {"integrate(1/(x^2+2*x+1))", "-1/(x+1)"},
+        {"integrate((5*x-1)/(3*x^2+x+2))", "5*ln(3*x^2+x+2)/6-11*arctan((6*x+1)/sqrt(23))/(3*sqrt(23))"},
+        // A polynomial times a logarithm or an inverse function, by parts.
+        {"integrate(arctan(x))", "x*arctan(x)-ln(1+x^2)/2"},
+        {"integrate(arsinh(x))", "x*arsinh(x)-sqrt(1+x^2)"},
+        {"integrate(ln(x)^2)", "x*ln(x)^2-2*x*ln(x)+2*x"},
+        {"integrate(x^3*ln(x))", "x^4*ln(x)/4-x^4/16"},
+        {"integrate(log10(x))", "x*log10(x)-x/ln(10)"},
+        // An exponential times a sine or cosine.
+        {"integrate(exp(-x)*sin(x))", "-exp(-x)*(sin(x)+cos(x))/2"},
+        {"integrate(exp(2*x)*cos(3*x))", "exp(2*x)*(2*cos(3*x)+3*sin(3*x))/13"},
     };
     for (const auto& pair : indefinite)
         compare(pair.first, pair.second);
@@ -1163,7 +1179,10 @@ static void test_calculus_integration()
                                    "x^3*exp(-x^2/2)", "(x+1)*exp(1+x-2*x^2)", "exp(-x^2)*exp(x)",
                                    "2^(-x^2)", "erf(x)", "erfc(3*x)", "exp(x^2)", "erfi(2*x)",
                                    "x*erfc(x)", "x^2*erfi(x)", "(x+1)*erf(2*x-1)", "x^9*erf(x)",
-                                   "x^5*exp(-x^2)", "exp(-x^2)*exp(x)", "erf(sqrt(2)*x)"}) {
+                                   "x^5*exp(-x^2)", "exp(-x^2)*exp(x)", "erf(sqrt(2)*x)",
+                                   "1/(x^2-9)", "1/(x^2+2*x+5)", "(5*x-1)/(3*x^2+x+2)", "x^4/(x^2-x-6)",
+                                   "arctan(x)", "x*arctan(x)", "ln(x)^3", "x^2*ln(x)", "arsinh(x)",
+                                   "artanh(x/4)", "exp(-x)*sin(2*x)", "exp(x)*cos(x)"}) {
         compare(QStringLiteral("diff(integrate(%1; x); x)").arg(QString::fromLatin1(expression)), expression);
     }
     CHECK_EVAL("x=-2", "-2");
@@ -1282,6 +1301,12 @@ static void test_calculus_integration()
     compare("integrate(exp(x-1)/sqrt(1-x); 0; 1)", "sqrt(π)*erf(1)", true);
     compare("integrate(exp(-x^2)*[m]; 0; 1)", gaussian + "[m]");
     compare("integrate(exp(-(t/[s])^2)*[m/s]; t; 0[s]; 1[s])", gaussian + "[m]", true);
+    // An infinite slope at an endpoint stalls the bisection. A double
+    // exponential rule finishes these.
+    compare("integrate(sqrt(1-x^2); -1; 1)", "π/2", true);
+    compare("integrate(sqrt(1-x^2); 0; 1)", "π/4", true);
+    compare("integrate(sqrt(x)*exp(x); 0; 1)", "e-sqrt(π)*erfi(1)/2", true);
+    compare("integrate(arcsin(x); 0; 1)", "π/2-1");
     const QString quartic = QStringLiteral("0.844838594757102400764046930699765966133066202288086");
     compare("integrate(exp(-x^4); 0; 1)", quartic, true);
     compare("2*integrate(exp(-x^4); 0; 1)", "2*" + quartic, true);
@@ -1301,6 +1326,9 @@ static void test_calculus_integration()
         compare("integrate(sin(x); 0; " + QString::fromLatin1(mode.second) + ")",
                 "2*(" + QString::fromLatin1(mode.second) + ")/π");
         compare("diff(integrate(cos(x); x); x)", "cos(x)");
+        compare("diff(integrate(exp(x)*sin(x); x); x)", "exp(x)*sin(x)");
+        compare("diff(integrate(arctan(x); x); x)", "arctan(x)");
+        compare("diff(integrate(1/(x^2+2*x+5); x); x)", "1/(x^2+2*x+5)");
         // The error functions do not depend on the angle mode.
         CHECK_EVAL("integrate(exp(-x^2); -inf; inf)", "sqrt(π)");
         compare("diff(erf(x))", "2*exp(-x^2)/sqrt(π)");
@@ -6206,6 +6234,236 @@ void test_function_tanh_range()
     CHECK_EVAL_FAIL("cosh(1e10)");
 }
 
+// Compares results at full working precision with the independent values in
+// functionreferencecases.h, from tiny to huge arguments.
+static void test_function_reference_values()
+{
+    Settings* settings = Settings::instance();
+    const QScopedValueRollback<char> angle(settings->angleUnit, 'r');
+    const QScopedValueRollback<int> precision(settings->resultPrecision, -1);
+    const QScopedValueRollback<bool> complex(settings->complexNumbers, false);
+    const QScopedValueRollback<bool> dmath(DMath::complexMode, false);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+
+    const auto fail = [](const QString& expression, const QString& detail) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << "reference: " << qPrintable(expression) << " " << qPrintable(detail) << endl;
+    };
+    // Relative tolerance: 1e-76 allows about one unit in the 78th digit.
+    const auto check = [&](const QString& expression, const char* expected, const char* error,
+                           const char* tolerance) {
+        ++eval_total_tests;
+        evaluator.setExpression(expression);
+        Quantity result = evaluator.evalNoAssign();
+        if (!expected) {
+            if (evaluator.error().isEmpty())
+                fail(expression, "should fail, returned " + DMath::format(result));
+            else if (error && !evaluator.error().contains(QString::fromLatin1(error)))
+                fail(expression, "returned the error " + evaluator.error());
+            return;
+        }
+        if (!evaluator.error().isEmpty()) {
+            fail(expression, "returned the error " + evaluator.error());
+            return;
+        }
+        if (result.isSymbolic()) {
+            evaluator.setExpression(result.symbolicExpression());
+            result = evaluator.evalNoAssign();
+            if (!evaluator.error().isEmpty() || result.isSymbolic()) {
+                fail(expression, "has no numeric value: " + evaluator.error());
+                return;
+            }
+        }
+        if (result.isNan() || !result.isReal()) {
+            fail(expression, "returned " + DMath::format(result));
+            return;
+        }
+        // Subtraction treats a difference below the last 8 working digits as
+        // zero, so compare with more digits than the results have.
+        const HMath::ScopedExtraPrecision extra(16);
+        const HNumber target(expected);
+        const HNumber difference = HMath::abs(result.numericValue().real - target);
+        const HNumber bound = HMath::abs(target) * HNumber(tolerance);
+        if (!(difference <= bound)) {
+            fail(expression, "returned "
+                 + DMath::format(result, Format::Scientific() + Format::Precision(78))
+                 + ", expected " + QString::fromLatin1(expected));
+        }
+    };
+    const auto checkAll = [&](const auto& cases, const char* tolerance) {
+        for (const auto& item : cases)
+            check(QString::fromUtf8(item.expression), item.expected, item.error, tolerance);
+    };
+
+    checkAll(FunctionReferenceCases::radians, "1e-76");
+    checkAll(FunctionReferenceCases::special, "1e-76");
+    settings->angleUnit = 'd';
+    checkAll(FunctionReferenceCases::degrees, "1e-76");
+    settings->angleUnit = 'g';
+    checkAll(FunctionReferenceCases::gradians, "1e-76");
+    settings->angleUnit = 't';
+    checkAll(FunctionReferenceCases::turns, "1e-76");
+    settings->angleUnit = 'r';
+
+    // Sums, products and integrals aim at a few digits beyond the result
+    // precision.
+    settings->resultPrecision = 78;
+    checkAll(FunctionReferenceCases::series, "1e-75");
+    checkAll(FunctionReferenceCases::integrals, "1e-75");
+    for (const auto& item : FunctionReferenceCases::derivatives) {
+        evaluator.setVariable(QStringLiteral("x"), Quantity(HNumber(item.point)));
+        check(QString::fromUtf8(item.expression), item.expected, nullptr, "1e-73");
+    }
+    evaluator.unsetVariable(QStringLiteral("x"));
+
+    // The displayed digits at each result precision are the reference
+    // value rounded half away from zero. With 78 decimals a value from 1 on
+    // shows more digits than the working precision holds, so only smaller
+    // values are compared there.
+    struct Displayed {
+        const char* expression;
+        std::array<const char*, 6> fixed;
+    };
+    static const int precisions[] = {0, 1, 5, 20, 50, 78};
+    static const Displayed displayed[] = {
+        {"sin(1)", {"1", "0.8", "0.84147", "0.84147098480789650665", "0.84147098480789650665250232163029899962256306079837", "0.841470984807896506652502321630298999622563060798371065672751709991910404391240"}},
+        {"cos(10)", {"-1", "-0.8", "-0.83907", "-0.83907152907645245226", "-0.83907152907645245225886394782406483451993016513317", "-0.839071529076452452258863947824064834519930165133168546835953731048792586866271"}},
+        {"tan(-1e20)", {"1", "0.8", "0.84460", "0.84460246301988425418", "0.84460246301988425418409323400055358116535547279258", "0.844602463019884254184093234000553581165355472792584312454258138267983576563831"}},
+        {"gamma(0.5)", {"2", "1.8", "1.77245", "1.77245385090551602730", "1.77245385090551602729816748334114518279754945612239", "1.772453850905516027298167483341145182797549456122387128213807789852911284591032"}},
+        {"erf(0.5)", {"1", "0.5", "0.52050", "0.52049987781304653768", "0.52049987781304653768274665389196452873645157575796", "0.520499877813046537682746653891964528736451575757963700058805725647193521716854"}},
+        {"erfc(3)", {"0", "0.0", "0.00002", "0.00002209049699858544", "0.00002209049699858544137277612958232037984770708740", "0.000022090496998585441372776129582320379847707087399249657238954842942456683620"}},
+        {"lngamma(100)", {"359", "359.1", "359.13421", "359.13420536957539877604", "359.13420536957539877604401046028690961262171808562973", "359.134205369575398776044010460286909612621718085629728775612793074840799228624315"}},
+        {"arctan(1e100)", {"2", "1.6", "1.57080", "1.57079632679489661923", "1.57079632679489661923132169163975144209858469968755", "1.570796326794896619231321691639751442098584699687552910487472296153908203143104"}},
+        {"sum(1;inf;1/n^2)", {"2", "1.6", "1.64493", "1.64493406684822643647", "1.64493406684822643647241516664602518921894990120680", "1.644934066848226436472415166646025189218949901206798437735558229370007470403201"}},
+        {"prod(1;inf;1+1/n^3)", {"2", "2.4", "2.42819", "2.42818979209887032874", "2.42818979209887032873604143617914635811836294478339", "2.428189792098870328736041436179146358118362944783390497632749974726444734120868"}},
+        {"integrate(exp(-x^4); 0; 1)", {"1", "0.8", "0.84484", "0.84483859475710240076", "0.84483859475710240076404693069976596613306620228809", "0.844838594757102400764046930699765966133066202288085870322989591873506840378467"}},
+    };
+    for (const Displayed& item : displayed) {
+        for (int i = 0; i < 6; ++i) {
+            const char* expected = item.fixed.at(i);
+            const bool belowOne = QByteArray(expected).startsWith("0.") || QByteArray(expected).startsWith("-0.");
+            if (precisions[i] == 78 && !belowOne)
+                continue;
+            ++eval_total_tests;
+            settings->resultPrecision = precisions[i];
+            evaluator.setExpression(QString::fromLatin1(item.expression));
+            Quantity value = evaluator.evalNoAssign();
+            if (value.isSymbolic()) {
+                evaluator.setExpression(value.symbolicExpression());
+                value = evaluator.evalNoAssign();
+            }
+            QString shown = NumberFormatter::format(value, 'f', precisions[i], false, 'c');
+            shown.replace(QString::fromUtf8("−"), "-");
+            if (!evaluator.error().isEmpty() || shown != QString::fromLatin1(expected)) {
+                fail(QString::fromLatin1(item.expression),
+                     QStringLiteral("at precision %1 shows %2 %3, expected %4")
+                         .arg(precisions[i]).arg(shown, evaluator.error(), QString::fromLatin1(expected)));
+            }
+        }
+    }
+}
+
+// Regressions found by comparing with the reference values.
+static void test_function_validation_regressions()
+{
+    Settings* settings = Settings::instance();
+    const QScopedValueRollback<char> angle(settings->angleUnit, 'r');
+    const QScopedValueRollback<int> precision(settings->resultPrecision, -1);
+
+    // sinh and cosh for x <= -195 needed more than MAXDIGITS digits and gave
+    // an internal error. Both follow from their symmetry now.
+    CHECK_EVAL("sinh(-195) + sinh(195)", "0");
+    CHECK_EVAL_PRECISE("cosh(-500) / cosh(500)", "1.00000000000000000000000000000000000000000000000000");
+    CHECK_EVAL_FAIL("sinh(-1e10)");
+    CHECK_EVAL_FAIL("cosh(-1e10)");
+    // erf(x) for x from about 35150 to 1e7 reported the underflow of erfc(x).
+    CHECK_EVAL("erf(40000)", "1");
+    CHECK_EVAL("erf(-9e6)", "-1");
+    CHECK_EVAL("erfc(-40000)", "2");
+    CHECK_EVAL_FAIL("erfc(40000)");
+
+    // Degrees, gradians and turns lose no digits for huge arguments, and
+    // multiples of a quarter turn give exact results.
+    settings->angleUnit = 'd';
+    CHECK_EVAL("sin(1e76) + sin(80)", "0");
+    CHECK_EVAL("sin(1e1000) + sin(80)", "0");
+    CHECK_EVAL("cos(-1.234e100000) - cos(80)", "0");
+    CHECK_EVAL("sin(180)", "0");
+    CHECK_EVAL("cos(-270)", "0");
+    // -1e70+90 still has all its digits, unlike -1e100+90.
+    CHECK_EVAL("sin(-1e70+90) - sin(10)", "0");
+    CHECK_DIV_BY_ZERO("tan(90)");
+    CHECK_DIV_BY_ZERO("tan(-270)");
+    CHECK_DIV_BY_ZERO("sec(1e70+170)");
+    CHECK_EVAL("cot(90)", "0");
+    // An explicit unit that differs from the angle mode is converted with
+    // an exact ratio when both are not radians.
+    CHECK_EVAL("sin(1e70[gon])", "0");
+    CHECK_EVAL("sin(1[gon]) - sin(0.9)", "0");
+    CHECK_EVAL("sin(30[arcmin]) - sin(0.5)", "0");
+    CHECK_EVAL("abs(2∠1e76 - 2∠280)", "0");
+    settings->angleUnit = 'g';
+    CHECK_EVAL("sin(1e1000)", "0");
+    CHECK_DIV_BY_ZERO("tan(100)");
+    settings->angleUnit = 't';
+    CHECK_EVAL("sin(1e70+0.25)", "1");
+    CHECK_EVAL("cos(1e70+0.5)", "-1");
+    settings->angleUnit = 'r';
+    CHECK_EVAL_FAIL("sin(1e77)");
+    CHECK_EVAL_FAIL("cos(-1e77)");
+    CHECK_EVAL_FAIL("tan(1e100)");
+
+    {
+        const QScopedValueRollback<bool> complex(settings->complexNumbers, true);
+        const QScopedValueRollback<bool> dmath(DMath::complexMode, true);
+        eval->initializeBuiltInVariables();
+        // arcosh on [-1, 1] is purely imaginary, with no rounding noise in
+        // the real part.
+        for (const char* x : {"0.5", "-0.5", "0", "0.999", "-1"}) {
+            ++eval_total_tests;
+            eval->setExpression(QStringLiteral("arcosh(%1)").arg(QLatin1String(x)));
+            const Quantity value = eval->evalUpdateAns();
+            eval->setExpression(QStringLiteral("arccos(%1)").arg(QLatin1String(x)));
+            const Quantity expected = eval->evalUpdateAns();
+            if (!value.numericValue().real.isZero() || value.numericValue().imag != expected.numericValue().real) {
+                ++eval_failed_tests;
+                ++eval_new_failed_tests;
+                cerr << __FILE__ << "[" << __LINE__ << "]\tarcosh(" << x << ") is not i*arccos(" << x
+                     << "): " << qPrintable(DMath::format(value)) << endl;
+            }
+        }
+        CHECK_EVAL("arcosh(2)", "1.31695789692481670863");
+        // gamma only takes real arguments, like lngamma.
+        ++eval_total_tests;
+        eval->setExpression(QStringLiteral("gamma(1+i)"));
+        eval->evalUpdateAns();
+        if (!eval->error().contains(QStringLiteral("undefined for argument domain"))) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\tgamma(1+i) returned " << qPrintable(eval->error()) << endl;
+        }
+    }
+    eval->initializeBuiltInVariables();
+
+    // Sums with finite bounds add terms with units, and report a dimension
+    // mismatch instead of a bare NaN.
+    CHECK_EVAL("sum(1;3;n*[metre])", "6 metre");
+    CHECK_EVAL("sum(1;2;[metre])", "2 metre");
+    CHECK_EVAL_FAIL("sum(1;2;[metre]^n)");
+    // A finite range adds at most a million terms one by one. A billion
+    // terms used to keep the app busy for hours.
+    CHECK_EVAL("sum(1;1000;n)", "500500");
+    CHECK_EVAL_FAIL("sum(1;1000001;n)");
+    CHECK_EVAL_FAIL("sum(1;1e30;n)");
+    CHECK_EVAL_FAIL("sum(-1e30;1e30;0)");
+    CHECK_EVAL_FAIL("prod(1;1e7;1+1/n^2)");
+    // Products with an exact form are not limited.
+    CHECK_EVAL("prod(2;1e6;1-1/n^2)", "0.5000005");
+    CHECK_EVAL("prod(1;1e30;1)", "1");
+}
+
 void test_function_stat()
 {
     CHECK_EVAL_FAIL("MIN(0)");
@@ -6263,7 +6521,8 @@ void test_function_stat()
     CHECK_EVAL("SUM(-1;-4;n)", "-10");
     CHECK_EVAL("SUM(1;4;n^2)", "30");
     CHECK_EVAL("SUM(1;4;1/n)", "2.08333333333333333333");
-    CHECK_EVAL("SUM(1;3;n[metre])", "NaN");
+    // Terms with units add up, as they multiply in prod().
+    CHECK_EVAL("SUM(1;3;n[metre])", "6 metre");
     CHECK_EVAL("SUM(1;3;n^2+n)", "20");
     /* Functions and the factorial applied to n. Complex mode is the app
        default and the case where n! used to fail. */
@@ -9472,6 +9731,13 @@ void test_result_rounding_mode_formatting()
     setRuntimeResultRoundingMode(settings->resultRoundingMode);
     checkFixed0("half-away +2.5", "2.5", "3");
     checkFixed0("half-away -2.5", "-2.5", "-3");
+    // Values below one unit used to show as 0 even when they round to 1.
+    checkFixed0("half-away +0.84", "0.84", "1");
+    checkFixed0("half-away -0.84", "-0.84", "-1");
+    checkFixed0("half-away +0.5", "0.5", "1");
+    checkFixed0("half-away -0.5", "-0.5", "-1");
+    checkFixed0("half-away +0.49", "0.49", "0");
+    checkFixed0("half-away +0.09", "0.09", "0");
     CHECK_EVAL("round(2.5)", "3");
     CHECK_EVAL("round(2.5[m])", "3 metre");
     CHECK_EVAL("round(123.45[cm]; 1)", "1.2 metre");
@@ -9485,6 +9751,10 @@ void test_result_rounding_mode_formatting()
     checkFixed0("half-even +2.5", "2.5", "2");
     checkFixed0("half-even +3.5", "3.5", "4");
     checkFixed0("half-even -2.5", "-2.5", "-2");
+    checkFixed0("half-even +0.5", "0.5", "0");
+    checkFixed0("half-even -0.5", "-0.5", "0");
+    checkFixed0("half-even +0.51", "0.51", "1");
+    checkFixed0("half-even -0.84", "-0.84", "-1");
     CHECK_EVAL("round(2.5)", "3");
     CHECK_EVAL("round(2.5[m])", "3 metre");
     CHECK_EVAL("roundeven(-2.5)", "-2");
@@ -9494,6 +9764,8 @@ void test_result_rounding_mode_formatting()
     checkFixed0("toward-zero +2.9", "2.9", "2");
     checkFixed0("toward-zero -2.9", "-2.9", "-2");
     checkFixed0("toward-zero +2.5", "2.5", "2");
+    checkFixed0("toward-zero +0.99", "0.99", "0");
+    checkFixed0("toward-zero -0.99", "-0.99", "0");
     CHECK_EVAL("trunc(2.9[m])", "2 metre");
     CHECK_EVAL("trunc(-2.9[m])", "-2 metre");
     CHECK_EVAL("trunc(123.45[cm]; 1)", "1.2 metre");
@@ -9502,6 +9774,8 @@ void test_result_rounding_mode_formatting()
     setRuntimeResultRoundingMode(settings->resultRoundingMode);
     checkFixed0("toward-plus-inf +2.1", "2.1", "3");
     checkFixed0("toward-plus-inf -2.1", "-2.1", "-2");
+    checkFixed0("toward-plus-inf +0.01", "0.01", "1");
+    checkFixed0("toward-plus-inf -0.99", "-0.99", "0");
     CHECK_EVAL("ceil(2.1[m])", "3 metre");
     CHECK_EVAL("ceil(-2.1[m])", "-2 metre");
     CHECK_EVAL("ceil(123.1[cm])", "2 metre");
@@ -9510,6 +9784,8 @@ void test_result_rounding_mode_formatting()
     setRuntimeResultRoundingMode(settings->resultRoundingMode);
     checkFixed0("toward-minus-inf +2.9", "2.9", "2");
     checkFixed0("toward-minus-inf -2.1", "-2.1", "-3");
+    checkFixed0("toward-minus-inf +0.99", "0.99", "0");
+    checkFixed0("toward-minus-inf -0.01", "-0.01", "-1");
     CHECK_EVAL("floor(2.9[m])", "2 metre");
     CHECK_EVAL("floor(-2.1[m])", "-3 metre");
     CHECK_EVAL("floor(123.9[cm])", "1 metre");
@@ -14805,6 +15081,8 @@ int main(int argc, char* argv[])
     test_perimeter_functions();
     test_function_trig();
     test_function_tanh_range();
+    test_function_reference_values();
+    test_function_validation_regressions();
     test_function_stat();
     test_infinite_summation();
     test_infinite_products();

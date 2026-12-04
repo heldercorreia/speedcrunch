@@ -422,6 +422,13 @@ public:
     static bool isExplicitAngleUnitName(const QString& unitName);
     static bool tryConvertExplicitAngleToRadians(Quantity* angle);
     static bool tryConvertAngleToRadians(Quantity& angle, char defaultUnit);
+    // For periodic functions only. Splits a degree, gradian or turn angle,
+    // in its own unit and without rounding, into whole quarter turns and a
+    // remainder of at most an eighth of a turn. Sets the angle to that
+    // remainder in radians and quarterTurns to the number of quarter turns
+    // modulo 4. Radians and complex angles only get the plain conversion,
+    // with quarterTurns 0.
+    static bool tryReducePeriodicAngleToRadians(Quantity& angle, char defaultUnit, int* quarterTurns);
 
     // Base SI units.
     static const Quantity metre();

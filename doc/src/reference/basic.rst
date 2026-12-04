@@ -434,6 +434,24 @@ For direct trigonometric input (:func:`sin`, :func:`cos`, :func:`tan`,
 ``arcsecond``) override the global angle mode. Unitless values follow the
 current angle mode.
 
+In *degrees*, *gradians*, or *turns* modes, SpeedCrunch removes whole
+quarter turns from the argument without rounding before it computes the
+function. Arguments of any size keep all their digits, as in
+``sin(1e100) = -sin(80)`` in degrees, and multiples of a quarter turn give
+exact results: ``sin(180) = 0``, while ``tan(90)`` gives a division by zero
+error. An argument with an explicit angle unit counts in that unit, such as
+``sin(1e76[deg])`` in degrees mode. An explicit unit that differs from the
+angle mode is converted when SpeedCrunch reads it. The conversion is exact
+between degrees, gradians, turns, arcminutes, and arcseconds, as long as
+the result is a terminating decimal, as in ``1[gon] = 0.9`` degrees. A
+conversion to or from radians involves π and keeps the working precision
+relative to the size of the angle, so ``sin(1e76[deg])`` in radians mode
+has only a few correct digits.
+
+In *radians* mode, the periodicity is used up to about
+\|x\|<10\ :sup:`77`. Larger real arguments give an error, because
+π is only known to a limited number of digits.
+
 .. function:: sin(x)
 
     Returns the sine of ``x``. The behavior depends on both the angle mode setting and on whether complex numbers are enabled.
@@ -442,7 +460,7 @@ current angle mode.
 
     When *radians* are set as the angle mode, :func:`sin` will be 2π-periodic. The argument may be complex.
 
-    For real arguments beyond approx. \|x\|>10\ :sup:`77`, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.
+    For real arguments beyond approx. \|x\|>10\ :sup:`77` in *radians* mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. The other angle modes have no such limit.
 
     The argument of :func:`sin` must be dimensionless.
 
@@ -462,7 +480,7 @@ current angle mode.
 
     When *radians* are set as the angle mode, :func:`cos` will be 2π-periodic. The argument may be complex.
 
-    For real arguments beyond approx. \|x\|>10\ :sup:`77`, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.
+    For real arguments beyond approx. \|x\|>10\ :sup:`77` in *radians* mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. The other angle modes have no such limit.
 
     The argument of :func:`cos` must be dimensionless.
 
@@ -485,7 +503,8 @@ current angle mode.
     values follow the current angle mode.
 
     Complex arguments are allowed only in *radians* mode. The argument must be
-    dimensionless.
+    dimensionless. As for :func:`sin` and :func:`cos`, real arguments from
+    about 10\ :sup:`77` give an error in *radians* mode only.
 
     .. seealso::
         | :func:`sin`
@@ -498,6 +517,8 @@ current angle mode.
     In *degrees*, *gradians*, or *turns* modes, the argument is assumed to be expressed in such that :func:`tan` is periodic with a period of 360 degrees, 400 gradians, or 1 turn, respectively: *tan(x) = tan(x+360)*, *tan(x) = tan(x+400)*, or *tan(x) = tan(x+1)*. Complex arguments are allowed only in *radians* mode, regardless of the corresponding setting.
 
     When *radians* are set as the angle mode, :func:`tan` will be π-periodic. The argument may be complex.
+
+    For real arguments beyond approx. \|x\|>10\ :sup:`77` in *radians* mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. At the poles, such as ``tan(90)`` in degrees, it gives a division by zero error. In radians, π/2 is rounded, so ``tan(pi/2)`` gives an error for numerical instability.
 
     The argument of :func:`tan` must be dimensionless.
 
@@ -516,6 +537,8 @@ current angle mode.
 
     When *radians* are set as the angle mode, :func:`cot` will be π-periodic. The argument may be complex.
 
+    For real arguments beyond approx. \|x\|>10\ :sup:`77` in *radians* mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. At the poles, such as ``cot(0)`` or ``cot(180)`` in degrees, it gives a division by zero error.
+
     The argument of :func:`cot` must be dimensionless.
 
     .. seealso::
@@ -531,7 +554,7 @@ current angle mode.
 
     When *radians* are set as the angle mode, :func:`sec` will be 2π-periodic. The argument may be complex.
 
-    For real arguments beyond approx. \|x\|>10\ :sup:`77`, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.
+    For real arguments beyond approx. \|x\|>10\ :sup:`77` in *radians* mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.
 
     The argument of :func:`sec` must be dimensionless.
 
@@ -543,7 +566,7 @@ current angle mode.
 
     When *radians* are set as the angle mode, :func:`csc` will be 2π-periodic. The argument may be complex.
 
-    For real arguments beyond approx. \|x\|>10\ :sup:`77`, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.
+    For real arguments beyond approx. \|x\|>10\ :sup:`77` in *radians* mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.
 
     The argument of :func:`csc` must be dimensionless.
 
@@ -566,9 +589,9 @@ current angle mode.
 
     In *degrees*, *gradians*, or *turns* modes, :func:`arcsin` takes a real argument from *[-1, 1]*, and the return value is in the range *[-90, 90]*, *[-100, 100]*, or *[-0.25, 0.25]*, respectively. Real arguments outside *[-1, 1]* and complex numbers are allowed only in *radians* mode.
 
-    When *radians* are set as the angle mode, :func:`arcsin` maps an element from *[-1, 1]* to a value in *[-π/2, π/2]* and may take any argument from the complex plane. *arcsin(-1) = π/2* and *arcsin(1) = π/2* match the real-valued results.
+    When *radians* are set as the angle mode, :func:`arcsin` maps an element from *[-1, 1]* to a value in *[-π/2, π/2]* and may take any argument from the complex plane. *arcsin(-1) = -π/2* and *arcsin(1) = π/2* match the real-valued results.
 
-    The argument of :func:`arccos` must be dimensionless.
+    The argument of :func:`arcsin` must be dimensionless.
 
     The inverse function is :func:`sin`.
 
@@ -577,7 +600,7 @@ current angle mode.
 
     Returns the inverse tangent of ``x``, such that *tan(arctan(x)) = x*. The behavior of the function depends on the angle mode setting.
 
-    In *degrees*, *gradians*, or *turns* modes, :func:`arctan` takes a real argument from *[-1, 1]*, and the return value is in the range *[-90, 90]*, *[-100, 100]*, or *[-0.25, 0.25]*, respectively. Real arguments outside *[-1, 1]* and complex numbers are allowed only in *radians* mode.
+    In *degrees*, *gradians*, or *turns* modes, :func:`arctan` takes any real argument, and the return value is in the range *[-90, 90]*, *[-100, 100]*, or *[-0.25, 0.25]*, respectively. Complex numbers are allowed only in *radians* mode.
 
     When *radians* are set as the angle mode, :func:`arctan` maps a real number to a value in *[-π/2, π/2]* and may take any argument from the complex plane, except for *+j* and *-j*.
 
@@ -603,7 +626,9 @@ Hyperbolic & Inverse Hyperbolic
 
     Return the hyperbolic sine of ``x``. Any complex number may be used as the argument.
 
-    The argument must be dimensionless.
+    The argument must be dimensionless. Real results stay in range for
+    \|x\| up to about 1.2·10\ :sup:`9`. Larger arguments give an overflow
+    error.
 
     The inverse function is :func:`arsinh`.
 
@@ -612,7 +637,8 @@ Hyperbolic & Inverse Hyperbolic
 
     Return the hyperbolic cosine of ``x``. Any complex number may be used as the argument.
 
-    The argument must be dimensionless.
+    The argument must be dimensionless. As for :func:`sinh`, larger real
+    arguments than about 1.2·10\ :sup:`9` give an overflow error.
 
     The inverse function is :func:`arcosh`.
 
@@ -631,7 +657,7 @@ Hyperbolic & Inverse Hyperbolic
 
 .. function:: arsinh(x)
 
-    Compute the area hyperbolic sine of ``x``, the inverse function to :func:`sinh`. *arsinh(x)* is the only solution to *cosh(y) = x*.
+    Compute the area hyperbolic sine of ``x``, the inverse function to :func:`sinh`. *arsinh(x)* is the only solution to *sinh(y) = x*.
 
     The function is defined for any complex ``z`` as *arsinh(z) = ln[z + (z* :sup:`2` *+1)* :sup:`1/2` *]*.
 
@@ -642,7 +668,7 @@ Hyperbolic & Inverse Hyperbolic
 
     Compute the area hyperbolic cosine of ``x``, the inverse function to :func:`cosh`. *arcosh(x)* is the positive solution to *cosh(y) = x*. Except for *x=1*, the second solution to this equation will be given by *-arcosh(x)*.
 
-    The function is defined for any complex ``z`` as *arcosh(z) = ln[z + (z* :sup:`2` *-1)* :sup:`2` *]*.
+    The function is defined for any complex ``z`` as *arcosh(z) = ln[z + (z* :sup:`2` *-1)* :sup:`1/2` *]*. For a real ``x`` from -1 to 1, the result is the purely imaginary *i·arccos(x)*, which needs complex numbers to be enabled.
 
     The function only accepts dimensionless arguments.
 
@@ -651,7 +677,7 @@ Hyperbolic & Inverse Hyperbolic
 
     Compute the area hyperbolic tangent of ``x``, the inverse function to :func:`tanh`. *artanh(x)* is the only solution to *tanh(y) = x*.
 
-    This function accepts any argument except for -1 and +1. In the complex plane, it is defined as *artanh(z) = 1/2 \* ln[(z+1)/(z-1)]*.
+    This function accepts any argument except for -1 and +1. In the complex plane, it is defined as *artanh(z) = 1/2 \* ln[(1+z)/(1-z)]*.
 
     The function only accepts dimensionless arguments.
 
@@ -665,15 +691,23 @@ Special
 
     Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.
 
+    For \|x\| above about 13.3, the result differs from 1 or -1 only beyond
+    the 78 digits of the working precision, so it shows as exactly 1 or -1.
+
 .. function:: erfc(x)
 
     Compute the complementary error function, evaluated in ``x``. The complementary error function is defined by ``erfc(x) = 1 - erf(x)``.
 
     Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.
 
+    Unlike ``1 - erf(x)``, :func:`erfc` keeps all its digits for large
+    ``x``, where it falls like ``exp(-x^2)``. Results for ``x`` above about
+    35150 are out of range and give an underflow error. For negative ``x``
+    below about -13.3, the result shows as exactly 2.
+
 .. function:: erfi(x)
 
-    Compute the imaginary error function, evaluated in ``x``. It is defined by ``erfi(x) = -i*erf(i*x)``, and it grows like ``exp(x^2)``. Results for ``x`` above about 35000 are out of range and give an overflow error.
+    Compute the imaginary error function, evaluated in ``x``. It is defined by ``erfi(x) = -i*erf(i*x)``, and it grows like ``exp(x^2)``. Results for \|x\| above about 35150 are out of range and give an overflow error.
 
     Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.
 
@@ -682,6 +716,12 @@ Special
     Evaluates the gamma function (frequently denoted by the Greek letter Γ). The gamma function is an analytic extension to the factorial operation which is defined on real numbers as well. The relation between factorial and the gamma function is given by *Γ(n) = (n - 1)!*.
 
     Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.
+
+    The function is undefined at zero and the negative integers, which give
+    an error. Results are out of range for ``x`` above about 7.2·10\ :sup:`7`,
+    which gives an overflow error, and for negative ``x`` below about
+    -7.2·10\ :sup:`7`, which gives an underflow error. Use :func:`lngamma`
+    for larger arguments.
 
     The computation of the factorial operation is in fact implemented via :func:`gamma`. This means that in SpeedCrunch, factorials of non-integer numbers are allowed.
 

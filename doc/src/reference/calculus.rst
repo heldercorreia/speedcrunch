@@ -93,9 +93,18 @@ Calculus
 
     Without bounds, the result is one antiderivative. The general solution
     is that expression plus any constant. SpeedCrunch supports powers,
-    polynomials, simple rational functions, and some combinations of
-    exponential, logarithmic, trigonometric, and hyperbolic functions.
-    This includes some forms that need substitution or integration by parts.
+    polynomials, and some combinations of exponential, logarithmic,
+    trigonometric, and hyperbolic functions. This includes some forms that
+    need substitution or integration by parts:
+
+    - A polynomial over a linear or quadratic polynomial with numbers as
+      coefficients, as in ``1/(x^2-4)`` or ``(5*x-1)/(3*x^2+x+2)``. The
+      result uses logarithms and arctangents.
+    - A polynomial times a logarithm, an inverse trigonometric or inverse
+      hyperbolic function, or a whole power of one, as in ``x^3*ln(x)``,
+      ``arctan(x)`` or ``ln(x)^2``, when the rest of the integral is
+      supported.
+    - An exponential times a sine or cosine, as in ``exp(-x)*sin(2*x)``.
     A polynomial times the exponential of a quadratic, such as
     ``x^2*exp(-x^2)``, gives the error function :func:`erf` if the
     quadratic opens downwards, or :func:`erfi` if it opens upwards.
@@ -109,6 +118,10 @@ Calculus
       with units only works with numerical integration over finite bounds.
     - A polynomial can have a degree up to 24, or up to 23 next to an
       error function.
+    - Denominators of degree 3 or more, as in ``1/(x^3+1)``, powers of
+      trigonometric functions, as in ``sin(x)^2``, square roots of
+      quadratics, as in ``sqrt(1-x^2)``, and :func:`sec`, :func:`csc`,
+      :func:`gamma` and :func:`lngamma` have no supported rule.
     - Other products with error functions, such as ``x*exp(-x^2)*erf(x)``,
       and exponentials that cancel, such as ``exp(x^2)*exp(-x^2)``, are not
       supported.
@@ -125,7 +138,13 @@ Calculus
     can try adaptive numerical integration with real bounds and a real
     integrand. The ``≈`` sign marks an approximation. SpeedCrunch estimates
     the error using the calculator's precision and gives an error if the
-    calculation cannot reach its target.
+    calculation cannot reach its target. The target covers every displayed
+    digit, up to the highest result precision. An integrand with an
+    infinite slope at a bound, as ``sqrt(1-x^2)`` from 0 to 1, gets a
+    double exponential rule, which handles such ends. Numerical integration
+    cannot evaluate :func:`gamma` or :func:`lngamma`, and some integrable
+    singularities inside a product, as in ``ln(x)*exp(x)`` from 0, give an
+    error because SpeedCrunch cannot verify that the integral converges.
 
     Some improper integrals are supported, such as ``1/sqrt(x)`` or
     ``ln(x)`` at zero, and a decaying exponential or a Gaussian over an
@@ -196,6 +215,12 @@ Calculus
     sides disagree. It reports that it is unable to determine the limit
     when the rules or numerical estimates are inconclusive, including
     cases that need more information about a parameter.
+
+    A numerical estimate has at most about 32 significant digits, whatever
+    the result precision. At higher precisions, the digits after these are
+    zeros. The rules do not cover :func:`lngamma`, the poles of
+    :func:`gamma`, as in ``lim(gamma(x); 0; 1)``, or some forms such as
+    ``lim(ln(x)^(1/x); inf)``, which give an error.
 
     Limits follow real paths and the real domains of the functions in the
     expression. The expression can be undefined at the point itself.

@@ -75,9 +75,138 @@ struct Panel {
     std::optional<HNumber> error;
 };
 
+// Double exponential (tanh-sinh) quadrature over [lower, upper]. With
+// x = c + r*tanh(pi/2*sinh(t)), the transformed integrand falls doubly
+// exponentially in t at both ends, so the trapezoidal rule in t converges
+// exponentially even when the integrand has an infinite slope at an
+// endpoint, as sqrt(1-x^2) at 1 or sqrt(x) at 0. There, bisection with a
+// Gauss-Legendre rule gains only a factor of about 2^1.5 per level and runs
+// out of depth long before the tolerance.
+NumericalIntegration::Result tanhSinh(const HNumber& lower, const HNumber& upper,
+                                      const HNumber& tolerance,
+                                      const std::function<HNumber(const HNumber&)>& sample)
+{
+    using Result = NumericalIntegration::Result;
+    constexpr int MaxLevels = 9;
+    constexpr int MaxTanhSinhEvaluations = 12000;
+    const HNumber halfPi = HMath::pi() / 2;
+    const HNumber middle = lower + (upper - lower) / 2;
+    const HNumber radius = (upper - lower) / 2;
+    // Nodes with a smaller weight cannot change a bounded integrand's
+    // integral, and an unbounded one shows up in the tail check below.
+    const HNumber smallestWeight = HMath::raise(HNumber(10), -(DECPRECISION + 40));
+    const HNumber firstStep("0.25");
+    int evaluations = 0;
+
+    struct Side {
+        bool open = true;
+        // |f| times the distance to the endpoint at the outermost node,
+        // which estimates the part of the integral beyond it.
+        HNumber tail = 0;
+    };
+    HNumber sum = 0;
+    HNumber magnitude = 0;
+    HNumber lastStep = firstStep;
+    HNumber previous;
+    bool havePrevious = false;
+
+    const auto add = [&](const HNumber& weight, const HNumber& point, const HNumber& distance,
+                         Side& side) -> std::optional<Result> {
+        const HNumber value = sample(point);
+        ++evaluations;
+        if (value.isNan()) {
+            return Result{value.error() == TooExpensive ? Result::LimitExceeded : Result::InvalidSample,
+                          0, 0};
+        }
+        sum += weight * value;
+        magnitude += weight * HMath::abs(value);
+        side.tail = HMath::abs(value) * distance;
+        return std::nullopt;
+    };
+
+    for (int level = 0; level < MaxLevels; ++level) {
+        const HNumber step = level == 0 ? firstStep : lastStep / 2;
+        Side right;
+        Side left;
+        if (level == 0) {
+            const auto failed = add(halfPi, middle, HNumber(1), right);
+            if (failed)
+                return *failed;
+        }
+        // The first level visits every multiple of the step, later levels the
+        // odd multiples that are new. Each level goes out to where the
+        // weights vanish or the nodes reach the endpoints.
+        for (HNumber t = step; ; t += level == 0 ? step : step * 2) {
+            if (evaluations > MaxTanhSinhEvaluations)
+                return {Result::LimitExceeded, 0, 0};
+            const HNumber shrink = HMath::exp(-HNumber(2) * halfPi * HMath::sinh(t));
+            // d = 1 - tanh(u) without cancellation, and the weight
+            // pi/2*cosh(t)*(1 - tanh(u)^2) = pi/2*cosh(t)*d*(2 - d).
+            const HNumber distance = HNumber(2) * shrink / (HNumber(1) + shrink);
+            const HNumber weight = halfPi * HMath::cosh(t) * distance * (HNumber(2) - distance);
+            const HNumber rightPoint = upper - radius * distance;
+            const HNumber leftPoint = lower + radius * distance;
+            right.open = right.open && rightPoint != upper;
+            left.open = left.open && leftPoint != lower;
+            if (shrink.isNan() || weight.isNan() || weight < smallestWeight
+                || (!right.open && !left.open)) {
+                break;
+            }
+            if (right.open) {
+                if (const auto failed = add(weight, rightPoint, distance, right))
+                    return *failed;
+            }
+            if (left.open) {
+                if (const auto failed = add(weight, leftPoint, distance, left))
+                    return *failed;
+            }
+        }
+        lastStep = step;
+        const HNumber estimate = radius * step * sum;
+        const HNumber errorBudget = tolerance * radius * step * magnitude;
+        // The part beyond the outermost nodes must be negligible. Its
+        // estimate is small for a bounded integrand and rejects one that
+        // grows too fast at an endpoint.
+        const HNumber tail = radius * (right.tail + left.tail);
+        if (estimate.isNan() || errorBudget.isNan())
+            return {Result::LimitExceeded, 0, 0};
+        if (havePrevious && level >= 2) {
+            const HNumber error = HMath::abs(estimate - previous) + tail;
+            if (error <= errorBudget)
+                return {Result::Converged, estimate, error};
+        }
+        previous = estimate;
+        havePrevious = true;
+    }
+    return {Result::LimitExceeded, 0, 0};
+}
+
 }
 
 NumericalIntegration::Result NumericalIntegration::integrate(
+    const HNumber& lower, const HNumber& upper, const HNumber& tolerance, int initialPanels,
+    const std::function<HNumber(const HNumber&)>& sample)
+{
+    const Result result = gaussLegendreIntegrate(lower, upper, tolerance, initialPanels, sample);
+    if (result.status != Result::LimitExceeded)
+        return result;
+    // The panels split the interval where the integrand oscillates. Each one
+    // gets its share of the error budget.
+    Result total{Result::Converged, 0, 0};
+    const HNumber width = (upper - lower) / initialPanels;
+    for (int i = 0; i < initialPanels; ++i) {
+        const HNumber left = lower + HNumber(i) * width;
+        const HNumber right = i + 1 == initialPanels ? upper : lower + HNumber(i + 1) * width;
+        const Result part = tanhSinh(left, right, tolerance, sample);
+        if (part.status != Result::Converged)
+            return part.status == Result::InvalidSample ? part : result;
+        total.value += part.value;
+        total.error += part.error;
+    }
+    return total;
+}
+
+NumericalIntegration::Result NumericalIntegration::gaussLegendreIntegrate(
     const HNumber& lower, const HNumber& upper, const HNumber& tolerance, int initialPanels,
     const std::function<HNumber(const HNumber&)>& sample)
 {

@@ -109,7 +109,14 @@ void test_format()
     CHECK_FORMAT(f + Format::Precision(3), CNumber("1.195028680688336520083456938469843765E-6"), "0.000");
     CHECK_FORMAT(f + Format::Precision(3), CNumber("-1.19502868068833652008E-6"), "0.000");
     CHECK_FORMAT(f + Format::Precision(3), CNumber("0.0004999"), "0.000");
-    CHECK_FORMAT(f + Format::Precision(3), CNumber("0.0005"), "0.000");
+    // Half a unit of the last place rounds away from zero, as 0.0015 does. It
+    // used to show as 0.000 because its first digit is below the last place.
+    CHECK_FORMAT(f + Format::Precision(3), CNumber("0.0005"), "0.001");
+    CHECK_FORMAT(f + Format::Precision(3), CNumber("-0.0005"), "-0.001");
+    CHECK_FORMAT(f + Format::Precision(3), CNumber("0.0015"), "0.002");
+    CHECK_FORMAT(f + Format::Precision(0), CNumber("0.84"), "1");
+    CHECK_FORMAT(f + Format::Precision(0), CNumber("-0.84"), "-1");
+    CHECK_FORMAT(f + Format::Precision(0), CNumber("0.0999"), "0");
     CHECK_FORMAT(f + Format::Precision(6), CNumber("1.19502868068833652008E-6"), "0.000001");
 
     // Engineering notation.
@@ -1023,6 +1030,13 @@ void test_branches()
     CHECK(CMath::arcosh("1.5-0.0000001j"),  "0.96242365011921226156-0.00000008944271909999j");
     CHECK(CMath::arcosh("1.5"),             "0.962423650119206895");
     CHECK(CMath::arcosh("1.5+0.0000001j"),  "0.96242365011921226156+0.00000008944271909999j");
+    /* On [-1;1], arcosh(x) = i*arccos(x) with no rounding noise in the real
+       part, which used to show as "0+1.047...j" for arcosh(0.5). */
+    CHECK(CMath::arcosh("0.5"),             "1.04719755119659774615j");
+    CHECK(CMath::arcosh("-0.5"),            "2.09439510239319549231j");
+    CHECK(CMath::arcosh("0"),               "1.57079632679489661923j");
+    CHECK(CMath::arcosh("-1"),              "3.14159265358979323846j");
+    CHECK(CMath::arcosh("1"),               "0");
 
     /* arsinh */
     /* Branch cuts: ]-j*inf;-j], ]j;j*inf] */

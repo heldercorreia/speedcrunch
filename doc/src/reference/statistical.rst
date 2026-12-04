@@ -70,10 +70,17 @@ General
     With bounds, computes a summation over integer values of ``n`` from
     ``lower`` to ``upper`` (inclusive), evaluating ``expression`` at each step.
     Inside ``expression``, the identifier ``n`` is bound to the current
-    iteration value.
+    iteration value. Terms with units add up when they share a dimension,
+    as in ``sum(1; 3; n[m]) = 6[m]``. Terms with different dimensions give
+    an error.
 
-    With a list or matrix, computes the sum of its elements. These must share
-    the same dimension. Matrix inputs are flattened first.
+    With finite bounds, SpeedCrunch adds the terms one by one, so a sum
+    accepts at most one million terms. A longer range, such as
+    ``sum(1; 1e9; n)``, gives an error that the indexed calculation limit
+    was exceeded.
+
+    With a list or matrix, computes the sum of its elements. Matrix inputs
+    are flattened first.
 
     Alias: ``∑``.
 
@@ -107,6 +114,18 @@ General
     If the partial sums swing back and forth without settling on a
     value, as in ``sum(0; inf; (-1)^n)``, SpeedCrunch gives an
     error. It also gives an error when it cannot determine the result.
+    An estimate of an infinite sum is right to every displayed digit, even
+    at the highest result precision.
+
+    The term of an infinite sum can be a product of powers of linear
+    expressions in ``n``, as in ``1/(n*(n+1))``, exponentials, and
+    factorials. A quadratic expression in ``n`` that is not split into
+    linear factors is not supported: ``sum(2; inf; 1/(n^2-1))`` gives an
+    error, but ``sum(2; inf; 1/((n-1)*(n+1)))`` gives ``3/4``. Quadratics
+    without real roots, as in ``1/(n^2+1)``, cannot be split and are not
+    supported. Series that converge only because their terms change sign
+    irregularly, as ``sin(n)/n``, and series that diverge very slowly, as
+    ``1/(n*ln(n))``, also give an error.
 
     A sum with bounds can also show an exact form: a fraction, or a
     fraction times a power of π, e, 1/e or ln(2). The exact form comes
@@ -151,13 +170,22 @@ General
     bounds, SpeedCrunch finds the product up to ``-1`` and the product from
     ``0`` on their own, then multiplies the results.
 
+    A product with finite bounds that has an exact form can have any number
+    of factors, as in ``prod(1; 1e30; n/(n+1))``. Without an exact form,
+    SpeedCrunch multiplies the factors one by one and accepts at most one
+    million of them.
+
     A product can tend to zero or grow toward positive or negative infinity.
     Every factor must be defined, including factors that follow a zero.
     Oscillation, undefined factors, and combinations such as zero times
     infinity give errors. SpeedCrunch can also report that it could not
     find the limit within its calculation limits. Numerical estimates use
     ``≈``. An exact form, when SpeedCrunch finds one, comes before a
-    rounded decimal result.
+    rounded decimal result. A numerical estimate aims at 66 significant
+    digits. It is usually right to about 76, but at higher result
+    precisions its last displayed digits are not guaranteed. Some
+    convergent products are not recognized, such as
+    ``prod(0; inf; 1+0.5^(2^n))``.
 
     With a list or matrix, computes the product of its elements. Matrix inputs
     are flattened first.

@@ -820,6 +820,11 @@ CNumber CMath::arsinh(const CNumber& x)
  */
 CNumber CMath::arcosh(const CNumber& x)
 {
+    // On [-1, 1], arcosh(x) = i*arccos(x) is purely imaginary. The general
+    // formula leaves rounding noise in the real part there, as -2e-81 for
+    // arcosh(0.5), which showed as "0+1.047...i".
+    if (x.isReal() && x.real >= HNumber(-1) && x.real <= HNumber(1))
+        return CNumber(HNumber(0), HMath::arccos(x.real));
     return CMath::ln(x + CMath::sqrt(x + CNumber(1)) * CMath::sqrt(x - CNumber(1)));
 }
 

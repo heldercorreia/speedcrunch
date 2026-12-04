@@ -112,12 +112,6 @@ enum class ScalarRoundingMode {
         ENSURE_REAL_ARGUMENT(i); \
     }
 
-#define CONVERT_ARGUMENT_ANGLE(angle) \
-    if (!Units::tryConvertAngleToRadians(angle, Settings::instance()->angleUnit)) { \
-        f->setError(OutOfDomain); \
-        return DMath::nan(); \
-    }
-
 #define CONVERT_RESULT_ANGLE(result) \
     if (Settings::instance()->angleUnit == 'd') \
         result = DMath::rad2deg(result); \
@@ -663,86 +657,128 @@ Quantity function_phase(Function* f, const Function::ArgumentList& args)
 }
 
 
+namespace {
+enum class Trig { Sin, Cos, Tan, Cot, Sec, Csc };
+
+// A periodic function of an angle in the active angle mode or in an explicit
+// angle unit. Degrees, gradians and turns are first split exactly into whole
+// quarter turns k and a small remainder t, and then
+//   sin(t + k/4 turn) = sin t, cos t, -sin t, -cos t   for k = 0, 1, 2, 3
+//   cos(t + k/4 turn) = cos t, -sin t, -cos t, sin t
+// So values next to multiples of 90 degrees keep all their digits, exact
+// multiples give exact zeros, and poles such as tan(90) give an error.
+bool trigOfAngle(Quantity angle, Trig function, Quantity* result)
+{
+    int quarterTurns = 0;
+    if (!Units::tryReducePeriodicAngleToRadians(angle, Settings::instance()->angleUnit, &quarterTurns))
+        return false;
+    const bool odd = quarterTurns & 1;
+    const bool negativeSin = quarterTurns >= 2;
+    const bool negativeCos = quarterTurns == 1 || quarterTurns == 2;
+    Quantity value;
+    bool negate = false;
+    switch (function) {
+    case Trig::Sin:
+        value = odd ? DMath::cos(angle) : DMath::sin(angle);
+        negate = negativeSin;
+        break;
+    case Trig::Cos:
+        value = odd ? DMath::sin(angle) : DMath::cos(angle);
+        negate = negativeCos;
+        break;
+    case Trig::Tan:
+        value = odd ? DMath::cot(angle) : DMath::tan(angle);
+        negate = odd;
+        break;
+    case Trig::Cot:
+        value = odd ? DMath::tan(angle) : DMath::cot(angle);
+        negate = odd;
+        break;
+    case Trig::Sec:
+        value = odd ? DMath::csc(angle) : DMath::sec(angle);
+        negate = negativeCos;
+        break;
+    case Trig::Csc:
+        value = odd ? DMath::sec(angle) : DMath::csc(angle);
+        negate = negativeSin;
+        break;
+    }
+    if (negate && !value.isNan())
+        value = -value;
+    // Trig outputs are always pure scalars; explicit input-angle display units
+    // (e.g. °/rad) must not leak into the function result.
+    value.stripUnits();
+    *result = value;
+    return true;
+}
+
+Quantity trigFunction(Function* f, const Function::ArgumentList& args, Trig function)
+{
+    Quantity result;
+    if (!trigOfAngle(args.at(0), function, &result)) {
+        f->setError(OutOfDomain);
+        return DMath::nan();
+    }
+    return result;
+}
+} // namespace
+
+bool cisOfAngle(const Quantity& angle, Quantity* result)
+{
+    Quantity cosine;
+    Quantity sine;
+    if (!trigOfAngle(angle, Trig::Cos, &cosine) || !trigOfAngle(angle, Trig::Sin, &sine))
+        return false;
+    *result = cosine + DMath::i() * sine;
+    result->stripUnits();
+    return true;
+}
+
 Quantity function_sin(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
-    Quantity angle = args.at(0);
-    CONVERT_ARGUMENT_ANGLE(angle);
-    Quantity result = DMath::sin(angle);
-    // Trig outputs are always pure scalars; explicit input-angle display units
-    // (e.g. °/rad) must not leak into the function result.
-    result.stripUnits();
-    return result;
+    return trigFunction(f, args, Trig::Sin);
 }
 
 Quantity function_cos(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
-    Quantity angle = args.at(0);
-    CONVERT_ARGUMENT_ANGLE(angle);
-    Quantity result = DMath::cos(angle);
-    // Trig outputs are always pure scalars; explicit input-angle display units
-    // (e.g. °/rad) must not leak into the function result.
-    result.stripUnits();
-    return result;
+    return trigFunction(f, args, Trig::Cos);
 }
 
 Quantity function_cis(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
-    Quantity angle = args.at(0);
-    CONVERT_ARGUMENT_ANGLE(angle);
-    Quantity result = DMath::cos(angle) + (DMath::i() * DMath::sin(angle));
-    result.stripUnits();
+    Quantity result;
+    if (!cisOfAngle(args.at(0), &result)) {
+        f->setError(OutOfDomain);
+        return DMath::nan();
+    }
     return result;
 }
 
 Quantity function_tan(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
-    Quantity angle = args.at(0);
-    CONVERT_ARGUMENT_ANGLE(angle);
-    Quantity result = DMath::tan(angle);
-    // Trig outputs are always pure scalars; explicit input-angle display units
-    // (e.g. °/rad) must not leak into the function result.
-    result.stripUnits();
-    return result;
+    return trigFunction(f, args, Trig::Tan);
 }
 
 Quantity function_cot(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
-    Quantity angle = args.at(0);
-    CONVERT_ARGUMENT_ANGLE(angle);
-    Quantity result = DMath::cot(angle);
-    // Trig outputs are always pure scalars; explicit input-angle display units
-    // (e.g. °/rad) must not leak into the function result.
-    result.stripUnits();
-    return result;
+    return trigFunction(f, args, Trig::Cot);
 }
 
 Quantity function_sec(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
-    Quantity angle = args.at(0);
-    CONVERT_ARGUMENT_ANGLE(angle);
-    Quantity result = DMath::sec(angle);
-    // Trig outputs are always pure scalars; explicit input-angle display units
-    // (e.g. °/rad) must not leak into the function result.
-    result.stripUnits();
-    return result;
+    return trigFunction(f, args, Trig::Sec);
 }
 
 Quantity function_csc(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
-    Quantity angle = args.at(0);
-    CONVERT_ARGUMENT_ANGLE(angle);
-    Quantity result = DMath::csc(angle);
-    // Trig outputs are always pure scalars; explicit input-angle display units
-    // (e.g. °/rad) must not leak into the function result.
-    result.stripUnits();
-    return result;
+    return trigFunction(f, args, Trig::Csc);
 }
 
 Quantity function_arcsin(Function* f, const Function::ArgumentList& args)
@@ -838,6 +874,7 @@ Quantity function_erfi(Function* f, const Function::ArgumentList& args)
 Quantity function_gamma(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
+    ENSURE_REAL_ARGUMENT(0);
     return DMath::gamma(args[0]);
 }
 

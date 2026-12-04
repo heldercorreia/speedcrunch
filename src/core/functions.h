@@ -115,4 +115,9 @@ private:
     mutable QStringList m_identifiers;
 };
 
+// cos(angle) + i*sin(angle), as cis() computes it: the angle follows the
+// active angle mode unless it has an explicit angle unit. Returns false for
+// a complex angle outside radians mode.
+bool cisOfAngle(const Quantity& angle, Quantity* result);
+
 #endif // CORE_FUNCTION_H

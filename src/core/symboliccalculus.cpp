@@ -767,7 +767,7 @@ private:
     static Quantity addSeries(const Quantity& left, const Quantity& right);
     HNumber sumAlternatingPowers(const SeriesPower& power, const HNumber& tolerance);
     std::optional<HNumber> sumReciprocalDifference(const HNumber& a, const HNumber& b);
-    static HNumber seriesTolerance();
+    static HNumber seriesTolerance(bool product = false);
     Quantity productValue(Expr expression, const HNumber& index = 0);
     void setProductExactForm(Expr expression, Quantity& result);
     Expr productInteger(const HNumber& value);
@@ -2405,6 +2405,10 @@ private:
         int arity = 1;
     };
 
+    // The functions that calculus expressions can contain. Others, such as
+    // gamma and lngamma, are unsupported in diff() and integrate(), numerical
+    // integration included. lim() also takes floor, ceil and gamma for its
+    // numerical estimates, and infinite sums and products take gamma.
     static const QHash<QString, FunctionRule>& functionRules()
     {
         static const QHash<QString, FunctionRule> rules{
@@ -3223,7 +3227,12 @@ Expr Calculus::antiderivative(Expr expression, const QString& variable, int dept
             const Expr result = antiderivative(numerator, variable, depth + 1);
             return result == NoExpression ? NoExpression : divide(result, denominator);
         }
-        if (node(numerator).key.type == Opcode::Add) {
+        // A polynomial over a quadratic stays whole for the rules below,
+        // which give ln(x^2+3*x+2) for (2*x+3)/(x^2+3*x+2).
+        const auto quadratic = polynomial(denominator, variable);
+        const bool wholeRatio = quadratic && quadratic->size() == 3
+            && polynomial(numerator, variable).has_value();
+        if (node(numerator).key.type == Opcode::Add && !wholeRatio) {
             QVector<Expr> terms;
             for (Expr term : node(numerator).key.children)
                 terms.append(divide(term, denominator));
@@ -3284,6 +3293,38 @@ Expr Calculus::antiderivative(Expr expression, const QString& variable, int dept
     if (gaussianTerm != NoExpression)
         return gaussianTerm;
 
+    // An exponential times a sine or cosine. With f' = a*f and g'' = -w^2*g,
+    // the derivative of f*(a*g - g') is (a^2 + w^2)*f*g. derivative() supplies
+    // g' and w^2 with the factor of the angle mode, as in exp(x)*sin(2*x).
+    if (factors.size() == 2) {
+        for (int i = 0; i < 2; ++i) {
+            const Key& growth = node(factors.at(i)).key;
+            const Expr wave = factors.at(1 - i);
+            const Key& waveKey = node(wave).key;
+            if (growth.type != Opcode::Function || growth.text != QLatin1String("exp")
+                || waveKey.type != Opcode::Function || waveKey.children.size() != 1
+                || !functionRules().contains(waveKey.text)) {
+                continue;
+            }
+            const auto rule = functionRules().value(waveKey.text).rule;
+            if (rule != Rule::Sin && rule != Rule::Cos)
+                continue;
+            const Expr rate = derivative(growth.children.at(0), variable);
+            if (rate == m_zero || dependsOn(rate, variable)
+                || dependsOn(derivative(waveKey.children.at(0), variable), variable)) {
+                continue;
+            }
+            const Expr slope = derivative(wave, variable);
+            const Expr frequency = simplified(divide(negate(derivative(slope, variable)), wave), variable);
+            if (dependsOn(frequency, variable))
+                continue;
+            const Expr scale = add({multiply({rate, rate}), frequency});
+            if (scale == m_zero)
+                continue;
+            return divide(multiply({factors.at(i), subtract(multiply({rate, wave}), slope)}), scale);
+        }
+    }
+
     // Keep integration by parts to a polynomial times a function of a linear argument.
     if (factors.size() >= 2) {
         for (int i = 0; i < factors.size(); ++i) {
@@ -3338,6 +3379,43 @@ Expr Calculus::antiderivative(Expr expression, const QString& variable, int dept
                 return subtract(multiply({integral, factors.at(i)}), remainder);
         }
     }
+    // A polynomial times a logarithm or an inverse trigonometric or
+    // hyperbolic function, or a whole power of one, by parts: integrate the
+    // polynomial and differentiate the function. Its derivative is
+    // algebraic, so the rest is often supported, as for x^3*ln(x),
+    // arctan(x) and ln(x)^2.
+    for (int i = 0; i < factors.size(); ++i) {
+        const Expr part = factors.at(i);
+        const Key* inner = &node(part).key;
+        if (inner->type == Opcode::Pow) {
+            const Expr exponent = inner->children.at(1);
+            const HNumber count = magnitude(exponent);
+            if (dependsOn(exponent, variable) || count.isNan() || !count.isInteger() || count < 2
+                || count > 8) {
+                continue;
+            }
+            inner = &node(inner->children.at(0)).key;
+        }
+        if (inner->type != Opcode::Function || !functionRules().contains(inner->text))
+            continue;
+        const auto rule = functionRules().value(inner->text).rule;
+        if (rule != Rule::Ln && rule != Rule::Lg && rule != Rule::Lb && rule != Rule::Log
+            && rule != Rule::Arcsin && rule != Rule::Arccos && rule != Rule::Arctan
+            && rule != Rule::Arsinh && rule != Rule::Arcosh && rule != Rule::Artanh) {
+            continue;
+        }
+        auto other = factors;
+        other.removeAt(i);
+        const auto coefficients = polynomial(other.isEmpty() ? m_one : multiply(other), variable);
+        if (!coefficients)
+            continue;
+        const Expr integral = integratePolynomial(*coefficients, x);
+        const Expr rest = simplified(multiply({integral, derivative(part, variable)}), variable);
+        const Expr remainder = antiderivative(rest, variable, depth + 1);
+        if (remainder != NoExpression)
+            return subtract(multiply({integral, part}), remainder);
+    }
+
     if (const auto coefficients = polynomial(expression, variable))
         return integratePolynomial(*coefficients, x);
 
@@ -3356,6 +3434,58 @@ Expr Calculus::antiderivative(Expr expression, const QString& variable, int dept
             return add({integratePolynomial(quotient, x),
                         multiply({divide(remainder.at(0), divisor->at(1)),
                                   function(QStringLiteral("ln"), function(QStringLiteral("abs"), denominator))})});
+        }
+        // A quadratic denominator c*x^2+b*x+a with numbers as coefficients.
+        // After the division, write the remainder p*x+q as a multiple of the
+        // derivative 2*c*x+b, which gives a logarithm, plus a constant k over
+        // the quadratic c*((x+h)^2 + s2) with h = b/(2c) and s2 = a/c - h^2.
+        // The sign of s2 picks the form of the second part: an arctangent
+        // for s2 > 0, a logarithm of a ratio for s2 < 0, and a pole for 0.
+        if (dividend && divisor && divisor->size() == 3
+            && std::all_of(divisor->cbegin(), divisor->cend(),
+                           [&](Expr c) { return !magnitude(c).isNan(); })
+            && !magnitude(divisor->at(2)).isZero()) {
+            const Expr a = divisor->at(0);
+            const Expr b = divisor->at(1);
+            const Expr c = divisor->at(2);
+            QVector<Expr> remainder = *dividend;
+            QVector<Expr> quotient(qMax(0, int(dividend->size()) - 2), m_zero);
+            for (int i = remainder.size() - 1; i > 1; --i) {
+                const Expr factor = divide(remainder.at(i), c);
+                quotient[i - 2] = factor;
+                remainder[i - 1] = subtract(remainder.at(i - 1), multiply({factor, b}));
+                remainder[i - 2] = subtract(remainder.at(i - 2), multiply({factor, a}));
+                remainder[i] = m_zero;
+            }
+            const Expr p = remainder.value(1, m_zero);
+            const Expr q = remainder.value(0, m_zero);
+            const Expr twoC = multiply({number(2), c});
+            const Expr h = divide(b, twoC);
+            const Expr shifted = add({x, h});
+            const Expr k = subtract(q, multiply({p, h}));
+            const Expr offset = subtract(divide(a, c), multiply({h, h}));
+            const HNumber sign = magnitude(offset);
+            Expr constantPart = m_zero;
+            if (!magnitude(k).isZero()) {
+                if (sign.isPositive()) {
+                    const Expr root = squareRoot(offset).first;
+                    constantPart = divide(multiply({k, radiansPerAngle(),
+                                                    function(QStringLiteral("arctan"), divide(shifted, root))}),
+                                          multiply({c, root}));
+                } else if (sign.isNegative()) {
+                    const Expr root = squareRoot(negate(offset)).first;
+                    constantPart = divide(
+                        multiply({k, function(QStringLiteral("ln"), function(QStringLiteral("abs"),
+                            divide(subtract(shifted, root), add({shifted, root}))))}),
+                        multiply({number(2), c, root}));
+                } else {
+                    constantPart = negate(divide(k, multiply({c, shifted})));
+                }
+            }
+            const Expr logPart = magnitude(p).isZero() ? m_zero
+                : multiply({divide(p, twoC),
+                            function(QStringLiteral("ln"), function(QStringLiteral("abs"), denominator))});
+            return add({integratePolynomial(quotient, x), logPart, constantPart});
         }
     }
     return NoExpression;
@@ -4885,6 +5015,9 @@ std::optional<Calculus::LimitEstimate> Calculus::estimateLimit(Expr raw, const L
         || !canEstimateLimit(raw, path)) {
         return std::nullopt;
     }
+    // Finite differences and extrapolation lose about half of the working
+    // digits, so a numerical limit has at most about 32 significant digits,
+    // whatever the result precision. Exact limits are not affected.
     const int precision = Settings::instance()->resultPrecision;
     const int digits = qBound(12, precision < 0 ? 24 : precision, 32);
     const HNumber tolerance = HMath::raise(HNumber(10), -digits);
@@ -5342,6 +5475,10 @@ Expr Calculus::normalizeSeriesPolynomial(Expr expression, const HNumber& start, 
     return rebuild(key, children);
 }
 
+// A quadratic in the summation index is only accepted as an exponent, as in
+// exp(-n^2). As the base of a power, as in 1/(n^2+1) or 1/(n^2-1), it needs
+// its roots, which may not be real, so seriesFactor() gives up on it. A
+// product of linear factors, as in 1/((n-1)*(n+1)), is supported.
 Calculus::SeriesPolynomial Calculus::seriesPolynomial(Expr expression, const HNumber& start,
                                                       int direction)
 {
@@ -5722,11 +5859,19 @@ Quantity Calculus::sumInfinite(int first, int end, const Quantity& lower, const 
     return result;
 }
 
-HNumber Calculus::seriesTolerance()
+// The target relative error of an infinite sum or product: a few digits
+// beyond the result precision. Sums reach 80 digits within the extra
+// working precision, so every displayed digit is right even at the highest
+// result precision. The error bounds of product estimates are more
+// pessimistic and cannot reach 80 digits there, so products target at most
+// 66. Their estimates are usually right to about 76 digits, but with a
+// result precision above 66, the last digits of an estimated product, which
+// is marked as approximate, are not guaranteed.
+HNumber Calculus::seriesTolerance(bool product)
 {
     const int precision = Settings::instance()->resultPrecision;
     const int digits = qBound(28, precision < 0 ? 34 : qMin(precision, DECPRECISION) + 6,
-                              DECPRECISION - 12);
+                              product ? DECPRECISION - 12 : DECPRECISION + 2);
     return HMath::raise(HNumber(10), -digits);
 }
 
@@ -7480,7 +7625,7 @@ std::optional<Quantity> Calculus::product(int first, int end, const Quantity& lo
         expression = readExpression({first, end}, 0);
     }
     const Expr index = reference(SummationIndex);
-    const HNumber tolerance = seriesTolerance();
+    const HNumber tolerance = seriesTolerance(true);
     const auto evaluate = [&](auto&& self, Expr raw, Expr normalized, const ProductRange& range,
                               bool prefix = false) -> std::optional<ProductResult> {
         if (left || right) {
@@ -7678,8 +7823,13 @@ CalculusResult Calculus::integrate(int first, int nesting)
     Endpoint endpoint;
     HNumber tailError(0);
     bool mirrored = false;
+    // A few digits beyond the result precision. The numerical integration
+    // below runs with extra working digits, but the samples of the
+    // integrand keep only about 80 digits, so the error estimates stop near
+    // there. Aiming at 78 digits is reliable and still covers the displayed
+    // digits at the highest result precision.
     const int precision = Settings::instance()->resultPrecision;
-    const int digits = qBound(28, precision < 0 ? 34 : qMin(precision, DECPRECISION) + 6, DECPRECISION - 12);
+    const int digits = qBound(28, precision < 0 ? 34 : qMin(precision, DECPRECISION) + 6, DECPRECISION);
     const HNumber tolerance = HMath::raise(HNumber(10), -digits);
 
     if (infinite) {
@@ -7779,6 +7929,7 @@ CalculusResult Calculus::integrate(int first, int nesting)
     int sampleWork = 240000;
     const HNumber width = interval->upper - interval->lower;
     const Interval quadrature = endpoint.side ? Interval{0, 1} : *interval;
+    const HMath::ScopedExtraPrecision extraDigits(16);
     const auto result = NumericalIntegration::integrate(
         quadrature.lower, quadrature.upper, tolerance / HNumber(2), qMax(2, panels.toInt()),
         [&](const HNumber& point) {

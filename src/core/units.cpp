@@ -1158,8 +1158,47 @@ AngleUnitKind angleUnitKindFromName(const QString& name)
     return AngleUnitKind::None;
 }
 
+// Parts of a full turn in a non-radian angle unit, or nullptr for radians.
+static const char* angleUnitsPerTurn(AngleUnitKind angleUnit)
+{
+    switch (angleUnit) {
+    case AngleUnitKind::Degree: return "360";
+    case AngleUnitKind::Gradian: return "400";
+    case AngleUnitKind::Turn: return "1";
+    case AngleUnitKind::Arcminute: return "21600";
+    case AngleUnitKind::Arcsecond: return "1296000";
+    case AngleUnitKind::Milliarcsecond: return "1296000000";
+    case AngleUnitKind::Microarcsecond: return "1296000000000";
+    default: return nullptr;
+    }
+}
+
+// The angle unit of an angle mode.
+static AngleUnitKind angleModeUnitKind(char angleMode)
+{
+    switch (angleMode) {
+    case 'd': return AngleUnitKind::Degree;
+    case 'g': return AngleUnitKind::Gradian;
+    case 't': case 'v': return AngleUnitKind::Turn;
+    default: return AngleUnitKind::Radian;
+    }
+}
+
 Quantity angleUnitValueForMode(AngleUnitKind angleUnit, char angleMode)
 {
+    // Between two non-radian units the ratio is rational, so compute it
+    // without pi. Then 1[gon] is exactly 0.9 degrees, and 1e70[gon] in
+    // degrees mode is a whole number of turns. A ratio with radians involves
+    // pi and rounds, so a huge angle such as 1e76[deg] in radians mode keeps
+    // only its relative precision and periodic functions of it lose digits.
+    const char* unitParts = angleUnitsPerTurn(angleUnit);
+    const char* modeParts = angleUnitsPerTurn(angleModeUnitKind(angleMode));
+    if (unitParts && modeParts) {
+        Quantity value(HMath::fromIntegerRatio(modeParts, unitParts));
+        value.setDisplayUnit(Quantity(1).numericValue(), Units::angleModeUnitSymbol(angleMode));
+        return value;
+    }
+
     Quantity modeReference = Units::radian();
     if (angleMode == 'd')
         modeReference = Units::degree();
@@ -2982,6 +3021,54 @@ bool Units::tryConvertAngleToRadians(Quantity& angle, char defaultUnit)
         angle = DMath::gon2rad(angle);
     else
         angle *= Quantity(2) * DMath::pi();
+    return true;
+}
+
+// x mod m, with the sign of x, for a positive integer m below 10^13.
+// HNumber % does a long division whose length grows with the exponent of x
+// and is refused as too expensive above a few hundred digits. Such an x has
+// at most DECPRECISION + 3 significant digits, so it is q * 10^k for an
+// integer q of about 90 digits, and x mod m = (q mod m) * (10^k mod m) mod m.
+// Every product stays below m^2, so all steps are exact.
+static HNumber exactRemainder(const HNumber& x, const HNumber& m)
+{
+    const int shift = x.decimalExponent() - 90;
+    if (shift <= 0)
+        return x % m;
+    const HNumber q = HMath::scaleByPowerOfTen(x, -shift);
+    HNumber power(1);
+    HNumber base = HNumber(10) % m;
+    for (int k = shift; k > 0; k >>= 1) {
+        if (k & 1)
+            power = (power * base) % m;
+        base = (base * base) % m;
+    }
+    return ((q % m) * power) % m;
+}
+
+bool Units::tryReducePeriodicAngleToRadians(Quantity& angle, char defaultUnit, int* quarterTurns)
+{
+    *quarterTurns = 0;
+    // One full turn in the unit of the angle's value, or nullptr for radians.
+    const char* turn = angleUnitsPerTurn(angle.hasUnit() ? angleUnitKindFromName(angle.unitName())
+                                                         : angleModeUnitKind(defaultUnit));
+    if (!turn || !angle.isDimensionless() || !angle.isReal() || angle.isNan())
+        return tryConvertAngleToRadians(angle, defaultUnit);
+
+    // The remainder of a decimal by these steps is exact, while the scaling
+    // by pi rounds. Scaling first lost digits: sin(1e76) in degrees had 7
+    // correct digits, cos(90 - 1e-30) had 48, and sin(1e100) gave an error.
+    // Exact results need an exact angle: an angle with an explicit unit that
+    // differs from the angle mode, such as 1e76[deg] in radians mode, was
+    // already scaled when it was read.
+    const HNumber full(turn);
+    const HNumber quarter = full / HNumber(4);
+    HNumber value = exactRemainder(angle.numericValue().real, full);
+    const HNumber quarters = HMath::round(value / quarter);
+    value -= quarters * quarter;
+    *quarterTurns = ((quarters.toInt() % 4) + 4) % 4;
+    // At most an eighth of a turn remains, so the scaling keeps all digits.
+    angle = Quantity(value * HNumber(2) * HMath::pi() / full);
     return true;
 }
 

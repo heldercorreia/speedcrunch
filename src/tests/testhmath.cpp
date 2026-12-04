@@ -105,7 +105,14 @@ void test_format()
     CHECK_FORMAT(f + Format::Precision(3), HNumber("1.195028680688336520083456938469843765E-6"), "0.000");
     CHECK_FORMAT(f + Format::Precision(3), HNumber("-1.19502868068833652008E-6"), "0.000");
     CHECK_FORMAT(f + Format::Precision(3), HNumber("0.0004999"), "0.000");
-    CHECK_FORMAT(f + Format::Precision(3), HNumber("0.0005"), "0.000");
+    // Half a unit of the last place rounds away from zero, as 0.0015 does. It
+    // used to show as 0.000 because its first digit is below the last place.
+    CHECK_FORMAT(f + Format::Precision(3), HNumber("0.0005"), "0.001");
+    CHECK_FORMAT(f + Format::Precision(3), HNumber("-0.0005"), "-0.001");
+    CHECK_FORMAT(f + Format::Precision(3), HNumber("0.0015"), "0.002");
+    CHECK_FORMAT(f + Format::Precision(0), HNumber("0.84"), "1");
+    CHECK_FORMAT(f + Format::Precision(0), HNumber("-0.84"), "-1");
+    CHECK_FORMAT(f + Format::Precision(0), HNumber("0.0999"), "0");
     CHECK_FORMAT(f + Format::Precision(6), HNumber("1.19502868068833652008E-6"), "0.000001");
     CHECK_FORMAT(f + Format::Precision(-1) + Format::Hexadecimal(), HNumber("0.6"), "0x0.9999999999999999999A"); /* Issue 659 */
 
@@ -1049,6 +1056,34 @@ void test_erfi()
     CHECK(HMath::erfi(HNumber("1e10")), "NaN");
 }
 
+void test_negative_hyperbolic_and_large_erf()
+{
+    // sinh and cosh for x <= -195 used to need a reciprocal with more than
+    // MAXDIGITS digits and gave NaN. They follow from their symmetry now.
+    for (const char* x : {"195", "500", "1000", "100000"}) {
+        const HNumber positive(x);
+        const HNumber negative = -positive;
+        CHECK_PRECISE(HMath::sinh(negative) / HMath::sinh(positive), "-1.00000000000000000000000000000000000000000000000000");
+        CHECK_PRECISE(HMath::cosh(negative) / HMath::cosh(positive), "1.00000000000000000000000000000000000000000000000000");
+    }
+    CHECK_PRECISE(HMath::sinh(HNumber(-500)) / HNumber("1e216"),
+                  "-7.01796108926418705369885166420456041090301057782773");
+    CHECK(HMath::sinh(HNumber("-1e10")), "NaN");
+    CHECK(HMath::cosh(HNumber("-1e10")), "NaN");
+
+    // erf(x) is 1 once erfc(x) is below the number range, from about
+    // x = 35150 on. The underflow of erfc must not reach erf.
+    for (const char* x : {"35200", "40000", "1e6", "9e6", "1.1e7", "1e50"}) {
+        const HNumber value(x);
+        CHECK(HMath::erf(value), "1");
+        CHECK(HMath::erf(-value), "-1");
+        CHECK(HMath::erfc(-value), "2");
+    }
+    CHECK(HMath::erfc(HNumber(35200)), "NaN");
+    CHECK_PRECISE(HMath::erfc(HNumber(35000)) / HNumber("1e-532010746"),
+                  "7.51404047769866896041740961241465534827660179349020");
+}
+
 void test_scoped_working_precision()
 {
     const HNumber large("1e40");
@@ -1083,6 +1118,7 @@ int main(int argc, char* argv[])
     test_op();
     test_functions();
     test_erfi();
+    test_negative_hyperbolic_and_large_erf();
     test_scoped_working_precision();
 
     if (!hmath_failed_tests)
