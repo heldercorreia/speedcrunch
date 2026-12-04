@@ -244,7 +244,9 @@ Plots draws finite real numbers without units. Values that are undefined,
 complex, or too large to represent can leave gaps. Assignments and random
 functions are rejected. The chart samples expressions at points across
 the visible range, so very sharp changes or fast oscillations may need a
-closer view. Plots uses 32 significant digits for sample calculations.
+closer view. Jumps, such as the steps of ``floor`` and ``ceil``, have no
+vertical line between the two sides, because the function has no values
+there. Plots uses 32 significant digits for sample calculations.
 Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the function rows.

@@ -225,6 +225,7 @@ private slots:
     void plots_apply_axis_range_only_when_valid();
     void plots_keep_dense_curve_on_reactivation();
     void plots_keep_poles_stable_when_panning();
+    void plots_draw_jumps_without_vertical_lines();
     void plots_reuse_samples_only_for_the_same_settings();
     void plots_preview_only_curves_the_rough_grid_follows();
     void plots_show_focus_frame_only_for_keyboard_focus();
@@ -1275,6 +1276,59 @@ void TestDockLayoutUi::plots_keep_poles_stable_when_panning()
     QVERIFY(hasCurveNear(0, -80));
     QVERIFY(hasCurveNear(otherPole, 80));
     QVERIFY(hasCurveNear(otherPole, -80));
+}
+
+void TestDockLayoutUi::plots_draw_jumps_without_vertical_lines()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(QJsonArray{QJsonObject{
+        {QStringLiteral("expression"), QStringLiteral("floor(x)")},
+        {QStringLiteral("visible"), true}
+    }}, {});
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && input);
+    const auto hasCurveNear = [canvas](double x, double y) { return plotHasCurveNear(canvas, x, y); };
+
+    // The steps meet the grid points at whole numbers, where one side has the value.
+    canvas->setRange({-0.75, 3.25, -1.5, 4.5});
+    QTRY_VERIFY(hasCurveNear(0.5, 0) && hasCurveNear(1.5, 1) && hasCurveNear(2.5, 2));
+    QTest::qWait(750);
+    QVERIFY(hasCurveNear(0.5, 0) && hasCurveNear(1.5, 1) && hasCurveNear(2.5, 2));
+    QVERIFY(!hasCurveNear(1, 0.5));
+    QVERIFY(!hasCurveNear(2, 1.5));
+
+    input->setText(QStringLiteral("ceil(x)"));
+    QTRY_VERIFY(hasCurveNear(0.5, 1) && hasCurveNear(1.5, 2) && !hasCurveNear(1.5, 1));
+    QTest::qWait(750);
+    QVERIFY(hasCurveNear(0.5, 1) && hasCurveNear(1.5, 2));
+    QVERIFY(!hasCurveNear(1, 1.5));
+    QVERIFY(!hasCurveNear(2, 2.5));
+
+    // A jump between grid points, after a slope.
+    input->setText(QStringLiteral("frac(x+0.3)"));
+    QTRY_VERIFY(hasCurveNear(0.2, 0.5) && hasCurveNear(1.2, 0.5) && !hasCurveNear(1.5, 2));
+    QTest::qWait(750);
+    QVERIFY(hasCurveNear(0.2, 0.5) && hasCurveNear(1.2, 0.5));
+    QVERIFY(!hasCurveNear(0.7, 0.5));
+    QVERIFY(!hasCurveNear(1.7, 0.5));
+
+    // Very steep continuous curves stay joined, even with a vertical tangent.
+    input->setText(QStringLiteral("cbrt(x)"));
+    canvas->setRange({-0.01, 0.01, -0.01, 0.01});
+    QTRY_VERIFY(hasCurveNear(0, 0.006) && hasCurveNear(0, -0.006));
+    QTest::qWait(750);
+    QVERIFY(hasCurveNear(0, 0.006) && hasCurveNear(0, -0.006));
+    QVERIFY(hasCurveNear(0, 0.001));
+    QVERIFY(hasCurveNear(0, 0));
+    QVERIFY(hasCurveNear(0, -0.001));
 }
 
 void TestDockLayoutUi::plots_reuse_samples_only_for_the_same_settings()

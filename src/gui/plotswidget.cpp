@@ -426,12 +426,22 @@ constexpr int curveTimeLimitMs = 1000;
 constexpr int samplePrecisionDigits = 32;
 constexpr int sampleIntervals = 768;
 constexpr int maxIntervalRefinements = 12;
+// Leaves a gap at a jump far narrower than a pixel. Each level costs two
+// samples, and a curve can have a jump in most intervals.
+constexpr int maxJumpRefinements = 8;
 // A new curve is first sampled on a grid this many times coarser, so it shows
 // sooner. The full pass reuses those values, which lie on its own grid.
 constexpr int roughStepFactor = 4;
-// Well above the samples of one pass, which refines each interval at most
-// maxIntervalRefinements times.
+// Well above the samples of a typical pass, which refines each interval at
+// most maxIntervalRefinements times near poles and maxJumpRefinements times
+// near jumps.
 constexpr qsizetype maxCachedSamples = 1 << 16;
+// Changes this small next to the values are rounding noise, not jumps.
+constexpr double minJumpRelativeChange = 1e-9;
+// Across a jump, an interval half as wide still changes this much as its
+// parent. Continuous functions change less, even with a vertical tangent
+// like cbrt(x), which keeps about 79 % per halving.
+constexpr double minJumpChangeKept = 0.99;
 constexpr int visibleFunctionRows = 5;
 
 bool mayCrossPole(double left, double middle, double right)
@@ -440,6 +450,14 @@ bool mayCrossPole(double left, double middle, double right)
     // midpoint moves farther from zero on its branch before the sign flips.
     return ((left < 0 && right > 0) || (left > 0 && right < 0))
         && (middle < qMin(left, right) || middle > qMax(left, right));
+}
+
+bool mayJump(double left, double middle, double right)
+{
+    // Across a jump, nearly all of the change is in one half of the interval.
+    const double change = qAbs(right - left);
+    return change > minJumpRelativeChange * qMax(qAbs(left), qAbs(right))
+        && (qAbs(middle - left) < change / 4 || qAbs(right - middle) < change / 4);
 }
 
 }
@@ -1025,6 +1043,7 @@ bool PlotsWidget::sampleInterval()
             return false;
         m_pendingIntervals.append({m_pendingSamples.last(), *right});
         m_refinements = 0;
+        m_jumpRefinements = 0;
     }
 
     const SampleInterval interval = m_pendingIntervals.takeLast();
@@ -1039,16 +1058,25 @@ bool PlotsWidget::sampleInterval()
         int(std::isfinite(left)) + int(std::isfinite(middle->y())) + int(std::isfinite(right));
     const bool crossesPole = finiteCount == 3 && mayCrossPole(left, middle->y(), right);
     const bool mixedDomain = finiteCount > 0 && finiteCount < 3;
-    if ((crossesPole || mixedDomain) && m_refinements < maxIntervalRefinements
+    const bool jumpCandidate = finiteCount == 3 && !crossesPole && mayJump(left, middle->y(), right);
+    const double change = qAbs(right - left);
+    // Jumps have their own limit, so steep curves next to a pole do not use
+    // up the refinements that find the pole.
+    int& refinements = jumpCandidate ? m_jumpRefinements : m_refinements;
+    const int maxRefinements = jumpCandidate ? maxJumpRefinements : maxIntervalRefinements;
+    if ((crossesPole || mixedDomain || jumpCandidate) && refinements < maxRefinements
         && midpointX > interval.left.x() && midpointX < interval.right.x()) {
-        m_pendingIntervals.append({*middle, interval.right});
-        m_pendingIntervals.append({interval.left, *middle});
-        ++m_refinements;
+        m_pendingIntervals.append({*middle, interval.right, change});
+        m_pendingIntervals.append({interval.left, *middle, change});
+        ++refinements;
         return true;
     }
 
-    // Keep the two branches separate if the final interval still crosses a pole.
-    m_pendingSamples.append(crossesPole
+    // Keep the two branches separate if the final interval still crosses a
+    // pole. Do the same at a jump, whose size stays the same as the interval
+    // shrinks, so that no vertical line joins the two sides.
+    const bool jumps = jumpCandidate && change >= minJumpChangeKept * interval.parentChange;
+    m_pendingSamples.append(crossesPole || jumps
         ? QPointF(midpointX, std::numeric_limits<double>::quiet_NaN()) : *middle);
     m_pendingSamples.append(interval.right);
     return true;

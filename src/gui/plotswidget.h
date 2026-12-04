@@ -11,6 +11,7 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -52,6 +53,8 @@ private:
     struct SampleInterval {
         QPointF left;
         QPointF right;
+        // The change across the interval this one was split from.
+        double parentChange = std::numeric_limits<double>::quiet_NaN();
     };
 
     struct CachedSample {
@@ -125,6 +128,7 @@ private:
     double m_sampleIndex = 0;
     double m_lastSampleIndex = 0;
     int m_refinements = 0;
+    int m_jumpRefinements = 0;
     qint64 m_sampleTimeNs = 0;
     QString m_sampleError;
     bool m_hasValue = false;
