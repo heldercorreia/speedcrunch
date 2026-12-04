@@ -406,7 +406,7 @@ bool Evaluator::chooseBareUnitSyntax(Tokens& tokens, const QString& source)
         return reportAmbiguity(unresolved);
     }
 
-    Evaluator trial;
+    Evaluator trial(m_allowedFunctions);
     trial.copySymbolContextFrom(*this);
     trial.m_assignArg = m_assignArg;
     trial.m_assignFunc = m_assignFunc;

@@ -50,7 +50,7 @@
 
 namespace {
 
-const QStringList& plotCompletionFunctions()
+const QStringList& allowedPlotFunctions()
 {
     static const QStringList functions = QStringLiteral(
         "abs cbrt ceil floor frac int sgn sqrt exp ln log10 log2 sin cos tan cot sec csc "
@@ -258,7 +258,7 @@ private:
         using CompletionMatching::Match;
         const auto fragment = QStringView(source).sliced(start, position - start);
         QList<std::pair<Match, QString>> ranked;
-        for (const QString& name : plotCompletionFunctions()) {
+        for (const QString& name : allowedPlotFunctions()) {
             const Match match = CompletionMatching::rank(name, fragment);
             if (match != Match::None)
                 ranked.append({match, name});
@@ -603,7 +603,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     }
 
     if (!m_evaluator)
-        m_evaluator = std::make_unique<Evaluator>();
+        m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
     m_evaluator->copySymbolContextFrom(*evaluator);
     m_evaluator->unsetVariable(QStringLiteral("ans"), /*force=*/true);
     m_evaluationState = std::make_unique<EvaluationState>(EvaluationState{
@@ -877,11 +877,6 @@ bool PlotsWidget::beginSampling(Row& row)
         finishSampling(row, tr("Enter an expression without an assignment."));
         return false;
     }
-    if (Evaluator::expressionUsesRandomFunction(expression, m_evaluator.get())) {
-        finishSampling(row, tr("Random functions cannot be plotted."));
-        return false;
-    }
-
     m_evaluator->setExpression(expression);
     // Anchor samples to the X axis. A small pan changes which points are
     // visible without moving the points or changing their distance to poles.

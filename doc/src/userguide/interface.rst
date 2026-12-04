@@ -201,15 +201,13 @@ color dot that matches its curve. Clear the checkbox to hide a curve, or use
 the cross at the end of the row to remove the expression. Focusing a field
 highlights its curve when several curves are visible.
 
-Use ``x`` for the horizontal coordinate. Expressions can use variables,
-user-defined functions, and the angle unit from the session used to evaluate
-the plot. Moving focus to another session pane by itself keeps the current
-curves in view. Call functions with an argument, such as ``sin(x)``.
+Use ``x`` for the horizontal coordinate. Plots use the variables and angle
+unit from the session used to evaluate the plot. Moving focus to another
+session pane by itself keeps the current curves in view. Call functions
+with an argument, such as ``sin(x)``.
 Plots reject ``ans``. Store a previous result in a named variable to plot it.
 
-When autocomplete and :guilabel:`Built-in functions` are enabled under
-:menuselection:`Settings... --> Editing --> Autocomplete`, Plots suggests
-these functions:
+Plots accept only the built-in functions listed below.
 
 * ``abs``, ``cbrt``, ``ceil``, ``floor``, ``frac``, ``int``, ``sgn``,
   ``sqrt``, ``round``, ``roundeven``, and ``trunc``
@@ -218,6 +216,8 @@ these functions:
   ``arccos``, and ``arctan``
 * ``erf``, ``erfc``, ``erfi``, ``gamma``, and ``lngamma``
 
+Plots suggest these functions when autocomplete and :guilabel:`Built-in functions`
+are enabled under :menuselection:`Settings... --> Editing --> Autocomplete`.
 Press :kbd:`Tab` or :kbd:`Enter` to accept a suggestion. The cursor moves
 inside the parentheses so you can enter the argument. Press :kbd:`Escape`
 to dismiss the list. With :guilabel:`Automatic input adjustments` enabled

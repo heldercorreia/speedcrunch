@@ -3,6 +3,7 @@
 
 #include "mainwindowtesthelpers.h"
 #include "core/mathdsl.h"
+#include "core/unicodechars.h"
 #include "gui/dockappearance.h"
 #include "gui/mainwindowdocklayout.h"
 #include "gui/mathpreviewlayout.h"
@@ -992,10 +993,12 @@ void TestDockLayoutUi::plots_use_session_symbols_without_changing_them()
     QTRY_VERIFY(hasCurveAt(-2));
     QVERIFY(expression->accessibleDescription().isEmpty());
 
-    evaluate(QStringLiteral("f(t)=t+ans"));
+    evaluate(QStringLiteral("f(t)=t+4"));
     QVERIFY(evaluator->hasUserFunction(QStringLiteral("f")));
+    evaluate(QStringLiteral("f(2)"));
+    QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(6));
     expression->setText(QStringLiteral("f(x)"));
-    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("ans")));
+    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("Function f")));
     QVERIFY(!hasCurveAt(4));
 
     // A steep curve with a turning point in the view still reaches the axis.
@@ -1467,10 +1470,30 @@ void TestDockLayoutUi::plots_support_requested_functions()
     const QStringList functions = QStringLiteral(
         "abs cbrt ceil floor frac int sgn sqrt exp ln log10 log2 sin cos tan cot sec csc "
         "arcsin arccos arctan erf erfc erfi gamma lngamma round roundeven trunc").split(QLatin1Char(' '));
-    for (const QString& name : functions) {
-        input->setText(name + QStringLiteral("(x)"));
+    QStringList allowedExpressions;
+    for (const QString& name : functions)
+        allowedExpressions.append(name + QStringLiteral("(x)"));
+    allowedExpressions << QStringLiteral("SIN x") << QStringLiteral("abs(sin(x))")
+                       << QString(UnicodeChars::SquareRoot) + QStringLiteral("(x)");
+    for (const QString& expression : allowedExpressions) {
+        input->setText(expression);
         QCOMPARE(canvas->grab().toImage(), empty);
-        QTRY_VERIFY2(canvas->grab().toImage() != empty, qPrintable(name));
+        QTRY_VERIFY2(canvas->grab().toImage() != empty, qPrintable(expression));
+        QVERIFY(input->accessibleDescription().isEmpty());
+    }
+
+    const QList<std::pair<QString, QString>> rejectedExpressions{
+        {QStringLiteral("sum(0;1;n)"), QStringLiteral("sum")},
+        {QStringLiteral("abs(PROD(1;2;n))"), QStringLiteral("prod")},
+        {QStringLiteral("sinh x"), QStringLiteral("sinh")},
+        {QStringLiteral("rand()"), QStringLiteral("rand")},
+        {QStringLiteral("diff(x^2;x)"), QStringLiteral("diff")},
+    };
+    for (const auto& [expression, name] : rejectedExpressions) {
+        input->setText(expression);
+        QTRY_VERIFY2(input->accessibleDescription().contains(QStringLiteral("Function %1").arg(name)),
+                     qPrintable(expression + QStringLiteral(" → ") + input->accessibleDescription()));
+        QCOMPARE(canvas->grab().toImage(), empty);
     }
 }
 

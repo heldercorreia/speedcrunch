@@ -962,6 +962,7 @@ public:
     const Token& top(unsigned index);
     bool hasError() const { return !m_error.isEmpty(); }
     QString error() const { return m_error; }
+    void setError(const QString& error) { m_error = error; }
     void reduce(int count, int minPrecedence = INVALID_PRECEDENCE);
     void reduce(int count, Token&& top, int minPrecedence = INVALID_PRECEDENCE);
     void reduce(QList<Token> tokens, Token&& top,
@@ -5551,7 +5552,8 @@ QStringList Evaluator::builtInUnitIdentifiers()
     return Units::builtInUnitIdentifiers();
 }
 
-Evaluator::Evaluator()
+Evaluator::Evaluator(const QStringList& allowedFunctions)
+    : m_allowedFunctions(allowedFunctions)
 {
     reset();
 }
@@ -6316,6 +6318,15 @@ void Evaluator::compileUnitSyntax(const Tokens& tokens, const QString& source, b
     QHash<int, int> indexedTerms;
     int savedDiffTextLength = 0;
     auto appendFunction = [&](const Token& id, Opcode call, const Token& args = Token()) {
+        if (!m_allowedFunctions.isEmpty()) {
+            const Function* function = FunctionRepo::instance()->find(id.text());
+            if (!function || !m_allowedFunctions.contains(function->identifier())) {
+                const QString name = function ? function->identifier() : id.text();
+                syntaxStack.setError(tr("Function %1 is unavailable in this expression.")
+                                         .arg(name.toHtmlEscaped()));
+                return;
+            }
+        }
         const auto ref = calculusReferences.constFind(id.pos());
         if (ref != calculusReferences.constEnd()) {
             Opcode& start = m_codes[*ref];

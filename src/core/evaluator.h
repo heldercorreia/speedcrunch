@@ -137,7 +137,8 @@ public:
     };
 
     static Evaluator* instance();
-    Evaluator();
+    // An empty list allows all functions. Otherwise, list canonical built-in names.
+    explicit Evaluator(const QStringList& allowedFunctions = {});
     void reset();
 
     static bool isSeparatorChar(const QChar&);
@@ -255,6 +256,7 @@ private:
     QList<int> m_unresolvedBareUnits;
     QSet<int> m_implicitMultiplicationOpcodeIndices;
     SymbolContext m_symbols;
+    const QStringList m_allowedFunctions;
     QSet<QString> m_functionsInUse;
     bool m_hasImplicitMultiplication;
     // Temporary gate used by the User Definitions dialog import/apply path.
