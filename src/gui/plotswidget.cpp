@@ -38,6 +38,7 @@
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
 #include <QStandardItemModel>
+#include <QStylePainter>
 #include <QTextDocumentFragment>
 #include <QToolButton>
 #include <QTreeView>
@@ -400,6 +401,26 @@ private:
     bool m_insertingCompletion = false;
 };
 
+class PlotRemoveButton : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        if (!styleSheet().isEmpty() || underMouse() || isDown() || hasFocus()) {
+            QToolButton::paintEvent(event);
+            return;
+        }
+
+        // Some system styles draw a bezel even for idle auto-raise buttons.
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        QStylePainter painter(this);
+        painter.drawControl(QStyle::CE_ToolButtonLabel, option);
+    }
+};
+
 constexpr int sampleTimeLimitMs = 20;
 constexpr int curveTimeLimitMs = 1000;
 constexpr int samplePrecisionDigits = 32;
@@ -462,6 +483,9 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_rowsLayout->setSpacing(4);
     m_rowsLayout->setSizeConstraint(QLayout::SetMinAndMaxSize);
     m_scroll->setWidget(m_rows);
+    // Let the group box paint the background behind the expression rows.
+    m_rows->setAutoFillBackground(false);
+    m_scroll->viewport()->setAutoFillBackground(false);
     m_scroll->setWidgetResizable(true);
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -637,7 +661,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
     expression->setText(text);
-    auto* remove = new QToolButton(widget);
+    auto* remove = new PlotRemoveButton(widget);
     remove->setAutoRaise(true);
     remove->setText(QStringLiteral("×"));
     layout->addWidget(visible, 0, 0);

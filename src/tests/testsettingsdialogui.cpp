@@ -652,6 +652,23 @@ void TestSettingsDialogUi::plots_follow_dock_style()
     auto* scroll = dock->findChild<QScrollArea*>();
     auto* error = dock->findChild<QLabel*>(QStringLiteral("plotExpressionError"));
     QVERIFY(canvas && add && group && scroll && error);
+    auto* remove = scroll->findChild<QToolButton*>();
+    QVERIFY(remove);
+    auto* checkBox = remove->parentWidget()->findChild<QCheckBox*>();
+    QVERIFY(checkBox);
+    const auto pixelAt = [group](const QImage& image, QWidget* widget, QPoint point) {
+        return image.pixelColor((QPointF(widget->mapTo(group, point)) * image.devicePixelRatio()).toPoint()).rgb();
+    };
+    const auto verifySystemBackground = [&] {
+        const QImage image = group->grab().toImage();
+        const int rowY = checkBox->mapTo(group, checkBox->rect().center()).y();
+        const QPoint rowMargin(qMax(3, scroll->x() / 2), rowY);
+        const QRgb groupBackground = pixelAt(image, group, rowMargin);
+        const QPoint controlGap(checkBox->geometry().right() + 1, checkBox->geometry().center().y());
+        QCOMPARE(pixelAt(image, checkBox->parentWidget(), controlGap), groupBackground);
+        QCOMPARE(pixelAt(image, remove, {2, remove->height() / 2}), groupBackground);
+    };
+    verifySystemBackground();
     const QColor systemBackground = canvas->palette().color(QPalette::Base);
     const QColor themeBackground = ThemeAppearance::themeSurfaceForShadeIndex(
         ThemeAppearance::generatedSurfaceColors(settings), UiConfig::DockBackgroundShade).background;
@@ -676,17 +693,12 @@ void TestSettingsDialogUi::plots_follow_dock_style()
         QVERIFY(!row->styleSheet().isEmpty());
 
     QCoreApplication::processEvents();
-    auto* remove = rows.first()->parentWidget()->findChild<QToolButton*>();
-    QVERIFY(remove);
     const QImage image = group->grab().toImage();
-    const auto pixelAt = [group, &image](QWidget* widget, QPoint point) {
-        return image.pixelColor((QPointF(widget->mapTo(group, point)) * image.devicePixelRatio()).toPoint()).rgb();
-    };
     const int rowCenter = scroll->geometry().center().y();
-    QCOMPARE(pixelAt(group, {qMax(3, scroll->x() / 2), rowCenter}), themeBackground.rgb());
-    QCOMPARE(pixelAt(scroll->widget(), {1, 1}), themeBackground.rgb());
-    QCOMPARE(pixelAt(remove, {2, remove->height() / 2}), themeBackground.rgb());
-    QCOMPARE(pixelAt(error, error->rect().center()), themeBackground.rgb());
+    QCOMPARE(pixelAt(image, group, {qMax(3, scroll->x() / 2), rowCenter}), themeBackground.rgb());
+    QCOMPARE(pixelAt(image, scroll->widget(), {1, 1}), themeBackground.rgb());
+    QCOMPARE(pixelAt(image, remove, {2, remove->height() / 2}), themeBackground.rgb());
+    QCOMPARE(pixelAt(image, error, error->rect().center()), themeBackground.rgb());
 
     settings->load();
     QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSpeedCrunch);
@@ -699,6 +711,26 @@ void TestSettingsDialogUi::plots_follow_dock_style()
     QVERIFY(scroll->verticalScrollBar()->styleSheet().isEmpty());
     for (const auto* row : rows)
         QVERIFY(row->styleSheet().isEmpty());
+    QCoreApplication::processEvents();
+    verifySystemBackground();
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (QGuiApplication::platformName() == QStringLiteral("cocoa")) {
+        QAction mode;
+        const auto setMode = [&](Settings::SystemColorMode value) {
+            mode.setData(value);
+            return QMetaObject::invokeMethod(&window, "setSystemColorMode", Q_ARG(QAction*, &mode));
+        };
+        const auto originalMode = settings->systemColorMode;
+        const auto restoreMode = qScopeGuard([&] { setMode(originalMode); });
+        for (auto value : {Settings::SystemColorModeLight, Settings::SystemColorModeDark}) {
+            QVERIFY(setMode(value));
+            QTRY_COMPARE(canvas->palette().color(QPalette::Base).lightness() < 128,
+                         value == Settings::SystemColorModeDark);
+            verifySystemBackground();
+        }
+    }
+#endif
 }
 
 void TestSettingsDialogUi::keypad_section_changes_the_window_keypad()
