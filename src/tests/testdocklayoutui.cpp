@@ -984,14 +984,25 @@ void TestDockLayoutUi::plots_use_session_symbols_without_changing_them()
     evaluate(QStringLiteral("4"));
     QTRY_VERIFY(hasCurveAt(-2));
     expression->setText(QStringLiteral("x+ans"));
-    QTRY_VERIFY(hasCurveAt(4));
-    evaluate(QStringLiteral("6"));
-    QTRY_VERIFY(hasCurveAt(6));
+    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("ans")));
+    QVERIFY(!hasCurveAt(4));
+    QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(4));
+
+    expression->setText(QStringLiteral("x+a"));
+    QTRY_VERIFY(hasCurveAt(-2));
+    QVERIFY(expression->accessibleDescription().isEmpty());
+
+    evaluate(QStringLiteral("f(t)=t+ans"));
+    QVERIFY(evaluator->hasUserFunction(QStringLiteral("f")));
+    expression->setText(QStringLiteral("f(x)"));
+    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("ans")));
+    QVERIFY(!hasCurveAt(4));
 
     // A steep curve with a turning point in the view still reaches the axis.
     canvas->setRange({-10, 10, -0.01, 0.01});
     expression->setText(QStringLiteral("x^2"));
     QTRY_VERIFY(hasCurveAt(0));
+    QVERIFY(expression->accessibleDescription().isEmpty());
 
     visible->setChecked(false);
     QJsonObject saved;

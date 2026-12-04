@@ -605,6 +605,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>();
     m_evaluator->copySymbolContextFrom(*evaluator);
+    m_evaluator->unsetVariable(QStringLiteral("ans"), /*force=*/true);
     m_evaluationState = std::make_unique<EvaluationState>(EvaluationState{
         evaluator->symbolContext(), context, settings.numberFormatStyle, settings.radixCharacter()
     });

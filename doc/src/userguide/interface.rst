@@ -205,7 +205,7 @@ Use ``x`` for the horizontal coordinate. Expressions can use variables,
 user-defined functions, and the angle unit from the session used to evaluate
 the plot. Moving focus to another session pane by itself keeps the current
 curves in view. Call functions with an argument, such as ``sin(x)``.
-A bare function name never inserts ``ans`` in Plots.
+Plots reject ``ans``. Store a previous result in a named variable to plot it.
 
 When autocomplete and :guilabel:`Built-in functions` are enabled under
 :menuselection:`Settings... --> Editing --> Autocomplete`, Plots suggests
