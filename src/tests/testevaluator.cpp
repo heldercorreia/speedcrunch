@@ -836,10 +836,18 @@ static void test_symbolic_differentiation()
     CHECK_EVAL("diff((0x4+0b11)*x)", "7");
     CHECK_EVAL("diff(x/3)", "1/3");
     CHECK_EVAL("diff(1/3*x/3)", "1/9");
+    // Exact arithmetic crosses the native integer range without losing digits.
+    CHECK_EVAL("diff(2147483647*x+2*x)", "2147483649");
+    CHECK_EVAL("diff(-1073741824*x^2)", "-2147483648*x");
+    CHECK_EVAL("diff(2147483648*x-2147483647*x)", "1");
+    CHECK_EVAL("diff((2147483648+2147483646)*x/4)", "2147483647/2");
+    CHECK_EVAL("diff(-2147483648*x/2147483647)", "-2147483648/2147483647");
     // Large coefficients fold into one exact number.
     CHECK_EVAL("diff(cos(x)^2; 125)", "-42535295865117307932921825928971026432*cos(x)*sin(x)");
     CHECK_EVAL("diff(exp(2*x); 130)", "1361129467683753853853498429727072845824*exp(2*x)");
     expectError("diff(x^100; 70)", "limit exceeded");
+    CHECK_EVAL("diff(x^4; 1e30)", "0");
+    expectError("diff(exp(x); 257)", "limit exceeded");
     CHECK_EVAL("diff(x*ln(x); 3)", "-1/x^2");
     CHECK_EVAL("diff(sqrt(x); 2)", "-1/(4*sqrt(x)^3)");
 
@@ -1165,6 +1173,7 @@ static void test_calculus_integration()
     CHECK_EVAL("integrate(x; 0; 1)", "1/2");
     CHECK_EVAL("integrate(x; x; 0; 1)", "1/2");
     CHECK_EVAL("integrate(x^2; 0; 3)", "9");
+    CHECK_EVAL("integrate(2147483647*x+x; 0; 1)", "1073741824");
     CHECK_EVAL("integrate(x^2; 3; 0)", "-9");
     CHECK_EVAL("integrate(x^2; 2; 2)", "0");
     CHECK_EVAL("integrate(exp(-x^2); 0; 0)", "0");
@@ -1416,6 +1425,7 @@ static void test_calculus_limits()
              std::pair{"lim(x^2; 3)", "9"},
              std::pair{"lim(x^2; x; 3)", "9"},
              std::pair{"lim(sin(x)/x; 0)", "1"},
+             std::pair{"lim((4294967296*x)/(2147483648*x); 0)", "2"},
              std::pair{"lim(tan(x)/x; 0)", "1"},
              std::pair{"lim(arcsin(x)/x; 0)", "1"},
              std::pair{"lim((1-cos(x))/x^2; 0)", "1/2"},

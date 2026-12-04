@@ -21,6 +21,8 @@
 #include <QStringList>
 #include <algorithm>
 #include <deque>
+#include <functional>
+#include <limits>
 #include <optional>
 #include <variant>
 
@@ -61,48 +63,76 @@ static_assert(2 * ExactDigits + 1 <= MAXDIGITS);
 // short for large coefficients.
 class Integer {
 public:
-    Integer(int value = 0)
-    {
-        float_create(&m_value);
-        float_setinteger(&m_value, value);
-    }
+    Integer(int value = 0) : m_small(value) {}
 
-    Integer(const Integer& other)
+    Integer(const Integer& other) : m_small(other.m_small)
     {
-        float_create(&m_value);
-        float_copy(&m_value, &other.m_value, EXACT);
+        if (!other.isSmall()) {
+            float_create(&m_value);
+            float_copy(&m_value, &other.m_value, EXACT);
+            m_storage = Storage::Decimal;
+        }
     }
 
     Integer& operator=(const Integer& other)
     {
-        if (this != &other)
+        if (this == &other)
+            return *this;
+        if (other.isSmall()) {
+            if (m_storage != Storage::Small)
+                float_free(&m_value);
+            m_storage = Storage::Small;
+            m_small = other.m_small;
+        } else {
+            if (m_storage == Storage::Small)
+                float_create(&m_value);
             float_copy(&m_value, &other.m_value, EXACT);
+            m_storage = Storage::Decimal;
+        }
         return *this;
     }
 
-    ~Integer() { float_free(&m_value); }
+    ~Integer()
+    {
+        if (m_storage != Storage::Small)
+            float_free(&m_value);
+    }
 
     // Decimal digits with an optional leading minus sign.
     static Integer fromDigits(const QString& digits)
     {
-        Integer result;
+        bool fits = false;
+        const int small = digits.toInt(&fits);
+        if (fits)
+            return small;
+        Integer result(Decimal{});
         float_setscientific(&result.m_value, digits.toLatin1().constData(), NULLTERMINATED);
         return result;
     }
 
-    bool isValid() const { return !float_isnan(&m_value); }
-    bool isZero() const { return float_iszero(&m_value); }
-    bool isNegative() const { return float_getsign(&m_value) < 0; }
-    bool isPositive() const { return float_getsign(&m_value) > 0; }
+    bool isValid() const { return isSmall() || !float_isnan(&m_value); }
+    bool isZero() const { return isSmall() ? m_small == 0 : float_iszero(&m_value); }
+    bool isNegative() const { return isSmall() ? m_small < 0 : float_getsign(&m_value) < 0; }
+    bool isPositive() const { return isSmall() ? m_small > 0 : float_getsign(&m_value) > 0; }
 
     // The number of decimal digits, or 0 for zero.
-    int digits() const { return isZero() ? 0 : float_getexponent(&m_value) + 1; }
+    int digits() const
+    {
+        if (!isSmall())
+            return isZero() ? 0 : float_getexponent(&m_value) + 1;
+        int count = 0;
+        for (int value = m_small; value; value /= 10)
+            ++count;
+        return count;
+    }
 
     // Only for values that fit, such as small exponents.
-    int toInt() const { return float_asinteger(&m_value); }
+    int toInt() const { return isSmall() ? m_small : float_asinteger(&m_value); }
 
     QString toString() const
     {
+        if (isSmall())
+            return QString::number(m_small);
         if (!isValid())
             return QStringLiteral("NaN");
         if (isZero())
@@ -130,22 +160,48 @@ public:
 
     Integer operator-() const
     {
-        Integer result(*this);
+        if (isSmall() && m_small != std::numeric_limits<int>::min())
+            return -m_small;
+        Integer result(Decimal{});
+        float_copy(&result.m_value, decimal(), EXACT);
         float_neg(&result.m_value);
         return result;
     }
 
     friend Integer abs(const Integer& value) { return value.isNegative() ? -value : value; }
-    friend Integer operator+(const Integer& a, const Integer& b) { return apply(a, b, float_add); }
-    friend Integer operator-(const Integer& a, const Integer& b) { return apply(a, b, float_sub); }
-    friend Integer operator*(const Integer& a, const Integer& b) { return apply(a, b, float_mul); }
+    friend Integer operator+(const Integer& a, const Integer& b)
+    {
+        return apply(a, b, std::plus<qint64>{}, float_add);
+    }
+    friend Integer operator-(const Integer& a, const Integer& b)
+    {
+        return apply(a, b, std::minus<qint64>{}, float_sub);
+    }
+    friend Integer operator*(const Integer& a, const Integer& b)
+    {
+        return apply(a, b, std::multiplies<qint64>{}, float_mul);
+    }
 
     // Truncates towards zero, like integer division in C++.
     static void divide(const Integer& dividend, const Integer& divisor, Integer& quotient,
                        Integer& remainder)
     {
-        float_divmod(&quotient.m_value, &remainder.m_value, &dividend.m_value, &divisor.m_value, INTQUOT);
+        if (dividend.isSmall() && divisor.isSmall() && divisor.m_small != 0) {
+            const qint64 value = qint64(dividend.m_small) / divisor.m_small;
+            if (fitsInt(value)) {
+                const int rest = dividend.m_small % divisor.m_small;
+                quotient = int(value);
+                remainder = rest;
+                float_geterror();
+                return;
+            }
+        }
+        Integer q(Decimal{});
+        Integer r(Decimal{});
+        float_divmod(&q.m_value, &r.m_value, dividend.decimal(), divisor.decimal(), INTQUOT);
         float_geterror();
+        quotient = q;
+        remainder = r;
     }
 
     friend Integer operator/(const Integer& dividend, const Integer& divisor)
@@ -198,26 +254,66 @@ public:
         }
     }
 
-    friend bool operator==(const Integer& a, const Integer& b) { return float_cmp(&a.m_value, &b.m_value) == 0; }
+    friend bool operator==(const Integer& a, const Integer& b)
+    {
+        return a.isSmall() && b.isSmall() ? a.m_small == b.m_small : float_cmp(a.decimal(), b.decimal()) == 0;
+    }
     friend bool operator!=(const Integer& a, const Integer& b) { return !(a == b); }
-    friend bool operator<(const Integer& a, const Integer& b) { return float_cmp(&a.m_value, &b.m_value) < 0; }
+    friend bool operator<(const Integer& a, const Integer& b)
+    {
+        return a.isSmall() && b.isSmall() ? a.m_small < b.m_small : float_cmp(a.decimal(), b.decimal()) < 0;
+    }
     friend bool operator>(const Integer& a, const Integer& b) { return b < a; }
     friend bool operator<=(const Integer& a, const Integer& b) { return !(b < a); }
     friend bool operator>=(const Integer& a, const Integer& b) { return !(a < b); }
 
 private:
-    using Operation = char (*)(floatnum, cfloatnum, cfloatnum, int);
+    enum class Storage { Small, Cached, Decimal };
+    struct Decimal {};
 
-    static Integer apply(const Integer& a, const Integer& b, Operation operation)
+    explicit Integer(Decimal) : m_storage(Storage::Decimal) { float_create(&m_value); }
+
+    bool isSmall() const { return m_storage != Storage::Decimal; }
+
+    static bool fitsInt(qint64 value)
     {
-        Integer result;
-        operation(&result.m_value, &a.m_value, &b.m_value, EXACT);
+        return value >= std::numeric_limits<int>::min() && value <= std::numeric_limits<int>::max();
+    }
+
+    cfloatnum decimal() const
+    {
+        if (m_storage == Storage::Small) {
+            float_create(&m_value);
+            float_setinteger(&m_value, m_small);
+            m_storage = Storage::Cached;
+        }
+        return &m_value;
+    }
+
+    template <typename SmallOperation>
+    static Integer apply(const Integer& a, const Integer& b, SmallOperation small,
+                         char (*decimalOperation)(floatnum, cfloatnum, cfloatnum, int))
+    {
+        static_assert(std::numeric_limits<int>::digits <= 31);
+        if (a.isSmall() && b.isSmall()) {
+            const qint64 value = small(a.m_small, b.m_small);
+            if (fitsInt(value)) {
+                float_geterror();
+                return int(value);
+            }
+        }
+        Integer result(Decimal{});
+        decimalOperation(&result.m_value, a.decimal(), b.decimal(), EXACT);
         // HMath reads the shared error state, so leave it clean.
         float_geterror();
         return result;
     }
 
-    floatstruct m_value;
+    // Keep common coefficients and exponents in an int. Materialize a decimal
+    // operand only for mixed arithmetic or when the result does not fit.
+    int m_small = 0;
+    mutable Storage m_storage = Storage::Small;
+    mutable floatstruct m_value;
 };
 
 struct ExactNumber {
@@ -247,6 +343,14 @@ std::optional<ExactNumber> fraction(Integer numerator, Integer denominator)
 
 std::optional<ExactNumber> exactLiteral(const QString& text, int maxDigits = LiteralDigits)
 {
+    // Nine decimal digits always fit in an int on supported platforms.
+    if (!text.isEmpty() && text.size() <= qMin(9, maxDigits)
+        && std::all_of(text.cbegin(), text.cend(), [](QChar digit) {
+            return digit >= QLatin1Char('0') && digit <= QLatin1Char('9');
+        })) {
+        return ExactNumber{text.toInt(), 1};
+    }
+
     static const QRegularExpression decimal(QStringLiteral(
         R"(^([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$)"));
     const auto match = decimal.match(text);
@@ -395,7 +499,7 @@ public:
             return resultValue(std::get<Expr>(result), type == Opcode::Limit);
         }
         const Call call = readCall(first);
-        if (call.order.isZero()) {
+        if (call.order == 0) {
             const QString& source = m_opcodes.at(first).text;
             if (source.isEmpty())
                 limitExceeded();
@@ -476,7 +580,7 @@ private:
     struct Call {
         Span expression;
         QString variable;
-        HNumber order;
+        int order;
     };
 
     struct Bound {
@@ -943,9 +1047,8 @@ private:
         if (count == 3 && variable.isEmpty())
             throw Failure{tr("expected a variable name as the second argument")};
 
-        HNumber order(1);
-        if (count == 3 || (count == 2 && variable.isEmpty()))
-            order = readOrder(arguments.constLast());
+        const int order = count == 3 || (count == 2 && variable.isEmpty())
+            ? readOrder(arguments.constLast()) : 1;
         return {arguments.at(0), variable, order};
     }
 
@@ -981,7 +1084,7 @@ private:
         return true;
     }
 
-    HNumber readOrder(Span span)
+    int readOrder(Span span)
     {
         const int length = span.end - span.first;
         if (length > MaxScalarOpcodes)
@@ -990,7 +1093,9 @@ private:
             ? m_evalSpan(span.first, length, {}, Quantity()) : DMath::nan();
         if (value.isNan() || value.isSymbolic() || !value.isInteger() || value.isNegative())
             throw Failure{tr("invalid order (expected a non-negative, dimensionless integer)")};
-        return value.numericValue().real;
+        const HNumber& order = value.numericValue().real;
+        // A higher order can still return zero if differentiation terminates early.
+        return order > MaxOrderSteps ? MaxOrderSteps + 1 : order.toInt();
     }
 
     Expr scalarLiteral(const HNumber& value)
@@ -1086,7 +1191,7 @@ private:
                     throw Failure{};
                 const int end = callEnd(pc, span.end);
                 const Call inner = readCall(pc);
-                stack.append(inner.order.isZero() ? readExpression(inner.expression, nesting + 1)
+                stack.append(inner.order == 0 ? readExpression(inner.expression, nesting + 1)
                                                   : differentiate(inner, nesting + 1));
                 pc = end;
                 break;
@@ -1273,7 +1378,7 @@ private:
         }
 
         expression = simplify(expression);
-        for (int step = 0; HNumber(step) < call.order && expression != m_zero; ++step) {
+        for (int step = 0; step < call.order && expression != m_zero; ++step) {
             if (step == MaxOrderSteps)
                 limitExceeded();
             expression = derivative(expression, variable);
