@@ -72,12 +72,25 @@ math { margin: 0; font-size: 1.3em; }
     return css;
 }
 
-void writeComments(QXmlStreamWriter& writer, const QStringList& comments)
+// The text of each comment without its ? marker, as in the PDF and LaTeX
+// exports. Comments without any text are left out.
+QStringList noteTexts(const QStringList& comments)
 {
+    QStringList notes;
     for (const QString& comment : comments) {
+        QString note = MathPreview::noteText(comment);
+        if (!note.isEmpty())
+            notes.append(std::move(note));
+    }
+    return notes;
+}
+
+void writeComments(QXmlStreamWriter& writer, const QStringList& notes)
+{
+    for (const QString& note : notes) {
         writer.writeStartElement(QStringLiteral("p"));
         writer.writeAttribute(QStringLiteral("class"), QStringLiteral("comment"));
-        writer.writeCharacters(xmlText(comment));
+        writer.writeCharacters(xmlText(note));
         writer.writeEndElement();
     }
 }
@@ -123,12 +136,13 @@ QString ResultDisplay::exportMathMl(bool useCurrentTheme) const
         const bool hasMath = std::any_of(entry.lines.cbegin(), entry.lines.cend(), [](const QString& line) {
             return !MathPreview::withoutComment(line).isEmpty();
         });
-        if (!hasMath && entry.comments.isEmpty())
+        const QStringList notes = noteTexts(entry.comments);
+        if (!hasMath && notes.isEmpty())
             continue;
 
         writer.writeStartElement(QStringLiteral("article"));
         if (commentsAbove)
-            writeComments(writer, entry.comments);
+            writeComments(writer, notes);
         if (settings.exportSingleLine && hasMath) {
             writer.writeStartElement(QStringLiteral("div"));
             writer.writeAttribute(QStringLiteral("class"), QStringLiteral("math-line"));
@@ -146,7 +160,7 @@ QString ResultDisplay::exportMathMl(bool useCurrentTheme) const
             }
         }
         if (!commentsAbove)
-            writeComments(writer, entry.comments);
+            writeComments(writer, notes);
         writer.writeEndElement();
     }
     writer.writeEndDocument();

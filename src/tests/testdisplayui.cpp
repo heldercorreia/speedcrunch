@@ -164,7 +164,9 @@ void TestDisplayUi::mathml_export_preserves_history_and_math()
                 ++expressions;
         } else if (tag == QLatin1String("p")) {
             ++comments;
-            keptNote |= reader.readElementText() == note;
+            const QString text = reader.readElementText();
+            QVERIFY(!text.startsWith(QLatin1Char('?')));
+            keptNote |= text == QStringLiteral("<b>Keep this</b> &  its spacing");
         } else {
             mathElements.insert(tag.toString());
             if (resultLine && tag == QLatin1String("mo"))
@@ -325,10 +327,15 @@ void TestDisplayUi::mathml_and_latex_follow_export_layout_settings()
     calculation.setRenderedLines({source, QStringLiteral("= 1/2"), QStringLiteral("≈ 0.5")});
     session.addHistoryEntry(calculation);
     session.addHistoryEntry(HistoryEntry(QStringLiteral("? just a note"), EvaluationContext{}));
+    // A comment without text is left out of every format.
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("?"), EvaluationContext{}));
 
     ResultDisplay display;
     display.setSession(&session);
     const QString html = display.exportMathMl(true);
+    QCOMPARE(html.count(QStringLiteral("<article>")), 2);
+    QVERIFY(html.contains(QStringLiteral("<p class=\"comment\">half &amp; half</p>")));
+    QVERIFY(html.contains(QStringLiteral("<p class=\"comment\">just a note</p>")));
     const QString latex = display.exportLatex();
     QCOMPARE(html.count(QStringLiteral("<math ")), 1);
     QVERIFY(html.contains(QStringLiteral("<h1>Session title</h1>")));
