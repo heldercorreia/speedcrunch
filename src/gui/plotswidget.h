@@ -6,6 +6,7 @@
 
 #include "gui/plotcanvas.h"
 
+#include <QHash>
 #include <QJsonArray>
 #include <QPointer>
 #include <QTimer>
@@ -53,6 +54,13 @@ private:
         QPointF right;
     };
 
+    struct CachedSample {
+        double y;
+        // The evaluator error for a value that cannot be plotted.
+        QString error;
+        quint32 pass;
+    };
+
     struct Row {
         QWidget* widget;
         QCheckBox* visible;
@@ -62,6 +70,9 @@ private:
         QString error;
         int style;
         QVector<QPointF> samples;
+        // Values by X from earlier passes. The sample grid is anchored to the
+        // X axis, so panning and zooming reuse most of them.
+        QHash<double, CachedSample> cache;
     };
 
     void addExpression(bool focus, const QString& text = {}, bool enabled = true);
@@ -69,9 +80,11 @@ private:
     void configureRow(Row& row);
     void fitExpressionList();
     void showAxisRangeDialog();
-    void scheduleSampling();
+    void scheduleSampling(int delayMs = 40);
+    void clearSampleCaches();
     void sampleNextBatch();
     bool beginSampling(Row& row);
+    std::optional<CachedSample> evaluateAt(double x);
     std::optional<QPointF> sampleAt(double x);
     bool sampleInterval();
     void finishSampling(Row& row, QString error = {});
@@ -97,6 +110,7 @@ private:
     int m_selectedStyle = -1;
     QTimer m_samplingTimer;
     qsizetype m_rowIndex = 0;
+    quint32 m_samplingPass = 0;
     PlotRange m_samplingRange;
     QVector<QPointF> m_pendingSamples;
     QVector<SampleInterval> m_pendingIntervals;

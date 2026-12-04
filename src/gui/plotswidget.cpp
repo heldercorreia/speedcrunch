@@ -426,6 +426,9 @@ constexpr int curveTimeLimitMs = 1000;
 constexpr int samplePrecisionDigits = 32;
 constexpr int sampleIntervals = 768;
 constexpr int maxIntervalRefinements = 12;
+// Well above the samples of one pass, which refines each interval at most
+// maxIntervalRefinements times.
+constexpr qsizetype maxCachedSamples = 1 << 16;
 constexpr int visibleFunctionRows = 5;
 
 bool mayCrossPole(double left, double middle, double right)
@@ -535,8 +538,9 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxisRangeDialog);
     connect(m_canvas, &PlotCanvas::viewChanged, this, [this]() {
         const PlotRange current = m_canvas->range();
+        // Most samples of a new view are cached, so curves can follow a drag.
         if (current.xMin != m_samplingRange.xMin || current.xMax != m_samplingRange.xMax)
-            scheduleSampling();
+            scheduleSampling(0);
         emit viewChanged();
     });
     m_samplingTimer.setSingleShot(true);
@@ -628,6 +632,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
 
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
+    clearSampleCaches();
     m_evaluator->copySymbolContextFrom(*evaluator);
     m_evaluator->unsetVariable(QStringLiteral("ans"), /*force=*/true);
     m_evaluationState = std::make_unique<EvaluationState>(EvaluationState{
@@ -686,6 +691,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         for (Row& row : m_expressions) {
             if (row.widget == widget) {
                 row.samples.clear();
+                row.cache.clear();
                 break;
             }
         }
@@ -772,6 +778,8 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_reset->setText(tr("Reset View"));
         m_axisRange->setText(tr("Axis Range…"));
         m_grid->setText(tr("Grid"));
+        // Cached evaluator errors are in the previous language.
+        clearSampleCaches();
         scheduleSampling();
     }
     if (event->type() == QEvent::LanguageChange || event->type() == QEvent::PaletteChange
@@ -864,17 +872,24 @@ void PlotsWidget::showAxisRangeDialog()
         m_canvas->setRange(range);
 }
 
-void PlotsWidget::scheduleSampling()
+void PlotsWidget::scheduleSampling(int delayMs)
 {
     m_pendingSamples.clear();
     m_pendingIntervals.clear();
     m_samplingRow = false;
     m_rowIndex = 0;
+    ++m_samplingPass;
     m_samplingRange = m_canvas->range();
     if (m_evaluator && !DockListStyle::shouldDeferPopulation(this))
-        m_samplingTimer.start(40);
+        m_samplingTimer.start(delayMs);
     else
         m_samplingTimer.stop();
+}
+
+void PlotsWidget::clearSampleCaches()
+{
+    for (Row& row : m_expressions)
+        row.cache.clear();
 }
 
 bool PlotsWidget::beginSampling(Row& row)
@@ -916,7 +931,7 @@ bool PlotsWidget::beginSampling(Row& row)
     return true;
 }
 
-std::optional<QPointF> PlotsWidget::sampleAt(double x)
+std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x)
 {
     QElapsedTimer sampleTime;
     sampleTime.start();
@@ -932,7 +947,6 @@ std::optional<QPointF> PlotsWidget::sampleAt(double x)
     if (m_evaluator->stoppedForTimeLimit() || m_sampleTimeNs / 1000000 >= curveTimeLimitMs)
         return std::nullopt;
 
-    const bool inRange = x >= m_samplingRange.xMin && x <= m_samplingRange.xMax;
     const QString error = m_evaluator->error();
     if (error.isEmpty() && !result.isCollection() && !result.isSymbolic() && !result.isNan()
         && result.isDimensionless() && result.isReal()) {
@@ -940,13 +954,38 @@ std::optional<QPointF> PlotsWidget::sampleAt(double x)
             HNumber::Format::Scientific() + HNumber::Format::Precision(16));
         bool ok;
         const double converted = value.toDouble(&ok);
-        if (ok && std::isfinite(converted)) {
-            m_hasValue = m_hasValue || inRange;
-            return QPointF(x, converted);
-        }
+        if (ok && std::isfinite(converted))
+            return CachedSample{converted, {}, m_samplingPass};
     }
-    if (inRange && m_sampleError.isEmpty() && !error.isEmpty())
-        m_sampleError = QTextDocumentFragment::fromHtml(error).toPlainText();
+    return CachedSample{std::numeric_limits<double>::quiet_NaN(), error, m_samplingPass};
+}
+
+std::optional<QPointF> PlotsWidget::sampleAt(double x)
+{
+    QHash<double, CachedSample>& cache = m_expressions[m_rowIndex].cache;
+    auto sample = cache.find(x);
+    if (sample == cache.end()) {
+        const std::optional<CachedSample> value = evaluateAt(x);
+        if (!value)
+            return std::nullopt;
+        // Passes that keep restarting never prune, so drop older values here.
+        if (cache.size() >= maxCachedSamples) {
+            cache.removeIf([pass = m_samplingPass](QHash<double, CachedSample>::iterator entry) {
+                return entry->pass != pass;
+            });
+        }
+        sample = cache.insert(x, *value);
+    } else {
+        sample->pass = m_samplingPass;
+    }
+
+    const bool inRange = x >= m_samplingRange.xMin && x <= m_samplingRange.xMax;
+    if (std::isfinite(sample->y)) {
+        m_hasValue = m_hasValue || inRange;
+        return QPointF(x, sample->y);
+    }
+    if (inRange && m_sampleError.isEmpty() && !sample->error.isEmpty())
+        m_sampleError = QTextDocumentFragment::fromHtml(sample->error).toPlainText();
     return QPointF(x, std::numeric_limits<double>::quiet_NaN());
 }
 
@@ -1009,10 +1048,16 @@ void PlotsWidget::sampleNextBatch()
             continue;
 
         if (m_sampleIndex >= m_lastSampleIndex && m_pendingIntervals.isEmpty()) {
+            // Keep only the values this view used.
+            row.cache.removeIf([pass = m_samplingPass](QHash<double, CachedSample>::iterator entry) {
+                return entry->pass != pass;
+            });
             const QString noValues = m_sampleError.isEmpty()
                 ? tr("No finite real values in this range.") : m_sampleError;
             finishSampling(row, m_hasValue ? QString() : noValues);
         } else if (!sampleInterval()) {
+            // Start over next time, so the same view keeps the same result.
+            row.cache.clear();
             finishSampling(row, tr("This expression takes too long to plot."));
         }
     }
