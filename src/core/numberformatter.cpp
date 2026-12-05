@@ -179,12 +179,19 @@ QString formatTrigSymbolicDisplay(const Quantity& q, const HNumber& value)
     return formatCommonTrigRadical(value);
 }
 
-QString formatRationalDisplay(Quantity q)
+QString formatRationalDisplay(Quantity q, bool* showsExactExpression = nullptr)
 {
+    if (showsExactExpression)
+        *showsExactExpression = false;
     if (q.isNan())
         return QString();
+    // A typed unit that differs from the unit for calculations drops the
+    // exact form, which belongs to that unit.
+    DMath::showTypedUnit(&q, q.format());
 
     if (!q.exactExpression().isEmpty()) {
+        if (showsExactExpression)
+            *showsExactExpression = true;
         QString text = UnicodeChars::normalizeRootFunctionAliasesForDisplay(q.exactExpression());
         const QString unitName = q.unitName();
         if (!unitName.isEmpty() && !RegExpPatterns::integerOrFraction().match(text).hasMatch())
@@ -744,9 +751,10 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
             && format.base != Quantity::Format::Base::Octal
             && format.base != Quantity::Format::Base::Hexadecimal
             && format.mode != Quantity::Format::Mode::Sexagesimal) {
-        result = formatRationalDisplay(q);
+        bool showsExactExpression = false;
+        result = formatRationalDisplay(q, &showsExactExpression);
         if (info && !result.isEmpty())
-            info->showsExactExpression = !q.exactExpression().isEmpty();
+            info->showsExactExpression = showsExactExpression;
     }
 
     if (format.base == Quantity::Format::Base::Null) {
@@ -818,16 +826,18 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
 
     // Automatic prefix scaling comes before the notation: with it, scientific
     // results keep their prefix, as in 1.25e1 kW. Without it, they use the
-    // unprefixed unit, as they always did.
+    // unprefixed unit, as they always did, unless they show a typed unit.
     if (format.base == Quantity::Format::Base::Decimal
         && (format.mode == Quantity::Format::Mode::Scientific || activeResultFormat == 'e')
         && !runtimeAutoScaleUnitPrefixes())
     {
-        if (!q.hasUnit() && !q.isDimensionless()) {
-            q.cleanDimension();
-            Units::findUnit(q, false);
+        if (!DMath::showTypedUnit(&q, format)) {
+            if (!q.hasUnit() && !q.isDimensionless()) {
+                q.cleanDimension();
+                Units::findUnit(q, false);
+            }
+            useUnprefixedSiUnitForScientificDisplay(&q);
         }
-        useUnprefixedSiUnitForScientificDisplay(&q);
     }
 
     const bool useSexagesimalOutput =

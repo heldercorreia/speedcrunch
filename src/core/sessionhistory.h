@@ -40,6 +40,9 @@ struct EvaluationContext
     // with: 'y', 'n', or 0 when unknown (entries from older versions). It is
     // a display setting, so applying a context never changes it.
     char prefixScaling = 0;
+    // The result units setting of the stored lines (Settings::ResultUnits),
+    // or 0 when unknown. Also a display setting that is never applied.
+    char resultUnits = 0;
 
     static EvaluationContext fromSettings(const Settings& settings);
     void serialize(QJsonObject& json) const;

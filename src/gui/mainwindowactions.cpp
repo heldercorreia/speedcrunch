@@ -267,6 +267,20 @@ void MainWindowControls::createActions()
     actions.settingsAutoScaleUnitPrefixes = createKeyBindingAction(QStringLiteral("settingsAutoScaleUnitPrefixes"));
     actions.settingsAutoScaleUnitPrefixes->setObjectName(QStringLiteral("AutoScaleUnitPrefixesAction"));
     actions.settingsAutoScaleUnitPrefixes->setCheckable(true);
+    const auto createResultUnitsAction = [&](const char* id, const char* objectName,
+                                             Settings::ResultUnits mode) {
+        QAction* action = createKeyBindingAction(QString::fromLatin1(id));
+        action->setObjectName(QString::fromLatin1(objectName));
+        action->setCheckable(true);
+        action->setData(static_cast<int>(mode));
+        return action;
+    };
+    actions.settingsResultUnitsSi = createResultUnitsAction(
+        "settingsResultUnitsSi", "ResultUnitsSiAction", Settings::ResultUnitsSi);
+    actions.settingsResultUnitsTyped = createResultUnitsAction(
+        "settingsResultUnitsTyped", "ResultUnitsTypedAction", Settings::ResultUnitsTyped);
+    actions.settingsResultUnitsBoth = createResultUnitsAction(
+        "settingsResultUnitsBoth", "ResultUnitsBothAction", Settings::ResultUnitsBoth);
     actions.settingsResultFormatFixed = createKeyBindingAction(QStringLiteral("settingsResultFormatFixed"));
     actions.settingsResultFormatGeneral = createKeyBindingAction(QStringLiteral("settingsResultFormatGeneral"));
     actions.settingsResultFormatHexadecimal = createKeyBindingAction(QStringLiteral("settingsResultFormatHexadecimal"));
@@ -567,6 +581,11 @@ void MainWindowControls::createActionGroups()
         actions.settingsUnitNegativeExponentSuperscript);
     actionGroups.unitNegativeExponentStyle->addAction(
         actions.settingsUnitNegativeExponentFraction);
+
+    actionGroups.resultUnits = new QActionGroup(&m_window);
+    actionGroups.resultUnits->addAction(actions.settingsResultUnitsSi);
+    actionGroups.resultUnits->addAction(actions.settingsResultUnitsTyped);
+    actionGroups.resultUnits->addAction(actions.settingsResultUnitsBoth);
 }
 
 void MainWindow::setActionsText()
@@ -703,6 +722,9 @@ void MainWindow::setActionsText()
     m_controls->actions.settingsRemoveTrailingZeroes->setText(MainWindow::tr("Remove Trailing &Zeroes"));
     m_controls->actions.settingsAutoScaleUnitPrefixes->setText(
         MainWindow::tr("Automatically Scale SI &Prefixes"));
+    m_controls->actions.settingsResultUnitsSi->setText(MainWindow::tr("&SI"));
+    m_controls->actions.settingsResultUnitsTyped->setText(MainWindow::tr("As &Typed"));
+    m_controls->actions.settingsResultUnitsBoth->setText(MainWindow::tr("&Both"));
     m_controls->actions.settingsResultRoundingHalfAwayFromZero->setText(
         MainWindow::tr("Nearest, Half &Away (round)"));
     m_controls->actions.settingsResultRoundingHalfEven->setText(
@@ -1145,6 +1167,8 @@ void MainWindow::connectMenuActions()
             this, &MainWindow::setRemoveTrailingZeroesEnabled);
     connect(m_controls->actions.settingsAutoScaleUnitPrefixes, &QAction::toggled,
             this, &MainWindow::setAutoScaleUnitPrefixesEnabled);
+    connect(m_controls->actionGroups.resultUnits, &QActionGroup::triggered,
+            this, &MainWindow::setResultUnits);
 
     connect(m_controls->actions.settingsLanguage, SIGNAL(triggered()), SLOT(showLanguageChooserDialog()));
     connectToActiveWindow(m_controls->actions.settingsResetAll, &MainWindow::resetAllSettings);

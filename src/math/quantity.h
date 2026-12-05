@@ -124,6 +124,9 @@ public:
     // For Absent, Discarded and Unsupported; drops stored factors.
     void setTypedUnitState(TypedUnitState state);
     void copyTypedUnit(const Quantity& other);
+    // For a unit that a function picks on purpose, such as mol/L: it is
+    // shown in every result unit mode, and later steps build on it.
+    void setSemanticDisplayUnit(const CNumber& unit, const QString& name);
     void stripUnits();
     bool hasDimension() const;
     bool isDimensionless() const;
@@ -212,6 +215,12 @@ public:
     static bool complexMode;
 
     static QString format(const Quantity, Quantity::Format = Quantity::Format(), bool* approximate = nullptr);
+    // For display copies only. In the As typed and Both result unit modes,
+    // shows q in the unit it was typed in, unless its unit is an explicit
+    // target, a kept name or unknown to be safe. Then drops the typed unit,
+    // so no later step picks it again. True when q shows its typed unit.
+    // Does nothing in SI mode.
+    static bool showTypedUnit(Quantity* q, const Quantity::Format& format);
     static Quantity multiplyByUnit(const Quantity&, const Quantity& unit);
 
     // CONSTANTS

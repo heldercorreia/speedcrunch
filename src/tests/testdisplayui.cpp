@@ -48,6 +48,7 @@ private slots:
     void prefix_scaling_setting_updates_every_window();
     void saved_history_follows_prefix_scaling_setting();
     void legacy_history_keeps_only_conversion_target_units();
+    void history_follows_result_units_setting();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
@@ -618,6 +619,13 @@ QAction* prefixScalingAction(MainWindow& window)
     return window.findChild<QAction*>(QStringLiteral("AutoScaleUnitPrefixesAction"));
 }
 
+QAction* resultUnitsAction(MainWindow& window, char mode)
+{
+    const char* name = mode == Settings::ResultUnitsSi ? "ResultUnitsSiAction"
+        : mode == Settings::ResultUnitsTyped ? "ResultUnitsTypedAction" : "ResultUnitsBothAction";
+    return window.findChild<QAction*>(QString::fromLatin1(name));
+}
+
 bool evaluateInWindow(MainWindow& window, const QString& expression)
 {
     Editor* editor = window.findChild<Editor*>();
@@ -852,6 +860,71 @@ void TestDisplayUi::legacy_history_keeps_only_conversion_target_units()
     QVERIFY(plain.contains(resultText("1", "km²")));
     QVERIFY(plain.contains(unitText("10.8", "km·h⁻¹")));
     QVERIFY(plain.contains(resultText("5.002", "km")));
+}
+
+void TestDisplayUi::history_follows_result_units_setting()
+{
+    MainWindow first;
+    MainWindow second;
+    ResultDisplay* firstDisplay = first.findChild<ResultDisplay*>();
+    ResultDisplay* secondDisplay = second.findChild<ResultDisplay*>();
+    QVERIFY(firstDisplay && firstDisplay->session() && secondDisplay);
+    QAction* si = resultUnitsAction(first, Settings::ResultUnitsSi);
+    QAction* typed = resultUnitsAction(first, Settings::ResultUnitsTyped);
+    QAction* both = resultUnitsAction(first, Settings::ResultUnitsBoth);
+    QVERIFY(si && typed && both && prefixScalingAction(first));
+    prefixScalingAction(first)->setChecked(true);
+    si->trigger();
+    QCOMPARE(Settings::instance()->resultUnits, char(Settings::ResultUnitsSi));
+    QVERIFY(resultUnitsAction(second, Settings::ResultUnitsSi)->isChecked());
+
+    const Session* session = firstDisplay->session();
+    const int index = session->historySize();
+    QVERIFY(evaluateInWindow(first, QStringLiteral("2 km * 3 m")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("2 h * 3 min")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("2000 W -> W")));
+    QVERIFY(evaluateInWindow(second, QStringLiteral("5 minute")));
+    QCOMPARE(session->historySize(), index + 3);
+    const QStringList storedLines = session->historyEntryAtRef(index).renderedLines();
+    const QString siText = firstDisplay->toPlainText();
+    QVERIFY(siText.contains(resultText("6000", "m²")));
+    QVERIFY(siText.contains(resultText("2000", "W")));
+    QVERIFY(secondDisplay->toPlainText().contains(resultText("300", "s")));
+
+    // As typed shows the stored results again in the typed units, in every
+    // window. Nothing is evaluated again and nothing stored changes.
+    typed->trigger();
+    QVERIFY(resultUnitsAction(second, Settings::ResultUnitsTyped)->isChecked());
+    const QString typedText = firstDisplay->toPlainText();
+    QVERIFY(typedText.contains(resultText("6", "km·m")));
+    QVERIFY(typedText.contains(resultText("6", "h·min")));
+    QVERIFY(!typedText.contains(resultText("6000", "m²")));
+    QVERIFY(typedText.contains(resultText("2000", "W")));
+    QVERIFY(secondDisplay->toPlainText().contains(resultText("5", "min")));
+    QCOMPARE(session->historySize(), index + 3);
+    QCOMPARE(session->historyEntryAtRef(index).renderedLines(), storedLines);
+
+    // Both shows the typed unit first.
+    both->trigger();
+    QVERIFY(firstDisplay->toPlainText().contains(resultText("6", "km·m")));
+
+    // A saved session shows the current setting too.
+    QJsonObject saved;
+    session->serialize(saved);
+    si->trigger();
+    Session restored;
+    QVERIFY(restored.deSerialize(saved, false));
+    MenuTestResultDisplay restoredDisplay;
+    restoredDisplay.resize(640, 600);
+    restoredDisplay.setSession(&restored);
+    restoredDisplay.refresh();
+    QVERIFY(restoredDisplay.toPlainText().contains(resultText("6000", "m²")));
+    typed->trigger();
+    restoredDisplay.rerenderHistory();
+    QVERIFY(restoredDisplay.toPlainText().contains(resultText("6", "km·m")));
+
+    both->trigger();
+    QCOMPARE(Settings::instance()->resultUnits, char(Settings::ResultUnitsBoth));
 }
 
 void TestDisplayUi::numerical_integral_is_marked_and_copied()

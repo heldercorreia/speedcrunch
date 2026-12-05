@@ -1471,6 +1471,17 @@ void Quantity::copyTypedUnit(const Quantity& other)
     m_typedUnitState = other.m_typedUnitState;
 }
 
+void Quantity::setSemanticDisplayUnit(const CNumber& unit, const QString& name)
+{
+    setDisplayUnit(unit, name);
+    setUnitOrigin(UnitOrigin::Semantic);
+    UnitFactorList factors;
+    if (hasUnit() && TypedUnits::factorsForUnitName(name, &factors))
+        setTypedUnit(factors);
+    else
+        setTypedUnitState(TypedUnitState::Unsupported);
+}
+
 // A typed unit must have the dimension of its quantity. When code changes
 // the dimension, the typed unit no longer describes the value.
 void Quantity::dropStaleTypedUnit()
@@ -2004,19 +2015,30 @@ void Quantity::setProductTypedUnit(const Quantity& left, const Quantity& right, 
             setTypedUnitState(TypedUnitState::Unsupported);
             return;
         }
-    } else if (!hasUnit() && !isDimensionless() && factors.size() >= 2
-               && TypedUnits::allCoherentSi(factors))
+    } else if (!isDimensionless() && factors.size() >= 2 && TypedUnits::allCoherentSi(factors)
+               && !isUnitExplicit())
     {
-        Quantity canonical(*this);
-        canonical.cleanDimension();
-        const UnitId id = Units::canonicalUnitId(canonical.getDimensionByQuantity());
-        const UnitId typedId = id == UnitId::Kilogram ? UnitId::Gram : id;
-        const bool alreadyTyped = std::any_of(factors.cbegin(), factors.cend(),
-                                              [typedId](const UnitFactor& factor) {
-                                                  return factor.unit == typedId;
-                                              });
-        if (id != UnitId::Unknown && !alreadyTyped)
-            factors = {UnitFactor{id, PrefixId::Unknown, 1}};
+        // The unit that SI shows: the unit name, or the name an unnamed
+        // result gets.
+        QString shown = unitName();
+        if (!hasUnit()) {
+            Quantity canonical(*this);
+            canonical.cleanDimension();
+            Units::findUnit(canonical, false);
+            shown = canonical.unitName();
+        }
+        UnitFactorList named;
+        if (TypedUnits::factorsForUnitName(shown, &named) && named.size() == 1
+            && named.first().exponent == 1 && TypedUnits::isSiForm(named.first()))
+        {
+            const UnitId id = named.first().unit;
+            const bool alreadyTyped = std::any_of(factors.cbegin(), factors.cend(),
+                                                  [id](const UnitFactor& factor) {
+                                                      return factor.unit == id;
+                                                  });
+            if (!alreadyTyped)
+                factors = named;
+        }
     }
 
     // Limits apply after cancellation; past them the typed unit is dropped.
@@ -3204,6 +3226,48 @@ static bool displaysExactRational(const QString& displayed, const QString& expre
     return exact && number == fraction;
 }
 
+// Display order: an explicit target, a unit saved by an older version and a
+// kept name such as N·m (or an approved simplification such as A for V/Ω)
+// win in every mode. Then As typed and Both show the typed unit when it is
+// valid for the dimension. Otherwise the unit for calculations is shown.
+// Automatic SI prefixes and the notation come after this.
+bool DMath::showTypedUnit(Quantity* q, const Quantity::Format& format)
+{
+    if (q->m_typedUnitState != TypedUnitState::Present)
+        return false;
+    if (runtimeResultUnits() == Settings::ResultUnitsSi) {
+        q->setTypedUnitState(TypedUnitState::Absent);
+        return false;
+    }
+    const UnitFactorList factors = TypedUnits::normalized(q->m_typedUnit->factors());
+    q->setTypedUnitState(TypedUnitState::Absent);
+    // A unit typed only as unprefixed SI units shows as in SI mode, which
+    // also picks named units, readable prefixes and litres for it.
+    const bool siForm = std::all_of(factors.cbegin(), factors.cend(), TypedUnits::isSiForm);
+    if (siForm
+        || format.mode == Quantity::Format::Mode::Sexagesimal
+        || q->isUnitExplicit()
+        || q->unitOrigin() == UnitOrigin::Semantic
+        || factors.isEmpty()
+        || q->isDimensionless()
+        || !sameCleanDimension(TypedUnits::dimension(factors), q->m_dimension)
+        || (q->hasUnit() && Units::isAffineUnitName(q->unitName())))
+    {
+        return false;
+    }
+    const CNumber scale = TypedUnits::scale(factors);
+    if (scale.isNan() || scale.isZero())
+        return false;
+    const QString name = TypedUnits::displayName(
+        factors, runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
+    // The same unit stays as it is, so an exact form of the value is kept.
+    if (q->hasUnit() && q->unit() == scale && q->unitName() == name)
+        return true;
+    q->setDisplayUnit(scale, name);
+    q->setUnitOrigin(UnitOrigin::Typed);
+    return true;
+}
+
 QString DMath::format(Quantity q, Quantity::Format format, bool* approximate)
 {
     if (approximate)
@@ -3241,6 +3305,7 @@ QString DMath::format(Quantity q, Quantity::Format format, bool* approximate)
     const bool scalePrefixes = decimalOutput
         && format.mode != Quantity::Format::Mode::Sexagesimal
         && runtimeAutoScaleUnitPrefixes();
+    showTypedUnit(&q, format);
     if (!q.hasUnit() && !q.isDimensionless()) {
         q.cleanDimension();
         Units::findUnit(q, scalePrefixes);

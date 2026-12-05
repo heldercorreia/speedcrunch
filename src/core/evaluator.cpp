@@ -229,7 +229,7 @@ static bool s_tryParseMolarMassFormula(const QString& formulaText, Quantity* out
             + MathDsl::DivOp
             + QString(::unitSymbol(UnitId::Mole));
     }
-    mass.setDisplayUnit(gramsPerMole.numericValue(), gramsPerMoleSymbol);
+    mass.setSemanticDisplayUnit(gramsPerMole.numericValue(), gramsPerMoleSymbol);
     *outMass = mass;
     return true;
 }
@@ -8666,7 +8666,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         return CMath::nan();
                     }
                     Quantity massResult = amount * molarMass;
-                    massResult.setDisplayUnit(
+                    massResult.setSemanticDisplayUnit(
                         Units::gram().numericValue(),
                         QString(::unitSymbol(UnitId::Gram)));
                     pushStackValue(massResult);

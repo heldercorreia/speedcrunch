@@ -117,6 +117,14 @@ public:
         UnitNegativeExponentFraction = 'f'
     };
 
+    // Which unit results show: the SI form, the unit as typed, or the unit
+    // as typed with the SI form on another line.
+    enum ResultUnits : char {
+        ResultUnitsSi = 's',
+        ResultUnitsTyped = 't',
+        ResultUnitsBoth = 'b'
+    };
+
     enum ResultRoundingMode : char {
         ResultRoundingHalfAwayFromZero = 'a',
         ResultRoundingHalfEven = 'e',
@@ -186,6 +194,7 @@ public:
     char resultRoundingMode;
     char unitNegativeExponentStyle;
     bool autoScaleUnitPrefixes; // Pick readable SI prefixes for display only.
+    char resultUnits; // ResultUnits; display only.
     int secondaryResultPrecision; // Secondary precision.
     int tertiaryResultPrecision; // Tertiary precision.
     int quaternaryResultPrecision; // Extra line #3 precision.
@@ -339,6 +348,27 @@ inline void setRuntimeAutoScaleUnitPrefixes(bool enabled)
 inline bool runtimeAutoScaleUnitPrefixes()
 {
     return g_runtimeAutoScaleUnitPrefixes;
+}
+
+inline bool isValidResultUnits(char mode)
+{
+    return mode == Settings::ResultUnitsSi || mode == Settings::ResultUnitsTyped
+        || mode == Settings::ResultUnitsBoth;
+}
+
+// Which unit results show (Settings::ResultUnits). It changes display only,
+// never a value or the unit that calculations use.
+inline char g_runtimeResultUnits = Settings::ResultUnitsBoth;
+
+inline void setRuntimeResultUnits(char mode)
+{
+    if (isValidResultUnits(mode))
+        g_runtimeResultUnits = mode;
+}
+
+inline char runtimeResultUnits()
+{
+    return g_runtimeResultUnits;
 }
 
 inline bool isValidResultRoundingMode(char mode)

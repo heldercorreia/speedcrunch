@@ -2766,6 +2766,24 @@ const UnitDimension& Units::unitDimension(UnitId id)
     return dimensions.emplace(int(id), value.getDimensionByQuantity()).first->second;
 }
 
+CNumber Units::unitScale(UnitId id)
+{
+    return unitValue(id).numericValue();
+}
+
+CNumber Units::prefixScale(PrefixId prefix)
+{
+    for (const PrefixSpec& spec : s_siPrefixes()) {
+        if (spec.id == prefix)
+            return spec.value.numericValue();
+    }
+    for (const PrefixSpec& spec : s_binaryPrefixes()) {
+        if (spec.id == prefix)
+            return spec.value.numericValue();
+    }
+    return CNumber(1);
+}
+
 bool Units::isCalculationOnlyUnitName(const QString& unitName)
 {
     // A power such as ² keeps the identity of the unit, so km² counts as km.

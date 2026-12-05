@@ -4,6 +4,7 @@
 
 #include "math/hmath.h"
 #include "math/cmath.h"
+#include "core/settings.h"
 #include "core/units.h"
 #include "core/unitprovenance.h"
 #include "math/quantity.h"
@@ -134,6 +135,8 @@ void check_deser_typed(const char* file, int line, const char* msg, const char* 
 
 int main(int, char**)
 {
+    // The display strings below describe SI results.
+    setRuntimeResultUnits(Settings::ResultUnitsSi);
     /* Serialization tests */
     CHECK_SER(HNumber("3"), "{\"value\":\"3.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}");
 

@@ -9,6 +9,7 @@
 #include <QVarLengthArray>
 #include <QtGlobal>
 
+class CNumber;
 class QJsonArray;
 class QString;
 class Rational;
@@ -93,6 +94,9 @@ bool sameNormalized(const UnitFactorList& a, const UnitFactorList& b);
 // True when every factor is an SI unit, with any prefix.
 bool allCoherentSi(const UnitFactorList& factors);
 
+// True for an SI unit in its SI form: without a prefix, or kg for mass.
+bool isSiForm(const UnitFactor& factor);
+
 // The dimension of the typed unit. Empty for a dimensionless one.
 QMap<UnitQuantity, Rational> dimension(const UnitFactorList& factors);
 
@@ -103,6 +107,15 @@ bool factorsForUnitName(const QString& unitName, UnitFactorList* factors);
 // Plain text such as km·h⁻¹, in the stored order, with prefix and unit
 // symbols (or names for units without a symbol).
 QString text(const UnitFactorList& factors);
+
+// The name a result shows for a normalized typed unit: units with positive
+// exponents first, then the others, either as km·h⁻¹ (superscript style) or
+// as km/h (fraction style).
+QString displayName(const UnitFactorList& factors, bool superscriptStyle);
+
+// The exact scale of a typed unit in SI units: the product of the registry
+// scales of its units and prefixes, never taken from a value.
+CNumber scale(const UnitFactorList& factors);
 
 // Session form: [{"unit": "metre", "prefix": "kilo", "exp": 1}, ...], with
 // the stable registry names of units and prefixes.

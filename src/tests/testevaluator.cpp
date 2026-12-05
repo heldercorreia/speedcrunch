@@ -3520,6 +3520,191 @@ void test_units_typed_units()
     }
 }
 
+// The Result units setting: SI shows the unit used for calculations (the
+// same as before the setting), As typed and Both show the unit as typed.
+// Both adds an SI line, which the result line tests check.
+void test_units_result_units_modes()
+{
+    const auto format = [](const char* expression, char mode, bool scaling, char notation,
+                           bool* approximate = nullptr) {
+        setRuntimeResultUnits(mode);
+        setRuntimeAutoScaleUnitPrefixes(scaling);
+        eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+        const Quantity value = eval->evalUpdateAns();
+        QString result;
+        if (!eval->error().isEmpty()) {
+            result = eval->error();
+        } else {
+            NumberFormatter::ResultInfo info;
+            result = notation ? NumberFormatter::format(value, notation, -1, false, 0, &info)
+                              : NumberFormatter::format(value, 'g', -1, false, 0, &info);
+            if (approximate)
+                *approximate = info.approximate;
+        }
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        result.replace(QString::fromUtf8("−"), "-");
+        return result;
+    };
+    const auto check = [&](int line, const char* expression, char mode, bool scaling,
+                           char notation, const char* expected) {
+        ++eval_total_tests;
+        const QString result = format(expression, mode, scaling, notation);
+        if (result != QString::fromUtf8(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << expression << " (" << mode << ", "
+                 << (scaling ? "scaling" : "no scaling") << ")\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl
+                 << "\tExpected : " << expected << endl;
+        }
+    };
+    // Expected results in SI and As typed, with prefix scaling on and off.
+    // Both shows the As typed result first.
+    struct Row {
+        const char* expression;
+        const char* siOn;
+        const char* typedOn;
+        const char* siOff;
+        const char* typedOff;
+    };
+    const Row matrix[] = {
+        {"23324 km / h", u8"6478.88888888888888888889[m·s⁻¹]", u8"23324[km·h⁻¹]",
+         u8"6478.88888888888888888889[m·s⁻¹]", u8"23324[km·h⁻¹]"},
+        {"23324 km / 3 h", u8"2159.62962962962962962963[m·s⁻¹]", u8"7774.66666666666666666667[km·h⁻¹]",
+         u8"2159.62962962962962962963[m·s⁻¹]", u8"7774.66666666666666666667[km·h⁻¹]"},
+        {"10 km / 20 min", u8"8.33333333333333333333[m·s⁻¹]", u8"0.5[km·min⁻¹]",
+         u8"8.33333333333333333333[m·s⁻¹]", u8"0.5[km·min⁻¹]"},
+        {"100 km / 8 L", u8"12500000[m⁻²]", u8"12.5[km·L⁻¹]", u8"12500000[m⁻²]", u8"12.5[km·L⁻¹]"},
+        {"2 km * 3 m", u8"6000[m²]", u8"6[km·m]", u8"6000[m²]", u8"6[km·m]"},
+        {"2 h * 3 min", u8"1296000[s²]", u8"6[h·min]", u8"1296000[s²]", u8"6[h·min]"},
+        {"60 km / h * 30 min", "30[km]", "30[km]", "30000[m]", "30[km]"},
+        {"1 km / 1 m", "1000", "1000", "1000", "1000"},
+        {"1 mi / 1 h", "1[mph]", u8"1[mi·h⁻¹]", "1[mph]", u8"1[mi·h⁻¹]"},
+        {"1 km + 300 m", "1.3[km]", "1.3[km]", "1.3[km]", "1.3[km]"},
+        {"(2 km)^2", u8"4[km²]", u8"4[km²]", u8"4[km²]", u8"4[km²]"},
+        {"sqrt(4 km²)", "2[km]", "2[km]", "2[km]", "2[km]"},
+        {"1 km^(0.5)", "31.62277660168379331999[m^(1/2)]", "31.62277660168379331999[m^(1/2)]",
+         "31.62277660168379331999[m^(1/2)]", "31.62277660168379331999[m^(1/2)]"},
+        {"2 kΩ * 3 mA", "6[V]", "6[V]", "6[V]", "6[V]"},
+        {"1 mV / 1 Ω", "1[mA]", "1[mA]", "0.001[A]", "0.001[A]"},
+        {"2 N * 3 m", u8"6[N·m]", u8"6[N·m]", u8"6[N·m]", u8"6[N·m]"},
+        {"2 W * 3 s", u8"6[W·s]", u8"6[W·s]", u8"6[W·s]", u8"6[W·s]"},
+        {"2 Ω * 3 s", u8"6[Ω·s]", u8"6[Ω·s]", u8"6[Ω·s]", u8"6[Ω·s]"},
+        {"2 mol / 1 s", u8"2[s⁻¹·mol]", u8"2[s⁻¹·mol]", u8"2[s⁻¹·mol]", u8"2[s⁻¹·mol]"},
+        {"20 °C + 5 K", u8"25[°C]", u8"25[°C]", u8"25[°C]", u8"25[°C]"},
+    };
+    for (const Row& row : matrix) {
+        check(__LINE__, row.expression, Settings::ResultUnitsSi, true, 0, row.siOn);
+        check(__LINE__, row.expression, Settings::ResultUnitsTyped, true, 0, row.typedOn);
+        check(__LINE__, row.expression, Settings::ResultUnitsBoth, true, 0, row.typedOn);
+        check(__LINE__, row.expression, Settings::ResultUnitsSi, false, 0, row.siOff);
+        check(__LINE__, row.expression, Settings::ResultUnitsTyped, false, 0, row.typedOff);
+        check(__LINE__, row.expression, Settings::ResultUnitsBoth, false, 0, row.typedOff);
+    }
+
+    const char typed = Settings::ResultUnitsTyped;
+    // A unit typed only as unprefixed SI units shows as in SI mode, with its
+    // named units, readable prefixes and litres.
+    check(__LINE__, "0.1 [m]", typed, true, 0, "100[mm]");
+    check(__LINE__, "0.002 kg", typed, true, 0, "2[g]");
+    check(__LINE__, "0.002 m^3", typed, true, 0, "2[L]");
+    check(__LINE__, "1 [J] / 1 [W]", typed, true, 0, "1[s]");
+    // Results made only of SI units take the named unit that SI shows.
+    check(__LINE__, "6 [mJ] / 2 [W]", typed, true, 0, "3[ms]");
+    check(__LINE__, "2[kPa] * 3[cm^3]", typed, true, 0, "6[mJ]");
+    check(__LINE__, "299792458 [m/s] / 10 [MHz]", typed, true, 0, "29.9792458[m]");
+    // A unit that a function picks on purpose wins in every mode.
+    check(__LINE__, "molarity(3[mmol];2[mL])", typed, true, 0, "1.5[mol/L]");
+    // Other typed units are shown as typed, and cancel when they can.
+    check(__LINE__, "2 [W*h] / 4 [W]", typed, true, 0, "0.5[h]");
+    check(__LINE__, "36 kph * 2 h", typed, true, 0, "72[km]");
+    check(__LINE__, "5 kWh / 1 kW", typed, true, 0, "5[h]");
+    check(__LINE__, "5 minute", typed, true, 0, "5[min]");
+    check(__LINE__, "(5 V / 2 Ω) * 1 h", typed, true, 0, u8"2.5[A·h]");
+    check(__LINE__, "1 km / (1 h * 1 kg)", typed, true, 0, u8"1[km·h⁻¹·kg⁻¹]");
+    // Explicit targets are shown as written in every mode.
+    check(__LINE__, "2000 W -> W", typed, true, 0, "2000[W]");
+    check(__LINE__, "2 km -> m", typed, true, 0, "2000[m]");
+    check(__LINE__, "36 km/h -> m/s", typed, true, 0, u8"10[m·s⁻¹]");
+    // Discarded or unsupported typed units fall back to the SI form.
+    check(__LINE__, "1 km^10", typed, true, 0, u8"1[km¹⁰]");
+    check(__LINE__, "hypot(3 km; 4000 m)", typed, true, 0, "5[km]");
+    check(__LINE__, "30 ° * 2 km", typed, true, 0,
+          qPrintable(format("30 ° * 2 km", Settings::ResultUnitsSi, true, 0)));
+
+    // Notations and bases use the typed unit too. Scientific results keep a
+    // typed prefix also without automatic prefix scaling.
+    check(__LINE__, "0.5 km", typed, false, 'e', "5e-1[km]");
+    check(__LINE__, "0.5 km", Settings::ResultUnitsSi, false, 'e', "5e2[m]");
+    check(__LINE__, "23324 km / h", typed, true, 'e', u8"2.3324e4[km·h⁻¹]");
+    check(__LINE__, "100 km / 1 h", typed, true, 'h', u8"0x64[km·h⁻¹]");
+    check(__LINE__, "1 km / 3 h", typed, true, 'r', u8"1 / 3[km·h⁻¹]");
+
+    // Typed scales are exact, so exact values are never marked as rounded.
+    for (const char* expression : {"2 km * 3 m", "0.5 km", "2 h * 3 min", "100 km / 8 L"}) {
+        for (const char notation : {char(0), 'e'}) {
+            bool typedApproximate = true;
+            format(expression, typed, false, notation, &typedApproximate);
+            ++eval_total_tests;
+            if (typedApproximate) {
+                ++eval_failed_tests;
+                ++eval_new_failed_tests;
+                cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression
+                     << " (typed unit marked as rounded)\t[NEW]" << endl;
+            }
+        }
+    }
+
+    // Fraction style for negative exponents.
+    setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentFraction);
+    check(__LINE__, "23324 km / h", typed, true, 0, "23324[km/h]");
+    check(__LINE__, "1 km / (1 h * 1 kg)", typed, true, 0, u8"1[km/(h·kg)]");
+    check(__LINE__, "2 km * 3 m", typed, true, 0, u8"6[km·m]");
+    check(__LINE__, "1 / (10 [ms])", typed, true, 0, u8"0.1[ms⁻¹]");
+    setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentSuperscript);
+
+    // The result units setting never changes a calculation: the saved
+    // state, numval and a later step are the same in all six combinations.
+    for (const char* expression : {"23324 km / h", "2 km * 3 m", "60 km / h * 30 min", "1 mi / 1 h",
+                                   "1 km + 300 m", "sqrt(4 km²)", "2 kΩ * 3 mA", "1 mV / 1 Ω",
+                                   "2 N * 3 m", "20 °C + 5 K", "2000 W -> W", "36 kph * 2 h",
+                                   "1 km^10", "round(1.26 km; 1)", "2 [W*h] / 4 [W]"}) {
+        QStringList states;
+        for (const char mode : {char(Settings::ResultUnitsSi), char(Settings::ResultUnitsTyped),
+                                char(Settings::ResultUnitsBoth)}) {
+            for (const bool scaling : {true, false}) {
+                setRuntimeResultUnits(mode);
+                setRuntimeAutoScaleUnitPrefixes(scaling);
+                eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+                QJsonObject json;
+                eval->evalUpdateAns().serialize(json);
+                QString state = QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
+                eval->setExpression(QStringLiteral("numval(ans)"));
+                state += QStringLiteral(" | ") + CMath::format(eval->evalNoAssign().numericValue(),
+                                                              CNumber::Format::Fixed());
+                eval->setExpression(QStringLiteral("ans * 2 h"));
+                QJsonObject laterJson;
+                eval->evalNoAssign().serialize(laterJson);
+                state += QStringLiteral(" | ")
+                    + QString::fromUtf8(QJsonDocument(laterJson).toJson(QJsonDocument::Compact));
+                states << state;
+            }
+        }
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        const qsizetype combinations = states.size();
+        const qsizetype duplicates = states.removeDuplicates();
+        ++eval_total_tests;
+        if (duplicates != combinations - 1) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression
+                 << " (state depends on a display setting)\t[NEW]" << endl;
+        }
+    }
+}
+
 void test_units_automatic_prefix_scaling()
 {
     // Shows expression with a notation, a precision (-1: automatic) and the
@@ -4494,6 +4679,7 @@ void test_units()
     test_units_powers_keep_units();
     test_units_automatic_prefix_scaling();
     test_units_typed_units();
+    test_units_result_units_modes();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
@@ -16337,6 +16523,10 @@ int main(int argc, char* argv[])
     settings->imaginaryUnit = 'i';
     settings->resultRoundingMode = Settings::ResultRoundingHalfAwayFromZero;
     setRuntimeResultRoundingMode(settings->resultRoundingMode);
+    // The display checks describe SI results, which are the same as before
+    // the result units setting. The As typed and Both checks set their mode.
+    settings->resultUnits = Settings::ResultUnitsSi;
+    setRuntimeResultUnits(settings->resultUnits);
     CMath::setImaginaryUnitSymbol(QLatin1Char('i'));
     DMath::complexMode = false;
 

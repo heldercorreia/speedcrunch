@@ -418,6 +418,11 @@ public:
     static UnitId canonicalUnitId(const UnitDimension& dimension);
     // The dimension of one built-in unit, without a prefix.
     static const UnitDimension& unitDimension(UnitId id);
+    // The exact scale of one built-in unit in SI units, without a prefix.
+    // Affine units give 1.
+    static CNumber unitScale(UnitId id);
+    // The scale of a prefix, such as 1000 for kilo, or 1 for Unknown.
+    static CNumber prefixScale(PrefixId prefix);
     // Names and membership checks do not construct unit quantities.
     static const QStringList& builtInUnitIdentifiers();
     static const QStringList& builtInUnitCompletionIdentifiers();

@@ -5,12 +5,14 @@
 
 #include "core/mathdsl.h"
 #include "core/units.h"
+#include "math/cmath.h"
 #include "math/rational.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
+#include <QStringList>
 
 #include <cstdlib>
 #include <limits>
@@ -170,46 +172,68 @@ int prefixRank(PrefixId prefix)
     return 0;
 }
 
-// Units of one family cancel each other: lengths, areas and volumes, times,
-// masses, currents, kelvin temperatures, amounts and luminous intensities.
-bool sameFamily(UnitId a, UnitId b)
+// Units of one family cancel each other: lengths, areas and volumes, times
+// (also as a reciprocal, such as Hz = s⁻¹), masses, currents, kelvin
+// temperatures, amounts and luminous intensities. A family is one base
+// quantity with one power of it; the orientation is the sign of that power
+// in the factor, so s and Hz⁻¹ point the same way and s and Hz the other.
+bool familyOf(const UnitFactor& factor, UnitQuantity* quantity, int* power, int* orientation)
 {
-    const UnitDimension& dimension = Units::unitDimension(a);
-    if (dimension.size() != 1 || dimension != Units::unitDimension(b))
+    const UnitDimension& dimension = Units::unitDimension(factor.unit);
+    if (dimension.size() != 1)
         return false;
-    const UnitQuantity quantity = dimension.firstKey();
     const Rational exponent = dimension.first();
-    if (quantity == UnitQuantity::Length)
-        return exponent == Rational(1) || exponent == Rational(2) || exponent == Rational(3);
-    if (exponent != Rational(1))
+    if (exponent.denominator() != 1 || exponent.numerator() == 0)
         return false;
-    switch (quantity) {
+    const int value = exponent.numerator();
+    *quantity = dimension.firstKey();
+    *power = std::abs(value);
+    switch (*quantity) {
+    case UnitQuantity::Length:
+        if (value < 1 || value > 3)
+            return false;
+        break;
     case UnitQuantity::Time:
+        if (*power != 1)
+            return false;
+        break;
     case UnitQuantity::Mass:
     case UnitQuantity::ElectricCurrent:
     case UnitQuantity::ThermodynamicTemperature:
     case UnitQuantity::AmountOfSubstance:
     case UnitQuantity::LuminousIntensity:
-        return true;
+        if (value != 1)
+            return false;
+        break;
     default:
         return false;
     }
+    *orientation = (value < 0) == (factor.exponent < 0) ? 1 : -1;
+    return true;
 }
 
-// 1 for factors that combine (same unit and prefix), 2 for the same unit
-// with another prefix, 3 for units of one family, and 0 otherwise.
+// 1 when two factors combine (same unit and prefix), 2 when they cancel as
+// the same unit with another prefix, 3 when they cancel as one family, and 0
+// when they do not cancel.
 int cancelLevel(const UnitFactor& a, const UnitFactor& b)
 {
-    if (sameUnitAndPrefix(a, b))
-        return 1;
-    if (a.unit == b.unit)
-        return 2;
-    return sameFamily(a.unit, b.unit) ? 3 : 0;
-}
-
-bool oppositeSigns(const UnitFactor& a, const UnitFactor& b)
-{
-    return (a.exponent < 0) != (b.exponent < 0);
+    if (a.unit == b.unit) {
+        if ((a.exponent < 0) == (b.exponent < 0))
+            return 0;
+        return a.prefix == b.prefix ? 1 : 2;
+    }
+    UnitQuantity quantityA = UnitQuantity::Unspecified;
+    UnitQuantity quantityB = UnitQuantity::Unspecified;
+    int powerA = 0;
+    int powerB = 0;
+    int orientationA = 0;
+    int orientationB = 0;
+    if (!familyOf(a, &quantityA, &powerA, &orientationA)
+        || !familyOf(b, &quantityB, &powerB, &orientationB))
+    {
+        return 0;
+    }
+    return quantityA == quantityB && powerA == powerB && orientationA != orientationB ? 3 : 0;
 }
 
 // An order for factors that never depends on where they were typed.
@@ -229,8 +253,7 @@ bool decomposeOne(UnitFactorList& list)
         bool helps = false;
         for (const UnitFactor& part : parts) {
             for (qsizetype k = 0; k < list.size() && !helps; ++k) {
-                helps = k != c && oppositeSigns(part, list.at(k))
-                    && cancelLevel(part, list.at(k)) != 0;
+                helps = k != c && cancelLevel(part, list.at(k)) != 0;
             }
         }
         if (!helps)
@@ -269,8 +292,6 @@ bool cancelOne(UnitFactorList& list)
         for (qsizetype j = i + 1; j < list.size(); ++j) {
             const UnitFactor& a = list.at(i);
             const UnitFactor& b = list.at(j);
-            if (!oppositeSigns(a, b))
-                continue;
             const int level = cancelLevel(a, b);
             if (level == 0)
                 continue;
@@ -422,6 +443,14 @@ bool sameNormalized(const UnitFactorList& a, const UnitFactorList& b)
     return true;
 }
 
+bool isSiForm(const UnitFactor& factor)
+{
+    if (!isCoherentSiUnit(factor.unit))
+        return false;
+    return factor.unit == UnitId::Gram ? factor.prefix == PrefixId::Kilo
+                                       : factor.prefix == PrefixId::Unknown;
+}
+
 bool allCoherentSi(const UnitFactorList& factors)
 {
     for (const UnitFactor& factor : factors) {
@@ -494,24 +523,72 @@ bool factorsForUnitName(const QString& unitName, UnitFactorList* factors)
     return ok && !factors->isEmpty();
 }
 
-QString text(const UnitFactorList& factors)
+namespace {
+
+QString factorText(UnitId unit, PrefixId prefix, int exponent)
 {
     QString result;
-    for (const UnitFactor& factor : factors) {
-        if (!result.isEmpty())
-            result += MathDsl::MulDotOp;
-        const QString symbol = unitSymbol(factor.unit);
-        if (factor.prefix != PrefixId::Unknown)
-            result += prefixSymbol(factor.prefix);
-        result += symbol.isEmpty() ? ::unitName(factor.unit) : symbol;
-        if (factor.exponent != 1) {
-            if (factor.exponent < 0)
-                result += MathDsl::PowNeg;
-            for (const QChar digit : QString::number(std::abs(factor.exponent)))
-                result += MathDsl::asciiDigitToSuperscript(digit);
-        }
+    const QString symbol = unitSymbol(unit);
+    if (prefix != PrefixId::Unknown)
+        result += prefixSymbol(prefix);
+    result += symbol.isEmpty() ? ::unitName(unit) : symbol;
+    if (exponent != 1) {
+        if (exponent < 0)
+            result += MathDsl::PowNeg;
+        for (const QChar digit : QString::number(std::abs(exponent)))
+            result += MathDsl::asciiDigitToSuperscript(digit);
     }
     return result;
+}
+
+} // namespace
+
+QString text(const UnitFactorList& factors)
+{
+    QStringList parts;
+    for (const UnitFactor& factor : factors)
+        parts << factorText(factor.unit, factor.prefix, factor.exponent);
+    return parts.join(MathDsl::MulDotOp);
+}
+
+QString displayName(const UnitFactorList& factors, bool superscriptStyle)
+{
+    QStringList numerator;
+    QStringList denominator;
+    QStringList inverse;
+    for (const UnitFactor& factor : factors) {
+        if (factor.exponent > 0) {
+            numerator << factorText(factor.unit, factor.prefix, factor.exponent);
+        } else {
+            denominator << factorText(factor.unit, factor.prefix, -factor.exponent);
+            inverse << factorText(factor.unit, factor.prefix, factor.exponent);
+        }
+    }
+    // Units with only negative exponents keep the exponent form, as s⁻¹.
+    if (superscriptStyle || numerator.isEmpty())
+        return (numerator + inverse).join(MathDsl::MulDotOp);
+    if (denominator.isEmpty())
+        return numerator.join(MathDsl::MulDotOp);
+    QString result = numerator.join(MathDsl::MulDotOp) + MathDsl::DivOp;
+    if (denominator.size() > 1)
+        result += MathDsl::GroupStart + denominator.join(MathDsl::MulDotOp) + MathDsl::GroupEnd;
+    else
+        result += denominator.first();
+    return result;
+}
+
+CNumber scale(const UnitFactorList& factors)
+{
+    // Whole exponents of at most 9, so plain products keep the scale exact.
+    CNumber numerator(1);
+    CNumber denominator(1);
+    for (const UnitFactor& factor : factors) {
+        const CNumber base = Units::unitScale(factor.unit) * Units::prefixScale(factor.prefix);
+        CNumber& side = factor.exponent < 0 ? denominator : numerator;
+        for (int i = 0; i < std::abs(factor.exponent); ++i)
+            side *= base;
+    }
+    return numerator / denominator;
 }
 
 QJsonArray toJson(const UnitFactorList& factors)

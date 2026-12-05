@@ -2201,6 +2201,9 @@ void MainWindow::applySettings(bool initializing)
     checkInitialImaginaryUnit();
     m_controls->actions.settingsRemoveTrailingZeroes->setChecked(m_settings->removeTrailingZeroes);
     m_controls->actions.settingsAutoScaleUnitPrefixes->setChecked(m_settings->autoScaleUnitPrefixes);
+    for (QAction* action : m_controls->actionGroups.resultUnits->actions())
+        action->setChecked(action->data().toInt() == m_settings->resultUnits);
+    setRuntimeResultUnits(m_settings->resultUnits);
     switch (m_settings->resultRoundingMode) {
     case Settings::ResultRoundingHalfEven:
         m_controls->actions.settingsResultRoundingHalfEven->setChecked(true);
@@ -7218,6 +7221,32 @@ void MainWindow::setAutoScaleUnitPrefixesEnabled(bool enabled)
             continue;
         const QSignalBlocker blocker(window->m_controls->actions.settingsAutoScaleUnitPrefixes);
         window->m_controls->actions.settingsAutoScaleUnitPrefixes->setChecked(enabled);
+        for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
+            display->rerenderHistory();
+        for (Editor* editor : window->findChildren<Editor*>())
+            editor->refreshAutoCalc();
+    }
+}
+
+void MainWindow::setResultUnits(QAction* action)
+{
+    // Like the prefix setting, this only changes how results look. The
+    // history shows its stored results again; nothing is evaluated again.
+    const char mode = char(action->data().toInt());
+    if (!isValidResultUnits(mode))
+        return;
+    m_settings->resultUnits = mode;
+    setRuntimeResultUnits(mode);
+    QList<QPointer<MainWindow>> windows = allMainWindows();
+    if (!windows.contains(QPointer<MainWindow>(this)))
+        windows.append(QPointer<MainWindow>(this));
+    for (const QPointer<MainWindow>& window : windows) {
+        if (!window)
+            continue;
+        for (QAction* windowAction : window->m_controls->actionGroups.resultUnits->actions()) {
+            const QSignalBlocker blocker(windowAction);
+            windowAction->setChecked(windowAction->data().toInt() == mode);
+        }
         for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
             display->rerenderHistory();
         for (Editor* editor : window->findChildren<Editor*>())

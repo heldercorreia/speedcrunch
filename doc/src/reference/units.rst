@@ -122,6 +122,51 @@ In :menuselection:`Settings... --> Results --> Format`, the
 
 This is a display preference only; numeric values and dimensions are unchanged.
 
+.. _result-units:
+
+Result Units
+------------
+
+In :menuselection:`Settings... --> Results --> Format`, the
+``Result units`` setting chooses the unit that results show:
+
+* ``SI``: the unit used for calculations, as in earlier versions. For example,
+  ``23324[km] / [h]`` shows as ``6478.89 m⋅s⁻¹``.
+* ``As typed``: the units that you typed. ``23324[km] / [h]`` shows as
+  ``23324 km⋅h⁻¹``, ``2[km] * 3[m]`` as ``6 km⋅m`` and ``2[h] * 3[min]`` as
+  ``6 h⋅min``.
+* ``Both`` (default): like ``As typed``.
+
+These rules apply to ``As typed`` and ``Both``:
+
+* Units of the same kind cancel, whatever their order: ``60[km] / [h] *
+  30[min]`` shows as ``30 km``, and ``[km] * [m] / [cm]`` as ``100 km``.
+  Registered units such as kph, mph, kn and kWh are split only to cancel:
+  ``36[kph] * 2[h]`` shows as ``72 km``.
+* A unit that you did not type is never chosen: ``36[km] / [h]`` shows as
+  ``36 km⋅h⁻¹``, never as ``36 kph``.
+* Some units win in every mode: an explicit conversion target such as
+  ``-> [km/h]``, a kept name such as ``N⋅m`` or ``W⋅s``, an approved
+  simplification such as ``A`` for ``[V] / [ohm]`` or ``V`` for ``[kΩ] *
+  [mA]``, a unit that a function picks, such as ``mol/L``, and temperatures in
+  °C or °F and angles.
+* A unit typed only as SI units without a prefix shows as in ``SI``, with its
+  named units and readable prefixes: ``0.1[m]`` shows as ``100 mm`` and
+  ``1[J] / 1[W]`` as ``1 s``. A result made only of SI units with prefixes
+  shows the named SI unit when there is one: ``6[mJ] / 2[W]`` shows as
+  ``3 ms``.
+* Automatic SI prefixes and the notation still apply after this. A single
+  typed unit such as ``km`` can take another prefix when the number is too
+  large or small; a unit made of several units keeps its prefixes.
+* A typed unit of more than four units, or with an exponent past 9, shows as
+  in ``SI``, and so do user units and powers that are not whole, such as
+  ``(1[km])^0.5``.
+
+The setting changes the display only: :func:`numval`, :func:`round` and later
+calculations are the same in every mode.
+
+.. versionadded:: 1.2
+
 
 Authored Units
 --------------
@@ -152,7 +197,8 @@ particular time unit display.
 A unit you type is the unit SpeedCrunch uses for later calculations, such as
 :func:`numval` and :func:`round`. ``0.5[km]`` shows as ``500 m``, but its
 numerical value stays ``0.5``. A new unit built from two units, such as
-``23324[km] / [h]``, uses SI units.
+``23324[km] / [h]``, uses SI units for calculations; see
+:ref:`result-units` for how it is shown.
 
 A whole power of a typed unit keeps that unit: ``(2[km])^2`` is ``4 km²`` and
 ``sqrt(4[km²])`` is ``2 km``. Other powers, such as ``(1[km])^0.5``, use SI

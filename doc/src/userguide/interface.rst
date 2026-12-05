@@ -1042,6 +1042,15 @@ They control result output and post-evaluation behavior.
     See :ref:`unit-display-policy` for the rules.
 
     .. versionadded:: 1.2
+* :guilabel:`Result units`
+    Choose the unit that results show: :guilabel:`SI` for the unit used for
+    calculations, :guilabel:`As typed` for the units that you typed, such as
+    ``23324 km⋅h⁻¹`` for ``23324[km] / [h]``, or :guilabel:`Both`, the
+    default. It changes only the display, never a value or later
+    calculations. Changing it shows the displayed history and editor previews
+    again. See :ref:`result-units` for the rules.
+
+    .. versionadded:: 1.2
 * :guilabel:`Copy new results automatically`
     Automatically copy each newly evaluated result to the clipboard.
 * :guilabel:`Skip clear history confirmation`

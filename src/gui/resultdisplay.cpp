@@ -478,10 +478,16 @@ QStringList storedOrCurrentHistoryLines(const HistoryEntry& entry, const Evaluat
         return stored;
     }
     const char prefixScaling = runtimeAutoScaleUnitPrefixes() ? 'y' : 'n';
-    if (entry.contextRef().prefixScaling == prefixScaling)
+    const char resultUnits = runtimeResultUnits();
+    if (entry.contextRef().prefixScaling == prefixScaling
+        && entry.contextRef().resultUnits == resultUnits)
+    {
         return stored;
+    }
 
-    const int key = prefixScaling == 'y' ? 1 : 0;
+    const int resultUnitsKey = resultUnits == Settings::ResultUnitsSi ? 0
+        : resultUnits == Settings::ResultUnitsTyped ? 1 : 2;
+    const int key = (prefixScaling == 'y' ? 1 : 0) + 2 * resultUnitsKey;
     QStringList lines;
     if (entry.cachedDisplayLines(key, &lines))
         return lines;

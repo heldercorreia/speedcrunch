@@ -121,6 +121,9 @@ public:
         QAction* settingsResultRoundingHalfAwayFromZero;
         QAction* settingsRemoveTrailingZeroes;
         QAction* settingsAutoScaleUnitPrefixes;
+        QAction* settingsResultUnitsSi;
+        QAction* settingsResultUnitsTyped;
+        QAction* settingsResultUnitsBoth;
         QAction* settingsResultRoundingHalfEven;
         QAction* settingsResultRoundingTowardZero;
         QAction* settingsResultRoundingTowardPositiveInfinity;
@@ -257,6 +260,7 @@ public:
         QActionGroup* keypad;
         QActionGroup* keypadZoom;
         QActionGroup* unitNegativeExponentStyle;
+        QActionGroup* resultUnits;
     } actionGroups{};
 
     struct {

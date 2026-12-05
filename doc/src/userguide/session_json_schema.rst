@@ -175,6 +175,14 @@ Schema
            },
            "pfx": {
              "type": "boolean"
+           },
+           "rus": {
+             "type": "string",
+             "enum": [
+               "s",
+               "t",
+               "b"
+             ]
            }
          }
        },
@@ -467,9 +475,11 @@ Notes
   whole number from -9 to 9, more than four units, or another dimension than
   the quantity is read as ``unsupported``; the quantity itself is still read.
 * ``pfx`` in an evaluation context records whether automatic SI prefix
-  scaling was on when the history entry's lines were saved. When it differs
-  from the current setting, or is missing, SpeedCrunch shows the stored result
-  again with the current setting. The saved lines and result do not change.
+  scaling was on when the history entry's lines were saved, and ``rus`` the
+  result units setting: ``s`` for SI, ``t`` for as typed and ``b`` for both.
+  When either differs from the current setting, or is missing, SpeedCrunch
+  shows the stored result again with the current settings. The saved lines
+  and result do not change.
 * ``variables``, ``functions``, and ``units`` store session-local user
   definitions. Definitions from global startup user definitions are stored in
   ``globals`` instead.

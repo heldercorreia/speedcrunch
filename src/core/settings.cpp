@@ -248,6 +248,7 @@ Settings::Settings()
     removeTrailingZeroes = false;
     unitNegativeExponentStyle = UnitNegativeExponentSuperscript;
     autoScaleUnitPrefixes = true;
+    resultUnits = ResultUnitsBoth;
     tertiaryResultPrecision = -1;
     quaternaryResultPrecision = -1;
     quinaryResultPrecision = -1;
@@ -274,6 +275,7 @@ Settings::Settings()
 
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
     setRuntimeAutoScaleUnitPrefixes(autoScaleUnitPrefixes);
+    setRuntimeResultUnits(resultUnits);
     setRuntimeResultRoundingMode(resultRoundingMode);
 }
 
@@ -491,6 +493,11 @@ void Settings::load()
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
     autoScaleUnitPrefixes = settings->value(key + QLatin1String("AutoScaleUnitPrefixes"), true).toBool();
     setRuntimeAutoScaleUnitPrefixes(autoScaleUnitPrefixes);
+    const QString resultUnitsText = settings->value(key + QLatin1String("ResultUnits"),
+                                                    QString(QLatin1Char(ResultUnitsBoth))).toString();
+    resultUnits = resultUnitsText.size() == 1 && isValidResultUnits(resultUnitsText.at(0).toLatin1())
+        ? resultUnitsText.at(0).toLatin1() : char(ResultUnitsBoth);
+    setRuntimeResultUnits(resultUnits);
     tertiaryResultPrecision = settings->value(key + QLatin1String("TertiaryPrecision"), -1).toInt();
     quaternaryResultPrecision = settings->value(key + QLatin1String("QuaternaryPrecision"), -1).toInt();
     quinaryResultPrecision = settings->value(key + QLatin1String("QuinaryPrecision"), -1).toInt();
@@ -735,6 +742,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("UnitNegativeExponentStyle"),
         QString(QChar(unitNegativeExponentStyle)));
     settings->setValue(key + QLatin1String("AutoScaleUnitPrefixes"), autoScaleUnitPrefixes);
+    settings->setValue(key + QLatin1String("ResultUnits"), QString(QLatin1Char(resultUnits)));
     settings->setValue(key + QLatin1String("SecondaryPrecision"), secondaryResultPrecision);
     settings->setValue(key + QLatin1String("TertiaryPrecision"), tertiaryResultPrecision);
     settings->setValue(key + QLatin1String("QuaternaryPrecision"), quaternaryResultPrecision);

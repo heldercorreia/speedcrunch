@@ -101,7 +101,8 @@
           "minLength": 1,
           "maxLength": 1
         },
-        "pfx": { "type": "boolean" }
+        "pfx": { "type": "boolean" },
+        "rus": { "type": "string", "enum": ["s", "t", "b"] }
       }
     },
     "resultLineContext": {
@@ -286,6 +287,8 @@ inline constexpr const char* UnitExponentStyle = "uxp";
 inline constexpr const char* Rounding = "rnd";
 // Whether automatic SI prefix scaling was on when the lines were rendered.
 inline constexpr const char* PrefixScaling = "pfx";
+// The result units setting (s, t or b) when the lines were rendered.
+inline constexpr const char* ResultUnits = "rus";
 
 namespace Line {
 inline constexpr const char* Notation = "ntn";

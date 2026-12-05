@@ -476,7 +476,10 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         toggle(m_controls->actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
                tr("Remove trailing zeroes"), true),
         toggle(m_controls->actions.settingsAutoScaleUnitPrefixes, &Settings::autoScaleUnitPrefixes,
-               tr("Automatically scale SI prefixes"), true)
+               tr("Automatically scale SI prefixes"), true),
+        dataChoice(QStringLiteral("resultUnits"), tr("Result units"),
+                   m_controls->actionGroups.resultUnits->actions(),
+                   [this]() { return int(m_settings->resultUnits); })
     }};
     formatPage.id = QStringLiteral("format");
     formatPage.widgetFirst = true;

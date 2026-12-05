@@ -2056,7 +2056,7 @@ Quantity function_molarity(Function* f, const Function::ArgumentList& args)
         QString(::unitSymbol(UnitId::Mole))
         + MathDsl::DivOp
         + QString(::unitSymbol(UnitId::Litre));
-    concentration.setDisplayUnit(molPerLitre.numericValue(), molPerLitreSymbol);
+    concentration.setSemanticDisplayUnit(molPerLitre.numericValue(), molPerLitreSymbol);
     return concentration;
 }
 
