@@ -3028,7 +3028,7 @@ void test_units_display_prefix_never_reaches_calculations()
     CHECK_EVAL_FORMAT("displayPrefixPower * 1", "2[kW]");
     eval->unsetVariable(QStringLiteral("displayPrefixPower"));
 
-    // Scientific notation keeps the unprefixed unit; other notations scale.
+    // Prefix scaling comes before every decimal notation; hex never scales.
     const auto checkNotation = [](const char* expression, char notation, const char* expected) {
         ++eval_total_tests;
         eval->setExpression(QString::fromUtf8(expression));
@@ -3044,11 +3044,11 @@ void test_units_display_prefix_never_reaches_calculations()
                  << "\tExpected : " << expected << endl;
         }
     };
-    checkNotation("2000 W", 'e', "2e3[W]");
+    checkNotation("2000 W", 'e', "2e0[kW]");
     checkNotation("2000 W", 'n', "2e0[kW]");
     checkNotation("2000 W", 'f', "2[kW]");
-    checkNotation("2000 W", 'h', "0x2[kW]");
-    checkNotation("1 W * 2000", 'e', "2e3[W]");
+    checkNotation("2000 W", 'h', "0x7D0[W]");
+    checkNotation("1 W * 2000", 'e', "2e0[kW]");
     checkNotation("2000 W -> W", 'n', "2e3[W]");
 
     // Sessions keep the mark of an explicit target. Older sessions have no
@@ -3223,11 +3223,11 @@ void test_units_powers_keep_units()
 
     // A prefix on m² or m³ scales by its power, so the display never picks
     // one linearly (this showed 3 Mm² before).
-    CHECK_EVAL_FORMAT("(1 km -> m)^2", u8"1000000[m²]");
+    CHECK_EVAL_FORMAT("(1 km -> m)^2", u8"1[km²]");
     CHECK_EVAL_FORMAT("(1000 m -> m)^3", u8"1000000000[m³]");
     CHECK_EVAL("numval(3 * (1000000 m^2 -> m^2))", "3000000");
     CHECK_EVAL_FORMAT("3 * (1000000 m^2 -> m^2)", u8"3000000[(m²)]");
-    CHECK_EVAL_FORMAT("1000000 [square_metre]", u8"1000000[m²]");
+    CHECK_EVAL_FORMAT("1000000 [square_metre]", u8"1[km²]");
 
     // A power makes a new unit, so it drops the explicit mark; different
     // explicit targets in hypot give no common unit.
@@ -3246,7 +3246,7 @@ void test_units_powers_keep_units()
     const QString first = NumberFormatter::format(power);
     const QString second = NumberFormatter::format(power);
     const QString scientific = NumberFormatter::format(power, 'e');
-    if (first != second || first != QStringLiteral("2[kW]") || scientific != QStringLiteral("2e3[W]")
+    if (first != second || first != QStringLiteral("2[kW]") || scientific != QStringLiteral("2e0[kW]")
         || power.unitName() != QStringLiteral("watt") || power.unit() != CNumber(1)
         || power.numericValue() != CNumber(2000))
     {
@@ -3257,6 +3257,126 @@ void test_units_powers_keep_units()
              << " / " << qPrintable(scientific) << endl
              << "\tUnit    : " << qPrintable(power.unitName()) << endl;
     }
+}
+
+void test_units_automatic_prefix_scaling()
+{
+    // Shows expression with a notation, a precision (-1: automatic) and the
+    // automatic prefix setting.
+    const auto check = [](int line, const char* expression, char notation, int precision,
+                          bool scalePrefixes, const char* expected) {
+        ++eval_total_tests;
+        setRuntimeAutoScaleUnitPrefixes(scalePrefixes);
+        eval->setExpression(QString::fromUtf8(expression));
+        const Quantity value = eval->evalUpdateAns();
+        QString result = !eval->error().isEmpty() ? eval->error()
+            : NumberFormatter::format(value, notation, precision, false, 0);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        result.replace(QString::fromUtf8("−"), "-");
+        if (result != QString::fromUtf8(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << expression << " (" << notation << precision
+                 << (scalePrefixes ? "" : ", no scaling") << ")\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl
+                 << "\tExpected : " << expected << endl;
+        }
+    };
+    const auto on = [&](int line, const char* expression, const char* expected) {
+        check(line, expression, 'g', -1, true, expected);
+    };
+    const auto off = [&](int line, const char* expression, const char* expected) {
+        check(line, expression, 'g', -1, false, expected);
+    };
+
+    // The setting changes the display only.
+    on(__LINE__, "2000 W", "2[kW]");
+    off(__LINE__, "2000 W", "2000[W]");
+    on(__LINE__, "0.0005 kW", "500[mW]");
+    off(__LINE__, "0.0005 kW", "0.0005[kW]");
+    on(__LINE__, "0.5 km", "500[m]");
+    off(__LINE__, "0.5 km", "0.5[km]");
+    on(__LINE__, "2000 mA", "2[A]");
+    off(__LINE__, "2000 mA", "2000[mA]");
+    on(__LINE__, "0.002 kg", "2[g]");
+    off(__LINE__, "0.002 kg", "0.002[kg]");
+    off(__LINE__, "1 mV / 1 Ω", "0.001[A]");
+    off(__LINE__, "2 kΩ * 3 mA", "6[V]");
+    off(__LINE__, "250 cm", "250[cm]");
+    on(__LINE__, "numval(2000 W)", "2000");
+    off(__LINE__, "numval(2000 W)", "2000");
+    off(__LINE__, "numval(round(1234.5 W))", "1235");
+    off(__LINE__, "2000 W -> kW", "2[kW]");
+    on(__LINE__, "2000 W -> W", "2000[W]");
+    on(__LINE__, "2 * (2000 W -> W)", "4000[W]");
+
+    // Mass never goes above kg, at any power; a typed prefix stays.
+    on(__LINE__, "2000 kg", "2000[kg]");
+    on(__LINE__, "2000000 g", "2000[kg]");
+    on(__LINE__, "2 Mg", "2[Mg]");
+    on(__LINE__, "0.000001 kg^2", u8"0.000001[kg²]");
+    on(__LINE__, "1000000 kg^2", u8"1000000[kg²]");
+
+    // Area also uses c and d, and its prefixes scale by the power.
+    on(__LINE__, "0.000002 m^2", u8"2[mm²]");
+    on(__LINE__, "0.002 m^2", u8"20[cm²]");
+    on(__LINE__, "0.02 m^2", u8"2[dm²]");
+    on(__LINE__, "5000000 m^2", u8"5[km²]");
+    on(__LINE__, "50000 m^2", u8"50000[m²]");
+    on(__LINE__, "100 cm^2", u8"100[cm²]");
+    on(__LINE__, "0.000002 km^2", u8"2[m²]");
+    on(__LINE__, "2 km^2", u8"2[km²]");
+    off(__LINE__, "0.000002 m^2", u8"0.000002[m²]");
+    // Volumes keep their litre rules.
+    on(__LINE__, "0.002 m^3", "2[L]");
+    on(__LINE__, "(2 cm)^3", u8"8[cm³]");
+
+    // A value that rounds up on screen moves to the next prefix.
+    check(__LINE__, "999.9996 mA", 'f', 3, true, "1.000[A]");
+    check(__LINE__, "999.9996 mA", 'f', 6, true, "999.999600[mA]");
+    check(__LINE__, "999.9996 mA", 'e', 5, true, "1.00000e0[A]");
+    check(__LINE__, "999.996 W", 'f', 2, true, "1.00[kW]");
+    check(__LINE__, "999999.7 mm^2", 'e', 4, true, u8"1.0000e0[m²]");
+    check(__LINE__, "999999.7 mm^2", 'f', 6, true, u8"99.999970[dm²]");
+    check(__LINE__, "-999.9996 mA", 'f', 3, true, "-1.000[A]");
+    check(__LINE__, "999.9996 mA", 'f', 3, false, "1000.000[mA]");
+    // Past the prefix range the unprefixed unit is used.
+    on(__LINE__, "1e-30 W", "1[qW]");
+    on(__LINE__, "1e32 W", "100[QW]");
+    check(__LINE__, "1e33 W", 'e', -1, true, "1e33[W]");
+    check(__LINE__, "999.9996e30 W", 'e', 5, true, "1.00000e33[W]");
+    check(__LINE__, "0.9999996e-30 W", 'e', 5, true, "1.00000e0[qW]");
+    check(__LINE__, "1e-31 W", 'e', -1, true, "1e-31[W]");
+
+    // Notation follows the chosen prefix.
+    check(__LINE__, "12500 W", 'e', -1, true, "1.25e1[kW]");
+    check(__LINE__, "12500 W", 'n', -1, true, "12.5e0[kW]");
+    check(__LINE__, "5000 W", 'e', -1, true, "5e0[kW]");
+    check(__LINE__, "0.001 A", 'e', -1, true, "1e0[mA]");
+    check(__LINE__, "50000 m^2", 'e', -1, true, u8"5e4[m²]");
+    check(__LINE__, "50000 m^2", 'n', -1, true, u8"50e3[m²]");
+    check(__LINE__, "12500 W", 'e', -1, false, "1.25e4[W]");
+
+    // Non-decimal and rational output never picks a prefix.
+    check(__LINE__, "2000 W", 'h', -1, true, "0x7D0[W]");
+    check(__LINE__, "2 kW", 'h', -1, true, "0x2[kW]");
+    check(__LINE__, "2000 W -> kW", 'h', -1, true, "0x2[kW]");
+    check(__LINE__, "1/3 kW", 'r', -1, true, "1 / 3[kW]");
+    check(__LINE__, "0.001 A", 'r', -1, true, "1 / 1000[A]");
+
+    // Complex values use their magnitude and one prefix for both parts.
+    Settings* settings = Settings::instance();
+    const bool oldComplexNumbers = settings->complexNumbers;
+    const bool oldComplexMode = DMath::complexMode;
+    settings->complexNumbers = true;
+    DMath::complexMode = true;
+    eval->initializeBuiltInVariables();
+    on(__LINE__, "(800 + 800i) mA", "(0.8+0.8i)[A]");
+    on(__LINE__, "(0.003 + 0.004i) A", "(3+4i)[mA]");
+    on(__LINE__, "(1 + 1000i) W", "(0.001+1i)[kW]");
+    settings->complexNumbers = oldComplexNumbers;
+    DMath::complexMode = oldComplexMode;
+    eval->initializeBuiltInVariables();
 }
 
 void test_units_derived_si_recognition_and_disambiguation()
@@ -3992,6 +4112,7 @@ void test_units()
     test_units_display_prefix_never_reaches_calculations();
     test_units_typed_units_and_coarsest_sums();
     test_units_powers_keep_units();
+    test_units_automatic_prefix_scaling();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
@@ -13444,26 +13565,42 @@ void test_result_display_scientific_units_use_unprefixed_si_units()
     session->clearHistory();
 
     const QString quantitySpace(MathDsl::QuantSp);
+    // Without automatic prefix scaling, scientific results use the unprefixed
+    // unit. With it, the prefix comes first and the notation follows.
     const struct {
         const char* expr;
+        bool scalePrefixes;
         QString expectedResultLine;
     } cases[] = {
         {
-            "0.0000000001234234235234 [m]",
+            "0.0000000001234234235234 [m]", false,
             QString::fromUtf8("= 1.234234235234 × 10⁻¹⁰") + quantitySpace + QStringLiteral("m")
         },
         // mg is a gram prefix and mG a gauss prefix. They must not mix.
         {
-            "0.002 [mg]",
+            "0.002 [mg]", false,
             QString::fromUtf8("= 2 × 10⁻⁶") + quantitySpace + QStringLiteral("g")
         },
         {
-            "0.002 [mG]",
+            "0.002 [mG]", false,
             QString::fromUtf8("= 2 × 10⁻⁶") + quantitySpace + QStringLiteral("G")
+        },
+        {
+            "0.0000000001234234235234 [m]", true,
+            QString::fromUtf8("= 1.234234235234 × 10²") + quantitySpace + QStringLiteral("pm")
+        },
+        {
+            "0.002 [mg]", true,
+            QStringLiteral("= 2") + quantitySpace + QString::fromUtf8("µg")
+        },
+        {
+            "0.002 [mG]", true,
+            QStringLiteral("= 2") + quantitySpace + QString::fromUtf8("µG")
         }
     };
 
     for (const auto& tc : cases) {
+        setRuntimeAutoScaleUnitPrefixes(tc.scalePrefixes);
         eval->setExpression(QString::fromLatin1(tc.expr));
         const Quantity value = eval->evalUpdateAns();
         ++eval_total_tests;
@@ -13498,6 +13635,7 @@ void test_result_display_scientific_units_use_unprefixed_si_units()
         }
     }
 
+    setRuntimeAutoScaleUnitPrefixes(true);
     settings->simplifyResultExpressions = oldSimplifyResultExpressions;
     settings->resultFormat = oldResultFormat;
     settings->resultPrecision = oldResultPrecision;
@@ -15653,14 +15791,12 @@ void test_unit_registry_prefix_values_and_display_units()
                     continue;
                 const QString identifier = prefix.longName + name;
                 // A prefixed unit whose base has a display unit is named by
-                // its prefix, as in kW. Arithmetic itself never picks it.
+                // its own prefix, as in kW. Arithmetic itself never picks it.
                 Quantity expected = prefix.value * base.value();
-                CNumber prefixedUnit;
-                QString prefixedName;
-                if (tryBestSiPrefixForScaledDisplayUnit(base.value(), expected,
-                                                        &prefixedUnit, &prefixedName))
-                {
-                    expected.setDisplayUnit(prefixedUnit, prefixedName);
+                const QString baseSymbol = unitSiPrefixBaseSymbol(id);
+                if (base.value().hasUnit() && !baseSymbol.isEmpty()) {
+                    expected.setDisplayUnit(base.value().unit() * prefix.value.numericValue(),
+                                            prefix.symbol + baseSymbol);
                 }
                 const Quantity actual = registered.value(identifier);
                 QJsonObject expectedJson;

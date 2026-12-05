@@ -29,6 +29,7 @@ set(speedcrunch_MATH_SOURCES
     math/quantity.cpp
     core/units.cpp
     core/unitdisplayformat.cpp
+    core/unitprefixes.cpp
 )
 
 set(speedcrunch_CORE_SOURCES

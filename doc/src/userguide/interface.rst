@@ -1032,6 +1032,15 @@ They control result output and post-evaluation behavior.
 * :guilabel:`Unit notation`
     Configure whether unit results use exponential notation, such as
     ``m·s⁻¹``, or fractional notation, such as ``m/s``.
+* :guilabel:`Automatically scale SI prefixes`
+    Show unit results with a readable SI prefix, such as ``2 kW`` for
+    ``2000[W]``. This option is on by default. It changes only the display:
+    :func:`numval`, :func:`round` and later calculations use the same unit
+    either way. Turn it off to see the typed unit, or the SI unit without a
+    prefix. Changing it refreshes editor previews without rewriting displayed
+    history. See :ref:`unit-display-policy` for the rules.
+
+    .. versionadded:: 1.2
 * :guilabel:`Copy new results automatically`
     Automatically copy each newly evaluated result to the clipboard.
 * :guilabel:`Skip clear history confirmation`

@@ -73,6 +73,8 @@ still resolves to inches because the variable has no length unit.
 variable and gives a conversion error because the source has no length unit.
 
 
+.. _unit-display-policy:
+
 Display Policy
 --------------
 
@@ -210,11 +212,31 @@ its unit for later calculations, so ``2000[W]`` shows as ``2 kW`` while
 ``1[mol] / 1[s]`` stays in moles per second; SpeedCrunch does not pick the
 katal for it. A typed ``kat``, ``Gy`` or ``Sv`` keeps its name.
 
-In scientific notation mode, SpeedCrunch keeps the power of ten in the numeric
-part and displays a single SI-prefixable unit with its unprefixed base symbol:
+The ``Automatically scale SI prefixes`` setting in
+:menuselection:`Settings... --> Results --> Format` turns this prefix
+selection on (the default) or off. It changes only the display. With it off,
+a typed unit shows as typed and other results use the SI unit without a
+prefix. More rules:
+
+* Mass never goes above ``kg`` automatically: ``2000[kg]`` stays
+  ``2000 kg``, while a typed ``2[Mg]`` stays ``2 Mg``.
+* Areas also use ``c`` and ``d``, and their prefixes scale by the power:
+  ``0.002[m^2]`` shows as ``20 cm²`` and ``5000000[m^2]`` as ``5 km²``.
+  Volumes keep the litre rules above.
+* A value that rounds up on screen moves to the next prefix. At three
+  decimal places, ``999.9996[mA]`` shows as ``1.000 A``, not
+  ``1000.000 mA``.
+* Past the largest or below the smallest prefix, the unit has no prefix.
+* Complex values use their magnitude, with one prefix for both parts.
+* Hexadecimal, octal, binary and rational results never pick a prefix. A
+  typed prefix stays.
+
+Prefix selection comes before the notation. In scientific notation mode, the
+number then gets its power of ten:
 
 * ``0.0000000001234234235234[m]`` displays as
-  ``1.234234235234 × 10⁻¹⁰ m``, not ``1.234234235234 × 10² pm``
+  ``1.234234235234 × 10² pm``; with automatic prefix scaling off, it displays
+  as ``1.234234235234 × 10⁻¹⁰ m``
 
 Scientific notation displayed with a multiplication sign and superscript
 exponent can be reused in unit expressions. For example,

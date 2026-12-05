@@ -2200,6 +2200,7 @@ void MainWindow::applySettings(bool initializing)
     checkInitialComplexFormat();
     checkInitialImaginaryUnit();
     m_controls->actions.settingsRemoveTrailingZeroes->setChecked(m_settings->removeTrailingZeroes);
+    m_controls->actions.settingsAutoScaleUnitPrefixes->setChecked(m_settings->autoScaleUnitPrefixes);
     switch (m_settings->resultRoundingMode) {
     case Settings::ResultRoundingHalfEven:
         m_controls->actions.settingsResultRoundingHalfEven->setChecked(true);
@@ -7197,6 +7198,25 @@ void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
             continue;
         const QSignalBlocker blocker(window->m_controls->actions.settingsRemoveTrailingZeroes);
         window->m_controls->actions.settingsRemoveTrailingZeroes->setChecked(enabled);
+        for (Editor* editor : window->findChildren<Editor*>())
+            editor->refreshAutoCalc();
+    }
+}
+
+void MainWindow::setAutoScaleUnitPrefixesEnabled(bool enabled)
+{
+    // Like the other result display settings, this affects live previews and
+    // new results; it never changes the unit that calculations use.
+    m_settings->autoScaleUnitPrefixes = enabled;
+    setRuntimeAutoScaleUnitPrefixes(enabled);
+    QList<QPointer<MainWindow>> windows = allMainWindows();
+    if (!windows.contains(QPointer<MainWindow>(this)))
+        windows.append(QPointer<MainWindow>(this));
+    for (const QPointer<MainWindow>& window : windows) {
+        if (!window)
+            continue;
+        const QSignalBlocker blocker(window->m_controls->actions.settingsAutoScaleUnitPrefixes);
+        window->m_controls->actions.settingsAutoScaleUnitPrefixes->setChecked(enabled);
         for (Editor* editor : window->findChildren<Editor*>())
             editor->refreshAutoCalc();
     }

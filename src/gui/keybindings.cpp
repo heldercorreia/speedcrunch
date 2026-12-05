@@ -69,6 +69,7 @@ bool isConfigurable(const QString& id)
         QStringLiteral("settingsBehaviorSimplifyResultExpressions"),
         QStringLiteral("settingsBehaviorPartialResults"),
         QStringLiteral("settingsRemoveTrailingZeroes"),
+        QStringLiteral("settingsAutoScaleUnitPrefixes"),
         QStringLiteral("settingsBehaviorUpDownArrowNever"),
         QStringLiteral("settingsBehaviorUpDownArrowAlways"),
         QStringLiteral("settingsBehaviorUpDownArrowSingleLineOnly"),

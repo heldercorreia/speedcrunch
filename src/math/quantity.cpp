@@ -11,6 +11,7 @@
 #include "core/regexpatterns.h"
 #include "core/settings.h"
 #include "core/unitdisplayformat.h"
+#include "core/unitprefixes.h"
 #include "rational.h"
 #include "core/units.h"
 
@@ -2953,17 +2954,19 @@ QString DMath::format(Quantity q, Quantity::Format format, bool* approximate)
     format = q.format() + format;  // Left hand side operator takes priority.
 
     // Handle units. q is a copy, so a prefix chosen here is for display only
-    // and never reaches later calculations.
+    // and never reaches later calculations. Prefixes are picked only for
+    // decimal output, and only when the setting allows it.
+    const bool decimalOutput = format.base == Quantity::Format::Base::Null
+        || format.base == Quantity::Format::Base::Decimal;
+    const bool scalePrefixes = decimalOutput && runtimeAutoScaleUnitPrefixes();
     if (!q.hasUnit() && !q.isDimensionless()) {
         q.cleanDimension();
-        Units::findUnit(q);
-    } else if (q.hasUnit()
-               && !q.isUnitExplicit()
-               && format.mode != Quantity::Format::Mode::Scientific)
-    {
+        Units::findUnit(q, scalePrefixes);
+    }
+    if (scalePrefixes && q.hasUnit() && !q.isUnitExplicit()) {
         CNumber readableUnit;
         QString readableUnitName;
-        if (tryBestSiPrefixForScaledDisplayUnit(q, q, &readableUnit, &readableUnitName))
+        if (tryBestSiPrefixForScaledDisplayUnit(q, q, &readableUnit, &readableUnitName, &format))
             q.setDisplayUnit(readableUnit, readableUnitName);
     }
     const QString normalizedUnitName = normalizeDisplayUnitNameForOutput(q.unitName());

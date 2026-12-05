@@ -196,9 +196,10 @@ QString formatRationalDisplay(Quantity q)
         return text;
     }
 
+    // Rational output never picks a prefix, so the fraction stays exact.
     if (!q.hasUnit() && !q.isDimensionless()) {
         q.cleanDimension();
-        Units::findUnit(q);
+        Units::findUnit(q, false);
     }
 
     CNumber number = q.numericValue();
@@ -815,12 +816,16 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
         }
     }
 
+    // Automatic prefix scaling comes before the notation: with it, scientific
+    // results keep their prefix, as in 1.25e1 kW. Without it, they use the
+    // unprefixed unit, as they always did.
     if (format.base == Quantity::Format::Base::Decimal
-        && (format.mode == Quantity::Format::Mode::Scientific || activeResultFormat == 'e'))
+        && (format.mode == Quantity::Format::Mode::Scientific || activeResultFormat == 'e')
+        && !runtimeAutoScaleUnitPrefixes())
     {
         if (!q.hasUnit() && !q.isDimensionless()) {
             q.cleanDimension();
-            Units::findUnit(q);
+            Units::findUnit(q, false);
         }
         useUnprefixedSiUnitForScientificDisplay(&q);
     }

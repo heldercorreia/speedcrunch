@@ -185,6 +185,7 @@ public:
     bool removeTrailingZeroes;
     char resultRoundingMode;
     char unitNegativeExponentStyle;
+    bool autoScaleUnitPrefixes; // Pick readable SI prefixes for display only.
     int secondaryResultPrecision; // Secondary precision.
     int tertiaryResultPrecision; // Tertiary precision.
     int quaternaryResultPrecision; // Extra line #3 precision.
@@ -324,6 +325,20 @@ inline void setRuntimeUnitNegativeExponentStyle(char style)
 inline char runtimeUnitNegativeExponentStyle()
 {
     return g_runtimeUnitNegativeExponentStyle;
+}
+
+// Whether the formatter picks readable SI prefixes, as in 2000 W -> 2 kW. It
+// changes display only, never the unit that calculations use.
+inline bool g_runtimeAutoScaleUnitPrefixes = true;
+
+inline void setRuntimeAutoScaleUnitPrefixes(bool enabled)
+{
+    g_runtimeAutoScaleUnitPrefixes = enabled;
+}
+
+inline bool runtimeAutoScaleUnitPrefixes()
+{
+    return g_runtimeAutoScaleUnitPrefixes;
 }
 
 inline bool isValidResultRoundingMode(char mode)

@@ -120,6 +120,7 @@ public:
         QAction* settingsResultFormatCustomDigits;
         QAction* settingsResultRoundingHalfAwayFromZero;
         QAction* settingsRemoveTrailingZeroes;
+        QAction* settingsAutoScaleUnitPrefixes;
         QAction* settingsResultRoundingHalfEven;
         QAction* settingsResultRoundingTowardZero;
         QAction* settingsResultRoundingTowardPositiveInfinity;

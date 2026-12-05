@@ -247,6 +247,7 @@ Settings::Settings()
     resultRoundingMode = ResultRoundingHalfAwayFromZero;
     removeTrailingZeroes = false;
     unitNegativeExponentStyle = UnitNegativeExponentSuperscript;
+    autoScaleUnitPrefixes = true;
     tertiaryResultPrecision = -1;
     quaternaryResultPrecision = -1;
     quinaryResultPrecision = -1;
@@ -272,6 +273,7 @@ Settings::Settings()
     pdfResolution = 300;
 
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
+    setRuntimeAutoScaleUnitPrefixes(autoScaleUnitPrefixes);
     setRuntimeResultRoundingMode(resultRoundingMode);
 }
 
@@ -487,6 +489,8 @@ void Settings::load()
         unitNegativeExponentStyle = UnitNegativeExponentSuperscript;
     }
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
+    autoScaleUnitPrefixes = settings->value(key + QLatin1String("AutoScaleUnitPrefixes"), true).toBool();
+    setRuntimeAutoScaleUnitPrefixes(autoScaleUnitPrefixes);
     tertiaryResultPrecision = settings->value(key + QLatin1String("TertiaryPrecision"), -1).toInt();
     quaternaryResultPrecision = settings->value(key + QLatin1String("QuaternaryPrecision"), -1).toInt();
     quinaryResultPrecision = settings->value(key + QLatin1String("QuinaryPrecision"), -1).toInt();
@@ -730,6 +734,7 @@ void Settings::save()
         QString(QChar(resultRoundingMode)));
     settings->setValue(key + QLatin1String("UnitNegativeExponentStyle"),
         QString(QChar(unitNegativeExponentStyle)));
+    settings->setValue(key + QLatin1String("AutoScaleUnitPrefixes"), autoScaleUnitPrefixes);
     settings->setValue(key + QLatin1String("SecondaryPrecision"), secondaryResultPrecision);
     settings->setValue(key + QLatin1String("TertiaryPrecision"), tertiaryResultPrecision);
     settings->setValue(key + QLatin1String("QuaternaryPrecision"), quaternaryResultPrecision);

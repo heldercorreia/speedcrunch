@@ -151,6 +151,9 @@ public:
 
     // FORMAT
     static QString format(const HNumber&, HNumber::Format = HNumber::Format(), bool* rounded = nullptr);
+    // The value that format() shows, with the same precision and rounding
+    // mode, so callers can tell if a displayed number rounds up to a limit.
+    static HNumber roundForDisplay(const HNumber&, HNumber::Format);
     // PARSING
     static HNumber parse_str(const char*, const char** out);
     // CONSTANTS

@@ -1095,135 +1095,6 @@ CNumber unitSiPrefixBaseValue(UnitId id)
     return it.value().linearValue().numericValue();
 }
 
-// Picks the engineering SI prefix that keeps the value of result readable
-// in the unit of source. The formatter uses it for display, and the unit
-// registry uses it to name prefixed literals such as kW. Calculations never
-// store its choice.
-bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
-                                         const Quantity& result,
-                                         CNumber* unit,
-                                         QString* unitName)
-{
-    // A zero has no size to pick a prefix for, so it keeps its unit.
-    if (!source.hasUnit()
-        || !result.numericValue().isNearReal()
-        || result.numericValue().isZero()
-        || !source.unit().isNearReal()
-        || source.unit().real.isNearZero())
-    {
-        return false;
-    }
-    if (Units::isExplicitAngleUnitName(source.unitName()))
-        return false;
-
-    UnitId id = unitIdForName(source.unitName());
-    // A typed prefix stays while the value is in range. Typed c, d, da and
-    // h are never replaced.
-    int typedPrefixPower = 0;
-    const bool typedPrefix = id == UnitId::Unknown
-        && Units::prefixedUnitIdentity(source.unitName(), &id, &typedPrefixPower);
-    if (typedPrefix && typedPrefixPower % 3 != 0)
-        return false;
-    // A prefix on m² or m³ scales by its power (1 km² is 10⁶ m²), which the
-    // linear choice below cannot express.
-    if (id == UnitId::SquareMetre || id == UnitId::CubicMetre)
-        return false;
-    const int policy = unitPrefixPolicy(id);
-    if (!(policy & AllDecimalSiPrefixes))
-        return false;
-
-    const auto abs = [](const HNumber& value) {
-        return value < HNumber(0) ? -value : value;
-    };
-    struct Score {
-        int bucket = 3;
-        HNumber value = HNumber(0);
-    };
-    const auto scoreForUnit = [&](const CNumber& displayUnit) {
-        Score score;
-        if (!displayUnit.isNearReal() || displayUnit.real.isNearZero())
-            return score;
-        score.value = abs(result.numericValue().real / displayUnit.real);
-        if (score.value >= HNumber(1) && score.value < HNumber(1000)) {
-            score.bucket = 0;
-        } else if (score.value >= HNumber(1000)) {
-            score.bucket = 1;
-        } else {
-            score.bucket = 2;
-        }
-        return score;
-    };
-    const auto better = [](const Score& a, const Score& b) {
-        if (a.bucket != b.bucket)
-            return a.bucket < b.bucket;
-        if (a.bucket == 0 || a.bucket == 1)
-            return a.value < b.value;
-        if (a.bucket == 2)
-            return a.value > b.value;
-        return false;
-    };
-
-    const Score sourceScore = scoreForUnit(source.unit());
-    if (sourceScore.bucket == 0)
-        return false;
-    if (!typedPrefix
-        && id == UnitId::Metre && sourceScore.bucket == 2 && sourceScore.value >= HNumber("0.001"))
-    {
-        return false;
-    }
-
-    const QString symbol = unitSiPrefixBaseSymbol(id);
-    if (symbol.isEmpty())
-        return false;
-
-    const CNumber baseUnit = unitSiPrefixBaseValue(id);
-    if (!baseUnit.isNearReal() || baseUnit.real.isNearZero())
-        return false;
-
-    Score bestScore;
-    CNumber bestUnit;
-    QString bestName;
-    // A typed prefix can also give way to the unprefixed unit, as in
-    // 0.5 km -> 500 m. Out of the prefix range, the unprefixed unit is used.
-    if (typedPrefix) {
-        const Score baseScore = scoreForUnit(baseUnit);
-        if (baseScore.bucket == 0) {
-            bestScore = baseScore;
-            bestUnit = baseUnit;
-            bestName = symbol;
-        }
-    }
-    for (const UnitPrefixSpec& prefix : siPrefixes()) {
-        if (prefix.power % 3 != 0)
-            continue;
-        if (id == UnitId::Second && prefix.power > 0)
-            continue;
-        if (!unitPrefixPolicyAllows(policy, prefix))
-            continue;
-        const CNumber candidateUnit = baseUnit * prefix.value.numericValue();
-        const Score candidateScore = scoreForUnit(candidateUnit);
-        if (candidateScore.bucket != 0)
-            continue;
-        if (bestName.isEmpty() || better(candidateScore, bestScore)) {
-            bestScore = candidateScore;
-            bestUnit = candidateUnit;
-            bestName = prefix.symbol + symbol;
-        }
-    }
-
-    if (bestName.isEmpty() && typedPrefix) {
-        bestUnit = baseUnit;
-        bestName = symbol;
-    }
-    if (bestName.isEmpty())
-        return false;
-    if (unit)
-        *unit = bestUnit;
-    if (unitName)
-        *unitName = bestName;
-    return true;
-}
-
 bool shouldAddSiPrefixedShortAlias(const QString& prefixSymbol, const QString& unitShortName)
 {
     Q_UNUSED(prefixSymbol)
@@ -2136,6 +2007,11 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
                     continue;
                 if (id == UnitId::Second && prefix.power > 0)
                     continue;
+                // Mass never goes above kg; litres stay between µL and ML.
+                if (id == UnitId::Gram && prefix.power > 3)
+                    continue;
+                if (id == UnitId::Litre && (prefix.power < -6 || prefix.power > 6))
+                    continue;
                 if (!unitPrefixPolicyAllows(spec.prefixPolicy, prefix))
                     continue;
                 if (spec.symbol.isEmpty()
@@ -2509,19 +2385,18 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
 
 namespace {
 
-Quantity s_scaleUnitForPrefix(const Quantity& value, const Quantity& prefix)
+Quantity s_scaleUnitForPrefix(const Quantity& value, const PrefixSpec& prefix, UnitId id)
 {
     // Registry values without a display unit only need numeric scaling.
     // The full product also checks display rules for user expressions.
     if (!value.hasUnit())
-        return value * prefix.numericValue();
-    // Name the prefixed unit, as in kW or mg. The value is exactly the prefix
-    // factor, so the best engineering prefix is the one in the identifier.
-    Quantity scaled = prefix * value;
-    CNumber prefixedUnit;
-    QString prefixedName;
-    if (tryBestSiPrefixForScaledDisplayUnit(value, scaled, &prefixedUnit, &prefixedName))
-        scaled.setDisplayUnit(prefixedUnit, prefixedName);
+        return value * prefix.value.numericValue();
+    // A base with a display unit names the prefixed unit by its own prefix,
+    // as in kW or mg, so the typed prefix is the unit for calculations.
+    Quantity scaled = prefix.value * value;
+    const QString symbol = unitSiPrefixBaseSymbol(id);
+    if (!symbol.isEmpty())
+        scaled.setDisplayUnit(value.unit() * prefix.value.numericValue(), prefix.symbol + symbol);
     return scaled;
 }
 
@@ -2790,7 +2665,7 @@ QHash<QMap<UnitQuantity, Rational>, Unit> s_canonicalMatchLookup()
 Quantity s_rawUnitValue(const UnitDefinition& definition)
 {
     const Quantity value = unitValue(definition.id);
-    return definition.prefix ? s_scaleUnitForPrefix(value, definition.prefix->value) : value;
+    return definition.prefix ? s_scaleUnitForPrefix(value, *definition.prefix, definition.id) : value;
 }
 
 void s_addUnitNameAliasValues(QHash<QString, Quantity>& values)

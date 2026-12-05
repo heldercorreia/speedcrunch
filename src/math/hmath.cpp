@@ -1065,6 +1065,18 @@ QString HMath::format(const HNumber& hn, HNumber::Format format, bool* rounded)
 /**
  * Converts radians to degrees.
  */
+HNumber HMath::roundForDisplay(const HNumber& value, HNumber::Format format)
+{
+    // format() writes plain decimal digits with an e exponent, never the
+    // localized display text, so reading them back gives the rounded value.
+    // format() itself does the same to report rounding.
+    format.base = HNumber::Format::Base::Decimal;
+    format.paddedBits = 0;
+    const QString text = HMath::format(value, format);
+    const HNumber rounded(text.toLatin1().constData());
+    return rounded.isNan() ? value : rounded;
+}
+
 HNumber HMath::rad2deg(const HNumber& angle)
 {
     return angle * (HNumber(180) / HMath::pi());

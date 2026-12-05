@@ -265,6 +265,7 @@ private slots:
     void setResultPrecision(int);
     void setResultRoundingMode(QAction*);
     void setRemoveTrailingZeroesEnabled(bool);
+    void setAutoScaleUnitPrefixesEnabled(bool);
     void setMenuBarVisible(bool);
     void setStatusBarVisible(bool);
     void setSyntaxHighlightingEnabled(bool);

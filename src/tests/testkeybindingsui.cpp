@@ -527,6 +527,7 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("settingsBehaviorSimplifyResultExpressions"),
              QStringLiteral("settingsBehaviorPartialResults"),
              QStringLiteral("settingsRemoveTrailingZeroes"),
+             QStringLiteral("settingsAutoScaleUnitPrefixes"),
              QStringLiteral("settingsBehaviorUpDownArrowNever"),
              QStringLiteral("settingsBehaviorUpDownArrowAlways"),
              QStringLiteral("settingsBehaviorUpDownArrowSingleLineOnly"),

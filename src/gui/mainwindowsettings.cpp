@@ -474,7 +474,9 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                    m_controls->actionGroups.unitNegativeExponentStyle->actions(),
                    [this]() { return int(m_settings->unitNegativeExponentStyle); }),
         toggle(m_controls->actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
-               tr("Remove trailing zeroes"), true)
+               tr("Remove trailing zeroes"), true),
+        toggle(m_controls->actions.settingsAutoScaleUnitPrefixes, &Settings::autoScaleUnitPrefixes,
+               tr("Automatically scale SI prefixes"), true)
     }};
     formatPage.id = QStringLiteral("format");
     formatPage.widgetFirst = true;

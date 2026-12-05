@@ -264,6 +264,9 @@ void MainWindowControls::createActions()
     actions.settingsRemoveTrailingZeroes = createKeyBindingAction(QStringLiteral("settingsRemoveTrailingZeroes"));
     actions.settingsRemoveTrailingZeroes->setObjectName(QStringLiteral("RemoveTrailingZeroesAction"));
     actions.settingsRemoveTrailingZeroes->setCheckable(true);
+    actions.settingsAutoScaleUnitPrefixes = createKeyBindingAction(QStringLiteral("settingsAutoScaleUnitPrefixes"));
+    actions.settingsAutoScaleUnitPrefixes->setObjectName(QStringLiteral("AutoScaleUnitPrefixesAction"));
+    actions.settingsAutoScaleUnitPrefixes->setCheckable(true);
     actions.settingsResultFormatFixed = createKeyBindingAction(QStringLiteral("settingsResultFormatFixed"));
     actions.settingsResultFormatGeneral = createKeyBindingAction(QStringLiteral("settingsResultFormatGeneral"));
     actions.settingsResultFormatHexadecimal = createKeyBindingAction(QStringLiteral("settingsResultFormatHexadecimal"));
@@ -698,6 +701,8 @@ void MainWindow::setActionsText()
     m_controls->actions.settingsResultFormat8Digits->setText(MainWindow::tr("&8 Digits"));
     m_controls->actions.settingsResultFormatCustomDigits->setText(MainWindow::tr("&Custom..."));
     m_controls->actions.settingsRemoveTrailingZeroes->setText(MainWindow::tr("Remove Trailing &Zeroes"));
+    m_controls->actions.settingsAutoScaleUnitPrefixes->setText(
+        MainWindow::tr("Automatically Scale SI &Prefixes"));
     m_controls->actions.settingsResultRoundingHalfAwayFromZero->setText(
         MainWindow::tr("Nearest, Half &Away (round)"));
     m_controls->actions.settingsResultRoundingHalfEven->setText(
@@ -1138,6 +1143,8 @@ void MainWindow::connectMenuActions()
             SLOT(setResultRoundingMode(QAction*)));
     connect(m_controls->actions.settingsRemoveTrailingZeroes, &QAction::toggled,
             this, &MainWindow::setRemoveTrailingZeroesEnabled);
+    connect(m_controls->actions.settingsAutoScaleUnitPrefixes, &QAction::toggled,
+            this, &MainWindow::setAutoScaleUnitPrefixesEnabled);
 
     connect(m_controls->actions.settingsLanguage, SIGNAL(triggered()), SLOT(showLanguageChooserDialog()));
     connectToActiveWindow(m_controls->actions.settingsResetAll, &MainWindow::resetAllSettings);

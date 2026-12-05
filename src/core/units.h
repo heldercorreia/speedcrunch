@@ -314,12 +314,6 @@ struct PrefixedUnitVariant {
 // belongs to another unit, such as kilo + gram, is left out.
 QList<PrefixedUnitVariant> prefixedUnitVariants(UnitId id);
 bool isPreferredCanonicalDisplayUnit(UnitId id);
-// Picks the engineering SI prefix that keeps the value of result readable in
-// the unit of source. For display and for naming prefixed literals only.
-bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
-                                         const Quantity& result,
-                                         CNumber* unit,
-                                         QString* unitName);
 QStringView unitPhrase(UnitPhraseId key);
 PrefixId prefixId(const QString& normalizedName);
 QString prefixName(PrefixId id);

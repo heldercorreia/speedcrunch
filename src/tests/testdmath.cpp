@@ -165,8 +165,10 @@ void test_format()
     CHECK_FORMAT(Format::Binary() + Format::Fixed() + Format::Precision(10), a, "0b101111001010110110110010.0111010011");
 
 
+    // Non-decimal output never picks a prefix for display.
     a *= Units::coulomb();
-    CHECK_FORMAT(Format::Binary() + Format::Fixed() + Format::Precision(10), a, "0b1100.0101110110 MC");
+    CHECK_FORMAT(Format::Binary() + Format::Fixed() + Format::Precision(10), a,
+                 "0b101111001010110110110010.0111010011 coulomb");
 }
 
 
