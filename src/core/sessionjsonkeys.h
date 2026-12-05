@@ -200,10 +200,34 @@
         },
         "unit_name": { "type": "string" },
         "unit_explicit": { "type": "boolean" },
+        "unit_origin": {
+          "type": "string",
+          "enum": ["unknown", "derived", "typed", "semantic", "explicit", "legacy"]
+        },
+        "typed_unit": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/typedUnitFactor" }
+        },
+        "typed_unit_state": {
+          "type": "string",
+          "enum": ["discarded", "unsupported"]
+        },
         "format": {
           "type": "object",
           "additionalProperties": true
         }
+      }
+    },
+    "typedUnitFactor": {
+      "type": "object",
+      "required": ["unit", "exp"],
+      "additionalProperties": false,
+      "properties": {
+        "unit": { "type": "string" },
+        "prefix": { "type": "string" },
+        "exp": { "type": "integer", "minimum": -9, "maximum": 9, "not": { "const": 0 } }
       }
     },
     "cNumber": {

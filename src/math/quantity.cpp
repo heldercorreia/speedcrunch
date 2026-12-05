@@ -12,6 +12,7 @@
 #include "core/settings.h"
 #include "core/unitdisplayformat.h"
 #include "core/unitprefixes.h"
+#include "core/unitprovenance.h"
 #include "rational.h"
 #include "core/units.h"
 
@@ -82,6 +83,47 @@ InformationUnitFamily informationUnitFamily(const QString& unitName)
         || n.endsWith(QLatin1Char('b')))
         return InformationUnitFamily::Bit;
     return InformationUnitFamily::None;
+}
+
+const char* unitOriginKey(UnitOrigin origin)
+{
+    switch (origin) {
+    case UnitOrigin::Derived: return "derived";
+    case UnitOrigin::Typed: return "typed";
+    case UnitOrigin::Semantic: return "semantic";
+    case UnitOrigin::Explicit: return "explicit";
+    case UnitOrigin::Legacy: return "legacy";
+    case UnitOrigin::None:
+    case UnitOrigin::Unknown:
+        break;
+    }
+    return "unknown";
+}
+
+bool unitOriginFromKey(const QString& key, UnitOrigin* origin)
+{
+    for (const UnitOrigin candidate : {UnitOrigin::Unknown, UnitOrigin::Derived, UnitOrigin::Typed,
+                                       UnitOrigin::Semantic, UnitOrigin::Explicit, UnitOrigin::Legacy}) {
+        if (key == QLatin1String(unitOriginKey(candidate))) {
+            *origin = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Compares dimensions, ignoring zero exponents.
+bool sameCleanDimension(const QMap<UnitQuantity, Rational>& a, const QMap<UnitQuantity, Rational>& b)
+{
+    const auto clean = [](const QMap<UnitQuantity, Rational>& dimension) {
+        QMap<UnitQuantity, Rational> result;
+        for (auto it = dimension.constBegin(); it != dimension.constEnd(); ++it) {
+            if (!it.value().isZero())
+                result.insert(it.key(), it.value());
+        }
+        return result;
+    };
+    return clean(a) == clean(b);
 }
 
 bool isSteradianUnitName(const QString& unitName)
@@ -403,6 +445,23 @@ void keepUnitThroughPower(const Quantity& base, const Rational& exponent, Quanti
     if (scale.isNan() || scale.isZero())
         return;
     result->setDisplayUnit(scale, formatUnitFactorWithExponent(factor, power.numerator()));
+    if (base.unitOrigin() == UnitOrigin::Typed)
+        result->setUnitOrigin(UnitOrigin::Typed);
+}
+
+// A power multiplies the exponents of the typed unit. When one would not be
+// whole, as in km^0.5, the typed unit cannot be shown and is unsupported.
+void setPowerTypedUnit(const Quantity& base, const Rational& exponent, Quantity* result)
+{
+    if (const UnitProvenance* typed = base.typedUnit()) {
+        UnitFactorList factors;
+        if (TypedUnits::power(typed->factors(), exponent, &factors))
+            result->setTypedUnit(factors);
+        else
+            result->setTypedUnitState(TypedUnitState::Unsupported);
+        return;
+    }
+    result->setTypedUnitState(base.typedUnitState());
 }
 
 QString simplifyExplicitAngleCompositeDisplayUnits(const QString& unitName)
@@ -723,6 +782,7 @@ bool tryNamedSpeedDisplayUnit(const CNumber& displayUnitValue,
 // wins. The size of the result never matters; the formatter picks a readable
 // form for display. Sexagesimal values, affine temperatures, information
 // units and dimensionless results keep the left operand's unit, as before.
+// The typed unit and the origin of the unit come from the same operand.
 void applyCoarsestUnitForLinearSum(const Quantity& left,
                                    const Quantity& right,
                                    Quantity* result)
@@ -752,6 +812,8 @@ void applyCoarsestUnitForLinearSum(const Quantity& left,
     };
     const Quantity& chosen =
         abs(rightScale.real) > abs(leftScale.real) ? right : left;
+    if (&chosen != result)
+        result->copyTypedUnit(chosen);
     if (!chosen.hasUnit()) {
         result->stripUnits();
         return;
@@ -759,10 +821,9 @@ void applyCoarsestUnitForLinearSum(const Quantity& left,
     // result may be the left operand itself (+=), so copy before changing it.
     const CNumber unit = chosen.unit();
     const QString name = chosen.unitName();
-    const bool explicitUnit = chosen.isUnitExplicit();
+    const UnitOrigin origin = chosen.unitOrigin();
     result->setDisplayUnit(unit, name);
-    if (explicitUnit)
-        result->markUnitExplicit();
+    result->setUnitOrigin(origin);
 }
 
 QMap<UnitQuantity, Rational> dimensionCandela()
@@ -1023,11 +1084,13 @@ Quantity::Quantity(const Quantity& other)
     , m_unitName(other.m_unitName)
     , m_format(other.m_format)
     , m_matrix(other.m_matrix)
-    , m_collectionIsMatrix(other.m_collectionIsMatrix)
     , m_symbolicExpression(other.m_symbolicExpression)
     , m_exactExpression(other.m_exactExpression)
+    , m_typedUnit(other.m_typedUnit)
+    , m_collectionIsMatrix(other.m_collectionIsMatrix)
     , m_approximate(other.m_approximate)
-    , m_unitExplicit(other.m_unitExplicit)
+    , m_unitOrigin(other.m_unitOrigin)
+    , m_typedUnitState(other.m_typedUnitState)
 {
     if (other.hasUnit())
         this->m_unit = new CNumber(other.unit());
@@ -1044,11 +1107,13 @@ Quantity::Quantity(Quantity&& other) noexcept
     , m_unitName(std::move(other.m_unitName))
     , m_format(other.m_format)
     , m_matrix(std::move(other.m_matrix))
-    , m_collectionIsMatrix(other.m_collectionIsMatrix)
     , m_symbolicExpression(std::move(other.m_symbolicExpression))
     , m_exactExpression(std::move(other.m_exactExpression))
+    , m_typedUnit(std::move(other.m_typedUnit))
+    , m_collectionIsMatrix(other.m_collectionIsMatrix)
     , m_approximate(other.m_approximate)
-    , m_unitExplicit(other.m_unitExplicit)
+    , m_unitOrigin(other.m_unitOrigin)
+    , m_typedUnitState(std::exchange(other.m_typedUnitState, TypedUnitState::Absent))
 {
     cleanDimension();
 }
@@ -1327,6 +1392,7 @@ Quantity& Quantity::setDisplayUnit(const CNumber unit, const QString& name)
         stripUnits();
         m_unit = new CNumber(unit);
         m_unitName = name;
+        m_unitOrigin = UnitOrigin::Derived;
     }
     return *this;
 }
@@ -1335,7 +1401,9 @@ Quantity& Quantity::setCoherentSiDisplayUnit(const QString& name)
 {
     // A coherent SI label replaces the operands' units, including their scale.
     // Only authored composite labels can keep the product or quotient scale.
-    return setDisplayUnit(CNumber(1), name);
+    setDisplayUnit(CNumber(1), name);
+    setUnitOrigin(UnitOrigin::Semantic);
+    return *this;
 }
 
 Quantity& Quantity::setAnglePerSecondDisplayUnit(const Quantity& angle)
@@ -1350,9 +1418,69 @@ Quantity& Quantity::setFormat(Format c)
     return *this;
 }
 
+bool Quantity::isUnitExplicit() const
+{
+    return hasUnit()
+        && (m_unitOrigin == UnitOrigin::Explicit || m_unitOrigin == UnitOrigin::Legacy);
+}
+
 void Quantity::setUnitExplicit(bool explicitUnit)
 {
-    m_unitExplicit = explicitUnit && hasUnit();
+    if (explicitUnit)
+        setUnitOrigin(UnitOrigin::Explicit);
+    else if (isUnitExplicit())
+        setUnitOrigin(UnitOrigin::Unknown);
+}
+
+void Quantity::setUnitOrigin(UnitOrigin origin)
+{
+    m_unitOrigin = hasUnit() ? origin : UnitOrigin::None;
+}
+
+const UnitProvenance* Quantity::typedUnit() const
+{
+    return m_typedUnitState == TypedUnitState::Present ? m_typedUnit.data() : nullptr;
+}
+
+void Quantity::setTypedUnit(const UnitFactorList& factors)
+{
+    if (factors.isEmpty()) {
+        setTypedUnitState(TypedUnitState::Absent);
+        return;
+    }
+    UnitProvenance* provenance = UnitProvenance::create(factors);
+    if (!provenance) {
+        setTypedUnitState(TypedUnitState::Discarded);
+        return;
+    }
+    m_typedUnit = QExplicitlySharedDataPointer<const UnitProvenance>(provenance);
+    m_typedUnitState = TypedUnitState::Present;
+}
+
+void Quantity::setTypedUnitState(TypedUnitState state)
+{
+    if (state == TypedUnitState::Present)
+        return;
+    m_typedUnit.reset();
+    m_typedUnitState = state;
+}
+
+void Quantity::copyTypedUnit(const Quantity& other)
+{
+    m_typedUnit = other.m_typedUnit;
+    m_typedUnitState = other.m_typedUnitState;
+}
+
+// A typed unit must have the dimension of its quantity. When code changes
+// the dimension, the typed unit no longer describes the value.
+void Quantity::dropStaleTypedUnit()
+{
+    if (m_typedUnitState != TypedUnitState::Present
+        || sameCleanDimension(TypedUnits::dimension(m_typedUnit->factors()), m_dimension))
+    {
+        return;
+    }
+    setTypedUnitState(isDimensionless() ? TypedUnitState::Absent : TypedUnitState::Unsupported);
 }
 
 void Quantity::stripUnits()
@@ -1361,7 +1489,7 @@ void Quantity::stripUnits()
     delete m_unit;
     m_unit = nullptr;
     m_unitName = "";
-    m_unitExplicit = false;
+    m_unitOrigin = UnitOrigin::None;
 }
 
 bool Quantity::hasDimension() const
@@ -1428,17 +1556,19 @@ void Quantity::modifyDimension(UnitQuantity key, const Rational& exponent)
         m_dimension.remove(key);
     else
         m_dimension.insert(key, exponent);
+    dropStaleTypedUnit();
 }
 
 void Quantity::copyDimension(const Quantity& other)
 {
-    clearDimension();
     this->m_dimension = other.m_dimension;
+    dropStaleTypedUnit();
 }
 
 void Quantity::clearDimension()
 {
     this->m_dimension.clear();
+    dropStaleTypedUnit();
 }
 
 // Note: Does NOT clean the dimension vector first.
@@ -1511,8 +1641,17 @@ void Quantity::serialize(QJsonObject& json) const
         m_unit->serialize(unit_json);
         json["unit"] = unit_json;
         json["unit_name"] = m_unitName;
-        json["unit_explicit"] = m_unitExplicit;
+        // Older readers only know unit_explicit; unit_origin wins when both
+        // are present.
+        json["unit_explicit"] = isUnitExplicit();
+        json["unit_origin"] = unitOriginKey(m_unitOrigin);
     }
+    if (const UnitProvenance* typed = typedUnit())
+        json["typed_unit"] = TypedUnits::toJson(typed->factors());
+    else if (m_typedUnitState == TypedUnitState::Discarded)
+        json["typed_unit_state"] = QStringLiteral("discarded");
+    else if (m_typedUnitState == TypedUnitState::Unsupported)
+        json["typed_unit_state"] = QStringLiteral("unsupported");
 
     if (!m_format.isNull()) {
         QJsonObject format_json;
@@ -1555,10 +1694,20 @@ Quantity Quantity::deSerialize(const QJsonObject& json)
     }
     if (json.contains(QLatin1String("unit_name")))
         result.m_unitName = json[QLatin1String("unit_name")].toString();
-    // Older sessions have no mark. Their stored unit may be an automatic
-    // display choice or a typed one, so show it as stored, like before.
-    if (result.hasUnit())
-        result.m_unitExplicit = json.value(QLatin1String("unit_explicit")).toBool(true);
+    // unit_origin wins over unit_explicit. Older sessions have neither, and
+    // their stored unit may be an automatic display choice or a typed one, so
+    // it is shown as stored, like before. No other origin is guessed.
+    if (result.hasUnit()) {
+        UnitOrigin origin = UnitOrigin::None;
+        const QJsonValue originJson = json.value(QLatin1String("unit_origin"));
+        const QJsonValue explicitJson = json.value(QLatin1String("unit_explicit"));
+        if (originJson.isString() && unitOriginFromKey(originJson.toString(), &origin))
+            result.m_unitOrigin = origin;
+        else if (explicitJson.isBool())
+            result.m_unitOrigin = explicitJson.toBool() ? UnitOrigin::Explicit : UnitOrigin::Unknown;
+        else
+            result.m_unitOrigin = UnitOrigin::Legacy;
+    }
 
     if (json.contains(QLatin1String("dim"))) {
         QJsonObject dim_json = json[QLatin1String("dim")].toObject();
@@ -1576,6 +1725,24 @@ Quantity Quantity::deSerialize(const QJsonObject& json)
     }
     if (!result.isApproximate() && result.isReal())
         result.m_exactExpression = json.value(QLatin1String("exact_expression")).toString();
+    // A typed unit that is not valid, or has another dimension, is dropped;
+    // the quantity itself stays as saved.
+    const QString typedState = json.value(QLatin1String("typed_unit_state")).toString();
+    if (typedState == QLatin1String("discarded")) {
+        result.setTypedUnitState(TypedUnitState::Discarded);
+    } else if (!typedState.isEmpty()) {
+        result.setTypedUnitState(TypedUnitState::Unsupported);
+    } else if (json.contains(QLatin1String("typed_unit"))) {
+        UnitFactorList factors;
+        const QJsonValue typedJson = json.value(QLatin1String("typed_unit"));
+        if (typedJson.isArray() && TypedUnits::fromJson(typedJson.toArray(), &factors)
+            && sameCleanDimension(TypedUnits::dimension(factors), result.m_dimension))
+        {
+            result.setTypedUnit(factors);
+        } else {
+            result.setTypedUnitState(TypedUnitState::Unsupported);
+        }
+    }
     return result;
 }
 
@@ -1606,11 +1773,13 @@ Quantity& Quantity::operator=(const Quantity& other)
     m_collectionIsMatrix = other.m_collectionIsMatrix;
     m_symbolicExpression = other.m_symbolicExpression;
     m_approximate = other.m_approximate;
+    m_typedUnit = other.m_typedUnit;
+    m_typedUnitState = other.m_typedUnitState;
     stripUnits();
     if(other.hasUnit()) {
         m_unit = new CNumber(*other.m_unit);
         m_unitName = other.m_unitName;
-        m_unitExplicit = other.m_unitExplicit;
+        m_unitOrigin = other.m_unitOrigin;
     }
     m_exactExpression = other.m_exactExpression;
     cleanDimension();
@@ -1629,11 +1798,13 @@ Quantity& Quantity::operator=(Quantity&& other) noexcept
     m_collectionIsMatrix = other.m_collectionIsMatrix;
     m_symbolicExpression = std::move(other.m_symbolicExpression);
     m_approximate = other.m_approximate;
+    m_typedUnit = std::move(other.m_typedUnit);
+    m_typedUnitState = std::exchange(other.m_typedUnitState, TypedUnitState::Absent);
     stripUnits();
     if (otherHasUnit) {
         m_unit = std::exchange(other.m_unit, nullptr);
         m_unitName = std::move(other.m_unitName);
-        m_unitExplicit = other.m_unitExplicit;
+        m_unitOrigin = other.m_unitOrigin;
     }
     m_exactExpression = std::move(other.m_exactExpression);
     cleanDimension();
@@ -1701,10 +1872,10 @@ Quantity Quantity::operator+(const Quantity& other) const
         && this->hasUnit() && other.hasUnit())
     {
         // For storage-style math keep the coarsest explicit unit from operands.
-        if (this->unit().real >= other.unit().real)
-            result.setDisplayUnit(this->unit(), this->unitName());
-        else
-            result.setDisplayUnit(other.unit(), other.unitName());
+        const Quantity& chosen = this->unit().real >= other.unit().real ? *this : other;
+        result.setDisplayUnit(chosen.unit(), chosen.unitName());
+        result.setUnitOrigin(chosen.unitOrigin());
+        result.copyTypedUnit(chosen);
     } else {
         result.cleanDimension();
         applyCoarsestUnitForLinearSum(*this, other, &result);
@@ -1753,8 +1924,11 @@ Quantity& Quantity::operator+=(const Quantity& other)
         if (info1 != InformationUnitFamily::None && info1 == info2
             && this->hasUnit() && other.hasUnit())
         {
-            if (this->unit().real < other.unit().real)
+            if (this->unit().real < other.unit().real) {
                 this->setDisplayUnit(other.unit(), other.unitName());
+                this->setUnitOrigin(other.unitOrigin());
+                this->copyTypedUnit(other);
+            }
         } else {
             this->cleanDimension();
             applyCoarsestUnitForLinearSum(*this, other, this);
@@ -1768,7 +1942,98 @@ Quantity& Quantity::operator-=(const Quantity& other)
     return operator=(*this - other);
 }
 
+// The typed unit of a product or quotient. A plain number changes nothing.
+// A quantity with a dimension but no typed unit makes the result unknown, so
+// no partial form is ever shown as typed. A discarded or unsupported typed
+// unit stays so until a conversion gives a new unit.
+void Quantity::setProductTypedUnit(const Quantity& left, const Quantity& right, bool divide)
+{
+    if (isCollection() || isNan()) {
+        setTypedUnitState(TypedUnitState::Absent);
+        return;
+    }
+    const auto isNeutral = [](const Quantity& q) {
+        return q.m_typedUnitState == TypedUnitState::Absent && q.isDimensionless();
+    };
+    const auto isBlocked = [](const Quantity& q) {
+        return q.m_typedUnitState == TypedUnitState::Discarded
+            || q.m_typedUnitState == TypedUnitState::Unsupported;
+    };
+    if (isBlocked(left) || isBlocked(right)) {
+        const bool unsupported = left.m_typedUnitState == TypedUnitState::Unsupported
+            || right.m_typedUnitState == TypedUnitState::Unsupported;
+        setTypedUnitState(unsupported ? TypedUnitState::Unsupported : TypedUnitState::Discarded);
+        return;
+    }
+    const bool leftPresent = left.m_typedUnitState == TypedUnitState::Present;
+    const bool rightPresent = right.m_typedUnitState == TypedUnitState::Present;
+    if (!leftPresent && !rightPresent) {
+        setTypedUnitState(TypedUnitState::Absent);
+        return;
+    }
+    if ((!leftPresent && !isNeutral(left)) || (!rightPresent && !isNeutral(right))) {
+        setTypedUnitState(TypedUnitState::Unsupported);
+        return;
+    }
+
+    // A plain number keeps the shared factors of the other operand.
+    if (!rightPresent) {
+        copyTypedUnit(left);
+        return;
+    }
+    if (!leftPresent && !divide) {
+        copyTypedUnit(right);
+        return;
+    }
+
+    UnitFactorList factors = TypedUnits::product(
+        leftPresent ? left.m_typedUnit->factors() : UnitFactorList(),
+        rightPresent ? right.m_typedUnit->factors() : UnitFactorList(), divide);
+
+    // Approved simplifications win in every mode, so later steps build on
+    // them: a kept name such as N·m gives its own factors, and a result made
+    // only of SI units, such as V/Ω or kΩ·mA, takes the named SI unit that
+    // its unnamed form shows. A named unit that is already one of the typed
+    // units, as the metre in km·m/cm, changes nothing: those factors cancel
+    // when shown.
+    if (hasUnit() && unitOrigin() == UnitOrigin::Semantic) {
+        UnitFactorList named;
+        if (TypedUnits::factorsForUnitName(unitName(), &named))
+            factors = named;
+        else {
+            setTypedUnitState(TypedUnitState::Unsupported);
+            return;
+        }
+    } else if (!hasUnit() && !isDimensionless() && factors.size() >= 2
+               && TypedUnits::allCoherentSi(factors))
+    {
+        Quantity canonical(*this);
+        canonical.cleanDimension();
+        const UnitId id = Units::canonicalUnitId(canonical.getDimensionByQuantity());
+        const UnitId typedId = id == UnitId::Kilogram ? UnitId::Gram : id;
+        const bool alreadyTyped = std::any_of(factors.cbegin(), factors.cend(),
+                                              [typedId](const UnitFactor& factor) {
+                                                  return factor.unit == typedId;
+                                              });
+        if (id != UnitId::Unknown && !alreadyTyped)
+            factors = {UnitFactor{id, PrefixId::Unknown, 1}};
+    }
+
+    // Limits apply after cancellation; past them the typed unit is dropped.
+    if (!TypedUnits::withinLimits(factors))
+        factors = TypedUnits::normalized(factors);
+    setTypedUnit(factors);
+}
+
 Quantity Quantity::operator*(const Quantity& other) const
+{
+    Quantity result = multiplyUnits(other);
+    result.setProductTypedUnit(*this, other, false);
+    return result;
+}
+
+// The unit used for calculations. The typed unit is added by operator*.
+Quantity Quantity::multiplyUnits(const Quantity& other) const
 {
     if (isCollection() || other.isCollection()) {
         if ((!isCollection() && (hasUnit() || hasDimension()))
@@ -1833,7 +2098,7 @@ Quantity Quantity::operator*(const Quantity& other) const
     }
 
     if (combinesCalculationOnlyUnit(*this, other))
-        return withoutCalculationOnlyUnit(*this) * withoutCalculationOnlyUnit(other);
+        return withoutCalculationOnlyUnit(*this).multiplyUnits(withoutCalculationOnlyUnit(other));
 
     Quantity result(*this);
 
@@ -1882,7 +2147,7 @@ Quantity Quantity::operator*(const Quantity& other) const
         result.stripUnits();
         result.m_unit = new CNumber(source.unit());
         result.m_unitName = source.unitName();
-        result.m_unitExplicit = source.isUnitExplicit();
+        result.m_unitOrigin = source.unitOrigin();
     };
     const auto unitTextContainsExplicitAngleFactor = [](const QString& unitText) {
         if (unitText.isEmpty())
@@ -2119,12 +2384,15 @@ Quantity Quantity::operator*(const Quantity& other) const
     }
 
     if (result.hasUnit()) {
+        // Renaming keeps where the unit came from.
+        const UnitOrigin origin = result.unitOrigin();
         const QString factorSimplified = simplifyRepeatedCompositeDisplayUnitFactors(result.unitName());
         if (factorSimplified != result.unitName())
             result.setDisplayUnit(result.unit(), factorSimplified);
         const QString simplified = simplifyExplicitAngleCompositeDisplayUnits(result.unitName());
         if (simplified != result.unitName())
             result.setDisplayUnit(result.unit(), simplified);
+        result.setUnitOrigin(origin);
     }
 
     return result;
@@ -2149,6 +2417,14 @@ Quantity &Quantity::operator*=(const Quantity& other)
 
 Quantity Quantity::operator/(const Quantity& other) const
 {
+    Quantity result = divideUnits(other);
+    result.setProductTypedUnit(*this, other, true);
+    return result;
+}
+
+// The unit used for calculations. The typed unit is added by operator/.
+Quantity Quantity::divideUnits(const Quantity& other) const
+{
     if (isCollection() || other.isCollection()) {
         if ((!isCollection() && (hasUnit() || hasDimension()))
             || (!other.isCollection() && (other.hasUnit() || other.hasDimension())))
@@ -2170,7 +2446,7 @@ Quantity Quantity::operator/(const Quantity& other) const
     }
 
     if (combinesCalculationOnlyUnit(*this, other))
-        return withoutCalculationOnlyUnit(*this) / withoutCalculationOnlyUnit(other);
+        return withoutCalculationOnlyUnit(*this).divideUnits(withoutCalculationOnlyUnit(other));
 
     Quantity result(*this);
 
@@ -2201,7 +2477,7 @@ Quantity Quantity::operator/(const Quantity& other) const
         result.stripUnits();
         result.m_unit = new CNumber(source.unit());
         result.m_unitName = source.unitName();
-        result.m_unitExplicit = source.isUnitExplicit();
+        result.m_unitOrigin = source.unitOrigin();
     };
     const auto unitTextContainsExplicitAngleFactor = [](const QString& unitText) {
         if (unitText.isEmpty())
@@ -2472,9 +2748,12 @@ Quantity Quantity::operator/(const Quantity& other) const
     }
 
     if (result.hasUnit()) {
+        // Renaming keeps where the unit came from.
+        const UnitOrigin origin = result.unitOrigin();
         const QString simplified = simplifyExplicitAngleCompositeDisplayUnits(result.unitName());
         if (simplified != result.unitName())
             result.setDisplayUnit(result.unit(), simplified);
+        result.setUnitOrigin(origin);
     }
 
     return result;
@@ -3053,6 +3332,7 @@ Quantity DMath::sqrt(const Quantity& n)
         ++i;
     }
     keepUnitThroughPower(n, Rational(1, 2), &result);
+    setPowerTypedUnit(n, Rational(1, 2), &result);
     return result;
 }
 
@@ -3065,6 +3345,9 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
     bool commonUnit = first.hasUnit();
     // The common unit stays as written only when every argument asked for it.
     bool allExplicit = true;
+    // The typed unit is kept only when every argument has the same one,
+    // with the same prefixes.
+    bool sameTypedUnit = true;
     bool hasInfinity = false;
     qsizetype nonzeroCount = 0;
     const HNumber* nonzeroValue = nullptr;
@@ -3083,6 +3366,9 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
 
         commonUnit = commonUnit && sameUnitIdentity(arg, first);
         allExplicit = allExplicit && arg.isUnitExplicit();
+        sameTypedUnit = sameTypedUnit && arg.typedUnitState() == first.typedUnitState()
+            && (!first.typedUnit()
+                || TypedUnits::sameNormalized(arg.typedUnit()->factors(), first.typedUnit()->factors()));
         hasInfinity = hasInfinity || infinite;
         const HNumber& value = arg.m_numericValue.real;
         if (!infinite && !value.isZero()) {
@@ -3099,8 +3385,13 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
             result.copyDimension(first);
             if (commonUnit && first.m_unit->isPositive() && !Units::isAffineUnitName(first.m_unitName)) {
                 result.setDisplayUnit(*first.m_unit, first.m_unitName);
-                result.m_unitExplicit = allExplicit;
+                if (allExplicit)
+                    result.markUnitExplicit();
             }
+            if (sameTypedUnit)
+                result.copyTypedUnit(first);
+            else
+                result.setTypedUnitState(TypedUnitState::Unsupported);
         }
         return result;
     };
@@ -3173,8 +3464,12 @@ Quantity DMath::rule3(const Quantity& a, const Quantity& b, const Quantity& c)
         if (result.isNan())
             return result;
         result.copyDimension(b);
-        if (b.hasUnit())
+        if (b.hasUnit()) {
             result.setDisplayUnit(*b.m_unit, b.m_unitName);
+            if (b.unitOrigin() == UnitOrigin::Typed)
+                result.setUnitOrigin(UnitOrigin::Typed);
+        }
+        result.copyTypedUnit(b);
         if (!exact || a.isApproximate() || b.isApproximate() || c.isApproximate())
             result.markApproximate();
         return result;
@@ -3219,6 +3514,7 @@ Quantity DMath::cbrt(const Quantity& n)
         ++i;
     }
     keepUnitThroughPower(n, Rational(1, 3), &result);
+    setPowerTypedUnit(n, Rational(1, 3), &result);
     return result;
 }
 
@@ -3258,6 +3554,7 @@ Quantity DMath::root(const Quantity& n, const Quantity& x)
         for (auto i = x.m_dimension.constBegin(); i != x.m_dimension.constEnd(); ++i)
             result.modifyDimension(i.key(), i.value() * dimensionExponent);
         keepUnitThroughPower(x, dimensionExponent, &result);
+        setPowerTypedUnit(x, dimensionExponent, &result);
     }
     return result;
 }
@@ -3279,7 +3576,10 @@ Quantity DMath::raise(const Quantity& n1, int n)
     {
         result.setDisplayUnit(CMath::raise(n1.unit(), n),
                               formatUnitFactorWithExponent(n1.unitName(), n));
+        if (n1.unitOrigin() == UnitOrigin::Typed)
+            result.setUnitOrigin(UnitOrigin::Typed);
     }
+    setPowerTypedUnit(n1, Rational(n, 1), &result);
     return result;
 }
 
@@ -3323,6 +3623,7 @@ Quantity DMath::raise(const Quantity& n1, const Quantity& n2)
         ++i;
     }
     keepUnitThroughPower(n1, exponent, &result);
+    setPowerTypedUnit(n1, exponent, &result);
     return result;
 }
 

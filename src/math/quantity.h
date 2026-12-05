@@ -10,6 +10,7 @@
 #include "core/errors.h"
 
 #include <QMap>
+#include <QSharedData>
 #include <QVector>
 
 class CNumber;
@@ -18,6 +19,28 @@ class QJsonObject;
 class QString;
 class Rational;
 enum class UnitQuantity;
+class UnitProvenance;
+struct UnitFactor;
+
+// Where the unit used for calculations came from. It only chooses how a
+// result is shown and never changes a calculation.
+enum class UnitOrigin : quint8 {
+    None, // No unit name.
+    Unknown, // Saved without an origin, and not to be shown as stored.
+    Derived, // Composed by arithmetic or picked for a dimension.
+    Typed, // A typed unit, and whole powers of it.
+    Semantic, // A kept name such as N·m, or an approved simplification.
+    Explicit, // A conversion target, as in -> km/h.
+    Legacy // Saved by an older version without a mark: shown as stored.
+};
+
+// The state of the unit a value was typed in (its provenance).
+enum class TypedUnitState : quint8 {
+    Absent, // Nothing typed: a plain number, or no typed units known.
+    Present, // The typed unit is stored.
+    Discarded, // Past the storage limits; never rebuilt by later steps.
+    Unsupported // Angles, affine temperatures, user units and the like.
+};
 
 class DMath;
 class Quantity;
@@ -79,12 +102,28 @@ public:
     QString unitName() const;
     CNumber numericValue() const;
     Quantity& setDisplayUnit(const CNumber unit, const QString& name);
-    // True when the unit came from an explicit conversion target (->).
-    // The formatter shows such a unit as written and never picks another
-    // SI prefix for it. Setting or stripping the unit clears the mark.
-    bool isUnitExplicit() const { return hasUnit() && m_unitExplicit; }
-    void markUnitExplicit() { setUnitExplicit(true); }
+    // True when the unit came from an explicit conversion target (->), or
+    // was saved by an older version without a mark. The formatter shows
+    // such a unit as written and never picks another SI prefix for it.
+    // Setting or stripping the unit clears the mark.
+    bool isUnitExplicit() const;
+    void markUnitExplicit() { setUnitOrigin(UnitOrigin::Explicit); }
+    // False turns an explicit or legacy mark into Unknown.
     void setUnitExplicit(bool explicitUnit);
+    UnitOrigin unitOrigin() const { return hasUnit() ? m_unitOrigin : UnitOrigin::None; }
+    // Ignored for a quantity without a unit.
+    void setUnitOrigin(UnitOrigin origin);
+
+    // The unit the value was typed in, for display only. Changing the unit
+    // used for calculations never changes it; arithmetic carries it along.
+    TypedUnitState typedUnitState() const { return m_typedUnitState; }
+    // Null unless the state is Present.
+    const UnitProvenance* typedUnit() const;
+    // Present, Absent for an empty list, or Discarded past the limits.
+    void setTypedUnit(const QVarLengthArray<UnitFactor, 8>& factors);
+    // For Absent, Discarded and Unsupported; drops stored factors.
+    void setTypedUnitState(TypedUnitState state);
+    void copyTypedUnit(const Quantity& other);
     void stripUnits();
     bool hasDimension() const;
     bool isDimensionless() const;
@@ -145,6 +184,10 @@ private:
     void setNumericValue(const CNumber& value);
     Quantity& setCoherentSiDisplayUnit(const QString& name);
     Quantity& setAnglePerSecondDisplayUnit(const Quantity& angle);
+    Quantity multiplyUnits(const Quantity&) const;
+    Quantity divideUnits(const Quantity&) const;
+    void setProductTypedUnit(const Quantity& left, const Quantity& right, bool divide);
+    void dropStaleTypedUnit();
 
     CNumber m_numericValue;
     QMap<UnitQuantity, Rational> m_dimension;
@@ -152,11 +195,13 @@ private:
     QString m_unitName;
     Format m_format;
     QVector<QVector<Quantity>> m_matrix;
-    bool m_collectionIsMatrix;
     QString m_symbolicExpression;
     QString m_exactExpression;
+    QExplicitlySharedDataPointer<const UnitProvenance> m_typedUnit;
+    bool m_collectionIsMatrix;
     bool m_approximate = false;
-    bool m_unitExplicit = false;
+    UnitOrigin m_unitOrigin = UnitOrigin::None;
+    TypedUnitState m_typedUnitState = TypedUnitState::Absent;
 };
 
 /*

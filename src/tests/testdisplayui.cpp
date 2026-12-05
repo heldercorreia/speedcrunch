@@ -737,7 +737,9 @@ void TestDisplayUi::saved_history_follows_prefix_scaling_setting()
         context.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
         entry[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = context;
         QJsonObject result = entry.value(QLatin1String(SessionJsonKeys::HistoryEntry::Result)).toObject();
-        result.remove(QStringLiteral("unit_explicit"));
+        // Older files have none of these keys.
+        for (const char* key : {"unit_explicit", "unit_origin", "typed_unit", "typed_unit_state"})
+            result.remove(QLatin1String(key));
         entry[QLatin1String(SessionJsonKeys::HistoryEntry::Result)] = result;
         history[i] = entry;
     }
@@ -814,7 +816,9 @@ void TestDisplayUi::legacy_history_keeps_only_conversion_target_units()
         context.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
         entry[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = context;
         QJsonObject result = entry.value(resultKey).toObject();
-        result.remove(QStringLiteral("unit_explicit"));
+        // Older files have none of these keys.
+        for (const char* key : {"unit_explicit", "unit_origin", "typed_unit", "typed_unit_state"})
+            result.remove(QLatin1String(key));
         if (i == quotient) {
             result[QStringLiteral("unit_name")] = QStringLiteral("A");
             result[QStringLiteral("unit")] = QJsonObject{{QStringLiteral("value"), QStringLiteral("1")}};

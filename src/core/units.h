@@ -299,6 +299,9 @@ QString unitSymbol(UnitId id);
 const QList<UnitId>& builtInUnitIds();
 QStringList unitAliases(UnitId id);
 QList<UnitQuantity> unitQuantities(UnitId id);
+// True for SI base and derived units, and for the gram, whose prefixed forms
+// include the kilogram.
+bool isCoherentSiUnit(UnitId id);
 // A prefixed form of a built-in unit, such as kilometre.
 struct PrefixedUnitVariant {
     UnitId id; // The unit without the prefix.
@@ -405,6 +408,16 @@ public:
     // Finds the base unit and SI prefix of a built-in prefixed identifier,
     // such as km. Returns false for an unprefixed or unknown name.
     static bool prefixedUnitIdentity(const QString& unitName, UnitId* base, int* prefixPower);
+    // The built-in unit and prefix that an identifier names, also through
+    // aliases, as in km or kilometre for the metre with kilo. The prefix is
+    // PrefixId::Unknown for an identifier without one.
+    static bool unitIdentity(const QString& identifier, UnitId* id, PrefixId* prefix);
+    // The named SI unit that findUnit gives a result with this dimension and
+    // no unit name, such as the ampere for V/Ω, or Unknown. Composite names
+    // such as ohm metre are not included.
+    static UnitId canonicalUnitId(const UnitDimension& dimension);
+    // The dimension of one built-in unit, without a prefix.
+    static const UnitDimension& unitDimension(UnitId id);
     // Names and membership checks do not construct unit quantities.
     static const QStringList& builtInUnitIdentifiers();
     static const QStringList& builtInUnitCompletionIdentifiers();

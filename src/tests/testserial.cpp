@@ -5,6 +5,7 @@
 #include "math/hmath.h"
 #include "math/cmath.h"
 #include "core/units.h"
+#include "core/unitprovenance.h"
 #include "math/quantity.h"
 #include "tests/testcommon.h"
 
@@ -23,6 +24,7 @@ typedef Quantity::Format Format;
 #define CHECK_DESER_QUANTITY(x,y) check_deser_quantity(__FILE__, __LINE__, #x, x, y)
 #define CHECK_SER_DESER_HNUMBER(x,y) check_ser_deser_hnumber(__FILE__, __LINE__, #x, x, y)
 #define CHECK_SER_DESER_CNUMBER(x,y) check_ser_deser_cnumber(__FILE__, __LINE__, #x, x, y)
+#define CHECK_DESER_TYPED(x,y) check_deser_typed(__FILE__, __LINE__, #x, x, y)
 
 static int ser_total_tests = 0;
 static int ser_failed_tests = 0;
@@ -96,6 +98,40 @@ void check_ser_deser_cnumber(const char* file, int line, const char* msg, const 
     DisplayErrorOnMismatch(file, line, msg, result, expected, ser_failed_tests, ser_new_failed_tests, issue);
 }
 
+// The typed unit and unit origin of a saved quantity, and the quantity
+// itself, which must stay valid whatever happens to its typed unit.
+string typedSummary(const Quantity& q)
+{
+    string state;
+    switch (q.typedUnitState()) {
+    case TypedUnitState::Absent: state = "absent"; break;
+    case TypedUnitState::Present: state = "present"; break;
+    case TypedUnitState::Discarded: state = "discarded"; break;
+    case TypedUnitState::Unsupported: state = "unsupported"; break;
+    }
+    string origin;
+    switch (q.unitOrigin()) {
+    case UnitOrigin::None: origin = "none"; break;
+    case UnitOrigin::Unknown: origin = "unknown"; break;
+    case UnitOrigin::Derived: origin = "derived"; break;
+    case UnitOrigin::Typed: origin = "typed"; break;
+    case UnitOrigin::Semantic: origin = "semantic"; break;
+    case UnitOrigin::Explicit: origin = "explicit"; break;
+    case UnitOrigin::Legacy: origin = "legacy"; break;
+    }
+    const string text = q.typedUnit() ? TypedUnits::text(q.typedUnit()->factors()).toStdString() : "";
+    return state + " [" + text + "] " + origin + (q.isUnitExplicit() ? " explicit " : " ")
+        + DMath::format(q, Format::Fixed()).toStdString();
+}
+
+void check_deser_typed(const char* file, int line, const char* msg, const char* str, const char* expected, int issue = 0)
+{
+    QJsonDocument doc = QJsonDocument::fromJson(str);
+    const Quantity q(doc.object());
+    ++ser_total_tests;
+    DisplayErrorOnMismatch(file, line, msg, typedSummary(q), expected, ser_failed_tests, ser_new_failed_tests, issue);
+}
+
 int main(int, char**)
 {
     /* Serialization tests */
@@ -108,16 +144,16 @@ int main(int, char**)
     a.setFormat(Format::Binary() + Format::Fixed());
     a *= Units::metre();
     a.setDisplayUnit(CNumber("0.3"), QString("foot"));
-    const char q_json_blob[] = "{\"dim\":{\"length\":\"1\"},\"format\":{\"base\":\"Binary\",\"mode\":\"Fixed\"},\"unit\":{\"value\":\"0.300000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":false,\"unit_name\":\"foot\",\"val\":\"3.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
+    const char q_json_blob[] = "{\"dim\":{\"length\":\"1\"},\"format\":{\"base\":\"Binary\",\"mode\":\"Fixed\"},\"unit\":{\"value\":\"0.300000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":false,\"unit_name\":\"foot\",\"unit_origin\":\"derived\",\"val\":\"3.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
     CHECK_SER(a, q_json_blob);
 
     // The mark of an explicit target (->) is saved. A quantity saved before
     // the mark existed shows its stored unit as stored.
     Quantity power = Quantity(CNumber("2000")) * Units::watt();
-    const char power_json_blob[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":false,\"unit_name\":\"watt\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
+    const char power_json_blob[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":false,\"unit_name\":\"watt\",\"unit_origin\":\"semantic\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
     CHECK_SER(power, power_json_blob);
     power.markUnitExplicit();
-    const char power_json_blob_explicit[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":true,\"unit_name\":\"watt\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
+    const char power_json_blob_explicit[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":true,\"unit_name\":\"watt\",\"unit_origin\":\"explicit\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
     CHECK_SER(power, power_json_blob_explicit);
     const char power_json_blob_legacy[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_name\":\"watt\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
 
@@ -155,6 +191,56 @@ int main(int, char**)
     CHECK_DESER_QUANTITY(q_json_blob3, "1.4142135623730950488 · (cos(pi / 4) + j · sin(pi / 4))");
     CHECK_DESER_QUANTITY(q_json_blob4, "1.4142135623730950488 · cis(pi / 4)");
     CHECK_DESER_QUANTITY(q_json_blob_phasor, "1.4142135623730950488 ∠ (pi / 4)");
+
+    /* Unit origin: unit_origin wins over unit_explicit; without either, the
+       stored unit is shown as stored and no other origin is guessed. */
+#define WATT_JSON(extra) "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1\"},\"unit_name\":\"watt\",\"val\":\"2000\"" extra "}"
+    CHECK_DESER_TYPED(WATT_JSON(",\"unit_origin\":\"typed\",\"unit_explicit\":true"), "absent [] typed 2 kW");
+    CHECK_DESER_TYPED(WATT_JSON(",\"unit_origin\":\"explicit\",\"unit_explicit\":false"), "absent [] explicit explicit 2000 watt");
+    CHECK_DESER_TYPED(WATT_JSON(",\"unit_origin\":\"bogus\",\"unit_explicit\":true"), "absent [] explicit explicit 2000 watt");
+    CHECK_DESER_TYPED(WATT_JSON(",\"unit_explicit\":false"), "absent [] unknown 2 kW");
+    CHECK_DESER_TYPED(WATT_JSON(""), "absent [] legacy explicit 2000 watt");
+    CHECK_DESER_TYPED(WATT_JSON(",\"unit_origin\":\"semantic\""), "absent [] semantic 2 kW");
+#undef WATT_JSON
+
+    /* Typed units: saved with registry names, and checked on load. A typed
+       unit that is not valid becomes unsupported; the quantity stays. */
+    Quantity typedLength = Quantity(CNumber("3000")) * Units::metre();
+    typedLength.setTypedUnit({UnitFactor{UnitId::Metre, PrefixId::Kilo, 1}});
+    CHECK_SER(typedLength, "{\"dim\":{\"length\":\"1\"},\"typed_unit\":[{\"exp\":1,\"prefix\":\"kilo\",\"unit\":\"metre\"}],\"val\":\"3000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}");
+    typedLength.setTypedUnitState(TypedUnitState::Discarded);
+    CHECK_SER(typedLength, "{\"dim\":{\"length\":\"1\"},\"typed_unit_state\":\"discarded\",\"val\":\"3000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}");
+    typedLength.setTypedUnitState(TypedUnitState::Unsupported);
+    CHECK_SER(typedLength, "{\"dim\":{\"length\":\"1\"},\"typed_unit_state\":\"unsupported\",\"val\":\"3000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}");
+#define LENGTH_JSON(typed) "{\"dim\":{\"length\":\"1\"},\"val\":\"3000\"," typed "}"
+#define KM(rest) "\"typed_unit\":[{\"unit\":\"metre\",\"prefix\":\"kilo\",\"exp\":1}" rest "]"
+    CHECK_DESER_TYPED(LENGTH_JSON(KM("")), "present [km] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"mile\",\"exp\":1}]"), "present [mi] none 3 km");
+    CHECK_DESER_TYPED("{\"dim\":{\"length\":\"1\",\"time\":\"-1\"},\"val\":\"10\",\"typed_unit\":[{\"unit\":\"metre\",\"prefix\":\"kilo\",\"exp\":1},{\"unit\":\"hour\",\"exp\":-1}]}",
+                      "present [km·h⁻¹] none 10 metre·second⁻¹");
+    CHECK_DESER_TYPED("{\"dim\":{\"mass\":\"1\"},\"val\":\"2\",\"typed_unit\":[{\"unit\":\"kilogram\",\"exp\":1}]}",
+                      "present [kg] none 2 kg");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"furlongish\",\"exp\":1}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"meter\",\"exp\":1}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"metre\",\"exp\":1.5}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"metre\",\"exp\":\"1\"}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"metre\",\"exp\":0}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"metre\",\"exp\":10}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"metre\",\"prefix\":\"k\",\"exp\":1}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[{\"unit\":\"second\",\"exp\":1}]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON(KM(",{\"unit\":\"hour\",\"prefix\":\"kilo\",\"exp\":0}")), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED("{\"dim\":{\"time\":\"1\"},\"val\":\"3600\",\"typed_unit\":[{\"unit\":\"hour\",\"prefix\":\"kilo\",\"exp\":1}]}",
+                      "unsupported [] none 3600 second");
+    CHECK_DESER_TYPED("{\"val\":\"2\",\"typed_unit\":[{\"unit\":\"radian\",\"exp\":1}]}", "unsupported [] none 2");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":{\"unit\":\"metre\",\"exp\":1}"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit\":[]"), "unsupported [] none 3 km");
+    CHECK_DESER_TYPED("{\"dim\":{\"length\":\"5\"},\"val\":\"1\",\"typed_unit\":[{\"unit\":\"metre\",\"exp\":1},{\"unit\":\"mile\",\"exp\":1},{\"unit\":\"foot\",\"exp\":1},{\"unit\":\"inch\",\"exp\":1},{\"unit\":\"yard\",\"exp\":1}]}",
+                      "unsupported [] none 1 metre⁵");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit_state\":\"discarded\""), "discarded [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit_state\":\"discarded\"," KM("")), "discarded [] none 3 km");
+    CHECK_DESER_TYPED(LENGTH_JSON("\"typed_unit_state\":\"something\""), "unsupported [] none 3 km");
+#undef KM
+#undef LENGTH_JSON
 
     /* Serialization + deserialization tests */
     CHECK_SER_DESER_HNUMBER(HNumber("3"), "3.00000000000000000000000000000000000000000000000000");

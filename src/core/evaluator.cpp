@@ -568,6 +568,7 @@ static std::optional<Quantity> s_convertFuelUnits(const Quantity& source, UnitId
     }
     converted.setDisplayUnit(target.numericValue(), targetName);
     converted.markUnitExplicit();
+    converted.copyTypedUnit(target);
     SymbolicCalculus::refineUnitConversion(source, *Units::fuelUnitRatio(sourceId),
                                            *Units::fuelUnitRatio(targetId), reciprocal, converted);
     return converted;
@@ -8030,6 +8031,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
         {
             Quantity absolute = Quantity(affineBaseValue) * Units::kelvin();
             absolute.setDisplayUnit(CNumber(1), unit.unitName());
+            absolute.setUnitOrigin(UnitOrigin::Typed);
+            absolute.setTypedUnitState(TypedUnitState::Unsupported);
             return checkOperatorResultWithDeferredNoOperand(absolute);
         }
 
@@ -8498,6 +8501,9 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
                 val2.setDisplayUnit(displayUnitValue, displayUnitName);
                 val2.markUnitExplicit();
+                // The target replaces any earlier typed unit, also a
+                // discarded one, so later steps build on it.
+                val2.copyTypedUnit(val1);
                 pushStackValue(val2);
                 break;
             }
@@ -9525,8 +9531,12 @@ bool Evaluator::tryGetAnyUnitQuantity(const QString& identifier, Quantity* value
     const UserUnit* unit = getUserUnit(identifier);
     if (!unit)
         return false;
-    if (valueOut)
+    if (valueOut) {
         *valueOut = unit->value();
+        // A user unit can change or disappear, so it is never part of a
+        // typed unit.
+        valueOut->setTypedUnitState(TypedUnitState::Unsupported);
+    }
     return true;
 }
 

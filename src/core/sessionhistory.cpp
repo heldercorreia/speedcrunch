@@ -452,7 +452,9 @@ void HistoryEntry::readSavedFields(const QJsonObject& json)
     // protect another unit, as in (2000 W -> W) / 1 V. This is a guess from
     // text: when it fails, the result follows the display settings.
     const QJsonObject resultJson = json.value(QLatin1String(SessionJsonKeys::HistoryEntry::Result)).toObject();
-    if (m_result.hasUnit() && !resultJson.contains(QLatin1String("unit_explicit"))) {
+    if (m_result.hasUnit() && !resultJson.contains(QLatin1String("unit_explicit"))
+        && !resultJson.contains(QLatin1String("unit_origin")))
+    {
         const QString& expression = m_interpretedExpr.isEmpty() ? m_expr : m_interpretedExpr;
         m_result.setUnitExplicit(conversionTargetNamesUnit(expression, m_result.unitName()));
     }

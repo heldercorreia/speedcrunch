@@ -507,9 +507,9 @@ static Quantity s_roundScalar(Function* f, const Function::ArgumentList& args, S
     result.copyDimension(num);
     if (num.hasUnit()) {
         result.setDisplayUnit(unitValue, num.unitName());
-        if (num.isUnitExplicit())
-            result.markUnitExplicit();
+        result.setUnitOrigin(num.unitOrigin());
     }
+    result.copyTypedUnit(num);
     return result;
 }
 

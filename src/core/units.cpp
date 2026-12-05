@@ -5,6 +5,7 @@
 #include "core/startupdiagnostics.h"
 
 #include "core/units.h"
+#include "core/unitprovenance.h"
 
 #include "core/unicodechars.h"
 #include "core/settings.h"
@@ -13,6 +14,7 @@
 #include "math/quantity.h"
 #include "math/rational.h"
 
+#include <QMutex>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -20,6 +22,7 @@
 #include <QSet>
 #include <algorithm>
 #include <array>
+#include <unordered_map>
 
 /*
     - Source #1:
@@ -1184,7 +1187,18 @@ static AngleUnitKind angleModeUnitKind(char angleMode)
     }
 }
 
+Quantity untypedAngleUnitValueForMode(AngleUnitKind angleUnit, char angleMode);
+
+// Angle values depend on the angle mode, so they never take part in a typed
+// unit.
 Quantity angleUnitValueForMode(AngleUnitKind angleUnit, char angleMode)
+{
+    Quantity value = untypedAngleUnitValueForMode(angleUnit, angleMode);
+    value.setTypedUnitState(TypedUnitState::Unsupported);
+    return value;
+}
+
+Quantity untypedAngleUnitValueForMode(AngleUnitKind angleUnit, char angleMode)
 {
     // Between two non-radian units the ratio is rational, so compute it
     // without pi. Then 1[gon] is exactly 0.9 degrees, and 1e70[gon] in
@@ -1372,6 +1386,16 @@ QList<UnitQuantity> unitQuantities(UnitId id)
 {
     const auto it = s_unitSpecs().constFind(id);
     return it == s_unitSpecs().constEnd() ? QList<UnitQuantity>() : it.value().quantities;
+}
+
+bool isCoherentSiUnit(UnitId id)
+{
+    const auto it = s_unitSpecs().constFind(id);
+    if (it == s_unitSpecs().constEnd())
+        return false;
+    return id == UnitId::Gram
+        || it.value().family == UnitFamily::SiBase
+        || it.value().family == UnitFamily::SiDerived;
 }
 
 QList<PrefixedUnitVariant> prefixedUnitVariants(UnitId id)
@@ -2692,6 +2716,56 @@ bool Units::prefixedUnitIdentity(const QString& unitName, UnitId* base, int* pre
     return true;
 }
 
+bool Units::unitIdentity(const QString& identifier, UnitId* id, PrefixId* prefix)
+{
+    const auto& definitions = s_unitRegistry().definitionsByIdentifier;
+    const auto it = definitions.constFind(identifier.trimmed());
+    if (it == definitions.constEnd())
+        return false;
+    if (id)
+        *id = it->id;
+    if (prefix)
+        *prefix = it->prefix ? it->prefix->id : PrefixId::Unknown;
+    return true;
+}
+
+UnitId Units::canonicalUnitId(const UnitDimension& dimension)
+{
+    static const QHash<UnitDimension, UnitId> ids = [] {
+        QHash<UnitDimension, UnitId> result;
+        const auto lookup = s_canonicalMatchLookup();
+        for (auto it = lookup.constBegin(); it != lookup.constEnd(); ++it) {
+            const UnitId id = unitId(normalizeUnitName(it->name));
+            // mol/s is more often a molar flow than a catalytic activity, so
+            // findUnit never names it katal.
+            if (id != UnitId::Unknown && id != UnitId::Katal)
+                result.insert(it.key(), id);
+        }
+        return result;
+    }();
+    return ids.value(dimension, UnitId::Unknown);
+}
+
+const UnitDimension& Units::unitDimension(UnitId id)
+{
+    // Filled one unit at a time, so startup only pays for the units in use.
+    // Entries are never removed, and std::unordered_map keeps references
+    // valid when it grows.
+    static std::unordered_map<int, UnitDimension> dimensions;
+    static QMutex mutex;
+    {
+        const QMutexLocker locker(&mutex);
+        const auto it = dimensions.find(int(id));
+        if (it != dimensions.end())
+            return it->second;
+    }
+    // Computed without the lock, as unit values come from arithmetic.
+    Quantity value = unitValue(id);
+    value.cleanDimension();
+    const QMutexLocker locker(&mutex);
+    return dimensions.emplace(int(id), value.getDimensionByQuantity()).first->second;
+}
+
 bool Units::isCalculationOnlyUnitName(const QString& unitName)
 {
     // A power such as ² keeps the identity of the unit, so km² counts as km.
@@ -2872,6 +2946,22 @@ Quantity s_displayUnitValue(const QString& identifier, const UnitDefinition& def
     const auto displayName = displayNames.constFind(identifier);
     if (displayName != displayNames.constEnd())
         value.setDisplayUnit(value.numericValue(), displayName.value());
+
+    // A typed unit keeps its name for calculations, and its own factor for
+    // the As typed display.
+    value.setUnitOrigin(UnitOrigin::Typed);
+    UnitFactor factor{};
+    switch (TypedUnits::literalFactor(identifier, &factor)) {
+    case TypedUnits::LiteralKind::Factor:
+        value.setTypedUnit({factor});
+        break;
+    case TypedUnits::LiteralKind::Neutral:
+        value.setTypedUnitState(TypedUnitState::Absent);
+        break;
+    case TypedUnits::LiteralKind::Unsupported:
+        value.setTypedUnitState(TypedUnitState::Unsupported);
+        break;
+    }
     return value;
 }
 

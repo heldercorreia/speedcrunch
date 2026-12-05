@@ -350,9 +350,59 @@ Schema
            "unit_explicit": {
              "type": "boolean"
            },
+           "unit_origin": {
+             "type": "string",
+             "enum": [
+               "unknown",
+               "derived",
+               "typed",
+               "semantic",
+               "explicit",
+               "legacy"
+             ]
+           },
+           "typed_unit": {
+             "type": "array",
+             "minItems": 1,
+             "maxItems": 4,
+             "items": {
+               "$ref": "#/$defs/typedUnitFactor"
+             }
+           },
+           "typed_unit_state": {
+             "type": "string",
+             "enum": [
+               "discarded",
+               "unsupported"
+             ]
+           },
            "format": {
              "type": "object",
              "additionalProperties": true
+           }
+         }
+       },
+       "typedUnitFactor": {
+         "type": "object",
+         "required": [
+           "unit",
+           "exp"
+         ],
+         "additionalProperties": false,
+         "properties": {
+           "unit": {
+             "type": "string"
+           },
+           "prefix": {
+             "type": "string"
+           },
+           "exp": {
+             "type": "integer",
+             "minimum": -9,
+             "maximum": 9,
+             "not": {
+               "const": 0
+             }
            }
          }
        },
@@ -396,6 +446,26 @@ Notes
   ``(2000 W -> W) / 1 V`` or ``(1 km -> m)^2``. SpeedCrunch can only guess
   this from the saved text, so when it is not sure, the result follows the
   display settings.
+* ``unit_origin`` in a quantity records where its unit came from:
+  ``typed`` for a unit as typed, ``derived`` for one made by a calculation,
+  ``semantic`` for a kept name such as N·m or an approved simplification such
+  as A for V/Ω, ``explicit`` for a conversion target, ``unknown`` when that is
+  not known, and ``legacy`` for a quantity saved by an older version, which is
+  shown as stored. When ``unit_origin`` and ``unit_explicit`` disagree,
+  ``unit_origin`` wins. Without ``unit_origin``, ``unit_explicit`` gives
+  ``explicit`` or ``unknown``; without either, the origin is ``legacy``.
+* ``typed_unit`` in a quantity stores the unit that its value was typed in,
+  such as km/h for ``23324 km / h``, as a list of units with an optional
+  prefix and a whole exponent: for example
+  ``[{"unit": "metre", "prefix": "kilo", "exp": 1}, {"unit": "hour", "exp": -1}]``.
+  The names are the registry names of units and prefixes, which do not change
+  between releases. It is only used to show results and never changes a value.
+  ``typed_unit_state`` is ``discarded`` when the typed unit grew past four
+  units or an exponent past 9, and ``unsupported`` when it cannot be stored,
+  for example for angles, °C or user units. A ``typed_unit`` with an unknown
+  unit or prefix, a prefix the unit does not take, an exponent that is not a
+  whole number from -9 to 9, more than four units, or another dimension than
+  the quantity is read as ``unsupported``; the quantity itself is still read.
 * ``pfx`` in an evaluation context records whether automatic SI prefix
   scaling was on when the history entry's lines were saved. When it differs
   from the current setting, or is missing, SpeedCrunch shows the stored result

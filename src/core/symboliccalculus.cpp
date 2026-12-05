@@ -422,6 +422,8 @@ void setExactUnitResult(const ExactNumber& base, const ExactNumber& shown, Quant
     Quantity exactResult(numeric);
     exactResult.copyDimension(result);
     exactResult.setDisplayUnit(result.unit(), result.unitName());
+    exactResult.setUnitOrigin(result.unitOrigin());
+    exactResult.copyTypedUnit(result);
     exactResult.setFormat(result.format());
     QString text = shown.numerator.toString();
     if (shown.denominator != 1)
@@ -547,10 +549,13 @@ public:
 
         Quantity exactResult(numeric);
         exactResult.copyDimension(result);
-        if (result.hasUnit())
+        if (result.hasUnit()) {
             exactResult.setDisplayUnit(result.unit(), result.unitName());
-        else if (result.hasDimension())
+            exactResult.setUnitOrigin(result.unitOrigin());
+        } else if (result.hasDimension()) {
             Units::findUnit(exactResult);
+        }
+        exactResult.copyTypedUnit(result);
 
         const Expr displayed = exactResult.hasUnit()
             ? divide(base, proportionScale(exactResult.unit(), exactResult.unitName())) : base;

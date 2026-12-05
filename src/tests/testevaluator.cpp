@@ -21,6 +21,7 @@
 #include "core/mathdsl.h"
 #include "core/units.h"
 #include "core/unitdisplayformat.h"
+#include "core/unitprovenance.h"
 #include "tests/testcommon.h"
 #include "tests/numberformatcases.h"
 #include "tests/fractionalgroupingcases.h"
@@ -41,6 +42,8 @@
 
 #include <algorithm>
 #include <string>
+#include <thread>
+#include <vector>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -3058,8 +3061,11 @@ void test_units_display_prefix_never_reaches_calculations()
         eval->setExpression(QString::fromUtf8(expression));
         QJsonObject json;
         eval->evalUpdateAns().serialize(json);
-        if (dropMark)
-            json.remove(QStringLiteral("unit_explicit"));
+        if (dropMark) {
+            // Older files have none of these keys.
+            for (const char* key : {"unit_explicit", "unit_origin", "typed_unit", "typed_unit_state"})
+                json.remove(QLatin1String(key));
+        }
         QString result = NumberFormatter::format(Quantity::deSerialize(json));
         if (result != QString::fromUtf8(expected)) {
             ++eval_failed_tests;
@@ -3256,6 +3262,261 @@ void test_units_powers_keep_units()
              << "\tFormats : " << qPrintable(first) << " / " << qPrintable(second)
              << " / " << qPrintable(scientific) << endl
              << "\tUnit    : " << qPrintable(power.unitName()) << endl;
+    }
+}
+
+// The unit that a calculation was typed in. It is kept for display only, so
+// these checks read the stored factors and their normalized form directly.
+static QString typedUnitSummary(const Quantity& q)
+{
+    switch (q.typedUnitState()) {
+    case TypedUnitState::Absent:
+        return QStringLiteral("absent");
+    case TypedUnitState::Discarded:
+        return QStringLiteral("discarded");
+    case TypedUnitState::Unsupported:
+        return QStringLiteral("unsupported");
+    case TypedUnitState::Present:
+        break;
+    }
+    const UnitFactorList factors = q.typedUnit()->factors();
+    return QStringLiteral("[") + TypedUnits::text(factors) + QStringLiteral("] -> [")
+        + TypedUnits::text(TypedUnits::normalized(factors)) + QStringLiteral("]");
+}
+
+void test_units_typed_units()
+{
+    const auto check = [](int line, const char* expression, const char* expected) {
+        ++eval_total_tests;
+        eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+        const Quantity value = eval->evalUpdateAns();
+        const QString result = eval->error().isEmpty() ? typedUnitSummary(value) : eval->error();
+        if (result != QString::fromUtf8(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << expression << " (typed unit)\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl
+                 << "\tExpected : " << expected << endl;
+        }
+    };
+    const auto checkTrue = [](int line, bool condition, const char* what) {
+        ++eval_total_tests;
+        if (!condition) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << what << "\t[NEW]" << endl;
+        }
+    };
+
+    // The review matrix.
+    check(__LINE__, "23324 km / h", u8"[km·h⁻¹] -> [km·h⁻¹]");
+    check(__LINE__, "23324 km / 3 h", u8"[km·h⁻¹] -> [km·h⁻¹]");
+    check(__LINE__, "10 km / 20 min", u8"[km·min⁻¹] -> [km·min⁻¹]");
+    check(__LINE__, "100 km / 8 L", u8"[km·L⁻¹] -> [km·L⁻¹]");
+    check(__LINE__, "2 km * 3 m", u8"[km·m] -> [km·m]");
+    check(__LINE__, "2 h * 3 min", u8"[h·min] -> [h·min]");
+    check(__LINE__, "60 km / h * 30 min", u8"[km·h⁻¹·min] -> [km]");
+    check(__LINE__, "1 km / 1 m", u8"[km·m⁻¹] -> []");
+    check(__LINE__, "1 mi / 1 h", u8"[mi·h⁻¹] -> [mi·h⁻¹]");
+    check(__LINE__, "1 km + 300 m", "[km] -> [km]");
+    check(__LINE__, "300 m + 1 km", "[km] -> [km]");
+    check(__LINE__, "(2 km)^2", u8"[km²] -> [km²]");
+    check(__LINE__, "sqrt(4 km²)", "[km] -> [km]");
+    check(__LINE__, "1 km^(0.5)", "unsupported");
+    check(__LINE__, "2 kΩ * 3 mA", "[V] -> [V]");
+    check(__LINE__, "1 mV / 1 Ω", "[A] -> [A]");
+    check(__LINE__, "2 N * 3 m", u8"[N·m] -> [N·m]");
+    check(__LINE__, "2 W * 3 s", u8"[W·s] -> [W·s]");
+    check(__LINE__, "2 Ω * 3 s", u8"[Ω·s] -> [Ω·s]");
+    check(__LINE__, "2 mol / 1 s", u8"[mol·s⁻¹] -> [mol·s⁻¹]");
+    check(__LINE__, "20 °C + 5 K", "unsupported");
+
+    // Cancellation does not depend on the order or grouping of the factors:
+    // the same unit with the closest prefix cancels first.
+    check(__LINE__, "1 km * 1 m / 1 cm", u8"[km·m·cm⁻¹] -> [km]");
+    check(__LINE__, "1 m * 1 km / 1 cm", u8"[m·km·cm⁻¹] -> [km]");
+    check(__LINE__, "1 km / 1 cm * 1 m", u8"[km·cm⁻¹·m] -> [km]");
+    check(__LINE__, "1 km * (1 m / 1 cm)", u8"[km·m·cm⁻¹] -> [km]");
+    check(__LINE__, "1 / (1 cm) * 1 km * 1 m", u8"[cm⁻¹·km·m] -> [km]");
+    check(__LINE__, "1 km * 1 m / 1 mm", u8"[km·m·mm⁻¹] -> [km]");
+    check(__LINE__, "1 km * 1 mm / 1 m", u8"[km·mm·m⁻¹] -> [km]");
+    check(__LINE__, "1 km² / 1 km", "[km] -> [km]");
+    check(__LINE__, "1 h / 1 min", u8"[h·min⁻¹] -> []");
+
+    // Registered units are split only to cancel, never to pick a unit.
+    check(__LINE__, "36 kph", "[kph] -> [kph]");
+    check(__LINE__, "36 kph * 2 h", u8"[kph·h] -> [km]");
+    check(__LINE__, "3 mph * 2 h", u8"[mph·h] -> [mi]");
+    check(__LINE__, "2 kn * 1 h", u8"[kn·h] -> [nmi]");
+    check(__LINE__, "5 kWh / 1 kW", u8"[kWh·kW⁻¹] -> [h]");
+    check(__LINE__, "2 kph / 1 km", u8"[kph·km⁻¹] -> [h⁻¹]");
+    check(__LINE__, "36 [km/h]", u8"[km·h⁻¹] -> [km·h⁻¹]");
+
+    // Approved simplifications become the typed unit, so later steps build
+    // on them. A named unit that is already typed, as in km·m/cm, does not.
+    check(__LINE__, "5 V / 2 Ω", "[A] -> [A]");
+    check(__LINE__, "6 W / 2 V", "[A] -> [A]");
+    check(__LINE__, "2 kN * 3 m", u8"[N·m] -> [N·m]");
+    check(__LINE__, "(5 V / 2 Ω) * 1 h", u8"[A·h] -> [A·h]");
+    check(__LINE__, "5 J / 2 s", "[W] -> [W]");
+    check(__LINE__, "2 kg * 3 m / 1 s^2", "[N] -> [N]");
+
+    // Plain numbers and dimensionless units change nothing; angles, affine
+    // temperatures and user units are never typed units.
+    check(__LINE__, "2 * 3", "absent");
+    check(__LINE__, "5 minute", "[min] -> [min]");
+    check(__LINE__, "50 % * 2 km", "[km] -> [km]");
+    check(__LINE__, "30 ° * 2", "unsupported");
+    check(__LINE__, "30 ° * 2 km", "unsupported");
+    check(__LINE__, "20 °C * 2", "unsupported");
+    // The definition shows its own typed value; uses of the unit do not.
+    check(__LINE__, "[typedfoo] = 3 m", "[m] -> [m]");
+    check(__LINE__, "2 typedfoo", "unsupported");
+    check(__LINE__, "2 typedfoo * 1 km", "unsupported");
+    eval->unsetUserUnit(QStringLiteral("typedfoo"));
+
+    // Functions: copies keep the typed unit, powers multiply exponents,
+    // rounding copies it, and hypot keeps it only when every argument has
+    // the same one with the same prefixes.
+    check(__LINE__, "abs(-3 km)", "[km] -> [km]");
+    check(__LINE__, "-(3 km)", "[km] -> [km]");
+    check(__LINE__, "round(1.26 km; 1)", "[km] -> [km]");
+    check(__LINE__, "floor(1.26 km)", "[km] -> [km]");
+    check(__LINE__, "1 mi + 1 km", "[mi] -> [mi]");
+    check(__LINE__, "hypot(3 km; 4 km)", "[km] -> [km]");
+    check(__LINE__, "hypot(3 km; 4000 m)", "unsupported");
+    check(__LINE__, "cbrt(8 km^3)", "[km] -> [km]");
+    check(__LINE__, "root(4; 16 km^4)", "[km] -> [km]");
+    check(__LINE__, "(2 km/h)^-1", u8"[km⁻¹·h] -> [km⁻¹·h]");
+    check(__LINE__, "(2 km)^0", "absent");
+    check(__LINE__, "x_typed = 3 km", "[km] -> [km]");
+    check(__LINE__, "x_typed * 2 h", u8"[km·h] -> [km·h]");
+    eval->unsetVariable(QStringLiteral("x_typed"));
+
+    // A conversion target replaces the typed unit, so later steps build on it.
+    check(__LINE__, "2000 W -> W", "[W] -> [W]");
+    check(__LINE__, "(1 km -> m)^2", u8"[m²] -> [m²]");
+    check(__LINE__, "(36 km/h -> m/s) * 2 h", u8"[m·s⁻¹·h] -> [m]");
+
+    // Limits apply after cancellation. Past them the typed unit is dropped,
+    // and later steps never rebuild a part of it.
+    check(__LINE__, "2 km * 3 km * 4 km * 5 h * 6 L", u8"[km³·h·L] -> [km³·h·L]");
+    check(__LINE__, "1 km * 1 m * 1 mi * 1 ft / 1 cm", u8"[km·mi·ft] -> [km·mi·ft]");
+    check(__LINE__, "1 km^9", u8"[km⁹] -> [km⁹]");
+    check(__LINE__, "1 km^10", "discarded");
+    check(__LINE__, "(1 km^10) / (1 km)", "discarded");
+    check(__LINE__, "(2 km * 3 m * 4 L * 5 h * 6 mol) / (1 mol)", "discarded");
+    check(__LINE__, "(1 km * 1 mi * 1 ft * 1 in * 1 yd) * 2", "discarded");
+    check(__LINE__, "(1 km * 1 mi * 1 ft * 1 in * 1 yd) -> m^5", u8"[m⁵] -> [m⁵]");
+
+    // A dimension changed by code drops the typed unit: unsupported, or
+    // absent for a plain number.
+    {
+        eval->setExpression(QStringLiteral("3 km"));
+        Quantity value = eval->evalUpdateAns();
+        Quantity changed(value);
+        changed.modifyDimension(UnitQuantity::Time, Rational(1));
+        checkTrue(__LINE__, changed.typedUnitState() == TypedUnitState::Unsupported,
+                  "a new dimension drops the typed unit");
+        Quantity cleared(value);
+        cleared.clearDimension();
+        checkTrue(__LINE__, cleared.typedUnitState() == TypedUnitState::Absent,
+                  "a plain number has no typed unit");
+        Quantity same(value);
+        same.copyDimension(value);
+        checkTrue(__LINE__, same.typedUnitState() == TypedUnitState::Present,
+                  "the same dimension keeps the typed unit");
+    }
+
+    // Copies share one block; moves take it; the count goes back down.
+    {
+        eval->setExpression(QStringLiteral("2 km * 3 h"));
+        const Quantity original = eval->evalUpdateAns();
+        const UnitProvenance* block = original.typedUnit();
+        checkTrue(__LINE__, block != nullptr, "a product has a typed unit");
+        if (block) {
+            const int baseline = block->ref.loadRelaxed();
+            {
+                Quantity copy(original);
+                Quantity assigned;
+                assigned = copy;
+                checkTrue(__LINE__, copy.typedUnit() == block && assigned.typedUnit() == block,
+                          "copies share the typed unit");
+                checkTrue(__LINE__, block->ref.loadRelaxed() == baseline + 2, "copies count once each");
+                Quantity moved(std::move(copy));
+                checkTrue(__LINE__, moved.typedUnit() == block
+                              && copy.typedUnitState() == TypedUnitState::Absent,
+                          "a move takes the typed unit");
+                Quantity moveAssigned;
+                moveAssigned = std::move(assigned);
+                checkTrue(__LINE__, moveAssigned.typedUnit() == block
+                              && assigned.typedUnitState() == TypedUnitState::Absent,
+                          "a move assignment takes the typed unit");
+                checkTrue(__LINE__, block->ref.loadRelaxed() == baseline + 2, "moves do not count");
+                Quantity scaled = moved * Quantity(CNumber(2));
+                checkTrue(__LINE__, scaled.typedUnit() == block, "a plain number shares the typed unit");
+            }
+            checkTrue(__LINE__, block->ref.loadRelaxed() == baseline, "copies release the typed unit");
+
+        }
+
+        // The typed unit is shared through an atomic count and never changes,
+        // so threads may hold it at once. (Numbers themselves are not copied
+        // across threads, so only the shared block is used here.)
+        UnitFactorList factors;
+        factors.append({UnitId::Metre, PrefixId::Kilo, 1});
+        factors.append({UnitId::Hour, PrefixId::Unknown, -1});
+        const QExplicitlySharedDataPointer<const UnitProvenance> shared(UnitProvenance::create(factors));
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([&shared] {
+                for (int i = 0; i < 50000; ++i) {
+                    QExplicitlySharedDataPointer<const UnitProvenance> copy(shared);
+                    QExplicitlySharedDataPointer<const UnitProvenance> other;
+                    other = copy;
+                }
+            });
+        }
+        for (std::thread& thread : threads)
+            thread.join();
+        checkTrue(__LINE__, shared->ref.loadRelaxed() == 1, "threads release the typed unit");
+        checkTrue(__LINE__, shared->size() == 2 && shared->at(1).unit == UnitId::Hour,
+                  "threads leave the typed unit as it was");
+    }
+
+    // The typed unit and the unit for calculations do not depend on the
+    // prefix setting: the saved state is the same with it on and off, also
+    // for numval and for a later step.
+    for (const char* expression : {"23324 km / h", "2 km * 3 m", "60 km / h * 30 min", "1 mi / 1 h",
+                                   "1 km + 300 m", "sqrt(4 km²)", "2 kΩ * 3 mA", "1 mV / 1 Ω",
+                                   "2 N * 3 m", "20 °C + 5 K", "2000 W -> W", "2000 W",
+                                   "36 kph * 2 h", "1 km^10", "round(1.26 km; 1)"}) {
+        QString saved[2];
+        QString numval[2];
+        QString later[2];
+        for (const bool scaling : {true, false}) {
+            setRuntimeAutoScaleUnitPrefixes(scaling);
+            eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+            QJsonObject json;
+            eval->evalUpdateAns().serialize(json);
+            saved[scaling] = QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact));
+            eval->setExpression(QStringLiteral("numval(ans)"));
+            numval[scaling] = NumberFormatter::format(eval->evalNoAssign());
+            eval->setExpression(QStringLiteral("ans * 2 h"));
+            QJsonObject laterJson;
+            eval->evalNoAssign().serialize(laterJson);
+            later[scaling] = QString::fromUtf8(QJsonDocument(laterJson).toJson(QJsonDocument::Compact));
+        }
+        setRuntimeAutoScaleUnitPrefixes(true);
+        ++eval_total_tests;
+        if (saved[0] != saved[1] || numval[0] != numval[1] || later[0] != later[1]) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression
+                 << " (state depends on the prefix setting)\t[NEW]" << endl
+                 << "\tOn  : " << qPrintable(saved[1]) << endl
+                 << "\tOff : " << qPrintable(saved[0]) << endl;
+        }
     }
 }
 
@@ -4232,6 +4493,7 @@ void test_units()
     test_units_typed_units_and_coarsest_sums();
     test_units_powers_keep_units();
     test_units_automatic_prefix_scaling();
+    test_units_typed_units();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
