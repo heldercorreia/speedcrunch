@@ -661,8 +661,8 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
     clearSampleCaches();
-    m_evaluator->copySymbolContextFrom(*evaluator);
-    m_evaluator->unsetVariable(QStringLiteral("ans"), /*force=*/true);
+    // Plots are kept in app settings, so they must not depend on one session.
+    m_evaluator->copyGlobalSymbolContextFrom(*evaluator);
     m_evaluationState = std::make_unique<EvaluationState>(EvaluationState{
         evaluator->symbolContext(), context, settings.numberFormatStyle, settings.radixCharacter()
     });

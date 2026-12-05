@@ -230,6 +230,9 @@ public:
     SymbolContext& symbolContext() { return m_symbols; }
     const SymbolContext& symbolContext() const { return m_symbols; }
     void copySymbolContextFrom(const Evaluator& other);
+    // Copies built-in variables and global user definitions, without ans or
+    // anything defined only in the session of the other evaluator.
+    void copyGlobalSymbolContextFrom(const Evaluator& other);
 
 protected:
     void compile(const Tokens&, const QString& source);

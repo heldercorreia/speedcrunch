@@ -8036,6 +8036,101 @@ void test_user_units()
     CHECK_USERUNIT_DESC("unit_desc", "speed alias");
 }
 
+static void test_copy_global_symbol_context()
+{
+    const auto check = [](bool passed, const QString& description) {
+        ++eval_total_tests;
+        if (!passed) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << "global symbols: " << qPrintable(description) << "\t[NEW]" << endl;
+        }
+    };
+
+    Evaluator session;
+    session.initializeBuiltInVariables();
+    const auto define = [&](const QString& expression) {
+        session.setExpression(expression);
+        session.evalUpdateAns();
+        check(session.error().isEmpty(), expression + " returned " + session.error());
+    };
+    define("globvar = 2");
+    define("globfunc(arg) = 2*arg");
+    define("[globunit] = 2[m]");
+    session.registerGlobalUserVariable("globvar");
+    session.registerGlobalUserFunction("globfunc");
+    session.registerGlobalUserUnit("globunit");
+    // Registered but not defined in this session.
+    session.registerGlobalUserVariable("globmissing");
+    define("sessvar = 5");
+    define("sessfunc(t) = t + 1");
+    define("[sessunit] = 3[m]");
+    define("7");
+
+    // Like the plot dock: built-in functions only, with old symbols to replace.
+    Evaluator plot(QStringList{QStringLiteral("sin"), QStringLiteral("sqrt")});
+    plot.initializeBuiltInVariables();
+    plot.setVariable("oldvar", Quantity(1));
+    plot.copyGlobalSymbolContextFrom(session);
+
+    check(plot.hasVariable("globvar") && plot.getVariable("globvar").value() == Quantity(2),
+          "global variable is copied");
+    check(plot.hasUserFunction("globfunc"), "global function is copied");
+    check(plot.hasUserUnit("globunit"), "global unit is copied");
+    check(!plot.hasVariable("sessvar"), "session variable is not copied");
+    check(!plot.hasUserFunction("sessfunc"), "session function is not copied");
+    check(!plot.hasUserUnit("sessunit"), "session unit is not copied");
+    check(!plot.hasVariable("ans"), "ans is not copied");
+    check(!plot.hasVariable("globmissing"), "a global name missing from the session is not added");
+    check(!plot.hasVariable("oldvar"), "old symbols of the target are replaced");
+    check(plot.hasVariable("pi") && plot.isBuiltInVariable("pi") && plot.hasVariable("e"),
+          "built-in variables are copied");
+
+    // The source keeps everything.
+    check(session.hasVariable("sessvar") && session.hasUserFunction("sessfunc")
+              && session.hasUserUnit("sessunit")
+              && session.getVariable("ans").value() == Quantity(7),
+          "the source keeps its session symbols");
+
+    const auto value = [&](const QString& expression) {
+        plot.setExpression(expression);
+        return plot.evalNoAssign();
+    };
+    plot.setVariable("x", Quantity(3), Variable::BuiltIn);
+    Quantity result = value("x + globvar");
+    check(plot.error().isEmpty() && result == Quantity(5), "x + globvar returned " + plot.error());
+    result = value("1[globunit]/[m]");
+    check(plot.error().isEmpty() && result == Quantity(2), "a global unit evaluates: " + plot.error());
+    result = value("sqrt(globvar^2)");
+    check(plot.error().isEmpty() && result == Quantity(2), "allowed functions still work: " + plot.error());
+
+    value("x + sessvar");
+    check(plot.error().contains("sessvar"), "session variable is unknown: " + plot.error());
+    value("x + ans");
+    check(plot.error().contains("ans"), "ans is unknown: " + plot.error());
+    value("1[sessunit]/[m]");
+    check(plot.error().contains("sessunit"), "session unit is unknown: " + plot.error());
+    value("sessfunc(x)");
+    check(!plot.error().isEmpty(), "session function is unavailable");
+
+    // A later copy follows changes to the session and to the registry.
+    define("globvar2 = 4");
+    session.clearGlobalUserDefinitionRegistry();
+    session.registerGlobalUserVariable("globvar2");
+    plot.copyGlobalSymbolContextFrom(session);
+    check(plot.hasVariable("globvar2") && !plot.hasVariable("globvar")
+              && !plot.hasUserFunction("globfunc") && !plot.hasUserUnit("globunit"),
+          "a new copy uses the current global definitions");
+    check(!plot.hasVariable("x"), "a new copy drops variables set on the target");
+
+    // With no global definitions, only built-in variables remain.
+    session.clearGlobalUserDefinitionRegistry();
+    plot.copyGlobalSymbolContextFrom(session);
+    check(plot.getUserDefinedVariables().isEmpty() && plot.getUserFunctions().isEmpty()
+              && plot.getUserUnits().isEmpty() && plot.hasVariable("pi"),
+          "no global definitions leaves only built-in variables");
+}
+
 static void test_delete_user_definitions()
 {
     Evaluator evaluator;
@@ -15438,6 +15533,7 @@ int main(int argc, char* argv[])
     test_user_function_conversions();
     test_user_units();
     test_delete_user_definitions();
+    test_copy_global_symbol_context();
     test_cubic_centimetre_display();
 
     test_implicit_multiplication();

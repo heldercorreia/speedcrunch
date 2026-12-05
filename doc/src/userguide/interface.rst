@@ -201,11 +201,15 @@ color dot that matches its curve. Clear the checkbox to hide a curve, or use
 the cross at the end of the row to remove the expression. Focusing a field
 highlights its curve when several curves are visible.
 
-Use ``x`` for the horizontal coordinate. Plots use the variables and angle
-unit from the session used to evaluate the plot. Moving focus to another
-session pane by itself keeps the current curves in view. Call functions
-with an argument, such as ``sin(x)``.
-Plots reject ``ans``. Store a previous result in a named variable to plot it.
+Use ``x`` for the horizontal coordinate. Plots use the angle unit from the
+session used to evaluate the plot. Moving focus to another session pane by
+itself keeps the current curves in view. Call functions with an argument,
+such as ``sin(x)``.
+Plots can use global user variables and units from
+:menuselection:`Settings... --> User Definitions`. Variables, functions, and
+units defined only in a session, and ``ans``, are not available in Plots,
+because the plot expressions are shared by all sessions. Add a value to the
+global user definitions to plot it.
 
 Plots accept only the built-in functions listed below.
 

@@ -9474,6 +9474,26 @@ void Evaluator::copySymbolContextFrom(const Evaluator& other)
     m_symbols = other.m_symbols;
 }
 
+void Evaluator::copyGlobalSymbolContextFrom(const Evaluator& other)
+{
+    const GlobalSymbols& globals = GlobalSymbols::instance();
+    SymbolContext symbols;
+    for (const Variable& variable : other.m_symbols.variables().toList()) {
+        const QString& id = variable.identifier();
+        if (variable.type() == Variable::BuiltIn ? id != QLatin1String("ans") : globals.isUserVariable(id))
+            symbols.variables().add(variable);
+    }
+    for (const UserFunction& function : other.m_symbols.functions().toList()) {
+        if (globals.isUserFunction(function.name()))
+            symbols.functions().add(function);
+    }
+    for (const UserUnit& unit : other.m_symbols.units().toList()) {
+        if (globals.isUserUnit(unit.name()))
+            symbols.units().add(unit);
+    }
+    m_symbols = std::move(symbols);
+}
+
 void Evaluator::registerGlobalUserVariable(const QString& id) { GlobalSymbols::instance().registerUserVariable(id); }
 void Evaluator::registerGlobalUserFunction(const QString& name) { GlobalSymbols::instance().registerUserFunction(name); }
 void Evaluator::registerGlobalUserUnit(const QString& name) { GlobalSymbols::instance().registerUserUnit(name); }

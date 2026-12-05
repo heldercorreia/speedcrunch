@@ -17,6 +17,7 @@
 #include <QEventLoop>
 #include <QGroupBox>
 #include <QInputMethodEvent>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QHelpEvent>
 #include <QHoverEvent>
@@ -220,7 +221,7 @@ private slots:
 #endif
     void lazy_docks_stay_uncreated_until_opened();
     void expression_preview_follows_active_editor();
-    void plots_use_session_symbols_without_changing_them();
+    void plots_use_only_global_user_definitions();
     void plots_keep_curves_when_another_pane_gets_focus();
     void plots_apply_axis_range_only_when_valid();
     void plots_keep_dense_curve_on_reactivation();
@@ -952,10 +953,19 @@ void TestDockLayoutUi::expression_preview_follows_active_editor()
     QTRY_COMPARE(view->accessibleDescription(), QStringLiteral("{{1;2};{3;4}}"));
 }
 
-void TestDockLayoutUi::plots_use_session_symbols_without_changing_them()
+void TestDockLayoutUi::plots_use_only_global_user_definitions()
 {
     MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const QString oldDefinitions = guard.settings->startupUserDefinitions;
+    const auto restoreDefinitions = qScopeGuard([&]() {
+        guard.settings->startupUserDefinitions = oldDefinitions;
+        GlobalSymbols::instance().clearUserDefinitionRegistry();
+    });
     guard.settings->autoCalc = false;
+    guard.settings->startupUserDefinitions = QStringLiteral(
+        "globalshift=3\n[globalunit]=2[metre]\nglobalfunc(arg)=arg+4");
+    UserDefinitions::saveFrom(guard.settings);
 
     MainWindow window;
     window.resize(920, 540);
@@ -966,12 +976,17 @@ void TestDockLayoutUi::plots_use_session_symbols_without_changing_them()
     auto* display = window.findChild<ResultDisplay*>();
     QVERIFY(display);
     const auto* evaluator = display->session()->evaluator();
+    QVERIFY(evaluator->isGlobalUserVariable(QStringLiteral("globalshift")));
+    QVERIFY(evaluator->hasUserFunction(QStringLiteral("globalfunc")));
+    QVERIFY(evaluator->hasUserUnit(QStringLiteral("globalunit")));
     const auto evaluate = [editor](const QString& text) {
         editor->setText(text);
         QTest::keyClick(editor, Qt::Key_Return);
     };
     evaluate(QStringLiteral("x=30"));
-    evaluate(QStringLiteral("a=3"));
+    evaluate(QStringLiteral("a=-2"));
+    evaluate(QStringLiteral("[localunit]=5[metre]"));
+    evaluate(QStringLiteral("f(t)=t+4"));
     evaluate(QStringLiteral("7"));
 
     auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
@@ -991,42 +1006,58 @@ void TestDockLayoutUi::plots_use_session_symbols_without_changing_them()
     QTRY_VERIFY(!expression->accessibleDescription().isEmpty());
     QVERIFY(!plotHasCurveAt(canvas, 1));
 
-    expression->setText(QStringLiteral("x+a"));
+    // Global variables work, and x is the plot coordinate, not the session x.
+    expression->setText(QStringLiteral("x+globalshift"));
     const auto hasCurveAt = [canvas](double y) { return plotHasCurveAt(canvas, y); };
     QTRY_VERIFY(hasCurveAt(3));
+    QVERIFY(expression->accessibleDescription().isEmpty());
     QCOMPARE(evaluator->getVariable(QStringLiteral("x")).value(), Quantity(30));
     QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(7));
     visible->setChecked(false);
     QVERIFY(!hasCurveAt(3));
-    QCOMPARE(expression->text(), QStringLiteral("x+a"));
+    QCOMPARE(expression->text(), QStringLiteral("x+globalshift"));
     visible->setChecked(true);
+    QTRY_VERIFY(hasCurveAt(3));
 
-    evaluate(QStringLiteral("a=-2"));
-    QTRY_VERIFY(hasCurveAt(-2));
+    // Session variables are unknown.
+    expression->setText(QStringLiteral("x+a"));
+    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("unknown")));
+    QVERIFY(!hasCurveAt(-2));
+
+    // Global units work and session units are unknown.
+    expression->setText(QStringLiteral("x+1[globalunit]/[metre]"));
+    QTRY_VERIFY(hasCurveAt(2));
+    QVERIFY(expression->accessibleDescription().isEmpty());
+    expression->setText(QStringLiteral("x+1[localunit]/[metre]"));
+    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("localunit")));
+    QVERIFY(!hasCurveAt(5));
+
+    // Plots accept built-in functions only, whether user functions are global or not.
+    expression->setText(QStringLiteral("f(x)"));
+    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("Function f")));
+    QVERIFY(!hasCurveAt(4));
+    expression->setText(QStringLiteral("globalfunc(x)"));
+    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("Function globalfunc")));
+    QVERIFY(!hasCurveAt(4));
+
+    // Session changes do not reach the plot.
+    expression->setText(QStringLiteral("x+globalshift"));
+    QTRY_VERIFY(hasCurveAt(3));
+    evaluate(QStringLiteral("globalshift=9"));
+    QCOMPARE(evaluator->getVariable(QStringLiteral("globalshift")).value(), Quantity(3));
+    evaluate(QStringLiteral("a=8"));
+    QTRY_VERIFY(hasCurveAt(3));
     dock->close();
     QVERIFY(dock->isHidden());
     action->trigger();
-    QTRY_VERIFY(hasCurveAt(-2));
-    QCOMPARE(expression->text(), QStringLiteral("x+a"));
+    QTRY_VERIFY(hasCurveAt(3));
+    QCOMPARE(expression->text(), QStringLiteral("x+globalshift"));
 
     evaluate(QStringLiteral("4"));
-    QTRY_VERIFY(hasCurveAt(-2));
     expression->setText(QStringLiteral("x+ans"));
     QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("ans")));
     QVERIFY(!hasCurveAt(4));
     QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(4));
-
-    expression->setText(QStringLiteral("x+a"));
-    QTRY_VERIFY(hasCurveAt(-2));
-    QVERIFY(expression->accessibleDescription().isEmpty());
-
-    evaluate(QStringLiteral("f(t)=t+4"));
-    QVERIFY(evaluator->hasUserFunction(QStringLiteral("f")));
-    evaluate(QStringLiteral("f(2)"));
-    QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(6));
-    expression->setText(QStringLiteral("f(x)"));
-    QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("Function f")));
-    QVERIFY(!hasCurveAt(4));
 
     // A steep curve with a turning point in the view still reaches the axis.
     canvas->setRange({-10, 10, -0.01, 0.01});
@@ -1049,7 +1080,15 @@ void TestDockLayoutUi::plots_use_session_symbols_without_changing_them()
 void TestDockLayoutUi::plots_keep_curves_when_another_pane_gets_focus()
 {
     MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const QString oldDefinitions = guard.settings->startupUserDefinitions;
+    const auto restoreDefinitions = qScopeGuard([&]() {
+        guard.settings->startupUserDefinitions = oldDefinitions;
+        GlobalSymbols::instance().clearUserDefinitionRegistry();
+    });
     guard.settings->autoCalc = false;
+    guard.settings->startupUserDefinitions = QStringLiteral("globalshift=3");
+    UserDefinitions::saveFrom(guard.settings);
     MainWindow window(false);
     window.resize(1000, 620);
     window.show();
@@ -1063,13 +1102,13 @@ void TestDockLayoutUi::plots_keep_curves_when_another_pane_gets_focus()
     auto* second = otherEditors.first();
 
     QTest::mouseClick(first->viewport(), Qt::LeftButton);
-    first->setText(QStringLiteral("a=3"));
+    first->setText(QStringLiteral("a=5"));
     QTest::keyClick(first, Qt::Key_Return);
     window.setPlotsDockVisible(true);
     auto* canvas = window.findChild<PlotCanvas*>();
     auto* input = window.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     QVERIFY(canvas && input);
-    input->setText(QStringLiteral("x+a"));
+    input->setText(QStringLiteral("x+globalshift"));
     QTRY_VERIFY(plotHasCurveAt(canvas, 3));
 
     QTest::mouseClick(second->viewport(), Qt::LeftButton);
@@ -1079,9 +1118,14 @@ void TestDockLayoutUi::plots_keep_curves_when_another_pane_gets_focus()
     QVERIFY(plotHasCurveAt(canvas, 3));
     QVERIFY(input->accessibleDescription().isEmpty());
 
+    // The plot follows the second session, which has the same globals.
     second->setText(QStringLiteral("a=8"));
     QTest::keyClick(second, Qt::Key_Return);
-    QTRY_VERIFY(plotHasCurveAt(canvas, 8));
+    QTRY_VERIFY(plotHasCurveAt(canvas, 3));
+    input->setText(QStringLiteral("x+a"));
+    QTRY_VERIFY(input->accessibleDescription().contains(QStringLiteral("unknown")));
+    QVERIFY(!plotHasCurveAt(canvas, 5));
+    QVERIFY(!plotHasCurveAt(canvas, 8));
 }
 
 void TestDockLayoutUi::plots_apply_axis_range_only_when_valid()
