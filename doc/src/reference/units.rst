@@ -157,8 +157,16 @@ numerical value stays ``0.5``. A new unit built from two units, such as
 A whole power of a typed unit keeps that unit: ``(2[km])^2`` is ``4 km²`` and
 ``sqrt(4[km²])`` is ``2 km``. Other powers, such as ``(1[km])^0.5``, use SI
 units. A typed cubic length such as ``1000[cm³]`` stays in ``cm³``; use
-``-> [mL]`` or ``-> [L]`` for litres. Computed volumes without a unit of their
-own still show in litres.
+``-> [mL]`` or ``-> [L]`` for litres.
+
+A computed volume without a unit of its own shows in these units:
+
+* below ``1 µL``: ``m³``
+* from ``1 µL`` up to but not including ``1 m³``: litres with a prefix, as in
+  ``0.5[m^3]``, which shows as ``500 L``
+* from ``1 m³`` up to but not including ``1000 m³``: ``m³`` (never ``kL``)
+* from ``1000 m³`` up to but not including ``10⁶ m³``: ``ML``
+* from ``10⁶ m³``: ``m³``
 
 When adding or subtracting compatible units, the result keeps the coarsest
 unit of the operands, whatever the size of the result. An operand without a
@@ -222,11 +230,11 @@ prefix. More rules:
   ``2000 kg``. A typed larger prefix is still valid and stays while its value
   is in range: ``2[Mg]`` stays ``2 Mg``, but ``2000[Mg]`` shows as
   ``2000000 kg``. Powers of mass, such as ``kg²``, keep their unit. The same
-  holds for other limits: SpeedCrunch never picks ``ks`` or litres past
-  ``ML`` on its own, but a typed ``2[ks]`` stays.
+  holds for other limits: SpeedCrunch never picks ``ks``, or a litre prefix
+  below ``µL`` or above ``ML``, on its own, but a typed ``2[ks]`` stays.
 * Areas also use ``c`` and ``d``, and their prefixes scale by the power:
   ``0.002[m^2]`` shows as ``20 cm²`` and ``5000000[m^2]`` as ``5 km²``.
-  Volumes keep the litre rules above.
+  Volumes keep the ranges listed above.
 * A value that rounds up on screen moves to the next prefix. At three
   decimal places, ``999.9996[mA]`` shows as ``1.000 A``, not
   ``1000.000 mA``.
