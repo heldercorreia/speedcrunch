@@ -1037,8 +1037,9 @@ They control result output and post-evaluation behavior.
     ``2000[W]``. This option is on by default. It changes only the display:
     :func:`numval`, :func:`round` and later calculations use the same unit
     either way. Turn it off to see the typed unit, or the SI unit without a
-    prefix. Changing it refreshes editor previews without rewriting displayed
-    history. See :ref:`unit-display-policy` for the rules.
+    prefix. Changing it shows the displayed history and editor previews again
+    with the new setting; stored results are not evaluated again or changed.
+    See :ref:`unit-display-policy` for the rules.
 
     .. versionadded:: 1.2
 * :guilabel:`Copy new results automatically`

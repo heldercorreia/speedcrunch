@@ -219,7 +219,11 @@ a typed unit shows as typed and other results use the SI unit without a
 prefix. More rules:
 
 * Mass never goes above ``kg`` automatically: ``2000[kg]`` stays
-  ``2000 kg``, while a typed ``2[Mg]`` stays ``2 Mg``.
+  ``2000 kg``. A typed larger prefix is still valid and stays while its value
+  is in range: ``2[Mg]`` stays ``2 Mg``, but ``2000[Mg]`` shows as
+  ``2000000 kg``. Powers of mass, such as ``kg²``, keep their unit. The same
+  holds for other limits: SpeedCrunch never picks ``ks`` or litres past
+  ``ML`` on its own, but a typed ``2[ks]`` stays.
 * Areas also use ``c`` and ``d``, and their prefixes scale by the power:
   ``0.002[m^2]`` shows as ``20 cm²`` and ``5000000[m^2]`` as ``5 km²``.
   Volumes keep the litre rules above.
@@ -227,9 +231,11 @@ prefix. More rules:
   decimal places, ``999.9996[mA]`` shows as ``1.000 A``, not
   ``1000.000 mA``.
 * Past the largest or below the smallest prefix, the unit has no prefix.
-* Complex values use their magnitude, with one prefix for both parts.
-* Hexadecimal, octal, binary and rational results never pick a prefix. A
-  typed prefix stays.
+* Complex values use their magnitude, with one prefix for both parts. At a
+  prefix boundary, the size of the parts as shown on screen decides.
+* Hexadecimal, octal, binary, sexagesimal and rational results never pick a
+  prefix. A typed prefix stays. Extra result lines share the unit, and each
+  picks its prefix by these rules for its own format.
 
 Prefix selection comes before the notation. In scientific notation mode, the
 number then gets its power of ten:

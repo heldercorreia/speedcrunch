@@ -1067,9 +1067,13 @@ QString HMath::format(const HNumber& hn, HNumber::Format format, bool* rounded)
  */
 HNumber HMath::roundForDisplay(const HNumber& value, HNumber::Format format)
 {
-    // format() writes plain decimal digits with an e exponent, never the
-    // localized display text, so reading them back gives the rounded value.
-    // format() itself does the same to report rounding.
+    // The rounding happens in float_out(), which gives digit tokens, not a
+    // number. Reading back format()'s own output reuses that one rounding
+    // step (precision, notation and the output rounding mode) without a
+    // second rounding algorithm; format() does the same to report rounding.
+    // The text is plain digits with a dot and an e exponent, never the
+    // localized display text. It has far fewer digits than an HNumber holds,
+    // so reading it back adds no rounding, at any exponent.
     format.base = HNumber::Format::Base::Decimal;
     format.paddedBits = 0;
     const QString text = HMath::format(value, format);

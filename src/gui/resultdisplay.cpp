@@ -812,6 +812,11 @@ void ResultDisplay::setCommentsAbove(bool enabled)
     rebuildHistoryKeepingView();
 }
 
+void ResultDisplay::rerenderHistory()
+{
+    rebuildHistoryKeepingView();
+}
+
 void ResultDisplay::rebuildHistoryKeepingView()
 {
     if (displaySession(this) == nullptr)

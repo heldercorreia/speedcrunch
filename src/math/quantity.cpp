@@ -2955,10 +2955,13 @@ QString DMath::format(Quantity q, Quantity::Format format, bool* approximate)
 
     // Handle units. q is a copy, so a prefix chosen here is for display only
     // and never reaches later calculations. Prefixes are picked only for
-    // decimal output, and only when the setting allows it.
+    // plain decimal output (not sexagesimal), and only when the setting
+    // allows it.
     const bool decimalOutput = format.base == Quantity::Format::Base::Null
         || format.base == Quantity::Format::Base::Decimal;
-    const bool scalePrefixes = decimalOutput && runtimeAutoScaleUnitPrefixes();
+    const bool scalePrefixes = decimalOutput
+        && format.mode != Quantity::Format::Mode::Sexagesimal
+        && runtimeAutoScaleUnitPrefixes();
     if (!q.hasUnit() && !q.isDimensionless()) {
         q.cleanDimension();
         Units::findUnit(q, scalePrefixes);

@@ -3374,9 +3374,128 @@ void test_units_automatic_prefix_scaling()
     on(__LINE__, "(800 + 800i) mA", "(0.8+0.8i)[A]");
     on(__LINE__, "(0.003 + 0.004i) A", "(3+4i)[mA]");
     on(__LINE__, "(1 + 1000i) W", "(0.001+1i)[kW]");
+    on(__LINE__, "(0 + 800i) mA", "800i[mA]");
+    on(__LINE__, "(-800 - 800i) mA", "(-0.8-0.8i)[A]");
+    on(__LINE__, "(1000000 + 1i) mA", "(1+0.000001i)[kA]");
+    on(__LINE__, "(0.0000001 + 900i) mA", "(0.0000001+900i)[mA]");
+    // The size on screen comes from the parts as they are rounded.
+    check(__LINE__, "(707.1 + 707.1i) mA", 'f', 3, true, "(707.100+707.100i)[mA]");
+    check(__LINE__, "(707.2 + 707.2i) mA", 'f', 3, true, "(0.707+0.707i)[A]");
+    check(__LINE__, "(999.96 + 0.01i) mA", 'f', 1, true, "(1.0+0.0i)[A]");
+    // Past the prefix range, in both directions.
+    on(__LINE__, "(1e300 + 1e300i) W", "(1e300+1e300i)[W]");
+    {
+        // Below the smallest prefix the unit stays unprefixed; only the unit
+        // is checked here, not how the complex number itself is written.
+        ++eval_total_tests;
+        eval->setExpression(QStringLiteral("(1e-300 + 1e-300i) W"));
+        const QString tiny = NumberFormatter::format(eval->evalUpdateAns());
+        if (!tiny.endsWith(QStringLiteral("[W]"))) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\ttiny complex unit\t[NEW]" << endl
+                 << "\tResult : " << qPrintable(tiny) << endl;
+        }
+    }
     settings->complexNumbers = oldComplexNumbers;
     DMath::complexMode = oldComplexMode;
     eval->initializeBuiltInVariables();
+
+    // A typed mass prefix past kg stays only while its value is in range.
+    on(__LINE__, "0.002 Mg", "2[kg]");
+    on(__LINE__, "2 Mg", "2[Mg]");
+    on(__LINE__, "2000 Mg", "2000000[kg]");
+    on(__LINE__, "2000 Mg -> Mg", "2000[Mg]");
+    on(__LINE__, "numval(2000 Mg)", "2000");
+    check(__LINE__, "0.9999996 Mg", 'f', 3, true, "1.000[Mg]");
+    // Powers of mass are not scaled; a typed one stays.
+    on(__LINE__, "(2 Mg)^2", u8"4[Mg²]");
+    on(__LINE__, "numval((2 Mg)^2)", "4");
+    // Other typed prefixes past the automatic limits work the same way.
+    on(__LINE__, "2 ks", "2[ks]");
+    on(__LINE__, "2000 ks", "2000000[s]");
+    on(__LINE__, "1 GL", "1[GL]");
+    on(__LINE__, "2000 GL", "2000000000000[L]");
+
+    // Computed volumes use litres between µL and ML.
+    on(__LINE__, "0.000000001 m^3", u8"1[µL]");
+    on(__LINE__, "0.000000000999 m^3", u8"9.99e-10[m³]");
+    on(__LINE__, "1000 m^3", "1[ML]");
+    on(__LINE__, "1001 m^3", "1.001[ML]");
+    on(__LINE__, "1000000 m^3", u8"1000000[m³]");
+    on(__LINE__, "1 m^3 -> TL", "0.000000001[TL]");
+
+    // Typed and automatic prefixes stay apart after assignment and scalar
+    // steps.
+    on(__LINE__, "typedArea = 100 cm^2", u8"100[cm²]");
+    on(__LINE__, "typedArea * 3", u8"300[cm²]");
+    on(__LINE__, "numval(typedArea * 3)", "300");
+    on(__LINE__, "(0.5 km^2) * 2", u8"1[km²]");
+    eval->unsetVariable(QStringLiteral("typedArea"));
+
+    // Sexagesimal output never picks a prefix.
+    check(__LINE__, "2000 W", 's', -1, true, "2000[W]");
+
+    // Every rounding mode decides the step up, as on screen.
+    setRuntimeResultRoundingMode(Settings::ResultRoundingTowardZero);
+    check(__LINE__, "999.9996 mA", 'f', 3, true, "999.999[mA]");
+    setRuntimeResultRoundingMode(Settings::ResultRoundingTowardPositiveInfinity);
+    check(__LINE__, "999.9991 mA", 'f', 3, true, "1.000[A]");
+    check(__LINE__, "-999.9996 mA", 'f', 3, true, "-999.999[mA]");
+    setRuntimeResultRoundingMode(Settings::ResultRoundingTowardNegativeInfinity);
+    check(__LINE__, "-999.9991 mA", 'f', 3, true, "-1.000[A]");
+    setRuntimeResultRoundingMode(Settings::ResultRoundingHalfAwayFromZero);
+
+    // A session keeps typed areas.
+    for (const char* expression : {"100 cm^2", "2 km^2"}) {
+        ++eval_total_tests;
+        eval->setExpression(QString::fromUtf8(expression));
+        const Quantity typed = eval->evalUpdateAns();
+        QJsonObject json;
+        typed.serialize(json);
+        const Quantity reloaded = Quantity::deSerialize(json);
+        if (reloaded.unitName() != typed.unitName()
+            || NumberFormatter::format(reloaded) != NumberFormatter::format(typed))
+        {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression << " (session)\t[NEW]" << endl
+                 << "\tUnit : " << qPrintable(reloaded.unitName()) << endl;
+        }
+    }
+
+    // Changing the setting shows the stored history again, without
+    // evaluating it or changing the stored result.
+    Session* session = evalSession;
+    session->clearHistory();
+    eval->setExpression(QStringLiteral("2000 W"));
+    const Quantity power = eval->evalUpdateAns();
+    session->addHistoryEntry(HistoryEntry(QStringLiteral("2000 W"), power, eval->interpretedExpression()));
+    TestableResultDisplay display;
+    display.resize(800, 600);
+    display.refresh();
+    const QString quantitySpace(MathDsl::QuantSp);
+    const QString scaledLine = display.document()->findBlockByNumber(1).text();
+    setRuntimeAutoScaleUnitPrefixes(false);
+    display.rerenderHistory();
+    const QString plainLine = display.document()->findBlockByNumber(1).text();
+    setRuntimeAutoScaleUnitPrefixes(true);
+    display.rerenderHistory();
+    const QString againLine = display.document()->findBlockByNumber(1).text();
+    const Quantity stored = session->historyEntryAtRef(0).result();
+    ++eval_total_tests;
+    if (scaledLine != QStringLiteral("= 2") + quantitySpace + QStringLiteral("kW")
+        || plainLine != QStringLiteral("= 2000") + quantitySpace + QStringLiteral("W")
+        || againLine != scaledLine
+        || stored.unitName() != QStringLiteral("watt") || stored.numericValue() != CNumber(2000))
+    {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << __LINE__ << "]\thistory follows the prefix setting\t[NEW]" << endl
+             << "\tLines : " << qPrintable(scaledLine) << " / " << qPrintable(plainLine)
+             << " / " << qPrintable(againLine) << endl;
+    }
+    session->clearHistory();
 }
 
 void test_units_derived_si_recognition_and_disambiguation()

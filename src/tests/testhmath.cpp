@@ -4,6 +4,7 @@
 
 #include "math/hmath.h"
 #include "math/floatnum/floatconst.h"
+#include "math/floatnum/floatconvert.h"
 #include "tests/testcommon.h"
 
 #include <QtCore/QCoreApplication>
@@ -1102,6 +1103,49 @@ void test_scoped_working_precision()
     CHECK((large + HNumber(7)) - large, "7");
 }
 
+static void check_same(const char* file, int line, const char* msg, const HNumber& n, const char* expected)
+{
+    ++hmath_total_tests;
+    const HNumber wanted(expected);
+    const string result = n == wanted ? string(expected) : HMath::format(n, Format::Scientific()).toStdString();
+    DisplayErrorOnMismatch(file, line, msg, result, expected, hmath_failed_tests, hmath_new_failed_tests);
+}
+#define CHECK_SAME(x,y) check_same(__FILE__,__LINE__,#x,x,y)
+
+void test_round_for_display()
+{
+    // roundForDisplay() gives exactly the value that format() shows.
+    const Format fixed3 = Format::Fixed() + Format::Precision(3);
+    const Format scientific2 = Format::Scientific() + Format::Precision(2);
+    CHECK_SAME(HMath::roundForDisplay(HNumber("999.9996"), fixed3), "1000");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("-999.9996"), fixed3), "-1000");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("999.9994"), fixed3), "999.999");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("1234.5"), Format::General()), "1234.5");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("12.3456"), scientific2), "12.3");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("999999.7"), Format::Engineering() + Format::Precision(4)), "1000000");
+    // Extreme exponents keep every digit.
+    CHECK_SAME(HMath::roundForDisplay(HNumber("1.23456e-300"), scientific2), "1.23e-300");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("9.996e300"), scientific2), "1e301");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("-9.996e-300"), scientific2), "-1e-299");
+
+    // Every output rounding mode.
+    float_set_output_rounding_mode(IO_ROUND_TOWARD_ZERO);
+    CHECK_SAME(HMath::roundForDisplay(HNumber("999.9996"), fixed3), "999.999");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("-999.9996"), fixed3), "-999.999");
+    float_set_output_rounding_mode(IO_ROUND_TOWARD_PLUS_INFINITY);
+    CHECK_SAME(HMath::roundForDisplay(HNumber("999.9991"), fixed3), "1000");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("-999.9996"), fixed3), "-999.999");
+    float_set_output_rounding_mode(IO_ROUND_TOWARD_MINUS_INFINITY);
+    CHECK_SAME(HMath::roundForDisplay(HNumber("999.9996"), fixed3), "999.999");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("-999.9991"), fixed3), "-1000");
+    float_set_output_rounding_mode(IO_ROUND_HALF_EVEN);
+    CHECK_SAME(HMath::roundForDisplay(HNumber("0.0005"), fixed3), "0");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("0.0015"), fixed3), "0.002");
+    float_set_output_rounding_mode(IO_ROUND_HALF_AWAY_FROM_ZERO);
+    CHECK_SAME(HMath::roundForDisplay(HNumber("0.0005"), fixed3), "0.001");
+    CHECK_SAME(HMath::roundForDisplay(HNumber("-0.0005"), fixed3), "-0.001");
+}
+
 int main(int argc, char* argv[])
 {
     QCoreApplication app(argc, argv);
@@ -1120,6 +1164,7 @@ int main(int argc, char* argv[])
     test_erfi();
     test_negative_hyperbolic_and_large_erf();
     test_scoped_working_precision();
+    test_round_for_display();
 
     if (!hmath_failed_tests)
         return 0;

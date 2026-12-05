@@ -19,6 +19,7 @@ namespace {
 struct DisplayCandidate {
     HNumber scale;
     QString name;
+    bool automatic = true; // False for a typed prefix past the automatic limits.
 };
 
 // The unit of source, read as a base unit with a power and maybe a typed prefix.
@@ -137,7 +138,7 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
     }
 
     QList<DisplayCandidate> candidates;
-    const DisplayCandidate unprefixed{raiseToPower(baseValue.real, power), symbol + powerSuffix};
+    const DisplayCandidate unprefixed{raiseToPower(baseValue.real, power), symbol + powerSuffix, true};
     candidates.append(unprefixed);
     for (const UnitPrefixSpec& prefix : siPrefixes()) {
         const bool engineering = prefix.power % 3 == 0;
@@ -146,18 +147,17 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
             continue;
         if (!unitPrefixPolicyAllows(policy, prefix))
             continue;
-        // A typed prefix always stays a choice; the limits below are for
-        // prefixes picked automatically.
+        // These limits are for prefixes picked automatically: mass never goes
+        // above kg, litres stay between µL and ML, and time has no ks. A typed
+        // prefix past them stays a choice while its value is in range.
+        const bool automatic = !(base == UnitId::Second && prefix.power > 0)
+            && !(base == UnitId::Gram && prefix.power > 3)
+            && !(base == UnitId::Litre && (prefix.power < -6 || prefix.power > 6));
         const bool typed = sourceUnit.typedPrefix && prefix.power == sourceUnit.typedPrefixPower;
-        if (base == UnitId::Second && prefix.power > 0 && !typed)
-            continue;
-        // Mass never goes above kg; litres stay between µL and ML.
-        if (base == UnitId::Gram && prefix.power > 3 && !typed)
-            continue;
-        if (base == UnitId::Litre && (prefix.power < -6 || prefix.power > 6) && !typed)
+        if (!automatic && !typed)
             continue;
         candidates.append({raiseToPower(baseValue.real * prefix.value.numericValue().real, power),
-                           prefix.symbol + symbol + powerSuffix});
+                           prefix.symbol + symbol + powerSuffix, automatic});
     }
     std::sort(candidates.begin(), candidates.end(),
               [](const DisplayCandidate& a, const DisplayCandidate& b) { return a.scale < b.scale; });
@@ -167,34 +167,73 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
             unprefixedIndex = i;
     }
 
+    // The size the display shows in a unit. The display rounds the real and
+    // imaginary parts on their own, so the size comes from the rounded parts.
+    const CNumber value = result.numericValue();
+    const bool realValue = value.isNearReal();
     const auto shownIn = [&](int index) {
-        const HNumber shown = magnitude / candidates.at(index).scale;
-        return displayFormat ? HMath::roundForDisplay(shown, *displayFormat) : shown;
+        const HNumber& scale = candidates.at(index).scale;
+        if (!displayFormat)
+            return magnitude / scale;
+        const HNumber re = HMath::roundForDisplay(value.real / scale, *displayFormat);
+        if (realValue)
+            return HMath::abs(re);
+        const HNumber im = HMath::roundForDisplay(value.imag / scale, *displayFormat);
+        return HMath::sqrt(re * re + im * im);
+    };
+    // Whether the shown size reaches limit. For a size of 1 or more, display
+    // rounding adds at most one unit of the leading digit (rounding up with no
+    // decimals), so the rounded size is at most twice the exact size. Such a
+    // value below half the limit can never reach it, which saves formatting
+    // most values. Smaller sizes always use the real rounding.
+    const auto shownReaches = [&](int index, const HNumber& limit) {
+        const HNumber exact = magnitude / candidates.at(index).scale;
+        if (exact >= HNumber(1) && exact * HNumber(2) < limit)
+            return false;
+        return shownIn(index) >= limit;
     };
 
     // The largest unit that keeps the shown value at 1 or more.
-    int chosen = -1;
-    for (int i = candidates.size() - 1; i >= 0; --i) {
-        if (magnitude / candidates.at(i).scale >= HNumber(1)) {
-            chosen = i;
-            break;
+    const HNumber rangeLimit = power == 2 ? HNumber(1000000) : HNumber(1000);
+    const auto largestAtLeastOne = [&](bool automaticOnly) {
+        for (int i = candidates.size() - 1; i >= 0; --i) {
+            if (automaticOnly && !candidates.at(i).automatic)
+                continue;
+            if (magnitude / candidates.at(i).scale >= HNumber(1))
+                return i;
         }
+        return -1;
+    };
+    int chosen = largestAtLeastOne(false);
+    // A typed prefix past the automatic limits, such as Mg, stays only while
+    // its value is in range: 2000 Mg shows as 2000000 kg.
+    if (chosen >= 0 && !candidates.at(chosen).automatic
+        && magnitude / candidates.at(chosen).scale >= rangeLimit)
+    {
+        chosen = largestAtLeastOne(true);
     }
     if (chosen < 0) {
         // Below the smallest unit: use it only if the shown value rounds up
         // to 1, otherwise show the unprefixed unit.
-        chosen = shownIn(0) >= HNumber(1) ? 0 : unprefixedIndex;
+        chosen = shownReaches(0, HNumber(1)) ? 0 : unprefixedIndex;
     } else {
-        // A value that rounds up to the next unit on screen moves to it.
+        // A value that rounds up to the next unit on screen moves to it. A
+        // typed prefix past the automatic limits takes it only in range.
         while (chosen + 1 < candidates.size()
-               && shownIn(chosen) * candidates.at(chosen).scale >= candidates.at(chosen + 1).scale)
+               && shownReaches(chosen, candidates.at(chosen + 1).scale / candidates.at(chosen).scale)
+               && (candidates.at(chosen + 1).automatic || !shownReaches(chosen + 1, rangeLimit)))
         {
             ++chosen;
         }
     }
-    // Past the largest prefix the unprefixed unit is used; mass stays in kg.
-    const HNumber rangeLimit = power == 2 ? HNumber(1000000) : HNumber(1000);
-    if (chosen == candidates.size() - 1 && base != UnitId::Gram && shownIn(chosen) >= rangeLimit)
+    // Past the largest automatic prefix the unprefixed unit is used; mass
+    // stays in kg.
+    int largestAutomatic = -1;
+    for (int i = 0; i < candidates.size(); ++i) {
+        if (candidates.at(i).automatic)
+            largestAutomatic = i;
+    }
+    if (chosen == largestAutomatic && base != UnitId::Gram && shownReaches(chosen, rangeLimit))
         chosen = unprefixedIndex;
     if (chosen < 0)
         return false;

@@ -7205,8 +7205,9 @@ void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
 
 void MainWindow::setAutoScaleUnitPrefixesEnabled(bool enabled)
 {
-    // Like the other result display settings, this affects live previews and
-    // new results; it never changes the unit that calculations use.
+    // The history shows its stored results again with the new setting, as a
+    // new evaluation would show them. Nothing is evaluated or changed: the
+    // setting never changes the unit that calculations use.
     m_settings->autoScaleUnitPrefixes = enabled;
     setRuntimeAutoScaleUnitPrefixes(enabled);
     QList<QPointer<MainWindow>> windows = allMainWindows();
@@ -7217,6 +7218,8 @@ void MainWindow::setAutoScaleUnitPrefixesEnabled(bool enabled)
             continue;
         const QSignalBlocker blocker(window->m_controls->actions.settingsAutoScaleUnitPrefixes);
         window->m_controls->actions.settingsAutoScaleUnitPrefixes->setChecked(enabled);
+        for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
+            display->rerenderHistory();
         for (Editor* editor : window->findChildren<Editor*>())
             editor->refreshAutoCalc();
     }

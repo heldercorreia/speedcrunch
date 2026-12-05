@@ -135,6 +135,9 @@ public slots:
     void rehighlight();
     void refresh();
     void refreshLastHistoryEntry();
+    // Shows the stored results again with the current display settings,
+    // keeping the view. It never evaluates or changes them.
+    void rerenderHistory();
     void scrollLines(int);
     void scrollLineUp();
     void scrollLineDown();
