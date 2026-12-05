@@ -83,7 +83,8 @@ public:
     // The formatter shows such a unit as written and never picks another
     // SI prefix for it. Setting or stripping the unit clears the mark.
     bool isUnitExplicit() const { return hasUnit() && m_unitExplicit; }
-    void markUnitExplicit();
+    void markUnitExplicit() { setUnitExplicit(true); }
+    void setUnitExplicit(bool explicitUnit);
     void stripUnits();
     bool hasDimension() const;
     bool isDimensionless() const;

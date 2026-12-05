@@ -4,6 +4,7 @@
 
 #include "sessionhistory.h"
 #include "core/complexform.h"
+#include "core/mathdsl.h"
 #include "core/settings.h"
 #include "core/sessionjsonkeys.h"
 #include "core/startupdiagnostics.h"
@@ -60,6 +61,7 @@ EvaluationContext mainContext(const Settings& settings)
     ctx.angle = settings.angleUnit;
     ctx.unitExp = settings.unitNegativeExponentStyle;
     ctx.round = settings.resultRoundingMode;
+    ctx.prefixScaling = settings.autoScaleUnitPrefixes ? 'y' : 'n';
     return ctx;
 }
 
@@ -195,6 +197,8 @@ void EvaluationContext::serialize(QJsonObject& json) const
     json[QLatin1String(SessionJsonKeys::EvaluationContext::Angle)] = QString(QChar(angle));
     json[QLatin1String(SessionJsonKeys::EvaluationContext::UnitExponentStyle)] = QString(QChar(unitExp));
     json[QLatin1String(SessionJsonKeys::EvaluationContext::Rounding)] = QString(QChar(round));
+    if (prefixScaling != 0)
+        json[QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling)] = prefixScaling == 'y';
 }
 
 void EvaluationContext::deSerialize(const QJsonObject& json)
@@ -239,6 +243,9 @@ void EvaluationContext::deSerialize(const QJsonObject& json)
         round = roundText.at(0).toLatin1();
     if (!isValidResultRoundingMode(round))
         round = Settings::ResultRoundingHalfAwayFromZero;
+
+    const QJsonValue prefixValue = json.value(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
+    prefixScaling = prefixValue.isBool() ? (prefixValue.toBool() ? 'y' : 'n') : 0;
 }
 
 
@@ -312,6 +319,22 @@ void HistoryEntry::setContext(const EvaluationContext& ctx)
 void HistoryEntry::setRenderedLines(const QStringList& lines)
 {
     m_renderedLines = lines;
+    m_displayLines.clear();
+    m_displayLinesKey = -1;
+}
+
+bool HistoryEntry::cachedDisplayLines(int key, QStringList* lines) const
+{
+    if (key != m_displayLinesKey)
+        return false;
+    *lines = m_displayLines;
+    return true;
+}
+
+void HistoryEntry::setCachedDisplayLines(int key, const QStringList& lines) const
+{
+    m_displayLines = lines;
+    m_displayLinesKey = key;
 }
 
 void HistoryEntry::setEditTimestamp(qint64 timestamp)
@@ -354,6 +377,17 @@ void HistoryEntry::readSavedFields(const QJsonObject& json)
     timing.next("Read saved history expressions");
     m_expr = json.value(QLatin1String(SessionJsonKeys::HistoryEntry::Expression)).toString();
     m_interpretedExpr = json.value(QLatin1String(SessionJsonKeys::HistoryEntry::InterpretedExpression)).toString();
+
+    // Results saved by older versions have no explicit-unit mark, and their
+    // unit may be an automatic display choice or a conversion target. The
+    // interpreted expression shows a conversion as →, so only such a result
+    // keeps its unit as written; others follow the display settings.
+    const QJsonObject resultJson = json.value(QLatin1String(SessionJsonKeys::HistoryEntry::Result)).toObject();
+    if (m_result.hasUnit() && !resultJson.contains(QLatin1String("unit_explicit"))) {
+        const QString& expression = m_interpretedExpr.isEmpty() ? m_expr : m_interpretedExpr;
+        m_result.setUnitExplicit(expression.contains(MathDsl::TransOp)
+                                 || expression.contains(QLatin1String("->")));
+    }
 
     timing.next("Deserialize saved history context");
     m_hasCtx = json.contains(QLatin1String(SessionJsonKeys::HistoryEntry::Context));

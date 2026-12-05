@@ -36,6 +36,10 @@ struct EvaluationContext
     char angle = 'r';
     char unitExp = 's';
     char round = 'a';
+    // The automatic SI prefix setting that the stored lines were rendered
+    // with: 'y', 'n', or 0 when unknown (entries from older versions). It is
+    // a display setting, so applying a context never changes it.
+    char prefixScaling = 0;
 
     static EvaluationContext fromSettings(const Settings& settings);
     void serialize(QJsonObject& json) const;
@@ -76,6 +80,10 @@ private:
     QStringList m_renderedLines;
     QString m_adjustedExpressionLine;
     qint64 m_editTimestamp = 0;
+    // Lines rendered again for display settings that differ from the stored
+    // lines. Not saved; the key is the display settings they were made for.
+    mutable QStringList m_displayLines;
+    mutable int m_displayLinesKey = -1;
     void readSavedFields(const QJsonObject& json);
 public:
     HistoryEntry() : m_expr(""), m_result(0) {}
@@ -108,6 +116,9 @@ public:
     QStringList renderedLines() const;
     const QString& adjustedExpressionLine() const { return m_adjustedExpressionLine; }
     bool hasRenderedLines() const;
+    // A cache for lines rendered again under other display settings.
+    bool cachedDisplayLines(int key, QStringList* lines) const;
+    void setCachedDisplayLines(int key, const QStringList& lines) const;
     qint64 editTimestamp() const;
 
     void serialize(QJsonObject & json) const;

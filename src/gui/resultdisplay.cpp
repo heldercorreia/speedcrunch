@@ -461,10 +461,45 @@ bool isSimplifiedExpressionRenderLine(const QStringList& renderedLines, int line
     return !simplifiedLine.isEmpty() && line == simplifiedLine;
 }
 
+// The stored lines of an entry show the display-unit settings of their time.
+// When those differ from now, or are unknown (entries from older versions),
+// the result lines are rendered again from the stored quantity under the
+// entry's own evaluation context. Nothing is evaluated again and the stored
+// entry does not change; the new lines are cached until the settings change.
+QStringList storedOrCurrentHistoryLines(const HistoryEntry& entry, const Evaluator* evaluator)
+{
+    const QStringList stored = entry.renderedLines();
+    const Quantity result = entry.result();
+    // Display-unit settings only change results with units. Without a saved
+    // context, the lines cannot be rendered again reliably.
+    if (!entry.hasContext() || result.isNan() || result.isSymbolic()
+        || (!result.hasUnit() && result.isDimensionless()))
+    {
+        return stored;
+    }
+    const char prefixScaling = runtimeAutoScaleUnitPrefixes() ? 'y' : 'n';
+    if (entry.contextRef().prefixScaling == prefixScaling)
+        return stored;
+
+    const int key = prefixScaling == 'y' ? 1 : 0;
+    QStringList lines;
+    if (entry.cachedDisplayLines(key, &lines))
+        return lines;
+    {
+        ScopedEvaluationContext context(*Settings::instance());
+        context.apply(entry.contextRef());
+        lines.append(stored.value(0));
+        lines.append(ResultLineFormatUtils::formatResultLinesForDisplay(
+            entry.expr(), entry.interpretedExpr(), result, false, true, evaluator));
+    }
+    entry.setCachedDisplayLines(key, lines);
+    return lines;
+}
+
 QStringList renderedHistoryLinesForDisplay(const HistoryEntry& entry, const Evaluator* evaluator)
 {
     if (entry.hasRenderedLines()) {
-        QStringList lines = entry.renderedLines();
+        QStringList lines = storedOrCurrentHistoryLines(entry, evaluator);
         if (Settings::instance()->automaticInputAdjustments && !entry.adjustedExpressionLine().isEmpty())
             lines.first() = entry.adjustedExpressionLine();
         if (lines.size() > 2) {
@@ -814,7 +849,58 @@ void ResultDisplay::setCommentsAbove(bool enabled)
 
 void ResultDisplay::rerenderHistory()
 {
+    // A text selection stays on the same calculations: each end is kept as a
+    // history index and an offset into that calculation's text.
+    struct SelectionEnd {
+        int historyIndex = -1;
+        int offset = 0;
+    };
+    const auto endAt = [this](int position) {
+        SelectionEnd end;
+        ensureHistoryBlockIndexCache();
+        const int block = document()->findBlock(position).blockNumber();
+        if (block < 0 || block >= m_blockToHistoryIndex.size())
+            return end;
+        int startBlock = -1;
+        int endBlock = -1;
+        const int historyIndex = m_blockToHistoryIndex.at(block);
+        if (historyIndex < 0 || !blockRangeForHistoryIndex(historyIndex, startBlock, endBlock))
+            return end;
+        end.historyIndex = historyIndex;
+        end.offset = position - document()->findBlockByNumber(startBlock).position();
+        return end;
+    };
+    const auto positionOf = [this](const SelectionEnd& end) {
+        int startBlock = -1;
+        int endBlock = -1;
+        if (end.historyIndex < 0 || !blockRangeForHistoryIndex(end.historyIndex, startBlock, endBlock))
+            return -1;
+        const int start = document()->findBlockByNumber(startBlock).position();
+        const QTextBlock last = document()->findBlockByNumber(endBlock);
+        return qMin(start + end.offset, last.position() + last.length() - 1);
+    };
+
+    const QTextCursor cursor = textCursor();
+    const bool hadSelection = cursor.hasSelection();
+    const SelectionEnd anchor = hadSelection ? endAt(cursor.anchor()) : SelectionEnd();
+    const SelectionEnd focus = hadSelection ? endAt(cursor.position()) : SelectionEnd();
+
     rebuildHistoryKeepingView();
+
+    if (!hadSelection)
+        return;
+    ensureHistoryBlockIndexCache();
+    const int anchorPosition = positionOf(anchor);
+    const int focusPosition = positionOf(focus);
+    if (anchorPosition < 0 || focusPosition < 0)
+        return;
+    QTextCursor restored(document());
+    restored.setPosition(anchorPosition);
+    restored.setPosition(focusPosition, QTextCursor::KeepAnchor);
+    // Restoring the selection must not move the view the rebuild kept.
+    const int scrollValue = verticalScrollBar()->value();
+    setTextCursor(restored);
+    verticalScrollBar()->setValue(scrollValue);
 }
 
 void ResultDisplay::rebuildHistoryKeepingView()

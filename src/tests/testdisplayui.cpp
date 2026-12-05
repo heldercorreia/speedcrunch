@@ -43,6 +43,9 @@ private slots:
     void result_display_keeps_comments_literal_data();
     void result_display_keeps_comments_literal();
     void symbolic_derivative_is_displayed_and_copied();
+    void history_follows_prefix_scaling_setting();
+    void prefix_scaling_setting_updates_every_window();
+    void saved_history_follows_prefix_scaling_setting();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
@@ -604,6 +607,164 @@ void TestDisplayUi::symbolic_derivative_is_displayed_and_copied()
 
     QVERIFY(QMetaObject::invokeMethod(&window, "copyResultToClipboard"));
     QCOMPARE(QApplication::clipboard()->text(), formula);
+}
+
+namespace {
+
+QAction* prefixScalingAction(MainWindow& window)
+{
+    return window.findChild<QAction*>(QStringLiteral("AutoScaleUnitPrefixesAction"));
+}
+
+bool evaluateInWindow(MainWindow& window, const QString& expression)
+{
+    Editor* editor = window.findChild<Editor*>();
+    if (!editor)
+        return false;
+    editor->setText(expression);
+    return QMetaObject::invokeMethod(&window, "evaluateEditorExpression");
+}
+
+QString unitText(const char* number, const char* unit)
+{
+    // The display text uses a plain space between a number and its unit.
+    return QString::fromUtf8(number) + QLatin1Char(' ') + QString::fromUtf8(unit);
+}
+
+// A result line, so a match never comes from the expression line.
+QString resultText(const char* number, const char* unit)
+{
+    return ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals) + unitText(number, unit);
+}
+
+} // namespace
+
+void TestDisplayUi::history_follows_prefix_scaling_setting()
+{
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QAction* scaling = prefixScalingAction(window);
+    QVERIFY(display && display->session() && scaling);
+    scaling->setChecked(true);
+    const Session* session = display->session();
+    const int first = session->historySize();
+
+    // Real evaluations store their rendered lines.
+    QVERIFY(evaluateInWindow(window, QStringLiteral("2000 W")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("2000 W -> W")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("0.5 km")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("6*7")));
+    QCOMPARE(session->historySize(), first + 4);
+    QVERIFY(session->historyEntryAtRef(first).hasRenderedLines());
+    const QStringList storedLines = session->historyEntryAtRef(first).renderedLines();
+    QVERIFY(display->toPlainText().contains(resultText("2", "kW")));
+    QVERIFY(display->toPlainText().contains(resultText("500", "m")));
+
+    // Select the first calculation's expression line.
+    QTextCursor selection(display->document());
+    const QString text = display->toPlainText();
+    const int selectionStart = text.indexOf(QStringLiteral("2000"));
+    QVERIFY(selectionStart >= 0);
+    selection.setPosition(selectionStart);
+    selection.setPosition(selectionStart + 4, QTextCursor::KeepAnchor);
+    display->setTextCursor(selection);
+
+    scaling->setChecked(false);
+    const QString plain = display->toPlainText();
+    QVERIFY(plain.contains(resultText("2000", "W")));
+    QVERIFY(!plain.contains(resultText("2", "kW")));
+    QVERIFY(plain.contains(resultText("0.5", "km")));
+    QVERIFY(plain.contains(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals) + QStringLiteral("42")));
+    // The selection stays on the same text.
+    QCOMPARE(display->textCursor().selectedText(), QStringLiteral("2000"));
+    // Nothing stored changed and nothing was evaluated again.
+    QCOMPARE(session->historySize(), first + 4);
+    QCOMPARE(session->historyEntryAtRef(first).renderedLines(), storedLines);
+    QCOMPARE(session->historyEntryAtRef(first).result().unitName(), QStringLiteral("watt"));
+    QCOMPARE(session->historyEntryAtRef(first).result().numericValue(), CNumber(2000));
+
+    scaling->setChecked(true);
+    QVERIFY(display->toPlainText().contains(resultText("2", "kW")));
+}
+
+void TestDisplayUi::prefix_scaling_setting_updates_every_window()
+{
+    MainWindow first;
+    MainWindow second;
+    ResultDisplay* firstDisplay = first.findChild<ResultDisplay*>();
+    ResultDisplay* secondDisplay = second.findChild<ResultDisplay*>();
+    QAction* scaling = prefixScalingAction(first);
+    QVERIFY(firstDisplay && secondDisplay && scaling && prefixScalingAction(second));
+    scaling->setChecked(true);
+
+    QVERIFY(evaluateInWindow(first, QStringLiteral("3000 W")));
+    QVERIFY(evaluateInWindow(second, QStringLiteral("4000 W")));
+    QVERIFY(secondDisplay->toPlainText().contains(resultText("4", "kW")));
+
+    scaling->setChecked(false);
+    QVERIFY(prefixScalingAction(second)->isChecked() == false);
+    QVERIFY(firstDisplay->toPlainText().contains(resultText("3000", "W")));
+    QVERIFY(secondDisplay->toPlainText().contains(resultText("4000", "W")));
+    scaling->setChecked(true);
+    QVERIFY(secondDisplay->toPlainText().contains(resultText("4", "kW")));
+}
+
+void TestDisplayUi::saved_history_follows_prefix_scaling_setting()
+{
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QAction* scaling = prefixScalingAction(window);
+    QVERIFY(display && display->session() && scaling);
+    scaling->setChecked(true);
+    const Session* session = display->session();
+    const int first = session->historySize();
+    QVERIFY(evaluateInWindow(window, QStringLiteral("2000 W")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("2000 W -> W")));
+
+    QJsonObject saved;
+    session->serialize(saved);
+
+    // An older file has no prefix setting in its contexts and no explicit
+    // mark on its results. It still follows the setting, and a conversion
+    // still keeps its unit.
+    QJsonObject legacy = saved;
+    QJsonArray history = legacy.value(QLatin1String(SessionJsonKeys::History)).toArray();
+    for (qsizetype i = 0; i < history.size(); ++i) {
+        QJsonObject entry = history.at(i).toObject();
+        QJsonObject context = entry.value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
+        context.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
+        entry[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = context;
+        QJsonObject result = entry.value(QLatin1String(SessionJsonKeys::HistoryEntry::Result)).toObject();
+        result.remove(QStringLiteral("unit_explicit"));
+        entry[QLatin1String(SessionJsonKeys::HistoryEntry::Result)] = result;
+        history[i] = entry;
+    }
+    legacy[QLatin1String(SessionJsonKeys::History)] = history;
+
+    for (const QJsonObject& file : {saved, legacy}) {
+        Session restored;
+        QVERIFY(restored.deSerialize(file, false));
+        MenuTestResultDisplay restoredDisplay;
+        restoredDisplay.resize(640, 300);
+        restoredDisplay.setSession(&restored);
+        restoredDisplay.refresh();
+        QVERIFY(restoredDisplay.toPlainText().contains(resultText("2", "kW")));
+        setRuntimeAutoScaleUnitPrefixes(false);
+        restoredDisplay.rerenderHistory();
+        const QString plain = restoredDisplay.toPlainText();
+        setRuntimeAutoScaleUnitPrefixes(true);
+        QVERIFY(plain.contains(resultText("2000", "W")));
+        QVERIFY(!plain.contains(resultText("2", "kW")));
+        restoredDisplay.rerenderHistory();
+        const QString scaled = restoredDisplay.toPlainText();
+        QVERIFY(scaled.contains(resultText("2", "kW")));
+        // The conversion keeps its unit in both files.
+        QCOMPARE(restored.historyEntryAtRef(first + 1).result().isUnitExplicit(), true);
+        const QString explicitLine = ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals)
+            + unitText("2000", "W");
+        QVERIFY(scaled.contains(explicitLine));
+        QVERIFY(plain.contains(explicitLine));
+    }
 }
 
 void TestDisplayUi::numerical_integral_is_marked_and_copied()

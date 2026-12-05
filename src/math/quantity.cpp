@@ -1350,9 +1350,9 @@ Quantity& Quantity::setFormat(Format c)
     return *this;
 }
 
-void Quantity::markUnitExplicit()
+void Quantity::setUnitExplicit(bool explicitUnit)
 {
-    m_unitExplicit = hasUnit();
+    m_unitExplicit = explicitUnit && hasUnit();
 }
 
 void Quantity::stripUnits()

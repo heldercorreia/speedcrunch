@@ -100,7 +100,8 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1
-        }
+        },
+        "pfx": { "type": "boolean" }
       }
     },
     "resultLineContext": {
@@ -259,6 +260,8 @@ inline constexpr const char* Complex = "cpx";
 inline constexpr const char* Angle = "ang";
 inline constexpr const char* UnitExponentStyle = "uxp";
 inline constexpr const char* Rounding = "rnd";
+// Whether automatic SI prefix scaling was on when the lines were rendered.
+inline constexpr const char* PrefixScaling = "pfx";
 
 namespace Line {
 inline constexpr const char* Notation = "ntn";

@@ -172,6 +172,9 @@ Schema
              "type": "string",
              "minLength": 1,
              "maxLength": 1
+           },
+           "pfx": {
+             "type": "boolean"
            }
          }
        },
@@ -386,7 +389,13 @@ Notes
 * ``unit_explicit`` in a quantity is ``true`` when its unit came from an
   explicit conversion target such as ``-> W``. SpeedCrunch then shows that
   unit as written. Quantities saved by older versions have no
-  ``unit_explicit`` field and keep showing their stored unit.
+  ``unit_explicit`` field and keep showing their stored unit; in history, a
+  result whose calculation has a conversion keeps its unit, and other results
+  follow the display settings.
+* ``pfx`` in an evaluation context records whether automatic SI prefix
+  scaling was on when the history entry's lines were saved. When it differs
+  from the current setting, or is missing, SpeedCrunch shows the stored result
+  again with the current setting. The saved lines and result do not change.
 * ``variables``, ``functions``, and ``units`` store session-local user
   definitions. Definitions from global startup user definitions are stored in
   ``globals`` instead.
