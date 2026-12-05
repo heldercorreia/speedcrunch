@@ -1814,10 +1814,10 @@ void TestDockLayoutUi::plots_keep_errors_visible_while_typing()
 void TestDockLayoutUi::plots_follow_platform_color_mode()
 {
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
-    QSKIP("Qt cannot override the platform color mode.");
+    QSKIP("Qt cannot override the platform color mode.", );
 #else
     if (QGuiApplication::platformName() != QStringLiteral("cocoa"))
-        QSKIP("This check uses the native macOS color mode.");
+        QSKIP("This check uses the native macOS color mode.", );
     MainWindowStateGuard guard;
     guard.settings->dockAppearance = Settings::DockAppearanceSystem;
     MainWindow window;
