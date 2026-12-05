@@ -16,6 +16,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QCompleter>
 #include <QJsonObject>
 #include <QDialog>
@@ -488,7 +489,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_add(new QPushButton(m_functions))
     , m_reset(new QPushButton(this))
     , m_axisRange(new QPushButton(this))
-    , m_grid(new QCheckBox(this))
+    , m_gridLabel(new QLabel(this))
+    , m_grid(new QComboBox(this))
     , m_errorMessage(new QLabel(m_functions))
 {
     auto* layout = new QVBoxLayout(this);
@@ -532,6 +534,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     tools->addWidget(m_reset);
     tools->addWidget(m_axisRange);
     tools->addStretch();
+    tools->addWidget(m_gridLabel);
     tools->addWidget(m_grid);
     layout->addLayout(tools);
     m_add->setText(tr("Add Expression"));
@@ -540,13 +543,17 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_axisRange->setText(tr("Axis Range…"));
     m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
 
-    m_grid->setText(tr("Grid"));
+    m_gridLabel->setText(tr("Grid"));
+    m_gridLabel->setBuddy(m_grid);
     m_grid->setObjectName(QStringLiteral("plotGrid"));
-    m_grid->setChecked(Settings::instance()->plotsGridVisible);
-    m_canvas->setGridVisible(m_grid->isChecked());
-    connect(m_grid, &QCheckBox::toggled, this, [this](bool visible) {
-        Settings::instance()->plotsGridVisible = visible;
-        m_canvas->setGridVisible(visible);
+    m_grid->addItem(tr("None"), int(Settings::PlotsGridNone));
+    m_grid->addItem(tr("Cartesian"), int(Settings::PlotsGridCartesian));
+    m_grid->setCurrentIndex(m_grid->findData(int(Settings::instance()->plotsGrid)));
+    m_canvas->setGrid(Settings::instance()->plotsGrid);
+    connect(m_grid, &QComboBox::currentIndexChanged, this, [this]() {
+        const auto grid = static_cast<Settings::PlotsGrid>(m_grid->currentData().toInt());
+        Settings::instance()->plotsGrid = grid;
+        m_canvas->setGrid(grid);
     });
     connect(m_add, &QPushButton::clicked, this, [this]() { addExpression(true); });
     connect(qApp, &QApplication::focusChanged, this,
@@ -798,7 +805,9 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_add->setText(tr("Add Expression"));
         m_reset->setText(tr("Reset View"));
         m_axisRange->setText(tr("Axis Range…"));
-        m_grid->setText(tr("Grid"));
+        m_gridLabel->setText(tr("Grid"));
+        m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridNone)), tr("None"));
+        m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridCartesian)), tr("Cartesian"));
         // Cached evaluator errors are in the previous language.
         clearSampleCaches();
         scheduleSampling();

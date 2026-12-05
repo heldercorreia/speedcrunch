@@ -4,6 +4,7 @@
 #ifndef GUI_PLOTCANVAS_H
 #define GUI_PLOTCANVAS_H
 
+#include "core/settings.h"
 #include "gui/tooltipstyleutils.h"
 
 #include <QPen>
@@ -49,7 +50,7 @@ public:
     QJsonObject viewState() const;
     void restoreViewState(const QJsonObject& state);
     void setCurves(QVector<Curve> curves, int focusedStyle);
-    void setGridVisible(bool visible);
+    void setGrid(Settings::PlotsGrid grid);
     void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
 
 signals:
@@ -81,7 +82,7 @@ private:
     QPointF m_dragOrigin;
     bool m_dragging = false;
     bool m_keyboardFocus = false;
-    bool m_gridVisible = true;
+    Settings::PlotsGrid m_grid = Settings::PlotsGridNone;
     int m_focusedStyle = -1;
     ToolTipStyleUtils::PopupTheme m_toolTipTheme;
     QFrame* m_toolTipPopup = nullptr;

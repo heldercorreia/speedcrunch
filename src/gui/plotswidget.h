@@ -17,6 +17,7 @@
 
 class Evaluator;
 class QCheckBox;
+class QComboBox;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
@@ -112,7 +113,8 @@ private:
     QPushButton* m_add;
     QPushButton* m_reset;
     QPushButton* m_axisRange;
-    QCheckBox* m_grid;
+    QLabel* m_gridLabel;
+    QComboBox* m_grid;
     QLabel* m_errorMessage;
     QList<Row> m_expressions;
     int m_nextStyle = 0;

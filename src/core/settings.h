@@ -60,6 +60,11 @@ public:
         DockAppearanceSpeedCrunch = 1
     };
 
+    enum PlotsGrid {
+        PlotsGridNone = 0,
+        PlotsGridCartesian = 1
+    };
+
     enum StatusBarAppearance {
         StatusBarAppearanceSystem = 0,
         StatusBarAppearanceSpeedCrunch = 1
@@ -234,7 +239,7 @@ public:
     bool formulaBookDockVisible;
     bool expressionPreviewDockVisible;
     bool plotsDockVisible;
-    bool plotsGridVisible;
+    PlotsGrid plotsGrid;
     QString plotsStateJson;
     bool statusBarVisible;
     bool menuBarVisible;

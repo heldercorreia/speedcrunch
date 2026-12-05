@@ -384,9 +384,9 @@ void PlotCanvas::setCurves(QVector<Curve> curves, int focusedStyle)
     update();
 }
 
-void PlotCanvas::setGridVisible(bool visible)
+void PlotCanvas::setGrid(Settings::PlotsGrid grid)
 {
-    m_gridVisible = visible;
+    m_grid = grid;
     update();
 }
 
@@ -407,7 +407,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     double rightmostLabel = -5;
     for (const Tick& tick : ticks(m_range.xMin, m_range.xMax, xTicks)) {
         const double x = xPixel(tick.value);
-        if (m_gridVisible) {
+        if (m_grid == Settings::PlotsGridCartesian) {
             painter.setPen(grid);
             painter.drawLine(QPointF(x, graph.top()), QPointF(x, graph.bottom()));
         }
@@ -421,7 +421,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     }
     for (const Tick& tick : yTicks) {
         const double y = yPixel(tick.value);
-        if (m_gridVisible) {
+        if (m_grid == Settings::PlotsGridCartesian) {
             painter.setPen(grid);
             painter.drawLine(QPointF(graph.left(), y), QPointF(graph.right(), y));
         }

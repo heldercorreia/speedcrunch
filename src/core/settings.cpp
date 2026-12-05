@@ -564,7 +564,9 @@ void Settings::load()
     formulaBookDockVisible = settings->value(key + QLatin1String("FormulaBookDockVisible"), false).toBool();
     expressionPreviewDockVisible = settings->value(key + QLatin1String("ExpressionPreviewDockVisible"), false).toBool();
     plotsDockVisible = settings->value(key + QLatin1String("PlotsDockVisible"), false).toBool();
-    plotsGridVisible = settings->value(key + QLatin1String("PlotsGridVisible"), true).toBool();
+    const int grid = settings->value(key + QLatin1String("PlotsGrid"), int(PlotsGridNone)).toInt();
+    plotsGrid = grid >= PlotsGridNone && grid <= PlotsGridCartesian
+        ? static_cast<PlotsGrid>(grid) : PlotsGridNone;
     plotsStateJson = settings->value(key + QLatin1String("PlotsState")).toString();
     constantsDockVisible = settings->value(key + QLatin1String("ConstantsDockVisible"), false).toBool();
     windowAlwaysOnTop = settings->value(key + QLatin1String("WindowAlwaysOnTop"), false).toBool();
@@ -746,7 +748,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("FormulaBookDockVisible"), formulaBookDockVisible);
     settings->setValue(key + QLatin1String("ExpressionPreviewDockVisible"), expressionPreviewDockVisible);
     settings->setValue(key + QLatin1String("PlotsDockVisible"), plotsDockVisible);
-    settings->setValue(key + QLatin1String("PlotsGridVisible"), plotsGridVisible);
+    settings->setValue(key + QLatin1String("PlotsGrid"), int(plotsGrid));
     if (!plotsStateJson.isEmpty())
         settings->setValue(key + QLatin1String("PlotsState"), plotsStateJson);
     settings->setValue(key + QLatin1String("ConstantsDockVisible"), constantsDockVisible);

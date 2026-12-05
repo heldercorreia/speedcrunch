@@ -1183,12 +1183,17 @@ void TestDockLayoutUi::plots_apply_axis_range_only_when_valid()
     canvas->setRange({-10, 10, -1.123456789, 1.123456789});
     QVERIFY(canvas->graphRect().left() < originalMargin + 24);
 
-    auto* grid = window.findChild<QCheckBox*>(QStringLiteral("plotGrid"));
+    auto* grid = window.findChild<QComboBox*>(QStringLiteral("plotGrid"));
     QVERIFY(grid);
-    const QImage withGrid = canvas->grab().toImage();
-    grid->click();
-    QVERIFY(canvas->grab().toImage() != withGrid);
-    QCOMPARE(guard.settings->plotsGridVisible, grid->isChecked());
+    QCOMPARE(grid->count(), 2);
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
+    const QImage withoutGrid = canvas->grab().toImage();
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+    QVERIFY(canvas->grab().toImage() != withoutGrid);
+    QCOMPARE(guard.settings->plotsGrid, Settings::PlotsGridCartesian);
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridNone)));
+    QCOMPARE(canvas->grab().toImage(), withoutGrid);
+    QCOMPARE(guard.settings->plotsGrid, Settings::PlotsGridNone);
 
     const PlotRange narrow{-2.25e-20, PlotRange::MinimumAxisSpan, -0.01, 0.01};
     canvas->setRange(narrow);
@@ -1572,7 +1577,7 @@ void TestDockLayoutUi::plots_clear_highlight_when_expression_loses_focus()
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
     auto* canvas = plots.findChild<PlotCanvas*>();
     auto* add = plots.findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
-    auto* grid = plots.findChild<QCheckBox*>(QStringLiteral("plotGrid"));
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
     QVERIFY(canvas && add && grid);
     add->click();
     const auto expressions = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
@@ -1883,14 +1888,15 @@ void TestDockLayoutUi::plots_restore_hidden_expressions_after_relaunch()
         QVERIFY(dock);
         auto* expression = dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
         auto* visible = dock->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"));
-        auto* grid = dock->findChild<QCheckBox*>(QStringLiteral("plotGrid"));
+        auto* grid = dock->findChild<QComboBox*>(QStringLiteral("plotGrid"));
         auto* canvas = dock->findChild<PlotCanvas*>();
         QVERIFY(expression && visible && grid && canvas);
         canvas->setRange({-95, 85, -40, 35});
         QTest::keyClick(canvas, Qt::Key_Plus);
         expression->setText(QStringLiteral("sin(x)"));
         visible->setChecked(false);
-        grid->setChecked(false);
+        QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
+        grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
         dock->close();
         window.persistSessionAndSettingsForShutdown();
     }
@@ -1907,7 +1913,8 @@ void TestDockLayoutUi::plots_restore_hidden_expressions_after_relaunch()
     };
     QTRY_COMPARE(expression(), QStringLiteral("sin(x)"));
     QVERIFY(!dock->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"))->isChecked());
-    QVERIFY(!dock->findChild<QCheckBox*>(QStringLiteral("plotGrid"))->isChecked());
+    QCOMPARE(dock->findChild<QComboBox*>(QStringLiteral("plotGrid"))->currentData().toInt(),
+             int(Settings::PlotsGridCartesian));
     auto* canvas = dock->findChild<PlotCanvas*>();
     QVERIFY(canvas);
     QCOMPARE(canvas->range().xMin, -77.0);

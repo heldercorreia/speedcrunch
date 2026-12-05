@@ -237,8 +237,10 @@ To move around the chart:
 * Use :guilabel:`Axis Range…` to enter the minimum and maximum for each
   axis. Both axes stay within −100 and 100. The smallest span is 0.02,
   which gives −0.01 to 0.01 when centered at zero.
-* Use :guilabel:`Reset View` to return both axes to −10 through 10, and
-  :guilabel:`Grid` to show or hide the grid.
+* Use :guilabel:`Reset View` to return both axes to −10 through 10.
+* Use :guilabel:`Grid` to choose the grid behind the curves:
+  :guilabel:`None` (the default) or :guilabel:`Cartesian`, which draws lines
+  at the axis labels.
 
 Plots draws finite real numbers without units. Values that are undefined,
 complex, or too large to represent can leave gaps. Assignments and random
