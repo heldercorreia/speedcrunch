@@ -479,7 +479,8 @@ Notes
   result units setting: ``s`` for SI, ``t`` for as typed and ``b`` for both.
   When either differs from the current setting, or is missing, SpeedCrunch
   shows the stored result again with the current settings. The saved lines
-  and result do not change.
+  and result do not change. Entries whose result has no unit leave both out,
+  as these settings do not change them.
 * ``variables``, ``functions``, and ``units`` store session-local user
   definitions. Definitions from global startup user definitions are stored in
   ``globals`` instead.

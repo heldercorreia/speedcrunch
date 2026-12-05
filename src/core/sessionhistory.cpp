@@ -424,6 +424,12 @@ void HistoryEntry::serialize(QJsonObject & json) const
     json[QLatin1String(SessionJsonKeys::HistoryEntry::Result)] = result;
     QJsonObject ctx;
     m_ctx.serialize(ctx);
+    // The display unit settings only matter for results with units; leaving
+    // them out elsewhere keeps large sessions quick to read.
+    if (!m_result.hasUnit() && m_result.isDimensionless()) {
+        ctx.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
+        ctx.remove(QLatin1String(SessionJsonKeys::EvaluationContext::ResultUnits));
+    }
     json[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = ctx;
     json[QLatin1String(SessionJsonKeys::HistoryEntry::EditTimestamp)] = m_editTimestamp;
     if (!m_adjustedExpressionLine.isEmpty())

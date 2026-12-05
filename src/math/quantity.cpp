@@ -16,6 +16,7 @@
 #include "rational.h"
 #include "core/units.h"
 
+#include <QMutex>
 #include <QRegularExpression>
 #include <QJsonArray>
 #include <QStringList>
@@ -124,6 +125,83 @@ bool sameCleanDimension(const QMap<UnitQuantity, Rational>& a, const QMap<UnitQu
         return result;
     };
     return clean(a) == clean(b);
+}
+
+bool hasNonZeroDimension(const QMap<UnitQuantity, Rational>& dimension)
+{
+    for (auto it = dimension.constBegin(); it != dimension.constEnd(); ++it) {
+        if (!it.value().isZero())
+            return true;
+    }
+    return false;
+}
+
+// The factors of a unit name used for calculations, read once per name.
+bool cachedFactorsForUnitName(const QString& name, UnitFactorList* factors)
+{
+    static QHash<QString, std::optional<UnitFactorList>> cache;
+    static QMutex mutex;
+    {
+        const QMutexLocker locker(&mutex);
+        const auto it = cache.constFind(name);
+        if (it != cache.constEnd()) {
+            if (it.value())
+                *factors = *it.value();
+            return it.value().has_value();
+        }
+    }
+    UnitFactorList parsed;
+    const bool ok = TypedUnits::factorsForUnitName(name, &parsed);
+    const QMutexLocker locker(&mutex);
+    cache.insert(name, ok ? std::optional<UnitFactorList>(parsed) : std::nullopt);
+    if (ok)
+        *factors = parsed;
+    return ok;
+}
+
+// The factors of the unit that SI shows for a quantity with no unit name.
+// Apart from speeds, where a value such as 1 km/h is named kph, it depends
+// only on the dimension and the unit notation, so it is found once for each.
+bool shownSiFactors(const Quantity& q, const QMap<UnitQuantity, Rational>& dimension,
+                    UnitFactorList* factors)
+{
+    QMap<UnitQuantity, Rational> key;
+    for (auto it = dimension.constBegin(); it != dimension.constEnd(); ++it) {
+        if (!it.value().isZero())
+            key.insert(it.key(), it.value());
+    }
+    if (key.size() == 2 && key.value(UnitQuantity::Length) == Rational(1)
+        && key.value(UnitQuantity::Time) == Rational(-1))
+    {
+        Quantity speed(q);
+        speed.cleanDimension();
+        Units::findUnit(speed, false);
+        return cachedFactorsForUnitName(speed.unitName(), factors);
+    }
+    const char style = runtimeUnitNegativeExponentStyle();
+    using Key = std::pair<char, QMap<UnitQuantity, Rational>>;
+    static QHash<Key, QString> names;
+    static QMutex mutex;
+    QString name;
+    bool found = false;
+    {
+        const QMutexLocker locker(&mutex);
+        const auto it = names.constFind(Key(style, key));
+        if (it != names.constEnd()) {
+            name = it.value();
+            found = true;
+        }
+    }
+    if (!found) {
+        Quantity probe(CNumber(1));
+        for (auto it = key.constBegin(); it != key.constEnd(); ++it)
+            probe.modifyDimension(it.key(), it.value());
+        Units::findUnit(probe, false);
+        name = probe.unitName();
+        const QMutexLocker locker(&mutex);
+        names.insert(Key(style, key), name);
+    }
+    return cachedFactorsForUnitName(name, factors);
 }
 
 bool isSteradianUnitName(const QString& unitName)
@@ -1491,7 +1569,8 @@ void Quantity::dropStaleTypedUnit()
     {
         return;
     }
-    setTypedUnitState(isDimensionless() ? TypedUnitState::Absent : TypedUnitState::Unsupported);
+    setTypedUnitState(hasNonZeroDimension(m_dimension) ? TypedUnitState::Unsupported
+                                                       : TypedUnitState::Absent);
 }
 
 void Quantity::stripUnits()
@@ -1964,7 +2043,8 @@ void Quantity::setProductTypedUnit(const Quantity& left, const Quantity& right, 
         return;
     }
     const auto isNeutral = [](const Quantity& q) {
-        return q.m_typedUnitState == TypedUnitState::Absent && q.isDimensionless();
+        return q.m_typedUnitState == TypedUnitState::Absent
+            && (q.isCollection() || !hasNonZeroDimension(q.m_dimension));
     };
     const auto isBlocked = [](const Quantity& q) {
         return q.m_typedUnitState == TypedUnitState::Discarded
@@ -2009,26 +2089,21 @@ void Quantity::setProductTypedUnit(const Quantity& left, const Quantity& right, 
     // when shown.
     if (hasUnit() && unitOrigin() == UnitOrigin::Semantic) {
         UnitFactorList named;
-        if (TypedUnits::factorsForUnitName(unitName(), &named))
+        if (cachedFactorsForUnitName(unitName(), &named))
             factors = named;
         else {
             setTypedUnitState(TypedUnitState::Unsupported);
             return;
         }
-    } else if (!isDimensionless() && factors.size() >= 2 && TypedUnits::allCoherentSi(factors)
-               && !isUnitExplicit())
+    } else if (hasNonZeroDimension(m_dimension) && factors.size() >= 2
+               && TypedUnits::allCoherentSi(factors) && !isUnitExplicit())
     {
         // The unit that SI shows: the unit name, or the name an unnamed
         // result gets.
-        QString shown = unitName();
-        if (!hasUnit()) {
-            Quantity canonical(*this);
-            canonical.cleanDimension();
-            Units::findUnit(canonical, false);
-            shown = canonical.unitName();
-        }
         UnitFactorList named;
-        if (TypedUnits::factorsForUnitName(shown, &named) && named.size() == 1
+        const bool shown = hasUnit() ? cachedFactorsForUnitName(unitName(), &named)
+                                     : shownSiFactors(*this, m_dimension, &named);
+        if (shown && named.size() == 1
             && named.first().exponent == 1 && TypedUnits::isSiForm(named.first()))
         {
             const UnitId id = named.first().unit;
@@ -3249,7 +3324,7 @@ bool DMath::showTypedUnit(Quantity* q, const Quantity::Format& format)
         || q->isUnitExplicit()
         || q->unitOrigin() == UnitOrigin::Semantic
         || factors.isEmpty()
-        || q->isDimensionless()
+        || !hasNonZeroDimension(q->m_dimension)
         || !sameCleanDimension(TypedUnits::dimension(factors), q->m_dimension)
         || (q->hasUnit() && Units::isAffineUnitName(q->unitName())))
     {
@@ -3282,15 +3357,10 @@ bool DMath::needsSiLine(const Quantity& q)
     // The SI unit: the unit for calculations, or the name that an unnamed
     // result gets. A name that cannot be read gets its own line to be safe;
     // equal lines are still shown once.
-    QString siName = q.unitName();
-    if (!q.hasUnit()) {
-        Quantity si(q);
-        si.cleanDimension();
-        Units::findUnit(si, false);
-        siName = si.unitName();
-    }
     UnitFactorList siFactors;
-    if (!TypedUnits::factorsForUnitName(siName, &siFactors))
+    const bool readable = q.hasUnit() ? cachedFactorsForUnitName(q.unitName(), &siFactors)
+                                      : shownSiFactors(q, q.m_dimension, &siFactors);
+    if (!readable)
         return true;
     return !TypedUnits::sameIgnoringPrefixes(typedFactors, siFactors);
 }
