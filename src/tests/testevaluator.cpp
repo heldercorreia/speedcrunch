@@ -2908,6 +2908,56 @@ void test_units_named_derived_canonicalization()
     CHECK_EVAL_FORMAT("[mol/s]", "1[kat]");
 }
 
+void test_units_current_quotients_show_ampere()
+{
+    // A quotient of named units that is a current shows as A, with a
+    // readable prefix, instead of the composed operand names.
+    CHECK_EVAL_FORMAT(QString::fromUtf8("1 V / 1 Ω"), "1[A]");
+    CHECK_EVAL_FORMAT("1 V / 1 ohm", "1[A]");
+    CHECK_EVAL_FORMAT("1 W / 1 V", "1[A]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("12 V / 4 Ω"), "3[A]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("-6 V / 2 Ω"), "-3[A]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("0 V / 1 Ω"), "0[A]");
+    CHECK_EVAL_FORMAT("1 W / 2 V", "500[mA]");
+    CHECK_EVAL_FORMAT("1 kW / 1 V", "1[kA]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("0.000000001 V / 1 Ω"), "1[nA]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("1000000 V / 1 Ω"), "1[MA]");
+    CHECK_EVAL_FORMAT("1 Wb / 1 H", "1[A]");
+    CHECK_EVAL_FORMAT("1 V * 1 A / (1 V)", "1[A]");
+    CHECK_DIV_BY_ZERO(QString::fromUtf8("1 V / 0 Ω"));
+
+    // Prefixed operands and other current forms keep working.
+    CHECK_EVAL_FORMAT(QString::fromUtf8("1 mV / 1 Ω"), "1[mA]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("1 V / 1 kΩ"), "1[mA]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("1 mV / 1 kΩ"), u8"1[µA]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("2 kΩ * 3 mA"), "6[V]");
+    CHECK_EVAL_FORMAT("1 C / 1 s", "1[A]");
+
+    // The result combines like an ampere literal in later operations.
+    CHECK_EVAL_FORMAT(QString::fromUtf8("(1 V / 1 Ω) * 1 Ω"), "1[V]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("(1 V / 1 Ω) * 1 s"), "1[C]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("(1 V / 1 Ω) * 1 V"), "1[W]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("ohmsLawCurrent = 1 V / 1 Ω"), "1[A]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("ohmsLawCurrent * 1 Ω"), "1[V]");
+    CHECK_EVAL_FORMAT("ohmsLawCurrent -> mA", "1000[mA]");
+    eval->unsetVariable(QStringLiteral("ohmsLawCurrent"));
+
+    // An explicit target still wins.
+    CHECK_EVAL_FORMAT(QString::fromUtf8("1 V / 1 Ω -> mA"), "1000[mA]");
+
+    // Quotients that are not a current keep their existing display.
+    CHECK_EVAL_FORMAT("1 J / 1 N", "1[J / N]");
+    CHECK_EVAL_FORMAT("1 W / 1 J", "1[W / J]");
+    CHECK_EVAL_FORMAT(QString::fromUtf8("1 J / 1 m^3"), u8"1[J / m³]");
+    CHECK_EVAL_FORMAT("1 mol / 1 s", "1[kat]");
+    CHECK_EVAL_FORMAT("1 kWh / 1 h", "1000[W]");
+    CHECK_EVAL_FORMAT("1 N * 1 m", u8"1[N·m]");
+    CHECK_EVAL_FORMAT("1 W * 1 s", u8"1[W·s]");
+    CHECK_EVAL_FORMAT("1 V * 1 A", "1[W]");
+    CHECK_EVAL_FORMAT("23324 km / h", u8"6478.88888888888888888889[m·s⁻¹]");
+    CHECK_EVAL_FORMAT("10 km / 20 min", u8"8.33333333333333333333[m·s⁻¹]");
+}
+
 void test_units_derived_si_recognition_and_disambiguation()
 {
     CHECK_EVAL("[metre]", "1 metre");
@@ -3635,6 +3685,7 @@ void test_units()
     test_units_angular_rate_display_scale();
     test_units_display_scale_round_trip();
     test_units_named_derived_canonicalization();
+    test_units_current_quotients_show_ampere();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();

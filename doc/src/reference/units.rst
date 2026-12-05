@@ -83,6 +83,11 @@ that improves readability. For example:
 * ``[kg*m^2*s^(-2)]`` displays as ``[J]``
 * ``[kg*m^(-1)*s^(-2)]`` displays as ``[Pa]``
 
+A quotient that gives a current displays in amperes, with a readable prefix:
+
+* ``12[V] / 4[ohm]`` displays as ``3[A]``
+* ``1[W] / 2[V]`` displays as ``500[mA]``
+
 When a result is already expressed in a useful derived form, it is preserved:
 
 * ``12[J]`` stays ``12[J]`` (not ``12[N⋅m]``)

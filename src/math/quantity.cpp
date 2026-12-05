@@ -2485,6 +2485,12 @@ Quantity Quantity::operator/(const Quantity& other) const
                     return result;
                 }
             }
+            // A current has no composed name worth keeping (V/Ω, W/V).
+            // Leave the result unnamed, like an ampere literal, so the
+            // formatter shows A with a readable prefix and later products
+            // cancel the same way they do for 1 A.
+            if (isExactDimension(result, dimensionAmpere()))
+                return result;
             const UnitId canonicalId =
                 unitIdForName(canonical.unitName());
             if (isPreferredCanonicalDisplayUnit(canonicalId)
