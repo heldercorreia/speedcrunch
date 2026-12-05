@@ -3705,6 +3705,182 @@ void test_units_result_units_modes()
     }
 }
 
+// Both shows the SI form on a second line when it differs from the typed unit
+// beyond prefixes. The check compares unit identities before formatting.
+void test_units_result_units_both_lines()
+{
+    const auto lines = [](const char* expression, char mode, bool scaling = true) {
+        setRuntimeResultUnits(mode);
+        setRuntimeAutoScaleUnitPrefixes(scaling);
+        eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+        const Quantity value = eval->evalUpdateAns();
+        QStringList result = eval->error().isEmpty()
+            ? ResultLineFormatUtils::formatResultLinesForDisplay(
+                  QString::fromUtf8(expression), eval->interpretedExpression(), value, false, true, eval)
+            : QStringList{eval->error()};
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        for (QString& line : result) {
+            line.replace(QString::fromUtf8("−"), "-");
+            line.replace(QChar(0x00A0), QLatin1Char(' '));
+        }
+        return result.join(QStringLiteral(" | "));
+    };
+    const auto check = [&](int line, const char* expression, char mode, const char* expected) {
+        ++eval_total_tests;
+        const QString result = lines(expression, mode);
+        if (result != QString::fromUtf8(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << expression << " (" << mode << " lines)\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl
+                 << "\tExpected : " << expected << endl;
+        }
+    };
+    Settings* settings = Settings::instance();
+    const bool oldSimplify = settings->simplifyResultExpressions;
+    const bool oldMultiple = settings->multipleResultLinesEnabled;
+    settings->simplifyResultExpressions = false;
+    settings->multipleResultLinesEnabled = false;
+    const char both = Settings::ResultUnitsBoth;
+
+    // Two lines: the representations differ beyond prefixes.
+    check(__LINE__, "23324 km / h", both, u8"= 23324 km·h⁻¹ | ≈ 6478.88888888888888888889 m·s⁻¹");
+    check(__LINE__, "100 km / 8 L", both, u8"= 12.5 km·L⁻¹ | = 12500000 m⁻²");
+    check(__LINE__, "2 h * 3 min", both, u8"= 6 h·min | = 1296000 s²");
+    check(__LINE__, "5 minute", both, "= 5 min | = 300 s");
+    // One line: only prefixes differ, a registered unit splits into the
+    // typed units, or the SI form wins anyway.
+    check(__LINE__, "2 km * 3 m", both, u8"= 6 km·m");
+    check(__LINE__, "1 km / 1 h", both, u8"= 1 km·h⁻¹");
+    check(__LINE__, "1 mi / 1 h", both, u8"= 1 mi·h⁻¹");
+    check(__LINE__, "36 kph * 2 h", both, "= 72 km");
+    check(__LINE__, "1 / (10 [ms])", both, u8"= 0.1 ms⁻¹");
+    check(__LINE__, "0.5 km", both, "= 500 m");
+    check(__LINE__, "1 km + 300 m", both, "= 1.3 km");
+    check(__LINE__, "2 N * 3 m", both, u8"= 6 N·m");
+    check(__LINE__, "1 mV / 1 Ω", both, "= 1 mA");
+    check(__LINE__, "20 °C + 5 K", both, u8"= 25 °C");
+    // Explicit targets never get an SI line.
+    check(__LINE__, "2000 W -> W", both, "= 2000 W");
+    check(__LINE__, "36 km/h -> m/s", both, u8"= 10 m·s⁻¹");
+    // The SI line stays right after its result, also when only the SI form
+    // is exact. (A typed min stays the unit for calculations, so SI shows
+    // it too and there is one line.)
+    check(__LINE__, "1 h * 1 m / 3600", both, u8"≈ 0.00027777777777777778 h·m | = 1 m·s");
+    check(__LINE__, "1 min / 60", both, "≈ 0.01666666666666666667 min");
+    // The review matrix in Both, with prefix scaling on and off.
+    struct Row {
+        const char* expression;
+        const char* on;
+        const char* off;
+    };
+    const Row matrix[] = {
+        {"23324 km / h", u8"= 23324 km·h⁻¹ | ≈ 6478.88888888888888888889 m·s⁻¹", nullptr},
+        {"23324 km / 3 h", u8"≈ 7774.66666666666666666667 km·h⁻¹ | ≈ 2159.62962962962962962963 m·s⁻¹", nullptr},
+        {"10 km / 20 min", u8"= 0.5 km·min⁻¹ | ≈ 8.33333333333333333333 m·s⁻¹", nullptr},
+        {"100 km / 8 L", u8"= 12.5 km·L⁻¹ | = 12500000 m⁻²", nullptr},
+        {"2 km * 3 m", u8"= 6 km·m", nullptr},
+        {"2 h * 3 min", u8"= 6 h·min | = 1296000 s²", nullptr},
+        {"60 km / h * 30 min", "≈ 30 km", nullptr},
+        {"1 km / 1 m", "= 1000", nullptr},
+        {"1 mi / 1 h", u8"= 1 mi·h⁻¹", nullptr},
+        {"1 km + 300 m", "= 1.3 km", nullptr},
+        {"(2 km)^2", u8"= 4 km²", nullptr},
+        {"sqrt(4 km²)", "= 2 km", nullptr},
+        {"1 km^(0.5)", "≈ 31.62277660168379331999 m^(1/2)", nullptr},
+        {"2 kΩ * 3 mA", "= 6 V", nullptr},
+        {"1 mV / 1 Ω", "= 1 mA", "= 0.001 A"},
+        {"2 N * 3 m", u8"= 6 N·m", nullptr},
+        {"2 W * 3 s", u8"= 6 W·s", nullptr},
+        {"2 Ω * 3 s", u8"= 6 Ω·s", nullptr},
+        {"2 mol / 1 s", u8"= 2 s⁻¹·mol", nullptr},
+        {"20 °C + 5 K", u8"= 25 °C", nullptr},
+    };
+    for (const Row& row : matrix) {
+        for (const bool scaling : {true, false}) {
+            const char* expected = scaling || !row.off ? row.on : row.off;
+            ++eval_total_tests;
+            const QString result = lines(row.expression, both, scaling);
+            if (result != QString::fromUtf8(expected)) {
+                ++eval_failed_tests;
+                ++eval_new_failed_tests;
+                cerr << __FILE__ << "[" << __LINE__ << "]\t" << row.expression << " (Both lines, "
+                     << (scaling ? "scaling" : "no scaling") << ")\t[NEW]" << endl
+                     << "\tResult   : " << qPrintable(result) << endl
+                     << "\tExpected : " << expected << endl;
+            }
+        }
+    }
+
+    // SI and As typed show one form only.
+    check(__LINE__, "23324 km / h", Settings::ResultUnitsSi, u8"≈ 6478.88888888888888888889 m·s⁻¹");
+    check(__LINE__, "23324 km / h", Settings::ResultUnitsTyped, u8"= 23324 km·h⁻¹");
+
+    // Extra result lines use the primary form with their own notation.
+    settings->multipleResultLinesEnabled = true;
+    const bool oldSecondary = settings->secondaryResultEnabled;
+    const char oldAlternative = settings->alternativeResultFormat;
+    settings->secondaryResultEnabled = true;
+    settings->alternativeResultFormat = 'h';
+    check(__LINE__, "2 h * 3 min", both, u8"= 6 h·min | = 1296000 s² | = 0x6 h·min");
+    settings->secondaryResultEnabled = oldSecondary;
+    settings->alternativeResultFormat = oldAlternative;
+    settings->multipleResultLinesEnabled = oldMultiple;
+    settings->simplifyResultExpressions = oldSimplify;
+
+    // The comparison: unit identities and exponents, ignoring prefixes only.
+    const auto factors = [](const char* name) {
+        UnitFactorList list;
+        TypedUnits::factorsForUnitName(QString::fromUtf8(name), &list);
+        return list;
+    };
+    const auto same = [&](int line, const char* a, const char* b, bool expected) {
+        ++eval_total_tests;
+        if (TypedUnits::sameIgnoringPrefixes(factors(a), factors(b)) != expected) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << a << " vs " << b << " (same form)\t[NEW]" << endl;
+        }
+    };
+    same(__LINE__, "km", "m", true);
+    same(__LINE__, u8"km·h⁻¹", u8"m·s⁻¹", false);
+    same(__LINE__, "mph", u8"mi·h⁻¹", true);
+    same(__LINE__, u8"km·m", u8"m²", true);
+    same(__LINE__, u8"km·L⁻¹", u8"m⁻²", false);
+    same(__LINE__, u8"N·m", "J", false);
+    same(__LINE__, u8"V·A", "W", false);
+    same(__LINE__, "kWh", u8"kW·h", true);
+
+    // A typed result pasted back gives the same value and dimension.
+    for (const char* expression : {"23324 km / h", "100 km / 8 L", "2 h * 3 min", "1 km / (1 h * 1 kg)",
+                                   "(5 V / 2 Ω) * 1 h", "(2 km)^2 / 1 h"}) {
+        for (const char style : {char(Settings::UnitNegativeExponentSuperscript),
+                                 char(Settings::UnitNegativeExponentFraction)}) {
+            setRuntimeUnitNegativeExponentStyle(style);
+            setRuntimeResultUnits(Settings::ResultUnitsTyped);
+            eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+            const Quantity value = eval->evalUpdateAns();
+            const QString text = NumberFormatter::format(value, 'g', -1, false, 0);
+            setRuntimeResultUnits(Settings::ResultUnitsSi);
+            eval->setExpression(eval->autoFix(text));
+            const Quantity pasted = eval->evalUpdateAns();
+            ++eval_total_tests;
+            const CNumber difference = pasted.numericValue() - value.numericValue();
+            const bool close = eval->error().isEmpty() && pasted.sameDimension(value)
+                && (difference.isZero()
+                    || HMath::abs(difference.real) < HMath::abs(value.numericValue().real) * HNumber("1e-18"));
+            if (!close) {
+                ++eval_failed_tests;
+                ++eval_new_failed_tests;
+                cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression << " pasted as "
+                     << qPrintable(text) << " (" << qPrintable(eval->error()) << ")\t[NEW]" << endl;
+            }
+        }
+    }
+    setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentSuperscript);
+}
+
 void test_units_automatic_prefix_scaling()
 {
     // Shows expression with a notation, a precision (-1: automatic) and the
@@ -4680,6 +4856,7 @@ void test_units()
     test_units_automatic_prefix_scaling();
     test_units_typed_units();
     test_units_result_units_modes();
+    test_units_result_units_both_lines();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();

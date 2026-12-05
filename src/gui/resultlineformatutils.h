@@ -1535,8 +1535,15 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
             commentedSourceExpression, commentedInterpretedExpression, evaluator));
 
     const qsizetype firstResultLine = lines.size();
+    // In the Both result unit mode, the SI form follows its result directly.
+    QString primaryLine;
+    QString siLine;
     const auto orderedLines = [&] {
         putExactResultLinesFirst(lines, firstResultLine);
+        if (!siLine.isEmpty() && lines.contains(siLine) && lines.contains(primaryLine)) {
+            lines.removeOne(siLine);
+            lines.insert(lines.indexOf(primaryLine) + 1, siLine);
+        }
         return lines;
     };
     if (value.isSymbolic()) {
@@ -1596,8 +1603,11 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
             stripUnitBracketsInNumericLines, geometryResult && useGeometryFormat, settings, evaluator, info);
         appendUniqueLine((info.approximate ? approximatePrefix : exactPrefix) + text);
     };
+    const qsizetype beforePrimary = lines.size();
     appendFormattedLine(settings->resultFormat, settings->resultPrecision,
                         settings->complexNumbers, settings->resultComplexForm);
+    if (lines.size() > beforePrimary)
+        primaryLine = lines.last();
 
     // Older geometry results can have a decimal form or an inherited angle suffix.
     if (historyMatch != HistoryResultMatch::None && geometryResult) {
@@ -1606,6 +1616,19 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
     }
     if (primaryOnly)
         return lines;
+
+    // Both: the SI form, when the result shows a typed unit that differs
+    // from it beyond prefixes. An explicit target never gets this line.
+    if (settings->resultFormat != 's' && DMath::needsSiLine(value)) {
+        const char resultUnits = runtimeResultUnits();
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        const qsizetype beforeSi = lines.size();
+        appendFormattedLine(settings->resultFormat, settings->resultPrecision,
+                            settings->complexNumbers, settings->resultComplexForm);
+        if (lines.size() > beforeSi)
+            siLine = lines.last();
+        setRuntimeResultUnits(resultUnits);
+    }
 
     if (settings->multipleResultLinesEnabled && settings->secondaryResultEnabled
         && settings->alternativeResultFormat != '\0') {

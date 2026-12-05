@@ -443,6 +443,32 @@ bool sameNormalized(const UnitFactorList& a, const UnitFactorList& b)
     return true;
 }
 
+bool sameIgnoringPrefixes(const UnitFactorList& a, const UnitFactorList& b)
+{
+    const auto plain = [](const UnitFactorList& factors) {
+        UnitFactorList result;
+        for (const UnitFactor& factor : factors) {
+            UnitFactorList parts = decomposition(factor);
+            if (parts.isEmpty())
+                parts.append(factor);
+            for (UnitFactor part : parts) {
+                part.prefix = PrefixId::Unknown;
+                addFactor(result, part);
+            }
+        }
+        return result;
+    };
+    const UnitFactorList left = plain(a);
+    const UnitFactorList right = plain(b);
+    if (left.size() != right.size())
+        return false;
+    for (const UnitFactor& factor : left) {
+        if (!right.contains(factor))
+            return false;
+    }
+    return true;
+}
+
 bool isSiForm(const UnitFactor& factor)
 {
     if (!isCoherentSiUnit(factor.unit))

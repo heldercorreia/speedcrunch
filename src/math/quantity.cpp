@@ -3268,6 +3268,33 @@ bool DMath::showTypedUnit(Quantity* q, const Quantity::Format& format)
     return true;
 }
 
+bool DMath::needsSiLine(const Quantity& q)
+{
+    if (runtimeResultUnits() != Settings::ResultUnitsBoth || q.isCollection()
+        || q.m_typedUnitState != TypedUnitState::Present)
+    {
+        return false;
+    }
+    const UnitFactorList typedFactors = TypedUnits::normalized(q.m_typedUnit->factors());
+    Quantity shown(q);
+    if (!showTypedUnit(&shown, q.format()))
+        return false;
+    // The SI unit: the unit for calculations, or the name that an unnamed
+    // result gets. A name that cannot be read gets its own line to be safe;
+    // equal lines are still shown once.
+    QString siName = q.unitName();
+    if (!q.hasUnit()) {
+        Quantity si(q);
+        si.cleanDimension();
+        Units::findUnit(si, false);
+        siName = si.unitName();
+    }
+    UnitFactorList siFactors;
+    if (!TypedUnits::factorsForUnitName(siName, &siFactors))
+        return true;
+    return !TypedUnits::sameIgnoringPrefixes(typedFactors, siFactors);
+}
+
 QString DMath::format(Quantity q, Quantity::Format format, bool* approximate)
 {
     if (approximate)

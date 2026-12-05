@@ -49,6 +49,7 @@ private slots:
     void saved_history_follows_prefix_scaling_setting();
     void legacy_history_keeps_only_conversion_target_units();
     void history_follows_result_units_setting();
+    void both_result_units_add_si_line();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
@@ -925,6 +926,58 @@ void TestDisplayUi::history_follows_result_units_setting()
 
     both->trigger();
     QCOMPARE(Settings::instance()->resultUnits, char(Settings::ResultUnitsBoth));
+}
+
+void TestDisplayUi::both_result_units_add_si_line()
+{
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display && display->session() && prefixScalingAction(window));
+    prefixScalingAction(window)->setChecked(true);
+    QAction* typed = resultUnitsAction(window, Settings::ResultUnitsTyped);
+    QAction* both = resultUnitsAction(window, Settings::ResultUnitsBoth);
+    QVERIFY(typed && both);
+    both->trigger();
+    display->setInlineResults(false);
+
+    const Session* session = display->session();
+    const int index = session->historySize();
+    QVERIFY(evaluateInWindow(window, QStringLiteral("5 minute")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("2000 W -> W")));
+    QCOMPARE(session->historySize(), index + 2);
+
+    // The SI form follows the typed result on a line of its own; an
+    // explicit target has only its own line.
+    const QStringList blocks = display->toPlainText().split(QLatin1Char('\n'));
+    const qsizetype typedLine = blocks.indexOf(resultText("5", "min"));
+    QVERIFY(typedLine >= 0);
+    QCOMPARE(blocks.value(typedLine + 1), resultText("300", "s"));
+    const qsizetype explicitLine = blocks.indexOf(resultText("2000", "W"));
+    QVERIFY(explicitLine >= 0);
+    QVERIFY(!blocks.value(explicitLine + 1).startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals)));
+    // Saved lines keep both, so a reloaded session needs no new rendering.
+    const QStringList stored = session->historyEntryAtRef(index).renderedLines();
+    QVERIFY(std::any_of(stored.cbegin(), stored.cend(), [](const QString& line) {
+        return line.startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals) + QStringLiteral("300"));
+    }));
+
+    // The inline layout shows both on the calculation's row.
+    display->setInlineResults(true);
+    const QStringList rows = display->toPlainText().split(QLatin1Char('\n'));
+    bool inlineRow = false;
+    for (const QString& row : rows)
+        inlineRow |= row.contains(resultText("5", "min")) && row.contains(resultText("300", "s"));
+    QVERIFY(inlineRow);
+    display->setInlineResults(false);
+
+    // Copying a result copies the typed form, and exports show both forms.
+    QVERIFY(QMetaObject::invokeMethod(&window, "copyResultToClipboard"));
+    QCOMPARE(QApplication::clipboard()->text(), NumberFormatter::format(session->historyEntryAtRef(index + 1).result()));
+    QVERIFY(display->exportLatex().contains(QStringLiteral("300")));
+    typed->trigger();
+    QVERIFY(!display->exportLatex().contains(QStringLiteral("300")));
+    QVERIFY(!display->toPlainText().contains(resultText("300", "s")));
+    both->trigger();
 }
 
 void TestDisplayUi::numerical_integral_is_marked_and_copied()

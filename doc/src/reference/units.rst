@@ -135,7 +135,17 @@ In :menuselection:`Settings... --> Results --> Format`, the
 * ``As typed``: the units that you typed. ``23324[km] / [h]`` shows as
   ``23324 km⋅h⁻¹``, ``2[km] * 3[m]`` as ``6 km⋅m`` and ``2[h] * 3[min]`` as
   ``6 h⋅min``.
-* ``Both`` (default): like ``As typed``.
+* ``Both`` (default): the units that you typed, with the SI form on the next
+  line when it is a different unit. ``23324[km] / [h]`` shows
+  ``23324 km⋅h⁻¹`` and then ``6478.89 m⋅s⁻¹``. Units that differ only in
+  their prefixes need no second line: ``2[km] * 3[m]`` shows only
+  ``6 km⋅m``, not also ``6000 m²``. The same holds for registered units:
+  ``1[mi] / [h]`` shows only ``1 mi⋅h⁻¹``, as ``mph`` is the same unit. An
+  explicit conversion target never gets a second line.
+
+Copying a result copies the first form. Extra result lines, such as a
+hexadecimal line, use the first form too, with their own notation. Exports
+show the same lines as the history.
 
 These rules apply to ``As typed`` and ``Both``:
 

@@ -221,6 +221,10 @@ public:
     // so no later step picks it again. True when q shows its typed unit.
     // Does nothing in SI mode.
     static bool showTypedUnit(Quantity* q, const Quantity::Format& format);
+    // True in the Both result unit mode when q shows a typed unit that
+    // differs from its SI unit beyond prefixes, so the SI form needs a line
+    // of its own. Checked before anything is formatted.
+    static bool needsSiLine(const Quantity& q);
     static Quantity multiplyByUnit(const Quantity&, const Quantity& unit);
 
     // CONSTANTS

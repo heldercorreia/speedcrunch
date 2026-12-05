@@ -91,6 +91,11 @@ bool withinLimits(const UnitFactorList& factors);
 // True when both have the same normalized factors in any order.
 bool sameNormalized(const UnitFactorList& a, const UnitFactorList& b);
 
+// True when two units differ only in their prefixes, as km and m, or km·m
+// and m². Registered units such as mph are split first, so mph and mi/h are
+// the same, but N·m and J, or km/h and m/s, are not.
+bool sameIgnoringPrefixes(const UnitFactorList& a, const UnitFactorList& b);
+
 // True when every factor is an SI unit, with any prefix.
 bool allCoherentSi(const UnitFactorList& factors);
 
