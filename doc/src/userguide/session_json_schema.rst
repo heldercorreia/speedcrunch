@@ -344,6 +344,9 @@ Schema
            "unit_name": {
              "type": "string"
            },
+           "unit_explicit": {
+             "type": "boolean"
+           },
            "format": {
              "type": "object",
              "additionalProperties": true
@@ -380,6 +383,10 @@ Notes
 * ``history`` stores saved calculations. The compact field names preserve the
   existing session file format: for example ``xpr`` is the expression, ``rst``
   is the result quantity, and ``ctx`` is the evaluation context.
+* ``unit_explicit`` in a quantity is ``true`` when its unit came from an
+  explicit conversion target such as ``-> W``. SpeedCrunch then shows that
+  unit as written. Quantities saved by older versions have no
+  ``unit_explicit`` field and keep showing their stored unit.
 * ``variables``, ``functions``, and ``units`` store session-local user
   definitions. Definitions from global startup user definitions are stored in
   ``globals`` instead.

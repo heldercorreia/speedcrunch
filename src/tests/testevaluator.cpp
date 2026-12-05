@@ -2772,10 +2772,10 @@ void test_units_energy_per_geometry_display_scale()
 
 void test_units_canonical_display_scale()
 {
-    CHECK_EVAL("150[MJ] / 1[s]", "150000000 watt");
+    CHECK_EVAL("150[MJ] / 1[s]", "150 MW");
     CHECK_EVAL("ans -> [W]", "150000000 W");
-    CHECK_EVAL_FORMAT("150[MJ] / 1[s]", "150000000[W]");
-    CHECK_EVAL("1[mJ] / 2[ms]", "0.5 watt");
+    CHECK_EVAL_FORMAT("150[MJ] / 1[s]", "150[MW]");
+    CHECK_EVAL("1[mJ] / 2[ms]", "500 mW");
     CHECK_EVAL("1[kWh] / 2[h]", "500 watt");
     CHECK_EVAL("-2[kJ] / 4[s]", "-500 watt");
     CHECK_EVAL("0[MJ] / 1[s]", "0 watt");
@@ -2791,20 +2791,20 @@ void test_units_canonical_display_scale()
     CHECK_EVAL("3[kV] * 2[mC]", "6 joule");
     CHECK_EVAL("2[kV] * 3[ms]", "6 weber");
     CHECK_EVAL("3[ms] * 2[kV]", "6 weber");
-    CHECK_EVAL("2[kV] * 3[A]", "6000 watt");
-    CHECK_EVAL("3[A] * 2[kV]", "6000 watt");
+    CHECK_EVAL("2[kV] * 3[A]", "6 kW");
+    CHECK_EVAL("3[A] * 2[kV]", "6 kW");
     CHECK_EVAL("2[mF] * 3[kV]", "6 coulomb");
     CHECK_EVAL("3[kV] * 2[mF]", "6 coulomb");
-    CHECK_EVAL("2[mT] * 3[cm^2]", "0.0000006 weber");
-    CHECK_EVAL("3[cm^2] * 2[mT]", "0.0000006 weber");
-    CHECK_EVAL("2[kPa] * 3[cm^2]", "0.6 newton");
-    CHECK_EVAL("3[cm^2] * 2[kPa]", "0.6 newton");
+    CHECK_EVAL("2[mT] * 3[cm^2]", "600 nWb");
+    CHECK_EVAL("3[cm^2] * 2[mT]", "600 nWb");
+    CHECK_EVAL("2[kPa] * 3[cm^2]", "600 mN");
+    CHECK_EVAL("3[cm^2] * 2[kPa]", "600 mN");
     CHECK_EVAL("2[kW] * 3[mV]", u8"6 volt²·ampere");
     CHECK_EVAL("3[mV] * 2[kW]", u8"6 volt²·ampere");
-    CHECK_EVAL("2[kcd] * 3[sr]", "6000 lumen");
-    CHECK_EVAL("3[sr] * 2[kcd]", "6000 lumen");
+    CHECK_EVAL("2[kcd] * 3[sr]", "6 klm");
+    CHECK_EVAL("3[sr] * 2[kcd]", "6 klm");
 
-    CHECK_EVAL_FORMAT("2[kV] * 3[A]", "6000[W]");
+    CHECK_EVAL_FORMAT("2[kV] * 3[A]", "6[kW]");
     CHECK_EVAL_FORMAT("2[kN] * 3[cm]", u8"60[N·m]");
     CHECK_EVAL_FORMAT("2[kW] * 3[ms]", u8"6[W·s]");
     CHECK_EVAL_FORMAT("[kT]", "1[kT]");
@@ -2950,12 +2950,129 @@ void test_units_current_quotients_show_ampere()
     CHECK_EVAL_FORMAT("1 W / 1 J", "1[W / J]");
     CHECK_EVAL_FORMAT(QString::fromUtf8("1 J / 1 m^3"), u8"1[J / m³]");
     CHECK_EVAL_FORMAT("1 mol / 1 s", "1[kat]");
-    CHECK_EVAL_FORMAT("1 kWh / 1 h", "1000[W]");
+    CHECK_EVAL_FORMAT("1 kWh / 1 h", "1[kW]");
     CHECK_EVAL_FORMAT("1 N * 1 m", u8"1[N·m]");
     CHECK_EVAL_FORMAT("1 W * 1 s", u8"1[W·s]");
     CHECK_EVAL_FORMAT("1 V * 1 A", "1[W]");
     CHECK_EVAL_FORMAT("23324 km / h", u8"6478.88888888888888888889[m·s⁻¹]");
     CHECK_EVAL_FORMAT("10 km / 20 min", u8"8.33333333333333333333[m·s⁻¹]");
+}
+
+void test_units_display_prefix_never_reaches_calculations()
+{
+    // numval and the rounding functions work in the unit the quantity keeps
+    // for calculations. A prefix the formatter picks for display must not
+    // change that unit, and the operand order must not matter.
+    CHECK_EVAL("numval(2000 W)", "2000");
+    CHECK_EVAL("numval(1 W * 2000)", "2000");
+    CHECK_EVAL("numval(2000 * 1 W)", "2000");
+    CHECK_EVAL("numval(2000 W * 1)", "2000");
+    CHECK_EVAL("numval(1 * 2000 W)", "2000");
+    CHECK_EVAL("numval(2000 W / 1)", "2000");
+    CHECK_EVAL("numval(1 W / 0.0005)", "2000");
+    CHECK_EVAL("numval(-2000 W)", "-2000");
+    CHECK_EVAL("numval(0 W * 2000)", "0");
+    CHECK_EVAL("numval(0.0005 W)", "0.0005");
+
+    // A typed prefix and an explicit target are units for calculations.
+    CHECK_EVAL("numval(2 kW)", "2");
+    CHECK_EVAL("numval(0.0005 kW)", "0.0005");
+    CHECK_EVAL("numval(2000 W -> kW)", "2");
+    CHECK_EVAL("numval(2 kW -> W)", "2000");
+    CHECK_EVAL("numval(round(1.5 kW))", "2");
+
+    // Rounding works in watts and the display still picks kW.
+    CHECK_EVAL("round(1234.5 W)", "1.235 kW");
+    CHECK_EVAL("round(1 W * 1234.5)", "1.235 kW");
+    CHECK_EVAL("numval(round(1234.5 W))", "1235");
+    CHECK_EVAL("numval(roundeven(1234.5 W))", "1234");
+    CHECK_EVAL("numval(ceil(1001 W))", "1001");
+    CHECK_EVAL("numval(floor(1999 W))", "1999");
+    CHECK_EVAL("numval(trunc(1999.9 W))", "1999");
+    CHECK_EVAL("numval(round(-1234.5 W))", "-1235");
+    CHECK_EVAL("numval(round(2000 W -> kW))", "2");
+
+    // Display picks a readable prefix whatever the operand order.
+    CHECK_EVAL_FORMAT("2000 W", "2[kW]");
+    CHECK_EVAL_FORMAT("1 W * 2000", "2[kW]");
+    CHECK_EVAL_FORMAT("2000 * 1 W", "2[kW]");
+    CHECK_EVAL_FORMAT("2000 W / 1", "2[kW]");
+    CHECK_EVAL_FORMAT("1 W / 0.0005", "2[kW]");
+    CHECK_EVAL_FORMAT("0.0005 W", u8"500[µW]");
+    CHECK_EVAL_FORMAT("-2000 W", "-2[kW]");
+    CHECK_EVAL_FORMAT("0 W * 2000", "0[W]");
+    CHECK_EVAL_FORMAT("2 kW", "2[kW]");
+    CHECK_EVAL_FORMAT("0.0005 kW", "0.0005[kW]");
+
+    // An explicit target is shown as written, also after scalar steps.
+    CHECK_EVAL_FORMAT("2000 W -> W", "2000[W]");
+    CHECK_EVAL_FORMAT("(2000 W -> W) * 1", "2000[W]");
+    CHECK_EVAL_FORMAT("2 * (2000 W -> W)", "4000[W]");
+    CHECK_EVAL_FORMAT("round(2000.4 W -> W)", "2000[W]");
+    CHECK_EVAL_FORMAT("0.5 kW -> W", "500[W]");
+
+    // Semantic quotients no longer depend on the size of the value.
+    CHECK_EVAL_FORMAT("1 W / 1 Hz", "1[J]");
+    CHECK_EVAL_FORMAT("2000 W / 1 Hz", "2[kJ]");
+    CHECK_EVAL("numval(2000 W / 1 Hz)", "2000");
+    CHECK_EVAL_FORMAT("2000 W * 1 s", u8"2000[W·s]");
+
+    // Angle composites keep the coherent unit, not a display prefix.
+    CHECK_EVAL("numval(2 [deg] * 2000 [N])", "69.81317007977318307695");
+    CHECK_EVAL("numval(2000 [N] * 2 [deg])", "69.81317007977318307695");
+
+    // Variables keep the unit for calculations.
+    CHECK_EVAL_FORMAT("displayPrefixPower = 2000 W", "2[kW]");
+    CHECK_EVAL("numval(displayPrefixPower)", "2000");
+    CHECK_EVAL("numval(round(displayPrefixPower / 3))", "667");
+    CHECK_EVAL_FORMAT("displayPrefixPower * 1", "2[kW]");
+    eval->unsetVariable(QStringLiteral("displayPrefixPower"));
+
+    // Scientific notation keeps the unprefixed unit; other notations scale.
+    const auto checkNotation = [](const char* expression, char notation, const char* expected) {
+        ++eval_total_tests;
+        eval->setExpression(QString::fromUtf8(expression));
+        const Quantity value = eval->evalUpdateAns();
+        QString result = eval->error().isEmpty()
+            ? NumberFormatter::format(value, notation) : eval->error();
+        result.replace(QString::fromUtf8("−"), "-");
+        if (result != QString::fromUtf8(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression << " (" << notation << ")\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl
+                 << "\tExpected : " << expected << endl;
+        }
+    };
+    checkNotation("2000 W", 'e', "2e3[W]");
+    checkNotation("2000 W", 'n', "2e0[kW]");
+    checkNotation("2000 W", 'f', "2[kW]");
+    checkNotation("2000 W", 'h', "0x2[kW]");
+    checkNotation("1 W * 2000", 'e', "2e3[W]");
+    checkNotation("2000 W -> W", 'n', "2e3[W]");
+
+    // Sessions keep the mark of an explicit target. Older sessions have no
+    // mark, so their stored unit is shown as stored.
+    const auto roundTrip = [](const char* expression, bool dropMark, const char* expected) {
+        ++eval_total_tests;
+        eval->setExpression(QString::fromUtf8(expression));
+        QJsonObject json;
+        eval->evalUpdateAns().serialize(json);
+        if (dropMark)
+            json.remove(QStringLiteral("unit_explicit"));
+        QString result = NumberFormatter::format(Quantity::deSerialize(json));
+        if (result != QString::fromUtf8(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression << " (session)\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl
+                 << "\tExpected : " << expected << endl;
+        }
+    };
+    roundTrip("2000 W", false, "2[kW]");
+    roundTrip("2000 W -> W", false, "2000[W]");
+    roundTrip("1 W * 2000", true, "2000[W]");
+    roundTrip("2000 W -> W", true, "2000[W]");
 }
 
 void test_units_derived_si_recognition_and_disambiguation()
@@ -3641,7 +3758,7 @@ void test_units_cgs()
     CHECK_EVAL_FORMAT("9.81[m]/[s]^2", u8"9.81[m·s⁻²]");
     CHECK_EVAL_FORMAT("0.005[m/s^2]", u8"0.005[m·s⁻²]");
     CHECK_EVAL_FORMAT("0.00005[T]", u8"50[µT]");
-    CHECK_EVAL_FORMAT("0.001[Pa]*[s]", u8"1[mPa·s]");
+    CHECK_EVAL_FORMAT("0.001[Pa]*[s]", u8"0.001[Pa·s]");
     CHECK_EVAL_FORMAT("0.000001[m^2]/[s]", u8"0.000001[m²·s⁻¹]");
     CHECK_EVAL_FORMAT("79.6[A]/[m]", u8"79.6[m⁻¹·A]");
     CHECK_EVAL_FORMAT("1e-7[J]", "100[nJ]");
@@ -3686,6 +3803,7 @@ void test_units()
     test_units_display_scale_round_trip();
     test_units_named_derived_canonicalization();
     test_units_current_quotients_show_ampere();
+    test_units_display_prefix_never_reaches_calculations();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
@@ -15335,7 +15453,16 @@ void test_unit_registry_prefix_values_and_display_units()
                 if (!unitPrefixPolicyAllows(unitPrefixPolicy(id), prefix, binary))
                     continue;
                 const QString identifier = prefix.longName + name;
-                const Quantity expected = prefix.value * base.value();
+                // A prefixed unit whose base has a display unit is named by
+                // its prefix, as in kW. Arithmetic itself never picks it.
+                Quantity expected = prefix.value * base.value();
+                CNumber prefixedUnit;
+                QString prefixedName;
+                if (tryBestSiPrefixForScaledDisplayUnit(base.value(), expected,
+                                                        &prefixedUnit, &prefixedName))
+                {
+                    expected.setDisplayUnit(prefixedUnit, prefixedName);
+                }
                 const Quantity actual = registered.value(identifier);
                 QJsonObject expectedJson;
                 QJsonObject actualJson;

@@ -196,8 +196,8 @@ Rounding
 .. function:: ceil(x)
 
     Round ``x`` upward to the least integer value greater than or equal to
-    ``x``. For quantities with dimensions, the numeric value is rounded and the
-    original dimensions are preserved.
+    ``x``. For quantities with dimensions, the numeric value is rounded in the
+    unit that :func:`numval` uses, and the original dimensions are preserved.
 
     This is the expression-level counterpart to the ``Round Up (ceil)``
     rounding mode. Only real arguments are allowed.
@@ -205,8 +205,8 @@ Rounding
 .. function:: floor(x)
 
     Round ``x`` downward to the greatest integer value less than or equal to
-    ``x``. For quantities with dimensions, the numeric value is rounded and the
-    original dimensions are preserved.
+    ``x``. For quantities with dimensions, the numeric value is rounded in the
+    unit that :func:`numval` uses, and the original dimensions are preserved.
 
     This is the expression-level counterpart to the ``Round Down (floor)``
     rounding mode. Only real arguments are allowed.
@@ -219,8 +219,11 @@ Rounding
     rounded to the closest integer. When a value is exactly halfway between two
     candidates, the result with the larger absolute value is chosen.
 
-    For quantities with dimensions, the numeric value is rounded and the
-    original dimensions are preserved.
+    For quantities with dimensions, the numeric value is rounded in the
+    unit that :func:`numval` uses, and the original dimensions are preserved.
+
+    A prefix picked only for display does not change the result:
+    ``round(1234.5 [W])`` is ``1235 W``, shown as ``1.235 kW``.
 
     This is the expression-level counterpart to the ``Nearest, Half Away
     (round)`` rounding mode. It does not depend on the global rounding mode.
@@ -250,8 +253,8 @@ Rounding
     half-even, also known as banker's rounding; ``n`` may be omitted, in which
     case ``x`` is rounded to the closest integer.
 
-    For quantities with dimensions, the numeric value is rounded and the
-    original dimensions are preserved.
+    For quantities with dimensions, the numeric value is rounded in the
+    unit that :func:`numval` uses, and the original dimensions are preserved.
 
     Ties are rounded to the value whose last kept digit is even. This is the
     expression-level counterpart to the ``Nearest, Half Even (roundeven)``
@@ -280,8 +283,8 @@ Rounding
     ``n`` may be omitted, in which case ``x`` is rounded to an integer. This
     discards extra digits without increasing the absolute value.
 
-    For quantities with dimensions, the numeric value is rounded and the
-    original dimensions are preserved.
+    For quantities with dimensions, the numeric value is rounded in the
+    unit that :func:`numval` uses, and the original dimensions are preserved.
 
     This is the expression-level counterpart to the ``Toward Zero (trunc)``
     rounding mode. ``x`` must be real. ``n`` must be a real, dimensionless

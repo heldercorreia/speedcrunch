@@ -519,6 +519,7 @@ static std::optional<Quantity> s_convertFuelUnits(const Quantity& source, UnitId
         converted.setFormat(source.format());
     }
     converted.setDisplayUnit(target.numericValue(), targetName);
+    converted.markUnitExplicit();
     SymbolicCalculus::refineUnitConversion(source, *Units::fuelUnitRatio(sourceId),
                                            *Units::fuelUnitRatio(targetId), reciprocal, converted);
     return converted;
@@ -8492,6 +8493,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 else
                     displayUnitName = s_renderUnitExponentsAsSuperscripts(displayUnitName);
                 val2.setDisplayUnit(displayUnitValue, displayUnitName);
+                val2.markUnitExplicit();
                 pushStackValue(val2);
                 break;
             }

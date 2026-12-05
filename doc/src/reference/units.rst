@@ -189,6 +189,11 @@ conversion targets requested with ``->`` or ``in``. The small SI prefixes
 ``d``, ``c``, ``da`` and ``h`` are accepted for input where supported, but
 SpeedCrunch does not choose them automatically for result display.
 
+The chosen prefix is for display only. A product with a plain number keeps
+its unit for later calculations, so ``2000[W]`` shows as ``2 kW`` while
+:func:`numval` and :func:`round` still work in watts. A unit requested with
+``->`` or ``in`` is shown as written, also after multiplying by a number.
+
 In scientific notation mode, SpeedCrunch keeps the power of ten in the numeric
 part and displays a single SI-prefixable unit with its unprefixed base symbol:
 

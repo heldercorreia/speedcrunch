@@ -505,8 +505,11 @@ static Quantity s_roundScalar(Function* f, const Function::ArgumentList& args, S
         ? CNumber(rounded) * unitValue
         : CNumber(rounded));
     result.copyDimension(num);
-    if (num.hasUnit())
+    if (num.hasUnit()) {
         result.setDisplayUnit(unitValue, num.unitName());
+        if (num.isUnitExplicit())
+            result.markUnitExplicit();
+    }
     return result;
 }
 

@@ -150,10 +150,15 @@ General
     Return the numerical value of quantity ``x``.
 
     For unitless values, this returns the value unchanged. For quantities with
-    units, it returns the numerical value in SI/base units by default.
+    units, it returns the numerical value in SI/base units by default. Some
+    typed units, such as ``kW``, are kept and used instead.
 
     If ``x`` includes an explicit conversion target (``-> [unit]``), it returns
     the numerical value in that target unit.
+
+    A prefix that SpeedCrunch picks only to make a result easier to read is
+    never used: ``2000 [W]`` shows as ``2 kW``, but its numerical value stays
+    ``2000``.
 
     Example::
 
@@ -168,6 +173,12 @@ General
 
         numval(3 [km/s] -> [cm/s])
         = 300000
+
+        numval(2000 [W])
+        = 2000
+
+        numval(2 [kW])
+        = 2
 
 .. function:: datetime(unix_timestamp [; offset])
 

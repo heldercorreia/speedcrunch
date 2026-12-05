@@ -88,101 +88,6 @@ bool isSteradianUnitName(const QString& unitName)
     return unitIdForName(unitName) == UnitId::Steradian;
 }
 
-bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
-                                         const Quantity& result,
-                                         CNumber* unit,
-                                         QString* unitName)
-{
-    if (!source.hasUnit()
-        || !result.numericValue().isNearReal()
-        || !source.unit().isNearReal()
-        || source.unit().real.isNearZero())
-    {
-        return false;
-    }
-    if (Units::isExplicitAngleUnitName(source.unitName()))
-        return false;
-
-    const UnitId id = unitIdForName(source.unitName());
-    const int policy = unitPrefixPolicy(id);
-    if (!(policy & AllDecimalSiPrefixes))
-        return false;
-
-    const auto abs = [](const HNumber& value) {
-        return value < HNumber(0) ? -value : value;
-    };
-    struct Score {
-        int bucket = 3;
-        HNumber value = HNumber(0);
-    };
-    const auto scoreForUnit = [&](const CNumber& displayUnit) {
-        Score score;
-        if (!displayUnit.isNearReal() || displayUnit.real.isNearZero())
-            return score;
-        score.value = abs(result.numericValue().real / displayUnit.real);
-        if (score.value >= HNumber(1) && score.value < HNumber(1000)) {
-            score.bucket = 0;
-        } else if (score.value >= HNumber(1000)) {
-            score.bucket = 1;
-        } else {
-            score.bucket = 2;
-        }
-        return score;
-    };
-    const auto better = [](const Score& a, const Score& b) {
-        if (a.bucket != b.bucket)
-            return a.bucket < b.bucket;
-        if (a.bucket == 0 || a.bucket == 1)
-            return a.value < b.value;
-        if (a.bucket == 2)
-            return a.value > b.value;
-        return false;
-    };
-
-    const Score sourceScore = scoreForUnit(source.unit());
-    if (sourceScore.bucket == 0)
-        return false;
-    if (id == UnitId::Metre && sourceScore.bucket == 2 && sourceScore.value >= HNumber("0.001"))
-        return false;
-
-    const QString symbol = unitSiPrefixBaseSymbol(id);
-    if (symbol.isEmpty())
-        return false;
-
-    const CNumber baseUnit = unitSiPrefixBaseValue(id);
-    if (!baseUnit.isNearReal() || baseUnit.real.isNearZero())
-        return false;
-
-    Score bestScore;
-    CNumber bestUnit;
-    QString bestName;
-    for (const UnitPrefixSpec& prefix : siPrefixes()) {
-        if (prefix.power % 3 != 0)
-            continue;
-        if (id == UnitId::Second && prefix.power > 0)
-            continue;
-        if (!unitPrefixPolicyAllows(policy, prefix))
-            continue;
-        const CNumber candidateUnit = baseUnit * prefix.value.numericValue();
-        const Score candidateScore = scoreForUnit(candidateUnit);
-        if (candidateScore.bucket != 0)
-            continue;
-        if (bestName.isEmpty() || better(candidateScore, bestScore)) {
-            bestScore = candidateScore;
-            bestUnit = candidateUnit;
-            bestName = prefix.symbol + symbol;
-        }
-    }
-
-    if (bestName.isEmpty())
-        return false;
-    if (unit)
-        *unit = bestUnit;
-    if (unitName)
-        *unitName = bestName;
-    return true;
-}
-
 enum class AffineTemperatureScale {
     None,
     Celsius,
@@ -1135,6 +1040,7 @@ Quantity::Quantity(const Quantity& other)
     , m_symbolicExpression(other.m_symbolicExpression)
     , m_exactExpression(other.m_exactExpression)
     , m_approximate(other.m_approximate)
+    , m_unitExplicit(other.m_unitExplicit)
 {
     if (other.hasUnit())
         this->m_unit = new CNumber(other.unit());
@@ -1155,6 +1061,7 @@ Quantity::Quantity(Quantity&& other) noexcept
     , m_symbolicExpression(std::move(other.m_symbolicExpression))
     , m_exactExpression(std::move(other.m_exactExpression))
     , m_approximate(other.m_approximate)
+    , m_unitExplicit(other.m_unitExplicit)
 {
     cleanDimension();
 }
@@ -1456,12 +1363,18 @@ Quantity& Quantity::setFormat(Format c)
     return *this;
 }
 
+void Quantity::markUnitExplicit()
+{
+    m_unitExplicit = hasUnit();
+}
+
 void Quantity::stripUnits()
 {
     m_exactExpression.clear();
     delete m_unit;
     m_unit = nullptr;
     m_unitName = "";
+    m_unitExplicit = false;
 }
 
 bool Quantity::hasDimension() const
@@ -1611,6 +1524,7 @@ void Quantity::serialize(QJsonObject& json) const
         m_unit->serialize(unit_json);
         json["unit"] = unit_json;
         json["unit_name"] = m_unitName;
+        json["unit_explicit"] = m_unitExplicit;
     }
 
     if (!m_format.isNull()) {
@@ -1654,6 +1568,10 @@ Quantity Quantity::deSerialize(const QJsonObject& json)
     }
     if (json.contains(QLatin1String("unit_name")))
         result.m_unitName = json[QLatin1String("unit_name")].toString();
+    // Older sessions have no mark. Their stored unit may be an automatic
+    // display choice or a typed one, so show it as stored, like before.
+    if (result.hasUnit())
+        result.m_unitExplicit = json.value(QLatin1String("unit_explicit")).toBool(true);
 
     if (json.contains(QLatin1String("dim"))) {
         QJsonObject dim_json = json[QLatin1String("dim")].toObject();
@@ -1705,6 +1623,7 @@ Quantity& Quantity::operator=(const Quantity& other)
     if(other.hasUnit()) {
         m_unit = new CNumber(*other.m_unit);
         m_unitName = other.m_unitName;
+        m_unitExplicit = other.m_unitExplicit;
     }
     m_exactExpression = other.m_exactExpression;
     cleanDimension();
@@ -1727,6 +1646,7 @@ Quantity& Quantity::operator=(Quantity&& other) noexcept
     if (otherHasUnit) {
         m_unit = std::exchange(other.m_unit, nullptr);
         m_unitName = std::move(other.m_unitName);
+        m_unitExplicit = other.m_unitExplicit;
     }
     m_exactExpression = std::move(other.m_exactExpression);
     cleanDimension();
@@ -1972,16 +1892,13 @@ Quantity Quantity::operator*(const Quantity& other) const
                && dimension.contains(UnitQuantity::Time)
                && dimension.value(UnitQuantity::Time) == Rational(-1);
     };
+    // A scalar factor keeps the unit of the other operand. The formatter
+    // picks a readable SI prefix for display; it is never stored here.
     const auto copyDisplayUnit = [&](const Quantity& source) {
         result.stripUnits();
         result.m_unit = new CNumber(source.unit());
         result.m_unitName = source.unitName();
-    };
-    const auto chooseBestPrefixForScaledDisplayUnit = [&](const Quantity& source) {
-        CNumber readableUnit;
-        QString readableUnitName;
-        if (tryBestSiPrefixForScaledDisplayUnit(source, result, &readableUnit, &readableUnitName))
-            result.setDisplayUnit(readableUnit, readableUnitName);
+        result.m_unitExplicit = source.isUnitExplicit();
     };
     const auto unitTextContainsExplicitAngleFactor = [](const QString& unitText) {
         if (unitText.isEmpty())
@@ -2034,9 +1951,7 @@ Quantity Quantity::operator*(const Quantity& other) const
             && other.hasUnit()
             && !lhsExplicitAngleUnit)
         {
-            result.m_unit = new CNumber(*other.m_unit);
-            result.m_unitName = other.m_unitName;
-            chooseBestPrefixForScaledDisplayUnit(other);
+            copyDisplayUnit(other);
         }
     }
 
@@ -2155,13 +2070,10 @@ Quantity Quantity::operator*(const Quantity& other) const
     }
 
     if (!result.hasUnit()) {
-        if (this->isDimensionless() && other.hasUnit()) {
+        if (this->isDimensionless() && other.hasUnit())
             copyDisplayUnit(other);
-            chooseBestPrefixForScaledDisplayUnit(other);
-        } else if (other.isDimensionless() && this->hasUnit()) {
+        else if (other.isDimensionless() && this->hasUnit())
             copyDisplayUnit(*this);
-            chooseBestPrefixForScaledDisplayUnit(*this);
-        }
     }
 
     if (lhsExplicitAngleDimensionless && !other.isDimensionless()) {
@@ -2169,7 +2081,7 @@ Quantity Quantity::operator*(const Quantity& other) const
         if (otherUnitName.isEmpty()) {
             Quantity canonical(other);
             canonical.cleanDimension();
-            Units::findUnit(canonical);
+            Units::findUnit(canonical, false);
             otherUnitName = canonical.unitName();
         }
         if (isPureInverseTimeQuantity(other))
@@ -2182,7 +2094,7 @@ Quantity Quantity::operator*(const Quantity& other) const
         if (thisUnitName.isEmpty()) {
             Quantity canonical(*this);
             canonical.cleanDimension();
-            Units::findUnit(canonical);
+            Units::findUnit(canonical, false);
             thisUnitName = canonical.unitName();
         }
         if (isPureInverseTimeQuantity(*this))
@@ -2200,7 +2112,7 @@ Quantity Quantity::operator*(const Quantity& other) const
         {
             Quantity canonical(other);
             canonical.cleanDimension();
-            Units::findUnit(canonical);
+            Units::findUnit(canonical, false);
             if (canonical.hasUnit()) {
                 result.setDisplayUnit(this->unit() * other.unit(),
                                       composeProductUnitName(this->unitName(),
@@ -2213,7 +2125,7 @@ Quantity Quantity::operator*(const Quantity& other) const
         {
             Quantity canonical(*this);
             canonical.cleanDimension();
-            Units::findUnit(canonical);
+            Units::findUnit(canonical, false);
             if (canonical.hasUnit()) {
                 result.setDisplayUnit(this->unit() * other.unit(),
                                       composeProductUnitName(other.unitName(),
@@ -2302,6 +2214,7 @@ Quantity Quantity::operator/(const Quantity& other) const
         result.stripUnits();
         result.m_unit = new CNumber(source.unit());
         result.m_unitName = source.unitName();
+        result.m_unitExplicit = source.isUnitExplicit();
     };
     const auto unitTextContainsExplicitAngleFactor = [](const QString& unitText) {
         if (unitText.isEmpty())
@@ -2454,7 +2367,7 @@ Quantity Quantity::operator/(const Quantity& other) const
         if (this->hasUnit() && other.hasUnit() && !result.isDimensionless()) {
             Quantity canonical(result);
             canonical.cleanDimension();
-            Units::findUnit(canonical);
+            Units::findUnit(canonical, false);
             const bool hasExplicitAngleFactorOperand =
                 unitTextContainsExplicitAngleFactor(this->unitName())
                 || unitTextContainsExplicitAngleFactor(other.unitName());
@@ -2524,7 +2437,7 @@ Quantity Quantity::operator/(const Quantity& other) const
         {
             Quantity canonicalResult(result);
             canonicalResult.cleanDimension();
-            Units::findUnit(canonicalResult);
+            Units::findUnit(canonicalResult, false);
 
             QString angleFactorToken = firstExplicitAngleFactorToken(this->unitName());
             QString canonicalName = canonicalResult.unitName();
@@ -2563,7 +2476,7 @@ Quantity Quantity::operator/(const Quantity& other) const
     {
         Quantity canonicalNumerator(*this);
         canonicalNumerator.cleanDimension();
-        Units::findUnit(canonicalNumerator);
+        Units::findUnit(canonicalNumerator, false);
         if (canonicalNumerator.hasUnit()) {
             result.setDisplayUnit(canonicalNumerator.unit() / other.unit(),
                                   composeQuotientUnitName(canonicalNumerator.unitName(),
@@ -3053,10 +2966,19 @@ QString DMath::format(Quantity q, Quantity::Format format, bool* approximate)
 
     format = q.format() + format;  // Left hand side operator takes priority.
 
-    // Handle units.
+    // Handle units. q is a copy, so a prefix chosen here is for display only
+    // and never reaches later calculations.
     if (!q.hasUnit() && !q.isDimensionless()) {
         q.cleanDimension();
         Units::findUnit(q);
+    } else if (q.hasUnit()
+               && !q.isUnitExplicit()
+               && format.mode != Quantity::Format::Mode::Scientific)
+    {
+        CNumber readableUnit;
+        QString readableUnitName;
+        if (tryBestSiPrefixForScaledDisplayUnit(q, q, &readableUnit, &readableUnitName))
+            q.setDisplayUnit(readableUnit, readableUnitName);
     }
     const QString normalizedUnitName = normalizeDisplayUnitNameForOutput(q.unitName());
     const bool hasUnitSuffix = !normalizedUnitName.isEmpty();
@@ -3180,8 +3102,10 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
     const auto withUnits = [&](Quantity result) {
         if (!result.isNan()) {
             result.copyDimension(first);
-            if (commonUnit && first.m_unit->isPositive() && !Units::isAffineUnitName(first.m_unitName))
+            if (commonUnit && first.m_unit->isPositive() && !Units::isAffineUnitName(first.m_unitName)) {
                 result.setDisplayUnit(*first.m_unit, first.m_unitName);
+                result.m_unitExplicit = first.m_unitExplicit;
+            }
         }
         return result;
     };

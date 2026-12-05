@@ -198,6 +198,7 @@
           "additionalProperties": true
         },
         "unit_name": { "type": "string" },
+        "unit_explicit": { "type": "boolean" },
         "format": {
           "type": "object",
           "additionalProperties": true

@@ -108,8 +108,18 @@ int main(int, char**)
     a.setFormat(Format::Binary() + Format::Fixed());
     a *= Units::metre();
     a.setDisplayUnit(CNumber("0.3"), QString("foot"));
-    const char q_json_blob[] = "{\"dim\":{\"length\":\"1\"},\"format\":{\"base\":\"Binary\",\"mode\":\"Fixed\"},\"unit\":{\"value\":\"0.300000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_name\":\"foot\",\"val\":\"3.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
+    const char q_json_blob[] = "{\"dim\":{\"length\":\"1\"},\"format\":{\"base\":\"Binary\",\"mode\":\"Fixed\"},\"unit\":{\"value\":\"0.300000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":false,\"unit_name\":\"foot\",\"val\":\"3.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
     CHECK_SER(a, q_json_blob);
+
+    // The mark of an explicit target (->) is saved. A quantity saved before
+    // the mark existed shows its stored unit as stored.
+    Quantity power = Quantity(CNumber("2000")) * Units::watt();
+    const char power_json_blob[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":false,\"unit_name\":\"watt\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
+    CHECK_SER(power, power_json_blob);
+    power.markUnitExplicit();
+    const char power_json_blob_explicit[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_explicit\":true,\"unit_name\":\"watt\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
+    CHECK_SER(power, power_json_blob_explicit);
+    const char power_json_blob_legacy[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},\"unit\":{\"value\":\"1.000000000000000000000000000000000000000000000000000000000000000000000000000000\"},\"unit_name\":\"watt\",\"val\":\"2000.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
 
     Quantity b(CNumber("1+1j"));
     b.setFormat(Format::Cartesian());
@@ -137,6 +147,9 @@ int main(int, char**)
     CHECK_DESER_CNUMBER("{\"format\": \"g\",\"value\": \"0.0+1.0j\"}", "1j");
     /* Quantity deserialization tests */
     CHECK_DESER_QUANTITY(q_json_blob, "0b1010 foot");
+    CHECK_DESER_QUANTITY(power_json_blob, "2 kW");
+    CHECK_DESER_QUANTITY(power_json_blob_explicit, "2000 watt");
+    CHECK_DESER_QUANTITY(power_json_blob_legacy, "2000 watt");
     CHECK_DESER_QUANTITY(q_json_blob_rect, "1+1j");
     CHECK_DESER_QUANTITY(q_json_blob2, "1.4142135623730950488 · exp(j · pi / 4)");
     CHECK_DESER_QUANTITY(q_json_blob3, "1.4142135623730950488 · (cos(pi / 4) + j · sin(pi / 4))");

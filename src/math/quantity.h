@@ -79,6 +79,11 @@ public:
     QString unitName() const;
     CNumber numericValue() const;
     Quantity& setDisplayUnit(const CNumber unit, const QString& name);
+    // True when the unit came from an explicit conversion target (->).
+    // The formatter shows such a unit as written and never picks another
+    // SI prefix for it. Setting or stripping the unit clears the mark.
+    bool isUnitExplicit() const { return hasUnit() && m_unitExplicit; }
+    void markUnitExplicit();
     void stripUnits();
     bool hasDimension() const;
     bool isDimensionless() const;
@@ -150,6 +155,7 @@ private:
     QString m_symbolicExpression;
     QString m_exactExpression;
     bool m_approximate = false;
+    bool m_unitExplicit = false;
 };
 
 /*

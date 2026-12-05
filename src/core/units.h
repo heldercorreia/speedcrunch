@@ -314,6 +314,12 @@ struct PrefixedUnitVariant {
 // belongs to another unit, such as kilo + gram, is left out.
 QList<PrefixedUnitVariant> prefixedUnitVariants(UnitId id);
 bool isPreferredCanonicalDisplayUnit(UnitId id);
+// Picks the engineering SI prefix that keeps the value of result readable in
+// the unit of source. For display and for naming prefixed literals only.
+bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
+                                         const Quantity& result,
+                                         CNumber* unit,
+                                         QString* unitName);
 QStringView unitPhrase(UnitPhraseId key);
 PrefixId prefixId(const QString& normalizedName);
 QString prefixName(PrefixId id);
@@ -394,7 +400,10 @@ public:
     static QString arcminuteAliasSymbol();
     static QString arcsecondAliasSymbol();
     static QStringList affineUnitAliases(UnitId id);
-    static void findUnit(Quantity& q);
+    // Picks a display unit for q's dimension. Calculations pass false for
+    // chooseReadablePrefix: a prefix picked for readability depends on the
+    // value, so it must never become the unit that later results use.
+    static void findUnit(Quantity& q, bool chooseReadablePrefix = true);
     // Names and membership checks do not construct unit quantities.
     static const QStringList& builtInUnitIdentifiers();
     static const QStringList& builtInUnitCompletionIdentifiers();
