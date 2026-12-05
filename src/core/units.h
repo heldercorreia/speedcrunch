@@ -404,6 +404,13 @@ public:
     // chooseReadablePrefix: a prefix picked for readability depends on the
     // value, so it must never become the unit that later results use.
     static void findUnit(Quantity& q, bool chooseReadablePrefix = true);
+    // True for a typed unit name kept only so that later calculations use
+    // it, such as km, mA or min (also with a power, as in km²). Products and
+    // quotients of two units ignore such names when they build a new unit.
+    static bool isCalculationOnlyUnitName(const QString& unitName);
+    // Finds the base unit and SI prefix of a built-in prefixed identifier,
+    // such as km. Returns false for an unprefixed or unknown name.
+    static bool prefixedUnitIdentity(const QString& unitName, UnitId* base, int* prefixPower);
     // Names and membership checks do not construct unit quantities.
     static const QStringList& builtInUnitIdentifiers();
     static const QStringList& builtInUnitCompletionIdentifiers();

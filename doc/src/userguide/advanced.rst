@@ -188,8 +188,8 @@ family::
 Result unit selection
 ^^^^^^^^^^^^^^^^^^^^^
 
-For sums inside the same family, the displayed result keeps the coarsest unit used
-in the expression::
+For sums, the result keeps the coarsest unit used in the expression, whatever
+the size of the result::
 
     2[MB] + 3[PB] + 4[TB]
     = 3.004000002 [PB]

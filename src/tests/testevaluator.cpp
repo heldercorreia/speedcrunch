@@ -2905,7 +2905,7 @@ void test_units_named_derived_canonicalization()
     CHECK_EVAL_FORMAT("[cd*sr]", "1[lm]");
     CHECK_EVAL_FORMAT("[cd*sr*m^2]", u8"1[lm·m²]");
     CHECK_EVAL_FORMAT("[lm/m^2]", "1[lx]");
-    CHECK_EVAL_FORMAT("[mol/s]", "1[kat]");
+    CHECK_EVAL_FORMAT("[mol/s]", u8"1[s⁻¹·mol]");
 }
 
 void test_units_current_quotients_show_ampere()
@@ -2949,7 +2949,7 @@ void test_units_current_quotients_show_ampere()
     CHECK_EVAL_FORMAT("1 J / 1 N", "1[J / N]");
     CHECK_EVAL_FORMAT("1 W / 1 J", "1[W / J]");
     CHECK_EVAL_FORMAT(QString::fromUtf8("1 J / 1 m^3"), u8"1[J / m³]");
-    CHECK_EVAL_FORMAT("1 mol / 1 s", "1[kat]");
+    CHECK_EVAL_FORMAT("1 mol / 1 s", u8"1[s⁻¹·mol]");
     CHECK_EVAL_FORMAT("1 kWh / 1 h", "1[kW]");
     CHECK_EVAL_FORMAT("1 N * 1 m", u8"1[N·m]");
     CHECK_EVAL_FORMAT("1 W * 1 s", u8"1[W·s]");
@@ -3002,7 +3002,7 @@ void test_units_display_prefix_never_reaches_calculations()
     CHECK_EVAL_FORMAT("-2000 W", "-2[kW]");
     CHECK_EVAL_FORMAT("0 W * 2000", "0[W]");
     CHECK_EVAL_FORMAT("2 kW", "2[kW]");
-    CHECK_EVAL_FORMAT("0.0005 kW", "0.0005[kW]");
+    CHECK_EVAL_FORMAT("0.0005 kW", "500[mW]");
 
     // An explicit target is shown as written, also after scalar steps.
     CHECK_EVAL_FORMAT("2000 W -> W", "2000[W]");
@@ -3075,6 +3075,124 @@ void test_units_display_prefix_never_reaches_calculations()
     roundTrip("2000 W -> W", true, "2000[W]");
 }
 
+void test_units_typed_units_and_coarsest_sums()
+{
+    // A typed unit is the unit for later calculations. The display picks a
+    // readable form: typed engineering prefixes give way when the value is
+    // out of range, typed c, d, da and h never do.
+    CHECK_EVAL_FORMAT("0.5 km", "500[m]");
+    CHECK_EVAL_FORMAT("2000 mA", "2[A]");
+    CHECK_EVAL_FORMAT("2500 mA", "2.5[A]");
+    CHECK_EVAL_FORMAT("1.3 km", "1.3[km]");
+    CHECK_EVAL_FORMAT("1 cm", "1[cm]");
+    CHECK_EVAL_FORMAT("250 cm", "250[cm]");
+    CHECK_EVAL_FORMAT("1013.25 hPa", "1013.25[hPa]");
+    CHECK_EVAL_FORMAT("0.00002 km", "20[mm]");
+    CHECK_EVAL("numval(0.5 km)", "0.5");
+    CHECK_EVAL("numval(2000 mA)", "2000");
+    CHECK_EVAL("numval(250 cm)", "250");
+    CHECK_EVAL("numval(floor(250 cm))", "250");
+    CHECK_EVAL("numval(round(123.45 cm; 1))", "123.5");
+    CHECK_EVAL("numval(ceil(123.1 cm))", "124");
+    CHECK_EVAL("numval(-0.5 km)", "-0.5");
+    CHECK_EVAL_FORMAT("-0.5 km", "-500[m]");
+    CHECK_EVAL_FORMAT("0 km", "0[km]");
+
+    // Typed named units keep their identity.
+    CHECK_EVAL_FORMAT("1 Gy", "1[Gy]");
+    CHECK_EVAL_FORMAT("1 Sv", "1[Sv]");
+    CHECK_EVAL_FORMAT("1 Bq", "1[Bq]");
+    CHECK_EVAL_FORMAT("1 Hz", "1[Hz]");
+    CHECK_EVAL_FORMAT("1 kat", "1[kat]");
+    CHECK_EVAL_FORMAT("1 kat * 2", "2[kat]");
+    CHECK_EVAL_FORMAT("1 min", "1[min]");
+    CHECK_EVAL("numval(1 Gy)", "1");
+    CHECK_EVAL("numval(90 min)", "90");
+
+    // Scalar steps and variables keep the typed unit.
+    CHECK_EVAL_FORMAT("100 cm * 100", "10000[cm]");
+    CHECK_EVAL_FORMAT("100 * 100 cm", "10000[cm]");
+    CHECK_EVAL_FORMAT("typedLength = 0.5 km", "500[m]");
+    CHECK_EVAL("numval(typedLength * 2)", "1");
+    CHECK_EVAL_FORMAT("typedLength * 2", "1[km]");
+    CHECK_EVAL("numval(round(typedLength))", "1");
+    eval->unsetVariable(QStringLiteral("typedLength"));
+
+    // Semantic products ignore prefixes and keep their scale.
+    CHECK_EVAL_FORMAT("2 kW * 3 ms", u8"6[W·s]");
+    CHECK_EVAL_FORMAT("2 kΩ * 3 mA", "6[V]");
+    CHECK_EVAL_FORMAT("2 mC * 3 kV", "6[J]");
+    CHECK_EVAL_FORMAT("2 kcd * 3 sr", "6[klm]");
+    CHECK_EVAL_FORMAT("2 kN * 3 cm", u8"60[N·m]");
+    CHECK_EVAL("numval(2 kΩ * 3 mA)", "6");
+    CHECK_EVAL("numval(2 kcd * 3 sr)", "6000");
+
+    // New composites keep their SI form; typed units do not change that.
+    CHECK_EVAL_FORMAT("23324 km / h", u8"6478.88888888888888888889[m·s⁻¹]");
+    CHECK_EVAL_FORMAT("10 km / 20 min", u8"8.33333333333333333333[m·s⁻¹]");
+    CHECK_EVAL("numval(10 km / 20 min)", "8.33333333333333333333");
+    CHECK_EVAL_FORMAT("(2000 W -> W) / (1 V)", "2[kA]");
+
+    // A sum uses the coarsest unit of its operands, whatever the size of the
+    // result. An operand without a unit counts as its SI unit.
+    CHECK_EVAL("numval(1 km + 300 m)", "1.3");
+    CHECK_EVAL("numval(0.001 km + 300 m)", "0.301");
+    CHECK_EVAL("numval(300 m + 0.001 km)", "0.301");
+    CHECK_EVAL("numval(0.002 kg + 0 kg)", "0.002");
+    CHECK_EVAL_FORMAT("0.001 km + 300 m", "301[m]");
+    CHECK_EVAL_FORMAT("round(1 km + 300 m)", "1[km]");
+    CHECK_EVAL_FORMAT("round(0.001 km + 300 m)", "0[km]");
+    CHECK_EVAL_FORMAT("ceil(0.001 km + 300 m)", "1[km]");
+    CHECK_EVAL_FORMAT("floor(0.001 km + 300 m)", "0[km]");
+    CHECK_EVAL("numval(round(0.0001 s + 0.89999 ms))", "0");
+    CHECK_EVAL_FORMAT("round((0.001 km + 300 m) -> m)", "301[m]");
+    CHECK_EVAL("numval(1 km - 300 m)", "0.7");
+    CHECK_EVAL("numval(300 m - 1 km)", "-0.7");
+    CHECK_EVAL_FORMAT("1 km - 1000 m", "0[km]");
+    CHECK_EVAL_FORMAT("1000 m - 1 km", "0[km]");
+    CHECK_EVAL("numval(0 km + 300 m)", "0.3");
+    CHECK_EVAL("numval(300 m + 0 km)", "0.3");
+    CHECK_EVAL_FORMAT("0 km + 0 m", "0[km]");
+    CHECK_EVAL_FORMAT("2 kW + 3000 W", "5[kW]");
+    CHECK_EVAL_FORMAT("20 °C + 5 K", u8"25[°C]");
+
+    // Time follows the same rule.
+    CHECK_EVAL_FORMAT("30 min + 45 min", "75[min]");
+    CHECK_EVAL("numval(30 min + 45 min)", "75");
+    CHECK_EVAL("numval(0.5 h + 20 min)", "0.83333333333333333333");
+    CHECK_EVAL("numval(20 min + 0.5 h)", "0.83333333333333333333");
+    CHECK_EVAL("numval(30 s + 45 s)", "75");
+    CHECK_EVAL_FORMAT("round(0.5 h + 20 min)", "1[h]");
+    CHECK_EVAL_FORMAT("floor(0.5 h + 20 min)", "0[h]");
+    CHECK_EVAL_FORMAT("ceil(30 min + 45 min)", "75[min]");
+    CHECK_EVAL("numval(45 min - 30 min)", "15");
+    CHECK_EVAL("numval(30 min - 45 min)", "-15");
+    CHECK_EVAL("numval(0 min + 30 s)", "0.5");
+    CHECK_EVAL("numval(30 s + 0 min)", "0.5");
+
+    // The explicit mark follows the chosen unit and needs every argument.
+    CHECK_EVAL_FORMAT("(1 km -> m) + 1 km", "2[km]");
+    CHECK_EVAL_FORMAT("hypot((3 km -> m); (4 km -> m))", "5000[m]");
+    CHECK_EVAL_FORMAT("hypot((3 km -> m); 4 km)", "5[km]");
+    CHECK_EVAL("numval(hypot(3 km; 4 km))", "5");
+
+    // A session keeps a typed prefix.
+    ++eval_total_tests;
+    eval->setExpression(QStringLiteral("0.5 km"));
+    QJsonObject json;
+    eval->evalUpdateAns().serialize(json);
+    const Quantity reloaded = Quantity::deSerialize(json);
+    if (reloaded.unitName() != QStringLiteral("km")
+        || NumberFormatter::format(reloaded) != QStringLiteral("500[m]"))
+    {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << __LINE__ << "]\t0.5 km (session)\t[NEW]" << endl
+             << "\tUnit   : " << qPrintable(reloaded.unitName()) << endl
+             << "\tResult : " << qPrintable(NumberFormatter::format(reloaded)) << endl;
+    }
+}
+
 void test_units_derived_si_recognition_and_disambiguation()
 {
     CHECK_EVAL("[metre]", "1 metre");
@@ -3084,15 +3202,17 @@ void test_units_derived_si_recognition_and_disambiguation()
     CHECK_EVAL("1[tonne] -> [kilogram]", "1000 kilogram");
     CHECK_EVAL("1[t] -> [kilogram]", "1000 kilogram");
     CHECK_EVAL("1000[kilogram] -> [tonne]", "1 tonne");
+    // A sum keeps the coarsest unit of its operands, whatever the size of
+    // the result, so later calculations do not depend on that size.
     CHECK_EVAL("2.51 [t] + 3.2 [kg] + 2342.7 [g]", "2.5155427 t");
-    CHECK_EVAL("0.00000001 [t] + 3.2 [kg] + 2342.7 [g]", "5.54271 kilogram");
-    CHECK_EVAL("3.2 [kg] + 0.00000001 [t] + 2342.7 [g]", "5.54271 kilogram");
-    CHECK_EVAL("1200 [g] + 0.0005 [t]", "1.7 kilogram");
+    CHECK_EVAL("0.00000001 [t] + 3.2 [kg] + 2342.7 [g]", "0.00554271 t");
+    CHECK_EVAL("3.2 [kg] + 0.00000001 [t] + 2342.7 [g]", "0.00554271 t");
+    CHECK_EVAL("1200 [g] + 0.0005 [t]", "0.0017 t");
     CHECK_EVAL("2 [t] - 500 [kg]", "1.5 t");
-    CHECK_EVAL("0.002 [t] - 500 [g]", "1.5 kilogram");
+    CHECK_EVAL("0.002 [t] - 500 [g]", "0.0015 t");
     CHECK_EVAL("1 [s] + 1 [min] + 1 [h] - 1 [min]", "1.00027777777777777778 h");
-    CHECK_EVAL("1 [s] + 1 [min] + 1 [h] - 1.1 [min]", "59.91666666666666666667 minute");
-    CHECK_EVAL("1 [s] + 1 [min] - 1.1 [min]", "-5 second");
+    CHECK_EVAL("1 [s] + 1 [min] + 1 [h] - 1.1 [min]", "0.99861111111111111111 h");
+    CHECK_EVAL("1 [s] + 1 [min] - 1.1 [min]", "-0.08333333333333333333 min");
     CHECK_EVAL("0.0001 [s] + 0.89999 [ms] + 1 [ns] + 1 [ps]", u8"999.991001 µs");
     CHECK_EVAL("0.0001 [s] + 0.899999 [ms] + 1 [ns] + 1 [ps]", "1.000000001 ms");
     CHECK_EVAL("0.0001 [m] + 0.899999 [mm] + 1 [nm] + 1 [pm]", "1.000000001 mm");
@@ -3804,6 +3924,7 @@ void test_units()
     test_units_named_derived_canonicalization();
     test_units_current_quotients_show_ampere();
     test_units_display_prefix_never_reaches_calculations();
+    test_units_typed_units_and_coarsest_sums();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
@@ -5692,7 +5813,7 @@ void test_hypot()
     setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentFraction);
     CHECK_EVAL_FORMAT("hypot(3[m/s]; 4[m/s])", "5[m/s]");
     setRuntimeUnitNegativeExponentStyle(oldUnitStyle);
-    CHECK_EVAL_FORMAT("hypot(0[cm]; 0[cm])", "0[m]");
+    CHECK_EVAL_FORMAT("hypot(0[cm]; 0[cm])", "0[cm]");
     CHECK_EVAL("hypot(3[m]; 4[m]) / [cm]", "500");
 
     const QString infinity(UnicodeChars::Infinity);
@@ -6371,7 +6492,7 @@ void test_function_basic()
     CHECK_EVAL("mass(1;C6H12O6)", "180.156 g");
     CHECK_EVAL("mass(2;H2O)", "36.03 g");
     CHECK_EVAL(QString::fromUtf8("mass(0.5;H₂O)"), "9.0075 g");
-    CHECK_EVAL("mass(1;C6H12O6)-molmass(C6H12O6)*1[mol]", "0 g");
+    CHECK_EVAL("mass(1;C6H12O6)-molmass(C6H12O6)*1[mol]", "0 kilogram");
     CHECK_EVAL_FAIL("mass()");
     CHECK_EVAL_FAIL("mass(1)");
     CHECK_EVAL_FAIL("mass(1;C6H12O6;H2O)");
@@ -10332,11 +10453,11 @@ void test_result_rounding_mode_formatting()
     checkFixed0("half-away +0.09", "0.09", "0");
     CHECK_EVAL("round(2.5)", "3");
     CHECK_EVAL("round(2.5[m])", "3 metre");
-    CHECK_EVAL("round(123.45[cm]; 1)", "1.2 metre");
+    CHECK_EVAL("round(123.45[cm]; 1)", "123.5 cm");
     CHECK_EVAL("roundeven(2.5)", "2");
     CHECK_EVAL("roundeven(3.5)", "4");
     CHECK_EVAL("roundeven(2.5[m])", "2 metre");
-    CHECK_EVAL("roundeven(124.5[cm])", "1 metre");
+    CHECK_EVAL("roundeven(124.5[cm])", "124 cm");
 
     settings->resultRoundingMode = Settings::ResultRoundingHalfEven;
     setRuntimeResultRoundingMode(settings->resultRoundingMode);
@@ -10360,7 +10481,7 @@ void test_result_rounding_mode_formatting()
     checkFixed0("toward-zero -0.99", "-0.99", "0");
     CHECK_EVAL("trunc(2.9[m])", "2 metre");
     CHECK_EVAL("trunc(-2.9[m])", "-2 metre");
-    CHECK_EVAL("trunc(123.45[cm]; 1)", "1.2 metre");
+    CHECK_EVAL("trunc(123.45[cm]; 1)", "123.4 cm");
 
     settings->resultRoundingMode = Settings::ResultRoundingTowardPositiveInfinity;
     setRuntimeResultRoundingMode(settings->resultRoundingMode);
@@ -10370,7 +10491,7 @@ void test_result_rounding_mode_formatting()
     checkFixed0("toward-plus-inf -0.99", "-0.99", "0");
     CHECK_EVAL("ceil(2.1[m])", "3 metre");
     CHECK_EVAL("ceil(-2.1[m])", "-2 metre");
-    CHECK_EVAL("ceil(123.1[cm])", "2 metre");
+    CHECK_EVAL("ceil(123.1[cm])", "124 cm");
 
     settings->resultRoundingMode = Settings::ResultRoundingTowardNegativeInfinity;
     setRuntimeResultRoundingMode(settings->resultRoundingMode);
@@ -10380,7 +10501,7 @@ void test_result_rounding_mode_formatting()
     checkFixed0("toward-minus-inf -0.01", "-0.01", "-1");
     CHECK_EVAL("floor(2.9[m])", "2 metre");
     CHECK_EVAL("floor(-2.1[m])", "-3 metre");
-    CHECK_EVAL("floor(123.9[cm])", "1 metre");
+    CHECK_EVAL("floor(123.9[cm])", "123 cm");
 
     settings->resultRoundingMode = savedMode;
     setRuntimeResultRoundingMode(savedMode);
@@ -12989,9 +13110,9 @@ void test_result_display_time_unit_sum_respects_decimal_and_sexagesimal_notation
         {
             "0.00000001 [min] + 1 [s] + 0.9997 [h] ? automatic decimal notation mode",
             'g',
-            ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate) + QStringLiteral("59.99866667666666666667")
+            ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate) + QStringLiteral("0.99997777794444444444")
                 + QString(MathDsl::QuantSp)
-                + QStringLiteral("min"),
+                + QStringLiteral("h"),
             "time unit sum in automatic decimal notation"
         }
     };

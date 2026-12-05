@@ -147,21 +147,25 @@ Time units are handled specially because they also participate in
 sexagesimal/time display. Use an explicit conversion target when you want a
 particular time unit display.
 
-When adding or subtracting compatible units, SpeedCrunch may choose a more
-readable display unit for the result instead of blindly keeping the first
-operand's unit. For example, a tiny tonne value added to kilogram and gram
-values can display in kilograms:
+A unit you type is the unit SpeedCrunch uses for later calculations, such as
+:func:`numval` and :func:`round`. ``0.5[km]`` shows as ``500 m``, but its
+numerical value stays ``0.5``. A new unit built from two units, such as
+``23324[km] / [h]``, uses SI units.
 
-* ``0.00000001[t] + 3.2[kg] + 2342.7[g]`` displays as
-  ``5.54271 kilogram``
+When adding or subtracting compatible units, the result keeps the coarsest
+unit of the operands, whatever the size of the result. An operand without a
+unit counts as its SI unit. This keeps later calculations independent of the
+result's size:
 
-Larger mass results can still remain in tonnes when that is the more readable
-display. Explicit conversion remains the way to force a target unit.
+* ``0.001[km] + 300[m]`` shows as ``301 m``, but its numerical value is
+  ``0.301`` and ``round(0.001[km] + 300[m])`` is ``0 km``
+* ``0.00000001[t] + 3.2[kg] + 2342.7[g]`` displays as ``0.00554271 t``
+* ``30[min] + 45[min]`` displays as ``75 min``, and ``0.5[h] + 20[min]`` as
+  ``0.8333… h``
 
-Time sums use the same readability principle for explicit time units. Results
-of at least one hour display in hours; results below one hour but at least one
-minute display in minutes; smaller results display in seconds. Sexagesimal
-expressions keep their dedicated sexagesimal display behavior.
+Use an explicit conversion, such as ``-> [kg]`` or ``-> [min]``, to work in
+another unit. Sexagesimal expressions keep their dedicated sexagesimal display
+behavior. Temperatures, angles and information units keep their own rules.
 
 For units that support SI prefixes, SpeedCrunch also uses a best-fit
 engineering prefix when the unprefixed unit would make the displayed number
@@ -183,16 +187,22 @@ in a readable range, typically from ``1`` up to but not including ``1000``:
 * ``0.1[Pa]`` displays as ``100 mPa``
 
 This prefix selection is not limited to time units. It applies to supported
-SI-prefixable units across dimensions, while still respecting special display
-rules such as hours/minutes/seconds for ordinary time sums and explicit
+SI-prefixable units across dimensions, while still respecting explicit
 conversion targets requested with ``->`` or ``in``. The small SI prefixes
 ``d``, ``c``, ``da`` and ``h`` are accepted for input where supported, but
-SpeedCrunch does not choose them automatically for result display.
+SpeedCrunch does not choose them automatically for result display. When you
+type one of them, it is never replaced: ``250[cm]`` stays ``250 cm`` and
+``1013.25[hPa]`` stays ``1013.25 hPa``. Other typed prefixes stay while the
+value is in range and give way otherwise, as in ``2000[mA]``, which shows as
+``2 A``.
 
 The chosen prefix is for display only. A product with a plain number keeps
 its unit for later calculations, so ``2000[W]`` shows as ``2 kW`` while
 :func:`numval` and :func:`round` still work in watts. A unit requested with
 ``->`` or ``in`` is shown as written, also after multiplying by a number.
+
+``1[mol] / 1[s]`` stays in moles per second; SpeedCrunch does not pick the
+katal for it. A typed ``kat``, ``Gy`` or ``Sv`` keeps its name.
 
 In scientific notation mode, SpeedCrunch keeps the power of ten in the numeric
 part and displays a single SI-prefixable unit with its unprefixed base symbol:

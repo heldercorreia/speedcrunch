@@ -150,8 +150,9 @@ General
     Return the numerical value of quantity ``x``.
 
     For unitless values, this returns the value unchanged. For quantities with
-    units, it returns the numerical value in SI/base units by default. Some
-    typed units, such as ``kW``, are kept and used instead.
+    units, it returns the numerical value in the unit you typed, such as
+    ``km`` or ``kW``. A new unit built from two units, such as ``km/s``, uses
+    SI/base units, and a sum uses the coarsest unit of its operands.
 
     If ``x`` includes an explicit conversion target (``-> [unit]``), it returns
     the numerical value in that target unit.
@@ -179,6 +180,9 @@ General
 
         numval(2 [kW])
         = 2
+
+        numval(0.5 [km])
+        = 0.5
 
 .. function:: datetime(unix_timestamp [; offset])
 

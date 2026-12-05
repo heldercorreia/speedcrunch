@@ -1104,8 +1104,10 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
                                          CNumber* unit,
                                          QString* unitName)
 {
+    // A zero has no size to pick a prefix for, so it keeps its unit.
     if (!source.hasUnit()
         || !result.numericValue().isNearReal()
+        || result.numericValue().isZero()
         || !source.unit().isNearReal()
         || source.unit().real.isNearZero())
     {
@@ -1114,7 +1116,14 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
     if (Units::isExplicitAngleUnitName(source.unitName()))
         return false;
 
-    const UnitId id = unitIdForName(source.unitName());
+    UnitId id = unitIdForName(source.unitName());
+    // A typed prefix stays while the value is in range. Typed c, d, da and
+    // h are never replaced.
+    int typedPrefixPower = 0;
+    const bool typedPrefix = id == UnitId::Unknown
+        && Units::prefixedUnitIdentity(source.unitName(), &id, &typedPrefixPower);
+    if (typedPrefix && typedPrefixPower % 3 != 0)
+        return false;
     const int policy = unitPrefixPolicy(id);
     if (!(policy & AllDecimalSiPrefixes))
         return false;
@@ -1153,8 +1162,11 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
     const Score sourceScore = scoreForUnit(source.unit());
     if (sourceScore.bucket == 0)
         return false;
-    if (id == UnitId::Metre && sourceScore.bucket == 2 && sourceScore.value >= HNumber("0.001"))
+    if (!typedPrefix
+        && id == UnitId::Metre && sourceScore.bucket == 2 && sourceScore.value >= HNumber("0.001"))
+    {
         return false;
+    }
 
     const QString symbol = unitSiPrefixBaseSymbol(id);
     if (symbol.isEmpty())
@@ -1167,6 +1179,16 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
     Score bestScore;
     CNumber bestUnit;
     QString bestName;
+    // A typed prefix can also give way to the unprefixed unit, as in
+    // 0.5 km -> 500 m. Out of the prefix range, the unprefixed unit is used.
+    if (typedPrefix) {
+        const Score baseScore = scoreForUnit(baseUnit);
+        if (baseScore.bucket == 0) {
+            bestScore = baseScore;
+            bestUnit = baseUnit;
+            bestName = symbol;
+        }
+    }
     for (const UnitPrefixSpec& prefix : siPrefixes()) {
         if (prefix.power % 3 != 0)
             continue;
@@ -1185,6 +1207,10 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
         }
     }
 
+    if (bestName.isEmpty() && typedPrefix) {
+        bestUnit = baseUnit;
+        bestName = symbol;
+    }
     if (bestName.isEmpty())
         return false;
     if (unit)
@@ -1992,6 +2018,8 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
             makeDim({{UnitQuantity::Time, -1}});
         static const QMap<UnitQuantity, Rational> specificEnergyDim =
             makeDim({{UnitQuantity::Length, 2}, {UnitQuantity::Time, -2}});
+        static const QMap<UnitQuantity, Rational> molePerSecondDim =
+            makeDim({{UnitQuantity::AmountOfSubstance, 1}, {UnitQuantity::Time, -1}});
 
         const QString name = candidateName.toLower();
         if ((name == unitName(UnitId::Hertz) || name == unitName(UnitId::Becquerel))
@@ -2004,6 +2032,10 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
         {
             return true;
         }
+        // mol/s is far more often a molar flow than a catalytic activity. A
+        // typed kat keeps its own name.
+        if (name == unitName(UnitId::Katal) && candidateDim == molePerSecondDim)
+            return true;
         return false;
     };
 
@@ -2146,14 +2178,16 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
             return;
         }
     }
-    if (m_matchLookup.contains(dim) && !preserveExplicitAngleFactor) {
+    // For denylisted dimensions, keep the base or compound form below instead
+    // of forcing a potentially ambiguous derived-unit name.
+    const bool useMatchedName = m_matchLookup.contains(dim)
+        && !preserveExplicitAngleFactor
+        && !denyAutoCanonicalization(m_matchLookup.value(dim).name, dim);
+    if (useMatchedName) {
         Unit temp(m_matchLookup[dim]);
         if (runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript)
             temp.name = applySuperscriptStyleToUnitName(temp.name);
-        // For denylisted dimensions, keep base/compound form instead of forcing
-        // a potentially ambiguous derived-unit name.
-        if (!denyAutoCanonicalization(temp.name, dim))
-            q.setDisplayUnit(temp.value.numericValue(), temp.name);
+        q.setDisplayUnit(temp.value.numericValue(), temp.name);
     } else {
         const auto superscriptFromExponent = [](const Rational& value) {
             QString exponent = value.toString();
@@ -2766,6 +2800,44 @@ void s_addUnitNameAliasValues(QHash<QString, Quantity>& values)
 
 } // namespace
 
+bool Units::prefixedUnitIdentity(const QString& unitName, UnitId* base, int* prefixPower)
+{
+    const auto& definitions = s_unitRegistry().definitionsByIdentifier;
+    const auto it = definitions.constFind(unitName.trimmed());
+    if (it == definitions.constEnd() || !it->prefix)
+        return false;
+    if (base)
+        *base = it->id;
+    if (prefixPower)
+        *prefixPower = it->prefix->power;
+    return true;
+}
+
+bool Units::isCalculationOnlyUnitName(const QString& unitName)
+{
+    // A power such as ² keeps the identity of the unit, so km² counts as km.
+    QString name = unitName.trimmed();
+    while (!name.isEmpty()
+           && (UnicodeChars::isSuperscriptDigit(name.back())
+               || UnicodeChars::isSuperscriptSign(name.back())))
+    {
+        name.chop(1);
+    }
+    const UnitRegistry& registry = s_unitRegistry();
+    auto it = registry.definitionsByIdentifier.constFind(name);
+    if (it == registry.definitionsByIdentifier.constEnd())
+        return false;
+    if (!it->prefix)
+        return it->id == UnitId::Minute || it->id == UnitId::Day || it->id == UnitId::Week;
+    // Names with da or h, angles and information units kept their names
+    // before; a prefix on a base with a display unit is named like kW.
+    if (registry.prefixedIdentifiers.contains(name) || registry.angleIdentifiers.contains(name))
+        return false;
+    const Quantity base = unitValue(it->id);
+    return !base.hasUnit()
+        && !base.getDimensionByQuantity().contains(UnitQuantity::Information);
+}
+
 const QStringList& Units::builtInUnitIdentifiers()
 {
     static const QStringList identifiers = [] {
@@ -2852,6 +2924,8 @@ Quantity s_displayUnitValue(const QString& identifier, const UnitDefinition& def
     const bool isCanonicalIdentifier = identifier == spec.name;
     const bool isInformationUnit =
         value.getDimensionByQuantity().contains(UnitQuantity::Information);
+    // A typed unit keeps its identity, so later calculations such as numval
+    // and round use it: min stays min and Gy stays Gy, never J/kg.
     const bool isNonSiIdentifier =
         spec.family != UnitFamily::SiBase
         && spec.family != UnitFamily::SiDerived
@@ -2862,11 +2936,12 @@ Quantity s_displayUnitValue(const QString& identifier, const UnitDefinition& def
         && id != UnitId::Week;
     const bool keepDisplayUnit =
         id == UnitId::Steradian
+        || id == UnitId::Gray
+        || id == UnitId::Sievert
+        || id == UnitId::Katal
         || s_unitRegistry().prefixedIdentifiers.contains(identifier)
         || ((id == UnitId::Hertz
           || id == UnitId::Becquerel
-          || id == UnitId::Gray
-          || id == UnitId::Sievert
           || id == UnitId::Pascal
           || id == UnitId::Newton
           || id == UnitId::Metre)
@@ -2875,6 +2950,18 @@ Quantity s_displayUnitValue(const QString& identifier, const UnitDefinition& def
         || isNonSiIdentifier;
     if (keepDisplayUnit)
         value.setDisplayUnit(value.numericValue(), identifier);
+
+    // A typed SI prefix also keeps its identity, as in km or mA. These names
+    // are for calculations only; see Units::isCalculationOnlyUnitName.
+    if (!value.hasUnit()
+        && definition.prefix
+        && !s_unitRegistry().angleIdentifiers.contains(identifier))
+    {
+        const bool useSymbol = !spec.symbol.isEmpty()
+            && shouldAddSiPrefixedShortAlias(definition.prefix->symbol, spec.symbol);
+        value.setDisplayUnit(value.numericValue(),
+                             useSymbol ? definition.prefix->symbol + spec.symbol : identifier);
+    }
 
     // These symbols use a canonical display name. Affine aliases keep the
     // temperature spelling while their stored quantity remains in kelvin.
@@ -2886,7 +2973,11 @@ Quantity s_displayUnitValue(const QString& identifier, const UnitDefinition& def
                           UnitId::Second, UnitId::Hertz, UnitId::Becquerel})
             names.insert(unitSymbol(id), unitName(id));
         names.insert(unitName(UnitId::Ohm), unitName(UnitId::Ohm));
-        names.insert(UnitSymbol::Hour, UnitSymbol::Hour);
+        // Time symbols keep their identity, like h. Long names such as
+        // minute stay in seconds, as do sexagesimal values like 12:34.
+        for (const QString& symbol : {UnitSymbol::Minute, UnitSymbol::Hour,
+                                      UnitSymbol::Day, UnitSymbol::Week})
+            names.insert(symbol, symbol);
         for (UnitId id : {UnitId::DegreeCelsius, UnitId::DegreeFahrenheit}) {
             const UnitSpec& spec = s_unitSpecs().constFind(id).value();
             names.insert(spec.name, spec.name);

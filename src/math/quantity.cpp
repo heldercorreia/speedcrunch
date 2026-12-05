@@ -88,6 +88,32 @@ bool isSteradianUnitName(const QString& unitName)
     return unitIdForName(unitName) == UnitId::Steradian;
 }
 
+bool hasCalculationOnlyUnit(const Quantity& q)
+{
+    return q.hasUnit() && Units::isCalculationOnlyUnitName(q.unitName());
+}
+
+// A product or quotient of two units builds its unit name as if a typed km,
+// mA or min had no name, so new units keep their SI form. A plain number
+// keeps the typed unit for later calculations.
+bool combinesCalculationOnlyUnit(const Quantity& a, const Quantity& b)
+{
+    const auto isPlainNumber = [](const Quantity& q) {
+        return q.isDimensionless() && !q.hasUnit();
+    };
+    return !isPlainNumber(a) && !isPlainNumber(b)
+        && (hasCalculationOnlyUnit(a) || hasCalculationOnlyUnit(b));
+}
+
+Quantity withoutCalculationOnlyUnit(const Quantity& q)
+{
+    if (!hasCalculationOnlyUnit(q))
+        return q;
+    Quantity plain(q);
+    plain.stripUnits();
+    return plain;
+}
+
 enum class AffineTemperatureScale {
     None,
     Celsius,
@@ -641,138 +667,52 @@ bool tryNamedSpeedDisplayUnit(const CNumber& displayUnitValue,
     return false;
 }
 
-bool tryReadableDisplayUnitForLinearSum(const Quantity& left,
-                                        const Quantity& right,
-                                        const Quantity& result,
-                                        CNumber* unit,
-                                        QString* unitName)
+// Picks the unit of a sum or difference for later calculations: the coarsest
+// unit of the operands, so 1 km + 300 m and 0.001 km + 300 m both stay in km.
+// An operand without a unit counts as its SI unit. On a tie the left operand
+// wins. The size of the result never matters; the formatter picks a readable
+// form for display. Sexagesimal values, affine temperatures, information
+// units and dimensionless results keep the left operand's unit, as before.
+void applyCoarsestUnitForLinearSum(const Quantity& left,
+                                   const Quantity& right,
+                                   Quantity* result)
 {
-    if (!result.numericValue().isNearReal())
-        return false;
-    if (result.isDimensionless())
-        return false;
-    if (result.sameDimension(Units::kilogram()))
+    if (result->isDimensionless())
+        return;
+    if (left.format().mode == HNumber::Format::Mode::Sexagesimal
+        || right.format().mode == HNumber::Format::Mode::Sexagesimal)
     {
-        const auto abs = [](const HNumber& value) {
-            return value < HNumber(0) ? -value : value;
-        };
-        const HNumber kilogramValue = abs(result.numericValue().real);
-        if (kilogramValue >= HNumber(1) && kilogramValue < HNumber(1000)) {
-            if (unit)
-                *unit = CNumber(1);
-            if (unitName)
-                *unitName = ::unitName(UnitId::Kilogram);
-            return true;
-        }
+        return;
     }
-    if (result.sameDimension(Units::second()))
-    {
-        if (left.format().mode == HNumber::Format::Mode::Sexagesimal
-            || right.format().mode == HNumber::Format::Mode::Sexagesimal)
-        {
-            return false;
-        }
-        if (!left.hasUnit() && !right.hasUnit())
-            return false;
-
-        HNumber seconds = result.numericValue().real;
-        if (seconds < HNumber(0))
-            seconds = -seconds;
-        if (seconds >= HNumber("3600")) {
-            if (unit)
-                *unit = Units::hour().numericValue();
-            if (unitName)
-                *unitName = unitSymbol(UnitId::Hour);
-            return true;
-        }
-        if (seconds >= HNumber("60")) {
-            if (unit)
-                *unit = Units::minute().numericValue();
-            if (unitName)
-                *unitName = ::unitName(UnitId::Minute);
-            return true;
-        }
-    }
-    const auto displayCandidate = [](const Quantity& source) {
-        Quantity candidate(source);
-        if (!candidate.hasUnit()) {
-            candidate.stripUnits();
-            Units::findUnit(candidate);
-        }
-        return candidate;
-    };
-    const Quantity leftCandidate = displayCandidate(left);
-    const Quantity rightCandidate = displayCandidate(right);
-    if (!leftCandidate.hasUnit() || !rightCandidate.hasUnit())
-        return false;
     HNumber affineValue;
-    if (tryAffineValueFromBase(leftCandidate, &affineValue)
-        || tryAffineValueFromBase(rightCandidate, &affineValue))
+    if (tryAffineValueFromBase(left, &affineValue) || tryAffineValueFromBase(right, &affineValue))
+        return;
+    if (informationUnitFamily(left.unitName()) != InformationUnitFamily::None
+        || informationUnitFamily(right.unitName()) != InformationUnitFamily::None)
     {
-        return false;
-    }
-    if (informationUnitFamily(leftCandidate.unitName()) != InformationUnitFamily::None
-        || informationUnitFamily(rightCandidate.unitName()) != InformationUnitFamily::None)
-    {
-        return false;
+        return;
     }
 
+    const CNumber leftScale = left.hasUnit() ? left.unit() : CNumber(1);
+    const CNumber rightScale = right.hasUnit() ? right.unit() : CNumber(1);
+    if (!leftScale.isNearReal() || !rightScale.isNearReal())
+        return;
     const auto abs = [](const HNumber& value) {
         return value < HNumber(0) ? -value : value;
     };
-    const auto score = [&](const Quantity& candidate) {
-        struct Score {
-            int bucket = 3;
-            HNumber value = HNumber(0);
-        };
-
-        Score s;
-        if (!candidate.unit().isNearReal() || candidate.unit().real.isNearZero())
-            return s;
-
-        s.value = abs(result.numericValue().real / candidate.unit().real);
-        if (s.value >= HNumber(1) && s.value < HNumber(1000)) {
-            s.bucket = 0;
-        } else if (s.value >= HNumber(1000)) {
-            s.bucket = 1;
-        } else {
-            s.bucket = 2;
-        }
-        return s;
-    };
-    const auto better = [](const auto& a, const auto& b) {
-        if (a.bucket != b.bucket)
-            return a.bucket < b.bucket;
-        if (a.bucket == 0)
-            return a.value < b.value;
-        if (a.bucket == 1)
-            return a.value < b.value;
-        if (a.bucket == 2)
-            return a.value > b.value;
-        return false;
-    };
-
-    Quantity canonical(result);
-    canonical.stripUnits();
-    Units::findUnit(canonical);
-
-    const Quantity* chosen = &leftCandidate;
-    auto chosenScore = score(*chosen);
-    const auto rightScore = score(rightCandidate);
-    if (better(rightScore, chosenScore)) {
-        chosen = &rightCandidate;
-        chosenScore = rightScore;
+    const Quantity& chosen =
+        abs(rightScale.real) > abs(leftScale.real) ? right : left;
+    if (!chosen.hasUnit()) {
+        result->stripUnits();
+        return;
     }
-    if (canonical.hasUnit()) {
-        const auto canonicalScore = score(canonical);
-        if (better(canonicalScore, chosenScore))
-            chosen = &canonical;
-    }
-    if (unit)
-        *unit = chosen->unit();
-    if (unitName)
-        *unitName = chosen->unitName();
-    return true;
+    // result may be the left operand itself (+=), so copy before changing it.
+    const CNumber unit = chosen.unit();
+    const QString name = chosen.unitName();
+    const bool explicitUnit = chosen.isUnitExplicit();
+    result->setDisplayUnit(unit, name);
+    if (explicitUnit)
+        result->markUnitExplicit();
 }
 
 QMap<UnitQuantity, Rational> dimensionCandela()
@@ -945,10 +885,7 @@ Quantity operator-(const Quantity& a, const Quantity& b)
         res.setNumericValue(res.m_numericValue - b.m_numericValue);
     }
     res.cleanDimension();
-    CNumber readableUnit;
-    QString readableUnitName;
-    if (tryReadableDisplayUnitForLinearSum(a, b, res, &readableUnit, &readableUnitName))
-        res.setDisplayUnit(readableUnit, readableUnitName);
+    applyCoarsestUnitForLinearSum(a, b, &res);
     return res;
 }
 
@@ -1720,10 +1657,7 @@ Quantity Quantity::operator+(const Quantity& other) const
             result.setDisplayUnit(other.unit(), other.unitName());
     } else {
         result.cleanDimension();
-        CNumber readableUnit;
-        QString readableUnitName;
-        if (tryReadableDisplayUnitForLinearSum(*this, other, result, &readableUnit, &readableUnitName))
-            result.setDisplayUnit(readableUnit, readableUnitName);
+        applyCoarsestUnitForLinearSum(*this, other, &result);
     }
     return result;
 }
@@ -1773,10 +1707,7 @@ Quantity& Quantity::operator+=(const Quantity& other)
                 this->setDisplayUnit(other.unit(), other.unitName());
         } else {
             this->cleanDimension();
-            CNumber readableUnit;
-            QString readableUnitName;
-            if (tryReadableDisplayUnitForLinearSum(*this, other, *this, &readableUnit, &readableUnitName))
-                this->setDisplayUnit(readableUnit, readableUnitName);
+            applyCoarsestUnitForLinearSum(*this, other, this);
         }
     }
     return *this;
@@ -1850,6 +1781,9 @@ Quantity Quantity::operator*(const Quantity& other) const
         }
         return resultRows.size() == 1 ? Quantity::list(resultRows.at(0)) : Quantity::matrix(resultRows);
     }
+
+    if (combinesCalculationOnlyUnit(*this, other))
+        return withoutCalculationOnlyUnit(*this) * withoutCalculationOnlyUnit(other);
 
     Quantity result(*this);
 
@@ -2184,6 +2118,9 @@ Quantity Quantity::operator/(const Quantity& other) const
         }
         return resultRows.size() == 1 ? Quantity::list(resultRows.at(0)) : Quantity::matrix(resultRows);
     }
+
+    if (combinesCalculationOnlyUnit(*this, other))
+        return withoutCalculationOnlyUnit(*this) / withoutCalculationOnlyUnit(other);
 
     Quantity result(*this);
 
@@ -3070,6 +3007,8 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
 
     const Quantity& first = args.first();
     bool commonUnit = first.hasUnit();
+    // The common unit stays as written only when every argument asked for it.
+    bool allExplicit = true;
     bool hasInfinity = false;
     qsizetype nonzeroCount = 0;
     const HNumber* nonzeroValue = nullptr;
@@ -3088,6 +3027,7 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
 
         commonUnit = commonUnit && arg.hasUnit() && arg.m_unitName == first.m_unitName
                      && *arg.m_unit == *first.m_unit;
+        allExplicit = allExplicit && arg.isUnitExplicit();
         hasInfinity = hasInfinity || infinite;
         const HNumber& value = arg.m_numericValue.real;
         if (!infinite && !value.isZero()) {
@@ -3104,7 +3044,7 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
             result.copyDimension(first);
             if (commonUnit && first.m_unit->isPositive() && !Units::isAffineUnitName(first.m_unitName)) {
                 result.setDisplayUnit(*first.m_unit, first.m_unitName);
-                result.m_unitExplicit = first.m_unitExplicit;
+                result.m_unitExplicit = allExplicit;
             }
         }
         return result;
