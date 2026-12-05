@@ -105,6 +105,28 @@ bool combinesCalculationOnlyUnit(const Quantity& a, const Quantity& b)
         && (hasCalculationOnlyUnit(a) || hasCalculationOnlyUnit(b));
 }
 
+// Two units are the same when they have the same scale and name the same
+// unit, also through aliases such as m and metre, or km and kilometre.
+bool sameUnitIdentity(const Quantity& a, const Quantity& b)
+{
+    if (!a.hasUnit() || !b.hasUnit() || a.unit() != b.unit())
+        return false;
+    const QString nameA = a.unitName();
+    const QString nameB = b.unitName();
+    if (nameA == nameB)
+        return true;
+    const UnitId idA = unitIdForName(nameA);
+    if (idA != UnitId::Unknown && idA == unitIdForName(nameB))
+        return true;
+    UnitId baseA = UnitId::Unknown;
+    UnitId baseB = UnitId::Unknown;
+    int powerA = 0;
+    int powerB = 0;
+    return Units::prefixedUnitIdentity(nameA, &baseA, &powerA)
+        && Units::prefixedUnitIdentity(nameB, &baseB, &powerB)
+        && baseA == baseB && powerA == powerB;
+}
+
 Quantity withoutCalculationOnlyUnit(const Quantity& q)
 {
     if (!hasCalculationOnlyUnit(q))
@@ -353,6 +375,33 @@ bool unitTextContainsExplicitAngleFactor(const QString& unitText)
             return true;
     }
     return flushTokenIsAngle();
+}
+
+// Keeps a built-in unit such as km through a power when the result is still a
+// whole power of that unit: (2 km)^2 is 4 km² and sqrt(4 km²) is 2 km. The new
+// scale comes from the unit's exact value. Other powers, composite or user
+// units, temperatures and angles fall back to SI units.
+void keepUnitThroughPower(const Quantity& base, const Rational& exponent, Quantity* result)
+{
+    if (!base.hasUnit() || base.isDimensionless())
+        return;
+    const QString name = base.unitName();
+    if (Units::isAffineUnitName(name) || unitTextContainsExplicitAngleFactor(name))
+        return;
+    QString factor;
+    int factorExponent = 1;
+    if (!parseUnitFactorAndExponent(name, &factor, &factorExponent) || factorExponent == 0)
+        return;
+    Quantity factorValue;
+    if (!Units::tryGetBuiltInUnitValue(factor, &factorValue) || !factorValue.numericValue().isReal())
+        return;
+    const Rational power = Rational(factorExponent, 1) * exponent;
+    if (power.denominator() != 1 || power.numerator() == 0)
+        return;
+    const CNumber scale = CMath::raise(factorValue.numericValue(), power.numerator());
+    if (scale.isNan() || scale.isZero())
+        return;
+    result->setDisplayUnit(scale, formatUnitFactorWithExponent(factor, power.numerator()));
 }
 
 QString simplifyExplicitAngleCompositeDisplayUnits(const QString& unitName)
@@ -2997,6 +3046,7 @@ Quantity DMath::sqrt(const Quantity& n)
         result.modifyDimension(name, exp * Rational(1,2));
         ++i;
     }
+    keepUnitThroughPower(n, Rational(1, 2), &result);
     return result;
 }
 
@@ -3025,8 +3075,7 @@ Quantity DMath::hypot(const QVector<Quantity>& args)
         if (!arg.sameDimension(first))
             return nan(DimensionMismatch);
 
-        commonUnit = commonUnit && arg.hasUnit() && arg.m_unitName == first.m_unitName
-                     && *arg.m_unit == *first.m_unit;
+        commonUnit = commonUnit && sameUnitIdentity(arg, first);
         allExplicit = allExplicit && arg.isUnitExplicit();
         hasInfinity = hasInfinity || infinite;
         const HNumber& value = arg.m_numericValue.real;
@@ -3163,6 +3212,7 @@ Quantity DMath::cbrt(const Quantity& n)
         result.modifyDimension(name, exp * Rational(1,3));
         ++i;
     }
+    keepUnitThroughPower(n, Rational(1, 3), &result);
     return result;
 }
 
@@ -3201,6 +3251,7 @@ Quantity DMath::root(const Quantity& n, const Quantity& x)
         const Rational dimensionExponent(1, index.toInt());
         for (auto i = x.m_dimension.constBegin(); i != x.m_dimension.constEnd(); ++i)
             result.modifyDimension(i.key(), i.value() * dimensionExponent);
+        keepUnitThroughPower(x, dimensionExponent, &result);
     }
     return result;
 }
@@ -3265,6 +3316,7 @@ Quantity DMath::raise(const Quantity& n1, const Quantity& n2)
         result.modifyDimension(i.key(), i.value()*exponent);
         ++i;
     }
+    keepUnitThroughPower(n1, exponent, &result);
     return result;
 }
 

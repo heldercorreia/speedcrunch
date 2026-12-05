@@ -1124,6 +1124,10 @@ bool tryBestSiPrefixForScaledDisplayUnit(const Quantity& source,
         && Units::prefixedUnitIdentity(source.unitName(), &id, &typedPrefixPower);
     if (typedPrefix && typedPrefixPower % 3 != 0)
         return false;
+    // A prefix on m² or m³ scales by its power (1 km² is 10⁶ m²), which the
+    // linear choice below cannot express.
+    if (id == UnitId::SquareMetre || id == UnitId::CubicMetre)
+        return false;
     const int policy = unitPrefixPolicy(id);
     if (!(policy & AllDecimalSiPrefixes))
         return false;

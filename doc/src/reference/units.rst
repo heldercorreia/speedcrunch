@@ -152,6 +152,12 @@ A unit you type is the unit SpeedCrunch uses for later calculations, such as
 numerical value stays ``0.5``. A new unit built from two units, such as
 ``23324[km] / [h]``, uses SI units.
 
+A whole power of a typed unit keeps that unit: ``(2[km])^2`` is ``4 km²`` and
+``sqrt(4[km²])`` is ``2 km``. Other powers, such as ``(1[km])^0.5``, use SI
+units. A typed cubic length such as ``1000[cm³]`` stays in ``cm³``; use
+``-> [mL]`` or ``-> [L]`` for litres. Computed volumes without a unit of their
+own still show in litres.
+
 When adding or subtracting compatible units, the result keeps the coarsest
 unit of the operands, whatever the size of the result. An operand without a
 unit counts as its SI unit. This keeps later calculations independent of the

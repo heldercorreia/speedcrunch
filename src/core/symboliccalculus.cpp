@@ -5132,7 +5132,8 @@ Expr Calculus::attachLimitUnits(Expr expression, Quantity units)
 {
     if (!units.hasDimension())
         return expression;
-    Units::findUnit(units);
+    // A prefix picked for readability must not become part of the result.
+    Units::findUnit(units, false);
     if (units.unitName().isEmpty() || !units.unit().isReal() || units.unit().real <= 0)
         throw Failure{tr("could not express the limit's units")};
     const Expr unit = make(Opcode::UnitRef, {}, units.unitName());

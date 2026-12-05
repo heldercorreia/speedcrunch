@@ -3193,6 +3193,72 @@ void test_units_typed_units_and_coarsest_sums()
     }
 }
 
+void test_units_powers_keep_units()
+{
+    // A whole power of a built-in unit keeps that unit for calculations.
+    CHECK_EVAL("numval((2 km)^2)", "4");
+    CHECK_EVAL("numval((2 cm)^2)", "4");
+    CHECK_EVAL("numval((2 mA)^2)", "4");
+    CHECK_EVAL("numval((2 ft)^2)", "4");
+    CHECK_EVAL("numval((2 km)^-1)", "0.5");
+    CHECK_EVAL("numval((2 km)^(-2))", "0.25");
+    CHECK_EVAL("numval((2 cm)^(-2))", "0.25");
+    CHECK_EVAL_FORMAT("(2 km)^(-2)", u8"0.25[km⁻²]");
+    CHECK_EVAL("numval((2 km)^0)", "1");
+    CHECK_EVAL_FORMAT("(2 km)^0", "1");
+    CHECK_EVAL("numval(sqrt(4 km²))", "2");
+    CHECK_EVAL("numval(sqrt(4 cm²))", "2");
+    CHECK_EVAL("numval(cbrt(8 km^3))", "2");
+    CHECK_EVAL("numval(root(4; 16 km^4))", "2");
+    CHECK_EVAL("numval(4 km²)", "4");
+    CHECK_EVAL_FORMAT("(2 km)^2", u8"4[km²]");
+    CHECK_EVAL_FORMAT("sqrt(4 km²)", "2[km]");
+    CHECK_EVAL_FORMAT("(2 km)^-1", u8"0.5[km⁻¹]");
+
+    // Other powers, and combinations with other units, use SI units.
+    CHECK_EVAL_FORMAT("(1 km)^0.5", u8"31.62277660168379331999[m^(1/2)]");
+    CHECK_EVAL("numval((2 km)^2 * 1 m)", "4000000");
+    CHECK_EVAL_FORMAT("(3 m)^2", u8"9[m²]");
+    CHECK_EVAL_FORMAT("sqrt(4 m^2)", "2[m]");
+
+    // A prefix on m² or m³ scales by its power, so the display never picks
+    // one linearly (this showed 3 Mm² before).
+    CHECK_EVAL_FORMAT("(1 km -> m)^2", u8"1000000[m²]");
+    CHECK_EVAL_FORMAT("(1000 m -> m)^3", u8"1000000000[m³]");
+    CHECK_EVAL("numval(3 * (1000000 m^2 -> m^2))", "3000000");
+    CHECK_EVAL_FORMAT("3 * (1000000 m^2 -> m^2)", u8"3000000[(m²)]");
+    CHECK_EVAL_FORMAT("1000000 [square_metre]", u8"1000000[m²]");
+
+    // A power makes a new unit, so it drops the explicit mark; different
+    // explicit targets in hypot give no common unit.
+    CHECK_EVAL("numval((1 km -> m)^2)", "1000000");
+    CHECK_EVAL_FORMAT("hypot((3 km -> m); (4 km -> km))", "5[km]");
+    CHECK_EVAL("numval(hypot((3 km -> m); (4 km -> km)))", "5000");
+    CHECK_EVAL_FORMAT("hypot((3 km -> m); (4000 m -> m))", "5000[m]");
+    CHECK_EVAL_FORMAT("hypot((3 km -> m); (4 km -> metre))", "5000[m]");
+    CHECK_EVAL_FORMAT("hypot((3 km -> km); (4 km -> kilometre))", "5[km]");
+    CHECK_EVAL_FORMAT("(2000 W -> W) * 1 s", u8"2000[W·s]");
+
+    // Formatting works on a copy: it never changes the stored quantity.
+    ++eval_total_tests;
+    eval->setExpression(QStringLiteral("2000 W"));
+    const Quantity power = eval->evalUpdateAns();
+    const QString first = NumberFormatter::format(power);
+    const QString second = NumberFormatter::format(power);
+    const QString scientific = NumberFormatter::format(power, 'e');
+    if (first != second || first != QStringLiteral("2[kW]") || scientific != QStringLiteral("2e3[W]")
+        || power.unitName() != QStringLiteral("watt") || power.unit() != CNumber(1)
+        || power.numericValue() != CNumber(2000))
+    {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << __LINE__ << "]\tformatting changed the quantity\t[NEW]" << endl
+             << "\tFormats : " << qPrintable(first) << " / " << qPrintable(second)
+             << " / " << qPrintable(scientific) << endl
+             << "\tUnit    : " << qPrintable(power.unitName()) << endl;
+    }
+}
+
 void test_units_derived_si_recognition_and_disambiguation()
 {
     CHECK_EVAL("[metre]", "1 metre");
@@ -3925,6 +3991,7 @@ void test_units()
     test_units_current_quotients_show_ampere();
     test_units_display_prefix_never_reaches_calculations();
     test_units_typed_units_and_coarsest_sums();
+    test_units_powers_keep_units();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
@@ -8662,15 +8729,26 @@ static void test_delete_user_definitions()
 
 void test_cubic_centimetre_display()
 {
-    CHECK_EVAL(u8"0.999 [cm³]", u8"999 µL");
-    CHECK_EVAL(u8"1 [cm³]", "1 mL");
-    CHECK_EVAL(u8"-1 [cm³]", "-1 mL");
-    CHECK_EVAL(u8"1000 [cm³]", "1 L");
+    // A typed cubic length keeps its form; litres need an explicit target.
+    CHECK_EVAL(u8"0.999 [cm³]", u8"0.999 cm³");
+    CHECK_EVAL(u8"1 [cm³]", u8"1 cm³");
+    CHECK_EVAL(u8"-1 [cm³]", u8"-1 cm³");
+    CHECK_EVAL(u8"1000 [cm³]", u8"1000 cm³");
+    CHECK_EVAL(u8"1 [km³]", u8"1 km³");
+    CHECK_EVAL("(2 cm)^3", u8"8 cm³");
     CHECK_EVAL(u8"1 [cm³] -> [µL]", u8"1000 µL");
-    CHECK_EVAL(u8"[cmcub] = 1 [cm³]", "1 mL");
-    CHECK_EVAL("1 [cmcub]", "1 mL");
-    CHECK_EVAL("3 [cmcub]", "3 mL");
+    CHECK_EVAL(u8"1 [cm³] -> [mL]", "1 mL");
+    CHECK_EVAL(u8"1000 [cm³] -> [L]", "1 L");
+    CHECK_EVAL(u8"1 [km³] -> [TL]", "1 TL");
+    CHECK_EVAL(u8"numval(1000 [cm³])", "1000");
+    CHECK_EVAL(u8"[cmcub] = 1 [cm³]", u8"1 cm³");
+    CHECK_EVAL("1 [cmcub]", u8"1 cm³");
+    CHECK_EVAL("3 [cmcub]", u8"3 cm³");
     eval->unsetUserUnit(QStringLiteral("cmcub"));
+
+    // A computed volume without a unit of its own still shows in litres.
+    CHECK_EVAL("0.001 [m^3]", "1 L");
+    CHECK_EVAL("0.000001 [m^3] * 1", "1 mL");
 }
 
 void test_complex()
