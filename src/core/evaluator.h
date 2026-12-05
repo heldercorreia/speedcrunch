@@ -156,6 +156,10 @@ public:
     static QString expandListBraces(const QString&);
     static QString fixSexagesimal(const QString&, QString& unit);
     static QStringList builtInUnitIdentifiers();
+    // The unit name a conversion to targetText gives, in the superscript or
+    // slash style for negative exponents. Nested conversions and affine
+    // units are named differently and are not covered.
+    static QString conversionTargetUnitName(const QString& targetText, bool superscriptStyle);
 
     enum class ImplicitFunctionArgument { UseAns, Disabled };
     QString autoFix(const QString&, ImplicitFunctionArgument = ImplicitFunctionArgument::UseAns);

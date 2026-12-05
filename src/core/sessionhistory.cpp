@@ -4,6 +4,7 @@
 
 #include "sessionhistory.h"
 #include "core/complexform.h"
+#include "core/evaluator.h"
 #include "core/mathdsl.h"
 #include "core/settings.h"
 #include "core/sessionjsonkeys.h"
@@ -20,6 +21,72 @@ Quantity savedHistoryResult(const QJsonObject& json)
     if (result.isObject())
         return Quantity::deSerialize(result.toObject());
     return Quantity(CMath::nan());
+}
+
+// Compares unit names without spaces and without one pair of brackets or
+// parentheses around the whole name, as in (m²).
+QString comparableUnitName(QString name)
+{
+    name.remove(QLatin1Char(' '));
+    const bool wrapped = name.size() >= 2
+        && ((name.front() == MathDsl::GroupStart && name.back() == MathDsl::GroupEnd)
+            || (name.front() == MathDsl::UnitStart && name.back() == MathDsl::UnitEnd));
+    if (wrapped) {
+        const QStringView inner = QStringView(name).mid(1, name.size() - 2);
+        if (!inner.contains(MathDsl::GroupStart) && !inner.contains(MathDsl::GroupEnd)
+            && !inner.contains(MathDsl::UnitStart) && !inner.contains(MathDsl::UnitEnd))
+        {
+            return inner.toString();
+        }
+    }
+    return name;
+}
+
+// True when a conversion target in the expression gives the unit name. A
+// target ends at the end of its group, at a ',' or ';', or at the end of the
+// expression. Nested targets, as in a -> b -> c, are named another way and
+// never match here.
+bool conversionTargetNamesUnit(const QString& expression, const QString& unitName)
+{
+    const QString wanted = comparableUnitName(unitName);
+    const QString asciiArrow = QStringLiteral("->");
+    int pos = 0;
+    while (pos < expression.size()) {
+        int arrowLength = 0;
+        if (expression.at(pos) == MathDsl::TransOp)
+            arrowLength = 1;
+        else if (QStringView(expression).mid(pos).startsWith(asciiArrow))
+            arrowLength = asciiArrow.size();
+        if (arrowLength == 0) {
+            ++pos;
+            continue;
+        }
+        const int start = pos + arrowLength;
+        int end = start;
+        int depth = 0;
+        for (; end < expression.size(); ++end) {
+            const QChar ch = expression.at(end);
+            if (ch == MathDsl::GroupStart || ch == MathDsl::UnitStart) {
+                ++depth;
+            } else if (ch == MathDsl::GroupEnd || ch == MathDsl::UnitEnd) {
+                if (depth == 0)
+                    break;
+                --depth;
+            } else if (depth == 0 && (ch == QLatin1Char(',') || ch == QLatin1Char(';'))) {
+                break;
+            }
+        }
+        const QString target = expression.mid(start, end - start);
+        const bool nested = target.contains(MathDsl::TransOp) || target.contains(asciiArrow);
+        if (!nested && !target.trimmed().isEmpty()) {
+            for (const bool superscriptStyle : {true, false}) {
+                if (comparableUnitName(Evaluator::conversionTargetUnitName(target, superscriptStyle)) == wanted)
+                    return true;
+            }
+        }
+        pos = start;
+    }
+    return false;
 }
 
 struct ResultSlot {
@@ -379,14 +446,15 @@ void HistoryEntry::readSavedFields(const QJsonObject& json)
     m_interpretedExpr = json.value(QLatin1String(SessionJsonKeys::HistoryEntry::InterpretedExpression)).toString();
 
     // Results saved by older versions have no explicit-unit mark, and their
-    // unit may be an automatic display choice or a conversion target. The
-    // interpreted expression shows a conversion as →, so only such a result
-    // keeps its unit as written; others follow the display settings.
+    // unit may be an automatic display choice or a conversion target. Only a
+    // result whose unit a conversion target in its expression names keeps its
+    // unit as written. A conversion elsewhere in the expression does not
+    // protect another unit, as in (2000 W -> W) / 1 V. This is a guess from
+    // text: when it fails, the result follows the display settings.
     const QJsonObject resultJson = json.value(QLatin1String(SessionJsonKeys::HistoryEntry::Result)).toObject();
     if (m_result.hasUnit() && !resultJson.contains(QLatin1String("unit_explicit"))) {
         const QString& expression = m_interpretedExpr.isEmpty() ? m_expr : m_interpretedExpr;
-        m_result.setUnitExplicit(expression.contains(MathDsl::TransOp)
-                                 || expression.contains(QLatin1String("->")));
+        m_result.setUnitExplicit(conversionTargetNamesUnit(expression, m_result.unitName()));
     }
 
     timing.next("Deserialize saved history context");

@@ -389,9 +389,13 @@ Notes
 * ``unit_explicit`` in a quantity is ``true`` when its unit came from an
   explicit conversion target such as ``-> W``. SpeedCrunch then shows that
   unit as written. Quantities saved by older versions have no
-  ``unit_explicit`` field and keep showing their stored unit; in history, a
-  result whose calculation has a conversion keeps its unit, and other results
-  follow the display settings.
+  ``unit_explicit`` field and keep showing their stored unit. In history,
+  such a result keeps its unit only when a conversion target in its
+  expression gives that same unit, as in ``2 * (2000 W -> W)``. A conversion
+  elsewhere in the expression does not keep another unit, as in
+  ``(2000 W -> W) / 1 V`` or ``(1 km -> m)^2``. SpeedCrunch can only guess
+  this from the saved text, so when it is not sure, the result follows the
+  display settings.
 * ``pfx`` in an evaluation context records whether automatic SI prefix
   scaling was on when the history entry's lines were saved. When it differs
   from the current setting, or is missing, SpeedCrunch shows the stored result

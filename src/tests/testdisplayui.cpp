@@ -14,6 +14,7 @@
 #include <QXmlStreamReader>
 
 #include <algorithm>
+#include <iterator>
 
 using namespace MainWindowTestHelpers;
 
@@ -46,6 +47,7 @@ private slots:
     void history_follows_prefix_scaling_setting();
     void prefix_scaling_setting_updates_every_window();
     void saved_history_follows_prefix_scaling_setting();
+    void legacy_history_keeps_only_conversion_target_units();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
@@ -765,6 +767,87 @@ void TestDisplayUi::saved_history_follows_prefix_scaling_setting()
         QVERIFY(scaled.contains(explicitLine));
         QVERIFY(plain.contains(explicitLine));
     }
+}
+
+void TestDisplayUi::legacy_history_keeps_only_conversion_target_units()
+{
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QAction* scaling = prefixScalingAction(window);
+    QVERIFY(display && display->session() && scaling);
+    scaling->setChecked(true);
+    const Session* session = display->session();
+    const int first = session->historySize();
+
+    // An older file has no explicit mark. A result keeps its unit only when
+    // a conversion target in its expression names that unit; a conversion
+    // somewhere else in the expression protects nothing.
+    struct Case {
+        const char* expression;
+        bool keepsUnit;
+    };
+    const Case cases[] = {
+        {"2000 W -> W", true},
+        {"2 * (2000 W -> W)", true},
+        {"(2000 W -> W) / 1 V", false},
+        {"(1 km -> m)^2", false},
+        {"1000000 m^2 -> m^2", true},
+        {"3 m/s -> km/h", true},
+        {"5 km + (2 m -> cm)", false},
+    };
+    const int caseCount = int(std::size(cases));
+    for (const Case& test : cases)
+        QVERIFY(evaluateInWindow(window, QString::fromUtf8(test.expression)));
+    QCOMPARE(session->historySize(), first + caseCount);
+
+    QJsonObject saved;
+    session->serialize(saved);
+    QJsonObject legacy = saved;
+    QJsonArray history = legacy.value(QLatin1String(SessionJsonKeys::History)).toArray();
+    const QLatin1String resultKey(SessionJsonKeys::HistoryEntry::Result);
+    // An older version may have named the quotient A. The conversion to W
+    // in its expression must not keep that unit.
+    const int quotient = first + 2;
+    for (qsizetype i = first; i < history.size(); ++i) {
+        QJsonObject entry = history.at(i).toObject();
+        QJsonObject context = entry.value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
+        context.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
+        entry[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = context;
+        QJsonObject result = entry.value(resultKey).toObject();
+        result.remove(QStringLiteral("unit_explicit"));
+        if (i == quotient) {
+            result[QStringLiteral("unit_name")] = QStringLiteral("A");
+            result[QStringLiteral("unit")] = QJsonObject{{QStringLiteral("value"), QStringLiteral("1")}};
+        }
+        entry[resultKey] = result;
+        history[i] = entry;
+    }
+    legacy[QLatin1String(SessionJsonKeys::History)] = history;
+
+    Session restored;
+    QVERIFY(restored.deSerialize(legacy, false));
+    for (int i = 0; i < caseCount; ++i) {
+        const Quantity result = restored.historyEntryAtRef(first + i).result();
+        QVERIFY2(result.hasUnit(), cases[i].expression);
+        QVERIFY2(result.isUnitExplicit() == cases[i].keepsUnit, cases[i].expression);
+        // Without the made-up unit, the guess agrees with what a new file
+        // stores.
+        if (first + i != quotient) {
+            QVERIFY2(session->historyEntryAtRef(first + i).result().isUnitExplicit() == cases[i].keepsUnit,
+                     cases[i].expression);
+        }
+    }
+
+    MenuTestResultDisplay restoredDisplay;
+    restoredDisplay.resize(640, 600);
+    restoredDisplay.setSession(&restored);
+    restoredDisplay.refresh();
+    const QString plain = restoredDisplay.toPlainText();
+    QVERIFY(plain.contains(resultText("4000", "W")));
+    QVERIFY(plain.contains(resultText("2", "kA")));
+    QVERIFY(plain.contains(resultText("1", "km²")));
+    QVERIFY(plain.contains(unitText("10.8", "km·h⁻¹")));
+    QVERIFY(plain.contains(resultText("5.002", "km")));
 }
 
 void TestDisplayUi::numerical_integral_is_marked_and_copied()

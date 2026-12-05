@@ -455,6 +455,54 @@ static QString s_applySuperscriptStyleToExplicitUnitText(QString unitText)
     return rendered;
 }
 
+static bool s_isFullyWrappedBy(const QString& text, QChar open, QChar close)
+{
+    if (text.size() < 2 || text.at(0) != open || text.at(text.size() - 1) != close)
+        return false;
+    int depth = 0;
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (ch == open)
+            ++depth;
+        else if (ch == close)
+            --depth;
+        if (depth == 0 && i < text.size() - 1)
+            return false;
+    }
+    return depth == 0;
+}
+
+// The unit text of a conversion target, as in -> [km/h], without its outer
+// brackets and with unit symbol aliases replaced.
+static QString s_conversionTargetUnitText(const QString& targetText)
+{
+    QString text = targetText.trimmed();
+    if (s_isFullyWrappedBy(text, MathDsl::UnitStart, MathDsl::UnitEnd))
+        text = text.mid(1, text.size() - 2).trimmed();
+    if (text.startsWith(QStringLiteral("(("))
+        && s_isFullyWrappedBy(text, MathDsl::GroupStart, MathDsl::GroupEnd))
+    {
+        text = text.mid(1, text.size() - 2).trimmed();
+    }
+    if (s_isFullyWrappedBy(text, MathDsl::GroupStart, MathDsl::GroupEnd)) {
+        const QString inner = text.mid(1, text.size() - 2).trimmed();
+        if (RegExpPatterns::simpleUnitIdentifier().match(inner).hasMatch())
+            text = inner;
+    }
+    return UnicodeChars::normalizeUnitSymbolAliases(text);
+}
+
+static QString s_styleConversionTargetUnitText(const QString& unitText, bool superscriptStyle)
+{
+    return superscriptStyle ? s_applySuperscriptStyleToExplicitUnitText(unitText)
+                            : s_renderUnitExponentsAsSuperscripts(unitText);
+}
+
+QString Evaluator::conversionTargetUnitName(const QString& targetText, bool superscriptStyle)
+{
+    return s_styleConversionTargetUnitText(s_conversionTargetUnitText(targetText), superscriptStyle);
+}
+
 static bool s_isOpeningUnitBracketToken(const Token& token)
 {
     return token.asOperator() == Token::AssociationStart
@@ -8375,36 +8423,6 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 break;
 
             case Opcode::Conv: {
-                auto isFullyWrappedByOuterParens = [](const QString& expr) {
-                    if (expr.size() < 2 || expr.at(0) != MathDsl::GroupStart || expr.at(expr.size() - 1) != MathDsl::GroupEnd)
-                        return false;
-                    int depth = 0;
-                    for (int i = 0; i < expr.size(); ++i) {
-                        const QChar ch = expr.at(i);
-                        if (ch == MathDsl::GroupStart)
-                            ++depth;
-                        else if (ch == MathDsl::GroupEnd)
-                            --depth;
-                        if (depth == 0 && i < expr.size() - 1)
-                            return false;
-                    }
-                    return depth == 0;
-                };
-                auto isFullyWrappedByOuterBrackets = [](const QString& expr) {
-                    if (expr.size() < 2 || expr.at(0) != MathDsl::UnitStart || expr.at(expr.size() - 1) != MathDsl::UnitEnd)
-                        return false;
-                    int depth = 0;
-                    for (int i = 0; i < expr.size(); ++i) {
-                        const QChar ch = expr.at(i);
-                        if (ch == MathDsl::UnitStart)
-                            ++depth;
-                        else if (ch == MathDsl::UnitEnd)
-                            --depth;
-                        if (depth == 0 && i < expr.size() - 1)
-                            return false;
-                    }
-                    return depth == 0;
-                };
                 if (stack.count() < 2) {
                     m_error = tr("invalid expression");
                     return HMath::nan();
@@ -8434,7 +8452,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 const UnitId sourceFuelUnit = Units::fuelUnitId(val2.unitName());
                 if (!hasDeferredOperand && sourceFuelUnit != UnitId::Unknown) {
                     QString targetName = opcode.text.trimmed();
-                    while (isFullyWrappedByOuterBrackets(targetName) || isFullyWrappedByOuterParens(targetName))
+                    while (s_isFullyWrappedBy(targetName, MathDsl::UnitStart, MathDsl::UnitEnd)
+                           || s_isFullyWrappedBy(targetName, MathDsl::GroupStart, MathDsl::GroupEnd))
                         targetName = targetName.mid(1, targetName.size() - 2).trimmed();
                     if (const auto converted = s_convertFuelUnits(val2, sourceFuelUnit, val1, targetName)) {
                         pushStackValue(checkOperatorResultWithDeferredNoOperand(*converted));
@@ -8455,21 +8474,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     targetIsAffineUnit
                     ? CNumber(1)
                     : val1.numericValue();
-                QString displayUnitName = opcode.text.trimmed();
-                if (isFullyWrappedByOuterBrackets(displayUnitName))
-                    displayUnitName = displayUnitName.mid(1, displayUnitName.size() - 2).trimmed();
-                if (displayUnitName.startsWith(QStringLiteral("(("))
-                    && isFullyWrappedByOuterParens(displayUnitName))
-                {
-                    const QString onceUnwrapped = displayUnitName.mid(1, displayUnitName.size() - 2).trimmed();
-                    displayUnitName = onceUnwrapped;
-                }
-                if (isFullyWrappedByOuterParens(displayUnitName)) {
-                    const QString inner = displayUnitName.mid(1, displayUnitName.size() - 2).trimmed();
-                    if (RegExpPatterns::simpleUnitIdentifier().match(inner).hasMatch())
-                        displayUnitName = inner;
-                }
-                displayUnitName = UnicodeChars::normalizeUnitSymbolAliases(displayUnitName);
+                QString displayUnitName = s_conversionTargetUnitText(opcode.text);
                 const bool nestedConversionTarget =
                     opcode.text.contains(QLatin1String("->"))
                     || opcode.text.contains(MathDsl::TransOp);
@@ -8488,10 +8493,9 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     // even when the authored target uses an alternate alias.
                     displayUnitName = val1.unitName();
                 }
-                if (runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript)
-                    displayUnitName = s_applySuperscriptStyleToExplicitUnitText(displayUnitName);
-                else
-                    displayUnitName = s_renderUnitExponentsAsSuperscripts(displayUnitName);
+                displayUnitName = s_styleConversionTargetUnitText(
+                    displayUnitName,
+                    runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
                 val2.setDisplayUnit(displayUnitValue, displayUnitName);
                 val2.markUnitExplicit();
                 pushStackValue(val2);
