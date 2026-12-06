@@ -73,7 +73,7 @@ private:
     void applyView(const PlotRange& range);
     void navigateTo(PlotRange range);
     void pan(const PlotRange& range, const QPointF& offset);
-    void zoom(double factor, Qt::KeyboardModifiers modifiers);
+    void zoom(double factor, Qt::KeyboardModifiers modifiers, const QPointF& anchor);
     void retranslate();
 
     PlotRange m_range;

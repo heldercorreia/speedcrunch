@@ -1206,24 +1206,43 @@ void TestDockLayoutUi::plots_apply_axis_range_only_when_valid()
     QCOMPARE(canvas->range().yMin, -10.125);
     QCOMPARE(canvas->range().yMax, 10.0);
 
+    const auto xAt = [canvas](double pixel) {
+        const QRectF graph = canvas->graphRect();
+        return canvas->range().xMin + canvas->range().width() * (pixel - graph.left()) / graph.width();
+    };
+    const auto yAt = [canvas](double pixel) {
+        const QRectF graph = canvas->graphRect();
+        return canvas->range().yMin + canvas->range().height() * (graph.bottom() - pixel) / graph.height();
+    };
     const QPointF mouse = canvas->graphRect().topLeft() + QPointF(12, 12);
+    const double mouseX = xAt(mouse.x());
     QWheelEvent zoomX(mouse, canvas->mapToGlobal(mouse), {}, {120, 0}, Qt::NoButton,
                       Qt::ShiftModifier, Qt::NoScrollPhase, false);
     QApplication::sendEvent(canvas, &zoomX);
-    QCOMPARE(canvas->range().xMin, 22.0);
-    QCOMPARE(canvas->range().xMax, 38.0);
+    QCOMPARE(canvas->range().width(), 16.0);
+    QVERIFY(qAbs(xAt(mouse.x()) - mouseX) < 1e-9);
     QCOMPARE(canvas->range().yMin, -10.125);
     QCOMPARE(canvas->range().yMax, 10.0);
 
     const QRectF graph = canvas->graphRect();
     const QPointF labels(graph.right() - 12, graph.bottom() + 2);
+    const double labelsX = xAt(labels.x());
     QWheelEvent zoomLabels(labels, canvas->mapToGlobal(labels), {}, {0, 120}, Qt::NoButton,
                            Qt::NoModifier, Qt::NoScrollPhase, false);
     QApplication::sendEvent(canvas, &zoomLabels);
-    QCOMPARE(canvas->range().xMin, 23.6);
-    QCOMPARE(canvas->range().xMax, 36.4);
+    QCOMPARE(canvas->range().width(), 12.8);
+    QVERIFY(qAbs(xAt(labels.x()) - labelsX) < 1e-9);
     QCOMPARE(canvas->range().yMin, -10.125);
     QCOMPARE(canvas->range().yMax, 10.0);
+
+    const QPointF corner = canvas->graphRect().bottomRight() - QPointF(20, 20);
+    const QPointF cornerValue(xAt(corner.x()), yAt(corner.y()));
+    QWheelEvent zoomBoth(corner, canvas->mapToGlobal(corner), {}, {0, 120}, Qt::NoButton,
+                         Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(canvas, &zoomBoth);
+    QVERIFY(qAbs(xAt(corner.x()) - cornerValue.x()) < 1e-9);
+    QVERIFY(qAbs(yAt(corner.y()) - cornerValue.y()) < 1e-9);
+    QCOMPARE(canvas->range().height(), 20.125 * 0.8);
 
     const double originalMargin = canvas->graphRect().left();
     canvas->setRange({-10, 10, -1.123456789, 1.123456789});
