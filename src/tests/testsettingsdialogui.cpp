@@ -927,15 +927,15 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     auto* editor = dialog->findChild<ResultSlotsEditor*>();
     QVERIFY(editor && editor->isVisible());
 
-    // The table comes first, and Remove trailing zeroes last.
+    // The table comes first, then the Rounding group and the Units group.
     const auto top = [dialog](QWidget* widget) { return widget->mapTo(dialog, QPoint()).y(); };
     QLabel* rounding = labelWithText(dialog, QStringLiteral("Rounding mode"));
     QLabel* units = labelWithText(dialog, QStringLiteral("Unit notation"));
     QCheckBox* zeroes = checkBoxWithText(dialog, QStringLiteral("Remove trailing zeroes"));
     QVERIFY(rounding && units && zeroes);
     QVERIFY(top(editor) < top(rounding));
-    QVERIFY(top(rounding) < top(units));
-    QVERIFY(top(units) < top(zeroes));
+    QVERIFY(top(rounding) < top(zeroes));
+    QVERIFY(top(zeroes) < top(units));
     // Only the main line belongs to the window.
     const QList<QLabel*> hints = editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
     QCOMPARE(hints.size(), 1);
