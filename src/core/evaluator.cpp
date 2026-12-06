@@ -1866,6 +1866,168 @@ static bool normalizeUnsignedIntegerEquivalentDecimalText(QString& text)
     return true;
 }
 
+static Tokens scanInterpretedExpression(const QString& text);
+
+static bool isGroupStartToken(const Token& token)
+{
+    return token.text() == QString(MathDsl::GroupStart);
+}
+
+static bool isGroupEndToken(const Token& token)
+{
+    return token.text() == QString(MathDsl::GroupEnd);
+}
+
+// The index of the ")" that closes the "(" at open, or -1.
+static int matchingGroupEndToken(const Tokens& tokens, int open)
+{
+    int depth = 0;
+    for (int i = open; i < tokens.size(); ++i) {
+        if (isGroupStartToken(tokens.at(i))) {
+            ++depth;
+        } else if (isGroupEndToken(tokens.at(i)) && --depth == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The index of the "(" that the ")" at close closes, or -1.
+static int matchingGroupStartToken(const Tokens& tokens, int close)
+{
+    int depth = 0;
+    for (int i = close; i >= 0; --i) {
+        if (isGroupEndToken(tokens.at(i))) {
+            ++depth;
+        } else if (isGroupStartToken(tokens.at(i)) && --depth == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Reads a whole exponent made of one unsigned integer, as in "^2" or "^(2)".
+// Returns the index of its last token, or -1.
+static int unsignedIntegerExponentEnd(const Tokens& tokens, int start, long long* value)
+{
+    int number = start;
+    const bool grouped = start < tokens.size() && isGroupStartToken(tokens.at(start));
+    if (grouped)
+        ++number;
+    if (number >= tokens.size() || !tokens.at(number).isNumber())
+        return -1;
+    const QString digits = tokens.at(number).text();
+    if (digits.isEmpty() || digits.size() > 7
+        || !std::all_of(digits.cbegin(), digits.cend(), s_isAsciiDigit))
+    {
+        return -1;
+    }
+    if (grouped && (number + 1 >= tokens.size() || !isGroupEndToken(tokens.at(number + 1))))
+        return -1;
+    *value = digits.toLongLong();
+    return grouped ? number + 1 : number;
+}
+
+// Whether the tokens from first to last are one operand that a power raises
+// as a whole: a number, a name, a call or a group. "2 m", "2·x" and "−x" are
+// not, since a power after them raises only their last factor.
+static bool isSinglePowerBase(const Tokens& tokens, int first, int last)
+{
+    if (first < 0 || first > last || last >= tokens.size())
+        return false;
+    if (first == last)
+        return tokens.at(first).isOperand();
+    const int open = tokens.at(first).isIdentifier() ? first + 1 : first;
+    return open <= last && isGroupStartToken(tokens.at(open))
+        && matchingGroupEndToken(tokens, open) == last;
+}
+
+// Folds nested integer powers, (a^m)^n into a^(m·n), following the scanned
+// structure. Only a single operand can take the merged power: (2·x²)³ is not
+// 2·x⁶ and (−x²)² is not −x⁴. The parentheses of a call, as in sin(x²)³,
+// hold its argument and are never a power base.
+static QString foldNestedIntegerPowersForDisplay(QString text)
+{
+    const QString groupedPower = QString(MathDsl::GroupEnd) + MathDsl::PowOp;
+    while (text.contains(groupedPower)) {
+        const Tokens tokens = scanInterpretedExpression(text);
+        if (!tokens.valid())
+            break;
+
+        bool changed = false;
+        for (int close = 0; close + 2 < tokens.size() && !changed; ++close) {
+            if (!isGroupEndToken(tokens.at(close))
+                || tokens.at(close + 1).asOperator() != Token::Exponentiation)
+            {
+                continue;
+            }
+            long long outerExponent = 0;
+            const int outerEnd = unsignedIntegerExponentEnd(tokens, close + 2, &outerExponent);
+            const int open = matchingGroupStartToken(tokens, close);
+            if (outerEnd < 0 || open < 0 || (open > 0 && tokens.at(open - 1).isIdentifier()))
+                continue;
+
+            // A power chain a^b^c is a^(b^c): its first power splits it.
+            int power = -1;
+            int depth = 0;
+            for (int i = open + 1; i < close && power < 0; ++i) {
+                if (isGroupStartToken(tokens.at(i)))
+                    ++depth;
+                else if (isGroupEndToken(tokens.at(i)))
+                    --depth;
+                else if (depth == 0 && tokens.at(i).asOperator() == Token::Exponentiation)
+                    power = i;
+            }
+            long long innerExponent = 0;
+            if (power < 0
+                || unsignedIntegerExponentEnd(tokens, power + 1, &innerExponent) != close - 1
+                || !isSinglePowerBase(tokens, open + 1, power - 1))
+            {
+                continue;
+            }
+            const long long merged = innerExponent * outerExponent;
+            if (merged > 1000000)
+                continue;
+
+            // A token spans its leading spaces, so "(" ends its token. A number
+            // can also span the spaces after it, which belong to the text
+            // that follows.
+            const Token& openToken = tokens.at(open);
+            const int start = openToken.pos() + openToken.size() - 1;
+            int end = tokens.at(outerEnd).pos() + tokens.at(outerEnd).size();
+            const int baseStart = tokens.at(open + 1).pos();
+            const int baseEnd = tokens.at(power - 1).pos() + tokens.at(power - 1).size();
+            if (start < 0 || end > text.size() || text.at(start) != MathDsl::GroupStart)
+                continue;
+            while (end > start && text.at(end - 1).isSpace())
+                --end;
+            const QString base = text.mid(baseStart, baseEnd - baseStart).trimmed();
+            text.replace(start, end - start, base + MathDsl::PowOp + QString::number(merged));
+            changed = true;
+        }
+        if (!changed)
+            break;
+    }
+    return text;
+}
+
+// A fraction exponent such as "^(1/2)" reads as one number, the way result
+// lines print m^(1/2), so the display keeps it compact.
+bool Evaluator::isNumericFractionExponentDivision(const Tokens& tokens, int index)
+{
+    if (index < 3 || index + 2 >= tokens.size()
+        || !tokens.at(index - 1).isNumber() || !tokens.at(index + 1).isNumber()
+        || !isGroupEndToken(tokens.at(index + 2)))
+    {
+        return false;
+    }
+    int open = index - 2;
+    if (tokens.at(open).asOperator() == Token::Subtraction)
+        --open;
+    return open >= 1 && isGroupStartToken(tokens.at(open))
+        && tokens.at(open - 1).asOperator() == Token::Exponentiation;
+}
+
 static QString renderIntegerPowersAsSuperscriptsForDisplay(
     const QString& expression,
     bool collapseRightAssociativeIntegerPowerChains = false)
@@ -1927,101 +2089,7 @@ static QString renderIntegerPowersAsSuperscriptsForDisplay(
             return true;
         };
 
-        auto parsePositiveIntegerToken = [](const QString& input, int start, long long* valueOut, int* endOut) {
-            int pos = start;
-            bool parenthesized = false;
-            if (pos < input.size() && input.at(pos) == MathDsl::GroupStart) {
-                parenthesized = true;
-                ++pos;
-            }
-            if (pos >= input.size() || !input.at(pos).isDigit())
-                return false;
-            long long value = 0;
-            while (pos < input.size() && input.at(pos).isDigit()) {
-                const int digit = input.at(pos).digitValue();
-                if (value > 1000000)
-                    return false;
-                value = value * 10 + digit;
-                ++pos;
-            }
-            if (parenthesized) {
-                if (pos >= input.size() || input.at(pos) != MathDsl::GroupEnd)
-                    return false;
-                ++pos;
-            }
-            *valueOut = value;
-            *endOut = pos;
-            return true;
-        };
-
-        // Fold nested integer powers: (a^m)^n -> a^(m*n).
-        while (true) {
-            bool changed = false;
-            for (int i = 1; i < text.size(); ++i) {
-                if (text.at(i) != MathDsl::PowOp || text.at(i - 1) != MathDsl::GroupEnd)
-                    continue;
-
-                long long outerExp = 0;
-                int outerEnd = i + 1;
-                if (!parsePositiveIntegerToken(text, i + 1, &outerExp, &outerEnd))
-                    continue;
-
-                int depth = 0;
-                int open = -1;
-                for (int j = i - 1; j >= 0; --j) {
-                    const QChar ch = text.at(j);
-                    if (ch == MathDsl::GroupEnd)
-                        ++depth;
-                    else if (ch == MathDsl::GroupStart) {
-                        --depth;
-                        if (depth == 0) {
-                            open = j;
-                            break;
-                        }
-                    }
-                }
-                if (open < 0)
-                    continue;
-
-                const QString inner = text.mid(open + 1, i - open - 2);
-                int innerDepth = 0;
-                int innerPowPos = -1;
-                for (int j = 0; j < inner.size(); ++j) {
-                    const QChar ch = inner.at(j);
-                    if (ch == MathDsl::GroupStart)
-                        ++innerDepth;
-                    else if (ch == MathDsl::GroupEnd) {
-                        if (innerDepth > 0)
-                            --innerDepth;
-                    } else if (ch == MathDsl::PowOp && innerDepth == 0) {
-                        innerPowPos = j;
-                    }
-                }
-                if (innerPowPos <= 0)
-                    continue;
-
-                long long innerExp = 0;
-                int innerExpEnd = innerPowPos + 1;
-                if (!parsePositiveIntegerToken(inner, innerPowPos + 1, &innerExp, &innerExpEnd))
-                    continue;
-                if (innerExpEnd != inner.size())
-                    continue;
-
-                const QString innerBase = inner.left(innerPowPos);
-                long long mergedExp = 0;
-                if (innerExp != 0 && outerExp > 1000000 / innerExp)
-                    continue;
-                mergedExp = innerExp * outerExp;
-                if (mergedExp > 1000000)
-                    continue;
-
-                text.replace(open, outerEnd - open, innerBase + MathDsl::PowOp + QString::number(mergedExp));
-                changed = true;
-                break;
-            }
-            if (!changed)
-                break;
-        }
+        text = foldNestedIntegerPowersForDisplay(text);
 
         auto parseIntegerExponentToken = [&text, &collapseIntegerExponentChainText](int start, long long* valueOut, int* endOut) {
             int pos = start;
@@ -4890,7 +4958,8 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
         }
 
         if (op == Token::Division) {
-            if (currentUnitBracketContext()) {
+            if (currentUnitBracketContext()
+                || Evaluator::isNumericFractionExponentDivision(tokens, i)) {
                 formatted += MathDsl::DivOp;
             } else {
                 formatted += MathDsl::DivWrap;
@@ -7240,6 +7309,16 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             || (!isRightAssociative && right.precedence == precedence))
         {
             rightText = wrapInParentheses(rightText);
+        }
+        // A quantity is a value with a unit, and binds tighter than products
+        // and signs. A power is different: in "2 m^2" the power belongs to the
+        // unit, and "2^3 m" means 2³ metres. A quantity on either side of a
+        // power therefore keeps its parentheses, as in "(2 m)^2".
+        if (opcodeType == Opcode::Pow) {
+            if (left.rootOpcode == Opcode::Unit && !isWrappedInOuterParentheses(leftText))
+                leftText = wrapInParentheses(leftText);
+            if (right.rootOpcode == Opcode::Unit && !isWrappedInOuterParentheses(rightText))
+                rightText = wrapInParentheses(rightText);
         }
         // In contextual percent expressions, make the additive base explicit:
         // render "1+99+10%" as "(1+99)+10%".

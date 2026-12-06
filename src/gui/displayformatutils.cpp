@@ -255,7 +255,8 @@ QString applyOperatorSpacingForDisplay(const QString& input)
             continue;
         }
 
-        output += (unitBracketDepth > 0 || isUnitCompositeOperator)
+        output += (unitBracketDepth > 0 || isUnitCompositeOperator
+                   || Evaluator::isNumericFractionExponentDivision(tokens, i))
             ? signForUnitOperator(token, originalTokenText)
             : spacingForBinaryOperator(token, originalTokenText);
 

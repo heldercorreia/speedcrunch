@@ -7,6 +7,7 @@
 #include "core/startupdiagnostics.h"
 #include "gui/mathpreviewlayout.h"
 #include "gui/resultlineformatutils.h"
+#include "tests/powergroupingcases.h"
 
 #include <QBuffer>
 #include <QPageSize>
@@ -51,6 +52,7 @@ private slots:
     void history_follows_result_units_setting();
     void both_result_units_add_si_line();
     void history_shows_power_units_in_every_mode();
+    void power_grouping_survives_history_sessions_and_exports();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
@@ -1011,6 +1013,94 @@ void TestDisplayUi::history_shows_power_units_in_every_mode()
     }
     scaling->setChecked(true);
     resultUnitsAction(window, Settings::ResultUnitsBoth)->trigger();
+}
+
+void TestDisplayUi::power_grouping_survives_history_sessions_and_exports()
+{
+    Settings* settings = Settings::instance();
+    settings->simplifyResultExpressions = false;
+    settings->multipleResultLinesEnabled = false;
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QAction* scaling = prefixScalingAction(window);
+    QVERIFY(display && display->session() && scaling);
+    scaling->setChecked(true);
+    resultUnitsAction(window, Settings::ResultUnitsSi)->trigger();
+    for (const char* variable : PowerGroupingCases::variables)
+        QVERIFY(evaluateInWindow(window, QString::fromUtf8(variable)));
+    QStringList calculations;
+    for (const auto& item : PowerGroupingCases::displayCases) {
+        QVERIFY(evaluateInWindow(window, QString::fromUtf8(item.input)));
+        calculations.append(QString::fromUtf8(item.expression) + QLatin1Char('\n')
+                            + QString::fromUtf8(item.result));
+    }
+    const QString text = display->toPlainText();
+    for (const QString& calculation : std::as_const(calculations))
+        QVERIFY2(text.contains(calculation), qPrintable(calculation));
+
+    // A saved session shows the same history when it is loaded again.
+    const Session* session = display->session();
+    QJsonObject saved;
+    session->serialize(saved);
+    Session restored;
+    QVERIFY(restored.deSerialize(saved, false));
+    QCOMPARE(restored.historySize(), session->historySize());
+    for (int i = 0; i < session->historySize(); ++i) {
+        QCOMPARE(restored.historyEntryAtRef(i).interpretedExpr(), session->historyEntryAtRef(i).interpretedExpr());
+        QCOMPARE(restored.historyEntryAtRef(i).renderedLines(), session->historyEntryAtRef(i).renderedLines());
+    }
+    ResultDisplay restoredDisplay;
+    restoredDisplay.setSession(&restored);
+    QCOMPARE(restoredDisplay.toPlainText(), text);
+
+    // Calculated again from the typed expressions, without saved lines, the
+    // history is formatted from the new interpreted expressions.
+    Session replayed;
+    QVERIFY(replayed.replayHistory(restored.historyToList(), 0).success);
+    ResultDisplay replayedDisplay;
+    replayedDisplay.setSession(&replayed);
+    QCOMPARE(replayedDisplay.toPlainText(), text);
+
+    // Session exports typeset the same grouping.
+    const QString latex = restoredDisplay.exportLatex();
+    for (const char* formula : {
+             R"(2\,[\mathrm{kVA}^{2}] / 1\,[\mathrm{kVA}] = 2\,\mathrm{kVA})",
+             R"((2\,[\mathrm{kVA}])^{2} / 1\,[\mathrm{kVA}] = 4\,\mathrm{kVA})",
+             R"((2\,[\mathrm{kVA}])^{-1} = 0.5\,\mathrm{kVA}^{-1})",
+             R"((4\,[\mathrm{m}])^{2} = 16\,\mathrm{m}^{2})",
+             R"((2\,[\mathrm{cm}])^{3} = 8\,\mathrm{cm}^{3})",
+             R"((4\,[\mathrm{m}])^{\frac{1}{2}} = 2\,\mathrm{m}^{\frac{1}{2}})",
+             R"(-(2\,[\mathrm{m}])^{2} = -4\,\mathrm{m}^{2})",
+         }) {
+        QVERIFY2(latex.contains(QString::fromUtf8(formula)), formula);
+    }
+    QVERIFY(!latex.contains(QStringLiteral(R"(2\,[\mathrm{kVA}^{2}] / 1\,[\mathrm{kVA}] = 4)")));
+
+    // In MathML a grouped power base, such as (2 kVA) in (2 kVA)², is a
+    // fenced row. Every group that a power follows in the history has one.
+    int expectedGroupedPowers = 0;
+    for (const auto& item : PowerGroupingCases::displayCases) {
+        const QString expression = QString::fromUtf8(item.expression);
+        for (int i = expression.indexOf(MathDsl::GroupEnd); i >= 0 && i + 1 < expression.size();
+             i = expression.indexOf(MathDsl::GroupEnd, i + 1)) {
+            const QChar next = expression.at(i + 1);
+            if (next == MathDsl::PowOp || next == MathDsl::PowNeg || MathDsl::isSuperscriptDigit(next))
+                ++expectedGroupedPowers;
+        }
+    }
+    const QString mathMl = restoredDisplay.exportMathMl(false);
+    QXmlStreamReader reader(mathMl);
+    int groupedPowers = 0;
+    while (!reader.atEnd()) {
+        if (reader.readNextStartElement() && reader.name() == QLatin1String("msup")
+            && reader.readNextStartElement() && reader.name() == QLatin1String("mrow")
+            && reader.readNextStartElement() && reader.name() == QLatin1String("mo")
+            && reader.readElementText() == QLatin1String("(")) {
+            ++groupedPowers;
+        }
+    }
+    QVERIFY2(!reader.hasError(), qPrintable(reader.errorString()));
+    QCOMPARE(groupedPowers, expectedGroupedPowers);
 }
 
 void TestDisplayUi::numerical_integral_is_marked_and_copied()

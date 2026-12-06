@@ -148,6 +148,9 @@ public:
     static QString formatInterpretedExpressionForDisplay(const QString&);
     static QString formatInterpretedExpressionForDisplay(const QString&, const Evaluator*);
     static QString formatIntegerPowersForDisplay(const QString&);
+    // Whether the division at divisionIndex is a whole numeric fraction
+    // exponent, as in "^(1/2)" or "^(-2/3)", which displays without spaces.
+    static bool isNumericFractionExponentDivision(const Tokens&, int divisionIndex);
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&);
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&, const Evaluator*);
     static bool expressionUsesRandomFunction(const QString&, const Evaluator* = nullptr);

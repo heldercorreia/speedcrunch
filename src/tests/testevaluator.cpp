@@ -5,6 +5,7 @@
 #include "core/evaluator.h"
 #include "core/colorscheme.h"
 #include "core/complexform.h"
+#include "core/mathexport.h"
 #include "core/mathpreviewexpression.h"
 #include "core/numberformatter.h"
 #include "core/settings.h"
@@ -30,6 +31,7 @@
 #include "tests/decimalinputcases.h"
 #include "tests/interpretednumbercases.h"
 #include "tests/functionreferencecases.h"
+#include "tests/powergroupingcases.h"
 
 #include <QApplication>
 #include <QFontMetrics>
@@ -6030,6 +6032,144 @@ void test_unit_expression_powers()
         QString::fromUtf8("c × sqrt(1 − (1 + (1.602 × 10⁻¹⁹[coulomb] × 1[kV])"
                           " / (9.109 × 10⁻³¹[kg] × c²))⁻²)"),
         u8"18727260.54958148079607995581 metre·second⁻¹");
+}
+
+// The history keeps the parentheses around a power base that change what an
+// expression means. Every expression line and simplified line must give the
+// same result when it is read back, and exports must show the same grouping.
+void test_power_grouping_display()
+{
+    const auto failure = [](int line, const QString& what, const QString& result, const QString& expected) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << line << "]\t" << qPrintable(what) << "\t[NEW]" << endl
+             << "\tResult   : " << qPrintable(result) << endl
+             << "\tExpected : " << qPrintable(expected) << endl;
+    };
+    const auto evaluate = [](const QString& expression) {
+        eval->setExpression(eval->autoFix(expression));
+        return eval->evalUpdateAns();
+    };
+    const auto resultText = [](const Quantity& value) {
+        return eval->error().isEmpty() ? NumberFormatter::format(value)
+                                       : QStringLiteral("ERROR: ") + eval->error();
+    };
+    const auto plain = [](QString text) {
+        return text.replace(UnicodeChars::NoBreakSpace, UnicodeChars::Space);
+    };
+    // Reads text from the display back and checks that it gives the result
+    // of the input.
+    const auto checkReadBack = [&](int line, const QString& input, const QString& text,
+                                   const QString& expected) {
+        ++eval_total_tests;
+        const QString result = resultText(evaluate(Evaluator::expandSuperscriptPowers(text)));
+        if (result != expected)
+            failure(line, input + QStringLiteral(" read back from ") + text, result, expected);
+    };
+
+    Settings* settings = Settings::instance();
+    const bool oldSimplify = settings->simplifyResultExpressions;
+    const bool oldMultiple = settings->multipleResultLinesEnabled;
+    settings->simplifyResultExpressions = false;
+    settings->multipleResultLinesEnabled = false;
+    for (const char* variable : PowerGroupingCases::variables)
+        evaluate(QString::fromUtf8(variable));
+
+    for (const auto& item : PowerGroupingCases::displayCases) {
+        ++eval_total_tests;
+        const QString input = QString::fromUtf8(item.input);
+        const QString expected = QString::fromUtf8(item.expression) + QStringLiteral(" | ")
+            + QString::fromUtf8(item.result);
+        const Quantity value = evaluate(input);
+        if (!eval->error().isEmpty()) {
+            failure(__LINE__, input, QStringLiteral("ERROR: ") + eval->error(), expected);
+            continue;
+        }
+        const QString interpreted = eval->interpretedExpression();
+        const QStringList lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+            input, interpreted, value, true, true, eval);
+        const QString shown = plain(lines.join(QStringLiteral(" | ")));
+        if (shown != expected)
+            failure(__LINE__, input, shown, expected);
+
+        const QString original = resultText(value);
+        checkReadBack(__LINE__, input, interpreted, original);
+        checkReadBack(__LINE__, input, lines.value(0), original);
+    }
+
+    settings->simplifyResultExpressions = true;
+    for (const auto& item : PowerGroupingCases::simplifiedCases) {
+        ++eval_total_tests;
+        const QString input = QString::fromUtf8(item.input);
+        const Quantity value = evaluate(input);
+        const QString original = resultText(value);
+        const QString simplified = plain(ResultLineFormatUtils::simplifiedExpressionLineForDisplay(
+            eval->interpretedExpression(), input, true, eval));
+        if (simplified != QString::fromUtf8(item.simplified))
+            failure(__LINE__, input + QStringLiteral(" (simplified)"), simplified,
+                    QString::fromUtf8(item.simplified));
+        if (!simplified.isEmpty())
+            checkReadBack(__LINE__, input, simplified, original);
+    }
+    settings->simplifyResultExpressions = false;
+
+    // Exports typeset the printed calculation. Its expression shows the same
+    // grouping as the Expression Preview of the typed input. In MathML, a
+    // grouped power base is a fenced row, and a unit power has none.
+    const struct {
+        const char* input;
+        const char* latex;
+        bool grouped;
+    } exports[] = {
+        {"2 kVA^2 / 1 kVA", R"(2\,[\mathrm{kVA}^{2}] / 1\,[\mathrm{kVA}] = 2\,\mathrm{kVA})", false},
+        {"(2 kVA)^2 / 1 kVA", R"((2\,[\mathrm{kVA}])^{2} / 1\,[\mathrm{kVA}] = 4\,\mathrm{kVA})", true},
+        {"2 kVA^(-1)", R"(2\,[\mathrm{kVA}^{-1}] = 2\,\mathrm{kVA}^{-1})", false},
+        {"(2 kVA)^(-1)", R"((2\,[\mathrm{kVA}])^{-1} = 0.5\,\mathrm{kVA}^{-1})", true},
+        {"4 m^2", R"(4\,[\mathrm{m}^{2}] = 4\,\mathrm{m}^{2})", false},
+        {"(4 m)^2", R"((4\,[\mathrm{m}])^{2} = 16\,\mathrm{m}^{2})", true},
+        {"2 cm^3", R"(2\,[\mathrm{cm}^{3}] = 2\,\mathrm{cm}^{3})", false},
+        {"(2 cm)^3", R"((2\,[\mathrm{cm}])^{3} = 8\,\mathrm{cm}^{3})", true},
+        {"4 m^(1/2)", R"(4\,\left[ \mathrm{m}^{\frac{1}{2}} \right] = 4\,\mathrm{m}^{\frac{1}{2}})", false},
+        {"(4 m)^(1/2)", R"((4\,[\mathrm{m}])^{\frac{1}{2}} = 2\,\mathrm{m}^{\frac{1}{2}})", true},
+        {"(2 m)^0", R"((2\,[\mathrm{m}])^{0} = 1)", true},
+        {"2 m^0", R"(2\,[\mathrm{m}^{0}] = 2)", false},
+        {"((2 m)^2)^3", R"(((2\,[\mathrm{m}])^{2})^{3} = 64\,\mathrm{m}^{6})", true},
+        {"(2 m^2)^3", R"((2\,[\mathrm{m}^{2}])^{3} = 8\,\mathrm{m}^{6})", true},
+        {"-(2 m)^2", R"(-(2\,[\mathrm{m}])^{2} = -4\,\mathrm{m}^{2})", true},
+        {"-2 m^2", R"(-2\,[\mathrm{m}^{2}] = -2\,\mathrm{m}^{2})", false},
+        {"(2[m])^2", R"((2\,[\mathrm{m}])^{2} = 4\,\mathrm{m}^{2})", true},
+        {"(2 m s)^2", R"((2\,[\mathrm{m} \cdot \mathrm{s}])^{2} = 4\,\mathrm{m}^{2} \cdot \mathrm{s}^{2})", true},
+        {"sqrt((4 m)^2)", R"(\sqrt{(4\,[\mathrm{m}])^{2}} = 4\,\mathrm{m})", true},
+    };
+    const QString fence = QStringLiteral(R"(<mo fence="true" stretchy="true">(</mo>)");
+    for (const auto& item : exports) {
+        ++eval_total_tests;
+        const QString input = QString::fromUtf8(item.input);
+        const Quantity value = evaluate(input);
+        const QStringList lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+            input, eval->interpretedExpression(), value, true, true, eval);
+        const QString latex = MathExport::calculationLatex(lines, *eval);
+        const QString expected = QString::fromUtf8(item.latex);
+        if (latex != expected)
+            failure(__LINE__, input + QStringLiteral(" (LaTeX)"), latex, expected);
+
+        ++eval_total_tests;
+        const QString preview = MathExport::expressionLatex({input}, *eval);
+        const QString printedExpression = latex.section(QStringLiteral(" = "), 0, 0);
+        if (preview != printedExpression)
+            failure(__LINE__, input + QStringLiteral(" (Expression Preview)"), preview, printedExpression);
+
+        ++eval_total_tests;
+        const QString mathMl = MathExport::calculationMathMl(lines, *eval);
+        if (mathMl.contains(fence) != item.grouped)
+            failure(__LINE__, input + QStringLiteral(" (MathML)"), mathMl,
+                    item.grouped ? QStringLiteral("a fenced power base") : QStringLiteral("no fence"));
+    }
+
+    for (const char* name : {"x", "y"})
+        eval->unsetVariable(QString::fromLatin1(name));
+    settings->simplifyResultExpressions = oldSimplify;
+    settings->multipleResultLinesEnabled = oldMultiple;
 }
 
 void test_percent_operator()
@@ -17821,6 +17961,7 @@ int main(int argc, char* argv[])
     test_unit_registry_prefix_values_and_display_units();
     test_unit_lookup_angle_changes_and_caller_isolation();
     test_unit_expression_powers();
+    test_power_grouping_display();
     test_percent_operator();
     test_bitwise_complement_operator();
 
