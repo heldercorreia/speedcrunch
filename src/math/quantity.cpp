@@ -136,6 +136,14 @@ bool hasNonZeroDimension(const QMap<UnitQuantity, Rational>& dimension)
     return false;
 }
 
+// The named-unit caches below hold only what depends on their keys: a unit
+// name, or a dimension with the unit notation. Built-in units never change
+// while SpeedCrunch runs, user units never reach these lookups (they make a
+// typed unit unsupported first), and explicit targets and kept names are
+// handled before. Each cache is cleared when it grows past its limit, so
+// many different dimensions cannot use much memory.
+constexpr int NamedUnitCacheLimit = 1024;
+
 // The factors of a unit name used for calculations, read once per name.
 bool cachedFactorsForUnitName(const QString& name, UnitFactorList* factors)
 {
@@ -153,6 +161,8 @@ bool cachedFactorsForUnitName(const QString& name, UnitFactorList* factors)
     UnitFactorList parsed;
     const bool ok = TypedUnits::factorsForUnitName(name, &parsed);
     const QMutexLocker locker(&mutex);
+    if (cache.size() >= NamedUnitCacheLimit)
+        cache.clear();
     cache.insert(name, ok ? std::optional<UnitFactorList>(parsed) : std::nullopt);
     if (ok)
         *factors = parsed;
@@ -199,6 +209,8 @@ bool shownSiFactors(const Quantity& q, const QMap<UnitQuantity, Rational>& dimen
         Units::findUnit(probe, false);
         name = probe.unitName();
         const QMutexLocker locker(&mutex);
+        if (names.size() >= NamedUnitCacheLimit)
+            names.clear();
         names.insert(Key(style, key), name);
     }
     return cachedFactorsForUnitName(name, factors);
