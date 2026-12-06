@@ -220,6 +220,8 @@ private slots:
     void dialog_lists_sections_and_tabs();
     void labels_use_sentence_case();
     void current_window_hints_are_readable_and_announced();
+    void behavior_options_explain_themselves();
+    void number_format_comes_before_angle_mode();
     void changes_wait_for_apply_and_cancel_drops_them();
     void ok_applies_shared_settings_to_all_windows();
     void number_format_is_shared_and_refreshes_all_input_panes();
@@ -405,6 +407,45 @@ void TestSettingsDialogUi::current_window_hints_are_readable_and_announced()
     QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
     QVERIFY(angle);
     QCOMPARE(angle->accessibleDescription(), hints.constFirst()->toolTip());
+}
+
+void TestSettingsDialogUi::behavior_options_explain_themselves()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    QStringList toolTips;
+    for (const QString& text : {QStringLiteral("Show live result preview"),
+                                QStringLiteral("Simplify displayed expressions"),
+                                QStringLiteral("Copy new results automatically"),
+                                QStringLiteral("Skip clear history confirmation")}) {
+        QCheckBox* check = checkBoxWithText(dialog, text);
+        QVERIFY2(check, qPrintable(text));
+        QVERIFY2(!check->toolTip().isEmpty(), qPrintable(text));
+        QVERIFY2(check->toolTip() != text, qPrintable(text));
+        QVERIFY2(!toolTips.contains(check->toolTip()), qPrintable(text));
+        toolTips.append(check->toolTip());
+    }
+}
+
+void TestSettingsDialogUi::number_format_comes_before_angle_mode()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    auto* sections = dialog->findChild<QListWidget*>(QStringLiteral("SettingsSections"));
+    QVERIFY(sections);
+    const auto matches = sections->findItems(QStringLiteral("Numbers & Angles"), Qt::MatchExactly);
+    QCOMPARE(matches.size(), 1);
+    sections->setCurrentItem(matches.constFirst());
+    QComboBox* numberFormat = comboForLabel(dialog, QStringLiteral("Number format"));
+    QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
+    QVERIFY(numberFormat && angle && numberFormat->isVisible() && angle->isVisible());
+    QVERIFY(numberFormat->mapTo(dialog, QPoint()).y() < angle->mapTo(dialog, QPoint()).y());
 }
 
 void TestSettingsDialogUi::changes_wait_for_apply_and_cancel_drops_them()

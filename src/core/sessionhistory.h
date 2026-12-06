@@ -46,6 +46,10 @@ struct EvaluationContext
     // Whether the stored lines were rendered without trailing zeroes. Also a
     // display setting that is never applied. Older entries have false.
     bool removeTrailingZeroes = false;
+    // Whether the stored lines were rendered with simplified expressions.
+    // Also a display setting that is never applied. Older entries have true,
+    // the default setting.
+    bool simplifyExpressions = true;
 
     static EvaluationContext fromSettings(const Settings& settings);
     void serialize(QJsonObject& json) const;

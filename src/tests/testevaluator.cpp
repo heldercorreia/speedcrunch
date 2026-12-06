@@ -17231,6 +17231,9 @@ void test_random_result_simplification()
     const QString result = QStringLiteral("= 92");
     EvaluationContext context;
     context.extras.append({'e', -1, ComplexForm::Default});
+    // The context matches the current display settings, so the lines are
+    // shown as saved and not rendered again.
+    context.simplifyExpressions = settings->simplifyResultExpressions;
     const QStringList expectedLines = {expression, result, QStringLiteral("= 9.2e1")};
     QStringList savedLines = expectedLines;
     savedLines.insert(1, QStringLiteral("= 5 · randint(23)"));

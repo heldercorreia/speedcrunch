@@ -4720,9 +4720,18 @@ void MainWindow::setSkipClearSessionConfirmationEnabled(bool enabled)
 void MainWindow::setSimplifyResultExpressionsEnabled(bool b)
 {
     m_settings->simplifyResultExpressions = b;
-    emit historyChanged();
-    if (m_workspace->activeEditor != nullptr)
-        m_workspace->activeEditor->refreshAutoCalc();
+    QList<QPointer<MainWindow>> windows = allMainWindows();
+    if (!windows.contains(QPointer<MainWindow>(this)))
+        windows.append(QPointer<MainWindow>(this));
+    for (const QPointer<MainWindow>& window : windows) {
+        if (!window)
+            continue;
+        const QSignalBlocker blocker(window->m_controls->actions.settingsBehaviorSimplifyResultExpressions);
+        window->m_controls->actions.settingsBehaviorSimplifyResultExpressions->setChecked(b);
+    }
+    // Every window shows its stored results again. Other sessions show them
+    // again when they open, as each entry knows how its lines were rendered.
+    rerenderHistoryInAllWindows();
 }
 
 void MainWindow::setHoverHighlightResultsEnabled(bool b)

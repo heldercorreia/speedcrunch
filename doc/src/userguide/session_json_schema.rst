@@ -186,6 +186,9 @@ Schema
            },
            "rtz": {
              "type": "boolean"
+           },
+           "smp": {
+             "type": "boolean"
            }
          }
        },
@@ -515,6 +518,11 @@ Notes
   (rounding mode) and ``uxp`` (unit notation), it only changes how results
   look: when it differs from the current setting, SpeedCrunch shows the stored
   result again with the current setting, and the saved lines do not change.
+* ``smp`` in an evaluation context is ``false`` when the saved lines were
+  rendered without simplified expressions; it is left out otherwise, and a
+  missing value means ``true``. Like ``rtz``, it only changes how results look:
+  when it differs from the current setting, SpeedCrunch shows the stored result
+  again with the current setting, and the saved lines do not change.
 * ``variables``, ``functions``, and ``units`` store session-local user
   definitions. Definitions from global startup user definitions are stored in
   ``globals`` instead.

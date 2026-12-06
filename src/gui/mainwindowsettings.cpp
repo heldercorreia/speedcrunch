@@ -437,7 +437,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
 
     // Both settings change how numbers are read and written.
     const QString numbersTitle = tr("Numbers & Angles");
-    const Page numbersPage{numbersTitle, {angle, numberFormat}};
+    const Page numbersPage{numbersTitle, {numberFormat, angle}};
 
     // User definitions
 
@@ -543,16 +543,27 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                m_controls->actionGroups.imaginaryUnit->actions(),
                [this]() { return m_settings->imaginaryUnit == 'j' ? 1 : 0; })
     }};
-    const Page behaviorPage{tr("Behavior"), {
-        toggle(m_controls->actions.settingsBehaviorPartialResults, &Settings::autoCalc,
-               tr("Show live result preview")),
-        toggle(m_controls->actions.settingsBehaviorSimplifyResultExpressions, &Settings::simplifyResultExpressions,
-               tr("Simplify displayed expressions")),
-        toggle(m_controls->actions.settingsBehaviorAutoResultToClipboard, &Settings::autoResultToClipboard,
-               tr("Copy new results automatically")),
-        toggle(m_controls->actions.settingsSkipClearSessionConfirmation, &Settings::skipClearSessionConfirmation,
-               tr("Skip clear history confirmation"))
-    }};
+    Option livePreview = toggle(m_controls->actions.settingsBehaviorPartialResults, &Settings::autoCalc,
+                                tr("Show live result preview"));
+    livePreview.toolTip = tr("Show the result of the expression while you type it, "
+                             "before you press Enter.");
+    Option simplifyExpressions = toggle(m_controls->actions.settingsBehaviorSimplifyResultExpressions,
+                                        &Settings::simplifyResultExpressions,
+                                        tr("Simplify displayed expressions"));
+    simplifyExpressions.toolTip = tr("Show a simpler form of each expression below it, "
+                                     "so 3*y - y also shows as 2·y. It changes the whole history, "
+                                     "never a value.");
+    Option copyResults = toggle(m_controls->actions.settingsBehaviorAutoResultToClipboard,
+                                &Settings::autoResultToClipboard,
+                                tr("Copy new results automatically"));
+    copyResults.toolTip = tr("Put each new result on the clipboard as soon as it is calculated.");
+    Option skipClearConfirmation = toggle(m_controls->actions.settingsSkipClearSessionConfirmation,
+                                          &Settings::skipClearSessionConfirmation,
+                                          tr("Skip clear history confirmation"));
+    skipClearConfirmation.toolTip = tr("Clear the history at once, without asking first. "
+                                       "A cleared history cannot be restored.");
+    const Page behaviorPage{tr("Behavior"),
+                            {livePreview, simplifyExpressions, copyResults, skipClearConfirmation}};
 
     // Editing
 

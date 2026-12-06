@@ -131,6 +131,7 @@ EvaluationContext mainContext(const Settings& settings)
     ctx.prefixScaling = settings.autoScaleUnitPrefixes ? 'y' : 'n';
     ctx.resultUnits = settings.resultUnits;
     ctx.removeTrailingZeroes = settings.removeTrailingZeroes;
+    ctx.simplifyExpressions = settings.simplifyResultExpressions;
     return ctx;
 }
 
@@ -272,6 +273,8 @@ void EvaluationContext::serialize(QJsonObject& json) const
         json[QLatin1String(SessionJsonKeys::EvaluationContext::ResultUnits)] = QString(QChar(resultUnits));
     if (removeTrailingZeroes)
         json[QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)] = true;
+    if (!simplifyExpressions)
+        json[QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)] = false;
 }
 
 void EvaluationContext::deSerialize(const QJsonObject& json)
@@ -324,6 +327,8 @@ void EvaluationContext::deSerialize(const QJsonObject& json)
         ? resultUnitsText.at(0).toLatin1() : 0;
     removeTrailingZeroes = json.value(
         QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)).toBool(false);
+    simplifyExpressions = json.value(
+        QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)).toBool(true);
 }
 
 

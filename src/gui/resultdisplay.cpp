@@ -450,8 +450,8 @@ bool isSimplifiedExpressionRenderLine(const QStringList& renderedLines, int line
 }
 
 // The stored lines of an entry show the display settings of their time:
-// rounding mode, unit notation, trailing zeroes, automatic SI prefixes and
-// result units. When those differ from now, or are unknown (entries from
+// rounding mode, unit notation, trailing zeroes, simplified expressions,
+// automatic SI prefixes and result units. When those differ from now, or are unknown (entries from
 // older versions), the result lines are rendered again from the stored
 // quantity under the entry's own evaluation context with the current display
 // settings. Nothing is evaluated again and the stored entry does not change;
@@ -468,10 +468,12 @@ QStringList storedOrCurrentHistoryLines(const HistoryEntry& entry, const Evaluat
     const char round = runtimeResultRoundingMode();
     const char unitExp = runtimeUnitNegativeExponentStyle();
     const bool removeTrailingZeroes = settings->removeTrailingZeroes;
+    const bool simplifyExpressions = settings->simplifyResultExpressions;
     const char prefixScaling = runtimeAutoScaleUnitPrefixes() ? 'y' : 'n';
     const char resultUnits = runtimeResultUnits();
     const EvaluationContext& ctx = entry.contextRef();
-    bool differs = ctx.round != round || ctx.removeTrailingZeroes != removeTrailingZeroes;
+    bool differs = ctx.round != round || ctx.removeTrailingZeroes != removeTrailingZeroes
+        || ctx.simplifyExpressions != simplifyExpressions;
     // The unit settings only change results with units.
     if (result.hasUnit() || !result.isDimensionless()) {
         differs = differs || ctx.unitExp != unitExp || ctx.prefixScaling != prefixScaling
@@ -482,7 +484,8 @@ QStringList storedOrCurrentHistoryLines(const HistoryEntry& entry, const Evaluat
 
     // Every setting is a 7-bit character or a flag, so the key is unique.
     const int key = (int(round) << 16) | (int(unitExp) << 8) | int(resultUnits)
-        | (prefixScaling == 'y' ? 1 << 24 : 0) | (removeTrailingZeroes ? 1 << 25 : 0);
+        | (prefixScaling == 'y' ? 1 << 24 : 0) | (removeTrailingZeroes ? 1 << 25 : 0)
+        | (simplifyExpressions ? 1 << 26 : 0);
     QStringList lines;
     if (entry.cachedDisplayLines(key, &lines))
         return lines;

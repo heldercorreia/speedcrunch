@@ -53,6 +53,7 @@ private slots:
     void both_result_units_add_si_line();
     void history_shows_power_units_in_every_mode();
     void history_follows_rounding_notation_and_trailing_zeroes();
+    void history_follows_simplify_expressions_setting();
     void power_grouping_survives_history_sessions_and_exports();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
@@ -1149,6 +1150,97 @@ void TestDisplayUi::history_follows_rounding_notation_and_trailing_zeroes()
     QVERIFY(restoredDisplay.toPlainText().contains(approximateLine("2.34")));
 
     halfAway->trigger();
+}
+
+void TestDisplayUi::history_follows_simplify_expressions_setting()
+{
+    Settings* settings = Settings::instance();
+    settings->resultFormat = 'f';
+    settings->resultPrecision = 2;
+    settings->multipleResultLinesEnabled = false;
+    MainWindow first;
+    MainWindow second;
+    ResultDisplay* display = first.findChild<ResultDisplay*>();
+    ResultDisplay* secondDisplay = second.findChild<ResultDisplay*>();
+    QAction* simplify = keyBindingAction(first, "settingsBehaviorSimplifyResultExpressions");
+    QAction* secondSimplify = keyBindingAction(second, "settingsBehaviorSimplifyResultExpressions");
+    QVERIFY(display && display->session() && secondDisplay && simplify && secondSimplify);
+    simplify->setChecked(true);
+    QVERIFY(settings->simplifyResultExpressions);
+
+    const auto shown = [](const ResultDisplay* view) {
+        return view->toPlainText().replace(QChar(0x00a0), QLatin1Char(' '))
+            .replace(QChar(0x202f), QLatin1Char(' '));
+    };
+    const QString simplifiedLine = QStringLiteral("y − 0.5");
+    const Session* session = display->session();
+    const int index = session->historySize();
+    QVERIFY(evaluateInWindow(first, QStringLiteral("y = 5")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("3*y - 1/2 - y")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("2 + 3")));
+    QVERIFY(evaluateInWindow(second, QStringLiteral("z = 4")));
+    QVERIFY(evaluateInWindow(second, QStringLiteral("z + z - 1/2")));
+    QCOMPARE(session->historySize(), index + 3);
+    const QStringList storedLines = session->historyEntryAtRef(index + 1).renderedLines();
+    QVERIFY2(shown(display).contains(simplifiedLine), qPrintable(shown(display)));
+    QVERIFY2(shown(secondDisplay).contains(QStringLiteral("z − 0.5")), qPrintable(shown(secondDisplay)));
+    QVERIFY(shown(display).contains(QStringLiteral("9.50")));
+
+    // Turning it off removes the simplified lines of every stored result, in
+    // every window, and keeps the results.
+    simplify->setChecked(false);
+    QVERIFY(!settings->simplifyResultExpressions);
+    QVERIFY(!secondSimplify->isChecked());
+    QVERIFY2(!shown(display).contains(simplifiedLine), qPrintable(shown(display)));
+    QVERIFY(!shown(secondDisplay).contains(QStringLiteral("z − 0.5")));
+    QVERIFY(shown(display).contains(QStringLiteral("9.50")));
+    QVERIFY(shown(display).contains(QStringLiteral("5.00")));
+    QVERIFY(shown(secondDisplay).contains(QStringLiteral("7.50")));
+
+    // Nothing stored changed and nothing was evaluated again.
+    QCOMPARE(session->historySize(), index + 3);
+    QCOMPARE(session->historyEntryAtRef(index + 1).renderedLines(), storedLines);
+    QVERIFY(session->historyEntryAtRef(index + 1).contextRef().simplifyExpressions);
+
+    // A result calculated while it is off gains its simplified line when it
+    // is turned on again, and so do the older ones.
+    QVERIFY(evaluateInWindow(first, QStringLiteral("4*y - 1/4 - 2*y")));
+    QVERIFY(!session->historyEntryAtRef(index + 3).contextRef().simplifyExpressions);
+    QVERIFY(!shown(display).contains(QStringLiteral("y − 0.25")));
+    secondSimplify->setChecked(true);
+    QVERIFY(settings->simplifyResultExpressions);
+    QVERIFY(simplify->isChecked());
+    QVERIFY2(shown(display).contains(simplifiedLine), qPrintable(shown(display)));
+    QVERIFY2(shown(display).contains(QStringLiteral("y − 0.25")), qPrintable(shown(display)));
+    QVERIFY(shown(secondDisplay).contains(QStringLiteral("z − 0.5")));
+
+    // A saved session records the setting only when it was off.
+    QJsonObject saved;
+    session->serialize(saved);
+    const QJsonArray history = saved.value(QLatin1String(SessionJsonKeys::History)).toArray();
+    const auto savedContext = [&history](int i) {
+        return history.at(i).toObject().value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
+    };
+    QVERIFY(!savedContext(index + 1).contains(QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)));
+    QCOMPARE(savedContext(index + 3).value(
+        QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)), QJsonValue(false));
+
+    // Another session follows the current setting when it is shown.
+    simplify->setChecked(false);
+    Session restored;
+    QVERIFY(restored.deSerialize(saved, false));
+    QVERIFY(restored.historyEntryAtRef(index + 1).contextRef().simplifyExpressions);
+    QVERIFY(!restored.historyEntryAtRef(index + 3).contextRef().simplifyExpressions);
+    MenuTestResultDisplay restoredDisplay;
+    restoredDisplay.resize(640, 600);
+    restoredDisplay.setSession(&restored);
+    restoredDisplay.refresh();
+    QVERIFY2(!shown(&restoredDisplay).contains(simplifiedLine), qPrintable(shown(&restoredDisplay)));
+    QVERIFY(shown(&restoredDisplay).contains(QStringLiteral("9.50")));
+    simplify->setChecked(true);
+    restoredDisplay.rerenderHistory();
+    QVERIFY(shown(&restoredDisplay).contains(simplifiedLine));
+    QVERIFY(shown(&restoredDisplay).contains(QStringLiteral("y − 0.25")));
 }
 
 void TestDisplayUi::power_grouping_survives_history_sessions_and_exports()

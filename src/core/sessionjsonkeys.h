@@ -293,6 +293,9 @@ inline constexpr const char* ResultUnits = "rus";
 // Whether trailing zeroes were removed when the lines were rendered. Left
 // out when false.
 inline constexpr const char* RemoveTrailingZeroes = "rtz";
+// Whether expressions were simplified when the lines were rendered. Left out
+// when true.
+inline constexpr const char* SimplifyExpressions = "smp";
 
 namespace Line {
 inline constexpr const char* Notation = "ntn";
