@@ -2513,6 +2513,23 @@ HNumber HMath::parse_str(const char* str_in, const char** str_out) {
     return x;
 }
 
+QString HMath::formatAllDigits(const HNumber& hn)
+{
+    // Room for the longest significand, a sign, a point and an exponent.
+    char buffer[MAXDIGITS + 48];
+    const int length = float_getscientific(buffer, int(sizeof buffer), &hn.d->fnum);
+    return length < 0 ? QStringLiteral("NaN") : QString::fromLatin1(buffer, length);
+}
+
+HNumber HMath::parseAllDigits(const QString& text)
+{
+    HNumber result;
+    const QByteArray latin1 = text.toLatin1();
+    float_setscientific(&result.d->fnum, latin1.constData(), int(latin1.size()));
+    float_geterror();
+    return result;
+}
+
 bool HNumber::isNearZero() const
 {
     return float_iszero(&(d->fnum)) || float_getexponent(&(d->fnum)) <= -80;

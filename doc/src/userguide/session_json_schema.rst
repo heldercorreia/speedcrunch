@@ -339,6 +339,12 @@ Schema
            "symbolic": {
              "type": "string"
            },
+           "val_digits": {
+             "type": "string"
+           },
+           "val_imag_digits": {
+             "type": "string"
+           },
            "exact_expression": {
              "type": "string"
            },
@@ -451,6 +457,12 @@ Notes
 * ``history`` stores saved calculations. The compact field names preserve the
   existing session file format: for example ``xpr`` is the expression, ``rst``
   is the result quantity, and ``ctx`` is the evaluation context.
+* ``val`` in a quantity stores its value with a fixed number of decimals.
+  When that loses digits, as for 3 km/h in m/s or for a very small number,
+  ``val_digits`` stores every digit of the value in scientific form, such as
+  ``8.3333e-1``, and ``val_imag_digits`` the imaginary part when it is not
+  zero. SpeedCrunch then reads the value from these keys, so it shows the
+  same results again. A reader that does not know them reads ``val``.
 * ``unit_explicit`` in a quantity is ``true`` when its unit came from an
   explicit conversion target such as ``-> W``. SpeedCrunch then shows that
   unit as written. Quantities saved by older versions have no

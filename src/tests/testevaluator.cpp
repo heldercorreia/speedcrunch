@@ -3818,6 +3818,28 @@ void test_units_result_units_both_lines()
     // SI and As typed show one form only.
     check(__LINE__, "23324 km / h", Settings::ResultUnitsSi, u8"≈ 6478.88888888888888888889 m·s⁻¹");
     check(__LINE__, "23324 km / h", Settings::ResultUnitsTyped, u8"= 23324 km·h⁻¹");
+    // The typed form stays exact when the SI form is a repeating decimal, also
+    // for a result read back from a session file.
+    check(__LINE__, "3 km / h", Settings::ResultUnitsTyped, u8"= 3 km·h⁻¹");
+    check(__LINE__, "3 km / h", both, u8"= 3 km·h⁻¹ | ≈ 0.83333333333333333333 m·s⁻¹");
+    {
+        eval->setExpression(QStringLiteral("3 km / h"));
+        QJsonObject json;
+        eval->evalUpdateAns().serialize(json);
+        const Quantity loaded = Quantity::deSerialize(json);
+        setRuntimeResultUnits(Settings::ResultUnitsTyped);
+        QString result = ResultLineFormatUtils::formatResultLinesForDisplay(
+            QStringLiteral("3 km / h"), QString(), loaded, false, true, eval).join(QStringLiteral(" | "));
+        result.replace(QChar(0x00A0), QLatin1Char(' '));
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        ++eval_total_tests;
+        if (result != QString::fromUtf8(u8"= 3 km·h⁻¹")) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t3 km / h (As typed, loaded)\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl;
+        }
+    }
 
     // Extra result lines use the primary form with their own notation.
     settings->multipleResultLinesEnabled = true;

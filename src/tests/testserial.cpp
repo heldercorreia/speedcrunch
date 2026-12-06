@@ -133,6 +133,28 @@ void check_deser_typed(const char* file, int line, const char* msg, const char* 
     DisplayErrorOnMismatch(file, line, msg, typedSummary(q), expected, ser_failed_tests, ser_new_failed_tests, issue);
 }
 
+// Every digit of a saved quantity's value reads back unchanged. The result
+// tells if val_digits was needed and what the value then shows.
+#define CHECK_ROUND_TRIP_QUANTITY(x,y) check_round_trip_quantity(__FILE__, __LINE__, #x, x, y)
+void check_round_trip_quantity(const char* file, int line, const char* msg, const Quantity& src,
+                               const char* expected, int issue = 0)
+{
+    QJsonObject obj;
+    src.serialize(obj);
+    const Quantity dest = Quantity::deSerialize(QJsonDocument(obj).object());
+    const CNumber before = src.numericValue();
+    const CNumber after = dest.numericValue();
+    const bool same = HMath::formatAllDigits(before.real) == HMath::formatAllDigits(after.real)
+        && HMath::formatAllDigits(before.imag) == HMath::formatAllDigits(after.imag);
+    bool approximate = false;
+    const string result = string(same ? "same" : "changed")
+        + (obj.contains(QLatin1String("val_digits")) ? " digits " : " val ")
+        + DMath::format(dest, Format::General(), &approximate).toStdString()
+        + (approximate ? " ~" : " =");
+    ++ser_total_tests;
+    DisplayErrorOnMismatch(file, line, msg, result, expected, ser_failed_tests, ser_new_failed_tests, issue);
+}
+
 int main(int, char**)
 {
     // The display strings below describe SI results.
@@ -249,6 +271,39 @@ int main(int, char**)
     CHECK_SER_DESER_HNUMBER(HNumber("3"), "3.00000000000000000000000000000000000000000000000000");
     CHECK_SER_DESER_CNUMBER(CNumber("3"), "3.00000000000000000000000000000000000000000000000000");
     CHECK_SER_DESER_CNUMBER(CNumber("3+1j"), "3.00000000000000000000000000000000000000000000000000+1.00000000000000000000000000000000000000000000000000j");
+
+    /* All digits of a value: val has a fixed number of decimals, so a value
+       that needs more is also saved with val_digits and reads back exactly. */
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber("0")), "same val 0 =");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber("3")), "same val 3 =");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber("-2.5")), "same val -2.5 =");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber("1e-78")), "same val 1e-78 =");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(HNumber("3000") / HNumber("3600")), "same digits 0.83333333333333333333 ~");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(HNumber("-2") / HNumber("3")), "same digits -0.66666666666666666667 ~");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(HNumber("1e100") / HNumber("3")), "same digits 3.33333333333333333333e99 ~");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber("1.2345e-80")), "same digits 1.2345e-80 =");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber("-1e-400")), "same digits -1e-400 =");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber(HNumber("1") / HNumber("3"), HNumber("2") / HNumber("3"))),
+                              "same digits 0.33333333333333333333+0.66666666666666666667j ~");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber(HNumber("2"), HNumber("1e-90"))), "same digits 2 ~");
+    CHECK_ROUND_TRIP_QUANTITY(Quantity(CNumber(HNumber("1") / HNumber("7"), HNumber("0"))),
+                              "same digits 0.14285714285714285714 ~");
+    // A typed unit shows the value exactly again after loading, as 3 km/h.
+    {
+        Quantity speed = Quantity(CNumber("3000")) * Units::metre() / (Quantity(CNumber("3600")) * Units::second());
+        speed.setTypedUnit({UnitFactor{UnitId::Metre, PrefixId::Kilo, 1}, UnitFactor{UnitId::Hour, PrefixId::Unknown, -1}});
+        setRuntimeResultUnits(Settings::ResultUnitsTyped);
+        CHECK_ROUND_TRIP_QUANTITY(speed, "same digits 3 km·h⁻¹ =");
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+    }
+    // Files without val_digits read val, and val_digits that is not valid is
+    // ignored.
+    CHECK_DESER_QUANTITY("{\"val\":\"0.5\"}", "0.5");
+    CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":\"2.5e-1\"}", "0.25");
+    CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":\"x\"}", "0.5");
+    CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":2}", "0.5");
+    CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":\"2.5e-1\",\"val_imag_digits\":\"x\"}", "0.5");
+    CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":\"2.5e-1\",\"val_imag_digits\":\"-1.e0\"}", "0.25-1j");
 
 
     /* Output test satistics */

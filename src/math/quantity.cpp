@@ -1923,9 +1923,23 @@ void Quantity::serialize(QJsonObject& json) const
         return;
     }
 
-    json["val"] = CMath::format(
+    const QString value = CMath::format(
         m_numericValue,
         CNumber::Format::Fixed() + CNumber::Format::Precision(DECPRECISION));
+    json["val"] = value;
+    // val has a fixed number of decimals, so it can lose digits, as for 3 km/h
+    // or a very small number. Then every digit is saved too, so the value
+    // reads back the same and shows the same results again.
+    if (!isSymbolic()) {
+        const CNumber readBack(QString(value).replace(QLatin1Char(','), QLatin1Char('.')).toLatin1().constData());
+        if (HMath::formatAllDigits(readBack.real) != HMath::formatAllDigits(m_numericValue.real)
+            || HMath::formatAllDigits(readBack.imag) != HMath::formatAllDigits(m_numericValue.imag))
+        {
+            json["val_digits"] = HMath::formatAllDigits(m_numericValue.real);
+            if (!m_numericValue.imag.isZero())
+                json["val_imag_digits"] = HMath::formatAllDigits(m_numericValue.imag);
+        }
+    }
     if (isSymbolic())
         json["symbolic"] = m_symbolicExpression;
     if (!m_exactExpression.isEmpty())
@@ -1996,6 +2010,16 @@ Quantity Quantity::deSerialize(const QJsonObject& json)
         QString str = json[QLatin1String("val")].toString();
         str.replace(QLatin1Char(','), QLatin1Char('.'));
         result.m_numericValue = CNumber(str.toLatin1().constData());
+        // Every digit of the value, when val lost some.
+        const QJsonValue digits = json.value(QLatin1String("val_digits"));
+        if (digits.isString()) {
+            const QJsonValue imagDigits = json.value(QLatin1String("val_imag_digits"));
+            const HNumber real = HMath::parseAllDigits(digits.toString());
+            const HNumber imag = imagDigits.isString() ? HMath::parseAllDigits(imagDigits.toString())
+                                                       : HNumber(0);
+            if (!real.isNan() && !imag.isNan())
+                result.m_numericValue = CNumber(real, imag);
+        }
     }
     result.stripUnits();
     if (json.contains(QLatin1String("unit"))) {

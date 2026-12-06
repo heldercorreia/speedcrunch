@@ -154,8 +154,13 @@ public:
     // The value that format() shows, with the same precision and rounding
     // mode, so callers can tell if a displayed number rounds up to a limit.
     static HNumber roundForDisplay(const HNumber&, HNumber::Format);
+    // Every digit of the number in scientific form, such as 8.25e-1, so that
+    // parseAllDigits() gives back exactly the same number. NaN gives "NaN".
+    static QString formatAllDigits(const HNumber&);
     // PARSING
     static HNumber parse_str(const char*, const char** out);
+    // Reads the text of formatAllDigits(). Other text gives NaN.
+    static HNumber parseAllDigits(const QString&);
     // CONSTANTS
     static HNumber e();
     static HNumber phi();
