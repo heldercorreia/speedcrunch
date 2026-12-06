@@ -143,8 +143,15 @@ do not change.
   1[kHz]`` is ``1.001 kHz``. Use an explicit conversion, such as ``1[var] ->
   [W]`` or ``1[kVA] -> [kvar]``, to change from one to another.
 * Automatic SI prefixes apply as for other units: ``2500[mAh]`` shows as
-  ``2.5 Ah`` and ``1000[VA]`` as ``1 kVA``. Results in ``kWh`` keep that
-  unit.
+  ``2.5 Ah``, ``1500[Wh]`` as ``1.5 kWh`` and ``1000[VA]`` as ``1 kVA``.
+* ``kWh`` is the one exception: it is a unit of its own and never takes
+  another prefix automatically, so ``6000[kWh]`` and ``2000[kW] * 3[h]``
+  show as ``6000 kWh``, and ``0.5[kWh]`` stays ``0.5 kWh``. This holds in
+  every result unit mode and in saved sessions. Use a conversion such as
+  ``6000[kWh] -> [MWh]`` to show another prefix.
+* A user unit saved in an older session with one of these names, such as
+  ``VA``, keeps its own definition and wins over the built-in unit in that
+  session.
 
 .. versionadded:: 1.2
 

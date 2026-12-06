@@ -471,7 +471,9 @@ Notes
   ``[{"unit": "metre", "prefix": "kilo", "exp": 1}, {"unit": "hour", "exp": -1}]``.
   The names are the registry names of units and prefixes, which do not change
   between releases. Kilowatt hours are saved as ``watt_hour`` with ``kilo``;
-  the older ``kilowatt_hour`` is still read. It is only used to show results and never changes a value.
+  the older ``kilowatt_hour`` is still read. Either way the result shows in
+  ``kWh``, which never takes another prefix automatically, as for the unit
+  name ``kWh``. It is only used to show results and never changes a value.
   ``typed_unit_state`` is ``discarded`` when the typed unit grew past four
   units or an exponent past 9, and ``unsupported`` when it cannot be stored,
   for example for angles, °C or user units. A ``typed_unit`` with an unknown

@@ -4346,7 +4346,9 @@ void test_units_power_units_phase4()
     // results in any order.
     const char* group[] = {"1 VA * 1", "1 W * 1", "1 var * 1", "12 V * 2 A", "6 J / 2 s",
                            "1 kg * 1 m^2 / 1 s^3", "1 Wh * 1", "12 W * 2 h", "2 N * 3 m",
-                           "1 VA * 1 h", "(3 var)^2 / (1 var)", "2 A * 3 h"};
+                           "1 VA * 1 h", "(3 var)^2 / (1 var)", "2 A * 3 h", "1 W / 1 VA",
+                           "(3 var)^2 / (1 VA)", "2 VA / 1 V", "1 kVA / 1 VA", "1 kWh / 1 kVA",
+                           "(1 W / 1 VA)^2", "6000 kWh", "1500 Wh"};
     const auto pass = [&](bool reverse) {
         QStringList result;
         const int count = int(std::size(group));
@@ -4410,12 +4412,39 @@ void test_units_power_units_phase4()
             ++eval_total_tests;
             if (value.numericValue() != CNumber(6))
                 failure(__LINE__, QStringLiteral("saved user unit VA"), CMath::format(value.numericValue()), QStringLiteral("6"));
+            // The saved VA is 2 W, so it adds to watts, converts with its own
+            // scale, has no typed unit and is never taken for the built-in
+            // VA, also by the named-unit caches, which the built-in VA in the
+            // main session uses before and after.
+            const auto inRestored = [&](const char* expression) {
+                restoredEval->setExpression(restoredEval->autoFix(QString::fromUtf8(expression)));
+                const Quantity result = restoredEval->evalUpdateAns();
+                return restoredEval->error().isEmpty() ? NumberFormatter::format(result) : restoredEval->error();
+            };
+            expect(__LINE__, "built-in VA/W before", si("3 VA / 1 W"), u8"3[VA·W⁻¹]");
+            for (const char mode : modes) {
+                setRuntimeResultUnits(mode);
+                expect(__LINE__, "saved VA shown", inRestored("3 VA"), "6[W]");
+                expect(__LINE__, "saved VA + kW", inRestored("1 kW + 3 VA"), "1.006[kW]");
+                expect(__LINE__, "kW -> saved VA", inRestored("1 kW -> VA"), "500[VA]");
+                expect(__LINE__, "saved VA / W", inRestored("3 VA / 1 W"), "6");
+                expect(__LINE__, "saved VA / V", inRestored("3 VA / 1 V"), "6[A]");
+                expect(__LINE__, "saved VA²/VA", inRestored("(3 VA)^2 / (1 VA)"), "18[W]");
+                expect(__LINE__, "saved VA + var", inRestored("1 var + 3 VA"),
+                       "dimension mismatch - quantities with different dimensions cannot be compared, added, etc.");
+            }
+            setRuntimeResultUnits(Settings::ResultUnitsSi);
+            restoredEval->setExpression(QStringLiteral("3 VA"));
+            expect(__LINE__, "saved VA typed unit", typedUnitSummary(restoredEval->evalUpdateAns()), "unsupported");
+            expect(__LINE__, "built-in VA/W after", si("3 VA / 1 W"), u8"3[VA·W⁻¹]");
+            expect(__LINE__, "built-in kW + VA after", si("1 kW + 3 VA"), mismatch);
         }
     }
 
     // The display settings never change a stored result, also for these units.
     for (const char* expression : {"12 W * 2 h", "2500 mAh", "1000 VA", "1 kvar * 2", "5 kWh", "2 A * 3 h",
-                                   "1 VA -> W", "(3 var)^2 / (1 var)"}) {
+                                   "1 VA -> W", "(3 var)^2 / (1 var)", "(3 var)^2 / (1 VA)", "1 W / 1 VA",
+                                   "1 kWh / 1 kVA", "2 VA / 1 V", "(1 W / 1 VA)^2", "6000 kWh", "1500 Wh"}) {
         QStringList states;
         for (const char mode : modes) {
             for (const bool scaling : {true, false}) {
@@ -4448,7 +4477,7 @@ void test_units_power_units_phase4()
 
 // Semantic unit families and mixed power units. Sums of W, VA and var, of Hz
 // and Bq, and of Gy and Sv fail whatever the prefixes; products and quotients
-// with VA or var keep their composite unit.
+// with VA or var keep their composite unit; kWh never takes another prefix.
 void test_units_semantic_families()
 {
     const auto failure = [](int line, const QString& what, const QString& result, const QString& expected) {
@@ -4638,6 +4667,63 @@ void test_units_semantic_families()
         for (const char mode : modes)
             expect(__LINE__, inMode(c.expression, mode), shown(c.expression, mode, true, 'g'), c.expected);
     }
+
+    // kWh never takes another prefix automatically, also when it comes from
+    // kW·h or a session. Other watt hours take readable prefixes.
+    const Case energy[] = {
+        {"6000 kWh", "6000[kWh]"},
+        {"0.5 kWh", "0.5[kWh]"},
+        {"6000 kilowatt_hour", "6000[kWh]"},
+        {"2000 kW * 3 h", "6000[kWh]"},
+        {"2 kW * 0.25 h", "0.5[kWh]"},
+        {"1 kWh * 6000", "6000[kWh]"},
+        {"6000 kWh + 1 Wh", "6000.001[kWh]"},
+        {"1 Wh + 6000 kWh", "6000.001[kWh]"},
+        {"1500 Wh", "1.5[kWh]"},
+        {"6000000 Wh", "6[MWh]"},
+        {"0.002 Wh", "2[mWh]"},
+        {"1000 MWh", "1[GWh]"},
+        {"6000 kWh -> MWh", "6[MWh]"},
+        {"6000 kWh -> Wh", "6000000[Wh]"},
+    };
+    for (const Case& c : energy) {
+        for (const char mode : modes)
+            expect(__LINE__, inMode(c.expression, mode), shown(c.expression, mode, true, 'g'), c.expected);
+    }
+    expect(__LINE__, "6000 kWh (no scaling)", shown("6000 kWh", Settings::ResultUnitsBoth, false, 'g'), "6000[kWh]");
+    expect(__LINE__, "1500 Wh (no scaling)", shown("1500 Wh", Settings::ResultUnitsBoth, false, 'g'), "1500[Wh]");
+    expect(__LINE__, "6000 kWh (e)", shown("6000 kWh", Settings::ResultUnitsTyped, true, 'e'), "6e3[kWh]");
+    expect(__LINE__, "6000 kWh (n)", shown("6000 kWh", Settings::ResultUnitsSi, true, 'n'), "6e3[kWh]");
+    for (const char* expression : {"6000 kWh", "2000 kW * 3 h"}) {
+        QJsonObject json;
+        evaluate(QString::fromUtf8(expression)).serialize(json);
+        const Quantity reloaded = Quantity::deSerialize(json);
+        for (const char mode : modes) {
+            for (const bool scaling : {true, false})
+                expect(__LINE__, inMode(expression, mode, ", reloaded"), display(reloaded, mode, scaling, 'g'), "6000[kWh]");
+        }
+    }
+    // A typed unit of watt hours with kilo shows in kWh as well, and older
+    // sessions with the kWh or kilowatt_hour name read as kWh.
+    const char energyDimension[] = "\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-2\"},\"val\":\"21600000000\"";
+    const QByteArray typedOnly = QByteArray("{") + energyDimension
+        + ",\"typed_unit\":[{\"unit\":\"watt_hour\",\"prefix\":\"kilo\",\"exp\":1}]}";
+    const QByteArray legacyName = QByteArray("{") + energyDimension
+        + ",\"unit\":{\"value\":\"3600000\"},\"unit_name\":\"kWh\"}";
+    const QByteArray legacyLongName = QByteArray("{") + energyDimension
+        + ",\"unit\":{\"value\":\"3600000\"},\"unit_name\":\"kilowatt_hour\"}";
+    const Quantity fromTyped = Quantity::deSerialize(QJsonDocument::fromJson(typedOnly).object());
+    const Quantity fromName = Quantity::deSerialize(QJsonDocument::fromJson(legacyName).object());
+    const Quantity fromLongName = Quantity::deSerialize(QJsonDocument::fromJson(legacyLongName).object());
+    for (const bool scaling : {true, false}) {
+        expect(__LINE__, "typed watt_hour kilo (t)", display(fromTyped, Settings::ResultUnitsTyped, scaling, 'g'), "6000[kWh]");
+        expect(__LINE__, "typed watt_hour kilo (b)", display(fromTyped, Settings::ResultUnitsBoth, scaling, 'g'), "6000[kWh]");
+        for (const char mode : modes) {
+            expect(__LINE__, inMode("legacy kWh", mode), display(fromName, mode, scaling, 'g'), "6000[kWh]");
+            expect(__LINE__, inMode("legacy kilowatt_hour", mode), display(fromLongName, mode, scaling, 'g'), "6000[kWh]");
+        }
+    }
+    expect(__LINE__, "typed watt_hour kilo (s)", display(fromTyped, Settings::ResultUnitsSi, true, 'g'), "21.6[GJ]");
 }
 
 void test_units_automatic_prefix_scaling()
