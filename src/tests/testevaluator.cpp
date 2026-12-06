@@ -4693,6 +4693,37 @@ void test_units_semantic_families()
     for (const char* name : {"pf_mix", "q_mix", "hb_mix", "gs_mix"})
         eval->unsetVariable(QString::fromUtf8(name));
 
+    // N·m, Pa·m³, W·s and C·V follow the same rule with any prefixes. The W·s
+    // unit keeps its exact scale and takes no automatic prefix.
+    const Case rules[] = {
+        {"2 W * 3 s", "6[W·s]"},
+        {"2 kW * 3 s", "6000[W·s]"},
+        {"3 s * 2 kW", "6000[W·s]"},
+        {"2 kW * 3 ms", "6[W·s]"},
+        {"2 mW * 3 ks", "6[W·s]"},
+        {"2000 W * 3 s", "6000[W·s]"},
+        {"(1 kW*s)^2", "1000000[W²·s²]"},
+        {"2 Pa * 3 m^3", "6[J]"},
+        {"2 kPa * 3 m^3", "6[kJ]"},
+        {"2 kPa * 3 cm^3", "6[mJ]"},
+        {"2 MPa * 3 L", "6[kJ]"},
+        {"2 kPa * 3 L", "6[J]"},
+        {"2 C * 3 V", "6[J]"},
+        {"2 mC * 3 kV", "6[J]"},
+        {"3 kV * 2 C", "6[kJ]"},
+        {"2 kN * 3 m", "6000[N·m]"},
+        {"2 kN * 3 cm", "60[N·m]"},
+        {"2 W * 3 h", "6[Wh]"},
+        {"2 kW * 3 h", "6[kWh]"},
+        {"2 mA * 3 h", "6[mAh]"},
+    };
+    for (const Case& c : rules) {
+        for (const char mode : modes)
+            expect(__LINE__, inMode(c.expression, mode), shown(c.expression, mode, true, 'g'), c.expected);
+    }
+    expect(__LINE__, "kPa·m³ (no scaling)", shown("2 kPa * 3 m^3", Settings::ResultUnitsTyped, false, 'g'), "6000[J]");
+    expect(__LINE__, "kPa·cm³ (no scaling)", shown("2 kPa * 3 cm^3", Settings::ResultUnitsSi, false, 'g'), "0.006[J]");
+    expect(__LINE__, "kW·s (no scaling)", shown("2 kW * 3 s", Settings::ResultUnitsBoth, false, 'g'), "6000[W·s]");
 
     // Every numeric format keeps the composite unit, every result except
     // rational ones gives the same value pasted back, and sessions keep it.
@@ -4712,6 +4743,7 @@ void test_units_semantic_families()
         {"2 VA / 1 V", "A", nullptr},
         {"1 VA / 4 var", "VA·var⁻¹", nullptr},
         {"(2 W*s)^2", "W²·s²", nullptr},
+        {"2 kW * 3 s", "W·s", nullptr},
         {"(1 N*m)^2", "N²·m²", "J²"},
         {"(4 N*m)^-1", "N⁻¹·m⁻¹", "J⁻¹"},
     };
@@ -4874,15 +4906,15 @@ void test_units_semantic_families()
         {"sqrt(1 Hz / 1 Bq)", "1", "1", "1"},
         // Rules with prefixes
         {"2 W * 3 s", "6[W·s]", "6[W·s]", "6[W·s]"},
-        {"2 kW * 3 s", "6[kW·s]", "6[kW·s]", "6[kW·s]"},
+        {"2 kW * 3 s", "6000[W·s]", "6000[W·s]", "6000[W·s]"},
         {"2 kW * 3 ms", "6[W·s]", "6[W·s]", "6[W·s]"},
-        {"3 s * 2 kW", "6[s·kW]", "6[s·kW]", "6[s·kW]"},
+        {"3 s * 2 kW", "6000[W·s]", "6000[W·s]", "6000[W·s]"},
         {"2000 W * 3 s", "6000[W·s]", "6000[W·s]", "6000[W·s]"},
         {"2 Pa * 3 m^3", "6[J]", "6[J]", "6[J]"},
         {"2 kPa * 3 m^3", "6[kJ]", "6[kJ]", "6[kJ]"},
         {"2 kPa * 3 cm^3", "6[mJ]", "6[mJ]", "6[mJ]"},
         {"2 Pa * 3 L", "6[mJ]", "6[mJ]", "6[mJ]"},
-        {"2 MPa * 3 L", "6[kJ]", "6[MPa·L]", "6[MPa·L]"},
+        {"2 MPa * 3 L", "6[kJ]", "6[kJ]", "6[kJ]"},
         {"2 mC * 3 kV", "6[J]", "6[J]", "6[J]"},
         {"2 kN * 3 m", "6000[N·m]", "6000[N·m]", "6000[N·m]"},
         // Powers and roots of composite units
@@ -4892,7 +4924,7 @@ void test_units_semantic_families()
         {"(1 kg/m^3)^2", "1[kg²·m⁻⁶]", "1[kg²·m⁻⁶]", "1[kg²·m⁻⁶]"},
         {"sqrt((1 W)^2 / (1 VA)^2)", "1[W·VA⁻¹]", "1[W·VA⁻¹]", "1[W·VA⁻¹]"},
         {"(1 N*m)^-1", "1[N⁻¹·m⁻¹]", "1[N⁻¹·m⁻¹]", "1[N⁻¹·m⁻¹]"},
-        {"(1 kW*s)^2", "1[kW²·s²]", "1[kW²·s²]", "1[kW²·s²]"},
+        {"(1 kW*s)^2", "1000000[W²·s²]", "1000000[W²·s²]", "1000000[W²·s²]"},
         {"sqrt(2 W*s)", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]"},
         {"(36 kph)^2", "1296[kph²]", "1296[kph²]", "1296[kph²]"},
         {"(1[J/m^3])^2", "1[J²·m⁻⁶]", "1[J²·m⁻⁶]", "1[J²·m⁻⁶]"},

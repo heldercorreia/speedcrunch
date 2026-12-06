@@ -95,6 +95,51 @@ bool hasIdentityScale(const Quantity& q, UnitId id, PrefixId prefix)
     return !isUserUnitConversion(q) && q.unit() == Units::unitScale(id) * Units::prefixScale(prefix);
 }
 
+// The built-in units of the two operands of a product, with any prefix, as
+// kW or milliwatt for the watt, for the rules that name a product such as N·m
+// or W·s. Each name is looked up once, and a scale only when a rule matches.
+class ProductOperands {
+public:
+    ProductOperands(const Quantity& left, const Quantity& right)
+        : m_operands{&left, &right}
+    {
+    }
+
+    // True when one operand is the first unit and the other the second.
+    bool isPair(UnitId first, UnitId second)
+    {
+        const UnitId left = unit(0);
+        const UnitId right = unit(1);
+        if (!((left == first && right == second) || (left == second && right == first)))
+            return false;
+        return hasOwnScale(0) && hasOwnScale(1);
+    }
+
+    // True when the operand on the given side (0 or 1) is the unit.
+    bool is(int side, UnitId expected) { return unit(side) == expected && hasOwnScale(side); }
+
+private:
+    UnitId unit(int side)
+    {
+        if (!m_found[side]) {
+            m_found[side] = true;
+            if (!unitNameIdentity(*m_operands[side], &m_units[side], &m_prefixes[side]))
+                m_units[side] = UnitId::Unknown;
+        }
+        return m_units[side];
+    }
+
+    bool hasOwnScale(int side)
+    {
+        return hasIdentityScale(*m_operands[side], m_units[side], m_prefixes[side]);
+    }
+
+    const Quantity* m_operands[2];
+    UnitId m_units[2] = {UnitId::Unknown, UnitId::Unknown};
+    PrefixId m_prefixes[2] = {PrefixId::Unknown, PrefixId::Unknown};
+    bool m_found[2] = {false, false};
+};
+
 // The kind of a unit that has the dimension of another unit but another
 // meaning, as Hz and Bq. Only from the name; the scale is not checked.
 SemanticUnitKind semanticUnitKind(const Quantity& q, UnitId* id, PrefixId* prefix)
@@ -2449,6 +2494,48 @@ Quantity Quantity::operator*(const Quantity& other) const
 }
 
 // The unit used for calculations. The typed unit is added by operator*.
+namespace {
+
+// The unit that a rule gives to a product of two built-in units with any
+// prefixes: N·m stays N·m, Pa·m³ and C·V are J, and W·s stays W·s. Empty when
+// no such rule applies. Products with a typed prefix such as kPa or ms are
+// calculated without the prefixed name, so this is checked on the operands
+// as typed.
+QString keptProductUnitName(const Quantity& a, const Quantity& b)
+{
+    if (unitTextContainsExplicitAngleFactor(a.unitName()) || unitTextContainsExplicitAngleFactor(b.unitName()))
+        return QString();
+    // Every rule has N, Pa, W or C on one side, so other names skip the lookup.
+    static const QStringList endings = [] {
+        QStringList list;
+        for (const UnitId unit : {UnitId::Newton, UnitId::Pascal, UnitId::Watt, UnitId::Coulomb})
+            list << unitSymbol(unit) << ::unitName(unit);
+        return list;
+    }();
+    const auto mayMatch = [](const Quantity& q) {
+        const QString name = q.unitName().trimmed();
+        return std::any_of(endings.cbegin(), endings.cend(),
+                           [&name](const QString& ending) { return name.endsWith(ending); });
+    };
+    if (!mayMatch(a) && !mayMatch(b))
+        return QString();
+    ProductOperands operands(a, b);
+    if (operands.isPair(UnitId::Newton, UnitId::Metre))
+        return unitPhrase(UnitPhraseId::NewtonMetre).toString();
+    if ((operands.is(0, UnitId::Pascal) && isExactDimension(b, dimensionCubicMetre()))
+        || (operands.is(1, UnitId::Pascal) && isExactDimension(a, dimensionCubicMetre())))
+    {
+        return QString(::unitName(UnitId::Joule));
+    }
+    if (operands.isPair(UnitId::Watt, UnitId::Second))
+        return unitPhrase(UnitPhraseId::WattSecond).toString();
+    if (operands.isPair(UnitId::Coulomb, UnitId::Volt))
+        return QString(::unitName(UnitId::Joule));
+    return QString();
+}
+
+} // namespace
+
 Quantity Quantity::multiplyUnits(const Quantity& other) const
 {
     if (isCollection() || other.isCollection()) {
@@ -2513,8 +2600,17 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
         return resultRows.size() == 1 ? Quantity::list(resultRows.at(0)) : Quantity::matrix(resultRows);
     }
 
-    if (combinesCalculationOnlyUnit(*this, other))
-        return withoutCalculationOnlyUnit(*this).multiplyUnits(withoutCalculationOnlyUnit(other));
+    if (combinesCalculationOnlyUnit(*this, other)) {
+        Quantity result = withoutCalculationOnlyUnit(*this).multiplyUnits(withoutCalculationOnlyUnit(other));
+        // The rules for N·m, Pa·m³, W·s and C·V still see the typed prefixed
+        // unit, so 2[MPa] * 3[L] is in J as 2[Pa] * 3[L] is.
+        if (!result.isNan() && result.unitOrigin() != UnitOrigin::Semantic) {
+            const QString kept = keptProductUnitName(*this, other);
+            if (!kept.isEmpty())
+                result.setCoherentSiDisplayUnit(kept);
+        }
+        return result;
+    }
 
     Quantity result(*this);
 
@@ -2623,14 +2719,14 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
     if (!result.hasUnit()) {
         const QString n1 = normalizeUnitName(this->unitName());
         const QString n2 = normalizeUnitName(other.unitName());
-        const UnitId u1 = unitIdForName(this->unitName());
-        const UnitId u2 = unitIdForName(other.unitName());
+        // The rules below use the built-in unit behind any prefix, so they
+        // give the same unit for kW·s as for W·s.
+        ProductOperands operands(*this, other);
         const bool hasExplicitAngleFactorOperand =
             unitTextContainsExplicitAngleFactor(this->unitName())
             || unitTextContainsExplicitAngleFactor(other.unitName());
         const bool isNewtonMetrePair =
-            (u1 == UnitId::Newton && u2 == UnitId::Metre)
-            || (u1 == UnitId::Metre && u2 == UnitId::Newton)
+            operands.isPair(UnitId::Newton, UnitId::Metre)
             || (isExactDimension(*this, dimensionNewton()) && isExactDimension(other, dimensionMetre()))
             || (isExactDimension(*this, dimensionMetre()) && isExactDimension(other, dimensionNewton()));
         // VA and var have the dimension of W but are other quantities, so
@@ -2656,15 +2752,14 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
             result.setDisplayUnit(hourProductScale, hourProductName);
             result.setUnitOrigin(UnitOrigin::Semantic);
         } else if (!hasExplicitAngleFactorOperand
-                   && ((u1 == UnitId::Pascal
+                   && ((operands.is(0, UnitId::Pascal)
                     && isExactDimension(other, dimensionCubicMetre()))
-                   || (u2 == UnitId::Pascal
+                   || (operands.is(1, UnitId::Pascal)
                        && isExactDimension(*this, dimensionCubicMetre()))))
         {
             result.setCoherentSiDisplayUnit(QString(::unitName(UnitId::Joule)));
         } else if (!hasExplicitAngleFactorOperand && !otherPowerOperand
-                   && ((u1 == UnitId::Watt && u2 == UnitId::Second)
-                   || (u2 == UnitId::Watt && u1 == UnitId::Second)
+                   && (operands.isPair(UnitId::Watt, UnitId::Second)
                    || (isExactDimension(*this, dimensionWatt())
                        && isExactDimension(other, dimensionSecond())
                        && !other.hasUnit())
@@ -2678,8 +2773,7 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
             // an explicit conversion ("-> joule").
             result.setCoherentSiDisplayUnit(unitPhrase(UnitPhraseId::WattSecond).toString());
         } else if (!hasExplicitAngleFactorOperand
-                   && ((u1 == UnitId::Coulomb && u2 == UnitId::Volt)
-                       || (u2 == UnitId::Coulomb && u1 == UnitId::Volt)))
+                   && operands.isPair(UnitId::Coulomb, UnitId::Volt))
         {
             result.setCoherentSiDisplayUnit(QString(::unitName(UnitId::Joule)));
         } else if (!hasExplicitAngleFactorOperand

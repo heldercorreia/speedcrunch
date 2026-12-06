@@ -410,6 +410,8 @@ Examples that canonicalize:
 * ``V*s -> Wb``
 * ``T*m^2 -> Wb``
 * ``Pa*m^2 -> N``
+* ``Pa*m^3 -> J``
+* ``C*V -> J``
 * ``J/s -> W``
 
 Quotients that reduce to a duration use a time unit. For example,
@@ -419,7 +421,10 @@ When a product or quotient is rewritten in SI units, the numeric value includes
 the prefixes and conversion factors from both operands. For example,
 ``150[MJ] / 1[s]`` gives ``150000000 W``, and ``2[kV] * 3[A]`` gives ``6000 W``.
 The same rule applies to preserved SI forms such as ``N⋅m`` and ``W⋅s``:
-``2[kW] * 3[ms]`` gives ``6 W⋅s``.
+``2[kW] * 3[ms]`` gives ``6 W⋅s``. These rules do not depend on the prefixes
+of the units: ``2[kW] * 3[s]`` gives ``6000 W⋅s``, which takes no automatic
+prefix, and ``2[kPa] * 3[cm^3]`` gives ``6 mJ``, as ``2[MPa] * 3[L]`` gives
+``6 kJ``.
 
 Unit symbols keep their case when shortened. For example, ``kT`` (kilotesla)
 stays distinct from ``kt`` (knot), and ``fT`` (femtotesla) from ``ft`` (foot).
