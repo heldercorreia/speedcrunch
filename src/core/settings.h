@@ -297,6 +297,7 @@ public:
     // The paper size of PDF exports, as a QPageSize key such as "A4". Empty
     // for the usual paper size of the system locale.
     QString pdfPageSize;
+    bool pdfLandscape; // Lay out PDF pages wider than they are tall.
     int pdfResolution; // Dots per inch of PDF exports.
 
     QString language;

@@ -17,6 +17,7 @@
 #include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QFocusFrame>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QKeySequenceEdit>
 #include <QLineEdit>
@@ -230,7 +231,7 @@ private slots:
     void keypad_section_changes_the_window_keypad();
     void export_layout_settings_apply_and_reload_data();
     void export_layout_settings_apply_and_reload();
-    void export_section_sets_pdf_paper_size_and_resolution();
+    void export_section_sets_pdf_paper_orientation_and_resolution();
     void notation_and_precision_is_on_the_format_tab();
     void user_definitions_have_a_section_of_their_own();
     void user_definitions_line_numbers_match_the_docks();
@@ -887,11 +888,12 @@ void TestSettingsDialogUi::export_layout_settings_apply_and_reload()
     QVERIFY(!settings->exportPageNumbers);
 }
 
-void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
+void TestSettingsDialogUi::export_section_sets_pdf_paper_orientation_and_resolution()
 {
     MainWindowStateGuard guard;
     Settings* settings = Settings::instance();
     QVERIFY(settings->pdfPageSize.isEmpty());
+    QVERIFY(!settings->pdfLandscape);
     QCOMPARE(settings->pdfResolution, 300);
     MainWindow window(false);
     SettingsDialog* dialog = openSettingsDialog(window);
@@ -902,8 +904,24 @@ void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
     QTabWidget* tabs = currentTabs(dialog);
     QCOMPARE(tabs->tabText(tabs->currentIndex()), QStringLiteral("Layout"));
     QComboBox* paper = comboForLabel(dialog, QStringLiteral("Paper size"));
+    QComboBox* orientation = comboForLabel(dialog, QStringLiteral("Orientation"));
     QComboBox* resolution = comboForLabel(dialog, QStringLiteral("Resolution"));
-    QVERIFY(paper && resolution);
+    QVERIFY(paper && orientation && resolution);
+    // Orientation sits between the paper size and the resolution in the PDF group.
+    auto* group = qobject_cast<QGroupBox*>(orientation->parentWidget()->parentWidget());
+    QVERIFY(group);
+    QCOMPARE(group->title(), QStringLiteral("PDF"));
+    auto* form = qobject_cast<QFormLayout*>(group->layout());
+    QVERIFY(form);
+    const auto row = [form](QWidget* combo) {
+        int index = -1;
+        QFormLayout::ItemRole role;
+        form->getWidgetPosition(combo->parentWidget(), &index, &role);
+        return index;
+    };
+    QVERIFY(row(paper) >= 0);
+    QCOMPARE(row(orientation), row(paper) + 1);
+    QCOMPARE(row(resolution), row(orientation) + 1);
 
     // Without a setting, the paper size is the usual one of the system locale.
     const QLocale locale;
@@ -922,6 +940,11 @@ void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
                                   paperName(QStringLiteral("A5"), 148, 210, QStringLiteral("mm")), letter,
                                   paperName(QStringLiteral("Legal"), 8.5, 14, QStringLiteral("in")),
                                   paperName(QStringLiteral("Tabloid / ANSI B"), 11, 17, QStringLiteral("in"))}));
+    QCOMPARE(orientation->currentText(), QStringLiteral("Portrait"));
+    QStringList orientations;
+    for (int index = 0; index < orientation->count(); ++index)
+        orientations.append(orientation->itemText(index));
+    QCOMPARE(orientations, QStringList({QStringLiteral("Portrait"), QStringLiteral("Landscape")}));
     QCOMPARE(resolution->currentText(), QStringLiteral("300 dpi"));
     QStringList resolutions;
     for (int index = 0; index < resolution->count(); ++index)
@@ -932,27 +955,41 @@ void TestSettingsDialogUi::export_section_sets_pdf_paper_size_and_resolution()
 
     // The changes wait for Apply, and then they are saved.
     paper->setCurrentIndex(papers.indexOf(paperName(QStringLiteral("Legal"), 8.5, 14, QStringLiteral("in"))));
+    orientation->setCurrentIndex(orientations.indexOf(QStringLiteral("Landscape")));
     resolution->setCurrentIndex(resolutions.indexOf(QStringLiteral("1200 dpi")));
     QVERIFY(settings->pdfPageSize.isEmpty());
+    QVERIFY(!settings->pdfLandscape);
     QCOMPARE(settings->pdfResolution, 300);
     dialogButton(dialog, QDialogButtonBox::Apply)->click();
     QVERIFY(!dialog->hasPendingChanges());
     QCOMPARE(settings->pdfPageSize, QStringLiteral("Legal"));
+    QVERIFY(settings->pdfLandscape);
     QCOMPARE(settings->pdfResolution, 1200);
     QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"), QSettings::IniFormat);
     QCOMPARE(persisted.value(QStringLiteral("SpeedCrunch/Export/PdfPageSize")).toString(), QStringLiteral("Legal"));
+    QVERIFY(persisted.value(QStringLiteral("SpeedCrunch/Export/PdfLandscape")).toBool());
     QCOMPARE(persisted.value(QStringLiteral("SpeedCrunch/Export/PdfResolution")).toInt(), 1200);
 
     // Missing or unsupported values show the defaults.
     settings->pdfPageSize.clear();
+    settings->pdfLandscape = false;
     settings->pdfResolution = 123;
     dialog->refresh();
     QCOMPARE(resolution->currentText(), QStringLiteral("300 dpi"));
+    QCOMPARE(orientation->currentText(), QStringLiteral("Portrait"));
     QCOMPARE(paper->currentText(), defaultPaper);
     settings->load();
     dialog->refresh();
     QCOMPARE(resolution->currentText(), QStringLiteral("1200 dpi"));
+    QCOMPARE(orientation->currentText(), QStringLiteral("Landscape"));
     QCOMPARE(paper->currentText(), paperName(QStringLiteral("Legal"), 8.5, 14, QStringLiteral("in")));
+
+    // Choosing Portrait again turns landscape off.
+    orientation->setCurrentIndex(orientations.indexOf(QStringLiteral("Portrait")));
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(!settings->pdfLandscape);
+    persisted.sync();
+    QVERIFY(!persisted.value(QStringLiteral("SpeedCrunch/Export/PdfLandscape")).toBool());
 }
 
 void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()

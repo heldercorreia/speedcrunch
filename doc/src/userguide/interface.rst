@@ -487,7 +487,7 @@ uncommon symbols or in some alphabets may need XeLaTeX or LuaLaTeX.
 :menuselection:`Session --> Export --> PDF` saves the full calculation history
 as a PDF document, ready to print or share. The math uses the STIX Two Math
 font, like the Expression Preview dock. The font goes into the file. Choose
-the paper size and resolution in the :guilabel:`PDF` group under
+the paper size, orientation and resolution in the :guilabel:`PDF` group under
 :menuselection:`Settings... --> Export --> Layout`. Some Linux distributions build
 SpeedCrunch to use the STIX Two Math font of the system. If that font is not
 installed, SpeedCrunch says so and does not export.
@@ -1504,12 +1504,18 @@ It is on by default.
 
 .. versionadded:: 1.3
 
-The :guilabel:`PDF` group on the :guilabel:`Layout` tab has two settings.
+The :guilabel:`PDF` group on the :guilabel:`Layout` tab has three settings.
 
 * :guilabel:`Paper size`
     The paper size of the PDF: A3, A4, A5, Letter, Legal or Tabloid. By
     default, SpeedCrunch uses Letter when the system uses US units, and A4
     in other places.
+
+    .. versionadded:: 1.3
+* :guilabel:`Orientation`
+    :guilabel:`Portrait` pages are taller than they are wide.
+    :guilabel:`Landscape` pages are wider than they are tall, so long
+    calculations have more room. The default is :guilabel:`Portrait`.
 
     .. versionadded:: 1.3
 * :guilabel:`Resolution`

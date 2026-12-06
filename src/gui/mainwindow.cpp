@@ -4818,7 +4818,10 @@ void MainWindow::exportDocument(const ResultDisplay* display, DocumentExport for
     bool written = file.open(QIODevice::WriteOnly);
     if (written && format == DocumentExport::Pdf) {
         const QPageSize pageSize(PdfExport::paperSize(m_settings->pdfPageSize));
-        written = source->exportPdf(&file, pageSize, PdfExport::resolution(m_settings->pdfResolution));
+        const QPageLayout::Orientation orientation = m_settings->pdfLandscape ? QPageLayout::Landscape
+                                                                              : QPageLayout::Portrait;
+        written = source->exportPdf(&file, pageSize, orientation,
+                                    PdfExport::resolution(m_settings->pdfResolution));
     } else if (written) {
         QString text;
         if (format == DocumentExport::Html)

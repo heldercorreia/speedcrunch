@@ -861,6 +861,8 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         m_settings->pdfPageSize = PdfExport::paperSizeSetting(paperSizes.at(index));
         m_settings->save();
     };
+    const Option orientation = exportOption(QStringLiteral("pdfOrientation"), tr("Orientation"),
+                                            &Settings::pdfLandscape, {tr("Portrait"), tr("Landscape")});
 
     const QList<int> resolutions = PdfExport::resolutions();
     Option resolution;
@@ -895,6 +897,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                      {tr("Multiline"), tr("Single line")}),
         exportPageNumbers,
         paperSize,
+        orientation,
         resolution
     }};
     exportLayoutPage.id = QStringLiteral("exportLayout");

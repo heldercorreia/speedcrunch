@@ -263,7 +263,8 @@ int resolution(int setting)
 
 } // namespace PdfExport
 
-bool ResultDisplay::exportPdf(QIODevice* device, const QPageSize& pageSize, int resolution) const
+bool ResultDisplay::exportPdf(QIODevice* device, const QPageSize& pageSize,
+                              QPageLayout::Orientation orientation, int resolution) const
 {
     if (!m_session || device == nullptr || !device->isWritable())
         return false;
@@ -279,7 +280,7 @@ bool ResultDisplay::exportPdf(QIODevice* device, const QPageSize& pageSize, int 
     writer.setResolution(resolution);
     // The export draws its own margins, so that the page numbers can go into
     // the bottom one.
-    if (!writer.setPageLayout(QPageLayout(pageSize, QPageLayout::Portrait, QMarginsF())))
+    if (!writer.setPageLayout(QPageLayout(pageSize, orientation, QMarginsF())))
         return false;
     writer.setTitle(m_session->name());
     writer.setCreator(QStringLiteral("SpeedCrunch " SPEEDCRUNCH_VERSION));

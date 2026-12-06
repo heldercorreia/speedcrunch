@@ -10,6 +10,7 @@
 #include "tests/powergroupingcases.h"
 
 #include <QBuffer>
+#include <QPageLayout>
 #include <QPageSize>
 #include <QTextDocumentFragment>
 #include <QXmlStreamReader>
@@ -423,10 +424,11 @@ void TestDisplayUi::pdf_session_export_writes_typeset_pages()
     display.setSession(&session);
     const QString output = qEnvironmentVariable("SPEEDCRUNCH_TEST_PDF_OUTPUT");
     const auto exportPdf = [&display, &output](QPageSize::PageSizeId size, int resolution,
-                                              const QString& variant = QString()) {
+                                              const QString& variant = QString(),
+                                              QPageLayout::Orientation orientation = QPageLayout::Portrait) {
         QBuffer buffer;
         buffer.open(QIODevice::WriteOnly);
-        if (!display.exportPdf(&buffer, QPageSize(size), resolution))
+        if (!display.exportPdf(&buffer, QPageSize(size), orientation, resolution))
             return QByteArray();
         if (!output.isEmpty()) {
             QFile file(QDir(output).filePath(QStringLiteral("session-%1-%2%3.pdf")
@@ -462,6 +464,13 @@ void TestDisplayUi::pdf_session_export_writes_typeset_pages()
     QCOMPARE(paperSize(letter), QSize(612, 792));
     QVERIFY(!exportPdf(QPageSize::Letter, 1200).isEmpty());
 
+    // Landscape pages are wider than they are tall.
+    const QByteArray landscape = exportPdf(QPageSize::A4, 300, QStringLiteral("-landscape"),
+                                           QPageLayout::Landscape);
+    QVERIFY(landscape.startsWith("%PDF-"));
+    QCOMPARE(pageCount(landscape), 1);
+    QCOMPARE(paperSize(landscape), QSize(842, 595));
+
     Settings* settings = Settings::instance();
     if (!output.isEmpty()) {
         settings->exportTitle = false;
@@ -485,10 +494,14 @@ void TestDisplayUi::pdf_session_export_writes_typeset_pages()
     settings->exportSingleLine = true;
     const int singleLinePages = pageCount(exportPdf(QPageSize::A4, 300, QStringLiteral("-single-line")));
     QVERIFY(singleLinePages > 0 && singleLinePages < multilinePages);
+    // Landscape pages are shorter, so they hold fewer lines.
+    const int landscapePages = pageCount(exportPdf(QPageSize::A4, 300, QStringLiteral("-single-line-landscape"),
+                                                   QPageLayout::Landscape));
+    QVERIFY(landscapePages > singleLinePages);
 
     // A closed device cannot take the document.
     QBuffer closed;
-    QVERIFY(!display.exportPdf(&closed, QPageSize(QPageSize::A4), 300));
+    QVERIFY(!display.exportPdf(&closed, QPageSize(QPageSize::A4), QPageLayout::Portrait, 300));
 }
 
 void TestDisplayUi::math_export_stacks_expression_lines()

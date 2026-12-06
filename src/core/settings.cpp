@@ -271,6 +271,7 @@ Settings::Settings()
     exportSeparator = ExportSeparator::On;
     exportSingleLine = true;
     exportPageNumbers = true;
+    pdfLandscape = false;
     pdfResolution = 300;
 
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
@@ -664,6 +665,7 @@ void Settings::load()
     exportSingleLine = oldLayoutDefaults || settings->value(key + QLatin1String("SingleLine"), true).toBool();
     exportPageNumbers = settings->value(key + QLatin1String("ShowPageNumbers"), true).toBool();
     pdfPageSize = settings->value(key + QLatin1String("PdfPageSize"), QString()).toString();
+    pdfLandscape = settings->value(key + QLatin1String("PdfLandscape"), false).toBool();
     pdfResolution = settings->value(key + QLatin1String("PdfResolution"), 300).toInt();
 
     keyBindings.clear();
@@ -827,6 +829,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("SingleLine"), exportSingleLine);
     settings->setValue(key + QLatin1String("ShowPageNumbers"), exportPageNumbers);
     settings->setValue(key + QLatin1String("PdfPageSize"), pdfPageSize);
+    settings->setValue(key + QLatin1String("PdfLandscape"), pdfLandscape);
     settings->setValue(key + QLatin1String("PdfResolution"), pdfResolution);
 
     settings->beginGroup(QStringLiteral("SpeedCrunch/KeyBindings"));

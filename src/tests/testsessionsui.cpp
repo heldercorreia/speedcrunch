@@ -3857,12 +3857,15 @@ void TestSessionsUi::session_export_pdf_uses_pdf_settings()
 {
     Settings* settings = Settings::instance();
     const QString oldPageSize = settings->pdfPageSize;
+    const bool oldLandscape = settings->pdfLandscape;
     const int oldResolution = settings->pdfResolution;
     const auto restore = qScopeGuard([&]() {
         settings->pdfPageSize = oldPageSize;
+        settings->pdfLandscape = oldLandscape;
         settings->pdfResolution = oldResolution;
     });
     settings->pdfPageSize = QStringLiteral("Legal");
+    settings->pdfLandscape = true;
     settings->pdfResolution = 600;
 
     MainWindow window(false);
@@ -3891,8 +3894,8 @@ void TestSessionsUi::session_export_pdf_uses_pdf_settings()
     const QByteArray pdf = file.readAll();
     QVERIFY(pdf.startsWith("%PDF-"));
     QVERIFY(pdf.contains("/BaseFont /STIXTwoMath-Regular"));
-    // Legal paper is 8.5 by 14 inches.
-    const QRegularExpression legal(QStringLiteral(R"(/MediaBox \[0 0 612(\.0+)? 1008(\.0+)?\])"));
+    // Legal paper is 8.5 by 14 inches, and landscape turns it on its side.
+    const QRegularExpression legal(QStringLiteral(R"(/MediaBox \[0 0 1008(\.0+)? 612(\.0+)?\])"));
     QVERIFY(QString::fromLatin1(pdf).contains(legal));
 }
 
