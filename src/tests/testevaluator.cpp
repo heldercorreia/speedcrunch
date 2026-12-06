@@ -4444,6 +4444,36 @@ void test_units_power_units_phase4()
     }
 }
 
+// Semantic unit families and mixed power units (Phase 4 final review). SI
+// mode, automatic prefixes on.
+void test_units_semantic_families()
+{
+    CHECK_EVAL_FORMAT("(3 var)^2 / (1 VA)", "9[W]");
+    CHECK_EVAL_FORMAT("1 kWh / 1 kVA", "3600[s]");
+    CHECK_EVAL_FORMAT("1 W / 1 VA", "1");
+    CHECK_EVAL_FORMAT("1 VA / 1 VA", "1");
+    CHECK_EVAL_FORMAT("2 VA / 1 V", "2[A]");
+    CHECK_EVAL_FORMAT("2 W / 1 V", "2[A]");
+    CHECK_EVAL_FORMAT("12 V * 2 A", "24[W]");
+    CHECK_EVAL_FAIL("1 Hz + 1 Bq");
+    CHECK_EVAL_FORMAT("1 kHz + 1 kBq", "2[kHz]");
+    CHECK_EVAL_FORMAT("1 Hz + 1 kBq", "1.001[kBq]");
+    CHECK_EVAL_FORMAT("1 MHz + 1 Bq", "1.000001[MHz]");
+    CHECK_EVAL_FAIL("1 Gy + 1 Sv");
+    CHECK_EVAL_FORMAT("1 mGy + 1 mSv", "2[mGy]");
+    CHECK_EVAL_FAIL("1 kW + 1 kVA");
+    CHECK_EVAL_FAIL("1 W + 1 kvar");
+    CHECK_EVAL_FORMAT("1 kHz - 1 kBq", "0[kHz]");
+    CHECK_EVAL_FORMAT("1 mGy - 1 mSv", "0[mGy]");
+    CHECK_EVAL_FORMAT("1 Hz + 1 kHz", "1.001[kHz]");
+    CHECK_EVAL_FORMAT("1 Bq + 1 kBq", "1.001[kBq]");
+    CHECK_EVAL_FORMAT("1 Gy + 1 mGy", "1.001[Gy]");
+    CHECK_EVAL_FORMAT("1 Sv + 1 mSv", "1.001[Sv]");
+    CHECK_EVAL_FORMAT("1 W + 1 kW", "1.001[kW]");
+    CHECK_EVAL_FORMAT("1 VA + 1 kVA", "1.001[kVA]");
+    CHECK_EVAL_FORMAT("1 var + 1 kvar", "1.001[kvar]");
+}
+
 void test_units_automatic_prefix_scaling()
 {
     // Shows expression with a notation, a precision (-1: automatic) and the
@@ -5423,6 +5453,7 @@ void test_units()
     test_units_result_units_final_checks();
     test_units_power_and_energy_units();
     test_units_power_units_phase4();
+    test_units_semantic_families();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
