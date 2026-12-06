@@ -4724,6 +4724,70 @@ void test_units_semantic_families()
         }
     }
     expect(__LINE__, "typed watt_hour kilo (s)", display(fromTyped, Settings::ResultUnitsSi, true, 'g'), "21.6[GJ]");
+
+    // Results in SI, As typed and Both for the units of the closing review.
+    struct ModeCase {
+        const char* expression;
+        const char* si;
+        const char* typed;
+        const char* both;
+    };
+    const ModeCase closing[] = {
+        // VA / A and var
+        {"2 VA / 1 A", "2[VA·A⁻¹]", "2[VA·A⁻¹]", "2[VA·A⁻¹]"},
+        {"2 kVA / 1 A", "2[kVA·A⁻¹]", "2[kVA·A⁻¹]", "2[kVA·A⁻¹]"},
+        {"2 VA / 1 kA", "2[VA·kA⁻¹]", "2[VA·kA⁻¹]", "2[VA·kA⁻¹]"},
+        {"2 MVA / 1 kV", "2[kA]", "2[kA]", "2[kA]"},
+        {"2 var / 1 A", "2[var·A⁻¹]", "2[var·A⁻¹]", "2[var·A⁻¹]"},
+        {"2 var / 1 V", "2[var·V⁻¹]", "2[var·V⁻¹]", "2[var·V⁻¹]"},
+        // Dimensionless kinds and same-family cancellation
+        {"1 Hz / 1 Bq", "1", "1", "1"},
+        {"1 Gy / 1 Sv", "1", "1", "1"},
+        {"1 W / 1 VA", "1[W·VA⁻¹]", "1[W·VA⁻¹]", "1[W·VA⁻¹]"},
+        {"1 VA / 1 var", "1[VA·var⁻¹]", "1[VA·var⁻¹]", "1[VA·var⁻¹]"},
+        {"1 kHz / 1 kBq", "1", "1", "1"},
+        {"1 mGy / 1 Sv", "0.001", "0.001", "0.001"},
+        {"1 Hz * 1 Bq", "1[Hz·Bq]", "1[Hz·Bq]", "1[Hz·Bq]"},
+        {"1 kHz / 1 Hz", "1000", "1000", "1000"},
+        {"1 kBq / 1 Bq", "1000", "1000", "1000"},
+        {"1 Gy / 1 Gy", "1", "1", "1"},
+        {"1 kVA / 1 VA", "1000", "1000", "1000"},
+        {"1 Hz * 1 s", "1", "1", "1"},
+        {"1 Bq * 1 s", "1", "1", "1"},
+        {"(1 Hz / 1 Bq)^2", "1", "1", "1"},
+        {"sqrt(1 Hz / 1 Bq)", "1", "1", "1"},
+        // Rules with prefixes
+        {"2 W * 3 s", "6[W·s]", "6[W·s]", "6[W·s]"},
+        {"2 kW * 3 s", "6[kW·s]", "6[kW·s]", "6[kW·s]"},
+        {"2 kW * 3 ms", "6[W·s]", "6[W·s]", "6[W·s]"},
+        {"3 s * 2 kW", "6[s·kW]", "6[s·kW]", "6[s·kW]"},
+        {"2000 W * 3 s", "6000[W·s]", "6000[W·s]", "6000[W·s]"},
+        {"2 Pa * 3 m^3", "6[J]", "6[J]", "6[J]"},
+        {"2 kPa * 3 m^3", "6[kJ]", "6[kJ]", "6[kJ]"},
+        {"2 kPa * 3 cm^3", "6[mJ]", "6[mJ]", "6[mJ]"},
+        {"2 Pa * 3 L", "6[mJ]", "6[mJ]", "6[mJ]"},
+        {"2 MPa * 3 L", "6[kJ]", "6[MPa·L]", "6[MPa·L]"},
+        {"2 mC * 3 kV", "6[J]", "6[J]", "6[J]"},
+        {"2 kN * 3 m", "6000[N·m]", "6000[N·m]", "6000[N·m]"},
+        // Powers and roots of composite units
+        {"(1 W / 1 VA)^2", "1[W²·VA⁻²]", "1[W²·VA⁻²]", "1[W²·VA⁻²]"},
+        {"(1 N*m)^2", "1[J²]", "1[J²]", "1[J²]"},
+        {"(2 W*s)^2", "4[J²]", "4[J²]", "4[J²]"},
+        {"(1 kg/m^3)^2", "1[kg²·m⁻⁶]", "1[kg²·m⁻⁶]", "1[kg²·m⁻⁶]"},
+        {"sqrt((1 W)^2 / (1 VA)^2)", "1[W·VA⁻¹]", "1[W·VA⁻¹]", "1[W·VA⁻¹]"},
+        {"(1 N*m)^-1", "1[J⁻¹]", "1[J⁻¹]", "1[J⁻¹]"},
+        {"(1 kW*s)^2", "1000000[J²]", "1[kW²·s²]", "1[kW²·s²]"},
+        {"sqrt(2 W*s)", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]"},
+        {"(36 kph)^2", "1296[kph²]", "1296[kph²]", "1296[kph²]"},
+        {"(1[J/m^3])^2", "1[Pa²]", "1[Pa²]", "1[Pa²]"},
+        {"sqrt(4 kVA^2) + 1 kW", "ERROR", "ERROR", "ERROR"},
+        {"(2 kVA)^2 / (1 kVA) + 1 kW", "ERROR", "ERROR", "ERROR"},
+    };
+    for (const ModeCase& c : closing) {
+        const char* expected[] = {c.si, c.typed, c.both};
+        for (int m = 0; m < 3; ++m)
+            expect(__LINE__, inMode(c.expression, modes[m]), shown(c.expression, modes[m], true, 'g'), expected[m]);
+    }
 }
 
 void test_units_automatic_prefix_scaling()
