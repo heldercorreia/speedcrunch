@@ -176,6 +176,10 @@ public:
     // A hint that says that only the current window uses a setting. The
     // dialog keeps its color readable.
     static QLabel* createCurrentWindowHint(QWidget* parent, const QList<QWidget*>& controls);
+    // The tooltip of a current window hint.
+    static QString currentWindowExplanation();
+    // A note in the hint color, for the bottom of a group.
+    static QLabel* createFootnote(const QString& text, QWidget* parent);
 
 public slots:
     void apply();

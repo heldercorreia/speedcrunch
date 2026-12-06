@@ -19,8 +19,13 @@ ResultSlotsPage::ResultSlotsPage(QWidget* parent)
     // Line the table up like the form below it, which is centered on macOS.
     const auto formAlignment = Qt::Alignment(style()->styleHint(QStyle::SH_FormLayoutFormAlignment));
     layout->addWidget(m_editor, 0, formAlignment & Qt::AlignHorizontal_Mask);
-    m_editor->addMainLineWidget(
-        SettingsDialog::createCurrentWindowHint(m_editor, m_editor->mainLineControls()));
+    // The main line belongs to the window. A note under the table says so.
+    const QString explanation = SettingsDialog::currentWindowExplanation();
+    for (QWidget* control : m_editor->mainLineControls())
+        control->setAccessibleDescription(explanation);
+    QLabel* footnote = SettingsDialog::createFootnote(explanation, this);
+    footnote->setAlignment(formAlignment & Qt::AlignHorizontal_Mask);
+    layout->addWidget(footnote);
     connect(m_editor, &ResultSlotsEditor::changed, this, &SettingsPageWidget::pendingChangesChanged);
 }
 

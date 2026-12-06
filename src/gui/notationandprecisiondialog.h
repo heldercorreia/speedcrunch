@@ -43,8 +43,6 @@ public:
 
     ResultSlots resultSlots() const;
     void setResultSlots(const ResultSlots& resultSlots);
-    // Adds a widget at the end of the main line's row.
-    void addMainLineWidget(QWidget* widget);
     // The controls of the main line's row.
     QList<QWidget*> mainLineControls() const;
     // The texts of the table, for a search.

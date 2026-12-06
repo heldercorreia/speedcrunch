@@ -388,8 +388,9 @@ void TestSettingsDialogUi::current_window_hints_are_readable_and_announced()
     QVERIFY(dialog);
     const auto close = qScopeGuard([dialog]() { dialog->reject(); });
     const QList<QLabel*> hints = dialog->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
-    // Always on top, angle mode, the main result line and keypad zoom.
-    QCOMPARE(hints.size(), QGuiApplication::platformName() == QLatin1String("wayland") ? 3 : 4);
+    // Always on top, angle mode and keypad zoom. The main result line has a
+    // footnote under its table instead.
+    QCOMPARE(hints.size(), QGuiApplication::platformName() == QLatin1String("wayland") ? 2 : 3);
     for (QLabel* hint : hints) {
         QCOMPARE(hint->text(), QStringLiteral("Current window only"));
         // A disabled look would say that the option cannot change.
@@ -936,13 +937,17 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     QVERIFY(top(editor) < top(rounding));
     QVERIFY(top(rounding) < top(zeroes));
     QVERIFY(top(zeroes) < top(units));
-    // Only the main line belongs to the window.
-    const QList<QLabel*> hints = editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
-    QCOMPARE(hints.size(), 1);
+    // Only the main line belongs to the window. A footnote under the table
+    // says so, instead of a hint on the row.
+    QVERIFY(editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint")).isEmpty());
+    const QList<QLabel*> footnotes = dialog->findChildren<QLabel*>(QStringLiteral("SettingsFootnote"));
+    QCOMPARE(footnotes.size(), 1);
+    QCOMPARE(footnotes.constFirst()->text(), SettingsDialog::currentWindowExplanation());
+    QVERIFY(top(editor) < top(footnotes.constFirst()));
+    QVERIFY(top(footnotes.constFirst()) < top(rounding));
     QComboBox* mainNotation = editor->findChildren<QComboBox*>().value(0);
     QVERIFY(mainNotation);
-    QCOMPARE(qAbs(top(hints.constFirst()) - top(mainNotation)) < mainNotation->height(), true);
-    QCOMPARE(mainNotation->accessibleDescription(), hints.constFirst()->toolTip());
+    QCOMPARE(mainNotation->accessibleDescription(), SettingsDialog::currentWindowExplanation());
 
     // An extra line belongs to all windows.
     QCheckBox* extraLine = editor->findChildren<QCheckBox*>().value(2);

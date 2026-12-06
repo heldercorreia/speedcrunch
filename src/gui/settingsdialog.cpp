@@ -195,13 +195,25 @@ QLabel* SettingsDialog::createCurrentWindowHint(QWidget* parent, const QList<QWi
 {
     auto* hint = new QLabel(tr("Current window only"), parent);
     hint->setObjectName(QStringLiteral("SettingsCurrentWindowHint"));
-    const QString explanation =
-        tr("Only the current window uses this setting. Other windows keep their own.");
+    const QString explanation = currentWindowExplanation();
     hint->setToolTip(explanation);
     // Screen readers do not read the hint next to the controls.
     for (QWidget* control : controls)
         control->setAccessibleDescription(explanation);
     return hint;
+}
+
+QString SettingsDialog::currentWindowExplanation()
+{
+    return tr("Only the current window uses this setting. Other windows keep their own.");
+}
+
+QLabel* SettingsDialog::createFootnote(const QString& text, QWidget* parent)
+{
+    auto* footnote = new QLabel(text, parent);
+    footnote->setObjectName(QStringLiteral("SettingsFootnote"));
+    footnote->setWordWrap(true);
+    return footnote;
 }
 
 QString SettingsDialog::plainText(const QString& menuText)
@@ -455,8 +467,9 @@ void SettingsDialog::updatePageWidgets()
 void SettingsDialog::updateHintColors()
 {
     // Page widgets make hints too.
-    const auto hints = findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
-    for (QLabel* hint : hints) {
+    auto hints = findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
+    hints += findChildren<QLabel*>(QStringLiteral("SettingsFootnote"));
+    for (QLabel* hint : std::as_const(hints)) {
         QPalette palette = hint->parentWidget()->palette();
         palette.setColor(QPalette::WindowText, hintTextColor(palette));
         hint->setPalette(palette);

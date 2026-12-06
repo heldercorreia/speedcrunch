@@ -569,9 +569,9 @@ SpeedCrunch asks whether to apply the waiting changes first.
 when you close it with :guilabel:`OK`.
 
 Most settings apply to all windows. Settings marked
-:guilabel:`Current window only`, such as :guilabel:`Angle mode`, the keypad
-:guilabel:`Zoom`, and the main result line on the :guilabel:`Format` tab, belong
-to each window. The dialog can
+:guilabel:`Current window only`, such as :guilabel:`Angle mode` and the keypad
+:guilabel:`Zoom`, belong to each window. So does the main result line on the
+:guilabel:`Format` tab, as the note under its table says. The dialog can
 stay open while you work. It always shows the settings of the window you used
 last. A change to one of these settings stays with its window until you apply it
 or cancel it, even if you move to another window. The dialog then says that it

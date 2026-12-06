@@ -179,12 +179,6 @@ void ResultSlotsEditor::setResultSlots(const ResultSlots& resultSlots)
     m_slots = this->resultSlots();
 }
 
-void ResultSlotsEditor::addMainLineWidget(QWidget* widget)
-{
-    widget->setParent(this);
-    m_grid->addWidget(widget, 1, 4);
-}
-
 QList<QWidget*> ResultSlotsEditor::mainLineControls() const
 {
     return {m_rows[0].notation, m_rows[0].autoPrecision, m_rows[0].precision};
