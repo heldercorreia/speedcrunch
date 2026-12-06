@@ -987,9 +987,9 @@ The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
     Hide trailing fractional zeroes after rounding to the selected decimal
     places. For example, at three decimal places, ``3.140`` becomes ``3.14``
     and ``12.000`` becomes ``12``. This option is off by default and applies
-    to the main and extra result lines. Changing it shows the displayed
-    history and editor previews again with the new setting; stored results are
-    not evaluated again or changed.
+    to the main and extra result lines. Changing it changes new results and
+    editor previews; the history keeps the lines that each calculation was
+    saved with.
 
     .. versionadded:: 1.1
 
@@ -1030,8 +1030,8 @@ The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
     This setting affects result formatting (including live previews), not the
     numeric value of expressions. Use the named function in parentheses when a
     calculation must apply the same rounding strategy explicitly. Changing it
-    shows the displayed history and editor previews again with the new mode;
-    stored results are not evaluated again or changed.
+    changes new results and editor previews; the history keeps the lines that
+    each calculation was saved with.
 
 * :guilabel:`Complex form` and :guilabel:`Imaginary unit`
     Configure the complex result form and imaginary unit. See :ref:`complex_numbers`.
@@ -1039,16 +1039,17 @@ The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
 * :guilabel:`Unit notation`
     Configure whether unit results use exponential notation, such as
     ``m·s⁻¹``, or fractional notation, such as ``m/s``. The default is
-    exponential. Changing it shows the displayed history and editor previews
-    again with the new notation.
+    exponential. Changing it changes new results and editor previews; the
+    history keeps the lines that each calculation was saved with.
 * :guilabel:`Result units`
     Choose the unit that results show: :guilabel:`SI` for the unit used for
     calculations, :guilabel:`As typed` for the units that you typed, such as
     ``23324 km⋅h⁻¹`` for ``23324[km] / [h]``, or
     :guilabel:`As typed and SI`, the default, which adds the SI form on the
     next line when it is a different unit. It changes only the display, never
-    a value or later calculations. Changing it shows the displayed history and
-    editor previews again. See :ref:`result-units` for the rules.
+    a value or later calculations. Changing it changes new results and editor
+    previews; the history keeps the lines that each calculation was saved
+    with. See :ref:`result-units` for the rules.
 
     .. versionadded:: 1.2
 * :guilabel:`Automatically scale SI prefixes`
@@ -1056,8 +1057,8 @@ The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
     ``2000[W]``. This option is on by default. It changes only the display:
     :func:`numval`, :func:`round` and later calculations use the same unit
     either way. Turn it off to see the typed unit, or the SI unit without a
-    prefix. Changing it shows the displayed history and editor previews again
-    with the new setting; stored results are not evaluated again or changed.
+    prefix. Changing it changes new results and editor previews; the history
+    keeps the lines that each calculation was saved with.
     See :ref:`unit-display-policy` for the rules.
 
     .. versionadded:: 1.2
@@ -1077,7 +1078,9 @@ The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
     example, ``(2 cos(pi) + 4 cos(pi)) / 2`` simplifies to ``3 · cos(π)``.
     This interpreted line also makes implicit-multiplication
     association explicit. Disable this option to keep only the unsimplified
-    interpreted expression and numeric results.
+    interpreted expression and numeric results. Changing it changes new
+    results and editor previews; the history keeps the lines that each
+    calculation was saved with.
 
     An extra line appears only when there is a useful reduction. For example,
     ``ans / 9`` stays as written instead of becoming ``1 / 9 · ans``.

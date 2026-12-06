@@ -128,10 +128,6 @@ EvaluationContext mainContext(const Settings& settings)
     ctx.angle = settings.angleUnit;
     ctx.unitExp = settings.unitNegativeExponentStyle;
     ctx.round = settings.resultRoundingMode;
-    ctx.prefixScaling = settings.autoScaleUnitPrefixes ? 'y' : 'n';
-    ctx.resultUnits = settings.resultUnits;
-    ctx.removeTrailingZeroes = settings.removeTrailingZeroes;
-    ctx.simplifyExpressions = settings.simplifyResultExpressions;
     return ctx;
 }
 
@@ -267,14 +263,6 @@ void EvaluationContext::serialize(QJsonObject& json) const
     json[QLatin1String(SessionJsonKeys::EvaluationContext::Angle)] = QString(QChar(angle));
     json[QLatin1String(SessionJsonKeys::EvaluationContext::UnitExponentStyle)] = QString(QChar(unitExp));
     json[QLatin1String(SessionJsonKeys::EvaluationContext::Rounding)] = QString(QChar(round));
-    if (prefixScaling != 0)
-        json[QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling)] = prefixScaling == 'y';
-    if (isValidResultUnits(resultUnits))
-        json[QLatin1String(SessionJsonKeys::EvaluationContext::ResultUnits)] = QString(QChar(resultUnits));
-    if (removeTrailingZeroes)
-        json[QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)] = true;
-    if (!simplifyExpressions)
-        json[QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)] = false;
 }
 
 void EvaluationContext::deSerialize(const QJsonObject& json)
@@ -319,16 +307,6 @@ void EvaluationContext::deSerialize(const QJsonObject& json)
         round = roundText.at(0).toLatin1();
     if (!isValidResultRoundingMode(round))
         round = Settings::ResultRoundingHalfAwayFromZero;
-
-    const QJsonValue prefixValue = json.value(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
-    prefixScaling = prefixValue.isBool() ? (prefixValue.toBool() ? 'y' : 'n') : 0;
-    const QString resultUnitsText = json.value(QLatin1String(SessionJsonKeys::EvaluationContext::ResultUnits)).toString();
-    resultUnits = resultUnitsText.size() == 1 && isValidResultUnits(resultUnitsText.at(0).toLatin1())
-        ? resultUnitsText.at(0).toLatin1() : 0;
-    removeTrailingZeroes = json.value(
-        QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)).toBool(false);
-    simplifyExpressions = json.value(
-        QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)).toBool(true);
 }
 
 
@@ -402,22 +380,6 @@ void HistoryEntry::setContext(const EvaluationContext& ctx)
 void HistoryEntry::setRenderedLines(const QStringList& lines)
 {
     m_renderedLines = lines;
-    m_displayLines.clear();
-    m_displayLinesKey = -1;
-}
-
-bool HistoryEntry::cachedDisplayLines(int key, QStringList* lines) const
-{
-    if (key != m_displayLinesKey)
-        return false;
-    *lines = m_displayLines;
-    return true;
-}
-
-void HistoryEntry::setCachedDisplayLines(int key, const QStringList& lines) const
-{
-    m_displayLines = lines;
-    m_displayLinesKey = key;
 }
 
 void HistoryEntry::setEditTimestamp(qint64 timestamp)
@@ -434,12 +396,6 @@ void HistoryEntry::serialize(QJsonObject & json) const
     json[QLatin1String(SessionJsonKeys::HistoryEntry::Result)] = result;
     QJsonObject ctx;
     m_ctx.serialize(ctx);
-    // The display unit settings only matter for results with units; leaving
-    // them out elsewhere keeps large sessions quick to read.
-    if (!m_result.hasUnit() && m_result.isDimensionless()) {
-        ctx.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
-        ctx.remove(QLatin1String(SessionJsonKeys::EvaluationContext::ResultUnits));
-    }
     json[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = ctx;
     json[QLatin1String(SessionJsonKeys::HistoryEntry::EditTimestamp)] = m_editTimestamp;
     if (!m_adjustedExpressionLine.isEmpty())

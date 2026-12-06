@@ -100,10 +100,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 1
-        },
-        "pfx": { "type": "boolean" },
-        "rus": { "type": "string", "enum": ["s", "t", "b"] },
-        "rtz": { "type": "boolean" }
+        }
       }
     },
     "resultLineContext": {
@@ -286,16 +283,6 @@ inline constexpr const char* Complex = "cpx";
 inline constexpr const char* Angle = "ang";
 inline constexpr const char* UnitExponentStyle = "uxp";
 inline constexpr const char* Rounding = "rnd";
-// Whether automatic SI prefix scaling was on when the lines were rendered.
-inline constexpr const char* PrefixScaling = "pfx";
-// The result units setting (s, t or b) when the lines were rendered.
-inline constexpr const char* ResultUnits = "rus";
-// Whether trailing zeroes were removed when the lines were rendered. Left
-// out when false.
-inline constexpr const char* RemoveTrailingZeroes = "rtz";
-// Whether expressions were simplified when the lines were rendered. Left out
-// when true.
-inline constexpr const char* SimplifyExpressions = "smp";
 
 namespace Line {
 inline constexpr const char* Notation = "ntn";

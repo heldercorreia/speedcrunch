@@ -551,7 +551,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                                         &Settings::simplifyResultExpressions,
                                         tr("Simplify displayed expressions"));
     simplifyExpressions.toolTip = tr("Show a simpler form of each expression below it, "
-                                     "so 3*y - y also shows as 2·y. It changes the whole history, "
+                                     "so 3*y - y also shows as 2·y. It changes only new results, "
                                      "never a value.");
     Option copyResults = toggle(m_controls->actions.settingsBehaviorAutoResultToClipboard,
                                 &Settings::autoResultToClipboard,

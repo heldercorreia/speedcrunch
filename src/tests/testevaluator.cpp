@@ -14607,7 +14607,7 @@ void test_result_display_adds_normalized_sexagesimal_simplification_line()
     settings->simplifyResultExpressions = oldSimplifyResultExpressions;
 }
 
-void test_result_display_highlights_simplified_expression_line()
+void test_result_display_colors_simplified_line_as_result()
 {
     Settings* settings = Settings::instance();
     const bool oldSyntaxHighlighting = settings->syntaxHighlighting;
@@ -14666,22 +14666,23 @@ void test_result_display_highlights_simplified_expression_line()
         const int simplifiedExponentPos = simplifiedBlock.text().indexOf(QString::fromUtf8("²"));
         const int resultTextPos = resultBlock.text().startsWith(QStringLiteral("= ")) ? 2 : 1;
 
+        // The simplified line is printed like every other result line.
         ++eval_total_tests;
         const QColor simplifiedFunctionColor = colorAt(simplifiedBlock, simplifiedFunctionPos);
-        if (simplifiedFunctionPos < 0 || simplifiedFunctionColor != QColor(QStringLiteral("#123456"))) {
+        if (simplifiedFunctionPos < 0 || simplifiedFunctionColor != QColor(QStringLiteral("#abcdef"))) {
             ++eval_failed_tests;
             ++eval_new_failed_tests;
-            cerr << __FILE__ << "[" << __LINE__ << "]\tsimplified expression line uses syntax highlighting\t[NEW]" << endl
+            cerr << __FILE__ << "[" << __LINE__ << "]\tsimplified expression line has the result color\t[NEW]" << endl
                  << "\tLine : " << simplifiedBlock.text().toUtf8().constData() << endl
                  << "\tColor: " << simplifiedFunctionColor.name().toUtf8().constData() << endl;
         }
 
         ++eval_total_tests;
         const QColor simplifiedExponentColor = colorAt(simplifiedBlock, simplifiedExponentPos);
-        if (simplifiedExponentPos < 0 || simplifiedExponentColor != QColor(QStringLiteral("#101010"))) {
+        if (simplifiedExponentPos < 0 || simplifiedExponentColor != QColor(QStringLiteral("#abcdef"))) {
             ++eval_failed_tests;
             ++eval_new_failed_tests;
-            cerr << __FILE__ << "[" << __LINE__ << "]\tsimplified expression function exponent uses number highlighting\t[NEW]" << endl
+            cerr << __FILE__ << "[" << __LINE__ << "]\tsimplified expression exponent has the result color\t[NEW]" << endl
                  << "\tLine : " << simplifiedBlock.text().toUtf8().constData() << endl
                  << "\tColor: " << simplifiedExponentColor.name().toUtf8().constData() << endl;
         }
@@ -17021,21 +17022,6 @@ void test_result_display_shows_exact_geometry_results()
         }
     }
 
-    settings->resultFormat = 'r';
-    const QString expression = QStringLiteral("area_circle(2)");
-    eval->setExpression(expression);
-    const Quantity result = eval->evalUpdateAns();
-    const QStringList comparisonLines = ResultLineFormatUtils::formatResultLinesForDisplay(
-        expression, eval->interpretedExpression(), result, false, true, eval, false,
-        ResultLineFormatUtils::HistoryResultMatch::Primary);
-    ++eval_total_tests;
-    if (!comparisonLines.contains(ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate)
-                                  + NumberFormatter::format(result))) {
-        ++eval_failed_tests;
-        ++eval_new_failed_tests;
-        cerr << __FILE__ << "[" << __LINE__ << "]\tmatch saved decimal Geometry result\t[NEW]" << endl;
-    }
-
     settings->angleUnit = oldAngle;
     settings->resultFormat = oldFormat;
     settings->multipleResultLinesEnabled = oldMultiple;
@@ -17225,17 +17211,15 @@ void test_random_result_simplification()
         QStringLiteral("2*rand_total(2)+3*rand_total(2)"), false);
     eval->unsetUserFunction(QStringLiteral("rand_total"));
 
+    // Saved lines are shown exactly as saved, even a random simplification
+    // from an older version: nothing is checked or formatted again.
     Settings* settings = Settings::instance();
     const QScopedValueRollback<bool> simplify(settings->simplifyResultExpressions, false);
     const QString expression = QStringLiteral("2 · randint(23) + 3 · randint(23)");
     const QString result = QStringLiteral("= 92");
     EvaluationContext context;
     context.extras.append({'e', -1, ComplexForm::Default});
-    // The context matches the current display settings, so the lines are
-    // shown as saved and not rendered again.
-    context.simplifyExpressions = settings->simplifyResultExpressions;
-    const QStringList expectedLines = {expression, result, QStringLiteral("= 9.2e1")};
-    QStringList savedLines = expectedLines;
+    QStringList savedLines = {expression, result, QStringLiteral("= 9.2e1")};
     savedLines.insert(1, QStringLiteral("= 5 · randint(23)"));
     HistoryEntry entry(expression, Quantity(92), expression, context);
     entry.setRenderedLines(savedLines);
@@ -17247,18 +17231,8 @@ void test_random_result_simplification()
     display.setInlineResults(false);
 
     ++eval_total_tests;
-    const QString expected = expectedLines.join(QLatin1Char('\n'));
-    DisplayErrorOnMismatch(__FILE__, __LINE__, "hide a saved random simplification",
-                           display.toPlainText().trimmed().toStdString(), qPrintable(expected),
-                           eval_failed_tests, eval_new_failed_tests);
-
-    entry.setRenderedLines(expectedLines);
-    session.clearHistory();
-    session.addHistoryEntry(entry);
-    display.refresh();
-
-    ++eval_total_tests;
-    DisplayErrorOnMismatch(__FILE__, __LINE__, "keep numeric formats in saved random results",
+    const QString expected = savedLines.join(QLatin1Char('\n'));
+    DisplayErrorOnMismatch(__FILE__, __LINE__, "show a saved random simplification as saved",
                            display.toPlainText().trimmed().toStdString(), qPrintable(expected),
                            eval_failed_tests, eval_new_failed_tests);
 }
@@ -18125,7 +18099,7 @@ int main(int argc, char* argv[])
     test_result_display_preserves_conversion_target_brackets();
     test_result_display_preserves_converted_sexagesimal_expression_line();
     test_result_display_adds_normalized_sexagesimal_simplification_line();
-    test_result_display_highlights_simplified_expression_line();
+    test_result_display_colors_simplified_line_as_result();
     test_result_display_highlights_primary_result_with_extra_result_line();
     test_result_display_highlights_primary_sexagesimal_result_with_extra_result_line();
     test_result_display_highlights_primary_radian_result_with_pi_factor_line();

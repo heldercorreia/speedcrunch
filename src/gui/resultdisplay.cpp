@@ -20,7 +20,6 @@
 #include "core/units.h"
 #include "core/unicodechars.h"
 #include "core/mathdsl.h"
-#include "gui/simplifiedexpressionutils.h"
 #include "gui/syntaxhighlighter.h"
 #include "gui/tooltipstyleutils.h"
 #include "gui/uiconfig.h"
@@ -49,7 +48,6 @@
 #include <QPolygonF>
 #include <QLinearGradient>
 #include <QScrollBar>
-#include <QSet>
 #include <QTextDocumentFragment>
 #include <QToolButton>
 #include <QtMath>
@@ -59,7 +57,6 @@
 #include <optional>
 
 namespace {
-using ResultLineFormatUtils::HistoryResultMatch;
 
 constexpr int kResultDisplayHorizontalPadding = UiConfig::ModernEditorHorizontalMargin;
 constexpr int kResultDisplayFadeHeight = 28;
@@ -228,8 +225,7 @@ QString formatResultForClipboard(const Quantity& value)
     return textToCopy;
 }
 
-QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evaluator,
-                              HistoryResultMatch historyMatch = HistoryResultMatch::None)
+QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evaluator)
 {
     Settings* settings = Settings::instance();
     const bool oldComplexNumbers = settings->complexNumbers;
@@ -302,9 +298,7 @@ QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evalua
         entry.result(),
         false,
         true,
-        evaluator,
-        false,
-        historyMatch);
+        evaluator);
 
     settings->complexNumbers = oldComplexNumbers;
     settings->imaginaryUnit = oldImaginaryUnit;
@@ -343,184 +337,18 @@ QString formattedExpressionForDisplay(const HistoryEntry& entry, const Evaluator
         evaluator);
 }
 
-QString simplifiedExpressionLineForDisplay(const HistoryEntry& entry, const Evaluator* evaluator,
-                                          const QStringList& renderedLines,
-                                          bool checkAllResultFormats = false)
-{
-    // Every successful calculation has a numeric result. A single saved output
-    // row therefore cannot be a separate simplified expression.
-    if (renderedLines.size() < 3
-        || (!checkAllResultFormats && !Settings::instance()->simplifyResultExpressions))
-        return QString();
-
-    const QString interpreted = entry.interpretedExpr().section(MathDsl::CommentSep, 0, 0);
-    const QString source = entry.expr().section(MathDsl::CommentSep, 0, 0);
-    if (SimplifiedExpressionUtils::isPlainNumericArithmeticExpression(interpreted)
-        && SimplifiedExpressionUtils::isPlainNumericArithmeticExpression(source))
-        return QString();
-
-    const int assignment = interpreted.indexOf(MathDsl::Equals);
-    const int sourceAssignment = source.indexOf(MathDsl::Equals);
-    if (assignment > 0 && sourceAssignment > 0
-        && source.left(sourceAssignment).trimmed() == interpreted.left(assignment).trimmed()) {
-        const Evaluator* scanner = evaluator ? evaluator : Evaluator::instance();
-        const Tokens left = scanner->scan(interpreted.left(assignment));
-        if (left.valid() && left.size() == 1 && left.first().isIdentifier()) {
-            // A simplified variable assignment keeps its '='. If the recorded
-            // result rows contain none, there is no symbolic row to highlight.
-            bool hasAssignmentRow = false;
-            for (int i = 1; i < renderedLines.size(); ++i) {
-                if (renderedLines.at(i).startsWith(QLatin1String("= "))
-                    && renderedLines.at(i).indexOf(MathDsl::Equals, 2) >= 0) {
-                    hasAssignmentRow = true;
-                    break;
-                }
-            }
-            if (!hasAssignmentRow)
-                return QString();
-        }
-    }
-
-    // The formatter puts the optional simplified expression before all result
-    // formats. Compare that saved row with results formatted from the saved
-    // value and context, without simplifying the original expression again.
-    const QString& candidate = renderedLines.at(1);
-    if (!candidate.startsWith(QLatin1String("= ")))
-        return QString();
-    if (SimplifiedExpressionUtils::isStandaloneSexagesimalTimeLiteral(candidate.mid(2)))
-        return QString();
-    StartupDiagnostics::Scope timing("Infer simplified history line from saved results");
-    if (candidate.indexOf(MathDsl::Equals, 2) >= 0)
-        return candidate;
-    // An exact alternative can move ahead of a rounded primary result.
-    const bool matchAllResults = checkAllResultFormats
-        || std::any_of(renderedLines.cbegin() + 2, renderedLines.cend(),
-            [](const QString& line) { return line.startsWith(MathDsl::Approximate); });
-    const Quantity value = entry.result();
-    if (!matchAllResults && !value.isCollection() && value.isDimensionless()
-        && value.unitName().isEmpty() && value.numericValue().imag.isZero()) {
-        static const QSet<QString> resultIdentifiers {
-            QStringLiteral("i"), QStringLiteral("j"), QStringLiteral("e"),
-            QStringLiteral("pi"), QString(UnicodeChars::Pi),
-            QStringLiteral("nan"), QStringLiteral("inf"), QStringLiteral("infinity"),
-            QStringLiteral("sqrt"), QStringLiteral("cbrt"), QStringLiteral("exp"), QStringLiteral("cis"),
-            QStringLiteral("√"), QStringLiteral("∛"),
-            QStringLiteral("rad"), QStringLiteral("deg"), QStringLiteral("gon"),
-            QStringLiteral("turn"), QStringLiteral("rev")
-        };
-        const Evaluator* scanner = evaluator ? evaluator : Evaluator::instance();
-        for (const Token& token : scanner->scan(candidate.mid(2))) {
-            if (token.isIdentifier() && !resultIdentifiers.contains(token.text().toLower()))
-                return candidate;
-        }
-    }
-    const QStringList results = formatResultLines(entry, evaluator,
-        matchAllResults ? HistoryResultMatch::All : HistoryResultMatch::Primary);
-    if (results.contains(candidate))
-        return QString();
-    // Digit grouping and decimal separators are application preferences, not
-    // part of a saved calculation's format context. Ignore their presentation
-    // differences when matching a saved result to its numerical counterpart.
-    const auto comparisonText = [](QString text) {
-        if (text.startsWith(MathDsl::Equals) || text.startsWith(MathDsl::Approximate))
-            text.remove(0, 1);
-        text = Evaluator::expandSuperscriptPowers(text);
-        text = ResultLineFormatUtils::normalizeResultLineForComparison(text);
-        text.remove(QRegularExpression(QStringLiteral("[\\s\\p{Zs}.,]+")));
-        return text;
-    };
-    const QString normalized = comparisonText(candidate);
-    for (const QString& result : results) {
-        if (comparisonText(result) == normalized)
-            return QString();
-    }
-    return candidate;
-}
-
-bool isSimplifiedExpressionRenderLine(const QStringList& renderedLines, int lineIndex, const QString& simplifiedLine)
-{
-    if (lineIndex <= 0 || lineIndex >= renderedLines.size())
-        return false;
-
-    const QString line = renderedLines.at(lineIndex);
-    if (!line.startsWith(QLatin1String("= ")))
-        return false;
-
-    return !simplifiedLine.isEmpty() && line == simplifiedLine;
-}
-
-// The stored lines of an entry show the display settings of their time:
-// rounding mode, unit notation, trailing zeroes, simplified expressions,
-// automatic SI prefixes and result units. When those differ from now, or are unknown (entries from
-// older versions), the result lines are rendered again from the stored
-// quantity under the entry's own evaluation context with the current display
-// settings. Nothing is evaluated again and the stored entry does not change;
-// the new lines are cached until the settings change.
-QStringList storedOrCurrentHistoryLines(const HistoryEntry& entry, const Evaluator* evaluator)
-{
-    const QStringList stored = entry.renderedLines();
-    const Quantity result = entry.result();
-    // Without a saved context, the lines cannot be rendered again reliably.
-    if (!entry.hasContext() || result.isNan() || result.isSymbolic())
-        return stored;
-
-    Settings* settings = Settings::instance();
-    const char round = runtimeResultRoundingMode();
-    const char unitExp = runtimeUnitNegativeExponentStyle();
-    const bool removeTrailingZeroes = settings->removeTrailingZeroes;
-    const bool simplifyExpressions = settings->simplifyResultExpressions;
-    const char prefixScaling = runtimeAutoScaleUnitPrefixes() ? 'y' : 'n';
-    const char resultUnits = runtimeResultUnits();
-    const EvaluationContext& ctx = entry.contextRef();
-    bool differs = ctx.round != round || ctx.removeTrailingZeroes != removeTrailingZeroes
-        || ctx.simplifyExpressions != simplifyExpressions;
-    // The unit settings only change results with units.
-    if (result.hasUnit() || !result.isDimensionless()) {
-        differs = differs || ctx.unitExp != unitExp || ctx.prefixScaling != prefixScaling
-            || ctx.resultUnits != resultUnits;
-    }
-    if (!differs)
-        return stored;
-
-    // Every setting is a 7-bit character or a flag, so the key is unique.
-    const int key = (int(round) << 16) | (int(unitExp) << 8) | int(resultUnits)
-        | (prefixScaling == 'y' ? 1 << 24 : 0) | (removeTrailingZeroes ? 1 << 25 : 0)
-        | (simplifyExpressions ? 1 << 26 : 0);
-    QStringList lines;
-    if (entry.cachedDisplayLines(key, &lines))
-        return lines;
-    {
-        ScopedEvaluationContext context(*settings);
-        context.apply(ctx);
-        settings->resultRoundingMode = round;
-        settings->unitNegativeExponentStyle = unitExp;
-        setRuntimeResultRoundingMode(round);
-        setRuntimeUnitNegativeExponentStyle(unitExp);
-        lines.append(stored.value(0));
-        lines.append(ResultLineFormatUtils::formatResultLinesForDisplay(
-            entry.expr(), entry.interpretedExpr(), result, false, true, evaluator));
-    }
-    entry.setCachedDisplayLines(key, lines);
-    return lines;
-}
-
+// A calculation shows the lines saved when it was calculated, whatever the
+// current settings. Nothing is evaluated or formatted again. Only entries
+// from very old files, which have no saved lines, are formatted from their
+// saved result.
 QStringList renderedHistoryLinesForDisplay(const HistoryEntry& entry, const Evaluator* evaluator)
 {
     if (entry.hasRenderedLines()) {
-        QStringList lines = storedOrCurrentHistoryLines(entry, evaluator);
+        QStringList lines = entry.renderedLines();
         if (Settings::instance()->automaticInputAdjustments && !entry.adjustedExpressionLine().isEmpty())
             lines.first() = entry.adjustedExpressionLine();
-        if (lines.size() > 2) {
+        if (lines.size() > 2)
             ResultLineFormatUtils::putExactResultLinesFirst(lines, 1);
-            const QString interpreted = entry.interpretedExpr();
-            const QString expression = interpreted.isEmpty() ? entry.expr() : interpreted;
-            // A user function's definition may have changed since this calculation.
-            if (expression.contains(QLatin1String("rand"), Qt::CaseInsensitive)
-                && Evaluator::expressionUsesRandomFunction(expression)
-                && !simplifiedExpressionLineForDisplay(entry, evaluator, lines, true).isEmpty()) {
-                lines.removeAt(1);
-            }
-        }
         return lines;
     }
 
@@ -550,8 +378,7 @@ using RowSegment = SyntaxHighlightBlockData::Segment;
 
 // Puts the lines of a calculation on one row: the expression, its results,
 // then the expression's comment, so the comment does not split the math.
-QString inlineHistoryRow(const QStringList& lines, const QString& simplifiedLine = QString(),
-                         QVector<RowSegment>* segments = nullptr)
+QString inlineHistoryRow(const QStringList& lines, QVector<RowSegment>* segments = nullptr)
 {
     QString row;
     const auto appendPart = [&row, segments](const QString& part, RowSegment::Kind kind) {
@@ -566,27 +393,24 @@ QString inlineHistoryRow(const QStringList& lines, const QString& simplifiedLine
 
     const QString expressionLine = lines.value(0);
     appendPart(MathPreview::withoutComment(expressionLine), RowSegment::Expression);
-    for (int i = 1; i < lines.size(); ++i) {
-        appendPart(lines.at(i), isSimplifiedExpressionRenderLine(lines, i, simplifiedLine)
-            ? RowSegment::SimplifiedResult : RowSegment::Result);
-    }
+    for (int i = 1; i < lines.size(); ++i)
+        appendPart(lines.at(i), RowSegment::Result);
     appendPart(MathPreview::commentText(expressionLine), RowSegment::Comment);
     return row;
 }
 
 // One display line of a calculation. Lines with parts are highlighted part by
-// part; a simplified result line is highlighted as an expression.
+// part.
 struct HistoryDisplayLine {
     QString text;
     QVector<RowSegment> segments;
-    bool simplified = false;
 };
 
 // Lays out the lines of a calculation for the display. With comments above,
 // the expression's comment gets its own line before the calculation. With
 // inline results, the expression and its results share one row.
-QVector<HistoryDisplayLine> historyDisplayLines(const QStringList& lines, const QString& simplifiedLine,
-                                                bool inlineResults, bool commentsAbove)
+QVector<HistoryDisplayLine> historyDisplayLines(const QStringList& lines, bool inlineResults,
+                                                bool commentsAbove)
 {
     QVector<HistoryDisplayLine> displayLines;
     QStringList calculationLines = lines;
@@ -604,7 +428,7 @@ QVector<HistoryDisplayLine> historyDisplayLines(const QStringList& lines, const 
 
     if (inlineResults) {
         HistoryDisplayLine row;
-        row.text = inlineHistoryRow(calculationLines, simplifiedLine, &row.segments);
+        row.text = inlineHistoryRow(calculationLines, &row.segments);
         displayLines.append(row);
         return displayLines;
     }
@@ -615,7 +439,6 @@ QVector<HistoryDisplayLine> historyDisplayLines(const QStringList& lines, const 
         // the whole expression when its comment is on the line above.
         if (i == 0 && movedComment)
             line.segments.append({0, int(line.text.size()), RowSegment::Expression});
-        line.simplified = isSimplifiedExpressionRenderLine(calculationLines, i, simplifiedLine);
         displayLines.append(line);
     }
     return displayLines;
@@ -635,10 +458,8 @@ QStringList historyDisplayTexts(const QVector<HistoryDisplayLine>& displayLines)
 void setHistoryLineData(QTextBlock block, const HistoryDisplayLine& line, SyntaxHighlighter* highlighter)
 {
     const auto* data = dynamic_cast<const SyntaxHighlightBlockData*>(block.userData());
-    const bool plainLine = line.segments.isEmpty() && !line.simplified;
-    const bool unchanged = data == nullptr
-        ? plainLine
-        : data->segments == line.segments && data->highlightResultExpressionSyntax == line.simplified;
+    const bool plainLine = line.segments.isEmpty();
+    const bool unchanged = data == nullptr ? plainLine : data->segments == line.segments;
     if (unchanged)
         return;
 
@@ -646,17 +467,15 @@ void setHistoryLineData(QTextBlock block, const HistoryDisplayLine& line, Syntax
     // it already got without parts. Its part only serves double-clicks, so
     // it needs no second highlight. Highlighting thousands of comment lines
     // one by one would slow down loading a long history.
-    const bool wholeLinePart = !line.simplified && line.segments.size() == 1
+    const bool wholeLinePart = line.segments.size() == 1
         && line.segments.constFirst().start == 0 && line.segments.constFirst().length == line.text.size()
-        && line.segments.constFirst().kind != RowSegment::Result
-        && line.segments.constFirst().kind != RowSegment::SimplifiedResult;
+        && line.segments.constFirst().kind != RowSegment::Result;
     const bool highlightedWithoutParts = data == nullptr;
     if (plainLine) {
         block.setUserData(nullptr);
     } else {
         auto* lineData = new SyntaxHighlightBlockData;
         lineData->segments = line.segments;
-        lineData->highlightResultExpressionSyntax = line.simplified;
         block.setUserData(lineData);
     }
     if (highlighter != nullptr && !(wholeLinePart && highlightedWithoutParts))
@@ -1025,7 +844,6 @@ void ResultDisplay::append(const QString& expression, Quantity& value,
     const Evaluator* evaluator = m_session ? m_session->evaluator() : nullptr;
 
     QStringList lines({ formattedExpressionForDisplay(expression, interpretedExpression, evaluator) });
-    QString simplifiedLine;
     if (!value.isNan()) {
         const Settings* settings = Settings::instance();
         EvaluationContext ctx;
@@ -1038,19 +856,16 @@ void ResultDisplay::append(const QString& expression, Quantity& value,
         ctx.unitExp = settings->unitNegativeExponentStyle;
         ctx.round = settings->resultRoundingMode;
         const HistoryEntry entry(expression, value, interpretedExpression, ctx);
-        const QStringList resultLines = formatResultLines(entry, evaluator);
-        const QStringList renderedLines = QStringList({ formattedExpressionForDisplay(entry, evaluator) }) + resultLines;
-        simplifiedLine = simplifiedExpressionLineForDisplay(entry, evaluator, renderedLines);
-        lines.append(resultLines);
+        lines.append(formatResultLines(entry, evaluator));
     }
-    appendHistoryLines(lines, simplifiedLine);
+    appendHistoryLines(lines);
     markHistoryBlockIndexCacheDirty();
 }
 
-void ResultDisplay::appendHistoryLines(const QStringList& lines, const QString& simplifiedLine)
+void ResultDisplay::appendHistoryLines(const QStringList& lines)
 {
     const QVector<HistoryDisplayLine> displayLines =
-        historyDisplayLines(lines, simplifiedLine, m_inlineResults, m_commentsAbove);
+        historyDisplayLines(lines, m_inlineResults, m_commentsAbove);
     for (const HistoryDisplayLine& line : displayLines) {
         appendPlainText(line.text);
         setHistoryLineData(document()->lastBlock(), line, m_highlighter);
@@ -1441,9 +1256,7 @@ void ResultDisplay::refresh()
     const auto appendRenderedHistoryEntry = [this, session](int historyIndex) {
         const HistoryEntry& lastEntry = session->historyEntryAtRef(historyIndex);
         const Evaluator* evaluator = session->evaluator();
-        const QStringList renderedLines = renderedHistoryLinesForDisplay(lastEntry, evaluator);
-        appendHistoryLines(renderedLines,
-                           simplifiedExpressionLineForDisplay(lastEntry, evaluator, renderedLines));
+        appendHistoryLines(renderedHistoryLinesForDisplay(lastEntry, evaluator));
     };
 
     // Fast path for the common "new evaluation added one history entry" case.
@@ -1499,7 +1312,7 @@ void ResultDisplay::refresh()
             && !secondDisplayedHistoryBlock().isValid();
         const HistoryEntry& firstEntry = session->historyEntryAtRef(firstDisplayedHistoryIndex);
         const QString expectedFirstLine = historyDisplayLines(
-            renderedHistoryLinesForDisplay(firstEntry, session->evaluator()), QString(),
+            renderedHistoryLinesForDisplay(firstEntry, session->evaluator()),
             m_inlineResults, m_commentsAbove).value(0).text;
         const QString currentFirstLine = document()->firstBlock().isValid()
             ? document()->firstBlock().text()
@@ -1535,14 +1348,13 @@ void ResultDisplay::refresh()
         const HistoryEntry& historyEntry = session->historyEntryAtRef(i);
         renderedEntries.append(renderedHistoryLinesForDisplay(historyEntry, session->evaluator()));
         allLines.append(historyDisplayTexts(historyDisplayLines(
-            renderedEntries.constLast(), QString(), m_inlineResults, m_commentsAbove)));
+            renderedEntries.constLast(), m_inlineResults, m_commentsAbove)));
         allLines.append(QLatin1String(""));
     }
 
     phaseTiming.next("Install history text document");
-    // Stacked lines are highlighted as the text goes in, and only the few
-    // simplified result lines again. Highlighting the whole
-    // text again later costs a second layout pass. Every inline row has
+    // Stacked lines are highlighted as the text goes in. Highlighting the
+    // whole text again later costs a second layout pass. Every inline row has
     // parts, so inline rows are highlighted once, after the parts are known.
     m_highlighter->setPaused(m_inlineResults);
     setPlainText(allLines.join(QLatin1String("\n")));
@@ -1598,7 +1410,7 @@ void ResultDisplay::refreshLastHistoryEntry()
 
     const HistoryEntry& lastEntry = session->historyEntryAtRef(historyCount - 1);
     QStringList updatedLines = historyDisplayTexts(historyDisplayLines(
-        renderedHistoryLinesForDisplay(lastEntry, session->evaluator()), QString(),
+        renderedHistoryLinesForDisplay(lastEntry, session->evaluator()),
         m_inlineResults, m_commentsAbove));
     updatedLines.append(QLatin1String(""));
 
@@ -2860,11 +2672,9 @@ void ResultDisplay::markHistoryLineBlocks(const QVector<QStringList>& renderedEn
 
     QTextBlock block = document()->firstBlock();
     for (int i = firstDisplayedHistoryIndex; i < historySize && block.isValid(); ++i) {
-        const HistoryEntry& entry = session->historyEntryAtRef(i);
         const QStringList& renderedLines = renderedEntries.at(i - firstDisplayedHistoryIndex);
-        const QString simplifiedLine = simplifiedExpressionLineForDisplay(entry, session->evaluator(), renderedLines);
         const QVector<HistoryDisplayLine> displayLines =
-            historyDisplayLines(renderedLines, simplifiedLine, m_inlineResults, m_commentsAbove);
+            historyDisplayLines(renderedLines, m_inlineResults, m_commentsAbove);
 
         // The lines of the calculation, then the blank separator.
         for (int lineIndex = 0; block.isValid() && !block.text().isEmpty(); ++lineIndex) {

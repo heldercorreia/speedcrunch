@@ -1509,16 +1509,13 @@ inline QString formatSymbolicRootsForDisplay(QString text)
     return text;
 }
 
-enum class HistoryResultMatch { None, Primary, All };
-
 inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExpression,
                                                const QString& commentedInterpretedExpression,
                                                const Quantity& value,
                                                bool includeExpressionLine,
                                                bool stripUnitBracketsInNumericLines,
                                                const Evaluator* evaluator = nullptr,
-                                               bool resultOnly = false,
-                                               HistoryResultMatch historyMatch = HistoryResultMatch::None)
+                                               bool resultOnly = false)
 {
     const Settings* settings = Settings::instance();
     const QString exactPrefix = resultOnly ? QString() : resultLinePrefix(MathDsl::Equals);
@@ -1558,11 +1555,10 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
     const QString interpretedExpression = commentedInterpretedExpression.section(MathDsl::CommentSep, 0, 0);
     const QString& expression = interpretedExpression.isEmpty() ? sourceExpression : interpretedExpression;
     const bool geometryResult = !value.isApproximate() && expressionUsesGeometryResult(expression);
-    const bool primaryOnly = historyMatch == HistoryResultMatch::Primary;
-    const QString geometryExactLine = geometryResult && (!primaryOnly || settings->resultFormat == 'r')
+    const QString geometryExactLine = geometryResult
         ? formatGeometryExactResultLine(value, stripUnitBracketsInNumericLines) : QString();
 
-    if (!value.isApproximate() && !resultOnly && historyMatch == HistoryResultMatch::None) {
+    if (!value.isApproximate() && !resultOnly) {
         const QString simplifiedLine = simplifiedExpressionLineForDisplay(
             interpretedExpression, sourceExpression, settings->simplifyResultExpressions, evaluator);
         if (!simplifiedLine.isEmpty())
@@ -1589,9 +1585,8 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
     }
 
     const Quantity::Format valueFormat = value.format();
-    auto appendFormattedLine = [&](char format, int precision, bool complex, char complexFormat,
-                                   bool useGeometryFormat = true) {
-        if (useGeometryFormat && format == 'r' && !geometryExactLine.isEmpty()
+    auto appendFormattedLine = [&](char format, int precision, bool complex, char complexFormat) {
+        if (format == 'r' && !geometryExactLine.isEmpty()
             && valueFormat.base == Quantity::Format::Base::Null
             && valueFormat.mode == Quantity::Format::Mode::Null) {
             appendUniqueLine(resultPrefix + geometryExactLine);
@@ -1600,7 +1595,7 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
         NumberFormatter::ResultInfo info;
         const QString text = formatNumericResultLine(
             value, sourceExpression, interpretedExpression, format, precision, complex, complexFormat,
-            stripUnitBracketsInNumericLines, geometryResult && useGeometryFormat, settings, evaluator, info);
+            stripUnitBracketsInNumericLines, geometryResult, settings, evaluator, info);
         appendUniqueLine((info.approximate ? approximatePrefix : exactPrefix) + text);
     };
     const qsizetype beforePrimary = lines.size();
@@ -1608,14 +1603,6 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
                         settings->complexNumbers, settings->resultComplexForm);
     if (lines.size() > beforePrimary)
         primaryLine = lines.last();
-
-    // Older geometry results can have a decimal form or an inherited angle suffix.
-    if (historyMatch != HistoryResultMatch::None && geometryResult) {
-        appendFormattedLine(settings->resultFormat, settings->resultPrecision,
-                            settings->complexNumbers, settings->resultComplexForm, false);
-    }
-    if (primaryOnly)
-        return lines;
 
     // Both: the SI form, when the result shows a typed unit that differs
     // from it beyond prefixes. An explicit target never gets this line.

@@ -48,7 +48,7 @@ private slots:
     void trailing_zeroes_formatting_data();
     void trailing_zeroes_formatting();
     void trailing_zeroes_setting_survives_reload();
-    void trailing_zeroes_action_updates_windows_and_history();
+    void trailing_zeroes_action_updates_windows_and_keeps_history();
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
     void about_box_shows_version_commit_qt_and_os_in_order();
@@ -720,7 +720,7 @@ void TestSettingsUi::trailing_zeroes_setting_survives_reload()
     }
 }
 
-void TestSettingsUi::trailing_zeroes_action_updates_windows_and_history()
+void TestSettingsUi::trailing_zeroes_action_updates_windows_and_keeps_history()
 {
     Settings::instance()->resultFormat = 'f';
     Settings::instance()->resultPrecision = 3;
@@ -757,9 +757,8 @@ void TestSettingsUi::trailing_zeroes_action_updates_windows_and_history()
         QVERIFY2(preview.contains(QStringLiteral("1.5")), qPrintable(preview));
         QVERIFY2(!preview.contains(QStringLiteral("1.500")), qPrintable(preview));
     }
-    // The history shows its stored result again without trailing zeroes.
-    QVERIFY(display->toPlainText().contains(QStringLiteral("= 3.14")));
-    QVERIFY(!display->toPlainText().contains(QStringLiteral("3.140")));
+    // The history keeps the lines that it was saved with.
+    QCOMPARE(display->toPlainText(), history);
     MainWindow third(false);
     QAction* thirdAction = third.findChild<QAction*>(QStringLiteral("RemoveTrailingZeroesAction"));
     QVERIFY(thirdAction);

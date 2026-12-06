@@ -20,7 +20,7 @@ public:
     // One part of a row that shows a whole calculation. Each part is
     // highlighted as the result display line it stands for.
     struct Segment {
-        enum Kind { Expression, Result, SimplifiedResult, Comment };
+        enum Kind { Expression, Result, Comment };
         int start = 0;
         int length = 0;
         Kind kind = Expression;
@@ -30,7 +30,6 @@ public:
         }
     };
 
-    bool highlightResultExpressionSyntax = false;
     QVector<Segment> segments;
 };
 
@@ -67,7 +66,7 @@ private:
     SyntaxHighlighter(QObject*);
     SyntaxHighlighter(QTextDocument*);
     void groupDigits(const QString& text, int pos, int length);
-    void highlightSyntaxBlock(const QString& text, bool highlightResultExpressionSyntax);
+    void highlightSyntaxBlock(const QString& text);
     void groupInputDigits(const QString& text);
     void formatDigitsGroup(const QString& text, int start, int end, bool invert, int size);
     const Evaluator* evaluator() const;

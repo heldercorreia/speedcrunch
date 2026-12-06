@@ -30,11 +30,8 @@ private slots:
     void bulk_history_refresh_preserves_text_highlighting_and_scroll_data();
     void bulk_history_refresh_preserves_text_highlighting_and_scroll();
     void highlighting_refreshes_colors_after_theme_changes();
-    void saved_history_infers_highlighting_without_simplifying_data();
-    void saved_history_infers_highlighting_without_simplifying();
-    void history_classification_matches_full_formatting_data();
-    void history_classification_matches_full_formatting();
-    void history_classification_skips_plain_and_assignment_results();
+    void saved_history_shows_saved_lines_without_formatting_data();
+    void saved_history_shows_saved_lines_without_formatting();
     void restored_history_preserves_text_and_highlighting_data();
     void restored_history_preserves_text_and_highlighting();
     void history_reuse_respects_input_adjustments_data();
@@ -45,15 +42,15 @@ private slots:
     void result_display_keeps_comments_literal_data();
     void result_display_keeps_comments_literal();
     void symbolic_derivative_is_displayed_and_copied();
-    void history_follows_prefix_scaling_setting();
+    void history_keeps_saved_lines_when_prefix_scaling_changes();
     void prefix_scaling_setting_updates_every_window();
-    void saved_history_follows_prefix_scaling_setting();
+    void saved_history_shows_its_saved_lines();
     void legacy_history_keeps_only_conversion_target_units();
-    void history_follows_result_units_setting();
+    void result_units_setting_changes_only_new_results();
     void both_result_units_add_si_line();
     void history_shows_power_units_in_every_mode();
-    void history_follows_rounding_notation_and_trailing_zeroes();
-    void history_follows_simplify_expressions_setting();
+    void rounding_notation_and_trailing_zeroes_change_only_new_results();
+    void simplify_expressions_setting_changes_only_new_results();
     void power_grouping_survives_history_sessions_and_exports();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
@@ -655,7 +652,7 @@ QString resultText(const char* number, const char* unit)
 
 } // namespace
 
-void TestDisplayUi::history_follows_prefix_scaling_setting()
+void TestDisplayUi::history_keeps_saved_lines_when_prefix_scaling_changes()
 {
     MainWindow window;
     ResultDisplay* display = window.findChild<ResultDisplay*>();
@@ -673,34 +670,23 @@ void TestDisplayUi::history_follows_prefix_scaling_setting()
     QCOMPARE(session->historySize(), first + 4);
     QVERIFY(session->historyEntryAtRef(first).hasRenderedLines());
     const QStringList storedLines = session->historyEntryAtRef(first).renderedLines();
-    QVERIFY(display->toPlainText().contains(resultText("2", "kW")));
-    QVERIFY(display->toPlainText().contains(resultText("500", "m")));
+    const QString history = display->toPlainText();
+    QVERIFY(history.contains(resultText("2", "kW")));
+    QVERIFY(history.contains(resultText("500", "m")));
 
-    // Select the first calculation's expression line.
-    QTextCursor selection(display->document());
-    const QString text = display->toPlainText();
-    const int selectionStart = text.indexOf(QStringLiteral("2000"));
-    QVERIFY(selectionStart >= 0);
-    selection.setPosition(selectionStart);
-    selection.setPosition(selectionStart + 4, QTextCursor::KeepAnchor);
-    display->setTextCursor(selection);
-
+    // The history keeps the lines that it was saved with.
     scaling->setChecked(false);
-    const QString plain = display->toPlainText();
-    QVERIFY(plain.contains(resultText("2000", "W")));
-    QVERIFY(!plain.contains(resultText("2", "kW")));
-    QVERIFY(plain.contains(resultText("0.5", "km")));
-    QVERIFY(plain.contains(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals) + QStringLiteral("42")));
-    // The selection stays on the same text.
-    QCOMPARE(display->textCursor().selectedText(), QStringLiteral("2000"));
-    // Nothing stored changed and nothing was evaluated again.
+    QCOMPARE(display->toPlainText(), history);
     QCOMPARE(session->historySize(), first + 4);
     QCOMPARE(session->historyEntryAtRef(first).renderedLines(), storedLines);
     QCOMPARE(session->historyEntryAtRef(first).result().unitName(), QStringLiteral("watt"));
     QCOMPARE(session->historyEntryAtRef(first).result().numericValue(), CNumber(2000));
 
-    scaling->setChecked(true);
+    // A new result follows the new setting.
+    QVERIFY(evaluateInWindow(window, QStringLiteral("3000 W")));
+    QVERIFY(display->toPlainText().contains(resultText("3000", "W")));
     QVERIFY(display->toPlainText().contains(resultText("2", "kW")));
+    scaling->setChecked(true);
 }
 
 void TestDisplayUi::prefix_scaling_setting_updates_every_window()
@@ -719,13 +705,14 @@ void TestDisplayUi::prefix_scaling_setting_updates_every_window()
 
     scaling->setChecked(false);
     QVERIFY(prefixScalingAction(second)->isChecked() == false);
-    QVERIFY(firstDisplay->toPlainText().contains(resultText("3000", "W")));
-    QVERIFY(secondDisplay->toPlainText().contains(resultText("4000", "W")));
-    scaling->setChecked(true);
+    QVERIFY(firstDisplay->toPlainText().contains(resultText("3", "kW")));
     QVERIFY(secondDisplay->toPlainText().contains(resultText("4", "kW")));
+    QVERIFY(evaluateInWindow(second, QStringLiteral("5000 W")));
+    QVERIFY(secondDisplay->toPlainText().contains(resultText("5000", "W")));
+    scaling->setChecked(true);
 }
 
-void TestDisplayUi::saved_history_follows_prefix_scaling_setting()
+void TestDisplayUi::saved_history_shows_its_saved_lines()
 {
     MainWindow window;
     ResultDisplay* display = window.findChild<ResultDisplay*>();
@@ -740,16 +727,12 @@ void TestDisplayUi::saved_history_follows_prefix_scaling_setting()
     QJsonObject saved;
     session->serialize(saved);
 
-    // An older file has no prefix setting in its contexts and no explicit
-    // mark on its results. It still follows the setting, and a conversion
-    // still keeps its unit.
+    // An older file has no explicit mark on its results. It shows its saved
+    // lines too, and a conversion still keeps its unit.
     QJsonObject legacy = saved;
     QJsonArray history = legacy.value(QLatin1String(SessionJsonKeys::History)).toArray();
     for (qsizetype i = 0; i < history.size(); ++i) {
         QJsonObject entry = history.at(i).toObject();
-        QJsonObject context = entry.value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
-        context.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
-        entry[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = context;
         QJsonObject result = entry.value(QLatin1String(SessionJsonKeys::HistoryEntry::Result)).toObject();
         // Older files have none of these keys.
         for (const char* key : {"unit_explicit", "unit_origin", "typed_unit", "typed_unit_state"})
@@ -759,29 +742,27 @@ void TestDisplayUi::saved_history_follows_prefix_scaling_setting()
     }
     legacy[QLatin1String(SessionJsonKeys::History)] = history;
 
+    const QString explicitLine = ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals)
+        + unitText("2000", "W");
     for (const QJsonObject& file : {saved, legacy}) {
         Session restored;
         QVERIFY(restored.deSerialize(file, false));
+        QCOMPARE(restored.historyEntryAtRef(first).renderedLines(),
+                 session->historyEntryAtRef(first).renderedLines());
         MenuTestResultDisplay restoredDisplay;
         restoredDisplay.resize(640, 300);
         restoredDisplay.setSession(&restored);
-        restoredDisplay.refresh();
-        QVERIFY(restoredDisplay.toPlainText().contains(resultText("2", "kW")));
-        setRuntimeAutoScaleUnitPrefixes(false);
-        restoredDisplay.rerenderHistory();
-        const QString plain = restoredDisplay.toPlainText();
+        // The saved lines show whatever the current settings.
+        for (const bool scaled : {true, false}) {
+            setRuntimeAutoScaleUnitPrefixes(scaled);
+            restoredDisplay.rerenderHistory();
+            const QString plain = restoredDisplay.toPlainText();
+            QVERIFY(plain.contains(resultText("2", "kW")));
+            QVERIFY(plain.contains(explicitLine));
+        }
         setRuntimeAutoScaleUnitPrefixes(true);
-        QVERIFY(plain.contains(resultText("2000", "W")));
-        QVERIFY(!plain.contains(resultText("2", "kW")));
-        restoredDisplay.rerenderHistory();
-        const QString scaled = restoredDisplay.toPlainText();
-        QVERIFY(scaled.contains(resultText("2", "kW")));
         // The conversion keeps its unit in both files.
         QCOMPARE(restored.historyEntryAtRef(first + 1).result().isUnitExplicit(), true);
-        const QString explicitLine = ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals)
-            + unitText("2000", "W");
-        QVERIFY(scaled.contains(explicitLine));
-        QVERIFY(plain.contains(explicitLine));
     }
 }
 
@@ -826,9 +807,6 @@ void TestDisplayUi::legacy_history_keeps_only_conversion_target_units()
     const int quotient = first + 2;
     for (qsizetype i = first; i < history.size(); ++i) {
         QJsonObject entry = history.at(i).toObject();
-        QJsonObject context = entry.value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
-        context.remove(QLatin1String(SessionJsonKeys::EvaluationContext::PrefixScaling));
-        entry[QLatin1String(SessionJsonKeys::HistoryEntry::Context)] = context;
         QJsonObject result = entry.value(resultKey).toObject();
         // Older files have none of these keys.
         for (const char* key : {"unit_explicit", "unit_origin", "typed_unit", "typed_unit_state"})
@@ -856,19 +834,15 @@ void TestDisplayUi::legacy_history_keeps_only_conversion_target_units()
         }
     }
 
+    // The history shows the saved lines, even for the made-up unit.
     MenuTestResultDisplay restoredDisplay;
     restoredDisplay.resize(640, 600);
     restoredDisplay.setSession(&restored);
     restoredDisplay.refresh();
-    const QString plain = restoredDisplay.toPlainText();
-    QVERIFY(plain.contains(resultText("4000", "W")));
-    QVERIFY(plain.contains(resultText("2", "kA")));
-    QVERIFY(plain.contains(resultText("1", "km²")));
-    QVERIFY(plain.contains(unitText("10.8", "km·h⁻¹")));
-    QVERIFY(plain.contains(resultText("5.002", "km")));
+    QCOMPARE(restoredDisplay.toPlainText(), display->toPlainText());
 }
 
-void TestDisplayUi::history_follows_result_units_setting()
+void TestDisplayUi::result_units_setting_changes_only_new_results()
 {
     MainWindow first;
     MainWindow second;
@@ -887,47 +861,44 @@ void TestDisplayUi::history_follows_result_units_setting()
     const Session* session = firstDisplay->session();
     const int index = session->historySize();
     QVERIFY(evaluateInWindow(first, QStringLiteral("2 km * 3 m")));
-    QVERIFY(evaluateInWindow(first, QStringLiteral("2 h * 3 min")));
     QVERIFY(evaluateInWindow(first, QStringLiteral("2000 W -> W")));
     QVERIFY(evaluateInWindow(second, QStringLiteral("5 minute")));
-    QCOMPARE(session->historySize(), index + 3);
+    QCOMPARE(session->historySize(), index + 2);
     const QStringList storedLines = session->historyEntryAtRef(index).renderedLines();
     const QString siText = firstDisplay->toPlainText();
+    const QString secondText = secondDisplay->toPlainText();
     QVERIFY(siText.contains(resultText("6000", "m²")));
     QVERIFY(siText.contains(resultText("2000", "W")));
-    QVERIFY(secondDisplay->toPlainText().contains(resultText("300", "s")));
+    QVERIFY(secondText.contains(resultText("300", "s")));
 
-    // As typed shows the stored results again in the typed units, in every
-    // window. Nothing is evaluated again and nothing stored changes.
+    // As typed changes new results in every window. The history keeps the
+    // lines that it was saved with.
     typed->trigger();
     QVERIFY(resultUnitsAction(second, Settings::ResultUnitsTyped)->isChecked());
-    const QString typedText = firstDisplay->toPlainText();
-    QVERIFY(typedText.contains(resultText("6", "km·m")));
-    QVERIFY(typedText.contains(resultText("6", "h·min")));
-    QVERIFY(!typedText.contains(resultText("6000", "m²")));
-    QVERIFY(typedText.contains(resultText("2000", "W")));
-    QVERIFY(secondDisplay->toPlainText().contains(resultText("5", "min")));
-    QCOMPARE(session->historySize(), index + 3);
+    QCOMPARE(firstDisplay->toPlainText(), siText);
+    QCOMPARE(secondDisplay->toPlainText(), secondText);
     QCOMPARE(session->historyEntryAtRef(index).renderedLines(), storedLines);
+    QVERIFY(evaluateInWindow(first, QStringLiteral("2 h * 3 min")));
+    QVERIFY(evaluateInWindow(second, QStringLiteral("7 minute")));
+    QVERIFY(firstDisplay->toPlainText().contains(resultText("6", "h·min")));
+    QVERIFY(secondDisplay->toPlainText().contains(resultText("7", "min")));
 
-    // Both shows the typed unit first.
-    both->trigger();
-    QVERIFY(firstDisplay->toPlainText().contains(resultText("6", "km·m")));
-
-    // A saved session shows the current setting too.
+    // A saved session shows its saved lines, whatever the setting.
     QJsonObject saved;
     session->serialize(saved);
-    si->trigger();
+    both->trigger();
     Session restored;
     QVERIFY(restored.deSerialize(saved, false));
     MenuTestResultDisplay restoredDisplay;
     restoredDisplay.resize(640, 600);
     restoredDisplay.setSession(&restored);
     restoredDisplay.refresh();
-    QVERIFY(restoredDisplay.toPlainText().contains(resultText("6000", "m²")));
-    typed->trigger();
+    const QString restoredText = restoredDisplay.toPlainText();
+    QVERIFY(restoredText.contains(resultText("6000", "m²")));
+    QVERIFY(restoredText.contains(resultText("6", "h·min")));
+    si->trigger();
     restoredDisplay.rerenderHistory();
-    QVERIFY(restoredDisplay.toPlainText().contains(resultText("6", "km·m")));
+    QCOMPARE(restoredDisplay.toPlainText(), restoredText);
 
     both->trigger();
     QCOMPARE(Settings::instance()->resultUnits, char(Settings::ResultUnitsBoth));
@@ -979,9 +950,10 @@ void TestDisplayUi::both_result_units_add_si_line()
     QVERIFY(QMetaObject::invokeMethod(&window, "copyResultToClipboard"));
     QCOMPARE(QApplication::clipboard()->text(), NumberFormatter::format(session->historyEntryAtRef(index + 1).result()));
     QVERIFY(display->exportLatex().contains(QStringLiteral("300")));
+    // Exports and the history keep the saved lines after the setting changes.
     typed->trigger();
-    QVERIFY(!display->exportLatex().contains(QStringLiteral("300")));
-    QVERIFY(!display->toPlainText().contains(resultText("300", "s")));
+    QVERIFY(display->exportLatex().contains(QStringLiteral("300")));
+    QVERIFY(display->toPlainText().contains(resultText("300", "s")));
     both->trigger();
 }
 
@@ -991,20 +963,21 @@ void TestDisplayUi::history_shows_power_units_in_every_mode()
     ResultDisplay* display = window.findChild<ResultDisplay*>();
     QAction* scaling = prefixScalingAction(window);
     QVERIFY(display && display->session() && scaling);
-    scaling->setChecked(true);
-    resultUnitsAction(window, Settings::ResultUnitsSi)->trigger();
-    QVERIFY(evaluateInWindow(window, QStringLiteral("12 W * 2 h")));
-    QVERIFY(evaluateInWindow(window, QStringLiteral("1000 VA")));
-    QVERIFY(evaluateInWindow(window, QStringLiteral("2500 mAh")));
-    QVERIFY(evaluateInWindow(window, QStringLiteral("1 var -> W")));
+    Settings::instance()->skipClearSessionConfirmation = true;
 
     // Wh, VA, Ah and var keep their families in every result unit mode, with
-    // or without automatic prefixes; the history shows them again each time.
+    // or without automatic prefixes.
     for (const char mode : {char(Settings::ResultUnitsSi), char(Settings::ResultUnitsTyped),
                             char(Settings::ResultUnitsBoth)}) {
         resultUnitsAction(window, mode)->trigger();
         for (const bool scaled : {true, false}) {
             scaling->setChecked(scaled);
+            QVERIFY(QMetaObject::invokeMethod(&window, "clearHistory"));
+            QVERIFY(display->session()->historyIsEmpty());
+            QVERIFY(evaluateInWindow(window, QStringLiteral("12 W * 2 h")));
+            QVERIFY(evaluateInWindow(window, QStringLiteral("1000 VA")));
+            QVERIFY(evaluateInWindow(window, QStringLiteral("2500 mAh")));
+            QVERIFY(evaluateInWindow(window, QStringLiteral("1 var -> W")));
             const QString text = display->toPlainText();
             QVERIFY(text.contains(resultText("24", "Wh")));
             QVERIFY(text.contains(scaled ? resultText("1", "kVA") : resultText("1000", "VA")));
@@ -1040,7 +1013,7 @@ QString approximateLine(const char* number)
 
 } // namespace
 
-void TestDisplayUi::history_follows_rounding_notation_and_trailing_zeroes()
+void TestDisplayUi::rounding_notation_and_trailing_zeroes_change_only_new_results()
 {
     Settings* settings = Settings::instance();
     settings->resultFormat = 'f';
@@ -1053,12 +1026,11 @@ void TestDisplayUi::history_follows_rounding_notation_and_trailing_zeroes()
     ResultDisplay* secondDisplay = second.findChild<ResultDisplay*>();
     QAction* halfAway = keyBindingAction(first, "settingsResultRoundingHalfAwayFromZero");
     QAction* towardZero = keyBindingAction(first, "settingsResultRoundingTowardZero");
-    QAction* towardPlus = keyBindingAction(first, "settingsResultRoundingTowardPositiveInfinity");
     QAction* superscript = keyBindingAction(first, "settingsUnitNegativeExponentSuperscript");
     QAction* fraction = keyBindingAction(first, "settingsUnitNegativeExponentFraction");
     QAction* trailing = first.findChild<QAction*>(QStringLiteral("RemoveTrailingZeroesAction"));
     QVERIFY(display && display->session() && secondDisplay);
-    QVERIFY(halfAway && towardZero && towardPlus && superscript && fraction && trailing);
+    QVERIFY(halfAway && towardZero && superscript && fraction && trailing);
     QVERIFY(prefixScalingAction(first));
     prefixScalingAction(first)->setChecked(true);
     halfAway->trigger();
@@ -1069,90 +1041,67 @@ void TestDisplayUi::history_follows_rounding_notation_and_trailing_zeroes()
     const Session* session = display->session();
     const int index = session->historySize();
     QVERIFY(evaluateInWindow(first, QStringLiteral("2.345")));
-    QVERIFY(evaluateInWindow(first, QStringLiteral("-2.345")));
     QVERIFY(evaluateInWindow(first, QStringLiteral("3 m / 2 s")));
     QVERIFY(evaluateInWindow(first, QStringLiteral("7")));
     QVERIFY(evaluateInWindow(second, QStringLiteral("0.125")));
-    QCOMPARE(session->historySize(), index + 4);
+    QCOMPARE(session->historySize(), index + 3);
     const QStringList storedLines = session->historyEntryAtRef(index).renderedLines();
-    QString text = display->toPlainText();
-    QVERIFY(text.contains(approximateLine("2.35")));
-    QVERIFY(text.contains(approximateLine("−2.35")));
-    QVERIFY(text.contains(resultText("1.50", "m·s⁻¹")));
-    QVERIFY(text.contains(numberLine("7.00")));
-    QVERIFY(secondDisplay->toPlainText().contains(approximateLine("0.13")));
+    const QString history = display->toPlainText();
+    const QString secondHistory = secondDisplay->toPlainText();
+    QVERIFY(history.contains(approximateLine("2.35")));
+    QVERIFY(history.contains(resultText("1.50", "m·s⁻¹")));
+    QVERIFY(history.contains(numberLine("7.00")));
+    QVERIFY(secondHistory.contains(approximateLine("0.13")));
 
-    // The rounding mode applies to every stored result, in every window.
+    // Changing the settings keeps the history as saved, in every window.
     towardZero->trigger();
-    text = display->toPlainText();
-    QVERIFY(text.contains(approximateLine("2.34")));
-    QVERIFY(text.contains(approximateLine("−2.34")));
-    QVERIFY(!text.contains(approximateLine("2.35")));
-    QVERIFY(secondDisplay->toPlainText().contains(approximateLine("0.12")));
-    towardPlus->trigger();
-    text = display->toPlainText();
-    QVERIFY(text.contains(approximateLine("2.35")));
-    QVERIFY(text.contains(approximateLine("−2.34")));
-
-    // So does the unit notation, and only results with units change.
     fraction->trigger();
-    text = display->toPlainText();
-    QVERIFY(text.contains(resultText("1.50", "m/s")));
-    QVERIFY(!text.contains(QStringLiteral("m·s⁻¹")));
-    QVERIFY(text.contains(numberLine("7.00")));
-
-    // And the removal of trailing zeroes.
     trailing->setChecked(true);
-    QCOMPARE(settings->removeTrailingZeroes, true);
     QVERIFY(second.findChild<QAction*>(QStringLiteral("RemoveTrailingZeroesAction"))->isChecked());
-    text = display->toPlainText();
-    QVERIFY(text.contains(resultText("1.5", "m/s")));
-    QVERIFY(text.contains(numberLine("7")));
-    QVERIFY(!text.contains(numberLine("7.00")));
-    QVERIFY(text.contains(approximateLine("2.35")));
-
-    // Nothing stored changed and nothing was evaluated again.
-    QCOMPARE(session->historySize(), index + 4);
+    QCOMPARE(display->toPlainText(), history);
+    QCOMPARE(secondDisplay->toPlainText(), secondHistory);
+    QCOMPARE(session->historySize(), index + 3);
     QCOMPARE(session->historyEntryAtRef(index).renderedLines(), storedLines);
-    QCOMPARE(session->historyEntryAtRef(index).contextRef().round,
-             char(Settings::ResultRoundingHalfAwayFromZero));
 
-    // A new result stores the setting, and a saved session keeps it.
+    // New results follow the new settings.
+    QVERIFY(evaluateInWindow(first, QStringLiteral("-2.345")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("3 m / 4 s")));
     QVERIFY(evaluateInWindow(first, QStringLiteral("8")));
-    QVERIFY(session->historyEntryAtRef(index + 4).contextRef().removeTrailingZeroes);
+    QVERIFY(evaluateInWindow(second, QStringLiteral("0.375")));
+    const QString text = display->toPlainText();
+    QVERIFY(text.contains(approximateLine("−2.34")));
+    QVERIFY(text.contains(resultText("0.75", "m/s")));
+    QVERIFY(text.contains(numberLine("8")));
+    QVERIFY(!text.contains(numberLine("8.00")));
+    QVERIFY(text.contains(numberLine("7.00")));
+    QVERIFY(secondDisplay->toPlainText().contains(approximateLine("0.37")));
+
+    // A saved session shows its saved lines, whatever the settings.
     QJsonObject saved;
     session->serialize(saved);
-    const QJsonArray history = saved.value(QLatin1String(SessionJsonKeys::History)).toArray();
-    const auto savedContext = [&history](int i) {
-        return history.at(i).toObject().value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
-    };
-    QVERIFY(!savedContext(index).contains(QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)));
-    QCOMPARE(savedContext(index + 4).value(
-        QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)), QJsonValue(true));
-
-    // A loaded session follows the current settings too.
     halfAway->trigger();
     superscript->trigger();
     trailing->setChecked(false);
     Session restored;
     QVERIFY(restored.deSerialize(saved, false));
-    QVERIFY(restored.historyEntryAtRef(index + 4).contextRef().removeTrailingZeroes);
     MenuTestResultDisplay restoredDisplay;
     restoredDisplay.resize(640, 600);
     restoredDisplay.setSession(&restored);
     restoredDisplay.refresh();
-    text = restoredDisplay.toPlainText();
-    QVERIFY(text.contains(approximateLine("2.35")));
-    QVERIFY(text.contains(resultText("1.50", "m·s⁻¹")));
-    QVERIFY(text.contains(numberLine("8.00")));
+    const QString restoredText = restoredDisplay.toPlainText();
+    QVERIFY(restoredText.contains(approximateLine("2.35")));
+    QVERIFY(restoredText.contains(approximateLine("−2.34")));
+    QVERIFY(restoredText.contains(resultText("1.50", "m·s⁻¹")));
+    QVERIFY(restoredText.contains(resultText("0.75", "m/s")));
+    QVERIFY(restoredText.contains(numberLine("8")));
     towardZero->trigger();
     restoredDisplay.rerenderHistory();
-    QVERIFY(restoredDisplay.toPlainText().contains(approximateLine("2.34")));
+    QCOMPARE(restoredDisplay.toPlainText(), restoredText);
 
     halfAway->trigger();
 }
 
-void TestDisplayUi::history_follows_simplify_expressions_setting()
+void TestDisplayUi::simplify_expressions_setting_changes_only_new_results()
 {
     Settings* settings = Settings::instance();
     settings->resultFormat = 'f';
@@ -1172,75 +1121,38 @@ void TestDisplayUi::history_follows_simplify_expressions_setting()
         return view->toPlainText().replace(QChar(0x00a0), QLatin1Char(' '))
             .replace(QChar(0x202f), QLatin1Char(' '));
     };
-    const QString simplifiedLine = QStringLiteral("y − 0.5");
     const Session* session = display->session();
     const int index = session->historySize();
     QVERIFY(evaluateInWindow(first, QStringLiteral("y = 5")));
     QVERIFY(evaluateInWindow(first, QStringLiteral("3*y - 1/2 - y")));
-    QVERIFY(evaluateInWindow(first, QStringLiteral("2 + 3")));
     QVERIFY(evaluateInWindow(second, QStringLiteral("z = 4")));
     QVERIFY(evaluateInWindow(second, QStringLiteral("z + z - 1/2")));
-    QCOMPARE(session->historySize(), index + 3);
+    QCOMPARE(session->historySize(), index + 2);
     const QStringList storedLines = session->historyEntryAtRef(index + 1).renderedLines();
-    QVERIFY2(shown(display).contains(simplifiedLine), qPrintable(shown(display)));
+    const QString history = display->toPlainText();
+    const QString secondHistory = secondDisplay->toPlainText();
+    QVERIFY2(shown(display).contains(QStringLiteral("y − 0.5")), qPrintable(shown(display)));
     QVERIFY2(shown(secondDisplay).contains(QStringLiteral("z − 0.5")), qPrintable(shown(secondDisplay)));
-    QVERIFY(shown(display).contains(QStringLiteral("9.50")));
 
-    // Turning it off removes the simplified lines of every stored result, in
-    // every window, and keeps the results.
+    // Turning it off keeps the saved simplified lines, in every window.
     simplify->setChecked(false);
     QVERIFY(!settings->simplifyResultExpressions);
     QVERIFY(!secondSimplify->isChecked());
-    QVERIFY2(!shown(display).contains(simplifiedLine), qPrintable(shown(display)));
-    QVERIFY(!shown(secondDisplay).contains(QStringLiteral("z − 0.5")));
-    QVERIFY(shown(display).contains(QStringLiteral("9.50")));
-    QVERIFY(shown(display).contains(QStringLiteral("5.00")));
-    QVERIFY(shown(secondDisplay).contains(QStringLiteral("7.50")));
-
-    // Nothing stored changed and nothing was evaluated again.
-    QCOMPARE(session->historySize(), index + 3);
+    QCOMPARE(display->toPlainText(), history);
+    QCOMPARE(secondDisplay->toPlainText(), secondHistory);
     QCOMPARE(session->historyEntryAtRef(index + 1).renderedLines(), storedLines);
-    QVERIFY(session->historyEntryAtRef(index + 1).contextRef().simplifyExpressions);
 
-    // A result calculated while it is off gains its simplified line when it
-    // is turned on again, and so do the older ones.
+    // A new result has no simplified line, and keeps none when it is turned
+    // on again.
     QVERIFY(evaluateInWindow(first, QStringLiteral("4*y - 1/4 - 2*y")));
-    QVERIFY(!session->historyEntryAtRef(index + 3).contextRef().simplifyExpressions);
     QVERIFY(!shown(display).contains(QStringLiteral("y − 0.25")));
+    const QString withoutSimplified = display->toPlainText();
     secondSimplify->setChecked(true);
     QVERIFY(settings->simplifyResultExpressions);
     QVERIFY(simplify->isChecked());
-    QVERIFY2(shown(display).contains(simplifiedLine), qPrintable(shown(display)));
-    QVERIFY2(shown(display).contains(QStringLiteral("y − 0.25")), qPrintable(shown(display)));
-    QVERIFY(shown(secondDisplay).contains(QStringLiteral("z − 0.5")));
-
-    // A saved session records the setting only when it was off.
-    QJsonObject saved;
-    session->serialize(saved);
-    const QJsonArray history = saved.value(QLatin1String(SessionJsonKeys::History)).toArray();
-    const auto savedContext = [&history](int i) {
-        return history.at(i).toObject().value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
-    };
-    QVERIFY(!savedContext(index + 1).contains(QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)));
-    QCOMPARE(savedContext(index + 3).value(
-        QLatin1String(SessionJsonKeys::EvaluationContext::SimplifyExpressions)), QJsonValue(false));
-
-    // Another session follows the current setting when it is shown.
-    simplify->setChecked(false);
-    Session restored;
-    QVERIFY(restored.deSerialize(saved, false));
-    QVERIFY(restored.historyEntryAtRef(index + 1).contextRef().simplifyExpressions);
-    QVERIFY(!restored.historyEntryAtRef(index + 3).contextRef().simplifyExpressions);
-    MenuTestResultDisplay restoredDisplay;
-    restoredDisplay.resize(640, 600);
-    restoredDisplay.setSession(&restored);
-    restoredDisplay.refresh();
-    QVERIFY2(!shown(&restoredDisplay).contains(simplifiedLine), qPrintable(shown(&restoredDisplay)));
-    QVERIFY(shown(&restoredDisplay).contains(QStringLiteral("9.50")));
-    simplify->setChecked(true);
-    restoredDisplay.rerenderHistory();
-    QVERIFY(shown(&restoredDisplay).contains(simplifiedLine));
-    QVERIFY(shown(&restoredDisplay).contains(QStringLiteral("y − 0.25")));
+    QCOMPARE(display->toPlainText(), withoutSimplified);
+    QVERIFY(evaluateInWindow(first, QStringLiteral("6*y - 1/8 - 3*y")));
+    QVERIFY2(shown(display).contains(QStringLiteral("y − 0.125")), qPrintable(shown(display)));
 }
 
 void TestDisplayUi::power_grouping_survives_history_sessions_and_exports()
@@ -1714,17 +1626,12 @@ void TestDisplayUi::bulk_history_refresh_preserves_text_highlighting_and_scroll(
     QCOMPARE(display.toPlainText(), expectedText);
     QCOMPARE(display.verticalScrollBar()->value(), scroll);
     QCOMPARE(display.document()->blockCount(), expected.size());
-    int simplified = 0;
+    // Every saved line is printed as it is, with no line data of its own.
     for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
-        const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
-        const bool symbolic = block.text() == QLatin1String("= 2*x");
-        QCOMPARE(bool(data && data->highlightResultExpressionSyntax), symbolic);
-        if (symbolic)
-            ++simplified;
+        QVERIFY(!block.userData());
         if (block.text().isEmpty())
             QVERIFY(block.layout()->formats().isEmpty());
     }
-    QCOMPARE(simplified, 400);
 }
 
 void TestDisplayUi::highlighting_refreshes_colors_after_theme_changes()
@@ -1757,7 +1664,7 @@ void TestDisplayUi::highlighting_refreshes_colors_after_theme_changes()
     }
 }
 
-void TestDisplayUi::saved_history_infers_highlighting_without_simplifying_data()
+void TestDisplayUi::saved_history_shows_saved_lines_without_formatting_data()
 {
     QTest::addColumn<QString>("expression");
     QTest::addColumn<char>("format");
@@ -1789,7 +1696,7 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying_data()
         << QStringLiteral("prod(1;inf;1-2/n^2)") << 'g' << 'r' << true;
 }
 
-void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
+void TestDisplayUi::saved_history_shows_saved_lines_without_formatting()
 {
     QFETCH(QString, expression);
     QFETCH(char, format);
@@ -1822,10 +1729,6 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
         savedLines.move(index, 1);
     }
     entry.setRenderedLines(savedLines);
-    const QString simplified = ResultLineFormatUtils::simplifiedExpressionLineForDisplay(
-        entry.interpretedExpr(), expression, true, evaluator);
-    const QString expected = (simplified.isEmpty() ? QString() : QStringLiteral("= ") + simplified)
-        .replace(QChar(0x00a0), QLatin1Char(' '));
     source.addHistoryEntry(entry);
     QJsonObject saved;
     source.serialize(saved);
@@ -1845,11 +1748,9 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
     const auto check = [&] {
         QCOMPARE(display.toPlainText().trimmed(), displayedLines.join(QLatin1Char('\n'))
             .replace(QChar(0x00a0), QLatin1Char(' ')));
-        for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
-            const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
-            QCOMPARE(bool(data && data->highlightResultExpressionSyntax),
-                     !expected.isEmpty() && block.text() == expected);
-        }
+        // The saved lines are printed as they are, with no line data of their own.
+        for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next())
+            QVERIFY(!block.userData());
     };
     check();
     display.refreshLastHistoryEntry();
@@ -1868,125 +1769,6 @@ void TestDisplayUi::saved_history_infers_highlighting_without_simplifying()
         QVERIFY(phase.name != QLatin1String("Simplify expression for display"));
     QCOMPARE(settings->resultFormat, 'b');
     QVERIFY(!settings->multipleResultLinesEnabled);
-}
-
-void TestDisplayUi::history_classification_matches_full_formatting_data()
-{
-    QTest::addColumn<QString>("expression");
-    QTest::addColumn<bool>("printed");
-    const QStringList expressions {
-        QStringLiteral("1+2-3/2"),
-        QStringLiteral("213+12312+123+123*123/1*(312.12312312^3)"),
-        QStringLiteral("a=1/3"),
-        QStringLiteral("a=2*7"),
-        QStringLiteral("a=2*2*2"),
-        QStringLiteral("a=sqrt(2)"),
-        QStringLiteral("a=0*cos(pi)*cos(pi)"),
-        QStringLiteral("a=-2*cos(pi)*cos(pi)"),
-        QStringLiteral("a=2*cos(pi)*sin(pi)*cos(pi)"),
-        QStringLiteral("2*cos(pi)*sin(pi)*cos(pi)"),
-        QStringLiteral("2*cos(pi)+2*cos(pi)"),
-        QStringLiteral("1:120:3600"),
-        QStringLiteral("a=1:120:3600"),
-        QStringLiteral("2[metre]/3[second]"),
-        QStringLiteral("a=2[metre]/3[second]"),
-        QStringLiteral("pi[rad] -> [degree]"),
-        QStringLiteral("a=pi[rad] -> [degree]"),
-        QStringLiteral("sin(30[degree])+sin(30[degree])"),
-        QStringLiteral("a=1/3 ? comment with = and cos(pi)")
-    };
-    for (const QString& expression : expressions) {
-        for (bool printed : {false, true})
-            QTest::addRow("%s-printed-%d", qPrintable(expression), printed) << expression << printed;
-    }
-}
-
-void TestDisplayUi::history_classification_matches_full_formatting()
-{
-    QFETCH(QString, expression);
-    QFETCH(bool, printed);
-    Settings* settings = Settings::instance();
-    settings->simplifyResultExpressions = true;
-    settings->multipleResultLinesEnabled = true;
-    settings->secondaryResultEnabled = true;
-    settings->alternativeResultFormat = 'e';
-    Session source;
-    Evaluator* evaluator = source.evaluator();
-    evaluator->setExpression(expression);
-    const Quantity result = evaluator->evalUpdateAns();
-    QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
-    HistoryEntry entry(expression, result, evaluator->interpretedExpression());
-    if (printed)
-        entry.setRenderedLines(ResultLineFormatUtils::formatResultLinesForDisplay(
-            expression, entry.interpretedExpr(), result, true, true, evaluator));
-    source.addHistoryEntry(entry);
-    QJsonObject saved;
-    source.serialize(saved);
-    Session restored;
-    restored.deSerialize(saved, false);
-    const QString simplified = ResultLineFormatUtils::simplifiedExpressionLineForDisplay(
-        entry.interpretedExpr(), expression, true, restored.evaluator());
-    const QString expectedLine = simplified.isEmpty() ? QString() : QStringLiteral("= ") + simplified;
-    ResultDisplay display;
-    display.setSession(&restored);
-    const QString text = display.toPlainText();
-    const auto checkBlocks = [&] {
-        int index = 0;
-        for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next(), ++index) {
-            const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
-            const bool expected = index > 0 && !expectedLine.isEmpty() && block.text() == expectedLine;
-            QCOMPARE(data && data->highlightResultExpressionSyntax, expected);
-        }
-    };
-    checkBlocks();
-    display.refresh();
-    QCOMPARE(display.toPlainText(), text);
-    checkBlocks();
-    display.refreshLastHistoryEntry();
-    QCOMPARE(display.toPlainText(), text);
-    checkBlocks();
-    restored.addHistoryEntry(entry);
-    display.refresh();
-    QVERIFY(display.toPlainText().startsWith(text));
-    checkBlocks();
-}
-
-void TestDisplayUi::history_classification_skips_plain_and_assignment_results()
-{
-    Settings::instance()->simplifyResultExpressions = true;
-    Session session;
-    const QStringList expressions {
-        QStringLiteral("1+2-3/2"), QStringLiteral("a=1/3"),
-        QStringLiteral("b=2*7"), QStringLiteral("c=3^4"),
-        QStringLiteral("d=123456789"), QStringLiteral("evar=4+5"),
-        QStringLiteral("fvar=7/13"), QStringLiteral("gvar=sqrt(2)")
-    };
-    for (const QString& expression : expressions) {
-        Evaluator* evaluator = session.evaluator();
-        evaluator->setExpression(expression);
-        const Quantity result = evaluator->evalUpdateAns();
-        QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
-        HistoryEntry entry(expression, result, evaluator->interpretedExpression());
-        entry.setRenderedLines(ResultLineFormatUtils::formatResultLinesForDisplay(
-            expression, entry.interpretedExpr(), result, true, true, evaluator));
-        QCOMPARE(entry.renderedLines().size(), 2);
-        session.addHistoryEntry(entry);
-    }
-    ResultDisplay display;
-    StartupDiagnostics::begin();
-    const auto finishRecording = qScopeGuard([] {
-        StartupDiagnostics::firstPaintFinished();
-        StartupDiagnostics::finishWhenIdle();
-    });
-    display.setSession(&session);
-    display.refresh();
-    display.refreshLastHistoryEntry();
-    for (const auto& phase : StartupDiagnostics::snapshot().phases)
-        QVERIFY(phase.name != QLatin1String("Rebuild simplified history expression"));
-    for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
-        const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
-        QVERIFY(!data || !data->highlightResultExpressionSyntax);
-    }
 }
 
 void TestDisplayUi::restored_history_preserves_text_and_highlighting_data()
@@ -2052,25 +1834,26 @@ void TestDisplayUi::restored_history_preserves_text_and_highlighting()
         }
         return QColor();
     };
+    // Every result line, the simplified one too, has the result color.
     const auto checkHighlighting = [&]() {
         int simplifiedLines = 0;
-        int numericLines = 0;
+        int resultLines = 0;
         for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
-            const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
-            if (data && data->highlightResultExpressionSyntax) {
+            if (!block.text().startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals))
+                && !block.text().startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate))) {
+                continue;
+            }
+            ++resultLines;
+            QCOMPARE(colorAt(block, 2), QColor(QStringLiteral("#abcdef")));
+            const int function = block.text().indexOf(QStringLiteral("cos²"));
+            if (function >= 0) {
                 ++simplifiedLines;
-                const int function = block.text().indexOf(QStringLiteral("cos²"));
-                QVERIFY(function >= 0);
-                QCOMPARE(colorAt(block, function), QColor(QStringLiteral("#123456")));
-                QCOMPARE(colorAt(block, function + 3), QColor(QStringLiteral("#101010")));
-            } else if (block.text().startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals))
-                       || block.text().startsWith(ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate))) {
-                ++numericLines;
-                QCOMPARE(colorAt(block, 2), QColor(QStringLiteral("#abcdef")));
+                QCOMPARE(colorAt(block, function), QColor(QStringLiteral("#abcdef")));
+                QCOMPARE(colorAt(block, function + 3), QColor(QStringLiteral("#abcdef")));
             }
         }
         QCOMPARE(simplifiedLines, 1);
-        QVERIFY(numericLines >= (extraFormats ? 4 : 2));
+        QVERIFY(resultLines >= (extraFormats ? 5 : 3));
     };
     checkHighlighting();
     display.refresh();
@@ -3731,14 +3514,6 @@ void TestDisplayUi::inline_results_highlight_like_stacked_lines()
     QCOMPARE(calculations.size(), 3);
     QCOMPARE(calculations.at(1), lines);
     const int firstLine = calculations.first().size() + 1;
-    int simplifiedLines = 0;
-    for (int line = 0; line < lines.size(); ++line) {
-        const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(
-            display.document()->findBlockByNumber(firstLine + line).userData());
-        simplifiedLines += data && data->highlightResultExpressionSyntax;
-    }
-    if (expression == QLatin1String("2*cos(pi)+2*cos(pi)"))
-        QCOMPARE(simplifiedLines, 1);
 
     display.setInlineResults(true);
     QVERIFY(display.hasInlineResults());
@@ -3751,11 +3526,6 @@ void TestDisplayUi::inline_results_highlight_like_stacked_lines()
     const QVector<QTextCharFormat> rowFormats = characterFormats(rowBlock);
     const auto* rowData = dynamic_cast<SyntaxHighlightBlockData*>(rowBlock.userData());
     QVERIFY(rowData);
-    QCOMPARE(std::count_if(rowData->segments.cbegin(), rowData->segments.cend(),
-                           [](const SyntaxHighlightBlockData::Segment& segment) {
-                               return segment.kind == SyntaxHighlightBlockData::Segment::SimplifiedResult;
-                           }),
-             qsizetype(simplifiedLines));
     for (int line = 0; line < lines.size(); ++line) {
         const DisplayedBlock& source = stacked.at(firstLine + line);
         const int start = row.lineStarts.at(line);
@@ -4075,26 +3845,6 @@ void TestDisplayUi::comments_above_highlight_like_comments_after()
             QVERIFY2(calculationLine.formats.at(i) == source.formats.at(i),
                      qPrintable(QStringLiteral("character %1 of %2").arg(i).arg(calculationLine.text)));
     }
-
-    // A simplified result is still highlighted as an expression.
-    const auto simplifiedLines = [&display]() {
-        int count = 0;
-        for (QTextBlock block = display.document()->firstBlock(); block.isValid(); block = block.next()) {
-            const auto* data = dynamic_cast<SyntaxHighlightBlockData*>(block.userData());
-            if (data == nullptr)
-                continue;
-            count += data->highlightResultExpressionSyntax;
-            for (const SyntaxHighlightBlockData::Segment& segment : data->segments)
-                count += segment.kind == SyntaxHighlightBlockData::Segment::SimplifiedResult;
-        }
-        return count;
-    };
-    display.setCommentsAbove(false);
-    const int simplifiedAfter = simplifiedLines();
-    display.setCommentsAbove(true);
-    QCOMPARE(simplifiedLines(), simplifiedAfter);
-    if (expression.startsWith(QLatin1String("2*cos(pi)")))
-        QCOMPARE(simplifiedAfter, 1);
 
     display.refreshLastHistoryEntry();
     QVERIFY(displayedBlocks(display) == above);

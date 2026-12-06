@@ -172,23 +172,6 @@ Schema
              "type": "string",
              "minLength": 1,
              "maxLength": 1
-           },
-           "pfx": {
-             "type": "boolean"
-           },
-           "rus": {
-             "type": "string",
-             "enum": [
-               "s",
-               "t",
-               "b"
-             ]
-           },
-           "rtz": {
-             "type": "boolean"
-           },
-           "smp": {
-             "type": "boolean"
            }
          }
        },
@@ -460,6 +443,10 @@ Notes
 * ``history`` stores saved calculations. The compact field names preserve the
   existing session file format: for example ``xpr`` is the expression, ``rst``
   is the result quantity, and ``ctx`` is the evaluation context.
+* ``prt`` stores the lines that a calculation showed when it was calculated.
+  SpeedCrunch shows them again exactly as saved, whatever the current
+  settings, and calculates or formats nothing again. Only an entry without
+  ``prt``, from a very old file, is formatted from its result.
 * ``val`` in a quantity stores its value with a fixed number of decimals.
   When that loses digits, as for 3 km/h in m/s or for a very small number,
   ``val_digits`` stores every digit of the value in scientific form, such as
@@ -506,23 +493,6 @@ Notes
   take, an exponent that is not a whole number from -9 to 9, more than four
   units, or another dimension than the quantity is read as ``unsupported``;
   the quantity itself is still read.
-* ``pfx`` in an evaluation context records whether automatic SI prefix
-  scaling was on when the history entry's lines were saved, and ``rus`` the
-  result units setting: ``s`` for SI, ``t`` for as typed and ``b`` for as typed and SI.
-  When either differs from the current setting, or is missing, SpeedCrunch
-  shows the stored result again with the current settings. The saved lines
-  and result do not change. Entries whose result has no unit leave both out,
-  as these settings do not change them.
-* ``rtz`` in an evaluation context is ``true`` when trailing zeroes were
-  removed from the saved lines; it is left out otherwise. Like ``rnd``
-  (rounding mode) and ``uxp`` (unit notation), it only changes how results
-  look: when it differs from the current setting, SpeedCrunch shows the stored
-  result again with the current setting, and the saved lines do not change.
-* ``smp`` in an evaluation context is ``false`` when the saved lines were
-  rendered without simplified expressions; it is left out otherwise, and a
-  missing value means ``true``. Like ``rtz``, it only changes how results look:
-  when it differs from the current setting, SpeedCrunch shows the stored result
-  again with the current setting, and the saved lines do not change.
 * ``variables``, ``functions``, and ``units`` store session-local user
   definitions. Definitions from global startup user definitions are stored in
   ``globals`` instead.

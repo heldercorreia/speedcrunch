@@ -193,12 +193,11 @@ protected:
     void updateHoverHighlightSelection();
     QColor themeSurfaceBackground() const;
     void markHistoryBlockIndexCacheDirty();
-    // Store how each displayed history line is highlighted: its parts, or
-    // whether it is a simplified result.
+    // Store how each displayed history line is highlighted: its parts.
     void markHistoryLineBlocks();
     void markHistoryLineBlocks(const QVector<QStringList>& renderedEntries, bool highlight);
     void rebuildHistoryKeepingView();
-    void appendHistoryLines(const QStringList& lines, const QString& simplifiedLine);
+    void appendHistoryLines(const QStringList& lines);
     void ensureHistoryBlockIndexCache() const;
 
 private:

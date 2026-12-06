@@ -150,14 +150,13 @@ void SyntaxHighlighter::highlightBlock(const QString& text)
             }
             m_formatOffset = start;
             m_formatEnd = start + length;
-            highlightSyntaxBlock(text.mid(start, length),
-                                 segment.kind == SyntaxHighlightBlockData::Segment::SimplifiedResult);
+            highlightSyntaxBlock(text.mid(start, length));
             m_formatOffset = 0;
             m_formatEnd = -1;
         }
         return;
     }
-    highlightSyntaxBlock(text, blockData && blockData->highlightResultExpressionSyntax);
+    highlightSyntaxBlock(text);
     if (m_inputEditor) {
         if (Settings::instance()->inputDigitGrouping)
             groupInputDigits(text);
@@ -274,7 +273,7 @@ void SyntaxHighlighter::groupInputDigits(const QString& text)
     }
 }
 
-void SyntaxHighlighter::highlightSyntaxBlock(const QString& text, bool highlightResultExpressionSyntax)
+void SyntaxHighlighter::highlightSyntaxBlock(const QString& text)
 {
     // Default color for the text
     setFormat(0, text.length(), colorForRole(ColorScheme::Number));
@@ -288,117 +287,28 @@ void SyntaxHighlighter::highlightSyntaxBlock(const QString& text, bool highlight
         const int expressionOffset = text.size() > 1 && text.at(1) == UnicodeChars::Space ? 2 : 1;
         const QString expressionText = text.mid(expressionOffset);
 
-        if (!highlightResultExpressionSyntax) {
-            setFormat(1, text.length(), colorForRole(ColorScheme::Result));
-            if (Settings::instance()->digitGrouping > 0) {
-                // Use token-based grouping for result lines as well, so
-                // integer-only grouping works when lexer splits around radix chars.
-                const Tokens tokens = evaluator()->scan(approximateResult ? expressionText : text);
-                const int tokenOffset = approximateResult ? expressionOffset : 0;
-                for (int i = 0; i < tokens.count(); ++i) {
-                    const Token& token = tokens.at(i);
-                    if (token.type() != Token::stxNumber)
-                        continue;
+        setFormat(1, text.length(), colorForRole(ColorScheme::Result));
+        if (Settings::instance()->digitGrouping > 0) {
+            // Use token-based grouping for result lines as well, so
+            // integer-only grouping works when lexer splits around radix chars.
+            const Tokens tokens = evaluator()->scan(approximateResult ? expressionText : text);
+            const int tokenOffset = approximateResult ? expressionOffset : 0;
+            for (int i = 0; i < tokens.count(); ++i) {
+                const Token& token = tokens.at(i);
+                if (token.type() != Token::stxNumber)
+                    continue;
 
-                    if (Settings::instance()->digitGroupingIntegerPartOnly
-                            && i > 0
-                            && !tokens.at(i - 1).text().isEmpty()
-                            && (tokens.at(i - 1).type() == Token::stxSep
-                                || tokens.at(i - 1).type() == Token::stxOperator)
-                            && Evaluator::isRadixChar(tokens.at(i - 1).text().at(0).unicode())) {
-                        continue;
-                    }
-
-                    groupDigits(text, tokenOffset + token.pos(), token.size());
+                if (Settings::instance()->digitGroupingIntegerPartOnly
+                        && i > 0
+                        && !tokens.at(i - 1).text().isEmpty()
+                        && (tokens.at(i - 1).type() == Token::stxSep
+                            || tokens.at(i - 1).type() == Token::stxOperator)
+                        && Evaluator::isRadixChar(tokens.at(i - 1).text().at(0).unicode())) {
+                    continue;
                 }
+
+                groupDigits(text, tokenOffset + token.pos(), token.size());
             }
-            return;
-        }
-
-        setFormat(expressionOffset, text.length() - expressionOffset, colorForRole(ColorScheme::Number));
-
-        int questionMarkIndex = expressionText.indexOf(MathDsl::CommentSep);
-        if (questionMarkIndex != -1)
-            setFormat(expressionOffset + questionMarkIndex, expressionText.length() - questionMarkIndex, colorForRole(ColorScheme::Comment));
-
-        const QString normalizedExpressionText = textNormalizedForHighlighting(expressionText);
-        Tokens tokens = evaluator()->scan(normalizedExpressionText);
-        const QStringList functionNames = tokens.isEmpty()
-            ? QStringList() : FunctionRepo::instance()->getIdentifiers();
-        int unitBracketDepth = 0;
-        for (int i = 0; i < tokens.count(); ++i) {
-            const Token& token = tokens.at(i);
-            const QString tokenText = token.text().toLower();
-            QColor color;
-            const bool insideUnitBrackets = unitBracketDepth > 0;
-
-            switch (token.type()) {
-            case Token::stxNumber:
-            case Token::stxUnknown:
-                color = colorForRole(insideUnitBrackets ? ColorScheme::Unit : ColorScheme::Number);
-                break;
-            case Token::stxOperator:
-                color = colorForRole(insideUnitBrackets ? ColorScheme::Unit : ColorScheme::Operator);
-                break;
-            case Token::stxSep:
-                color = colorForRole(insideUnitBrackets ? ColorScheme::Unit : ColorScheme::Separator);
-                break;
-            case Token::stxOpenPar:
-            case Token::stxClosePar:
-                color = colorForRole(ColorScheme::Parens);
-                if (token.text() == QString(MathDsl::UnitStart) || token.text() == QString(MathDsl::UnitEnd))
-                    color = colorForRole(ColorScheme::Unit);
-                break;
-            case Token::stxVariableIdentifier:
-                color = colorForRole(ColorScheme::Variable);
-                break;
-            case Token::stxIdentifier:
-                color = colorForRole(ColorScheme::Variable);
-                if (evaluator()->hasUserFunction(token.text())
-                    || functionNames.contains(tokenText, Qt::CaseInsensitive))
-                    color = colorForRole(ColorScheme::Function);
-                else if (i + 1 < tokens.count()
-                         && tokens.at(i + 1).type() == Token::stxOpenPar
-                         && token.pos() >= 0
-                         && token.pos() + token.size() <= expressionText.size()) {
-                    const QString originalTokenText = expressionText.mid(token.pos(), token.size());
-                    if (hasSuperscriptExponent(originalTokenText)) {
-                        const QString baseName = stripTrailingAsciiDigits(token.text());
-                        if (evaluator()->hasUserFunction(baseName)
-                            || functionNames.contains(baseName.toLower(), Qt::CaseInsensitive)) {
-                            color = colorForRole(ColorScheme::Function);
-                        }
-                    }
-                }
-                break;
-            case Token::stxUnitIdentifier:
-                color = colorForRole(ColorScheme::Unit);
-                break;
-            default:
-                break;
-            }
-
-            if (color.isValid())
-                setFormat(expressionOffset + token.pos(), token.size(), color);
-            if ((token.type() == Token::stxIdentifier
-                 || token.type() == Token::stxUnitIdentifier)
-                    && token.pos() >= 0
-                    && token.pos() + token.size() <= expressionText.size()) {
-                const QString originalTokenText = expressionText.mid(token.pos(), token.size());
-                for (int j = 0; j < originalTokenText.size(); ++j) {
-                    if (isSuperscriptExponentChar(originalTokenText.at(j)))
-                        setFormat(expressionOffset + token.pos() + j, 1,
-                            token.type() == Token::stxUnitIdentifier
-                                ? colorForRole(ColorScheme::Unit)
-                                : colorForRole(ColorScheme::Number));
-                }
-            }
-
-            if (token.text() == QString(MathDsl::UnitStart))
-                ++unitBracketDepth;
-            else if (token.text() == QString(MathDsl::UnitEnd))
-                unitBracketDepth = qMax(0, unitBracketDepth - 1);
-
         }
         return;
     }

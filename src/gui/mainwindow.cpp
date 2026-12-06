@@ -4729,9 +4729,7 @@ void MainWindow::setSimplifyResultExpressionsEnabled(bool b)
         const QSignalBlocker blocker(window->m_controls->actions.settingsBehaviorSimplifyResultExpressions);
         window->m_controls->actions.settingsBehaviorSimplifyResultExpressions->setChecked(b);
     }
-    // Every window shows its stored results again. Other sessions show them
-    // again when they open, as each entry knows how its lines were rendered.
-    rerenderHistoryInAllWindows();
+    refreshLivePreviewsInAllWindows();
 }
 
 void MainWindow::setHoverHighlightResultsEnabled(bool b)
@@ -7192,9 +7190,7 @@ void MainWindow::setUnitNegativeExponentStyle(QAction* action)
 
     m_settings->unitNegativeExponentStyle = style;
     setRuntimeUnitNegativeExponentStyle(style);
-    // Like the other display settings, the history shows its stored results
-    // again with the new notation. Nothing is evaluated again.
-    rerenderHistoryInAllWindows();
+    refreshLivePreviewsInAllWindows();
 }
 
 void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
@@ -7209,14 +7205,12 @@ void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
         const QSignalBlocker blocker(window->m_controls->actions.settingsRemoveTrailingZeroes);
         window->m_controls->actions.settingsRemoveTrailingZeroes->setChecked(enabled);
     }
-    rerenderHistoryInAllWindows();
+    refreshLivePreviewsInAllWindows();
 }
 
 void MainWindow::setAutoScaleUnitPrefixesEnabled(bool enabled)
 {
-    // The history shows its stored results again with the new setting, as a
-    // new evaluation would show them. Nothing is evaluated or changed: the
-    // setting never changes the unit that calculations use.
+    // The setting never changes the unit that calculations use.
     m_settings->autoScaleUnitPrefixes = enabled;
     setRuntimeAutoScaleUnitPrefixes(enabled);
     QList<QPointer<MainWindow>> windows = allMainWindows();
@@ -7227,17 +7221,13 @@ void MainWindow::setAutoScaleUnitPrefixesEnabled(bool enabled)
             continue;
         const QSignalBlocker blocker(window->m_controls->actions.settingsAutoScaleUnitPrefixes);
         window->m_controls->actions.settingsAutoScaleUnitPrefixes->setChecked(enabled);
-        for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
-            display->rerenderHistory();
-        for (Editor* editor : window->findChildren<Editor*>())
-            editor->refreshAutoCalc();
     }
+    refreshLivePreviewsInAllWindows();
 }
 
 void MainWindow::setResultUnits(QAction* action)
 {
-    // Like the prefix setting, this only changes how results look. The
-    // history shows its stored results again; nothing is evaluated again.
+    // Like the prefix setting, this only changes how new results look.
     const char mode = char(action->data().toInt());
     if (!isValidResultUnits(mode))
         return;
@@ -7253,11 +7243,8 @@ void MainWindow::setResultUnits(QAction* action)
             const QSignalBlocker blocker(windowAction);
             windowAction->setChecked(windowAction->data().toInt() == mode);
         }
-        for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
-            display->rerenderHistory();
-        for (Editor* editor : window->findChildren<Editor*>())
-            editor->refreshAutoCalc();
     }
+    refreshLivePreviewsInAllWindows();
 }
 
 void MainWindow::setResultRoundingMode(QAction* action)
@@ -7276,22 +7263,21 @@ void MainWindow::setResultRoundingMode(QAction* action)
 
     m_settings->resultRoundingMode = mode;
     setRuntimeResultRoundingMode(mode);
-    rerenderHistoryInAllWindows();
+    refreshLivePreviewsInAllWindows();
     emit resultRoundingModeChanged();
 }
 
-void MainWindow::rerenderHistoryInAllWindows()
+void MainWindow::refreshLivePreviewsInAllWindows()
 {
-    // Display settings are shared, so every window shows its stored results
-    // again and refreshes its live previews.
+    // Display settings are shared, so every window shows its live previews
+    // with the new setting. The history keeps the lines that each calculation
+    // was saved with.
     QList<QPointer<MainWindow>> windows = allMainWindows();
     if (!windows.contains(QPointer<MainWindow>(this)))
         windows.append(QPointer<MainWindow>(this));
     for (const QPointer<MainWindow>& window : windows) {
         if (!window)
             continue;
-        for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
-            display->rerenderHistory();
         for (Editor* editor : window->findChildren<Editor*>())
             editor->refreshAutoCalc();
     }
