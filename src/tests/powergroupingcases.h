@@ -124,6 +124,75 @@ inline constexpr SimplifiedCase simplifiedCases[] = {
     {"sqrt(x^2)^3", ""},
 };
 
+struct NestedPowerCase {
+    const char* input;
+    // The expression as the simplifying formatter writes it.
+    const char* simplified;
+};
+
+// (a^m)^n is a^(m·n) for every real or complex base, zero included, when m
+// and n are whole numbers from 0 up. With a fraction or a negative number it
+// can be false, as ((−2)²)^(1/2) is 2 and not −2, or undefined, so then the
+// nested power stays. The real cases use a = −3.
+inline constexpr const char* realNestedPowerVariables[] = {"a = -3"};
+
+inline constexpr NestedPowerCase realNestedPowerCases[] = {
+    // Fraction exponents and negative bases.
+    {"((-2)^2)^(1/2)", u8"((−2)²)^0.5"},
+    {"((-2)^2)^0.5", u8"((−2)²)^(0.5)"},
+    {"((-2)^(1/2))^2", u8"((−2)^0.5)²"},
+    {"((-8)^(1/3))^3", u8"((−8)^(1/3))³"},
+    {"((-8)^3)^(1/3)", u8"((−8)³)^(1/3)"},
+    {"(a^2)^(1/2)", u8"(a²)^0.5"},
+    {"(a^2)^0.5", u8"(a²)^(0.5)"},
+    {"(a^(1/2))^2", u8"(a^0.5)²"},
+    {"(a^4)^(1/4)", u8"(a⁴)^0.25"},
+    {"(a^(2/3))^3", u8"(a^(2/3))³"},
+    {"(a^3)^(1/3)", u8"(a³)^(1/3)"},
+
+    // Negative exponents.
+    {"(a^(-2))^3", u8"(a⁻²)³"},
+    {"(a^2)^(-1)", u8"(a²)⁻¹"},
+    {"(a^(-1))^(-1)", u8"(a⁻¹)⁻¹"},
+
+    // Variables with unknown signs.
+    {"f(x) = (x^2)^(1/2)", u8"f(x) = (x²)^0.5"},
+    {"g(x) = (x^4)^(1/4)", u8"g(x) = (x⁴)^(1/4)"},
+
+    // Whole exponents from 0 up merge for every base. 0⁰ has no value on
+    // either side.
+    {"((-2)^2)^3", u8"(−2)⁶"},
+    {"(a^3)^2", u8"a⁶"},
+    {"(a^2)^0", u8"a⁰"},
+    {"(0^2)^0", u8"0⁰"},
+    {"(0^0)^2", u8"0⁰"},
+    {"h(x) = (x^2)^3", u8"h(x) = x⁶"},
+};
+
+// Complex powers use principal values. The cases use z = −1 − i.
+inline constexpr const char* complexNestedPowerVariables[] = {"z = -1 - i"};
+
+inline constexpr NestedPowerCase complexNestedPowerCases[] = {
+    {"((-i)^2)^(1/2)", u8"((−i)²)^0.5"},
+    {"(i^2)^(1/2)", u8"(i²)^0.5"},
+    {"((-1)^(1/2))^2", u8"((−1)^0.5)²"},
+    {"((-8)^3)^(1/3)", u8"((−8)³)^(1/3)"},
+    {"(z^2)^(1/2)", u8"(z²)^0.5"},
+    {"(z^(1/2))^2", u8"(z^0.5)²"},
+    {"(z^3)^(1/3)", u8"(z³)^(1/3)"},
+
+    // Negative exponents, also of zero, where the powers have no value.
+    {"(z^2)^(-1)", u8"(z²)⁻¹"},
+    {"(z^(-1))^2", u8"(z⁻¹)²"},
+    {"(0^2)^(-1)", u8"(0²)⁻¹"},
+    {"(0^(-1))^2", u8"(0⁻¹)²"},
+
+    // Whole exponents.
+    {"((1+i)^2)^3", u8"(1+i)⁶"},
+    {"((-i)^2)^3", u8"(−i)⁶"},
+    {"(z^2)^3", u8"z⁶"},
+};
+
 } // namespace PowerGroupingCases
 
 #endif

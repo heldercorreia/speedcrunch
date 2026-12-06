@@ -6166,7 +6166,46 @@ void test_power_grouping_display()
                     item.grouped ? QStringLiteral("a fenced power base") : QStringLiteral("no fence"));
     }
 
-    for (const char* name : {"x", "y"})
+    // Nested powers merge only where that cannot change the value. Read back,
+    // every simplified expression gives the result of its input.
+    const auto checkNestedPowers = [&](const auto& variables, const auto& cases) {
+        for (const char* variable : variables)
+            evaluate(QString::fromUtf8(variable));
+        for (const auto& item : cases) {
+            ++eval_total_tests;
+            const QString input = QString::fromUtf8(item.input);
+            const QString expected = QString::fromUtf8(item.simplified);
+            const Quantity value = evaluate(input);
+            if (!eval->error().isEmpty()) {
+                failure(__LINE__, input, QStringLiteral("ERROR: ") + eval->error(), expected);
+                continue;
+            }
+            const bool definition = eval->isUserFunctionAssign();
+            const QString simplified = plain(Evaluator::formatInterpretedExpressionSimplifiedForDisplay(
+                eval->interpretedExpression(), eval));
+            if (simplified != expected)
+                failure(__LINE__, input + QStringLiteral(" (nested power)"), simplified, expected);
+            if (!definition)
+                checkReadBack(__LINE__, input, simplified, resultText(value));
+        }
+    };
+    checkNestedPowers(PowerGroupingCases::realNestedPowerVariables,
+                      PowerGroupingCases::realNestedPowerCases);
+    for (const char* name : {"f", "g", "h"})
+        eval->unsetUserFunction(QString::fromLatin1(name));
+
+    const bool oldComplexNumbers = settings->complexNumbers;
+    const bool oldComplexMode = DMath::complexMode;
+    settings->complexNumbers = true;
+    DMath::complexMode = true;
+    eval->initializeBuiltInVariables();
+    checkNestedPowers(PowerGroupingCases::complexNestedPowerVariables,
+                      PowerGroupingCases::complexNestedPowerCases);
+    settings->complexNumbers = oldComplexNumbers;
+    DMath::complexMode = oldComplexMode;
+    eval->initializeBuiltInVariables();
+
+    for (const char* name : {"x", "y", "a", "z"})
         eval->unsetVariable(QString::fromLatin1(name));
     settings->simplifyResultExpressions = oldSimplify;
     settings->multipleResultLinesEnabled = oldMultiple;
