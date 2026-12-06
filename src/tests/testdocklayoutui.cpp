@@ -234,6 +234,7 @@ private slots:
     void plots_accept_keyboard_on_focus();
     void plots_tooltip_uses_tooltip_appearance();
     void plots_limit_navigation();
+    void plots_keyboard_zoom_keeps_center();
     void plots_clear_highlight_when_expression_loses_focus();
     void plots_support_requested_functions();
     void plots_complete_supported_functions_only();
@@ -1564,6 +1565,35 @@ void TestDockLayoutUi::plots_tooltip_uses_tooltip_appearance()
     QVERIFY(popup->isVisible());
     QCOMPARE(popup->palette().color(QPalette::Inactive, QPalette::Window).rgba(),
              ToolTipStyleUtils::nativeToolTipPalette().color(QPalette::Inactive, QPalette::Window).rgba());
+}
+
+void TestDockLayoutUi::plots_keyboard_zoom_keeps_center()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(500, 300);
+    // Zooming in makes the Y labels wider, which moves the graph's left edge.
+    canvas.setRange({2, 6, 95, 99});
+    const double margin = canvas.graphRect().left();
+    bool marginChanged = false;
+    const auto checkCenter = [&] {
+        marginChanged = marginChanged || canvas.graphRect().left() != margin;
+        QVERIFY(qAbs((canvas.range().xMin + canvas.range().xMax) / 2 - 4) < 1e-9);
+        QVERIFY(qAbs((canvas.range().yMin + canvas.range().yMax) / 2 - 97) < 1e-9);
+    };
+    for (int i = 0; i < 12; ++i) {
+        QTest::keyClick(&canvas, Qt::Key_Plus);
+        checkCenter();
+        if (QTest::currentTestFailed())
+            return;
+    }
+    QVERIFY(marginChanged);
+    for (int i = 0; i < 12; ++i) {
+        QTest::keyClick(&canvas, Qt::Key_Minus);
+        checkCenter();
+        if (QTest::currentTestFailed())
+            return;
+    }
+    QVERIFY(qAbs(canvas.range().width() - 4) < 1e-9);
 }
 
 void TestDockLayoutUi::plots_limit_navigation()

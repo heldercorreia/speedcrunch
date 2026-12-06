@@ -13,6 +13,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include <optional>
+
 class QJsonObject;
 
 struct PlotRange {
@@ -73,7 +75,8 @@ private:
     void applyView(const PlotRange& range);
     void navigateTo(PlotRange range);
     void pan(const PlotRange& range, const QPointF& offset);
-    void zoom(double factor, Qt::KeyboardModifiers modifiers, const QPointF& anchor);
+    void zoom(double factor, Qt::KeyboardModifiers modifiers,
+              std::optional<QPointF> anchor = std::nullopt);
     void retranslate();
 
     PlotRange m_range;

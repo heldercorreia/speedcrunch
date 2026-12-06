@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -494,9 +495,11 @@ void PlotCanvas::pan(const PlotRange& range, const QPointF& offset)
     navigateTo({range.xMin - dx, range.xMax - dx, range.yMin + dy, range.yMax + dy});
 }
 
-void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers, const QPointF& anchor)
+void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
+                      std::optional<QPointF> anchor)
 {
     // Keeps the value under the anchor point at the same place on screen.
+    // Without an anchor, the middle of the view stays in place.
     const auto scaleAxis = [factor](double& minimum, double& maximum, double fraction) {
         const double span = maximum - minimum;
         const double scale = factor < 1 ? qMax(factor, PlotRange::MinimumAxisSpan / span) : factor;
@@ -507,21 +510,25 @@ void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers, const QPoi
         maximum = minimum + span * scale;
     };
     const QRectF graph = graphRect();
-    const double xFraction = qBound(0.0, (anchor.x() - graph.left()) / graph.width(), 1.0);
-    const double yFraction = qBound(0.0, (graph.bottom() - anchor.y()) / graph.height(), 1.0);
+    const double xFraction = anchor
+        ? qBound(0.0, (anchor->x() - graph.left()) / graph.width(), 1.0) : 0.5;
+    const double yFraction = anchor
+        ? qBound(0.0, (graph.bottom() - anchor->y()) / graph.height(), 1.0) : 0.5;
     PlotRange range = m_range;
     if (!(modifiers & Qt::ShiftModifier))
         scaleAxis(range.yMin, range.yMax, yFraction);
     if (!(modifiers & Qt::AltModifier)) {
-        // The Y labels can change the graph width, so place X with the new graph.
-        const QFontMetrics metrics = fontMetrics();
-        const QRectF next = graphRectFor(rect(), verticalTicks(range, height(), metrics), metrics);
         const double value = range.xMin + range.width() * xFraction;
         scaleAxis(range.xMin, range.xMax, xFraction);
-        const double nextFraction = qBound(0.0, (anchor.x() - next.left()) / next.width(), 1.0);
-        const double width = range.width();
-        range.xMin = value - width * nextFraction;
-        range.xMax = range.xMin + width;
+        if (anchor) {
+            // The Y labels can change the graph width, so place X with the new graph.
+            const QFontMetrics metrics = fontMetrics();
+            const QRectF next = graphRectFor(rect(), verticalTicks(range, height(), metrics), metrics);
+            const double nextFraction = qBound(0.0, (anchor->x() - next.left()) / next.width(), 1.0);
+            const double width = range.width();
+            range.xMin = value - width * nextFraction;
+            range.xMax = range.xMin + width;
+        }
     }
     navigateTo(range);
 }
@@ -610,8 +617,8 @@ void PlotCanvas::keyPressEvent(QKeyEvent* event)
     case Qt::Key_Right: pan(m_range, {-dx, 0}); break;
     case Qt::Key_Up: pan(m_range, {0, dy}); break;
     case Qt::Key_Down: pan(m_range, {0, -dy}); break;
-    case Qt::Key_Plus: zoom(0.8, Qt::NoModifier, graph.center()); break;
-    case Qt::Key_Minus: zoom(1.25, Qt::NoModifier, graph.center()); break;
+    case Qt::Key_Plus: zoom(0.8, Qt::NoModifier); break;
+    case Qt::Key_Minus: zoom(1.25, Qt::NoModifier); break;
     default: QWidget::keyPressEvent(event); break;
     }
 }
