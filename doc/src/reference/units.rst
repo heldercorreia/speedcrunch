@@ -129,9 +129,12 @@ do not change.
   turns them into ``W`` or into each other: ``(3[var])^2 / [var]`` is
   ``9 var``, and ``[VA] * [h]`` is ``1 VA⋅h``, not ``Wh``. ``12[V] * 2[A]``
   stays ``24 W``.
-* Watts, volt-amperes and vars cannot be added to each other, as ``1[W] +
-  1[VA]`` would mix two quantities. Use an explicit conversion, such as
-  ``1[var] -> [W]`` or ``1[kVA] -> [kvar]``, to change from one to another.
+* Watts, volt-amperes and vars cannot be added to or subtracted from each
+  other, with any prefixes, as ``1[kW] + 1[kVA]`` would mix two quantities.
+  The same holds for ``Hz`` and ``Bq``, and for ``Gy`` and ``Sv``:
+  ``1[kHz] + 1[kBq]`` and ``1[mGy] - 1[mSv]`` are errors, while ``1[Hz] +
+  1[kHz]`` is ``1.001 kHz``. Use an explicit conversion, such as ``1[var] ->
+  [W]`` or ``1[kVA] -> [kvar]``, to change from one to another.
 * Automatic SI prefixes apply as for other units: ``2500[mAh]`` shows as
   ``2.5 Ah`` and ``1000[VA]`` as ``1 kVA``. Results in ``kWh`` keep that
   unit.

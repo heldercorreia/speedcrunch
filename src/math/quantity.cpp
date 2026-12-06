@@ -56,24 +56,71 @@ enum class InformationUnitFamily {
     Byte
 };
 
-SemanticUnitKind semanticUnitKind(const QString& unitName)
+// True when a unit scale is the given built-in scale. A scale that comes
+// from a power, as km² from km^2, can differ in the last working digits, so
+// this allows a tiny relative difference. A user unit saved with a built-in
+// name, as VA saved as 2 W, differs by far more.
+bool isBuiltInScale(const CNumber& scale, const CNumber& builtIn)
 {
-    // W, VA and var are three kinds of power, also with a prefix, as in kW
-    // and kVA, so they are never added to each other.
-    UnitId prefixedBase = UnitId::Unknown;
-    if (Units::prefixedUnitIdentity(unitName, &prefixedBase, nullptr)) {
-        switch (prefixedBase) {
-        case UnitId::Watt:
-            return SemanticUnitKind::ActivePower;
-        case UnitId::VoltAmpere:
-            return SemanticUnitKind::ApparentPower;
-        case UnitId::VoltAmpereReactive:
-            return SemanticUnitKind::ReactivePower;
-        default:
-            break;
+    if (scale == builtIn)
+        return true;
+    if (!scale.isReal() || !builtIn.isReal() || builtIn.real.isZero())
+        return false;
+    return HMath::abs((scale.real - builtIn.real) / builtIn.real) < HNumber("1e-50");
+}
+
+// The built-in unit and prefix that the unit name of a quantity gives,
+// through prefixes and aliases, as kHz or kilohertz for the hertz.
+bool unitNameIdentity(const Quantity& q, UnitId* id, PrefixId* prefix)
+{
+    if (!q.hasUnit())
+        return false;
+    const QString name = q.unitName().trimmed();
+    UnitId unit = unitIdForName(name);
+    PrefixId unitPrefix = PrefixId::Unknown;
+    if (unit == UnitId::Unknown && !Units::unitIdentity(name, &unit, &unitPrefix))
+        return false;
+    if (unit == UnitId::Unknown)
+        return false;
+    *id = unit;
+    *prefix = unitPrefix;
+    return true;
+}
+
+// True when the scale of a quantity is the one of the built-in unit that its
+// name gives, so a user unit saved with a built-in name, as VA saved as 2 W,
+// is never taken for the built-in unit.
+bool hasIdentityScale(const Quantity& q, UnitId id, PrefixId prefix)
+{
+    return isBuiltInScale(q.unit(), Units::unitScale(id) * Units::prefixScale(prefix));
+}
+
+// The kind of a unit that has the dimension of another unit but another
+// meaning, as Hz and Bq. Only from the name; the scale is not checked.
+SemanticUnitKind semanticUnitKind(const Quantity& q, UnitId* id, PrefixId* prefix)
+{
+    if (!q.hasUnit())
+        return SemanticUnitKind::None;
+    // Every name of these units, with or without a prefix, ends with its
+    // symbol or registry name, so other names skip the lookup.
+    static const QStringList endings = [] {
+        QStringList list;
+        for (const UnitId unit : {UnitId::Watt, UnitId::VoltAmpere, UnitId::VoltAmpereReactive, UnitId::Hertz,
+                                  UnitId::Becquerel, UnitId::Gray, UnitId::Sievert})
+        {
+            list << unitSymbol(unit) << ::unitName(unit);
         }
+        return list;
+    }();
+    const QString name = q.unitName().trimmed();
+    if (std::none_of(endings.cbegin(), endings.cend(),
+                     [&name](const QString& ending) { return name.endsWith(ending, Qt::CaseInsensitive); }))
+    {
+        return SemanticUnitKind::None;
     }
-    switch (unitIdForName(unitName)) {
+    if (!unitNameIdentity(q, id, prefix))
+        return SemanticUnitKind::None;
+    switch (*id) {
     case UnitId::Watt:
         return SemanticUnitKind::ActivePower;
     case UnitId::VoltAmpere:
@@ -91,6 +138,35 @@ SemanticUnitKind semanticUnitKind(const QString& unitName)
     default:
         return SemanticUnitKind::None;
     }
+}
+
+// The kind of a built-in unit with the dimension of another unit but another
+// meaning, as Hz and Bq, whatever its prefix. None for a user unit saved with
+// a built-in name.
+SemanticUnitKind semanticUnitKind(const Quantity& q)
+{
+    UnitId id = UnitId::Unknown;
+    PrefixId prefix = PrefixId::Unknown;
+    const SemanticUnitKind kind = semanticUnitKind(q, &id, &prefix);
+    return kind != SemanticUnitKind::None && hasIdentityScale(q, id, prefix) ? kind : SemanticUnitKind::None;
+}
+
+// True when two quantities have units of two kinds that are never added or
+// subtracted, as W and VA, Hz and Bq, or Gy and Sv, whatever their prefixes
+// or aliases. The scales are only checked for such a pair.
+bool haveConflictingSemanticKinds(const Quantity& a, const Quantity& b)
+{
+    UnitId idA = UnitId::Unknown;
+    UnitId idB = UnitId::Unknown;
+    PrefixId prefixA = PrefixId::Unknown;
+    PrefixId prefixB = PrefixId::Unknown;
+    const SemanticUnitKind kindA = semanticUnitKind(a, &idA, &prefixA);
+    if (kindA == SemanticUnitKind::None)
+        return false;
+    const SemanticUnitKind kindB = semanticUnitKind(b, &idB, &prefixB);
+    if (kindB == SemanticUnitKind::None || kindA == kindB)
+        return false;
+    return hasIdentityScale(a, idA, prefixA) && hasIdentityScale(b, idB, prefixB);
 }
 
 InformationUnitFamily informationUnitFamily(const QString& unitName)
@@ -1147,14 +1223,8 @@ Quantity operator-(const Quantity& a, const Quantity& b)
     res.m_format = Quantity::Format();
     if (!a.sameDimension(b))
         return DMath::nan(DimensionMismatch);
-    const SemanticUnitKind k1 = semanticUnitKind(a.unitName());
-    const SemanticUnitKind k2 = semanticUnitKind(b.unitName());
-    if (k1 != SemanticUnitKind::None
-        && k2 != SemanticUnitKind::None
-        && k1 != k2)
-    {
+    if (haveConflictingSemanticKinds(a, b))
         return DMath::nan(DimensionMismatch);
-    }
     HNumber lhsAffine;
     HNumber rhsAffine;
     AffineTemperatureScale lhsScale = AffineTemperatureScale::None;
@@ -2030,14 +2100,8 @@ Quantity Quantity::operator+(const Quantity& other) const
         // Do not mix byte-family and bit-family implicitly.
         return DMath::nan(DimensionMismatch);
     }
-    const SemanticUnitKind k1 = semanticUnitKind(this->unitName());
-    const SemanticUnitKind k2 = semanticUnitKind(other.unitName());
-    if (k1 != SemanticUnitKind::None
-        && k2 != SemanticUnitKind::None
-        && k1 != k2)
-    {
+    if (haveConflictingSemanticKinds(*this, other))
         return DMath::nan(DimensionMismatch);
-    }
     Quantity result(*this);
     result.m_format = Quantity::Format();
     HNumber lhsAffine;
@@ -2084,12 +2148,7 @@ Quantity& Quantity::operator+=(const Quantity& other)
             *this = DMath::nan(DimensionMismatch);
             return *this;
         }
-        const SemanticUnitKind k1 = semanticUnitKind(this->unitName());
-        const SemanticUnitKind k2 = semanticUnitKind(other.unitName());
-        if (k1 != SemanticUnitKind::None
-            && k2 != SemanticUnitKind::None
-            && k1 != k2)
-        {
+        if (haveConflictingSemanticKinds(*this, other)) {
             *this = DMath::nan(DimensionMismatch);
             return *this;
         }
@@ -2451,7 +2510,7 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
         // VA and var have the dimension of W but are other quantities, so
         // rules that name W results never use them.
         const auto isApparentOrReactivePower = [](const Quantity& q) {
-            const SemanticUnitKind kind = q.hasUnit() ? semanticUnitKind(q.unitName()) : SemanticUnitKind::None;
+            const SemanticUnitKind kind = semanticUnitKind(q);
             return kind == SemanticUnitKind::ApparentPower || kind == SemanticUnitKind::ReactivePower;
         };
         const bool otherPowerOperand = isApparentOrReactivePower(*this) || isApparentOrReactivePower(other);
