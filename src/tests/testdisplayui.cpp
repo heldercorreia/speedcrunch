@@ -52,6 +52,7 @@ private slots:
     void history_follows_result_units_setting();
     void both_result_units_add_si_line();
     void history_shows_power_units_in_every_mode();
+    void history_follows_rounding_notation_and_trailing_zeroes();
     void power_grouping_survives_history_sessions_and_exports();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
@@ -1013,6 +1014,141 @@ void TestDisplayUi::history_shows_power_units_in_every_mode()
     }
     scaling->setChecked(true);
     resultUnitsAction(window, Settings::ResultUnitsBoth)->trigger();
+}
+
+namespace {
+
+QAction* keyBindingAction(MainWindow& window, const char* id)
+{
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->property("keyBindingId").toString() == QLatin1String(id))
+            return action;
+    }
+    return nullptr;
+}
+
+QString numberLine(const char* number)
+{
+    return ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals) + QString::fromUtf8(number);
+}
+
+QString approximateLine(const char* number)
+{
+    return ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate) + QString::fromUtf8(number);
+}
+
+} // namespace
+
+void TestDisplayUi::history_follows_rounding_notation_and_trailing_zeroes()
+{
+    Settings* settings = Settings::instance();
+    settings->resultFormat = 'f';
+    settings->resultPrecision = 2;
+    settings->multipleResultLinesEnabled = false;
+    settings->simplifyResultExpressions = false;
+    MainWindow first;
+    MainWindow second;
+    ResultDisplay* display = first.findChild<ResultDisplay*>();
+    ResultDisplay* secondDisplay = second.findChild<ResultDisplay*>();
+    QAction* halfAway = keyBindingAction(first, "settingsResultRoundingHalfAwayFromZero");
+    QAction* towardZero = keyBindingAction(first, "settingsResultRoundingTowardZero");
+    QAction* towardPlus = keyBindingAction(first, "settingsResultRoundingTowardPositiveInfinity");
+    QAction* superscript = keyBindingAction(first, "settingsUnitNegativeExponentSuperscript");
+    QAction* fraction = keyBindingAction(first, "settingsUnitNegativeExponentFraction");
+    QAction* trailing = first.findChild<QAction*>(QStringLiteral("RemoveTrailingZeroesAction"));
+    QVERIFY(display && display->session() && secondDisplay);
+    QVERIFY(halfAway && towardZero && towardPlus && superscript && fraction && trailing);
+    QVERIFY(prefixScalingAction(first));
+    prefixScalingAction(first)->setChecked(true);
+    halfAway->trigger();
+    superscript->trigger();
+    trailing->setChecked(false);
+    QCOMPARE(settings->removeTrailingZeroes, false);
+
+    const Session* session = display->session();
+    const int index = session->historySize();
+    QVERIFY(evaluateInWindow(first, QStringLiteral("2.345")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("-2.345")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("3 m / 2 s")));
+    QVERIFY(evaluateInWindow(first, QStringLiteral("7")));
+    QVERIFY(evaluateInWindow(second, QStringLiteral("0.125")));
+    QCOMPARE(session->historySize(), index + 4);
+    const QStringList storedLines = session->historyEntryAtRef(index).renderedLines();
+    QString text = display->toPlainText();
+    QVERIFY(text.contains(approximateLine("2.35")));
+    QVERIFY(text.contains(approximateLine("−2.35")));
+    QVERIFY(text.contains(resultText("1.50", "m·s⁻¹")));
+    QVERIFY(text.contains(numberLine("7.00")));
+    QVERIFY(secondDisplay->toPlainText().contains(approximateLine("0.13")));
+
+    // The rounding mode applies to every stored result, in every window.
+    towardZero->trigger();
+    text = display->toPlainText();
+    QVERIFY(text.contains(approximateLine("2.34")));
+    QVERIFY(text.contains(approximateLine("−2.34")));
+    QVERIFY(!text.contains(approximateLine("2.35")));
+    QVERIFY(secondDisplay->toPlainText().contains(approximateLine("0.12")));
+    towardPlus->trigger();
+    text = display->toPlainText();
+    QVERIFY(text.contains(approximateLine("2.35")));
+    QVERIFY(text.contains(approximateLine("−2.34")));
+
+    // So does the unit notation, and only results with units change.
+    fraction->trigger();
+    text = display->toPlainText();
+    QVERIFY(text.contains(resultText("1.50", "m/s")));
+    QVERIFY(!text.contains(QStringLiteral("m·s⁻¹")));
+    QVERIFY(text.contains(numberLine("7.00")));
+
+    // And the removal of trailing zeroes.
+    trailing->setChecked(true);
+    QCOMPARE(settings->removeTrailingZeroes, true);
+    QVERIFY(second.findChild<QAction*>(QStringLiteral("RemoveTrailingZeroesAction"))->isChecked());
+    text = display->toPlainText();
+    QVERIFY(text.contains(resultText("1.5", "m/s")));
+    QVERIFY(text.contains(numberLine("7")));
+    QVERIFY(!text.contains(numberLine("7.00")));
+    QVERIFY(text.contains(approximateLine("2.35")));
+
+    // Nothing stored changed and nothing was evaluated again.
+    QCOMPARE(session->historySize(), index + 4);
+    QCOMPARE(session->historyEntryAtRef(index).renderedLines(), storedLines);
+    QCOMPARE(session->historyEntryAtRef(index).contextRef().round,
+             char(Settings::ResultRoundingHalfAwayFromZero));
+
+    // A new result stores the setting, and a saved session keeps it.
+    QVERIFY(evaluateInWindow(first, QStringLiteral("8")));
+    QVERIFY(session->historyEntryAtRef(index + 4).contextRef().removeTrailingZeroes);
+    QJsonObject saved;
+    session->serialize(saved);
+    const QJsonArray history = saved.value(QLatin1String(SessionJsonKeys::History)).toArray();
+    const auto savedContext = [&history](int i) {
+        return history.at(i).toObject().value(QLatin1String(SessionJsonKeys::HistoryEntry::Context)).toObject();
+    };
+    QVERIFY(!savedContext(index).contains(QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)));
+    QCOMPARE(savedContext(index + 4).value(
+        QLatin1String(SessionJsonKeys::EvaluationContext::RemoveTrailingZeroes)), QJsonValue(true));
+
+    // A loaded session follows the current settings too.
+    halfAway->trigger();
+    superscript->trigger();
+    trailing->setChecked(false);
+    Session restored;
+    QVERIFY(restored.deSerialize(saved, false));
+    QVERIFY(restored.historyEntryAtRef(index + 4).contextRef().removeTrailingZeroes);
+    MenuTestResultDisplay restoredDisplay;
+    restoredDisplay.resize(640, 600);
+    restoredDisplay.setSession(&restored);
+    restoredDisplay.refresh();
+    text = restoredDisplay.toPlainText();
+    QVERIFY(text.contains(approximateLine("2.35")));
+    QVERIFY(text.contains(resultText("1.50", "m·s⁻¹")));
+    QVERIFY(text.contains(numberLine("8.00")));
+    towardZero->trigger();
+    restoredDisplay.rerenderHistory();
+    QVERIFY(restoredDisplay.toPlainText().contains(approximateLine("2.34")));
+
+    halfAway->trigger();
 }
 
 void TestDisplayUi::power_grouping_survives_history_sessions_and_exports()

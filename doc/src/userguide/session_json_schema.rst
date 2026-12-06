@@ -183,6 +183,9 @@ Schema
                "t",
                "b"
              ]
+           },
+           "rtz": {
+             "type": "boolean"
            }
          }
        },
@@ -491,6 +494,11 @@ Notes
   shows the stored result again with the current settings. The saved lines
   and result do not change. Entries whose result has no unit leave both out,
   as these settings do not change them.
+* ``rtz`` in an evaluation context is ``true`` when trailing zeroes were
+  removed from the saved lines; it is left out otherwise. Like ``rnd``
+  (rounding mode) and ``uxp`` (unit notation), it only changes how results
+  look: when it differs from the current setting, SpeedCrunch shows the stored
+  result again with the current setting, and the saved lines do not change.
 * ``variables``, ``functions``, and ``units`` store session-local user
   definitions. Definitions from global startup user definitions are stored in
   ``globals`` instead.

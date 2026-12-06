@@ -238,8 +238,6 @@ QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evalua
     const char oldResultFormat = settings->resultFormat;
     const int oldResultPrecision = settings->resultPrecision;
     const char oldResultComplexForm = settings->resultComplexForm;
-    const char oldUnitExp = settings->unitNegativeExponentStyle;
-    const char oldRound = settings->resultRoundingMode;
     const bool oldMultiple = settings->multipleResultLinesEnabled;
     const bool oldSecondaryEnabled = settings->secondaryResultEnabled;
     const bool oldTertiaryEnabled = settings->tertiaryResultEnabled;
@@ -265,14 +263,8 @@ QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evalua
     settings->resultFormat = ctx.main.fmt;
     settings->resultPrecision = ctx.main.prec;
     settings->resultComplexForm = ctx.main.cplx;
-    settings->unitNegativeExponentStyle = isValidUnitNegativeExponentStyle(ctx.unitExp)
-        ? ctx.unitExp
-        : Settings::UnitNegativeExponentSuperscript;
-    settings->resultRoundingMode = isValidResultRoundingMode(ctx.round)
-        ? ctx.round
-        : Settings::ResultRoundingHalfAwayFromZero;
-    setRuntimeUnitNegativeExponentStyle(settings->unitNegativeExponentStyle);
-    setRuntimeResultRoundingMode(settings->resultRoundingMode);
+    // Rounding, unit notation and trailing zeroes are display settings: the
+    // results always follow their current values, not the entry's.
 
     settings->multipleResultLinesEnabled = !ctx.extras.isEmpty();
     settings->secondaryResultEnabled = false;
@@ -320,8 +312,6 @@ QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evalua
     settings->resultFormat = oldResultFormat;
     settings->resultPrecision = oldResultPrecision;
     settings->resultComplexForm = oldResultComplexForm;
-    settings->unitNegativeExponentStyle = oldUnitExp;
-    settings->resultRoundingMode = oldRound;
     settings->multipleResultLinesEnabled = oldMultiple;
     settings->secondaryResultEnabled = oldSecondaryEnabled;
     settings->tertiaryResultEnabled = oldTertiaryEnabled;
@@ -339,8 +329,6 @@ QStringList formatResultLines(const HistoryEntry& entry, const Evaluator* evalua
     settings->tertiaryResultComplexForm = oldTertiaryComplex;
     settings->quaternaryResultComplexForm = oldQuaternaryComplex;
     settings->quinaryResultComplexForm = oldQuinaryComplex;
-    setRuntimeUnitNegativeExponentStyle(settings->unitNegativeExponentStyle);
-    setRuntimeResultRoundingMode(settings->resultRoundingMode);
     return lines;
 }
 
@@ -461,39 +449,50 @@ bool isSimplifiedExpressionRenderLine(const QStringList& renderedLines, int line
     return !simplifiedLine.isEmpty() && line == simplifiedLine;
 }
 
-// The stored lines of an entry show the display-unit settings of their time.
-// When those differ from now, or are unknown (entries from older versions),
-// the result lines are rendered again from the stored quantity under the
-// entry's own evaluation context. Nothing is evaluated again and the stored
-// entry does not change; the new lines are cached until the settings change.
+// The stored lines of an entry show the display settings of their time:
+// rounding mode, unit notation, trailing zeroes, automatic SI prefixes and
+// result units. When those differ from now, or are unknown (entries from
+// older versions), the result lines are rendered again from the stored
+// quantity under the entry's own evaluation context with the current display
+// settings. Nothing is evaluated again and the stored entry does not change;
+// the new lines are cached until the settings change.
 QStringList storedOrCurrentHistoryLines(const HistoryEntry& entry, const Evaluator* evaluator)
 {
     const QStringList stored = entry.renderedLines();
     const Quantity result = entry.result();
-    // Display-unit settings only change results with units. Without a saved
-    // context, the lines cannot be rendered again reliably.
-    if (!entry.hasContext() || result.isNan() || result.isSymbolic()
-        || (!result.hasUnit() && result.isDimensionless()))
-    {
+    // Without a saved context, the lines cannot be rendered again reliably.
+    if (!entry.hasContext() || result.isNan() || result.isSymbolic())
         return stored;
-    }
+
+    Settings* settings = Settings::instance();
+    const char round = runtimeResultRoundingMode();
+    const char unitExp = runtimeUnitNegativeExponentStyle();
+    const bool removeTrailingZeroes = settings->removeTrailingZeroes;
     const char prefixScaling = runtimeAutoScaleUnitPrefixes() ? 'y' : 'n';
     const char resultUnits = runtimeResultUnits();
-    if (entry.contextRef().prefixScaling == prefixScaling
-        && entry.contextRef().resultUnits == resultUnits)
-    {
-        return stored;
+    const EvaluationContext& ctx = entry.contextRef();
+    bool differs = ctx.round != round || ctx.removeTrailingZeroes != removeTrailingZeroes;
+    // The unit settings only change results with units.
+    if (result.hasUnit() || !result.isDimensionless()) {
+        differs = differs || ctx.unitExp != unitExp || ctx.prefixScaling != prefixScaling
+            || ctx.resultUnits != resultUnits;
     }
+    if (!differs)
+        return stored;
 
-    const int resultUnitsKey = resultUnits == Settings::ResultUnitsSi ? 0
-        : resultUnits == Settings::ResultUnitsTyped ? 1 : 2;
-    const int key = (prefixScaling == 'y' ? 1 : 0) + 2 * resultUnitsKey;
+    // Every setting is a 7-bit character or a flag, so the key is unique.
+    const int key = (int(round) << 16) | (int(unitExp) << 8) | int(resultUnits)
+        | (prefixScaling == 'y' ? 1 << 24 : 0) | (removeTrailingZeroes ? 1 << 25 : 0);
     QStringList lines;
     if (entry.cachedDisplayLines(key, &lines))
         return lines;
     {
-        ScopedEvaluationContext context(*Settings::instance());
-        context.apply(entry.contextRef());
+        ScopedEvaluationContext context(*settings);
+        context.apply(ctx);
+        settings->resultRoundingMode = round;
+        settings->unitNegativeExponentStyle = unitExp;
+        setRuntimeResultRoundingMode(round);
+        setRuntimeUnitNegativeExponentStyle(unitExp);
         lines.append(stored.value(0));
         lines.append(ResultLineFormatUtils::formatResultLinesForDisplay(
             entry.expr(), entry.interpretedExpr(), result, false, true, evaluator));

@@ -324,6 +324,8 @@ private:
     void exportDocument(const ResultDisplay* display, DocumentExport format);
     void exportMathMl(const ResultDisplay* display, bool useCurrentTheme);
 
+    // Shows the history of every window again after a display setting change.
+    void rerenderHistoryInAllWindows();
     void clearTextEditSelection(QPlainTextEdit*);
     void hideCurrentResultPreview();
     void addTabifiedDock(QDockWidget*, bool takeFocus, Qt::DockWidgetArea = Qt::RightDockWidgetArea);

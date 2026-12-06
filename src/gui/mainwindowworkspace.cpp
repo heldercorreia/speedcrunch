@@ -608,8 +608,6 @@ void MainWindowWorkspace::configureEditorDisplayPane(ResultDisplay* display, Edi
     QObject::connect(&m_window, &MainWindow::resultFormatChanged, editor, &Editor::refreshAutoCalc);
     QObject::connect(&m_window, &MainWindow::resultPrecisionChanged, display, &ResultDisplay::refreshLastHistoryEntry);
     QObject::connect(&m_window, &MainWindow::resultPrecisionChanged, editor, &Editor::refreshAutoCalc);
-    QObject::connect(&m_window, &MainWindow::resultRoundingModeChanged, display, &ResultDisplay::refreshLastHistoryEntry);
-    QObject::connect(&m_window, &MainWindow::resultRoundingModeChanged, editor, &Editor::refreshAutoCalc);
     QObject::connect(&m_window, &MainWindow::colorSchemeChanged, display, &ResultDisplay::rehighlight);
     QObject::connect(&m_window, &MainWindow::colorSchemeChanged, editor, &Editor::rehighlight);
     QObject::connect(&m_window, &MainWindow::syntaxHighlightingChanged, display, &ResultDisplay::rehighlight);

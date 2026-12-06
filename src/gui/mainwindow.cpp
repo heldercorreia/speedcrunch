@@ -2041,8 +2041,6 @@ void MainWindow::createFixedConnections()
     connect(this, SIGNAL(resultFormatChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
     connect(this, SIGNAL(resultPrecisionChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
     connect(this, SIGNAL(resultPrecisionChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(resultRoundingModeChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(resultRoundingModeChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
     connect(this, SIGNAL(colorSchemeChanged()), m_workspace->activeDisplay, SLOT(rehighlight()));
     connect(this, SIGNAL(colorSchemeChanged()), m_workspace->activeEditor, SLOT(rehighlight()));
     connect(this, SIGNAL(syntaxHighlightingChanged()), m_workspace->activeDisplay, SLOT(rehighlight()));
@@ -7185,9 +7183,9 @@ void MainWindow::setUnitNegativeExponentStyle(QAction* action)
 
     m_settings->unitNegativeExponentStyle = style;
     setRuntimeUnitNegativeExponentStyle(style);
-    // Unit exponent style changes should affect only future evaluations and
-    // live editor previews, not previously displayed history entries.
-    m_workspace->activeEditor->refreshAutoCalc();
+    // Like the other display settings, the history shows its stored results
+    // again with the new notation. Nothing is evaluated again.
+    rerenderHistoryInAllWindows();
 }
 
 void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
@@ -7201,9 +7199,8 @@ void MainWindow::setRemoveTrailingZeroesEnabled(bool enabled)
             continue;
         const QSignalBlocker blocker(window->m_controls->actions.settingsRemoveTrailingZeroes);
         window->m_controls->actions.settingsRemoveTrailingZeroes->setChecked(enabled);
-        for (Editor* editor : window->findChildren<Editor*>())
-            editor->refreshAutoCalc();
     }
+    rerenderHistoryInAllWindows();
 }
 
 void MainWindow::setAutoScaleUnitPrefixesEnabled(bool enabled)
@@ -7270,7 +7267,25 @@ void MainWindow::setResultRoundingMode(QAction* action)
 
     m_settings->resultRoundingMode = mode;
     setRuntimeResultRoundingMode(mode);
+    rerenderHistoryInAllWindows();
     emit resultRoundingModeChanged();
+}
+
+void MainWindow::rerenderHistoryInAllWindows()
+{
+    // Display settings are shared, so every window shows its stored results
+    // again and refreshes its live previews.
+    QList<QPointer<MainWindow>> windows = allMainWindows();
+    if (!windows.contains(QPointer<MainWindow>(this)))
+        windows.append(QPointer<MainWindow>(this));
+    for (const QPointer<MainWindow>& window : windows) {
+        if (!window)
+            continue;
+        for (ResultDisplay* display : window->findChildren<ResultDisplay*>())
+            display->rerenderHistory();
+        for (Editor* editor : window->findChildren<Editor*>())
+            editor->refreshAutoCalc();
+    }
 }
 
 void MainWindow::setRadixCharacter(char c)

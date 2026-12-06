@@ -102,7 +102,8 @@
           "maxLength": 1
         },
         "pfx": { "type": "boolean" },
-        "rus": { "type": "string", "enum": ["s", "t", "b"] }
+        "rus": { "type": "string", "enum": ["s", "t", "b"] },
+        "rtz": { "type": "boolean" }
       }
     },
     "resultLineContext": {
@@ -289,6 +290,9 @@ inline constexpr const char* Rounding = "rnd";
 inline constexpr const char* PrefixScaling = "pfx";
 // The result units setting (s, t or b) when the lines were rendered.
 inline constexpr const char* ResultUnits = "rus";
+// Whether trailing zeroes were removed when the lines were rendered. Left
+// out when false.
+inline constexpr const char* RemoveTrailingZeroes = "rtz";
 
 namespace Line {
 inline constexpr const char* Notation = "ntn";

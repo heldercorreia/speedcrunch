@@ -43,6 +43,9 @@ struct EvaluationContext
     // The result units setting of the stored lines (Settings::ResultUnits),
     // or 0 when unknown. Also a display setting that is never applied.
     char resultUnits = 0;
+    // Whether the stored lines were rendered without trailing zeroes. Also a
+    // display setting that is never applied. Older entries have false.
+    bool removeTrailingZeroes = false;
 
     static EvaluationContext fromSettings(const Settings& settings);
     void serialize(QJsonObject& json) const;
