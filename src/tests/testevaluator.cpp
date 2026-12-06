@@ -4348,7 +4348,8 @@ void test_units_power_units_phase4()
                            "1 kg * 1 m^2 / 1 s^3", "1 Wh * 1", "12 W * 2 h", "2 N * 3 m",
                            "1 VA * 1 h", "(3 var)^2 / (1 var)", "2 A * 3 h", "1 W / 1 VA",
                            "(3 var)^2 / (1 VA)", "2 VA / 1 V", "1 kVA / 1 VA", "1 kWh / 1 kVA",
-                           "(1 W / 1 VA)^2", "6000 kWh", "1500 Wh"};
+                           "(1 W / 1 VA)^2", "6000 kWh", "1500 Wh", "1 Hz / 1 Bq", "2 VA / 1 A",
+                           "(1 N*m)^2", "2 kW * 3 s", "2 MPa * 3 L", "1 kHz / 1 Hz"};
     const auto pass = [&](bool reverse) {
         QStringList result;
         const int count = int(std::size(group));
@@ -4441,10 +4442,81 @@ void test_units_power_units_phase4()
         }
     }
 
+    // A user unit is never taken for the built-in unit with its name: not
+    // with exactly the built-in scale, as a conversion to a user unit has no
+    // typed unit, not with a scale that differs in the 31st digit, and not
+    // with a clearly different scale. A conversion to the built-in VA is, and
+    // so is a quantity from an older session with the name VA and exactly the
+    // built-in scale, which nothing can tell apart.
+    for (const char* definition : {"1 W", "1.000000000000000000000000000001 W", "2 W"}) {
+        Session older;
+        QJsonObject file;
+        older.serialize(file);
+        QJsonObject unit;
+        unit[QStringLiteral("id")] = QStringLiteral("VA");
+        QJsonObject quantity;
+        evaluate(QString::fromUtf8(definition)).serialize(quantity);
+        unit[QStringLiteral("qty")] = quantity;
+        file[QLatin1String(SessionJsonKeys::Units)] = QJsonArray{unit};
+        Session restored;
+        ++eval_total_tests;
+        if (!restored.deSerialize(file, false)) {
+            failure(__LINE__, QString::fromUtf8(definition), QStringLiteral("not read"), QStringLiteral("read"));
+            continue;
+        }
+        Evaluator* userEval = restored.evaluator();
+        const auto inUser = [userEval](const char* expression) {
+            userEval->setExpression(userEval->autoFix(QString::fromUtf8(expression)));
+            const Quantity result = userEval->evalUpdateAns();
+            return userEval->error().isEmpty() ? NumberFormatter::format(result) : userEval->error();
+        };
+        const QString what = QStringLiteral("VA = ") + QString::fromUtf8(definition) + QStringLiteral(": ");
+        expect(__LINE__, qPrintable(what + QStringLiteral("(kW -> VA) + kW")), inUser("(1 kW -> VA) + 1 kW"), "2[kW]");
+        expect(__LINE__, qPrintable(what + QStringLiteral("kW + (kW -> VA)")), inUser("1 kW + (1 kW -> VA)"), "2[kW]");
+        expect(__LINE__, qPrintable(what + QStringLiteral("(kW -> VA) / W")), inUser("(1 kW -> VA) / 1 W"), "1000");
+        expect(__LINE__, qPrintable(what + QStringLiteral("(kW -> VA) / V")), inUser("(1 kW -> VA) / 1 V"), "1[kA]");
+        expect(__LINE__, qPrintable(what + QStringLiteral("built-in (kW -> VA) + kW")), si("(1 kW -> VA) + 1 kW"), mismatch);
+        expect(__LINE__, qPrintable(what + QStringLiteral("built-in (kW -> VA) / W")), si("(1 kW -> VA) / 1 W"),
+               u8"1000[VA·W⁻¹]");
+    }
+    {
+        // A user unit keeps its own scale through powers.
+        Session older;
+        QJsonObject file;
+        older.serialize(file);
+        QJsonObject unit;
+        unit[QStringLiteral("id")] = QStringLiteral("VA");
+        QJsonObject quantity;
+        evaluate(QStringLiteral("2 W")).serialize(quantity);
+        unit[QStringLiteral("qty")] = quantity;
+        file[QLatin1String(SessionJsonKeys::Units)] = QJsonArray{unit};
+        Session restored;
+        if (restored.deSerialize(file, false)) {
+            Evaluator* userEval = restored.evaluator();
+            userEval->setExpression(QStringLiteral("(1 kW -> VA)^2"));
+            expect(__LINE__, "(kW -> saved VA)^2", NumberFormatter::format(userEval->evalUpdateAns()), u8"250000[VA²]");
+        }
+        const Quantity kilowatt = evaluate(QStringLiteral("1 kW"));
+        const auto legacyVA = [](const char* scale) {
+            const QByteArray json = QByteArray("{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-3\"},"
+                                               "\"val\":\"1000\",\"unit\":{\"value\":\"")
+                + scale + "\"},\"unit_name\":\"VA\"}";
+            return Quantity::deSerialize(QJsonDocument::fromJson(json).object());
+        };
+        ++eval_total_tests;
+        if (!(legacyVA("1") + kilowatt).isNan())
+            failure(__LINE__, QStringLiteral("older VA + kW"), QStringLiteral("added"), QStringLiteral("refused"));
+        ++eval_total_tests;
+        if ((legacyVA("1.000000000000000000000000000001") + kilowatt).isNan())
+            failure(__LINE__, QStringLiteral("older nearly VA + kW"), QStringLiteral("refused"), QStringLiteral("added"));
+    }
+
     // The display settings never change a stored result, also for these units.
     for (const char* expression : {"12 W * 2 h", "2500 mAh", "1000 VA", "1 kvar * 2", "5 kWh", "2 A * 3 h",
                                    "1 VA -> W", "(3 var)^2 / (1 var)", "(3 var)^2 / (1 VA)", "1 W / 1 VA",
-                                   "1 kWh / 1 kVA", "2 VA / 1 V", "(1 W / 1 VA)^2", "6000 kWh", "1500 Wh"}) {
+                                   "1 kWh / 1 kVA", "2 VA / 1 V", "(1 W / 1 VA)^2", "6000 kWh", "1500 Wh",
+                                   "2 VA / 1 A", "2 Hz / 1 Bq", "3 mGy / 1 Sv", "(1 N*m)^2", "2 kW * 3 s",
+                                   "2 MPa * 3 L"}) {
         QStringList states;
         for (const char mode : modes) {
             for (const bool scaling : {true, false}) {
@@ -4530,7 +4602,17 @@ void test_units_semantic_families()
         {"1 kW / 1 kvar", "1[kW·kvar⁻¹]"},
         {"1 kvar * 1 kvar / 1 kVA", "1[kvar²·kVA⁻¹]"},
         {"2 VA / 1 A", "2[VA·A⁻¹]"},
+        {"2 var / 1 A", "2[var·A⁻¹]"},
         {"3 var / 1 V", "3[var·V⁻¹]"},
+        {"1 VA / 1 var", "1[VA·var⁻¹]"},
+        {"1 Hz * 1 Bq", "1[Hz·Bq]"},
+        {"1 kHz / 1 Hz", "1000"},
+        {"1 kBq / 1 Bq", "1000"},
+        {"1 Gy / 1 Gy", "1"},
+        {"1 Gy / 1 mGy", "1000"},
+        {"2 Hz * 3 s", "6"},
+        {"2 Hz * 3 m", "6[m·s⁻¹]"},
+        {"2 Gy * 3 kg", "6[J]"},
         {"1 VA / (1 m * 1 m)", "1[VA·m⁻²]"},
         {"1 VA / 1 VA", "1"},
         {"1 kVA / 1 VA", "1000"},
@@ -4558,6 +4640,11 @@ void test_units_semantic_families()
            "9[var²/VA]");
     expect(__LINE__, "kWh/kVA (fraction)", shown("1 kWh / 1 kVA", Settings::ResultUnitsBoth, true, 'g'),
            "1[kWh/kVA]");
+    expect(__LINE__, "W²/VA² (fraction)", shown("(1 W / 1 VA)^2", Settings::ResultUnitsSi, true, 'g'), "1[W²/VA²]");
+    expect(__LINE__, "kg²/m⁶ (fraction)", shown("(1 kg/m^3)^2", Settings::ResultUnitsSi, true, 'g'), "1[kg²/m⁶]");
+    expect(__LINE__, "N²·m² (fraction)", shown("(1 N*m)^2", Settings::ResultUnitsSi, true, 'g'), "1[N²·m²]");
+    expect(__LINE__, "W/VA root (fraction)", shown("sqrt((1 W)^2 / (1 VA)^2)", Settings::ResultUnitsSi, true, 'g'),
+           "1[W/VA]");
     setRuntimeUnitNegativeExponentStyle(oldStyle);
 
     // The composite unit stays through arithmetic, variables, powers and
@@ -4584,28 +4671,56 @@ void test_units_semantic_families()
         {"cbrt(8 VA^3)", "2[VA]"},
         {"root(3; 8 VA^3)", "2[VA]"},
         {"sqrt(1 W / 1 VA)", "1"},
+        {"(1 VA / 1 var)^3", "1[VA³·var⁻³]"},
+        // Powers and roots raise every unit of a composite unit.
+        {"(1 N*m)^2", "1[N²·m²]"},
+        {"(1 N*m)^-1", "1[N⁻¹·m⁻¹]"},
+        {"(2 W*s)^2", "4[W²·s²]"},
+        {"(1 kg/m^3)^2", "1[kg²·m⁻⁶]"},
+        {"sqrt((1 W)^2 / (1 VA)^2)", "1[W·VA⁻¹]"},
+        {"(1[J/m^3])^2", "1[J²·m⁻⁶]"},
+        {"(36 kph)^2", "1296[kph²]"},
+        {"(1 km^2)^2", "1[km⁴]"},
+        {"(1 kWh)^2", "1[kWh²]"},
+        {"sqrt(16 m^4)", "4[m²]"},
+        // A power that is not whole for every unit keeps the SI form.
+        {"sqrt(2 W*s)", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]"},
     };
     for (const Case& c : kept) {
         for (const char mode : modes)
             expect(__LINE__, inMode(c.expression, mode), shown(c.expression, mode, true, 'g'), c.expected);
     }
-    eval->unsetVariable(QStringLiteral("pf_mix"));
-    eval->unsetVariable(QStringLiteral("q_mix"));
+    for (const char* name : {"pf_mix", "q_mix", "hb_mix", "gs_mix"})
+        eval->unsetVariable(QString::fromUtf8(name));
+
 
     // Every numeric format keeps the composite unit, every result except
     // rational ones gives the same value pasted back, and sessions keep it.
-    const Case formats[] = {
-        {"(3 var)^2 / (1 VA)", "var²·VA⁻¹"},
-        {"1 kWh / 4 kVA", "kWh·kVA⁻¹"},
-        {"1 W / 4 VA", "W·VA⁻¹"},
-        {"1 kvar * 1 kvar / 4 kVA", "kvar²·kVA⁻¹"},
-        {"(1 W / 2 VA)^2", "W²·VA⁻²"},
-        {"2 VA / 1 V", "A"},
+    // A unit typed only as SI units without a prefix shows as in SI, so
+    // N²·m² pasted back shows as J², with the same value.
+    struct FormatCase {
+        const char* expression;
+        const char* expected;
+        const char* pasted;
     };
-    for (const Case& c : formats) {
+    const FormatCase formats[] = {
+        {"(3 var)^2 / (1 VA)", "var²·VA⁻¹", nullptr},
+        {"1 kWh / 4 kVA", "kWh·kVA⁻¹", nullptr},
+        {"1 W / 4 VA", "W·VA⁻¹", nullptr},
+        {"1 kvar * 1 kvar / 4 kVA", "kvar²·kVA⁻¹", nullptr},
+        {"(1 W / 2 VA)^2", "W²·VA⁻²", nullptr},
+        {"2 VA / 1 V", "A", nullptr},
+        {"1 VA / 4 var", "VA·var⁻¹", nullptr},
+        {"(2 W*s)^2", "W²·s²", nullptr},
+        {"(1 N*m)^2", "N²·m²", "J²"},
+        {"(4 N*m)^-1", "N⁻¹·m⁻¹", "J⁻¹"},
+    };
+    for (const FormatCase& c : formats) {
         const QString expression = QString::fromUtf8(c.expression);
         const Quantity reference = evaluate(expression);
         const QString unit = QString::fromUtf8("[") + QString::fromUtf8(c.expected) + QString::fromUtf8("]");
+        const QString pastedUnit = c.pasted ? QString::fromUtf8("[") + QString::fromUtf8(c.pasted) + QString::fromUtf8("]")
+                                            : unit;
         for (const char notation : {'g', 'f', 'e', 'n', 'r', 'h', 'o', 'b'}) {
             const QString text = display(reference, Settings::ResultUnitsSi, true, notation);
             const QString what = expression + QStringLiteral(" (") + QChar(notation) + QStringLiteral(")");
@@ -4620,7 +4735,7 @@ void test_units_semantic_families()
             const bool same = eval->error().isEmpty() && pasted.sameDimension(reference)
                 && (difference.isZero()
                     || HMath::abs(difference.real) < HMath::abs(reference.numericValue().real) * HNumber("1e-18"));
-            if (!same || display(pasted, Settings::ResultUnitsSi, true, 'g').indexOf(unit) < 0)
+            if (!same || display(pasted, Settings::ResultUnitsSi, true, 'g').indexOf(pastedUnit) < 0)
                 failure(__LINE__, what + QStringLiteral(" pasted"), text + QStringLiteral(" ") + eval->error(),
                         QStringLiteral("the same value and unit"));
         }
@@ -4646,7 +4761,8 @@ void test_units_semantic_families()
                                    "1 hertz + 1 becquerel", "1 kilohertz + 1 kBq", "1 kHz - 1 kBq",
                                    "1 mGy - 1 mSv", "1 Hz - 1 Bq", "1 kW - 1 kvar", "1 kvar - 1 VA",
                                    "1 kHz - 1 kHz + 1 kBq", "2 Hz - 1 Hz - 1 Bq", "1 kHz + 1 kBq - 1 kBq",
-                                   "1 mGy - 1 mGy + 1 mSv", "sum(1 kHz; 1 kBq)", "sum(1 mGy; 1 mSv)"}) {
+                                   "1 mGy - 1 mGy + 1 mSv", "sum(1 kHz; 1 kBq)", "sum(1 mGy; 1 mSv)",
+                                   "sqrt(4 kVA^2) + 1 kW", "(2 kVA)^2 / (1 kVA) + 1 kW"}) {
         for (const char mode : modes)
             expect(__LINE__, inMode(expression, mode), shown(expression, mode, true, 'g'), "ERROR");
     }
@@ -4771,15 +4887,15 @@ void test_units_semantic_families()
         {"2 kN * 3 m", "6000[N·m]", "6000[N·m]", "6000[N·m]"},
         // Powers and roots of composite units
         {"(1 W / 1 VA)^2", "1[W²·VA⁻²]", "1[W²·VA⁻²]", "1[W²·VA⁻²]"},
-        {"(1 N*m)^2", "1[J²]", "1[J²]", "1[J²]"},
-        {"(2 W*s)^2", "4[J²]", "4[J²]", "4[J²]"},
+        {"(1 N*m)^2", "1[N²·m²]", "1[N²·m²]", "1[N²·m²]"},
+        {"(2 W*s)^2", "4[W²·s²]", "4[W²·s²]", "4[W²·s²]"},
         {"(1 kg/m^3)^2", "1[kg²·m⁻⁶]", "1[kg²·m⁻⁶]", "1[kg²·m⁻⁶]"},
         {"sqrt((1 W)^2 / (1 VA)^2)", "1[W·VA⁻¹]", "1[W·VA⁻¹]", "1[W·VA⁻¹]"},
-        {"(1 N*m)^-1", "1[J⁻¹]", "1[J⁻¹]", "1[J⁻¹]"},
-        {"(1 kW*s)^2", "1000000[J²]", "1[kW²·s²]", "1[kW²·s²]"},
+        {"(1 N*m)^-1", "1[N⁻¹·m⁻¹]", "1[N⁻¹·m⁻¹]", "1[N⁻¹·m⁻¹]"},
+        {"(1 kW*s)^2", "1[kW²·s²]", "1[kW²·s²]", "1[kW²·s²]"},
         {"sqrt(2 W*s)", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]", "1.4142135623730950488[kg^(1/2)·m·s⁻¹]"},
         {"(36 kph)^2", "1296[kph²]", "1296[kph²]", "1296[kph²]"},
-        {"(1[J/m^3])^2", "1[Pa²]", "1[Pa²]", "1[Pa²]"},
+        {"(1[J/m^3])^2", "1[J²·m⁻⁶]", "1[J²·m⁻⁶]", "1[J²·m⁻⁶]"},
         {"sqrt(4 kVA^2) + 1 kW", "ERROR", "ERROR", "ERROR"},
         {"(2 kVA)^2 / (1 kVA) + 1 kW", "ERROR", "ERROR", "ERROR"},
     };

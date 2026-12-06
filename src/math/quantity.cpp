@@ -56,19 +56,6 @@ enum class InformationUnitFamily {
     Byte
 };
 
-// True when a unit scale is the given built-in scale. A scale that comes
-// from a power, as km² from km^2, can differ in the last working digits, so
-// this allows a tiny relative difference. A user unit saved with a built-in
-// name, as VA saved as 2 W, differs by far more.
-bool isBuiltInScale(const CNumber& scale, const CNumber& builtIn)
-{
-    if (scale == builtIn)
-        return true;
-    if (!scale.isReal() || !builtIn.isReal() || builtIn.real.isZero())
-        return false;
-    return HMath::abs((scale.real - builtIn.real) / builtIn.real) < HNumber("1e-50");
-}
-
 // The built-in unit and prefix that the unit name of a quantity gives,
 // through prefixes and aliases, as kHz or kilohertz for the hertz.
 bool unitNameIdentity(const Quantity& q, UnitId* id, PrefixId* prefix)
@@ -87,12 +74,25 @@ bool unitNameIdentity(const Quantity& q, UnitId* id, PrefixId* prefix)
     return true;
 }
 
-// True when the scale of a quantity is the one of the built-in unit that its
-// name gives, so a user unit saved with a built-in name, as VA saved as 2 W,
-// is never taken for the built-in unit.
+// A conversion to a user unit, as 1[kW] -> VA after a user unit VA, has an
+// unsupported typed unit, while a conversion to a built-in unit keeps the
+// typed unit of its target. Such a quantity never names a built-in unit, even
+// when the user unit has exactly the built-in scale.
+bool isUserUnitConversion(const Quantity& q)
+{
+    return q.unitOrigin() == UnitOrigin::Explicit && q.typedUnitState() == TypedUnitState::Unsupported;
+}
+
+// True when a quantity whose name gives a built-in unit in the unit registry
+// really has that unit, and not a user unit saved with the same name, as VA
+// saved as 2 W. The metadata of a conversion to a user unit decides first.
+// Otherwise the scales must be equal, as HNumber compares them, to its full
+// working precision: there is no tolerance, so a user unit that differs in
+// any stored digit is never the built-in unit. Built-in and prefix scales are
+// exact, and unit powers are computed exactly.
 bool hasIdentityScale(const Quantity& q, UnitId id, PrefixId prefix)
 {
-    return isBuiltInScale(q.unit(), Units::unitScale(id) * Units::prefixScale(prefix));
+    return !isUserUnitConversion(q) && q.unit() == Units::unitScale(id) * Units::prefixScale(prefix);
 }
 
 // The kind of a unit that has the dimension of another unit but another
@@ -690,7 +690,16 @@ void keepUnitThroughPower(const Quantity& base, const Rational& exponent, Quanti
     const Rational power = Rational(factorExponent, 1) * exponent;
     if (power.denominator() != 1 || power.numerator() == 0)
         return;
-    const CNumber scale = CMath::raise(factorValue.numericValue(), power.numerator());
+    // The power of a real scale is exact; the integer overload of CMath::raise
+    // goes through logarithms. A user unit saved with a built-in name keeps
+    // its own scale, and only through whole powers.
+    CNumber scale = CMath::raise(factorValue.numericValue(), CNumber(power.numerator()));
+    const CNumber builtInBaseScale = CMath::raise(factorValue.numericValue(), CNumber(factorExponent));
+    if (isUserUnitConversion(base) || base.unit() != builtInBaseScale) {
+        if (exponent.denominator() != 1)
+            return;
+        scale = CMath::raise(base.unit(), CNumber(exponent.numerator()));
+    }
     if (scale.isNan() || scale.isZero())
         return;
     result->setDisplayUnit(scale, formatUnitFactorWithExponent(factor, power.numerator()));
@@ -2299,11 +2308,12 @@ bool mayHavePowerFamilyFactor(const Quantity& q)
     return name.contains(u"VA") || name.contains(u"var") || name.contains(u"volt_ampere");
 }
 
-// True when the scale of a quantity is the one of its built-in factors, and
-// not the scale of a user unit saved with a built-in name, as VA as 2 W.
+// True when a quantity has exactly the unit of its built-in factors, and not
+// a user unit saved with a built-in name, as VA saved as 2 W. As for single
+// units, conversions to user units never qualify and there is no tolerance.
 bool hasBuiltInScale(const Quantity& q, const UnitFactorList& factors)
 {
-    return isBuiltInScale(q.unit(), TypedUnits::scale(factors));
+    return !isUserUnitConversion(q) && q.unit() == TypedUnits::scale(factors);
 }
 
 // VA and var have the dimension of W but are other quantities, so a product
@@ -2371,26 +2381,61 @@ void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantit
     result.setDisplayUnit(TypedUnits::scale(combined), name);
 }
 
-// A whole power of a unit with VA or var raises each of its units, as in
-// (1[W] / 1[VA])^2, which is 1 W²·VA⁻². A power that is not whole for every
-// unit leaves the result as it is.
-void keepPowerFamilyThroughPower(const Quantity& base, const Rational& exponent, Quantity* result)
+// A whole power of a unit made of built-in units raises each of its units,
+// as in (1[N·m])^2, which is 1 N²·m², or (1[W] / 1[VA])^2, which is 1 W²·VA⁻²,
+// with the exact scale. False when the name is not made of built-in units
+// with their own scale, or when a unit would get a power that is not whole;
+// the caller then keeps its other handling, such as SI units for km^0.5.
+bool raiseUnitFactors(const Quantity& base, const Rational& exponent, Quantity* result)
 {
-    if (!mayHavePowerFamilyFactor(base) || base.isCollection() || result->isNan() || exponent.isZero())
-        return;
+    if (!base.hasUnit() || base.isCollection() || result->isNan() || exponent.isZero())
+        return false;
     UnitFactorList factors;
-    if (!cachedFactorsForUnitName(base.unitName(), &factors) || !hasPowerFamilyFactor(factors)
-        || !hasBuiltInScale(base, factors))
-    {
-        return;
-    }
+    if (!cachedFactorsForUnitName(base.unitName(), &factors) || !hasBuiltInScale(base, factors))
+        return false;
     UnitFactorList powered;
     if (!TypedUnits::power(factors, exponent, &powered) || powered.isEmpty())
-        return;
+        return false;
     const QString name = TypedUnits::displayName(
         powered, runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
     result->setDisplayUnit(TypedUnits::scale(powered), name);
-    result->setUnitOrigin(base.unitOrigin() == UnitOrigin::Typed ? UnitOrigin::Typed : UnitOrigin::Derived);
+    // A power of a typed unit or of a kept name such as N·m keeps that origin.
+    const UnitOrigin origin = base.unitOrigin();
+    if (origin == UnitOrigin::Typed || origin == UnitOrigin::Semantic)
+        result->setUnitOrigin(origin);
+    return true;
+}
+
+// True for a unit name made of several units, as N·m or W/VA.
+bool isCompositeUnitName(const QString& name)
+{
+    const QString trimmed = name.trimmed();
+    return std::any_of(trimmed.cbegin(), trimmed.cend(), [](QChar ch) {
+        return ch.isSpace() || ch == MathDsl::MulOpAl1 || ch == MathDsl::MulDotOp || ch == MathDsl::MulCrossOp
+            || ch == MathDsl::DivOp;
+    });
+}
+
+// A whole power of a quantity with a unit that is not made of built-in units,
+// as a dimensionless user unit. A single unit takes the power on its own
+// exponent; a unit made of several units is dropped, never given an exponent
+// on its whole name.
+void raiseOtherUnit(const Quantity& base, int exponent, Quantity* result)
+{
+    QString factor;
+    int factorExponent = 1;
+    if (isCompositeUnitName(base.unitName())
+        || !parseUnitFactorAndExponent(base.unitName(), &factor, &factorExponent))
+    {
+        return;
+    }
+    const int power = factorExponent * exponent;
+    if (power == 0)
+        return;
+    result->setDisplayUnit(CMath::raise(base.unit(), CNumber(exponent)),
+                           formatUnitFactorWithExponent(factor, power));
+    if (base.unitOrigin() == UnitOrigin::Typed)
+        result->setUnitOrigin(UnitOrigin::Typed);
 }
 
 } // namespace
@@ -3785,8 +3830,8 @@ Quantity DMath::sqrt(const Quantity& n)
         result.modifyDimension(name, exp * Rational(1,2));
         ++i;
     }
-    keepUnitThroughPower(n, Rational(1, 2), &result);
-    keepPowerFamilyThroughPower(n, Rational(1, 2), &result);
+    if (!raiseUnitFactors(n, Rational(1, 2), &result))
+        keepUnitThroughPower(n, Rational(1, 2), &result);
     setPowerTypedUnit(n, Rational(1, 2), &result);
     return result;
 }
@@ -3968,8 +4013,8 @@ Quantity DMath::cbrt(const Quantity& n)
         result.modifyDimension(name, exp * Rational(1,3));
         ++i;
     }
-    keepUnitThroughPower(n, Rational(1, 3), &result);
-    keepPowerFamilyThroughPower(n, Rational(1, 3), &result);
+    if (!raiseUnitFactors(n, Rational(1, 3), &result))
+        keepUnitThroughPower(n, Rational(1, 3), &result);
     setPowerTypedUnit(n, Rational(1, 3), &result);
     return result;
 }
@@ -4009,8 +4054,8 @@ Quantity DMath::root(const Quantity& n, const Quantity& x)
         const Rational dimensionExponent(1, index.toInt());
         for (auto i = x.m_dimension.constBegin(); i != x.m_dimension.constEnd(); ++i)
             result.modifyDimension(i.key(), i.value() * dimensionExponent);
-        keepUnitThroughPower(x, dimensionExponent, &result);
-        keepPowerFamilyThroughPower(x, dimensionExponent, &result);
+        if (!raiseUnitFactors(x, dimensionExponent, &result))
+            keepUnitThroughPower(x, dimensionExponent, &result);
         setPowerTypedUnit(x, dimensionExponent, &result);
     }
     return result;
@@ -4029,14 +4074,8 @@ Quantity DMath::raise(const Quantity& n1, int n)
         result.modifyDimension(name, exp * n);
         ++i;
     }
-    if (n1.hasUnit() && n != 0)
-    {
-        result.setDisplayUnit(CMath::raise(n1.unit(), n),
-                              formatUnitFactorWithExponent(n1.unitName(), n));
-        if (n1.unitOrigin() == UnitOrigin::Typed)
-            result.setUnitOrigin(UnitOrigin::Typed);
-    }
-    keepPowerFamilyThroughPower(n1, Rational(n, 1), &result);
+    if (n1.hasUnit() && n != 0 && !raiseUnitFactors(n1, Rational(n, 1), &result))
+        raiseOtherUnit(n1, n, &result);
     setPowerTypedUnit(n1, Rational(n, 1), &result);
     return result;
 }
@@ -4057,10 +4096,8 @@ Quantity DMath::raise(const Quantity& n1, const Quantity& n2)
             && exponent.denominator() == 1
             && exponent.numerator() != 0)
         {
-            const int integerExponent = exponent.numerator();
-            result.setDisplayUnit(CMath::raise(n1.unit(), integerExponent),
-                                  formatUnitFactorWithExponent(n1.unitName(), integerExponent));
-            keepPowerFamilyThroughPower(n1, exponent, &result);
+            if (!raiseUnitFactors(n1, exponent, &result))
+                raiseOtherUnit(n1, exponent.numerator(), &result);
         }
         return result;
     }
@@ -4081,8 +4118,8 @@ Quantity DMath::raise(const Quantity& n1, const Quantity& n2)
         result.modifyDimension(i.key(), i.value()*exponent);
         ++i;
     }
-    keepUnitThroughPower(n1, exponent, &result);
-    keepPowerFamilyThroughPower(n1, exponent, &result);
+    if (!raiseUnitFactors(n1, exponent, &result))
+        keepUnitThroughPower(n1, exponent, &result);
     setPowerTypedUnit(n1, exponent, &result);
     return result;
 }

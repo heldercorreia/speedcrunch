@@ -476,10 +476,13 @@ Notes
   name ``kWh``. It is only used to show results and never changes a value.
   ``typed_unit_state`` is ``discarded`` when the typed unit grew past four
   units or an exponent past 9, and ``unsupported`` when it cannot be stored,
-  for example for angles, °C or user units. A ``typed_unit`` with an unknown
-  unit or prefix, a prefix the unit does not take, an exponent that is not a
-  whole number from -9 to 9, more than four units, or another dimension than
-  the quantity is read as ``unsupported``; the quantity itself is still read.
+  for example for angles, °C or user units. A quantity with the origin
+  ``explicit`` and an ``unsupported`` typed unit, such as one converted to a
+  user unit, is never taken for a built-in unit with the same name. A
+  ``typed_unit`` with an unknown unit or prefix, a prefix the unit does not
+  take, an exponent that is not a whole number from -9 to 9, more than four
+  units, or another dimension than the quantity is read as ``unsupported``;
+  the quantity itself is still read.
 * ``pfx`` in an evaluation context records whether automatic SI prefix
   scaling was on when the history entry's lines were saved, and ``rus`` the
   result units setting: ``s`` for SI, ``t`` for as typed and ``b`` for both.

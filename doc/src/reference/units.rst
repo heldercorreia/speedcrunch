@@ -151,7 +151,9 @@ do not change.
   ``6000[kWh] -> [MWh]`` to show another prefix.
 * A user unit saved in an older session with one of these names, such as
   ``VA``, keeps its own definition and wins over the built-in unit in that
-  session.
+  session. A result converted to it, as ``1[kW] -> VA``, is never taken for
+  the built-in unit, even when the user unit has exactly the same scale; a
+  prefixed name such as ``kVA`` still means the built-in unit.
 
 .. versionadded:: 1.2
 
@@ -261,9 +263,12 @@ numerical value stays ``0.5``. A new unit built from two units, such as
 :ref:`result-units` for how it is shown.
 
 A whole power of a typed unit keeps that unit: ``(2[km])^2`` is ``4 km²`` and
-``sqrt(4[km²])`` is ``2 km``. Other powers, such as ``(1[km])^0.5``, use SI
-units. A typed cubic length such as ``1000[cm³]`` stays in ``cm³``; use
-``-> [mL]`` or ``-> [L]`` for litres.
+``sqrt(4[km²])`` is ``2 km``. A whole power of a unit made of several units
+raises each of them, in every result unit mode: ``(2[N] * 3[m])^2`` is
+``36 N²⋅m²``, ``(2[W] * 3[s])^2`` is ``36 W²⋅s²`` and
+``sqrt((1[W])^2 / (1[VA])^2)`` is ``1 W⋅VA⁻¹``. Other powers, such as
+``(1[km])^0.5``, use SI units. A typed cubic length such as ``1000[cm³]``
+stays in ``cm³``; use ``-> [mL]`` or ``-> [L]`` for litres.
 
 A computed volume without a unit of its own shows in these units:
 
