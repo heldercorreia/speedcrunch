@@ -4066,6 +4066,38 @@ void test_units_result_units_final_checks()
     settings->multipleResultLinesEnabled = oldMultiple;
 }
 
+// Energy, charge and power units before and after Phase 4 (Wh, Ah, VA and
+// var). SI mode, automatic prefix scaling on.
+void test_units_power_and_energy_units()
+{
+    CHECK_EVAL_FORMAT("1 kWh -> J", "3600000[J]");
+    CHECK_EVAL_FORMAT("12 V * 2 A", "24[W]");
+    CHECK_EVAL_FORMAT("12 W * 2 h", u8"24[W·h]");
+    CHECK_EVAL_FORMAT("2 kW * 3 h", u8"6[kW·h]");
+    CHECK_EVAL_FORMAT("2 A * 3 h", "21.6[kC]");
+    CHECK_EVAL_FORMAT("2 mA * 3 h", "21.6[C]");
+    CHECK_EVAL_FORMAT("2 MW * 3 h", u8"6[MW·h]");
+    CHECK_EVAL_FORMAT("0.5 W * 1 h", u8"0.5[W·h]");
+    CHECK_EVAL_FORMAT("(12 V * 2 A) * 3 h", u8"72[W·h]");
+    CHECK_EVAL_FORMAT("(6 J / 2 s) * 1 h", u8"3[W·h]");
+    CHECK_EVAL_FORMAT("5 kWh", "5[kWh]");
+    CHECK_EVAL_FORMAT("5 kilowatt_hour", "5[kWh]");
+    CHECK_EVAL_FORMAT("5 kWh / 1 h", "5[kW]");
+    CHECK_EVAL_FORMAT("5 kWh / 1 kW", "18000[s]");
+    CHECK_EVAL_FORMAT("7200 J", "7.2[kJ]");
+    CHECK_EVAL_FORMAT("3600 C", "3.6[kC]");
+    CHECK_EVAL_FORMAT("2 W * 3 s", u8"6[W·s]");
+    CHECK_EVAL_FORMAT("12 W * 2 hour", u8"86400[W·s]");
+    CHECK_EVAL_FORMAT("1 kWh + 1 J", "1.00000027777777777778[kWh]");
+    CHECK_EVAL_FORMAT("1 J + 1 kWh", "1.00000027777777777778[kWh]");
+    CHECK_EVAL_FORMAT("1 kW * 1 h -> J", "3600000[J]");
+    CHECK_EVAL_FAIL("1 Wh -> J");
+    CHECK_EVAL_FAIL("1 Ah -> C");
+    CHECK_EVAL_FAIL("2500 mAh");
+    CHECK_EVAL_FAIL("1000 VA");
+    CHECK_EVAL_FAIL("1000 var");
+}
+
 void test_units_automatic_prefix_scaling()
 {
     // Shows expression with a notation, a precision (-1: automatic) and the
@@ -5043,6 +5075,7 @@ void test_units()
     test_units_result_units_modes();
     test_units_result_units_both_lines();
     test_units_result_units_final_checks();
+    test_units_power_and_energy_units();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
