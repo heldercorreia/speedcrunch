@@ -44,7 +44,10 @@ enum class SemanticUnitKind {
     Frequency,
     Activity,
     AbsorbedDose,
-    EquivalentDose
+    EquivalentDose,
+    ActivePower,
+    ApparentPower,
+    ReactivePower
 };
 
 enum class InformationUnitFamily {
@@ -55,7 +58,28 @@ enum class InformationUnitFamily {
 
 SemanticUnitKind semanticUnitKind(const QString& unitName)
 {
+    // W, VA and var are three kinds of power, also with a prefix, as in kW
+    // and kVA, so they are never added to each other.
+    UnitId prefixedBase = UnitId::Unknown;
+    if (Units::prefixedUnitIdentity(unitName, &prefixedBase, nullptr)) {
+        switch (prefixedBase) {
+        case UnitId::Watt:
+            return SemanticUnitKind::ActivePower;
+        case UnitId::VoltAmpere:
+            return SemanticUnitKind::ApparentPower;
+        case UnitId::VoltAmpereReactive:
+            return SemanticUnitKind::ReactivePower;
+        default:
+            break;
+        }
+    }
     switch (unitIdForName(unitName)) {
+    case UnitId::Watt:
+        return SemanticUnitKind::ActivePower;
+    case UnitId::VoltAmpere:
+        return SemanticUnitKind::ApparentPower;
+    case UnitId::VoltAmpereReactive:
+        return SemanticUnitKind::ReactivePower;
     case UnitId::Hertz:
         return SemanticUnitKind::Frequency;
     case UnitId::Becquerel:
@@ -215,6 +239,11 @@ bool shownSiFactors(const Quantity& q, const QMap<UnitQuantity, Rational>& dimen
     }
     return cachedFactorsForUnitName(name, factors);
 }
+
+// VA and var are never turned into W: a product or quotient whose unit
+// names only use VA (or only var), as in var² / var, keeps that unit when
+// it comes to its first power. Returns its symbol, or nothing.
+QString keptPowerFamilySymbol(const Quantity& left, const Quantity& right, bool divide);
 
 bool isSteradianUnitName(const QString& unitName)
 {
@@ -403,6 +432,62 @@ bool isExactDimension(const Quantity& q, const QMap<UnitQuantity, Rational>& exp
 {
     return q.getDimensionByQuantity() == expected;
 }
+
+// W·h is Wh and A·h is Ah, with the prefix of the W or A, as in kW·h = kWh.
+// The power must be in W (named or an unnamed SI power) and the time in h;
+// VA and var never give Wh. Returns false when the rule does not apply.
+bool tryHourProductUnit(const Quantity& a, const Quantity& b, CNumber* scale, QString* name)
+{
+    const auto watts = [](const Quantity& q) {
+        QMap<UnitQuantity, Rational> d;
+        d.insert(UnitQuantity::Mass, Rational(1));
+        d.insert(UnitQuantity::Length, Rational(2));
+        d.insert(UnitQuantity::Time, Rational(-3));
+        return isExactDimension(q, d);
+    };
+    const auto amperes = [](const Quantity& q) {
+        QMap<UnitQuantity, Rational> d;
+        d.insert(UnitQuantity::ElectricCurrent, Rational(1));
+        return isExactDimension(q, d);
+    };
+    for (int order = 0; order < 2; ++order) {
+        const Quantity& rate = order == 0 ? a : b;
+        const Quantity& time = order == 0 ? b : a;
+        UnitId timeUnit = UnitId::Unknown;
+        PrefixId timePrefix = PrefixId::Unknown;
+        if (!time.hasUnit() || !Units::unitIdentity(time.unitName(), &timeUnit, &timePrefix)
+            || timeUnit != UnitId::Hour || timePrefix != PrefixId::Unknown)
+        {
+            continue;
+        }
+        UnitId base = UnitId::Unknown;
+        PrefixId prefix = PrefixId::Unknown;
+        if (rate.hasUnit()) {
+            base = unitIdForName(rate.unitName());
+            if (base == UnitId::Unknown)
+                Units::unitIdentity(rate.unitName(), &base, &prefix);
+        } else if (watts(rate)) {
+            base = UnitId::Watt;
+        } else if (amperes(rate)) {
+            base = UnitId::Ampere;
+        }
+        QString symbol;
+        if (base == UnitId::Watt && watts(rate))
+            symbol = unitSymbol(UnitId::WattHour);
+        else if (base == UnitId::Ampere && amperes(rate))
+            symbol = unitSymbol(UnitId::AmpereHour);
+        else
+            continue;
+        // kW·h keeps the name of the existing kWh unit.
+        *name = base == UnitId::Watt && prefix == PrefixId::Kilo
+            ? unitSymbol(UnitId::KilowattHour)
+            : (prefix == PrefixId::Unknown ? QString() : prefixSymbol(prefix)) + symbol;
+        *scale = rate.unit() * time.unit();
+        return true;
+    }
+    return false;
+}
+
 
 bool parseUnitFactorAndExponent(const QString& token, QString* baseOut, int* exponentOut)
 {
@@ -2134,9 +2219,46 @@ void Quantity::setProductTypedUnit(const Quantity& left, const Quantity& right, 
     setTypedUnit(factors);
 }
 
+namespace {
+
+QString keptPowerFamilySymbol(const Quantity& left, const Quantity& right, bool divide)
+{
+    UnitId family = UnitId::Unknown;
+    int exponent = 0;
+    for (int side = 0; side < 2; ++side) {
+        const Quantity& operand = side == 0 ? left : right;
+        if (!operand.hasUnit()) {
+            if (operand.isDimensionless())
+                continue;
+            return QString();
+        }
+        UnitFactorList factors;
+        if (!cachedFactorsForUnitName(operand.unitName(), &factors))
+            return QString();
+        for (const UnitFactor& factor : factors) {
+            if (factor.unit != UnitId::VoltAmpere && factor.unit != UnitId::VoltAmpereReactive)
+                return QString();
+            if (family != UnitId::Unknown && family != factor.unit)
+                return QString();
+            family = factor.unit;
+            exponent += side == 1 && divide ? -factor.exponent : factor.exponent;
+        }
+    }
+    return family != UnitId::Unknown && exponent == 1 ? unitSymbol(family) : QString();
+}
+
+} // namespace
+
 Quantity Quantity::operator*(const Quantity& other) const
 {
     Quantity result = multiplyUnits(other);
+    if (!result.isCollection() && !result.isNan()
+        && (!result.hasUnit() || result.unitOrigin() == UnitOrigin::Derived))
+    {
+        const QString kept = keptPowerFamilySymbol(*this, other, false);
+        if (!kept.isEmpty())
+            result.setDisplayUnit(CNumber(1), kept);
+    }
     result.setProductTypedUnit(*this, other, false);
     return result;
 }
@@ -2326,11 +2448,26 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
             || (u1 == UnitId::Metre && u2 == UnitId::Newton)
             || (isExactDimension(*this, dimensionNewton()) && isExactDimension(other, dimensionMetre()))
             || (isExactDimension(*this, dimensionMetre()) && isExactDimension(other, dimensionNewton()));
+        // VA and var have the dimension of W but are other quantities, so
+        // rules that name W results never use them.
+        const auto isApparentOrReactivePower = [](const Quantity& q) {
+            const SemanticUnitKind kind = q.hasUnit() ? semanticUnitKind(q.unitName()) : SemanticUnitKind::None;
+            return kind == SemanticUnitKind::ApparentPower || kind == SemanticUnitKind::ReactivePower;
+        };
+        const bool otherPowerOperand = isApparentOrReactivePower(*this) || isApparentOrReactivePower(other);
+        CNumber hourProductScale;
+        QString hourProductName;
         if (!hasExplicitAngleFactorOperand && isNewtonMetrePair) {
             // Keep N·m explicit by default because it is semantically ambiguous:
             // energy is expressed in J, while torque is commonly expressed as N·m.
             // Users can still request an explicit conversion target ("-> joule").
             result.setCoherentSiDisplayUnit(unitPhrase(UnitPhraseId::NewtonMetre).toString());
+        } else if (!hasExplicitAngleFactorOperand
+                   && tryHourProductUnit(*this, other, &hourProductScale, &hourProductName))
+        {
+            // W·h is Wh and A·h is Ah in every result unit mode.
+            result.setDisplayUnit(hourProductScale, hourProductName);
+            result.setUnitOrigin(UnitOrigin::Semantic);
         } else if (!hasExplicitAngleFactorOperand
                    && ((u1 == UnitId::Pascal
                     && isExactDimension(other, dimensionCubicMetre()))
@@ -2338,7 +2475,7 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
                        && isExactDimension(*this, dimensionCubicMetre()))))
         {
             result.setCoherentSiDisplayUnit(QString(::unitName(UnitId::Joule)));
-        } else if (!hasExplicitAngleFactorOperand
+        } else if (!hasExplicitAngleFactorOperand && !otherPowerOperand
                    && ((u1 == UnitId::Watt && u2 == UnitId::Second)
                    || (u2 == UnitId::Watt && u1 == UnitId::Second)
                    || (isExactDimension(*this, dimensionWatt())
@@ -2372,7 +2509,7 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
                        && isExactDimension(*this, dimensionAmpere()))))
         {
             result.setCoherentSiDisplayUnit(QString(::unitName(UnitId::Watt)));
-        } else if (!hasExplicitAngleFactorOperand
+        } else if (!hasExplicitAngleFactorOperand && !otherPowerOperand
                    && ((isExactDimension(*this, dimensionWatt())
                     && isExactDimension(other, dimensionVolt()))
                    || (isExactDimension(other, dimensionWatt())
@@ -2527,6 +2664,13 @@ Quantity &Quantity::operator*=(const Quantity& other)
 Quantity Quantity::operator/(const Quantity& other) const
 {
     Quantity result = divideUnits(other);
+    if (!result.isCollection() && !result.isNan()
+        && (!result.hasUnit() || result.unitOrigin() == UnitOrigin::Derived))
+    {
+        const QString kept = keptPowerFamilySymbol(*this, other, true);
+        if (!kept.isEmpty())
+            result.setDisplayUnit(CNumber(1), kept);
+    }
     result.setProductTypedUnit(*this, other, true);
     return result;
 }

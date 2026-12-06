@@ -150,6 +150,9 @@ Electric
    * - ``ampere``
      - ``A``
      - ``—``
+   * - ``ampere_hour``
+     - ``Ah``
+     - ``—``
    * - ``coulomb``
      - ``C``
      - ``—``
@@ -202,6 +205,9 @@ Energy, work, heat
      - ``—``
    * - ``quad``
      - ``quad``
+     - ``—``
+   * - ``watt_hour``
+     - ``Wh``
      - ``—``
 
 Force
@@ -542,6 +548,12 @@ Power, radiant flux
      - Symbol aliases
    * - ``horsepower``
      - ``hp``
+     - ``—``
+   * - ``volt_ampere``
+     - ``VA``
+     - ``—``
+   * - ``volt_ampere_reactive``
+     - ``var``
      - ``—``
    * - ``watt``
      - ``W``

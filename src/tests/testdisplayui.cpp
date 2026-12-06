@@ -50,6 +50,7 @@ private slots:
     void legacy_history_keeps_only_conversion_target_units();
     void history_follows_result_units_setting();
     void both_result_units_add_si_line();
+    void history_shows_power_units_in_every_mode();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
     void infinite_bounds_display_follows_input_adjustments();
@@ -978,6 +979,38 @@ void TestDisplayUi::both_result_units_add_si_line()
     QVERIFY(!display->exportLatex().contains(QStringLiteral("300")));
     QVERIFY(!display->toPlainText().contains(resultText("300", "s")));
     both->trigger();
+}
+
+void TestDisplayUi::history_shows_power_units_in_every_mode()
+{
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QAction* scaling = prefixScalingAction(window);
+    QVERIFY(display && display->session() && scaling);
+    scaling->setChecked(true);
+    resultUnitsAction(window, Settings::ResultUnitsSi)->trigger();
+    QVERIFY(evaluateInWindow(window, QStringLiteral("12 W * 2 h")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("1000 VA")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("2500 mAh")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("1 var -> W")));
+
+    // Wh, VA, Ah and var keep their families in every result unit mode, with
+    // or without automatic prefixes; the history shows them again each time.
+    for (const char mode : {char(Settings::ResultUnitsSi), char(Settings::ResultUnitsTyped),
+                            char(Settings::ResultUnitsBoth)}) {
+        resultUnitsAction(window, mode)->trigger();
+        for (const bool scaled : {true, false}) {
+            scaling->setChecked(scaled);
+            const QString text = display->toPlainText();
+            QVERIFY(text.contains(resultText("24", "Wh")));
+            QVERIFY(text.contains(scaled ? resultText("1", "kVA") : resultText("1000", "VA")));
+            QVERIFY(text.contains(scaled ? resultText("2.5", "Ah") : resultText("2500", "mAh")));
+            QVERIFY(text.contains(resultText("1", "W")));
+            QVERIFY(!text.contains(resultText("1000", "W")));
+        }
+    }
+    scaling->setChecked(true);
+    resultUnitsAction(window, Settings::ResultUnitsBoth)->trigger();
 }
 
 void TestDisplayUi::numerical_integral_is_marked_and_copied()

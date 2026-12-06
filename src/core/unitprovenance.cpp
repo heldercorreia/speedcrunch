@@ -85,6 +85,7 @@ UnitFactor canonicalFactor(UnitId unit, PrefixId prefix, int exponent)
     };
     static const Power powers[] = {
         {UnitId::Kilogram, UnitId::Gram, PrefixId::Kilo, 1},
+        {UnitId::KilowattHour, UnitId::WattHour, PrefixId::Kilo, 1},
         {UnitId::SquareMetre, UnitId::Metre, PrefixId::Unknown, 2},
         {UnitId::SquareKilometre, UnitId::Metre, PrefixId::Kilo, 2},
         {UnitId::SquareMillimetre, UnitId::Metre, PrefixId::Milli, 2},
@@ -132,6 +133,13 @@ bool isStorableUnit(UnitId unit)
 UnitFactorList decomposition(const UnitFactor& factor)
 {
     UnitFactorList parts;
+    // Watt hours and ampere hours keep their prefix on the W or A, as in
+    // kWh = kW·h. VA and var have no parts: they never cancel with W.
+    if (factor.unit == UnitId::WattHour || factor.unit == UnitId::AmpereHour) {
+        const UnitId first = factor.unit == UnitId::WattHour ? UnitId::Watt : UnitId::Ampere;
+        parts = {{first, factor.prefix, factor.exponent}, {UnitId::Hour, PrefixId::Unknown, factor.exponent}};
+        return parts;
+    }
     if (factor.prefix != PrefixId::Unknown)
         return parts;
     switch (factor.unit) {
@@ -143,9 +151,6 @@ UnitFactorList decomposition(const UnitFactor& factor)
         break;
     case UnitId::Knot:
         parts = {{UnitId::NauticalMile, PrefixId::Unknown, 1}, {UnitId::Hour, PrefixId::Unknown, -1}};
-        break;
-    case UnitId::KilowattHour:
-        parts = {{UnitId::Watt, PrefixId::Kilo, 1}, {UnitId::Hour, PrefixId::Unknown, 1}};
         break;
     default:
         break;

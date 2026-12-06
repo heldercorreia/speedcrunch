@@ -94,7 +94,7 @@ When a result is already expressed in a useful derived form, it is preserved:
 
 * ``12[J]`` stays ``12[J]`` (not ``12[N⋅m]``)
 * ``2[J] + 3[J]`` displays as ``5[J]``
-* ``2[W*h]`` stays in ``W⋅h`` context instead of being expanded unnecessarily
+* ``2[W*h]`` displays as ``2[Wh]``, not in joules
 * ``1[Btu]`` stays ``1[Btu]`` instead of being converted to joules
 * ``1[in]`` stays ``1[in]`` instead of being converted to metres
 
@@ -108,6 +108,35 @@ When negative exponents appear together with positive ones, SpeedCrunch may
 render denominator form for readability:
 
 * ``C⁴⋅m⁴⋅J⁻³`` may display as ``C⁴⋅m⁴ / J³``
+
+.. _power-energy-units:
+
+Watt Hours, Ampere Hours, Volt-amperes and Vars
+-----------------------------------------------
+
+``Wh`` (exactly 3600 J), ``Ah`` (exactly 3600 C), ``VA`` and ``var`` take
+every decimal SI prefix, as in ``mAh``, ``MWh``, ``kVA`` and ``kvar``. The
+existing ``kWh`` is the same unit as before, so its names and saved sessions
+do not change.
+
+* A product of watts and hours is in watt hours, and of amperes and hours in
+  ampere hours, with the prefix of the W or A: ``12[W] * 2[h]`` is
+  ``24 Wh``, ``2[kW] * 3[h]`` is ``6 kWh`` and ``2[A] * 3[h]`` is ``6 Ah``.
+  This holds in every result unit mode. The long name ``hour`` stays in
+  seconds, as ``minute`` does, so ``12[W] * 2[hour]`` is ``86400 W⋅s``.
+* ``VA`` and ``var`` have the dimension and scale of watts, but they are
+  other quantities. A result shows them only when they were used, and never
+  turns them into ``W`` or into each other: ``(3[var])^2 / [var]`` is
+  ``9 var``, and ``[VA] * [h]`` is ``1 VA⋅h``, not ``Wh``. ``12[V] * 2[A]``
+  stays ``24 W``.
+* Watts, volt-amperes and vars cannot be added to each other, as ``1[W] +
+  1[VA]`` would mix two quantities. Use an explicit conversion, such as
+  ``1[var] -> [W]`` or ``1[kVA] -> [kvar]``, to change from one to another.
+* Automatic SI prefixes apply as for other units: ``2500[mAh]`` shows as
+  ``2.5 Ah`` and ``1000[VA]`` as ``1 kVA``. Results in ``kWh`` keep that
+  unit.
+
+.. versionadded:: 1.2
 
 Unit Notation
 -------------
@@ -151,7 +180,7 @@ These rules apply to ``As typed`` and ``Both``:
 
 * Units of the same kind cancel, whatever their order: ``60[km] / [h] *
   30[min]`` shows as ``30 km``, and ``[km] * [m] / [cm]`` as ``100 km``.
-  Registered units such as kph, mph, kn and kWh are split only to cancel:
+  Registered units such as kph, mph, kn, Wh and Ah are split only to cancel:
   ``36[kph] * 2[h]`` shows as ``72 km``.
 * A unit that you did not type is never chosen: ``36[km] / [h]`` shows as
   ``36 km⋅h⁻¹``, never as ``36 kph``. Sexagesimal input such as ``12:34``

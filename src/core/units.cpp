@@ -196,6 +196,10 @@ namespace UnitName {
     inline const QString Volt = QStringLiteral("volt");
     inline const QString Watt = QStringLiteral("watt");
     inline const QString KilowattHour = QStringLiteral("kilowatt_hour");
+    inline const QString WattHour = QStringLiteral("watt_hour");
+    inline const QString AmpereHour = QStringLiteral("ampere_hour");
+    inline const QString VoltAmpere = QStringLiteral("volt_ampere");
+    inline const QString VoltAmpereReactive = QStringLiteral("volt_ampere_reactive");
     inline const QString MillimetreOfMercury = QStringLiteral("millimetre_of_mercury");
     inline const QString Quad = QStringLiteral("quad");
     inline const QString Weber = QStringLiteral("weber");
@@ -350,6 +354,10 @@ namespace UnitSymbol {
     inline const QString Volt = QStringLiteral("V");
     inline const QString Watt = QStringLiteral("W");
     inline const QString KilowattHour = QStringLiteral("kWh");
+    inline const QString WattHour = QStringLiteral("Wh");
+    inline const QString AmpereHour = QStringLiteral("Ah");
+    inline const QString VoltAmpere = QStringLiteral("VA");
+    inline const QString VoltAmpereReactive = QStringLiteral("var");
     inline const QString MillimetreOfMercury = QStringLiteral("mmHg");
     inline const QString Quad = QStringLiteral("quad");
     inline const QString Weber = QStringLiteral("Wb");
@@ -735,6 +743,14 @@ const QHash<UnitId, UnitSpec>& s_unitSpecs()
         {UnitId::MilePerGallonUs, UnitSpec{UnitName::MilePerGallonUs, QT_TRANSLATE_NOOP("Editor", "mile per US gallon"), UnitSymbol::MilePerGallonUs, {}, UnitFamily::Other, {UnitQuantity::FuelEconomy}, NoPrefixes, &Units::mile_per_gallon_us}},
         {UnitId::MilePerGallonImp, UnitSpec{UnitName::MilePerGallonImp, QT_TRANSLATE_NOOP("Editor", "mile per Imperial gallon"), UnitSymbol::MilePerGallonImp, {}, UnitFamily::Other, {UnitQuantity::FuelEconomy}, NoPrefixes, &Units::mile_per_gallon_imp}},
         {UnitId::LitrePer100Km, UnitSpec{UnitName::LitrePer100Km, QT_TRANSLATE_NOOP("Editor", "liter per 100 kilometers"), UnitSymbol::LitrePer100Km, {}, UnitFamily::Other, {UnitQuantity::FuelConsumption}, NoPrefixes, &Units::litre_per_100km}},
+        // Watt hours and ampere hours: kWh keeps its own unit, so its name,
+        // aliases and saved sessions stay the same. Volt-amperes and vars
+        // have the dimension and scale of watts but are other quantities:
+        // they are never chosen for a result unless they were used.
+        {UnitId::WattHour, UnitSpec{UnitName::WattHour, QT_TRANSLATE_NOOP("Editor", "watt hour"), UnitSymbol::WattHour, {}, UnitFamily::Other, {UnitQuantity::Energy, UnitQuantity::Work, UnitQuantity::AmountOfHeat}, AllDecimalSiPrefixes, &Units::watt_hour}},
+        {UnitId::AmpereHour, UnitSpec{UnitName::AmpereHour, QT_TRANSLATE_NOOP("Editor", "ampere hour"), UnitSymbol::AmpereHour, {}, UnitFamily::Other, {UnitQuantity::ElectricCharge}, AllDecimalSiPrefixes, &Units::ampere_hour}},
+        {UnitId::VoltAmpere, UnitSpec{UnitName::VoltAmpere, QT_TRANSLATE_NOOP("Editor", "volt-ampere"), UnitSymbol::VoltAmpere, {}, UnitFamily::Other, {UnitQuantity::Power}, AllDecimalSiPrefixes, &Units::volt_ampere}},
+        {UnitId::VoltAmpereReactive, UnitSpec{UnitName::VoltAmpereReactive, QT_TRANSLATE_NOOP("Editor", "volt-ampere reactive"), UnitSymbol::VoltAmpereReactive, {}, UnitFamily::Other, {UnitQuantity::Power}, AllDecimalSiPrefixes, &Units::volt_ampere_reactive}},
     };
     return specs;
 }
@@ -1747,6 +1763,15 @@ Quantity s_unitValueFromDefinitions(const QString& canonicalName,
     return fallbackValue;
 }
 
+// A value for a unit definition with a name of its own, so that a unit such
+// as VA never shows as W, and a prefixed form such as kVA keeps its name in
+// later calculations, like kW.
+Quantity s_namedUnit(Quantity value, const QString& name)
+{
+    value.setDisplayUnit(value.numericValue(), name);
+    return value;
+}
+
 #define DEFINE_DERIVED_UNIT(name, value) \
     const Quantity Units::name() \
     { \
@@ -2004,6 +2029,13 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
             // CGS units appear only when the user asks for them.
             if (spec.family == UnitFamily::Cgs)
                 continue;
+            // Wh and Ah come only from W·h and A·h, and VA and var only from
+            // values that use them, never from a dimension alone.
+            if (id == UnitId::WattHour || id == UnitId::AmpereHour
+                || id == UnitId::VoltAmpere || id == UnitId::VoltAmpereReactive)
+            {
+                continue;
+            }
 
             Quantity baseUnitValue = spec.linearValue();
             baseUnitValue.cleanDimension();
@@ -3409,6 +3441,11 @@ DEFINE_DERIVED_UNIT(revolution_per_minute, Units::revolution() / Units::minute()
 
 DEFINE_DERIVED_UNIT(horsepower, HNumber(550) * Units::foot() * Units::pound() * Units::gravity() / Units::second()) // Imperial horsepower.
 DEFINE_DERIVED_UNIT(kilowatt_hour, Units::kilo() * Units::watt() * Units::hour())
+// Exact values: 3600 J, 3600 C, and 1 W for both VA and var.
+DEFINE_DERIVED_UNIT(watt_hour, s_namedUnit(HNumber(3600) * Units::joule(), UnitSymbol::WattHour))
+DEFINE_DERIVED_UNIT(ampere_hour, s_namedUnit(HNumber(3600) * Units::coulomb(), UnitSymbol::AmpereHour))
+DEFINE_DERIVED_UNIT(volt_ampere, s_namedUnit(Units::watt(), UnitSymbol::VoltAmpere))
+DEFINE_DERIVED_UNIT(volt_ampere_reactive, s_namedUnit(Units::watt(), UnitSymbol::VoltAmpereReactive))
 DEFINE_DERIVED_UNIT(millimetre_of_mercury, HNumber("133.322387415") * Units::pascal())
 
 // CGS units (Source #6). Gauss, maxwell and oersted use the usual SI values.

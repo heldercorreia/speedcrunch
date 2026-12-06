@@ -230,7 +230,11 @@ enum class UnitId {
     Kilocalorie,
     MilePerGallonUs,
     MilePerGallonImp,
-    LitrePer100Km
+    LitrePer100Km,
+    WattHour,
+    AmpereHour,
+    VoltAmpere,
+    VoltAmpereReactive
 };
 
 enum class UnitPhraseId {
@@ -665,6 +669,10 @@ public:
     static const Quantity revolution_per_minute();
     static const Quantity horsepower();
     static const Quantity kilowatt_hour();
+    static const Quantity watt_hour();
+    static const Quantity ampere_hour();
+    static const Quantity volt_ampere();
+    static const Quantity volt_ampere_reactive();
     static const Quantity millimetre_of_mercury();
     static const Quantity stone();
     static const Quantity dessert_spoon();

@@ -9533,6 +9533,15 @@ const UserUnit* Evaluator::getUserUnit(const QString& name) const
 
 bool Evaluator::tryGetAnyUnitQuantity(const QString& identifier, Quantity* valueOut) const
 {
+    // A user unit can only have the name of a built-in unit when a session
+    // saved it before that unit existed, as VA or Ah. It keeps its meaning.
+    if (const UserUnit* unit = getUserUnit(identifier); unit && Units::isBuiltInUnitIdentifier(identifier)) {
+        if (valueOut) {
+            *valueOut = unit->value();
+            valueOut->setTypedUnitState(TypedUnitState::Unsupported);
+        }
+        return true;
+    }
     if (identifier.size() > 1 && identifier.startsWith(QLatin1Char('u'))) {
         QString microIdentifier(identifier);
         microIdentifier[0] = UnicodeChars::MicroSign;

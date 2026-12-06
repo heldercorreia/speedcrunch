@@ -2813,7 +2813,7 @@ void test_units_canonical_display_scale()
     CHECK_EVAL_FORMAT("[kT]", "1[kT]");
     CHECK_EVAL_FORMAT("[fT]", "1[fT]");
     CHECK_EVAL_FORMAT("[pA]", "1[pA]");
-    CHECK_EVAL_FORMAT("2[kW*h]", u8"2[kW·h]");
+    CHECK_EVAL_FORMAT("2[kW*h]", "2[kWh]");
     CHECK_EVAL("ans -> [J]", "7200000 J");
     CHECK_EVAL("2[kW] * 3[ms] -> [kW*ms]", "6 kW*ms");
     CHECK_EVAL("2[kN] * 3[cm] -> [kN*cm]", "6 kN*cm");
@@ -3357,7 +3357,7 @@ void test_units_typed_units()
     check(__LINE__, "5 V / 2 Ω", "[A] -> [A]");
     check(__LINE__, "6 W / 2 V", "[A] -> [A]");
     check(__LINE__, "2 kN * 3 m", u8"[N·m] -> [N·m]");
-    check(__LINE__, "(5 V / 2 Ω) * 1 h", u8"[A·h] -> [A·h]");
+    check(__LINE__, "(5 V / 2 Ω) * 1 h", "[Ah] -> [Ah]");
     check(__LINE__, "5 J / 2 s", "[W] -> [W]");
     check(__LINE__, "2 kg * 3 m / 1 s^2", "[N] -> [N]");
 
@@ -3621,7 +3621,7 @@ void test_units_result_units_modes()
     check(__LINE__, "36 kph * 2 h", typed, true, 0, "72[km]");
     check(__LINE__, "5 kWh / 1 kW", typed, true, 0, "5[h]");
     check(__LINE__, "5 minute", typed, true, 0, "5[min]");
-    check(__LINE__, "(5 V / 2 Ω) * 1 h", typed, true, 0, u8"2.5[A·h]");
+    check(__LINE__, "(5 V / 2 Ω) * 1 h", typed, true, 0, "2.5[Ah]");
     check(__LINE__, "1 km / (1 h * 1 kg)", typed, true, 0, u8"1[km·h⁻¹·kg⁻¹]");
     // Explicit targets are shown as written in every mode.
     check(__LINE__, "2000 W -> W", typed, true, 0, "2000[W]");
@@ -4066,20 +4066,13 @@ void test_units_result_units_final_checks()
     settings->multipleResultLinesEnabled = oldMultiple;
 }
 
-// Energy, charge and power units before and after Phase 4 (Wh, Ah, VA and
-// var). SI mode, automatic prefix scaling on.
+// Energy, charge and power units: Wh, Ah, VA and var (Phase 4). SI mode,
+// automatic prefix scaling on, unless a check sets them.
 void test_units_power_and_energy_units()
 {
+    // Results that did not change.
     CHECK_EVAL_FORMAT("1 kWh -> J", "3600000[J]");
     CHECK_EVAL_FORMAT("12 V * 2 A", "24[W]");
-    CHECK_EVAL_FORMAT("12 W * 2 h", u8"24[W·h]");
-    CHECK_EVAL_FORMAT("2 kW * 3 h", u8"6[kW·h]");
-    CHECK_EVAL_FORMAT("2 A * 3 h", "21.6[kC]");
-    CHECK_EVAL_FORMAT("2 mA * 3 h", "21.6[C]");
-    CHECK_EVAL_FORMAT("2 MW * 3 h", u8"6[MW·h]");
-    CHECK_EVAL_FORMAT("0.5 W * 1 h", u8"0.5[W·h]");
-    CHECK_EVAL_FORMAT("(12 V * 2 A) * 3 h", u8"72[W·h]");
-    CHECK_EVAL_FORMAT("(6 J / 2 s) * 1 h", u8"3[W·h]");
     CHECK_EVAL_FORMAT("5 kWh", "5[kWh]");
     CHECK_EVAL_FORMAT("5 kilowatt_hour", "5[kWh]");
     CHECK_EVAL_FORMAT("5 kWh / 1 h", "5[kW]");
@@ -4087,15 +4080,368 @@ void test_units_power_and_energy_units()
     CHECK_EVAL_FORMAT("7200 J", "7.2[kJ]");
     CHECK_EVAL_FORMAT("3600 C", "3.6[kC]");
     CHECK_EVAL_FORMAT("2 W * 3 s", u8"6[W·s]");
+    // The long name hour stays in seconds, as minute does.
     CHECK_EVAL_FORMAT("12 W * 2 hour", u8"86400[W·s]");
     CHECK_EVAL_FORMAT("1 kWh + 1 J", "1.00000027777777777778[kWh]");
     CHECK_EVAL_FORMAT("1 J + 1 kWh", "1.00000027777777777778[kWh]");
     CHECK_EVAL_FORMAT("1 kW * 1 h -> J", "3600000[J]");
-    CHECK_EVAL_FAIL("1 Wh -> J");
-    CHECK_EVAL_FAIL("1 Ah -> C");
-    CHECK_EVAL_FAIL("2500 mAh");
-    CHECK_EVAL_FAIL("1000 VA");
-    CHECK_EVAL_FAIL("1000 var");
+    // W·h is Wh and A·h is Ah, with the prefix of the W or A (Phase 4).
+    CHECK_EVAL_FORMAT("12 W * 2 h", "24[Wh]");
+    CHECK_EVAL_FORMAT("2 kW * 3 h", "6[kWh]");
+    CHECK_EVAL_FORMAT("2 A * 3 h", "6[Ah]");
+    CHECK_EVAL_FORMAT("2 mA * 3 h", "6[mAh]");
+    CHECK_EVAL_FORMAT("2 MW * 3 h", "6[MWh]");
+    CHECK_EVAL_FORMAT("0.5 W * 1 h", "500[mWh]");
+    CHECK_EVAL_FORMAT("(12 V * 2 A) * 3 h", "72[Wh]");
+    CHECK_EVAL_FORMAT("(6 J / 2 s) * 1 h", "3[Wh]");
+    CHECK_EVAL_FORMAT("1 Wh -> J", "3600[J]");
+    CHECK_EVAL_FORMAT("1 Ah -> C", "3600[C]");
+    CHECK_EVAL_FORMAT("2500 mAh", "2.5[Ah]");
+    CHECK_EVAL_FORMAT("1000 VA", "1[kVA]");
+    CHECK_EVAL_FORMAT("1000 var", "1[kvar]");
+}
+
+// Phase 4: Wh, Ah, VA and var in every result unit mode, prefix setting and
+// numeric format; every decimal SI prefix; and W, VA and var kept apart.
+void test_units_power_units_phase4()
+{
+    const auto failure = [](int line, const QString& what, const QString& result, const QString& expected) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << line << "]\t" << qPrintable(what) << "\t[NEW]" << endl
+             << "\tResult   : " << qPrintable(result) << endl
+             << "\tExpected : " << qPrintable(expected) << endl;
+    };
+    const auto evaluate = [](const QString& expression) {
+        eval->setExpression(eval->autoFix(expression));
+        return eval->evalUpdateAns();
+    };
+    const auto format = [&](const QString& expression, char mode, bool scaling, char notation) {
+        setRuntimeResultUnits(mode);
+        setRuntimeAutoScaleUnitPrefixes(scaling);
+        const Quantity value = evaluate(expression);
+        QString result = eval->error().isEmpty() ? NumberFormatter::format(value, notation, -1, false, 0)
+                                                 : QStringLiteral("ERROR: ") + eval->error();
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        result.replace(QString::fromUtf8("−"), "-");
+        return result;
+    };
+    const auto expect = [&](int line, const char* what, const QString& result, const char* expected) {
+        ++eval_total_tests;
+        if (result != QString::fromUtf8(expected))
+            failure(line, QString::fromUtf8(what), result, QString::fromUtf8(expected));
+    };
+    // The unit of a formatted result, as the built-in unit it names.
+    const auto unitOf = [](const QString& text) {
+        const int open = text.lastIndexOf(MathDsl::UnitStart);
+        const int close = text.lastIndexOf(MathDsl::UnitEnd);
+        UnitId id = UnitId::Unknown;
+        PrefixId prefix = PrefixId::Unknown;
+        if (open < 0 || close <= open
+            || !Units::unitIdentity(text.mid(open + 1, close - open - 1), &id, &prefix)) {
+            return UnitId::Unknown;
+        }
+        return id == UnitId::KilowattHour ? UnitId::WattHour : id;
+    };
+    const char modes[] = {Settings::ResultUnitsSi, Settings::ResultUnitsTyped, Settings::ResultUnitsBoth};
+
+    // The required examples, with automatic prefixes on and off, in all three
+    // result unit modes. Every numeric format keeps the unit family, and
+    // every result except rational ones gives the same value pasted back.
+    struct Example {
+        const char* expression;
+        const char* on;
+        const char* off;
+        UnitId family;
+    };
+    const Example examples[] = {
+        {"1 Wh -> J", "3600[J]", "3600[J]", UnitId::Joule},
+        {"1 Ah -> C", "3600[C]", "3600[C]", UnitId::Coulomb},
+        {"1 kWh -> J", "3600000[J]", "3600000[J]", UnitId::Joule},
+        {"12 V * 2 A", "24[W]", "24[W]", UnitId::Watt},
+        {"12 W * 2 h", "24[Wh]", "24[Wh]", UnitId::WattHour},
+        {"2 kW * 3 h", "6[kWh]", "6[kWh]", UnitId::WattHour},
+        {"2 A * 3 h", "6[Ah]", "6[Ah]", UnitId::AmpereHour},
+        {"2500 mAh", "2.5[Ah]", "2500[mAh]", UnitId::AmpereHour},
+        {"1000 VA", "1[kVA]", "1000[VA]", UnitId::VoltAmpere},
+        {"1000 var", "1[kvar]", "1000[var]", UnitId::VoltAmpereReactive},
+        {"1 VA -> W", "1[W]", "1[W]", UnitId::Watt},
+        {"1 var -> W", "1[W]", "1[W]", UnitId::Watt},
+    };
+    for (const Example& example : examples) {
+        const QString expression = QString::fromUtf8(example.expression);
+        eval->setExpression(eval->autoFix(expression));
+        const Quantity reference = eval->evalUpdateAns();
+        for (const char mode : modes) {
+            for (const bool scaling : {true, false}) {
+                const QString what = expression + QStringLiteral(" (") + QChar(mode)
+                    + (scaling ? QStringLiteral(", scaling") : QStringLiteral(", no scaling"));
+                ++eval_total_tests;
+                const QString general = format(expression, mode, scaling, 'g');
+                const QString expected = QString::fromUtf8(scaling ? example.on : example.off);
+                if (general != expected)
+                    failure(__LINE__, what + QStringLiteral(")"), general, expected);
+                for (const char notation : {'g', 'f', 'e', 'n', 'r', 'h', 'o', 'b'}) {
+                    const QString text = format(expression, mode, scaling, notation);
+                    ++eval_total_tests;
+                    if (unitOf(text) != example.family) {
+                        failure(__LINE__, what + QStringLiteral(", ") + QChar(notation) + QStringLiteral(" family)"),
+                                text, unitName(example.family));
+                    }
+                    if (notation == 'r')
+                        continue;
+                    const Quantity pasted = evaluate(text);
+                    ++eval_total_tests;
+                    const CNumber difference = pasted.numericValue() - reference.numericValue();
+                    const bool same = eval->error().isEmpty() && pasted.sameDimension(reference)
+                        && (difference.isZero()
+                            || HMath::abs(difference.real)
+                                   < HMath::abs(reference.numericValue().real) * HNumber("1e-18"));
+                    if (!same) {
+                        failure(__LINE__, what + QStringLiteral(", ") + QChar(notation) + QStringLiteral(" pasted)"),
+                                text + QStringLiteral(" ") + eval->error(), QStringLiteral("the same value"));
+                    }
+                }
+            }
+        }
+    }
+
+    // Every decimal SI prefix on Wh, Ah, VA and var parses, has its exact
+    // scale, shows as written without automatic prefixes, and parses back.
+    for (const UnitId id : {UnitId::WattHour, UnitId::AmpereHour, UnitId::VoltAmpere, UnitId::VoltAmpereReactive}) {
+        for (const UnitPrefixSpec& prefix : siPrefixes()) {
+            const QString identifier = prefix.symbol + unitSymbol(id);
+            const QString expression = QStringLiteral("1[") + identifier + QStringLiteral("]");
+            const Quantity value = evaluate(expression);
+            const CNumber expected = Units::prefixScale(prefix.id) * Units::unitScale(id);
+            ++eval_total_tests;
+            if (!eval->error().isEmpty() || value.numericValue() != expected)
+                failure(__LINE__, expression, eval->error(), QStringLiteral("its exact scale"));
+            const QString shown = format(expression, Settings::ResultUnitsSi, false, 'g');
+            ++eval_total_tests;
+            if (shown != QStringLiteral("1[") + identifier + QStringLiteral("]"))
+                failure(__LINE__, expression + QStringLiteral(" shown"), shown, expression);
+            const Quantity pasted = evaluate(shown);
+            ++eval_total_tests;
+            if (!eval->error().isEmpty() || pasted.numericValue() != value.numericValue())
+                failure(__LINE__, shown + QStringLiteral(" pasted"), eval->error(), QStringLiteral("the same value"));
+        }
+    }
+    expect(__LINE__, "1 kilowatt_hour", format("1 kilowatt_hour", Settings::ResultUnitsSi, false, 'g'), "1[kWh]");
+    expect(__LINE__, "1 megawatt_hour", format("1 megawatt_hour", Settings::ResultUnitsSi, false, 'g'), "1[MWh]");
+    expect(__LINE__, "1 µAh", format("1 µAh", Settings::ResultUnitsSi, false, 'g'), u8"1[µAh]");
+    expect(__LINE__, "1 uAh", format("1 uAh", Settings::ResultUnitsSi, false, 'g'), u8"1[µAh]");
+
+    // W, VA and var are three kinds of power: never added, never turned into
+    // one another, and kept through every operation that does not change the
+    // quantity. Explicit conversions between them work.
+    const auto si = [&](const char* expression) {
+        return format(QString::fromUtf8(expression), Settings::ResultUnitsSi, true, 'g');
+    };
+    const char* mismatch = "ERROR: dimension mismatch - quantities with different dimensions cannot be compared, added, etc.";
+    expect(__LINE__, "W + VA", si("1 W + 1 VA"), mismatch);
+    expect(__LINE__, "VA + var", si("1 VA + 1 var"), mismatch);
+    expect(__LINE__, "kW + kVA", si("1 kW + 1 kVA"), mismatch);
+    expect(__LINE__, "var - W", si("1 var - 1 W"), mismatch);
+    expect(__LINE__, "kVA + VA", si("1 kVA + 500 VA"), "1.5[kVA]");
+    expect(__LINE__, "VA + kVA", si("500 VA + 1 kVA"), "1.5[kVA]");
+    // 0.999 kvar is below 1, so the automatic prefix moves to var.
+    expect(__LINE__, "kvar - var", si("1 kvar - 1 var"), "999[var]");
+    expect(__LINE__, "VA·h", si("1 VA * 1 h"), u8"1[VA·h]");
+    expect(__LINE__, "var·h", si("1 var * 1 h"), u8"1[var·h]");
+    expect(__LINE__, "kVA·h", si("1 kVA * 2 h"), u8"2[kVA·h]");
+    expect(__LINE__, "VA·s", si("1 VA * 1 s"), u8"1[VA·s]");
+    expect(__LINE__, "VA·V", si("1 VA * 2 V"), u8"2[VA·V]");
+    expect(__LINE__, "V·A", si("12 V * 2 A"), "24[W]");
+    expect(__LINE__, "2 · 3 VA", si("2 * 3 VA"), "6[VA]");
+    expect(__LINE__, "kvar / 2", si("3 kvar / 2"), "1.5[kvar]");
+    expect(__LINE__, "VA²", si("(2 VA)^2"), u8"4[VA²]");
+    expect(__LINE__, "√VA²", si("sqrt(4 VA^2)"), "2[VA]");
+    expect(__LINE__, "var² / var", si("(3 var)^2 / (1 var)"), "9[var]");
+    expect(__LINE__, "kVA² / kVA", si("(2 kVA)^2 / (1 kVA)"), "4[kVA]");
+    expect(__LINE__, "VA·VA / VA", si("(2 VA) * (3 VA) / (1 VA)"), "6[VA]");
+    expect(__LINE__, "kVA -> W", si("1 kVA -> W"), "1000[W]");
+    expect(__LINE__, "W -> VA", si("1000 W -> VA"), "1000[VA]");
+    expect(__LINE__, "var -> VA", si("1 var -> VA"), "1[VA]");
+    expect(__LINE__, "kVA -> kvar", si("1 kVA -> kvar"), "1[kvar]");
+    expect(__LINE__, "p_va", si("p_va = 5 kVA"), "5[kVA]");
+    expect(__LINE__, "p_va · 2", si("p_va * 2"), "10[kVA]");
+    expect(__LINE__, "p_w", si("p_w = 5 kW"), "5[kW]");
+    expect(__LINE__, "p_va + p_w", si("p_va + p_w"), mismatch);
+    expect(__LINE__, "f_va", si("f_va(x) = x * 1 VA"), "(NaN)[VA]");
+    expect(__LINE__, "f_va(3)", si("f_va(3)"), "3[VA]");
+    expect(__LINE__, "f_wh", si("f_wh(x) = x * 1 W * 1 h"), "(NaN)[Wh]");
+    expect(__LINE__, "f_wh(2)", si("f_wh(2)"), "2[Wh]");
+    eval->unsetVariable(QStringLiteral("p_va"));
+    eval->unsetVariable(QStringLiteral("p_w"));
+    eval->unsetUserFunction(QStringLiteral("f_va"));
+    eval->unsetUserFunction(QStringLiteral("f_wh"));
+
+    // Typed units: W, VA and var cancel only with themselves; Wh and Ah
+    // split into W·h and A·h to cancel, and kWh is the watt hour with kilo.
+    const auto typed = [&](const char* expression) {
+        const Quantity value = evaluate(QString::fromUtf8(expression));
+        return eval->error().isEmpty() ? typedUnitSummary(value) : eval->error();
+    };
+    expect(__LINE__, "kVA/VA", typed("1 kVA / 1 VA * 1 kg"), u8"[kVA·VA⁻¹·kg] -> [kg]");
+    expect(__LINE__, "VA/W", typed("1 VA / 1 W * 1 kg"), u8"[VA·W⁻¹·kg] -> [VA·W⁻¹·kg]");
+    expect(__LINE__, "var/VA", typed("1 var / 1 VA * 1 kg"), u8"[var·VA⁻¹·kg] -> [var·VA⁻¹·kg]");
+    expect(__LINE__, "var/W", typed("1 var / 1 W * 1 kg"), u8"[var·W⁻¹·kg] -> [var·W⁻¹·kg]");
+    expect(__LINE__, "kWh/Wh", typed("5 kWh / 1 Wh"), u8"[kWh·Wh⁻¹] -> []");
+    expect(__LINE__, "kWh/kW", typed("1 kWh / 1 kW"), u8"[kWh·kW⁻¹] -> [h]");
+    expect(__LINE__, "Ah/h", typed("2 Ah / 1 h"), u8"[Ah·h⁻¹] -> [A]");
+    expect(__LINE__, "kWh/kVA", typed("1 kWh / 1 kVA"), u8"[kWh·kVA⁻¹] -> [kWh·kVA⁻¹]");
+    expect(__LINE__, "W·h", typed("12 W * 2 h"), "[Wh] -> [Wh]");
+    expect(__LINE__, "kW·h", typed("2 kW * 3 h"), "[kWh] -> [kWh]");
+    expect(__LINE__, "A·h", typed("2 A * 3 h"), "[Ah] -> [Ah]");
+
+    // Both compares unit identities ignoring prefixes only.
+    const auto factors = [](const char* name) {
+        UnitFactorList list;
+        TypedUnits::factorsForUnitName(QString::fromUtf8(name), &list);
+        return list;
+    };
+    const auto same = [&](int line, const char* a, const char* b, bool expected) {
+        ++eval_total_tests;
+        if (TypedUnits::sameIgnoringPrefixes(factors(a), factors(b)) != expected)
+            failure(line, QString::fromUtf8(a) + QStringLiteral(" vs ") + QString::fromUtf8(b),
+                    expected ? QStringLiteral("different") : QStringLiteral("same"),
+                    expected ? QStringLiteral("same") : QStringLiteral("different"));
+    };
+    same(__LINE__, "VA", "W", false);
+    same(__LINE__, "var", "W", false);
+    same(__LINE__, "var", "VA", false);
+    same(__LINE__, "kVA", "VA", true);
+    same(__LINE__, "Wh", u8"W·h", true);
+    same(__LINE__, "kWh", u8"kW·h", true);
+    same(__LINE__, "Ah", u8"A·h", true);
+    same(__LINE__, "mAh", "Ah", true);
+    same(__LINE__, "Wh", "J", false);
+    const auto bothLines = [&](const char* expression) {
+        setRuntimeResultUnits(Settings::ResultUnitsBoth);
+        const Quantity value = evaluate(QString::fromUtf8(expression));
+        QStringList lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+            QString::fromUtf8(expression), eval->interpretedExpression(), value, false, true, eval);
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        for (QString& line : lines)
+            line.replace(QChar(0x00A0), QLatin1Char(' '));
+        return lines.join(QStringLiteral(" | "));
+    };
+    Settings* settings = Settings::instance();
+    const bool oldSimplify = settings->simplifyResultExpressions;
+    const bool oldMultiple = settings->multipleResultLinesEnabled;
+    settings->simplifyResultExpressions = false;
+    settings->multipleResultLinesEnabled = false;
+    expect(__LINE__, "Both kVA", bothLines("1000 VA"), "= 1 kVA");
+    expect(__LINE__, "Both mAh", bothLines("2500 mAh"), "= 2.5 Ah");
+    expect(__LINE__, "Both Wh", bothLines("12 W * 2 h"), "= 24 Wh");
+    expect(__LINE__, "Both VA·h", bothLines("1 VA * 1 h"), u8"= 1 VA·h");
+    expect(__LINE__, "Both VA/V", bothLines("2 VA / 1 V"), u8"= 2 VA·V⁻¹ | = 2 A");
+    expect(__LINE__, "Both kWh/kVA", bothLines("1 kWh / 1 kVA"), u8"= 1 kWh·kVA⁻¹ | = 3600 s");
+
+    // The named-unit caches give the same answers for W, VA, var, Wh and J
+    // results in any order.
+    const char* group[] = {"1 VA * 1", "1 W * 1", "1 var * 1", "12 V * 2 A", "6 J / 2 s",
+                           "1 kg * 1 m^2 / 1 s^3", "1 Wh * 1", "12 W * 2 h", "2 N * 3 m",
+                           "1 VA * 1 h", "(3 var)^2 / (1 var)", "2 A * 3 h"};
+    const auto pass = [&](bool reverse) {
+        QStringList result;
+        const int count = int(std::size(group));
+        for (int i = 0; i < count; ++i) {
+            const char* expression = group[reverse ? count - 1 - i : i];
+            result << QString::fromUtf8(expression) + QStringLiteral(": ") + typed(expression)
+                    + QStringLiteral(" | ") + bothLines(expression) + QStringLiteral(" | ") + si(expression);
+        }
+        if (reverse)
+            std::reverse(result.begin(), result.end());
+        return result.join(QLatin1Char('\n'));
+    };
+    const QString forward = pass(false);
+    expect(__LINE__, "cache order", pass(true), qPrintable(forward));
+    settings->simplifyResultExpressions = oldSimplify;
+    settings->multipleResultLinesEnabled = oldMultiple;
+
+    // Sessions: the typed unit uses registry names, kWh reads from older
+    // files and from the earlier kilowatt_hour typed unit, and a saved user
+    // unit that now has a built-in name keeps its meaning.
+    {
+        QJsonObject json;
+        evaluate(QStringLiteral("5 kVA")).serialize(json);
+        expect(__LINE__, "kVA typed unit",
+               QString::fromUtf8(QJsonDocument(json.value(QStringLiteral("typed_unit")).toArray()).toJson(QJsonDocument::Compact)),
+               "[{\"exp\":1,\"prefix\":\"kilo\",\"unit\":\"volt_ampere\"}]");
+        expect(__LINE__, "kVA reloaded", NumberFormatter::format(Quantity::deSerialize(json)), "5[kVA]");
+        QJsonObject energy;
+        evaluate(QStringLiteral("2 kW * 3 h")).serialize(energy);
+        expect(__LINE__, "kWh unit name", energy.value(QStringLiteral("unit_name")).toString(), "kWh");
+        expect(__LINE__, "kWh typed unit",
+               QString::fromUtf8(QJsonDocument(energy.value(QStringLiteral("typed_unit")).toArray()).toJson(QJsonDocument::Compact)),
+               "[{\"exp\":1,\"prefix\":\"kilo\",\"unit\":\"watt_hour\"}]");
+        const char legacy[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-2\"},\"unit\":{\"value\":\"3600000\"},"
+                              "\"unit_name\":\"kWh\",\"val\":\"18000000\"}";
+        const Quantity old = Quantity::deSerialize(QJsonDocument::fromJson(legacy).object());
+        expect(__LINE__, "legacy kWh", NumberFormatter::format(old), "5[kWh]");
+        const char earlier[] = "{\"dim\":{\"length\":\"2\",\"mass\":\"1\",\"time\":\"-2\"},\"unit\":{\"value\":\"3600000\"},"
+                               "\"unit_name\":\"kWh\",\"unit_origin\":\"typed\",\"val\":\"18000000\","
+                               "\"typed_unit\":[{\"unit\":\"kilowatt_hour\",\"exp\":1}]}";
+        expect(__LINE__, "earlier kWh typed unit",
+               typedUnitSummary(Quantity::deSerialize(QJsonDocument::fromJson(earlier).object())), "[kWh] -> [kWh]");
+
+        Session older;
+        QJsonObject file;
+        older.serialize(file);
+        QJsonObject unit;
+        unit[QStringLiteral("id")] = QStringLiteral("VA");
+        QJsonObject quantity;
+        evaluate(QStringLiteral("2 W")).serialize(quantity);
+        unit[QStringLiteral("qty")] = quantity;
+        file[QLatin1String(SessionJsonKeys::Units)] = QJsonArray{unit};
+        Session restored;
+        ++eval_total_tests;
+        if (!restored.deSerialize(file, false)) {
+            failure(__LINE__, QStringLiteral("older session"), QStringLiteral("not read"), QStringLiteral("read"));
+        } else {
+            Evaluator* restoredEval = restored.evaluator();
+            restoredEval->setExpression(QStringLiteral("3 VA"));
+            const Quantity value = restoredEval->evalUpdateAns();
+            ++eval_total_tests;
+            if (value.numericValue() != CNumber(6))
+                failure(__LINE__, QStringLiteral("saved user unit VA"), CMath::format(value.numericValue()), QStringLiteral("6"));
+        }
+    }
+
+    // The display settings never change a stored result, also for these units.
+    for (const char* expression : {"12 W * 2 h", "2500 mAh", "1000 VA", "1 kvar * 2", "5 kWh", "2 A * 3 h",
+                                   "1 VA -> W", "(3 var)^2 / (1 var)"}) {
+        QStringList states;
+        for (const char mode : modes) {
+            for (const bool scaling : {true, false}) {
+                setRuntimeResultUnits(mode);
+                setRuntimeAutoScaleUnitPrefixes(scaling);
+                QString state;
+                evaluate(QString::fromUtf8(expression));
+                for (const char* step : {"ans", "numval(ans)", "round(ans)", "ceil(ans)", "floor(ans)",
+                                         "trunc(ans)", "roundeven(ans)", "ans * 2"}) {
+                    eval->setExpression(QString::fromUtf8(step));
+                    QJsonObject json;
+                    eval->evalNoAssign().serialize(json);
+                    QJsonObject reloaded;
+                    Quantity::deSerialize(json).serialize(reloaded);
+                    state += QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact))
+                        + QString::fromUtf8(QJsonDocument(reloaded).toJson(QJsonDocument::Compact));
+                }
+                states << state;
+            }
+        }
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        const qsizetype combinations = states.size();
+        ++eval_total_tests;
+        if (states.removeDuplicates() != combinations - 1)
+            failure(__LINE__, QString::fromUtf8(expression), QStringLiteral("depends on a display setting"),
+                    QStringLiteral("the same state"));
+    }
 }
 
 void test_units_automatic_prefix_scaling()
@@ -4739,7 +5085,7 @@ void test_units_preferred_derived_forms_regressions()
     // Combinations of derived units.
     CHECK_EVAL_FORMAT("3[N*m]", u8"3[N·m]");
     CHECK_EVAL_FORMAT("10[J*s]", u8"10[J·s]");
-    CHECK_EVAL_FORMAT("2[W*h]", u8"2[W·h]");
+    CHECK_EVAL_FORMAT("2[W*h]", "2[Wh]");
     CHECK_EVAL_FORMAT("5[Pa*s]", u8"5[Pa·s]");
     CHECK_EVAL_FORMAT("7[V*A]", "7[W]");
     CHECK_EVAL_FORMAT("4[ohm*m]", u8"4[Ω·m]");
@@ -5076,6 +5422,7 @@ void test_units()
     test_units_result_units_both_lines();
     test_units_result_units_final_checks();
     test_units_power_and_energy_units();
+    test_units_power_units_phase4();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
