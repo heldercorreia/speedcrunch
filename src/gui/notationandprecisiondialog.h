@@ -14,6 +14,7 @@
 class QCheckBox;
 class QComboBox;
 class QGridLayout;
+class QLabel;
 class QSpinBox;
 
 // The notation and precision of one result line.
@@ -43,6 +44,8 @@ public:
 
     ResultSlots resultSlots() const;
     void setResultSlots(const ResultSlots& resultSlots);
+    // Adds a mark, such as a footnote's, after the main line's name.
+    void markMainLine(const QString& mark);
     // The controls of the main line's row.
     QList<QWidget*> mainLineControls() const;
     // The texts of the table, for a search.
@@ -68,6 +71,7 @@ private:
     void setRowControlsEnabled(int row, bool enabled);
 
     QGridLayout* m_grid;
+    QLabel* m_mainLineLabel = nullptr;
     // Holds the complex forms, which the table does not show.
     ResultSlots m_slots;
     std::array<RowWidgets, 5> m_rows;

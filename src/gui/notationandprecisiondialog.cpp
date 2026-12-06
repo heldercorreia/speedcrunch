@@ -91,6 +91,8 @@ ResultSlotsEditor::ResultSlotsEditor(QWidget* parent)
             ? tr("The first line of each result. Each window has its own main line.")
             : tr("An optional line under each result. All windows share the extra lines."));
         m_grid->addWidget(rowLabel, gridRow, 0);
+        if (row == 0)
+            m_mainLineLabel = rowLabel;
 
         RowWidgets widgets;
         widgets.enabled = new QCheckBox(this);
@@ -177,6 +179,11 @@ void ResultSlotsEditor::setResultSlots(const ResultSlots& resultSlots)
     // The table shows what it can of the slots. Read it back, so an unknown
     // notation does not count as a change.
     m_slots = this->resultSlots();
+}
+
+void ResultSlotsEditor::markMainLine(const QString& mark)
+{
+    m_mainLineLabel->setText(m_mainLineLabel->text() + mark);
 }
 
 QList<QWidget*> ResultSlotsEditor::mainLineControls() const

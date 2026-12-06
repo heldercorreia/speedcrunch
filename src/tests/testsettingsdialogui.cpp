@@ -942,7 +942,7 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     QVERIFY(editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint")).isEmpty());
     const QList<QLabel*> footnotes = dialog->findChildren<QLabel*>(QStringLiteral("SettingsFootnote"));
     QCOMPARE(footnotes.size(), 1);
-    QCOMPARE(footnotes.constFirst()->text(), SettingsDialog::currentWindowExplanation());
+    QCOMPARE(footnotes.constFirst()->text(), QStringLiteral("* ") + SettingsDialog::currentWindowExplanation());
     QVERIFY(top(editor) < top(footnotes.constFirst()));
     QVERIFY(top(footnotes.constFirst()) < top(rounding));
     QComboBox* mainNotation = editor->findChildren<QComboBox*>().value(0);

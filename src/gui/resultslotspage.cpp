@@ -23,7 +23,8 @@ ResultSlotsPage::ResultSlotsPage(QWidget* parent)
     const QString explanation = SettingsDialog::currentWindowExplanation();
     for (QWidget* control : m_editor->mainLineControls())
         control->setAccessibleDescription(explanation);
-    QLabel* footnote = SettingsDialog::createFootnote(explanation, this);
+    m_editor->markMainLine(QStringLiteral("*"));
+    QLabel* footnote = SettingsDialog::createFootnote(QStringLiteral("* ") + explanation, this);
     footnote->setAlignment(formAlignment & Qt::AlignHorizontal_Mask);
     layout->addWidget(footnote);
     connect(m_editor, &ResultSlotsEditor::changed, this, &SettingsPageWidget::pendingChangesChanged);
