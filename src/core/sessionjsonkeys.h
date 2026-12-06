@@ -50,7 +50,7 @@
     "historyEntry": {
       "type": "object",
       "required": ["xpr", "itp", "rst", "ctx", "edt"],
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "xpr": { "type": "string" },
         "itp": { "type": "string" },
@@ -67,7 +67,7 @@
     "evaluationContext": {
       "type": "object",
       "required": ["lns", "cpx", "ang", "uxp", "rnd"],
-      "additionalProperties": false,
+      "additionalProperties": true,
       "properties": {
         "lns": {
           "type": "object",

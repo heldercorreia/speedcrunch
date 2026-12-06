@@ -90,7 +90,7 @@ Schema
            "ctx",
            "edt"
          ],
-         "additionalProperties": false,
+         "additionalProperties": true,
          "properties": {
            "xpr": {
              "type": "string"
@@ -128,7 +128,7 @@ Schema
            "uxp",
            "rnd"
          ],
-         "additionalProperties": false,
+         "additionalProperties": true,
          "properties": {
            "lns": {
              "type": "object",
@@ -439,7 +439,11 @@ Notes
   SpeedCrunch session files use
   ``https://json-schema.org/draft/2020-12/schema``.
 * ``$id`` identifies the SpeedCrunch JSON Schema for the session format:
-  ``https://speedcrunch.org/schemas/session-v1.schema.json``.
+  ``https://speedcrunch.org/schemas/session-v1.schema.json``. Newer versions
+  of SpeedCrunch can add optional keys to history entries, evaluation contexts
+  and quantities without a new ``$id``, so older versions can still open the
+  file. A reader must ignore keys that it does not know, and must give a
+  missing optional key its default value.
 * ``session`` stores the session name. Empty names are normalized to ``main``
   by SpeedCrunch.
 * ``limit`` stores the calculation history limit for the session. A value of
