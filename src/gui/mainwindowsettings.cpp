@@ -479,7 +479,6 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
     Option unitNotation = dataChoice(QStringLiteral("unitNegativeExponentStyle"), tr("Unit notation"),
                                      m_controls->actionGroups.unitNegativeExponentStyle->actions(),
                                      [this]() { return int(m_settings->unitNegativeExponentStyle); });
-    unitNotation.groupTitle = tr("Units");
     unitNotation.toolTip = tr("Show units with negative exponents, as in m·s⁻¹, "
                               "or as a fraction, as in m/s.");
     Option prefixScaling = toggle(m_controls->actions.settingsAutoScaleUnitPrefixes,
@@ -492,9 +491,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                                     [this]() { return int(m_settings->resultUnits); });
     resultUnits.toolTip = tr("Show results in SI units, in the units that you typed, "
                              "or in the typed units with the SI form on the next line.");
-    Page formatPage{tr("Format"), {
-        roundingMode, trailingZeroes, unitNotation, resultUnits, prefixScaling
-    }};
+    Page formatPage{tr("Format"), {roundingMode, trailingZeroes}};
     formatPage.id = QStringLiteral("format");
     formatPage.widgetFirst = true;
     formatPage.widgetGroupTitle = tr("Result Lines");
@@ -531,6 +528,9 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                 }
             });
     };
+    // How results with units look. It never changes a value.
+    Page unitsPage{tr("Units"), {unitNotation, resultUnits, prefixScaling}};
+    unitsPage.id = QStringLiteral("units");
     const Page complexPage{tr("Complex Numbers"), {
         choice(QStringLiteral("resultComplexForm"), tr("Complex form"),
                m_controls->actionGroups.complexFormat->actions(), [this]() {
@@ -894,7 +894,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         {generalPage.title, {generalPage}},
         {numbersTitle, {numbersPage}},
         {userDefinitionsTitle, {userDefinitionsPage}},
-        {tr("Results"), {formatPage, complexPage, behaviorPage}},
+        {tr("Results"), {formatPage, unitsPage, complexPage, behaviorPage}},
         {tr("Editing"), {inputPage, autoCompletionPage}},
         {keypadTitle, {keypadPage}},
         {tr("Appearance"), {themePage, stylePage, historyPage}},

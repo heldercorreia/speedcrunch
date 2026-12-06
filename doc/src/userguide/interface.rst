@@ -960,12 +960,12 @@ Results
 +++++++
 
 These settings are in :menuselection:`Settings... --> Results`, on the
-:guilabel:`Format`, :guilabel:`Complex Numbers` and :guilabel:`Behavior` tabs.
-They control result output and post-evaluation behavior. On the
-:guilabel:`Format` tab, the :guilabel:`Result Lines` group holds the notation
-and precision of each line, the :guilabel:`Rounding` group holds
-:guilabel:`Rounding mode` and :guilabel:`Remove trailing zeroes`, and the
-:guilabel:`Units` group holds :guilabel:`Unit notation`,
+:guilabel:`Format`, :guilabel:`Units`, :guilabel:`Complex Numbers` and
+:guilabel:`Behavior` tabs. They control result output and post-evaluation
+behavior. On the :guilabel:`Format` tab, the :guilabel:`Result Lines` group
+holds the notation and precision of each line, and the :guilabel:`Rounding`
+group holds :guilabel:`Rounding mode` and :guilabel:`Remove trailing zeroes`.
+The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
 :guilabel:`Result units` and :guilabel:`Automatically scale SI prefixes`.
 
 * :guilabel:`Show live result preview`

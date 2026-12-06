@@ -162,7 +162,7 @@ do not change.
 Unit Notation
 -------------
 
-In :menuselection:`Settings... --> Results --> Format`, the
+In :menuselection:`Settings... --> Results --> Units`, the
 ``Unit Notation`` setting has two display styles:
 
 * ``Exponential (m·s⁻¹)`` (default): keeps products with signed exponents,
@@ -177,7 +177,7 @@ This is a display preference only; numeric values and dimensions are unchanged.
 Result Units
 ------------
 
-In :menuselection:`Settings... --> Results --> Format`, the
+In :menuselection:`Settings... --> Results --> Units`, the
 ``Result units`` setting chooses the unit that results show:
 
 * ``SI``: the unit used for calculations, as in earlier versions. For example,
@@ -334,7 +334,7 @@ its unit for later calculations, so ``2000[W]`` shows as ``2 kW`` while
 katal for it. A typed ``kat``, ``Gy`` or ``Sv`` keeps its name.
 
 The ``Automatically scale SI prefixes`` setting in
-:menuselection:`Settings... --> Results --> Format` turns this prefix
+:menuselection:`Settings... --> Results --> Units` turns this prefix
 selection on or off. It is on by default. It changes only the display. With it off,
 a typed unit shows as typed and other results use the SI unit without a
 prefix. More rules:

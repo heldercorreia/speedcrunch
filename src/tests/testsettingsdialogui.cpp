@@ -330,7 +330,7 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
         {QStringLiteral("General")},
         {QStringLiteral("Numbers & Angles")},
         {QStringLiteral("User Definitions")},
-        {QStringLiteral("Format"), QStringLiteral("Complex Numbers"), QStringLiteral("Behavior")},
+        {QStringLiteral("Format"), QStringLiteral("Units"), QStringLiteral("Complex Numbers"), QStringLiteral("Behavior")},
         {QStringLiteral("Input"), QStringLiteral("Autocomplete")},
         {QStringLiteral("Keypad")},
         {QStringLiteral("Theme"), QStringLiteral("Style"), QStringLiteral("History")},
@@ -928,15 +928,16 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     auto* editor = dialog->findChild<ResultSlotsEditor*>();
     QVERIFY(editor && editor->isVisible());
 
-    // The table comes first, then the Rounding group and the Units group.
+    // The table comes first, then the Rounding group. The unit options
+    // have the second tab.
     const auto top = [dialog](QWidget* widget) { return widget->mapTo(dialog, QPoint()).y(); };
     QLabel* rounding = labelWithText(dialog, QStringLiteral("Rounding mode"));
-    QLabel* units = labelWithText(dialog, QStringLiteral("Unit notation"));
     QCheckBox* zeroes = checkBoxWithText(dialog, QStringLiteral("Remove trailing zeroes"));
-    QVERIFY(rounding && units && zeroes);
+    QVERIFY(rounding && zeroes);
     QVERIFY(top(editor) < top(rounding));
     QVERIFY(top(rounding) < top(zeroes));
-    QVERIFY(top(zeroes) < top(units));
+    QCOMPARE(currentTabs(dialog)->tabText(1), QStringLiteral("Units"));
+    QVERIFY(!labelWithText(dialog, QStringLiteral("Unit notation"))->isVisible());
     // Only the main line belongs to the window. A footnote under the table
     // says so, instead of a hint on the row.
     QVERIFY(editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint")).isEmpty());
