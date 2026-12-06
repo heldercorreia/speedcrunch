@@ -20,6 +20,8 @@
 #include <QSet>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 using namespace MainWindowTestHelpers;
 
@@ -52,11 +54,10 @@ bool plotHasCurveAt(PlotCanvas* canvas, double y)
     return false;
 }
 
-bool plotHasCurveNear(PlotCanvas* canvas, double x, double y)
+bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, double y)
 {
     const QRectF graph = canvas->graphRect();
     const PlotRange range = canvas->range();
-    const QImage image = canvas->grab().toImage();
     const double scale = image.devicePixelRatio();
     const QPoint point(qRound((graph.left() + (x - range.xMin) / range.width() * graph.width()) * scale),
                        qRound((graph.bottom() - (y - range.yMin) / range.height() * graph.height()) * scale));
@@ -71,6 +72,11 @@ bool plotHasCurveNear(PlotCanvas* canvas, double x, double y)
         }
     }
     return false;
+}
+
+bool plotHasCurveNear(PlotCanvas* canvas, double x, double y)
+{
+    return plotImageHasCurveNear(canvas, canvas->grab().toImage(), x, y);
 }
 
 } // namespace
@@ -89,6 +95,8 @@ private slots:
     void plots_keep_dense_curve_on_reactivation();
     void plots_keep_poles_stable_when_panning();
     void plots_draw_jumps_without_vertical_lines();
+    void plots_extend_pole_branches_to_the_edges();
+    void plots_clip_steep_lines_at_the_edges();
     void plots_reuse_samples_only_for_the_same_settings();
     void plots_preview_only_curves_the_rough_grid_follows();
     void plots_show_focus_frame_only_for_keyboard_focus();
@@ -573,6 +581,90 @@ void TestPlotsUi::plots_draw_jumps_without_vertical_lines()
     QVERIFY(hasCurveNear(0, 0.001));
     QVERIFY(hasCurveNear(0, 0));
     QVERIFY(hasCurveNear(0, -0.001));
+}
+
+void TestPlotsUi::plots_extend_pole_branches_to_the_edges()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(QJsonArray{QJsonObject{
+        {QStringLiteral("expression"), QStringLiteral("tan(x)")},
+        {QStringLiteral("visible"), true}
+    }}, QJsonObject{{QStringLiteral("range"), QJsonObject{
+        {QStringLiteral("xMin"), -1}, {QStringLiteral("xMax"), 4},
+        {QStringLiteral("yMin"), -10}, {QStringLiteral("yMax"), 10}
+    }}});
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const double pi = std::acos(-1.0);
+
+    // Both branches reach the edges, and no line joins them across the pole.
+    const auto branchesNearPole = [&]() {
+        return plotHasCurveNear(canvas, pi / 2 - std::atan(1 / 9.5), 9.5)
+            && plotHasCurveNear(canvas, pi / 2 + std::atan(1 / 9.5), -9.5);
+    };
+    QTRY_VERIFY(branchesNearPole());
+    QTest::qWait(750); // Wait for the full pass, which replaces the preview.
+    QVERIFY(branchesNearPole());
+    QVERIFY(!plotHasCurveNear(canvas, pi / 2, 0));
+
+    // With poles a few pixels apart, each branch still reaches the edge on
+    // its side of the pole.
+    const auto branchesReachEdges = [&]() {
+        const PlotRange range = canvas->range();
+        const QImage image = canvas->grab().toImage();
+        const double margin = range.height() * 0.03;
+        for (double pole = std::ceil((range.xMin - pi / 2) / pi) * pi + pi / 2; pole < range.xMax; pole += pi) {
+            if (!plotImageHasCurveNear(canvas, image, pole, range.yMax - margin)
+                || !plotImageHasCurveNear(canvas, image, pole, range.yMin + margin)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    canvas->setRange({-100, 100, -100, 100});
+    QTRY_VERIFY(branchesReachEdges());
+    QTest::qWait(750);
+    QVERIFY(branchesReachEdges());
+
+    // Sampling follows the Y range...
+    canvas->setRange({-100, 100, -40, 160});
+    QTRY_VERIFY(branchesReachEdges());
+    QTest::qWait(750);
+    QVERIFY(branchesReachEdges());
+
+    // ...and the size of the chart.
+    plots.resize(420, 520);
+    QTRY_VERIFY(branchesReachEdges());
+    QTest::qWait(750);
+    QVERIFY(branchesReachEdges());
+}
+
+void TestPlotsUi::plots_clip_steep_lines_at_the_edges()
+{
+    MainWindowStateGuard guard;
+    PlotCanvas canvas(nullptr);
+    canvas.resize(640, 480);
+    canvas.setRange({-10, 10, -10, 10});
+    // A line to a value far past the top keeps its direction up to the edge
+    // of the chart, where it is nearly vertical.
+    canvas.setCurves({{0, {QPointF(-9, -9), QPointF(9, 1e300)}}}, -1);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QVERIFY(plotHasCurveNear(&canvas, -9, -5));
+    QVERIFY(plotHasCurveNear(&canvas, -9, 9));
+    QVERIFY(!plotHasCurveNear(&canvas, -8.5, 9));
+
+    // The same holds for values past the double range on the way down.
+    canvas.setCurves({{0, {QPointF(-9, 9), QPointF(9, -std::numeric_limits<double>::max())}}}, -1);
+    QVERIFY(plotHasCurveNear(&canvas, -9, -9));
+    QVERIFY(!plotHasCurveNear(&canvas, -8.5, -9));
 }
 
 void TestPlotsUi::plots_reuse_samples_only_for_the_same_settings()

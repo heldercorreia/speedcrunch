@@ -425,41 +425,14 @@ protected:
 constexpr int sampleTimeLimitMs = 20;
 constexpr int curveTimeLimitMs = 1000;
 constexpr int samplePrecisionDigits = 32;
-constexpr int sampleIntervals = 768;
-constexpr int maxIntervalRefinements = 12;
-// Leaves a gap at a jump far narrower than a pixel. Each level costs two
-// samples, and a curve can have a jump in most intervals.
-constexpr int maxJumpRefinements = 8;
 // A new curve is first sampled on a grid this many times coarser, so it shows
 // sooner. The full pass reuses those values, which lie on its own grid.
 constexpr int roughStepFactor = 4;
-// Well above the samples of a typical pass, which refines each interval at
-// most maxIntervalRefinements times near poles and maxJumpRefinements times
-// near jumps.
+// Above the evaluations of one pass. The grid has fewer than twice the
+// minimum number of intervals, plus one at each end.
 constexpr qsizetype maxCachedSamples = 1 << 16;
-// Changes this small next to the values are rounding noise, not jumps.
-constexpr double minJumpRelativeChange = 1e-9;
-// Across a jump, an interval half as wide still changes this much as its
-// parent. Continuous functions change less, even with a vertical tangent
-// like cbrt(x), which keeps about 79 % per halving.
-constexpr double minJumpChangeKept = 0.99;
+static_assert(maxCachedSamples > PlotSampler::maxEvaluations(2 * PlotSampler::minGridIntervals + 2));
 constexpr int visibleFunctionRows = 5;
-
-bool mayCrossPole(double left, double middle, double right)
-{
-    // At a pole the samples on either side have opposite signs, but the
-    // midpoint moves farther from zero on its branch before the sign flips.
-    return ((left < 0 && right > 0) || (left > 0 && right < 0))
-        && (middle < qMin(left, right) || middle > qMax(left, right));
-}
-
-bool mayJump(double left, double middle, double right)
-{
-    // Across a jump, nearly all of the change is in one half of the interval.
-    const double change = qAbs(right - left);
-    return change > minJumpRelativeChange * qMax(qAbs(left), qAbs(right))
-        && (qAbs(middle - left) < change / 4 || qAbs(right - middle) < change / 4);
-}
 
 }
 
@@ -565,12 +538,13 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     connect(m_reset, &QPushButton::clicked, this, [this]() { m_canvas->setRange({}); });
     connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxisRangeDialog);
     connect(m_canvas, &PlotCanvas::viewChanged, this, [this]() {
-        const PlotRange current = m_canvas->range();
         // Most samples of a new view are cached, so curves can follow a drag.
-        if (current.xMin != m_samplingRange.xMin || current.xMax != m_samplingRange.xMax)
+        // The Y range decides where the curves need more samples.
+        if (!(m_canvas->range() == m_samplingRange))
             scheduleSampling(0);
         emit viewChanged();
     });
+    m_canvas->installEventFilter(this);
     m_samplingTimer.setSingleShot(true);
     connect(&m_samplingTimer, &QTimer::timeout, this, &PlotsWidget::sampleNextBatch);
     addExpression(false);
@@ -825,6 +799,9 @@ bool PlotsWidget::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_rows && event->type() == QEvent::LayoutRequest)
         fitExpressionList();
+    // The sample spacing follows the pixels of the graph.
+    if (watched == m_canvas && event->type() == QEvent::Resize && graphSize() != m_samplingSize)
+        scheduleSampling();
     return QWidget::eventFilter(watched, event);
 }
 
@@ -902,10 +879,16 @@ void PlotsWidget::showAxisRangeDialog()
         m_canvas->setRange(range);
 }
 
+QSizeF PlotsWidget::graphSize() const
+{
+    const QSizeF size = m_canvas->graphRect().size();
+    // Before its first layout, sample for a typical graph. A resize samples again.
+    return size.width() > 0 && size.height() > 0 ? size : QSizeF(640, 400);
+}
+
 void PlotsWidget::scheduleSampling(int delayMs)
 {
-    m_pendingSamples.clear();
-    m_pendingIntervals.clear();
+    m_sampler.takeSamples();
     m_samplingRow = false;
     m_rowIndex = 0;
     m_roughPhase = true;
@@ -913,6 +896,7 @@ void PlotsWidget::scheduleSampling(int delayMs)
         row.roughTimeNs = 0;
     ++m_samplingPass;
     m_samplingRange = m_canvas->range();
+    m_samplingSize = graphSize();
     if (m_evaluator && !DockListStyle::shouldDeferPopulation(this))
         m_samplingTimer.start(delayMs);
     else
@@ -964,13 +948,15 @@ bool PlotsWidget::beginSampling(Row& row)
     m_evaluator->setExpression(expression);
     // Anchor samples to the X axis. A small pan changes which points are
     // visible without moving the points or changing their distance to poles.
-    const double targetStep = m_samplingRange.width() / sampleIntervals;
-    m_sampleStep = std::exp2(std::floor(std::log2(targetStep) + 1e-10));
+    double step = PlotSampler::gridStepFor(m_samplingRange.width());
     if (m_roughPhase)
-        m_sampleStep *= roughStepFactor;
-    m_sampleIndex = std::floor(m_samplingRange.xMin / m_sampleStep);
-    m_lastSampleIndex = std::ceil(m_samplingRange.xMax / m_sampleStep);
-    m_pendingSamples.reserve(2 * sampleIntervals + 1);
+        step *= roughStepFactor;
+    const PlotRange& range = m_samplingRange;
+    // The rough pass only previews the curve, so it skips extra samples
+    // where the curve bends. Poles and jumps still get them.
+    m_sampler.start({range.xMin, range.xMax, range.yMin, range.yMax,
+                     m_samplingSize.width(), m_samplingSize.height()},
+                    step, !m_roughPhase);
     m_sampleError.clear();
     m_hasValue = false;
     m_samplingRow = true;
@@ -996,19 +982,15 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x)
         return std::nullopt;
 
     const QString error = m_evaluator->error();
-    if (error.isEmpty() && !result.isCollection() && !result.isSymbolic() && !result.isNan()
-        && result.isDimensionless() && result.isReal()) {
-        const QString value = HMath::format(result.numericValue().real,
-            HNumber::Format::Scientific() + HNumber::Format::Precision(16));
-        bool ok;
-        const double converted = value.toDouble(&ok);
-        if (ok && std::isfinite(converted))
-            return CachedSample{converted, {}, m_samplingPass};
+    if (error.isEmpty()) {
+        const double value = PlotSampler::valueOf(result);
+        if (!std::isnan(value))
+            return CachedSample{value, {}, m_samplingPass};
     }
     return CachedSample{std::numeric_limits<double>::quiet_NaN(), error, m_samplingPass};
 }
 
-std::optional<QPointF> PlotsWidget::sampleAt(double x)
+std::optional<double> PlotsWidget::sampleAt(double x)
 {
     QHash<double, CachedSample>& cache = m_expressions[m_rowIndex].cache;
     auto sample = cache.find(x);
@@ -1028,67 +1010,11 @@ std::optional<QPointF> PlotsWidget::sampleAt(double x)
     }
 
     const bool inRange = x >= m_samplingRange.xMin && x <= m_samplingRange.xMax;
-    if (std::isfinite(sample->y)) {
+    if (std::isfinite(sample->y))
         m_hasValue = m_hasValue || inRange;
-        return QPointF(x, sample->y);
-    }
-    if (inRange && m_sampleError.isEmpty() && !sample->error.isEmpty())
+    else if (inRange && m_sampleError.isEmpty() && !sample->error.isEmpty())
         m_sampleError = QTextDocumentFragment::fromHtml(sample->error).toPlainText();
-    return QPointF(x, std::numeric_limits<double>::quiet_NaN());
-}
-
-bool PlotsWidget::sampleInterval()
-{
-    if (m_pendingIntervals.isEmpty()) {
-        if (m_pendingSamples.isEmpty()) {
-            const auto left = sampleAt(qMax(-std::numeric_limits<double>::max(), m_sampleIndex * m_sampleStep));
-            if (!left)
-                return false;
-            m_pendingSamples.append(*left);
-        }
-        ++m_sampleIndex;
-        const auto right = sampleAt(qMin(std::numeric_limits<double>::max(), m_sampleIndex * m_sampleStep));
-        if (!right)
-            return false;
-        m_pendingIntervals.append({m_pendingSamples.last(), *right});
-        m_refinements = 0;
-        m_jumpRefinements = 0;
-    }
-
-    const SampleInterval interval = m_pendingIntervals.takeLast();
-    const double midpointX = interval.left.x() + (interval.right.x() - interval.left.x()) / 2;
-    const auto middle = sampleAt(midpointX);
-    if (!middle)
-        return false;
-
-    const double left = interval.left.y();
-    const double right = interval.right.y();
-    const int finiteCount =
-        int(std::isfinite(left)) + int(std::isfinite(middle->y())) + int(std::isfinite(right));
-    const bool crossesPole = finiteCount == 3 && mayCrossPole(left, middle->y(), right);
-    const bool mixedDomain = finiteCount > 0 && finiteCount < 3;
-    const bool jumpCandidate = finiteCount == 3 && !crossesPole && mayJump(left, middle->y(), right);
-    const double change = qAbs(right - left);
-    // Jumps have their own limit, so steep curves next to a pole do not use
-    // up the refinements that find the pole.
-    int& refinements = jumpCandidate ? m_jumpRefinements : m_refinements;
-    const int maxRefinements = jumpCandidate ? maxJumpRefinements : maxIntervalRefinements;
-    if ((crossesPole || mixedDomain || jumpCandidate) && refinements < maxRefinements
-        && midpointX > interval.left.x() && midpointX < interval.right.x()) {
-        m_pendingIntervals.append({*middle, interval.right, change});
-        m_pendingIntervals.append({interval.left, *middle, change});
-        ++refinements;
-        return true;
-    }
-
-    // Keep the two branches separate if the final interval still crosses a
-    // pole. Do the same at a jump, whose size stays the same as the interval
-    // shrinks, so that no vertical line joins the two sides.
-    const bool jumps = jumpCandidate && change >= minJumpChangeKept * interval.parentChange;
-    m_pendingSamples.append(crossesPole || jumps
-        ? QPointF(midpointX, std::numeric_limits<double>::quiet_NaN()) : *middle);
-    m_pendingSamples.append(interval.right);
-    return true;
+    return sample->y;
 }
 
 void PlotsWidget::sampleNextBatch()
@@ -1098,6 +1024,7 @@ void PlotsWidget::sampleNextBatch()
 
     ScopedEvaluationContext scopedContext(*Settings::instance());
     scopedContext.apply(m_evaluationState->context);
+    const PlotSampler::Function function = [this](double x) { return sampleAt(x); };
     QElapsedTimer batch;
     batch.start();
     while (samplingPending() && batch.elapsed() < 8) {
@@ -1111,9 +1038,9 @@ void PlotsWidget::sampleNextBatch()
         if (!m_samplingRow && !beginSampling(row))
             continue;
 
-        const bool sampled = m_sampleIndex >= m_lastSampleIndex && m_pendingIntervals.isEmpty();
+        const bool sampled = m_sampler.atEnd();
         if (m_roughPhase) {
-            if (sampled || !sampleInterval())
+            if (sampled || !m_sampler.step(function))
                 finishRoughSampling(row, sampled);
         } else if (sampled) {
             // Keep only the values this view used.
@@ -1123,7 +1050,7 @@ void PlotsWidget::sampleNextBatch()
             const QString noValues = m_sampleError.isEmpty()
                 ? tr("No finite real values in this range.") : m_sampleError;
             finishSampling(row, m_hasValue ? QString() : noValues);
-        } else if (!sampleInterval()) {
+        } else if (!m_sampler.step(function)) {
             // Start over next time, so the same view keeps the same result.
             row.cache.clear();
             finishSampling(row, tr("This expression takes too long to plot."));
@@ -1136,12 +1063,11 @@ void PlotsWidget::sampleNextBatch()
 
 void PlotsWidget::finishSampling(Row& row, QString error)
 {
+    QVector<QPointF> samples = m_sampler.takeSamples();
     if (error.isEmpty())
-        row.samples = std::move(m_pendingSamples);
+        row.samples = std::move(samples);
     else
         row.samples.clear();
-    m_pendingSamples.clear();
-    m_pendingIntervals.clear();
     m_samplingRow = false;
     ++m_rowIndex;
     setRowError(row, std::move(error));
@@ -1169,15 +1095,17 @@ bool PlotsWidget::roughSamplesMatchFinerGrid()
     if (graph.height() <= 0)
         return false;
     const double tolerance = 2 * m_samplingRange.height() / graph.height();
-    const double spacing = 2 * m_sampleStep / roughStepFactor;
+    // Rough grid intervals that the sampler did not split.
+    const QVector<QPointF>& samples = m_sampler.samples();
+    const double spacing = m_sampler.gridStep() / 2;
     const auto hidden = [&](double a, double b) {
         return (a > m_samplingRange.yMax + tolerance && b > m_samplingRange.yMax + tolerance)
             || (a < m_samplingRange.yMin - tolerance && b < m_samplingRange.yMin - tolerance);
     };
     QVector<qsizetype> candidates;
-    for (qsizetype i = 1; i < m_pendingSamples.size(); ++i) {
-        const QPointF& a = m_pendingSamples.at(i - 1);
-        const QPointF& b = m_pendingSamples.at(i);
+    for (qsizetype i = 1; i < samples.size(); ++i) {
+        const QPointF& a = samples.at(i - 1);
+        const QPointF& b = samples.at(i);
         if (b.x() - a.x() == spacing && a.x() >= m_samplingRange.xMin && b.x() <= m_samplingRange.xMax
             && std::isfinite(a.y()) && std::isfinite(b.y()) && !hidden(a.y(), b.y())) {
             candidates.append(i);
@@ -1190,12 +1118,12 @@ bool PlotsWidget::roughSamplesMatchFinerGrid()
     const qsizetype checks = qMin(maxChecks, candidates.size());
     for (qsizetype k = 0; k < checks; ++k) {
         const qsizetype i = candidates.at((2 * k + 1) * candidates.size() / (2 * checks));
-        const QPointF a = m_pendingSamples.at(i - 1);
-        const QPointF b = m_pendingSamples.at(i);
+        const QPointF a = samples.at(i - 1);
+        const QPointF b = samples.at(i);
         const double quarter = (b.x() - a.x()) / 4;
-        const std::optional<QPointF> finer = sampleAt(k % 2 ? b.x() - quarter : a.x() + quarter);
-        if (!finer || !std::isfinite(finer->y()) || finer->y() < qMin(a.y(), b.y()) - tolerance
-            || finer->y() > qMax(a.y(), b.y()) + tolerance) {
+        const std::optional<double> finer = sampleAt(k % 2 ? b.x() - quarter : a.x() + quarter);
+        if (!finer || !std::isfinite(*finer) || *finer < qMin(a.y(), b.y()) - tolerance
+            || *finer > qMax(a.y(), b.y()) + tolerance) {
             return false;
         }
     }
@@ -1207,13 +1135,12 @@ void PlotsWidget::finishRoughSampling(Row& row, bool completed)
     if (completed && m_hasValue && roughSamplesMatchFinerGrid()) {
         // The full pass reaches these values too, so an earlier error is out
         // of date. Only its time limit can still stop it.
-        row.samples = std::move(m_pendingSamples);
+        row.samples = m_sampler.takeSamples();
         setRowError(row, {});
         updateCurves();
     }
     row.roughTimeNs = m_sampleTimeNs;
-    m_pendingSamples.clear();
-    m_pendingIntervals.clear();
+    m_sampler.takeSamples();
     m_samplingRow = false;
     ++m_rowIndex;
 }

@@ -126,16 +126,54 @@ QRectF graphRectFor(const QRect& bounds, const QList<Tick>& yTicks, const QFontM
 struct PlotTransform {
     const PlotRange& range;
     const QRectF& graph;
+    // Keeps pixel arithmetic finite. Curves are clipped long before this, so
+    // a line keeps its direction up to the edge of the graph.
+    static constexpr double limit = 1e6;
 
     double x(double value) const
     {
-        return graph.left() + graph.width() * qBound(-64.0, (value - range.xMin) / range.width(), 65.0);
+        return graph.left() + graph.width() * qBound(-limit, (value - range.xMin) / range.width(), limit);
     }
     double y(double value) const
     {
-        return graph.bottom() - graph.height() * qBound(-64.0, (value - range.yMin) / range.height(), 65.0);
+        return graph.bottom() - graph.height() * qBound(-limit, (value - range.yMin) / range.height(), limit);
     }
 };
+
+// Shortens the line from a to b to the part inside the area. Returns false
+// if no part of it is inside.
+bool clipLine(QPointF& a, QPointF& b, const QRectF& area)
+{
+    const QPointF start = a;
+    const QPointF delta = b - a;
+    double first = 0;
+    double last = 1;
+    // Keeps the part of the line where p * t <= q.
+    const auto keep = [&](double p, double q) {
+        if (p == 0)
+            return q >= 0;
+        const double t = q / p;
+        if (p < 0) {
+            if (t > last)
+                return false;
+            first = qMax(first, t);
+        } else {
+            if (t < first)
+                return false;
+            last = qMin(last, t);
+        }
+        return true;
+    };
+    if (!keep(-delta.x(), start.x() - area.left()) || !keep(delta.x(), area.right() - start.x())
+        || !keep(-delta.y(), start.y() - area.top()) || !keep(delta.y(), area.bottom() - start.y())) {
+        return false;
+    }
+    if (last < 1)
+        b = start + last * delta;
+    if (first > 0)
+        a = start + first * delta;
+    return true;
+}
 
 // Drops points that stay within a vertical distance of the line between the
 // points that remain. X grows along a run, so this needs a single pass.
@@ -185,56 +223,41 @@ struct CurveGeometry {
 CurveGeometry curveGeometry(const QVector<QPointF>& samples, const PlotTransform& transform,
                             double margin, double tolerance)
 {
-    const PlotRange& range = transform.range;
     const QRectF& graph = transform.graph;
+    const QRectF area = graph.adjusted(-margin, -margin, margin, margin);
     CurveGeometry geometry;
     QPolygonF run;
-    qsizetype runEnd = -1;
     const auto flush = [&]() {
         appendSimplified(run, tolerance, geometry.runs);
         run.clear();
     };
-    const auto hidden = [&](const QPointF& a, const QPointF& b) {
-        return (a.y() < graph.top() - margin && b.y() < graph.top() - margin)
-            || (a.y() > graph.bottom() + margin && b.y() > graph.bottom() + margin)
-            || (a.x() < graph.left() - margin && b.x() < graph.left() - margin)
-            || (a.x() > graph.right() + margin && b.x() > graph.right() + margin);
-    };
-    const auto addSegment = [&](qsizetype from, const QPointF& a, const QPointF& b) {
-        if (hidden(a, b)) {
+
+    double verticalTravel = 0;
+    // The sampler puts a value that is not finite between parts of the curve
+    // that must stay apart, such as the two sides of a pole or a jump.
+    for (qsizetype i = 1; i < samples.size(); ++i) {
+        const QPointF& from = samples.at(i - 1);
+        const QPointF& to = samples.at(i);
+        if (!std::isfinite(from.y()) || !std::isfinite(to.y())) {
             flush();
-            return;
+            continue;
         }
-        if (from != runEnd) {
+        QPointF a(transform.x(from.x()), transform.y(from.y()));
+        QPointF b(transform.x(to.x()), transform.y(to.y()));
+        const QPointF end = b;
+        if (!clipLine(a, b, area)) {
+            flush();
+            continue;
+        }
+        if (run.isEmpty() || run.constLast() != a) {
             flush();
             run.append(a);
         }
         run.append(b);
-        runEnd = from + 1;
-    };
-
-    double verticalTravel = 0;
-    const auto visibleY = [&](double y) { return qBound(graph.top(), y, graph.bottom()); };
-    // Treat each odd sample as a midpoint. A large jump that fails this
-    // check is likely to cross a pole or a gap in the function's domain.
-    for (qsizetype i = 2; i < samples.size(); i += 2) {
-        const QPointF a = samples.at(i - 2);
-        const QPointF mid = samples.at(i - 1);
-        const QPointF b = samples.at(i);
-        if (b.x() < range.xMin || a.x() > range.xMax
-            || !std::isfinite(a.y()) || !std::isfinite(mid.y()) || !std::isfinite(b.y()))
-            continue;
-        const double y1 = transform.y(a.y());
-        const double ym = transform.y(mid.y());
-        const double y2 = transform.y(b.y());
-        const bool crossesView = qMin(y1, y2) < graph.top() && qMax(y1, y2) > graph.bottom();
-        const bool midpointOutsideSegment = mid.y() < qMin(a.y(), b.y()) || mid.y() > qMax(a.y(), b.y());
-        if (crossesView && midpointOutsideSegment)
-            continue;
-        verticalTravel += qAbs(visibleY(y1) - visibleY(ym)) + qAbs(visibleY(ym) - visibleY(y2));
-        const QPointF midpoint(transform.x(mid.x()), ym);
-        addSegment(i - 2, QPointF(transform.x(a.x()), y1), midpoint);
-        addSegment(i - 1, midpoint, QPointF(transform.x(b.x()), y2));
+        verticalTravel += qAbs(b.y() - a.y());
+        // The curve leaves the area here, so the next line starts a new run.
+        if (b != end)
+            flush();
     }
     flush();
     // Dense curves can cover the same pixels hundreds of times.

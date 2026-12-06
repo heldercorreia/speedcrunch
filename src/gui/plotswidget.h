@@ -5,13 +5,13 @@
 #define GUI_PLOTSWIDGET_H
 
 #include "gui/plotcanvas.h"
+#include "gui/plotsampler.h"
 
 #include <QHash>
 #include <QJsonArray>
 #include <QPointer>
 #include <QTimer>
 
-#include <limits>
 #include <memory>
 #include <optional>
 
@@ -51,14 +51,8 @@ protected:
 private:
     struct EvaluationState;
 
-    struct SampleInterval {
-        QPointF left;
-        QPointF right;
-        // The change across the interval this one was split from.
-        double parentChange = std::numeric_limits<double>::quiet_NaN();
-    };
-
     struct CachedSample {
+        // NaN where the expression has no real value.
         double y;
         // The evaluator error for a value that cannot be plotted.
         QString error;
@@ -92,8 +86,8 @@ private:
     void sampleNextBatch();
     bool beginSampling(Row& row);
     std::optional<CachedSample> evaluateAt(double x);
-    std::optional<QPointF> sampleAt(double x);
-    bool sampleInterval();
+    std::optional<double> sampleAt(double x);
+    QSizeF graphSize() const;
     void finishSampling(Row& row, QString error = {});
     void setRowError(Row& row, QString error);
     bool roughSamplesMatchFinerGrid();
@@ -124,13 +118,9 @@ private:
     quint32 m_samplingPass = 0;
     bool m_roughPhase = false;
     PlotRange m_samplingRange;
-    QVector<QPointF> m_pendingSamples;
-    QVector<SampleInterval> m_pendingIntervals;
-    double m_sampleStep = 0;
-    double m_sampleIndex = 0;
-    double m_lastSampleIndex = 0;
-    int m_refinements = 0;
-    int m_jumpRefinements = 0;
+    // The graph size in pixels decides where curves need more samples.
+    QSizeF m_samplingSize;
+    PlotSampler m_sampler;
     qint64 m_sampleTimeNs = 0;
     QString m_sampleError;
     bool m_hasValue = false;

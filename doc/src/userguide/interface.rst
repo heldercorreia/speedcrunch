@@ -246,13 +246,19 @@ To move around the chart:
   :guilabel:`None` (the default) or :guilabel:`Cartesian`, which draws lines
   at the axis labels.
 
-Plots draws finite real numbers without units. Values that are undefined,
-complex, or too large to represent can leave gaps. Assignments and random
-functions are rejected. The chart samples expressions at points across
-the visible range, so very sharp changes or fast oscillations may need a
-closer view. Jumps, such as the steps of ``floor`` and ``ceil``, have no
-vertical line between the two sides, because the function has no values
-there. Plots uses 32 significant digits for sample calculations.
+Plots draws real numbers without units. Values that are undefined or
+complex leave gaps. Values too large for the chart lie past its edge, and
+values too small to tell from zero lie on the X axis. Assignments and
+random functions are rejected. The chart samples expressions at points
+across the visible range, and adds points where the curve bends, near poles
+and jumps, and where the function stops having values. It samples again
+after each pan, zoom, or resize. Very fast oscillations may still need a
+closer view. At a pole, such as ``1/x`` at zero or ``tan(x)``, each side of
+the curve runs to the edge of the chart, and no line joins the two sides.
+Jumps, such as the steps of ``floor`` and ``ceil``, have no vertical line
+between the two sides either, because the function has no values there.
+Steep curves without a jump, such as ``arctan(1000*x)``, stay joined. Plots
+uses 32 significant digits for sample calculations.
 Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the function rows.

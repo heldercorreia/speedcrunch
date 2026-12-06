@@ -329,6 +329,10 @@ if(BUILD_TESTING)
     target_link_libraries(testevaluator PRIVATE speedcrunch_widgets
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
+    add_executable(testplotsampler tests/testplotsampler.cpp)
+    target_link_libraries(testplotsampler PRIVATE speedcrunch_widgets Qt6::Test
+        speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
+
     add_executable(testserial tests/testserial.cpp)
     target_link_libraries(testserial PRIVATE speedcrunch_core
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
@@ -347,7 +351,8 @@ if(BUILD_TESTING)
             speedcrunch_startup_disabled speedcrunch_test_logging)
     endforeach()
 
-    foreach(test IN ITEMS testhmath testevaluator testfloatnum testcmath testdmath testserial testoklch)
+    foreach(test IN ITEMS testhmath testevaluator testfloatnum testcmath testdmath testserial testoklch
+            testplotsampler)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
 
