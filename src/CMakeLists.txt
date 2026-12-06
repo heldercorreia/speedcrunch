@@ -393,6 +393,7 @@ if(BUILD_TESTING)
         testeditorfocusui
         testdockappearanceui
         testdocklayoutui
+        testplotsui
         testprivatesessionsui
         testthemesui
         testkeypadui
@@ -423,6 +424,7 @@ if(BUILD_TESTING)
     endif()
     if(APPLE)
         target_sources(testdocklayoutui PRIVATE tests/macdocklayouttesthelpers.mm)
+        target_sources(testplotsui PRIVATE tests/macdocklayouttesthelpers.mm)
         target_sources(testlaunchui PRIVATE tests/maclaunchtesthelpers.mm)
         target_link_libraries(testlaunchui PRIVATE "-framework Carbon")
     endif()

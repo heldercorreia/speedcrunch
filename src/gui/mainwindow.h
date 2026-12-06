@@ -318,6 +318,7 @@ protected:
 private:
     friend class StartupLoadTest;
     friend class TestDockLayoutUi;
+    friend class TestPlotsUi;
     Q_DISABLE_COPY(MainWindow)
 
     enum class DocumentExport { Html, MathMlPrint, MathMlTheme, Latex, Pdf };

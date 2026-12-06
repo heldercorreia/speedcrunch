@@ -65,7 +65,7 @@ foreach(ui_test IN ITEMS testthemesui teststatusbarui testkeypadui)
 endforeach()
 foreach(ui_test IN ITEMS
         testfocusui testeditorfocusui testprivatesessionsui testeditorappearanceui
-        testsettingsdialogui testmenusui testbitfieldui testdisplayui testlaunchui)
+        testsettingsdialogui testmenusui testbitfieldui testdisplayui testlaunchui testplotsui)
     add_speedcrunch_ui_test(${ui_test})
 endforeach()
 add_speedcrunch_ui_test(teststartupfocusui startup_focuses_editor_with_visible_dock_input)

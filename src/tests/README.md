@@ -20,6 +20,7 @@ executables, grouped by component:
 | `testmenusui` | Menus, context menus and dropdown appearance |
 | `testdockappearanceui` | Dock appearance, tabs, headers and header buttons |
 | `testdocklayoutui` | Dock layout, spacing, scrolling and Formula Book |
+| `testplotsui` | Plots dock, curves, navigation and expressions |
 | `testfocusui` | Focus, active panes, clipboard routing and tooltips |
 | `teststartupfocusui` | Editor and dock focus during startup and session restoration |
 | `testsettingsui` | Settings, dialogs, shared fonts and manual formatting |
@@ -27,7 +28,7 @@ executables, grouped by component:
 | `testsessionsui` | Session tabs, layout, import, export and shortcuts |
 | `testprivatesessionsui` | Private sessions and startup restoration |
 
-All 17 UI suites share one label, `ui`. This includes the component suites
+All 18 UI suites share one label, `ui`. This includes the component suites
 above and the existing editor and dock widget suites. Run them in parallel:
 
 ```sh
