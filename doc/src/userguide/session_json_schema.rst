@@ -460,8 +460,9 @@ Notes
   as A for V/Ω or VA/V, ``explicit`` for a conversion target, ``unknown`` when
   that is not known, and ``legacy`` for a quantity saved by an older version,
   which is shown as stored. A unit made of several units with ``VA`` or
-  ``var``, such as ``W·VA⁻¹``, is saved in ``unit_name`` with the origin
-  ``derived`` and read back unchanged. When ``unit_origin`` and
+  ``var``, or with ``Hz`` and ``Bq`` or ``Gy`` and ``Sv``, such as ``W·VA⁻¹``
+  or ``Hz·Bq⁻¹``, is saved in ``unit_name`` with the origin ``derived`` and
+  read back unchanged. When ``unit_origin`` and
   ``unit_explicit`` disagree, ``unit_origin`` wins. Without ``unit_origin``,
   ``unit_explicit`` gives ``explicit`` or ``unknown``; without either, the
   origin is ``legacy``.

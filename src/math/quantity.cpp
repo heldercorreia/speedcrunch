@@ -361,8 +361,9 @@ bool shownSiFactors(const Quantity& q, const QMap<UnitQuantity, Rational>& dimen
     return cachedFactorsForUnitName(name, factors);
 }
 
-// Products and quotients with VA or var never simplify by dimension alone.
-void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantity& right, bool divide);
+// Products and quotients of units of two kinds with the same dimension, as
+// W and VA or Hz and Bq, never simplify by dimension alone.
+void applySemanticFamilyRules(Quantity& result, const Quantity& left, const Quantity& right, bool divide);
 
 bool isSteradianUnitName(const QString& unitName)
 {
@@ -2361,14 +2362,47 @@ bool hasBuiltInScale(const Quantity& q, const UnitFactorList& factors)
     return !isUserUnitConversion(q) && q.unit() == TypedUnits::scale(factors);
 }
 
-// VA and var have the dimension of W but are other quantities, so a product
-// or quotient that uses them never simplifies by dimension alone. Units
-// combine only with the identical unit and prefix: var² / var is var and
-// VA / VA is a plain number. VA / V is A, the one approved relation. Any
-// other result keeps its composite unit, as var²/VA, kWh/kVA or W/VA.
-void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantity& right, bool divide)
+// False when a unit name cannot have Hz, Bq, Gy or Sv in it, which every
+// name of those units, with or without a prefix, contains.
+bool mayHaveDoseOrRateFactor(const Quantity& q)
 {
-    // VA and var only come from a unit name, so an operation where no
+    if (!q.hasUnit())
+        return false;
+    static const QStringList parts = [] {
+        QStringList list;
+        for (const UnitId unit : {UnitId::Hertz, UnitId::Becquerel, UnitId::Gray, UnitId::Sievert})
+            list << unitSymbol(unit) << ::unitName(unit);
+        return list;
+    }();
+    const QString name = q.unitName();
+    return std::any_of(parts.cbegin(), parts.cend(),
+                       [&name](const QString& part) { return name.contains(part, Qt::CaseInsensitive); });
+}
+
+// True when units of two kinds with the same dimension meet, as Hz and Bq,
+// or Gy and Sv, whatever their exponents.
+bool hasMixedDoseOrRate(const UnitFactorList& factors)
+{
+    const auto has = [&factors](UnitId unit) {
+        return std::any_of(factors.cbegin(), factors.cend(),
+                           [unit](const UnitFactor& factor) { return factor.unit == unit; });
+    };
+    return (has(UnitId::Hertz) && has(UnitId::Becquerel)) || (has(UnitId::Gray) && has(UnitId::Sievert));
+}
+
+// Units of two kinds with the same dimension never simplify by dimension
+// alone, even when the result has no dimension. Units combine only with the
+// same unit, with any prefix, as in typed units: kVA / VA is 1000, kHz / Hz
+// is 1000 and VA·h / s is 3600 VA.
+// - Any product or quotient with VA or var keeps its composite unit, as
+//   var²/VA, kWh/kVA, W/VA or VA/var. VA / V is A and VA / A is V, the two
+//   approved relations; var never takes them.
+// - Hz and Bq, or Gy and Sv, keep their composite unit when they meet, as
+//   Hz/Bq or Gy/Sv, and in later products and quotients of such a unit.
+//   Other products with them, such as Hz·m, keep their older handling.
+void applySemanticFamilyRules(Quantity& result, const Quantity& left, const Quantity& right, bool divide)
+{
+    // These units only come from a unit name, so an operation where no
     // operand has one is never checked further.
     if (!left.hasUnit() && !right.hasUnit())
         return;
@@ -2378,23 +2412,27 @@ void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantit
     const auto isPlainNumber = [](const Quantity& q) { return !q.hasUnit() && q.isDimensionless(); };
     if (isPlainNumber(left) || isPlainNumber(right))
         return;
-    if (!mayHavePowerFamilyFactor(left) && !mayHavePowerFamilyFactor(right))
+    const bool mayHavePower = mayHavePowerFamilyFactor(left) || mayHavePowerFamilyFactor(right);
+    if (!mayHavePower && !mayHaveDoseOrRateFactor(left) && !mayHaveDoseOrRateFactor(right))
         return;
     // The factors of each unit name, found once for each name. The scales
-    // are only compared when VA or var takes part.
+    // are only compared when one of these units takes part.
     UnitFactorList leftFactors;
     UnitFactorList rightFactors;
     const std::pair<const Quantity*, UnitFactorList*> operands[]
         = {{&left, &leftFactors}, {&right, &rightFactors}};
-    bool involved = false;
+    bool powerFamily = false;
+    bool mixedOperand = false;
     for (const auto& [operand, factors] : operands) {
         if (!operand->hasUnit())
             continue;
         if (!cachedFactorsForUnitName(operand->unitName(), factors))
             return;
-        involved = involved || hasPowerFamilyFactor(*factors);
+        powerFamily = powerFamily || hasPowerFamilyFactor(*factors);
+        mixedOperand = mixedOperand || hasMixedDoseOrRate(*factors);
     }
-    if (!involved)
+    const UnitFactorList named = TypedUnits::product(leftFactors, rightFactors, divide);
+    if (!powerFamily && !mixedOperand && !hasMixedDoseOrRate(named))
         return;
     for (const auto& [operand, factors] : operands) {
         // An operand with no unit name takes the SI unit it shows.
@@ -2403,10 +2441,10 @@ void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantit
         if (!found || !hasBuiltInScale(*operand, *factors))
             return;
     }
-    // Only the same unit cancels, as in typed units: kVA / VA is 1000 and
-    // VA·h / s is 3600 VA, but W / VA stays.
     const UnitFactorList combined
         = TypedUnits::normalized(TypedUnits::product(leftFactors, rightFactors, divide));
+    if (!powerFamily && !mixedOperand && !hasMixedDoseOrRate(combined))
+        return;
     if (combined.isEmpty()) {
         result.stripUnits();
         return;
@@ -2416,8 +2454,11 @@ void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantit
             return factor.unit == unit && factor.exponent == exponent;
         });
     };
-    if (combined.size() == 2 && hasFactor(UnitId::VoltAmpere, 1) && hasFactor(UnitId::Volt, -1)) {
-        result.setDisplayUnit(CNumber(1), ::unitName(UnitId::Ampere));
+    if (combined.size() == 2 && hasFactor(UnitId::VoltAmpere, 1)
+        && (hasFactor(UnitId::Volt, -1) || hasFactor(UnitId::Ampere, -1)))
+    {
+        const UnitId unit = hasFactor(UnitId::Volt, -1) ? UnitId::Ampere : UnitId::Volt;
+        result.setDisplayUnit(CNumber(1), ::unitName(unit));
         result.setUnitOrigin(UnitOrigin::Semantic);
         return;
     }
@@ -2488,7 +2529,7 @@ void raiseOtherUnit(const Quantity& base, int exponent, Quantity* result)
 Quantity Quantity::operator*(const Quantity& other) const
 {
     Quantity result = multiplyUnits(other);
-    applyPowerFamilyRules(result, *this, other, false);
+    applySemanticFamilyRules(result, *this, other, false);
     result.setProductTypedUnit(*this, other, false);
     return result;
 }
@@ -2945,7 +2986,7 @@ Quantity &Quantity::operator*=(const Quantity& other)
 Quantity Quantity::operator/(const Quantity& other) const
 {
     Quantity result = divideUnits(other);
-    applyPowerFamilyRules(result, *this, other, true);
+    applySemanticFamilyRules(result, *this, other, true);
     result.setProductTypedUnit(*this, other, true);
     return result;
 }

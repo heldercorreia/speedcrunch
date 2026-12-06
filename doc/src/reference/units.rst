@@ -134,8 +134,10 @@ do not change.
   ``9 var²⋅VA⁻¹``, ``[kWh] / [kVA]`` is ``1 kWh⋅kVA⁻¹`` and ``[W] / [VA]``
   is ``1 W⋅VA⁻¹``. Only the same unit cancels, with any prefix: ``[VA] /
   [VA]`` is ``1`` and ``[kVA] / [VA]`` is ``1000``. Volt-amperes divided by
-  volts give amperes: ``2[VA] / [V]`` is ``2 A``. These rules hold in every
-  result unit mode.
+  volts give amperes, and divided by amperes give volts, with any prefixes:
+  ``2[VA] / [V]`` is ``2 A`` and ``2[kVA] / [A]`` is ``2 kV``. Vars never
+  take these two rules: ``2[var] / [A]`` is ``2 var⋅A⁻¹``. These rules hold
+  in every result unit mode.
 * Watts, volt-amperes and vars cannot be added to or subtracted from each
   other, with any prefixes, as ``1[kW] + 1[kVA]`` would mix two quantities.
   The same holds for ``Hz`` and ``Bq``, and for ``Gy`` and ``Sv``:
@@ -454,6 +456,13 @@ whether a quantity is a frequency (``Hz``) or a radioactive activity (``Bq``).
 Likewise, ``1[W] * 1[s]`` stays ``1 W⋅s`` to retain the power-over-time form.
 Use ``1 / (10[ms]) -> [Hz]`` or ``1[W] * 1[s] -> [J]`` to request those
 specific units.
+
+Units of two kinds with the same dimension keep both units when they meet,
+even when the result has no dimension: ``[Hz] / [Bq]`` gives ``1 Hz⋅Bq⁻¹``
+and ``[Gy] / [Sv]`` gives ``1 Gy⋅Sv⁻¹``. The same unit still cancels, with
+any prefix: ``[kHz] / [Hz]`` gives ``1000``. Such a result keeps its unit in
+later calculations, powers and saved sessions, and its value is the same
+plain number: :func:`numval` of ``2[Hz] / [Bq]`` is ``2``.
 
 Angular rates expressed per second also include the input time unit's
 conversion factor. For example, ``120[rad] / 2[min]`` gives ``1 rad⋅s⁻¹``.

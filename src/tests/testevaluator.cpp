@@ -4591,8 +4591,10 @@ void test_units_semantic_families()
         const char* expected;
     };
 
-    // Only the same unit cancels, with any prefix, and VA / V is A. Any other
-    // product or quotient with VA or var keeps all its units, in every mode.
+    // Only the same unit cancels, with any prefix; VA / V is A and VA / A is
+    // V, never for var. Any other product or quotient with VA or var keeps all
+    // its units, and so do Hz with Bq and Gy with Sv, in every mode, even when
+    // the result has no dimension.
     const Case composites[] = {
         {"(3 var)^2 / (1 VA)", "9[var²·VA⁻¹]"},
         {"1 kWh / 1 kVA", "1[kWh·kVA⁻¹]"},
@@ -4601,11 +4603,20 @@ void test_units_semantic_families()
         {"1 var / 1 VA", "1[var·VA⁻¹]"},
         {"1 kW / 1 kvar", "1[kW·kvar⁻¹]"},
         {"1 kvar * 1 kvar / 1 kVA", "1[kvar²·kVA⁻¹]"},
-        {"2 VA / 1 A", "2[VA·A⁻¹]"},
+        {"2 VA / 1 A", "2[V]"},
+        {"2 kVA / 1 A", "2[kV]"},
+        {"2 VA / 1 kA", "2[mV]"},
+        {"2 kVA / 1 kA", "2[V]"},
         {"2 var / 1 A", "2[var·A⁻¹]"},
         {"3 var / 1 V", "3[var·V⁻¹]"},
         {"1 VA / 1 var", "1[VA·var⁻¹]"},
+        {"1 Hz / 1 Bq", "1[Hz·Bq⁻¹]"},
+        {"1 Bq / 1 Hz", "1[Bq·Hz⁻¹]"},
+        {"1 Gy / 1 Sv", "1[Gy·Sv⁻¹]"},
+        {"1 kHz / 1 kBq", "1[kHz·kBq⁻¹]"},
+        {"1 mGy / 1 Sv", "1[mGy·Sv⁻¹]"},
         {"1 Hz * 1 Bq", "1[Hz·Bq]"},
+        {"1 Hz / 1 Bq * 1 kg", "1[Hz·kg·Bq⁻¹]"},
         {"1 kHz / 1 Hz", "1000"},
         {"1 kBq / 1 Bq", "1000"},
         {"1 Gy / 1 Gy", "1"},
@@ -4640,6 +4651,7 @@ void test_units_semantic_families()
            "9[var²/VA]");
     expect(__LINE__, "kWh/kVA (fraction)", shown("1 kWh / 1 kVA", Settings::ResultUnitsBoth, true, 'g'),
            "1[kWh/kVA]");
+    expect(__LINE__, "Hz/Bq (fraction)", shown("1 Hz / 1 Bq", Settings::ResultUnitsTyped, true, 'g'), "1[Hz/Bq]");
     expect(__LINE__, "W²/VA² (fraction)", shown("(1 W / 1 VA)^2", Settings::ResultUnitsSi, true, 'g'), "1[W²/VA²]");
     expect(__LINE__, "kg²/m⁶ (fraction)", shown("(1 kg/m^3)^2", Settings::ResultUnitsSi, true, 'g'), "1[kg²/m⁶]");
     expect(__LINE__, "N²·m² (fraction)", shown("(1 N*m)^2", Settings::ResultUnitsSi, true, 'g'), "1[N²·m²]");
@@ -4671,7 +4683,23 @@ void test_units_semantic_families()
         {"cbrt(8 VA^3)", "2[VA]"},
         {"root(3; 8 VA^3)", "2[VA]"},
         {"sqrt(1 W / 1 VA)", "1"},
+        {"hb_mix = 2 Hz / 1 Bq", "2[Hz·Bq⁻¹]"},
+        {"hb_mix", "2[Hz·Bq⁻¹]"},
+        {"hb_mix * 3", "6[Hz·Bq⁻¹]"},
+        {"hb_mix + hb_mix", "4[Hz·Bq⁻¹]"},
+        {"-hb_mix", "-2[Hz·Bq⁻¹]"},
+        {"hb_mix^2", "4[Hz²·Bq⁻²]"},
+        {"hb_mix^-1", "0.5[Bq·Hz⁻¹]"},
+        {"sqrt(hb_mix^2)", "2[Hz·Bq⁻¹]"},
+        {"sqrt(hb_mix)", "1.4142135623730950488"},
+        {"hb_mix * 1 Bq", "2[Hz]"},
+        {"hb_mix * 1 Bq / 1 Hz", "2"},
+        {"numval(hb_mix)", "2"},
+        {"round(hb_mix)", "2[Hz·Bq⁻¹]"},
+        {"gs_mix = 3 mGy / 1 Sv", "3[mGy·Sv⁻¹]"},
+        {"gs_mix * 1000", "3000[mGy·Sv⁻¹]"},
         {"(1 VA / 1 var)^3", "1[VA³·var⁻³]"},
+        {"(2 VA / 1 A)^2", "4[V²]"},
         // Powers and roots raise every unit of a composite unit.
         {"(1 N*m)^2", "1[N²·m²]"},
         {"(1 N*m)^-1", "1[N⁻¹·m⁻¹]"},
@@ -4741,7 +4769,10 @@ void test_units_semantic_families()
         {"1 kvar * 1 kvar / 4 kVA", "kvar²·kVA⁻¹", nullptr},
         {"(1 W / 2 VA)^2", "W²·VA⁻²", nullptr},
         {"2 VA / 1 V", "A", nullptr},
+        {"2 VA / 1 A", "V", nullptr},
         {"1 VA / 4 var", "VA·var⁻¹", nullptr},
+        {"2 Hz / 1 Bq", "Hz·Bq⁻¹", nullptr},
+        {"3 mGy / 4 Sv", "mGy·Sv⁻¹", nullptr},
         {"(2 W*s)^2", "W²·s²", nullptr},
         {"2 kW * 3 s", "W·s", nullptr},
         {"(1 N*m)^2", "N²·m²", "J²"},
@@ -4794,7 +4825,8 @@ void test_units_semantic_families()
                                    "1 mGy - 1 mSv", "1 Hz - 1 Bq", "1 kW - 1 kvar", "1 kvar - 1 VA",
                                    "1 kHz - 1 kHz + 1 kBq", "2 Hz - 1 Hz - 1 Bq", "1 kHz + 1 kBq - 1 kBq",
                                    "1 mGy - 1 mGy + 1 mSv", "sum(1 kHz; 1 kBq)", "sum(1 mGy; 1 mSv)",
-                                   "sqrt(4 kVA^2) + 1 kW", "(2 kVA)^2 / (1 kVA) + 1 kW"}) {
+                                   "sqrt(4 kVA^2) + 1 kW", "(2 kVA)^2 / (1 kVA) + 1 kW",
+                                   "(1 Hz / 1 Bq) * 1 Bq + 1 Bq"}) {
         for (const char mode : modes)
             expect(__LINE__, inMode(expression, mode), shown(expression, mode, true, 'g'), "ERROR");
     }
@@ -4882,19 +4914,19 @@ void test_units_semantic_families()
     };
     const ModeCase closing[] = {
         // VA / A and var
-        {"2 VA / 1 A", "2[VA·A⁻¹]", "2[VA·A⁻¹]", "2[VA·A⁻¹]"},
-        {"2 kVA / 1 A", "2[kVA·A⁻¹]", "2[kVA·A⁻¹]", "2[kVA·A⁻¹]"},
-        {"2 VA / 1 kA", "2[VA·kA⁻¹]", "2[VA·kA⁻¹]", "2[VA·kA⁻¹]"},
+        {"2 VA / 1 A", "2[V]", "2[V]", "2[V]"},
+        {"2 kVA / 1 A", "2[kV]", "2[kV]", "2[kV]"},
+        {"2 VA / 1 kA", "2[mV]", "2[mV]", "2[mV]"},
         {"2 MVA / 1 kV", "2[kA]", "2[kA]", "2[kA]"},
         {"2 var / 1 A", "2[var·A⁻¹]", "2[var·A⁻¹]", "2[var·A⁻¹]"},
         {"2 var / 1 V", "2[var·V⁻¹]", "2[var·V⁻¹]", "2[var·V⁻¹]"},
         // Dimensionless kinds and same-family cancellation
-        {"1 Hz / 1 Bq", "1", "1", "1"},
-        {"1 Gy / 1 Sv", "1", "1", "1"},
+        {"1 Hz / 1 Bq", "1[Hz·Bq⁻¹]", "1[Hz·Bq⁻¹]", "1[Hz·Bq⁻¹]"},
+        {"1 Gy / 1 Sv", "1[Gy·Sv⁻¹]", "1[Gy·Sv⁻¹]", "1[Gy·Sv⁻¹]"},
         {"1 W / 1 VA", "1[W·VA⁻¹]", "1[W·VA⁻¹]", "1[W·VA⁻¹]"},
         {"1 VA / 1 var", "1[VA·var⁻¹]", "1[VA·var⁻¹]", "1[VA·var⁻¹]"},
-        {"1 kHz / 1 kBq", "1", "1", "1"},
-        {"1 mGy / 1 Sv", "0.001", "0.001", "0.001"},
+        {"1 kHz / 1 kBq", "1[kHz·kBq⁻¹]", "1[kHz·kBq⁻¹]", "1[kHz·kBq⁻¹]"},
+        {"1 mGy / 1 Sv", "1[mGy·Sv⁻¹]", "1[mGy·Sv⁻¹]", "1[mGy·Sv⁻¹]"},
         {"1 Hz * 1 Bq", "1[Hz·Bq]", "1[Hz·Bq]", "1[Hz·Bq]"},
         {"1 kHz / 1 Hz", "1000", "1000", "1000"},
         {"1 kBq / 1 Bq", "1000", "1000", "1000"},
@@ -4902,7 +4934,7 @@ void test_units_semantic_families()
         {"1 kVA / 1 VA", "1000", "1000", "1000"},
         {"1 Hz * 1 s", "1", "1", "1"},
         {"1 Bq * 1 s", "1", "1", "1"},
-        {"(1 Hz / 1 Bq)^2", "1", "1", "1"},
+        {"(1 Hz / 1 Bq)^2", "1[Hz²·Bq⁻²]", "1[Hz²·Bq⁻²]", "1[Hz²·Bq⁻²]"},
         {"sqrt(1 Hz / 1 Bq)", "1", "1", "1"},
         // Rules with prefixes
         {"2 W * 3 s", "6[W·s]", "6[W·s]", "6[W·s]"},
