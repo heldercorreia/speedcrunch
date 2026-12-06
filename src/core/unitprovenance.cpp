@@ -174,11 +174,17 @@ int prefixRank(PrefixId prefix)
 
 // Units of one family cancel each other: lengths, areas and volumes, times
 // (also as a reciprocal, such as Hz = s⁻¹), masses, currents, kelvin
-// temperatures, amounts and luminous intensities. A family is one base
+// temperatures, amounts and luminous intensities. Units with the same
+// dimension but another meaning, such as Gy and Sv or J and N·m, are never
+// in one family; they cancel only with themselves. A family is one base
 // quantity with one power of it; the orientation is the sign of that power
 // in the factor, so s and Hz⁻¹ point the same way and s and Hz the other.
 bool familyOf(const UnitFactor& factor, UnitQuantity* quantity, int* power, int* orientation)
 {
+    // The becquerel is also s⁻¹, but an activity is not a frequency, so it
+    // cancels only with itself, never with Hz or seconds.
+    if (factor.unit == UnitId::Becquerel)
+        return false;
     const UnitDimension& dimension = Units::unitDimension(factor.unit);
     if (dimension.size() != 1)
         return false;

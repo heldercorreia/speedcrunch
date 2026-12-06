@@ -527,6 +527,10 @@ static bool s_isClosingListBraceToken(const Token& token)
            && token.text() == QLatin1String("}");
 }
 
+// Marks the unit reference that the parser adds for sexagesimal input, as in
+// 12:34, which reads as 754[minute]. Such a unit was not typed.
+static const QString s_generatedUnitReference = QStringLiteral("generated");
+
 static bool s_tryGetBuiltInUnitQuantity(const QString& identifier, Quantity* valueOut)
 {
     return Units::tryGetBuiltInUnitQuantity(identifier, Settings::instance()->angleUnit, valueOut);
@@ -7089,6 +7093,8 @@ void Evaluator::compileUnitSyntax(const Tokens& tokens, const QString& source, b
             Opcode reference(refOpcodeType, m_identifiers.count() - 1);
             if (token.isExplicitVariable())
                 reference.text = MathDsl::VariablePrefix;
+            else if (isGeneratedSexagesimalUnitToken(token))
+                reference.text = s_generatedUnitReference;
             m_codes.append(reference);
 #ifdef EVALUATOR_DEBUG
             dbg << "\tPush " << token.text() << " to identifier pools" << "\n";
@@ -8566,6 +8572,13 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
             case Opcode::UnitRef:
                 fname = identifiers.at(index);
                 if (tryGetAnyUnitQuantity(fname, &val1)) {
+                    // Sexagesimal input such as 12:34 shows as before in
+                    // every result unit mode: its unit was not typed.
+                    if (opcode.text == s_generatedUnitReference
+                        && val1.typedUnitState() == TypedUnitState::Present)
+                    {
+                        val1.setTypedUnitState(TypedUnitState::Absent);
+                    }
                     pushStackValue(val1);
                     break;
                 }

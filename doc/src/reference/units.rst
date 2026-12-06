@@ -154,7 +154,11 @@ These rules apply to ``As typed`` and ``Both``:
   Registered units such as kph, mph, kn and kWh are split only to cancel:
   ``36[kph] * 2[h]`` shows as ``72 km``.
 * A unit that you did not type is never chosen: ``36[km] / [h]`` shows as
-  ``36 km⋅h⁻¹``, never as ``36 kph``.
+  ``36 km⋅h⁻¹``, never as ``36 kph``. Sexagesimal input such as ``12:34``
+  shows as before in every mode, as its unit was not typed.
+* Hertz cancels with seconds: ``2[Hz] * 3[s] * [kg]`` shows in ``kg``. Units
+  with the same dimension but another meaning, such as ``Hz`` and ``Bq``,
+  ``Gy`` and ``Sv``, or ``J`` and ``N⋅m``, never cancel each other.
 * Some units win in every mode: an explicit conversion target such as
   ``-> [km/h]``, a kept name such as ``N⋅m`` or ``W⋅s``, an approved
   simplification such as ``A`` for ``[V] / [ohm]`` or ``V`` for ``[kΩ] *

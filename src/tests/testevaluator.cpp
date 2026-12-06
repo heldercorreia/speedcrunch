@@ -3881,6 +3881,191 @@ void test_units_result_units_both_lines()
     setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentSuperscript);
 }
 
+// Final Phase 3 checks: parser units, semantic cancellation, the named-unit
+// caches and computational isolation.
+void test_units_result_units_final_checks()
+{
+    const auto lines = [](const char* expression, char mode) {
+        setRuntimeResultUnits(mode);
+        eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+        const Quantity value = eval->evalUpdateAns();
+        QStringList result = eval->error().isEmpty()
+            ? ResultLineFormatUtils::formatResultLinesForDisplay(
+                  QString::fromUtf8(expression), eval->interpretedExpression(), value, false, true, eval)
+            : QStringList{eval->error()};
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        for (QString& line : result) {
+            line.replace(QString::fromUtf8("−"), "-");
+            line.replace(QChar(0x00A0), QLatin1Char(' '));
+        }
+        return result.join(QStringLiteral(" | "));
+    };
+    const auto typed = [](const char* expression) {
+        eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+        const Quantity value = eval->evalUpdateAns();
+        return eval->error().isEmpty() ? typedUnitSummary(value) : eval->error();
+    };
+    const auto expect = [](int line, const char* what, const QString& result, const char* expected) {
+        ++eval_total_tests;
+        if (result != QString::fromUtf8(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << what << "\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(result) << endl
+                 << "\tExpected : " << expected << endl;
+        }
+    };
+    Settings* settings = Settings::instance();
+    const bool oldSimplify = settings->simplifyResultExpressions;
+    const bool oldMultiple = settings->multipleResultLinesEnabled;
+    settings->simplifyResultExpressions = false;
+    settings->multipleResultLinesEnabled = false;
+    const char modes[] = {Settings::ResultUnitsSi, Settings::ResultUnitsTyped, Settings::ResultUnitsBoth};
+
+    // 1. The unit that the parser adds to sexagesimal input, as in 12:34
+    // (754[minute]), was not typed: the input shows as before in every mode.
+    // A typed min or minute keeps its typed unit.
+    for (const char mode : modes) {
+        expect(__LINE__, ":34", lines(":34", mode), "= 2040 s");
+        expect(__LINE__, "12:34", lines("12:34", mode), "= 45240 s");
+        expect(__LINE__, "12:34:56", lines("12:34:56", mode), "= 45296 s");
+        expect(__LINE__, "12:", lines("12:", mode), "= 43200 s");
+        expect(__LINE__, "754 min", lines("754 min", mode), "= 754 min");
+        expect(__LINE__, "12:34 + 5 min", lines("12:34 + 5 min", mode), "= 759 min");
+        expect(__LINE__, "t_sexa = 12:34", lines("t_sexa = 12:34", mode), "= 45240 s");
+        expect(__LINE__, "t_sexa * 2", lines("t_sexa * 2", mode), "= 90480 s");
+    }
+    expect(__LINE__, "12:34 typed unit", typed("12:34"), "absent");
+    expect(__LINE__, "754 min typed unit", typed("754 min"), "[min] -> [min]");
+    expect(__LINE__, "34 minute", lines("34 minute", Settings::ResultUnitsBoth), "= 34 min | = 2040 s");
+    {
+        // A saved variable keeps the missing typed unit.
+        eval->setExpression(QStringLiteral("t_sexa"));
+        QJsonObject json;
+        eval->evalUpdateAns().serialize(json);
+        const Quantity restored = Quantity::deSerialize(json);
+        expect(__LINE__, "12:34 reloaded", typedUnitSummary(restored), "absent");
+        setRuntimeResultUnits(Settings::ResultUnitsBoth);
+        expect(__LINE__, "12:34 reloaded display", NumberFormatter::format(restored), "45240[s]");
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+    }
+    eval->unsetVariable(QStringLiteral("t_sexa"));
+
+    // 2. Hz cancels with seconds. Units with the same dimension but another
+    // meaning never cancel each other: Hz and Bq, Gy and Sv, J and N·m.
+    expect(__LINE__, "Hz·s", typed("2 Hz * 3 s * 1 kg"), u8"[Hz·s·kg] -> [kg]");
+    expect(__LINE__, "Hz·min", typed("2 Hz * 3 min * 1 kg"), u8"[Hz·min·kg] -> [kg]");
+    expect(__LINE__, "Hz/Bq", typed("1 Hz / 1 Bq * 1 kg"), u8"[Hz·Bq⁻¹·kg] -> [Hz·Bq⁻¹·kg]");
+    expect(__LINE__, "Bq·s", typed("1 Bq * 1 s * 1 kg"), u8"[Bq·s·kg] -> [Bq·s·kg]");
+    expect(__LINE__, "Bq/Bq", typed("1 kBq / 1 Bq * 1 kg"), u8"[kBq·Bq⁻¹·kg] -> [kg]");
+    expect(__LINE__, "Gy/Sv", typed("1 Gy / 1 Sv * 1 kg"), u8"[Gy·Sv⁻¹·kg] -> [Gy·Sv⁻¹·kg]");
+    expect(__LINE__, "J/(N·m)", typed("1 J / (1 N * 1 m) * 1 kg"), u8"[J·N⁻¹·m⁻¹·kg] -> [J·N⁻¹·m⁻¹·kg]");
+    // Calculations keep their own protections.
+    expect(__LINE__, "Hz + Bq", typed("1 Hz + 1 Bq"),
+           "dimension mismatch - quantities with different dimensions cannot be compared, added, etc.");
+    expect(__LINE__, "Gy + Sv", typed("1 Gy + 1 Sv"),
+           "dimension mismatch - quantities with different dimensions cannot be compared, added, etc.");
+
+    // 3. The named-unit caches give the same answers in any order, with
+    // either unit notation: results of one dimension but different origins
+    // (kept names, approved simplifications, unnamed results, explicit
+    // targets, user units) and speeds, whose names depend on the value.
+    const char* group[] = {"2 N * 3 m", "2 W * 3 s", "2[kPa] * 3[cm^3]", "2 kg * 3 m^2 / 1 s^2",
+                           "2 C * 3 V", "5 kWh * 1", "2 N * 3 m -> J", "1 km / 1 h", "2 km / 1 h",
+                           "1 mi / 1 h", "3 m / 1 s", "1 / (2 s)", "2 Hz * 1", "3 Bq * 1",
+                           "2 h * 3 min", "100 km / 8 L"};
+    eval->setExpression(QStringLiteral("[cache_energy] = 1 J"));
+    eval->evalUpdateAns();
+    const auto pass = [&](bool reverse, char style) {
+        setRuntimeUnitNegativeExponentStyle(style);
+        QStringList result;
+        const int count = int(std::size(group));
+        for (int i = 0; i < count; ++i) {
+            const char* expression = group[reverse ? count - 1 - i : i];
+            result << QString::fromUtf8(expression) + QStringLiteral(": ") + typed(expression)
+                    + QStringLiteral(" | ") + lines(expression, Settings::ResultUnitsBoth)
+                    + QStringLiteral(" | ") + typed("2 cache_energy");
+        }
+        setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentSuperscript);
+        if (reverse)
+            std::reverse(result.begin(), result.end());
+        return result.join(QLatin1Char('\n'));
+    };
+    const QString forward = pass(false, Settings::UnitNegativeExponentSuperscript);
+    expect(__LINE__, "cache order", pass(true, Settings::UnitNegativeExponentSuperscript), qPrintable(forward));
+    pass(false, Settings::UnitNegativeExponentFraction);
+    expect(__LINE__, "cache after another notation", pass(true, Settings::UnitNegativeExponentSuperscript),
+           qPrintable(forward));
+    expect(__LINE__, "N·m", typed("2 N * 3 m"), u8"[N·m] -> [N·m]");
+    expect(__LINE__, "kPa·cm³", typed("2[kPa] * 3[cm^3]"), "[J] -> [J]");
+    expect(__LINE__, "kg·m²/s²", typed("2 kg * 3 m^2 / 1 s^2"), "[J] -> [J]");
+    expect(__LINE__, "N·m -> J", lines("2 N * 3 m -> J", Settings::ResultUnitsBoth), "= 6 J");
+    expect(__LINE__, "1 km/h", lines("1 km / 1 h", Settings::ResultUnitsBoth), u8"= 1 km·h⁻¹");
+    expect(__LINE__, "2 km/h", lines("2 km / 1 h", Settings::ResultUnitsBoth),
+           u8"= 2 km·h⁻¹ | ≈ 0.55555555555555555556 m·s⁻¹");
+    expect(__LINE__, "user unit", typed("2 cache_energy"), "unsupported");
+    eval->unsetUserUnit(QStringLiteral("cache_energy"));
+    // Many different dimensions only refill the caches.
+    for (int a = -4; a <= 4; ++a) {
+        for (int b = -4; b <= 4; ++b) {
+            eval->setExpression(QStringLiteral("2 kg^%1 * 3 m^%2 * 1 A").arg(a).arg(b));
+            eval->evalUpdateAns();
+        }
+    }
+    expect(__LINE__, "after many dimensions", typed("2[kPa] * 3[cm^3]"), "[J] -> [J]");
+
+    // 4. Display settings never change the stored unit, scale, value,
+    // dimension, format or typed unit, nor rounding functions, variables,
+    // ans and a saved and reloaded result.
+    for (const char* expression : {"23324 km / h", "2 km * 3 m", "1.26 km", "2.5 mA * 3",
+                                   "36 kph * 2 h", "12:34", "754 min", "2000 W -> W", "2 N * 3 m"}) {
+        QStringList states;
+        for (const char mode : modes) {
+            for (const bool scaling : {true, false}) {
+                setRuntimeResultUnits(mode);
+                setRuntimeAutoScaleUnitPrefixes(scaling);
+                QString state;
+                const auto save = [&](const QString& text) {
+                    eval->setExpression(eval->autoFix(text));
+                    const Quantity value = eval->evalNoAssign();
+                    QJsonObject json;
+                    value.serialize(json);
+                    const QByteArray saved = QJsonDocument(json).toJson(QJsonDocument::Compact);
+                    QJsonObject reloaded;
+                    Quantity::deSerialize(json).serialize(reloaded);
+                    state += QString::fromUtf8(saved) + QStringLiteral(" | ")
+                        + QString::fromUtf8(QJsonDocument(reloaded).toJson(QJsonDocument::Compact))
+                        + QStringLiteral("\n");
+                };
+                eval->setExpression(eval->autoFix(QString::fromUtf8(expression)));
+                eval->evalUpdateAns();
+                eval->setExpression(QStringLiteral("v_iso = ans"));
+                eval->evalUpdateAns();
+                for (const char* step : {"ans", "numval(ans)", "round(ans)", "round(ans; 1)", "ceil(ans)",
+                                         "floor(ans)", "trunc(ans)", "roundeven(ans)", "v_iso * 3",
+                                         "round(v_iso; 2)", "ans * 2 h"}) {
+                    save(QString::fromUtf8(step));
+                }
+                states << state;
+            }
+        }
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        const qsizetype combinations = states.size();
+        const qsizetype duplicates = states.removeDuplicates();
+        ++eval_total_tests;
+        if (duplicates != combinations - 1) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\t" << expression
+                 << " (stored state depends on a display setting)\t[NEW]" << endl;
+        }
+    }
+    eval->unsetVariable(QStringLiteral("v_iso"));
+    settings->simplifyResultExpressions = oldSimplify;
+    settings->multipleResultLinesEnabled = oldMultiple;
+}
+
 void test_units_automatic_prefix_scaling()
 {
     // Shows expression with a notation, a precision (-1: automatic) and the
@@ -4857,6 +5042,7 @@ void test_units()
     test_units_typed_units();
     test_units_result_units_modes();
     test_units_result_units_both_lines();
+    test_units_result_units_final_checks();
     test_units_derived_si_recognition_and_disambiguation();
     test_units_conversion_compatibility_and_canonicalization();
     test_fuel_units();
