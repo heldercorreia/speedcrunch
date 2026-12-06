@@ -21,7 +21,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QShortcut>
-#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -236,10 +235,10 @@ QString FunctionsWidget::selectedDomain() const { return m_domain->currentText()
 void FunctionsWidget::restoreState(const QString& domain, const QString& searchText)
 {
     StartupDiagnostics::AppearanceContext context("Restore functions dock filters");
-    const QSignalBlocker searchBlocker(m_searchFilter);
     const int index = m_domain->findText(domain);
     if (index >= 0)
         m_domain->setCurrentIndex(index);
+    // Signals stay on so that QLineEdit shows its clear button for the restored text.
     if (!searchText.isNull())
         m_searchFilter->setText(searchText);
     updateList();

@@ -24,6 +24,7 @@
 #include <QWheelEvent>
 #include <QXmlStreamReader>
 #include <QSet>
+#include <QToolButton>
 
 #include <algorithm>
 
@@ -291,6 +292,7 @@ private slots:
     void startup_styling_keeps_formula_book_document();
     void formula_book_retranslation_refreshes_cached_page();
     void restored_constants_dock_empty_filter_fills_header();
+    void restored_dock_search_text_shows_clear_button();
     void dock_scroll_corner_uses_scrollbar_track_fill();
     void dock_separator_style_uses_primary_while_hovered_or_dragged();
     void constants_dock_uses_configured_narrow_minimum_width();
@@ -3537,6 +3539,63 @@ void TestDockLayoutUi::formula_book_text_scales_with_zoom()
     }
     if (!unit.isEmpty())
         QCOMPARE(pixelSize(unit), pixelSize(formula));
+}
+
+void TestDockLayoutUi::restored_dock_search_text_shows_clear_button()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = guard.settings;
+
+    settings->sessionLayoutJson.clear();
+    settings->windowState.clear();
+    settings->windowGeometry.clear();
+    settings->constantsDockVisible = true;
+    settings->functionsDockVisible = true;
+    settings->unitsDockVisible = true;
+    settings->variablesDockVisible = true;
+    settings->userFunctionsDockVisible = true;
+    settings->userUnitsDockVisible = true;
+    settings->historyDockVisible = false;
+    settings->formulaBookDockVisible = false;
+    settings->constantsDockSearchText = QStringLiteral("light");
+    settings->functionsDockSearchText = QStringLiteral("sqrt");
+    settings->unitsDockSearchText = QStringLiteral("metre");
+    settings->variablesDockSearchText = QStringLiteral("x");
+    settings->userFunctionsDockSearchText = QStringLiteral("f");
+    settings->userUnitsDockSearchText = QStringLiteral("u");
+
+    MainWindow window;
+    window.resize(900, 500);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    const QList<std::pair<QString, QString>> docks = {
+        {QStringLiteral("ConstantsDock"), QStringLiteral("light")},
+        {QStringLiteral("FunctionsDock"), QStringLiteral("sqrt")},
+        {QStringLiteral("UnitsDock"), QStringLiteral("metre")},
+        {QStringLiteral("VariablesDock"), QStringLiteral("x")},
+        {QStringLiteral("UserFunctionsDock"), QStringLiteral("f")},
+        {QStringLiteral("UserUnitsDock"), QStringLiteral("u")},
+    };
+    for (const auto& [name, text] : docks) {
+        auto* dock = window.findChild<QDockWidget*>(name);
+        QVERIFY2(dock != nullptr, qPrintable(name));
+        auto* search = dock->findChild<QLineEdit*>();
+        QVERIFY2(search != nullptr, qPrintable(name));
+        QCOMPARE(search->text(), text);
+        QVERIFY2(search->isClearButtonEnabled(), qPrintable(name));
+        auto* clearButton = search->findChild<QToolButton*>();
+        QVERIFY2(clearButton != nullptr, qPrintable(name));
+        QTRY_VERIFY2(clearButton->isVisibleTo(search)
+                         && clearButton->property("opacity").toReal() > 0.99,
+                     qPrintable(name));
+
+        // The clear button still hides when the text is cleared.
+        search->clear();
+        QTRY_VERIFY2(!clearButton->isVisibleTo(search)
+                         || clearButton->property("opacity").toReal() < 0.01,
+                     qPrintable(name));
+    }
 }
 
 void TestDockLayoutUi::restored_constants_dock_empty_filter_fills_header()

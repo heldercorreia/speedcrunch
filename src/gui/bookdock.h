@@ -76,6 +76,7 @@ private:
     QFrame* m_toolTip = nullptr;
     QLabel* m_toolTipLabel = nullptr;
     bool m_refreshingPaletteStyle = false;
+    bool m_clearingSearch = false;
     bool m_paletteStyleRefreshPending = false;
 };
 

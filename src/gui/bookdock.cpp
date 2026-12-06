@@ -26,7 +26,6 @@
 #include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QScrollBar>
-#include <QSignalBlocker>
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTimer>
@@ -307,8 +306,10 @@ void BookDock::openPage(const QUrl& url)
     if (content.isNull())
         return;
 
-    const QSignalBlocker blocker(m_search);
+    // Signals stay on so that QLineEdit hides its clear button.
+    m_clearingSearch = true;
     m_search->clear();
+    m_clearingSearch = false;
     m_currentPage = page;
     m_pageContent = content;
     refreshCurrentPage();
@@ -316,6 +317,8 @@ void BookDock::openPage(const QUrl& url)
 
 void BookDock::updateSearchResults()
 {
+    if (m_clearingSearch)
+        return;
     const QString query = m_search->text().simplified();
     m_pageContent = query.isEmpty() ? m_book->getCurrentPageContent() : m_book->searchResultsPage(query);
     refreshCurrentPage();

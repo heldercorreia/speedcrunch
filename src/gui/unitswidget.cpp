@@ -24,7 +24,6 @@
 #include <QList>
 #include <QPair>
 #include <QShortcut>
-#include <QSignalBlocker>
 #include <QStringList>
 #include <QTimer>
 #include <QTreeWidget>
@@ -259,10 +258,8 @@ UnitsWidget::UnitsWidget(QWidget* parent, const InitialState& state)
     QWidget::setTabOrder(m_prefixedUnits, m_units);
     setFocusProxy(m_searchFilter);
 
-    {
-        const QSignalBlocker searchBlocker(m_searchFilter);
-        m_searchFilter->setText(state.searchText);
-    }
+    // Set before connecting textChanged, with signals on, so that QLineEdit shows its clear button.
+    m_searchFilter->setText(state.searchText);
     m_prefixedUnits->setChecked(state.showsPrefixedUnits);
     m_selectedQuantityKey = state.quantity;
 

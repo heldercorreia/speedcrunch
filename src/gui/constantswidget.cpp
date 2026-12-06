@@ -25,7 +25,6 @@
 #include <QPalette>
 #include <QResizeEvent>
 #include <QScrollBar>
-#include <QSignalBlocker>
 #include <QTimer>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -196,7 +195,7 @@ int ConstantsWidget::missingColumnsWidth()
 void ConstantsWidget::restoreState(const QString& domain, const QString& subdomain, const QString& searchText)
 {
     StartupDiagnostics::AppearanceContext context("Restore constants dock filters");
-    const QSignalBlocker searchBlocker(m_filter);
+    // Signals stay on so that QLineEdit shows its clear button for the restored text.
     if (!searchText.isNull())
         m_filter->setText(searchText);
     if (!domain.isEmpty()) {
