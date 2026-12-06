@@ -4337,8 +4337,10 @@ void test_units_power_units_phase4()
     expect(__LINE__, "Both mAh", bothLines("2500 mAh"), "= 2.5 Ah");
     expect(__LINE__, "Both Wh", bothLines("12 W * 2 h"), "= 24 Wh");
     expect(__LINE__, "Both VA·h", bothLines("1 VA * 1 h"), u8"= 1 VA·h");
-    expect(__LINE__, "Both VA/V", bothLines("2 VA / 1 V"), u8"= 2 VA·V⁻¹ | = 2 A");
-    expect(__LINE__, "Both kWh/kVA", bothLines("1 kWh / 1 kVA"), u8"= 1 kWh·kVA⁻¹ | = 3600 s");
+    expect(__LINE__, "Both VA/V", bothLines("2 VA / 1 V"), "= 2 A");
+    expect(__LINE__, "Both kWh/kVA", bothLines("1 kWh / 1 kVA"), u8"= 1 kWh·kVA⁻¹");
+    expect(__LINE__, "Both W/VA", bothLines("1 W / 1 VA"), u8"= 1 W·VA⁻¹");
+    expect(__LINE__, "Both var²/VA", bothLines("(3 var)^2 / (1 VA)"), u8"= 9 var²·VA⁻¹");
 
     // The named-unit caches give the same answers for W, VA, var, Wh and J
     // results in any order.
@@ -4444,49 +4446,198 @@ void test_units_power_units_phase4()
     }
 }
 
-// Semantic unit families and mixed power units. SI mode, automatic prefixes
-// on.
+// Semantic unit families and mixed power units. Sums of W, VA and var, of Hz
+// and Bq, and of Gy and Sv fail whatever the prefixes; products and quotients
+// with VA or var keep their composite unit.
 void test_units_semantic_families()
 {
-    CHECK_EVAL_FORMAT("(3 var)^2 / (1 VA)", "9[W]");
-    CHECK_EVAL_FORMAT("1 kWh / 1 kVA", "3600[s]");
-    CHECK_EVAL_FORMAT("1 W / 1 VA", "1");
-    CHECK_EVAL_FORMAT("1 VA / 1 VA", "1");
-    CHECK_EVAL_FORMAT("2 VA / 1 V", "2[A]");
-    CHECK_EVAL_FORMAT("2 W / 1 V", "2[A]");
-    CHECK_EVAL_FORMAT("12 V * 2 A", "24[W]");
-    // Sums of Hz and Bq, of Gy and Sv, and of W, VA and var fail whatever
+    const auto failure = [](int line, const QString& what, const QString& result, const QString& expected) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << line << "]\t" << qPrintable(what) << "\t[NEW]" << endl
+             << "\tResult   : " << qPrintable(result) << endl
+             << "\tExpected : " << qPrintable(expected) << endl;
+    };
+    const auto evaluate = [](const QString& expression) {
+        eval->setExpression(eval->autoFix(expression));
+        return eval->evalUpdateAns();
+    };
+    const auto display = [](const Quantity& value, char mode, bool scaling, char notation) {
+        setRuntimeResultUnits(mode);
+        setRuntimeAutoScaleUnitPrefixes(scaling);
+        QString result = NumberFormatter::format(value, notation, -1, false, 0);
+        setRuntimeResultUnits(Settings::ResultUnitsSi);
+        setRuntimeAutoScaleUnitPrefixes(true);
+        result.replace(QString::fromUtf8("−"), "-");
+        return result;
+    };
+    const auto shown = [&](const char* expression, char mode, bool scaling, char notation) {
+        const Quantity value = evaluate(QString::fromUtf8(expression));
+        return eval->error().isEmpty() ? display(value, mode, scaling, notation) : QStringLiteral("ERROR");
+    };
+    const auto expect = [&](int line, const QString& what, const QString& result, const char* expected) {
+        ++eval_total_tests;
+        if (result != QString::fromUtf8(expected))
+            failure(line, what, result, QString::fromUtf8(expected));
+    };
+    const char modes[] = {Settings::ResultUnitsSi, Settings::ResultUnitsTyped, Settings::ResultUnitsBoth};
+    const auto inMode = [](const char* expression, char mode, const char* extra = "") {
+        return QString::fromUtf8(expression) + QStringLiteral(" (") + QChar(mode) + QString::fromUtf8(extra)
+            + QStringLiteral(")");
+    };
+    struct Case {
+        const char* expression;
+        const char* expected;
+    };
+
+    // Only the same unit cancels, with any prefix, and VA / V is A. Any other
+    // product or quotient with VA or var keeps all its units, in every mode.
+    const Case composites[] = {
+        {"(3 var)^2 / (1 VA)", "9[var²·VA⁻¹]"},
+        {"1 kWh / 1 kVA", "1[kWh·kVA⁻¹]"},
+        {"1 W / 1 VA", "1[W·VA⁻¹]"},
+        {"1 VA / 1 W", "1[VA·W⁻¹]"},
+        {"1 var / 1 VA", "1[var·VA⁻¹]"},
+        {"1 kW / 1 kvar", "1[kW·kvar⁻¹]"},
+        {"1 kvar * 1 kvar / 1 kVA", "1[kvar²·kVA⁻¹]"},
+        {"2 VA / 1 A", "2[VA·A⁻¹]"},
+        {"3 var / 1 V", "3[var·V⁻¹]"},
+        {"1 VA / (1 m * 1 m)", "1[VA·m⁻²]"},
+        {"1 VA / 1 VA", "1"},
+        {"1 kVA / 1 VA", "1000"},
+        {"(3 var)^2 / (1 var)", "9[var]"},
+        {"(2 kVA)^2 / (1 kVA)", "4[kVA]"},
+        {"1 VA * 1 h / 1 s", "3.6[kVA]"},
+        {"2 VA / 1 V", "2[A]"},
+        {"2 kVA / 1 kV", "2[A]"},
+        {"2 VA / 1 mV", "2[kA]"},
+        {"2 W / 1 V", "2[A]"},
+        {"12 V * 2 A", "24[W]"},
+    };
+    for (const Case& c : composites) {
+        for (const char mode : modes)
+            expect(__LINE__, inMode(c.expression, mode), shown(c.expression, mode, true, 'g'), c.expected);
+    }
+    expect(__LINE__, "2000 VA / 1 V (no scaling)", shown("2000 VA / 1 V", Settings::ResultUnitsTyped, false, 'g'),
+           "2000[A]");
+
+    // The unit notation applies when the result is calculated.
+    const char oldStyle = runtimeUnitNegativeExponentStyle();
+    setRuntimeUnitNegativeExponentStyle(Settings::UnitNegativeExponentFraction);
+    expect(__LINE__, "W/VA (fraction)", shown("1 W / 1 VA", Settings::ResultUnitsSi, true, 'g'), "1[W/VA]");
+    expect(__LINE__, "var²/VA (fraction)", shown("(3 var)^2 / (1 VA)", Settings::ResultUnitsSi, true, 'g'),
+           "9[var²/VA]");
+    expect(__LINE__, "kWh/kVA (fraction)", shown("1 kWh / 1 kVA", Settings::ResultUnitsBoth, true, 'g'),
+           "1[kWh/kVA]");
+    setRuntimeUnitNegativeExponentStyle(oldStyle);
+
+    // The composite unit stays through arithmetic, variables, powers and
+    // functions that keep the unit, and changes only with the units.
+    const Case kept[] = {
+        {"pf_mix = 800 W / 1 kVA", "800[W·kVA⁻¹]"},
+        {"pf_mix", "800[W·kVA⁻¹]"},
+        {"pf_mix * 2", "1600[W·kVA⁻¹]"},
+        {"pf_mix + pf_mix", "1600[W·kVA⁻¹]"},
+        {"-pf_mix", "-800[W·kVA⁻¹]"},
+        {"pf_mix^2", "640000[W²·kVA⁻²]"},
+        {"pf_mix * 1 kVA", "800[W]"},
+        {"numval(pf_mix)", "800"},
+        {"sqrt(pf_mix)", "0.89442719099991587856"},
+        {"q_mix = (3 kvar)^2 / (1 kVA)", "9[kvar²·kVA⁻¹]"},
+        {"q_mix * 2", "18[kvar²·kVA⁻¹]"},
+        {"q_mix -> var", "9000[var]"},
+        {"q_mix -> W", "9000[W]"},
+        {"(1 W / 1 VA)^2", "1[W²·VA⁻²]"},
+        {"(1 W / 1 VA)^-1", "1[VA·W⁻¹]"},
+        {"(1 kWh / 1 kVA)^2", "1[kWh²·kVA⁻²]"},
+        {"(2 VA * 1 h)^2", "4[VA²·h²]"},
+        {"sqrt((2 VA)^2 / (1 W)^2)", "2[VA·W⁻¹]"},
+        {"cbrt(8 VA^3)", "2[VA]"},
+        {"root(3; 8 VA^3)", "2[VA]"},
+        {"sqrt(1 W / 1 VA)", "1"},
+    };
+    for (const Case& c : kept) {
+        for (const char mode : modes)
+            expect(__LINE__, inMode(c.expression, mode), shown(c.expression, mode, true, 'g'), c.expected);
+    }
+    eval->unsetVariable(QStringLiteral("pf_mix"));
+    eval->unsetVariable(QStringLiteral("q_mix"));
+
+    // Every numeric format keeps the composite unit, every result except
+    // rational ones gives the same value pasted back, and sessions keep it.
+    const Case formats[] = {
+        {"(3 var)^2 / (1 VA)", "var²·VA⁻¹"},
+        {"1 kWh / 4 kVA", "kWh·kVA⁻¹"},
+        {"1 W / 4 VA", "W·VA⁻¹"},
+        {"1 kvar * 1 kvar / 4 kVA", "kvar²·kVA⁻¹"},
+        {"(1 W / 2 VA)^2", "W²·VA⁻²"},
+        {"2 VA / 1 V", "A"},
+    };
+    for (const Case& c : formats) {
+        const QString expression = QString::fromUtf8(c.expression);
+        const Quantity reference = evaluate(expression);
+        const QString unit = QString::fromUtf8("[") + QString::fromUtf8(c.expected) + QString::fromUtf8("]");
+        for (const char notation : {'g', 'f', 'e', 'n', 'r', 'h', 'o', 'b'}) {
+            const QString text = display(reference, Settings::ResultUnitsSi, true, notation);
+            const QString what = expression + QStringLiteral(" (") + QChar(notation) + QStringLiteral(")");
+            ++eval_total_tests;
+            if (!text.endsWith(unit))
+                failure(__LINE__, what, text, QStringLiteral("a result in ") + unit);
+            if (notation == 'r')
+                continue;
+            const Quantity pasted = evaluate(text);
+            const CNumber difference = pasted.numericValue() - reference.numericValue();
+            ++eval_total_tests;
+            const bool same = eval->error().isEmpty() && pasted.sameDimension(reference)
+                && (difference.isZero()
+                    || HMath::abs(difference.real) < HMath::abs(reference.numericValue().real) * HNumber("1e-18"));
+            if (!same || display(pasted, Settings::ResultUnitsSi, true, 'g').indexOf(unit) < 0)
+                failure(__LINE__, what + QStringLiteral(" pasted"), text + QStringLiteral(" ") + eval->error(),
+                        QStringLiteral("the same value and unit"));
+        }
+        QJsonObject json;
+        reference.serialize(json);
+        const Quantity reloaded = Quantity::deSerialize(json);
+        for (const char mode : modes) {
+            for (const bool scaling : {true, false}) {
+                expect(__LINE__, inMode(c.expression, mode, scaling ? ", reloaded" : ", reloaded, no scaling"),
+                       display(reloaded, mode, scaling, 'g'),
+                       qPrintable(display(reference, mode, scaling, 'g')));
+            }
+        }
+        expect(__LINE__, expression + QStringLiteral(" reloaded"), display(reloaded, Settings::ResultUnitsTyped, true, 'g'),
+               qPrintable(display(reference, Settings::ResultUnitsSi, true, 'g')));
+    }
+
+    // Sums of W, VA and var, of Hz and Bq, and of Gy and Sv fail whatever
     // their prefixes, aliases or order, also after a cancellation.
-    CHECK_EVAL_FAIL("1 Hz + 1 Bq");
-    CHECK_EVAL_FAIL("1 kHz + 1 kBq");
-    CHECK_EVAL_FAIL("1 Hz + 1 kBq");
-    CHECK_EVAL_FAIL("1 MHz + 1 Bq");
-    CHECK_EVAL_FAIL("1 kBq + 1 MHz");
-    CHECK_EVAL_FAIL("1 Gy + 1 Sv");
-    CHECK_EVAL_FAIL("1 mGy + 1 mSv");
-    CHECK_EVAL_FAIL("1 mSv + 1 Gy");
-    CHECK_EVAL_FAIL("1 kW + 1 kVA");
-    CHECK_EVAL_FAIL("1 W + 1 kvar");
-    CHECK_EVAL_FAIL("1 hertz + 1 becquerel");
-    CHECK_EVAL_FAIL("1 kilohertz + 1 kBq");
-    CHECK_EVAL_FAIL("1 kHz - 1 kBq");
-    CHECK_EVAL_FAIL("1 mGy - 1 mSv");
-    CHECK_EVAL_FAIL("1 Hz - 1 Bq");
-    CHECK_EVAL_FAIL("1 kW - 1 kvar");
-    CHECK_EVAL_FAIL("1 kHz - 1 kHz + 1 kBq");
-    CHECK_EVAL_FAIL("1 kHz + 1 kBq - 1 kBq");
-    CHECK_EVAL_FAIL("1 mGy - 1 mGy + 1 mSv");
-    CHECK_EVAL_FAIL("sum(1 kHz; 1 kBq)");
-    CHECK_EVAL_FORMAT("1 kilohertz + 1 Hz", "1.001[kHz]");
-    CHECK_EVAL_FORMAT("2 kBq - 1 kBq", "1[kBq]");
-    CHECK_EVAL_FORMAT("1 kHz - 1 kHz", "0[kHz]");
-    CHECK_EVAL_FORMAT("1 Hz + 1 kHz", "1.001[kHz]");
-    CHECK_EVAL_FORMAT("1 Bq + 1 kBq", "1.001[kBq]");
-    CHECK_EVAL_FORMAT("1 Gy + 1 mGy", "1.001[Gy]");
-    CHECK_EVAL_FORMAT("1 Sv + 1 mSv", "1.001[Sv]");
-    CHECK_EVAL_FORMAT("1 W + 1 kW", "1.001[kW]");
-    CHECK_EVAL_FORMAT("1 VA + 1 kVA", "1.001[kVA]");
-    CHECK_EVAL_FORMAT("1 var + 1 kvar", "1.001[kvar]");
+    for (const char* expression : {"1 Hz + 1 Bq", "1 kHz + 1 kBq", "1 Hz + 1 kBq", "1 MHz + 1 Bq",
+                                   "1 Gy + 1 Sv", "1 mGy + 1 mSv", "1 kW + 1 kVA", "1 W + 1 kvar",
+                                   "1 kVA + 1 kvar", "1 Bq + 1 Hz", "1 mSv + 1 Gy", "1 kBq + 1 MHz",
+                                   "1 hertz + 1 becquerel", "1 kilohertz + 1 kBq", "1 kHz - 1 kBq",
+                                   "1 mGy - 1 mSv", "1 Hz - 1 Bq", "1 kW - 1 kvar", "1 kvar - 1 VA",
+                                   "1 kHz - 1 kHz + 1 kBq", "2 Hz - 1 Hz - 1 Bq", "1 kHz + 1 kBq - 1 kBq",
+                                   "1 mGy - 1 mGy + 1 mSv", "sum(1 kHz; 1 kBq)", "sum(1 mGy; 1 mSv)"}) {
+        for (const char mode : modes)
+            expect(__LINE__, inMode(expression, mode), shown(expression, mode, true, 'g'), "ERROR");
+    }
+    const Case sums[] = {
+        {"1 Hz + 1 kHz", "1.001[kHz]"},
+        {"1 Bq + 1 kBq", "1.001[kBq]"},
+        {"1 Gy + 1 mGy", "1.001[Gy]"},
+        {"1 Sv + 1 mSv", "1.001[Sv]"},
+        {"1 W + 1 kW", "1.001[kW]"},
+        {"1 VA + 1 kVA", "1.001[kVA]"},
+        {"1 var + 1 kvar", "1.001[kvar]"},
+        {"1 kilohertz + 1 Hz", "1.001[kHz]"},
+        {"2 kBq - 1 kBq", "1[kBq]"},
+        {"1 Gy - 1 mGy", "999[mGy]"},
+        {"1 kHz - 1 kHz", "0[kHz]"},
+    };
+    for (const Case& c : sums) {
+        for (const char mode : modes)
+            expect(__LINE__, inMode(c.expression, mode), shown(c.expression, mode, true, 'g'), c.expected);
+    }
 }
 
 void test_units_automatic_prefix_scaling()

@@ -457,11 +457,14 @@ Notes
 * ``unit_origin`` in a quantity records where its unit came from:
   ``typed`` for a unit as typed, ``derived`` for one made by a calculation,
   ``semantic`` for a kept name such as N·m or an approved simplification such
-  as A for V/Ω, ``explicit`` for a conversion target, ``unknown`` when that is
-  not known, and ``legacy`` for a quantity saved by an older version, which is
-  shown as stored. When ``unit_origin`` and ``unit_explicit`` disagree,
-  ``unit_origin`` wins. Without ``unit_origin``, ``unit_explicit`` gives
-  ``explicit`` or ``unknown``; without either, the origin is ``legacy``.
+  as A for V/Ω or VA/V, ``explicit`` for a conversion target, ``unknown`` when
+  that is not known, and ``legacy`` for a quantity saved by an older version,
+  which is shown as stored. A unit made of several units with ``VA`` or
+  ``var``, such as ``W·VA⁻¹``, is saved in ``unit_name`` with the origin
+  ``derived`` and read back unchanged. When ``unit_origin`` and
+  ``unit_explicit`` disagree, ``unit_origin`` wins. Without ``unit_origin``,
+  ``unit_explicit`` gives ``explicit`` or ``unknown``; without either, the
+  origin is ``legacy``.
 * ``typed_unit`` in a quantity stores the unit that its value was typed in,
   such as km/h for ``23324 km / h``, as a list of units with an optional
   prefix and a whole exponent: for example

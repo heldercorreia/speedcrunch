@@ -316,10 +316,8 @@ bool shownSiFactors(const Quantity& q, const QMap<UnitQuantity, Rational>& dimen
     return cachedFactorsForUnitName(name, factors);
 }
 
-// VA and var are never turned into W: a product or quotient whose unit
-// names only use VA (or only var), as in var² / var, keeps that unit when
-// it comes to its first power. Returns its symbol, or nothing.
-QString keptPowerFamilySymbol(const Quantity& left, const Quantity& right, bool divide);
+// Products and quotients with VA or var never simplify by dimension alone.
+void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantity& right, bool divide);
 
 bool isSteradianUnitName(const QString& unitName)
 {
@@ -2280,30 +2278,119 @@ void Quantity::setProductTypedUnit(const Quantity& left, const Quantity& right, 
 
 namespace {
 
-QString keptPowerFamilySymbol(const Quantity& left, const Quantity& right, bool divide)
+bool isPowerFamilyFactor(const UnitFactor& factor)
 {
-    UnitId family = UnitId::Unknown;
-    int exponent = 0;
-    for (int side = 0; side < 2; ++side) {
-        const Quantity& operand = side == 0 ? left : right;
-        if (!operand.hasUnit()) {
-            if (operand.isDimensionless())
-                continue;
-            return QString();
-        }
-        UnitFactorList factors;
-        if (!cachedFactorsForUnitName(operand.unitName(), &factors))
-            return QString();
-        for (const UnitFactor& factor : factors) {
-            if (factor.unit != UnitId::VoltAmpere && factor.unit != UnitId::VoltAmpereReactive)
-                return QString();
-            if (family != UnitId::Unknown && family != factor.unit)
-                return QString();
-            family = factor.unit;
-            exponent += side == 1 && divide ? -factor.exponent : factor.exponent;
-        }
+    return factor.unit == UnitId::VoltAmpere || factor.unit == UnitId::VoltAmpereReactive;
+}
+
+bool hasPowerFamilyFactor(const UnitFactorList& factors)
+{
+    return std::any_of(factors.cbegin(), factors.cend(), isPowerFamilyFactor);
+}
+
+// False when a unit name cannot have VA or var in it, which every name of
+// those units, with or without a prefix, contains. Saves the cache lookups
+// for most products.
+bool mayHavePowerFamilyFactor(const Quantity& q)
+{
+    if (!q.hasUnit())
+        return false;
+    const QString name = q.unitName();
+    return name.contains(u"VA") || name.contains(u"var") || name.contains(u"volt_ampere");
+}
+
+// True when the scale of a quantity is the one of its built-in factors, and
+// not the scale of a user unit saved with a built-in name, as VA as 2 W.
+bool hasBuiltInScale(const Quantity& q, const UnitFactorList& factors)
+{
+    return isBuiltInScale(q.unit(), TypedUnits::scale(factors));
+}
+
+// VA and var have the dimension of W but are other quantities, so a product
+// or quotient that uses them never simplifies by dimension alone. Units
+// combine only with the identical unit and prefix: var² / var is var and
+// VA / VA is a plain number. VA / V is A, the one approved relation. Any
+// other result keeps its composite unit, as var²/VA, kWh/kVA or W/VA.
+void applyPowerFamilyRules(Quantity& result, const Quantity& left, const Quantity& right, bool divide)
+{
+    // VA and var only come from a unit name, so an operation where no
+    // operand has one is never checked further.
+    if (!left.hasUnit() && !right.hasUnit())
+        return;
+    if (result.isCollection() || result.isNan() || result.isUnitExplicit())
+        return;
+    // A plain number keeps the unit of the other operand.
+    const auto isPlainNumber = [](const Quantity& q) { return !q.hasUnit() && q.isDimensionless(); };
+    if (isPlainNumber(left) || isPlainNumber(right))
+        return;
+    if (!mayHavePowerFamilyFactor(left) && !mayHavePowerFamilyFactor(right))
+        return;
+    // The factors of each unit name, found once for each name. The scales
+    // are only compared when VA or var takes part.
+    UnitFactorList leftFactors;
+    UnitFactorList rightFactors;
+    const std::pair<const Quantity*, UnitFactorList*> operands[]
+        = {{&left, &leftFactors}, {&right, &rightFactors}};
+    bool involved = false;
+    for (const auto& [operand, factors] : operands) {
+        if (!operand->hasUnit())
+            continue;
+        if (!cachedFactorsForUnitName(operand->unitName(), factors))
+            return;
+        involved = involved || hasPowerFamilyFactor(*factors);
     }
-    return family != UnitId::Unknown && exponent == 1 ? unitSymbol(family) : QString();
+    if (!involved)
+        return;
+    for (const auto& [operand, factors] : operands) {
+        // An operand with no unit name takes the SI unit it shows.
+        const bool found = operand->hasUnit()
+            || shownSiFactors(*operand, operand->getDimensionByQuantity(), factors);
+        if (!found || !hasBuiltInScale(*operand, *factors))
+            return;
+    }
+    // Only the same unit cancels, as in typed units: kVA / VA is 1000 and
+    // VA·h / s is 3600 VA, but W / VA stays.
+    const UnitFactorList combined
+        = TypedUnits::normalized(TypedUnits::product(leftFactors, rightFactors, divide));
+    if (combined.isEmpty()) {
+        result.stripUnits();
+        return;
+    }
+    const auto hasFactor = [&combined](UnitId unit, int exponent) {
+        return std::any_of(combined.cbegin(), combined.cend(), [unit, exponent](const UnitFactor& factor) {
+            return factor.unit == unit && factor.exponent == exponent;
+        });
+    };
+    if (combined.size() == 2 && hasFactor(UnitId::VoltAmpere, 1) && hasFactor(UnitId::Volt, -1)) {
+        result.setDisplayUnit(CNumber(1), ::unitName(UnitId::Ampere));
+        result.setUnitOrigin(UnitOrigin::Semantic);
+        return;
+    }
+    const QString name = TypedUnits::displayName(
+        combined, runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
+    result.setDisplayUnit(TypedUnits::scale(combined), name);
+}
+
+// A whole power of a unit with VA or var raises each of its units, as in
+// (1[W] / 1[VA])^2, which is 1 W²·VA⁻². A power that is not whole for every
+// unit leaves the result as it is.
+void keepPowerFamilyThroughPower(const Quantity& base, const Rational& exponent, Quantity* result)
+{
+    if (!mayHavePowerFamilyFactor(base) || base.isCollection() || result->isNan() || exponent.isZero())
+        return;
+    UnitFactorList factors;
+    if (!cachedFactorsForUnitName(base.unitName(), &factors) || !hasPowerFamilyFactor(factors)
+        || !hasBuiltInScale(base, factors))
+    {
+        return;
+    }
+    UnitFactorList powered;
+    if (!TypedUnits::power(factors, exponent, &powered) || powered.isEmpty())
+        return;
+    const QString name = TypedUnits::displayName(
+        powered, runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
+    result->setDisplayUnit(TypedUnits::scale(powered), name);
+    result->setUnitOrigin(base.unitOrigin() == UnitOrigin::Typed ? UnitOrigin::Typed : UnitOrigin::Derived);
 }
 
 } // namespace
@@ -2311,13 +2398,7 @@ QString keptPowerFamilySymbol(const Quantity& left, const Quantity& right, bool 
 Quantity Quantity::operator*(const Quantity& other) const
 {
     Quantity result = multiplyUnits(other);
-    if (!result.isCollection() && !result.isNan()
-        && (!result.hasUnit() || result.unitOrigin() == UnitOrigin::Derived))
-    {
-        const QString kept = keptPowerFamilySymbol(*this, other, false);
-        if (!kept.isEmpty())
-            result.setDisplayUnit(CNumber(1), kept);
-    }
+    applyPowerFamilyRules(result, *this, other, false);
     result.setProductTypedUnit(*this, other, false);
     return result;
 }
@@ -2510,6 +2591,8 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
         // VA and var have the dimension of W but are other quantities, so
         // rules that name W results never use them.
         const auto isApparentOrReactivePower = [](const Quantity& q) {
+            if (!mayHavePowerFamilyFactor(q))
+                return false;
             const SemanticUnitKind kind = semanticUnitKind(q);
             return kind == SemanticUnitKind::ApparentPower || kind == SemanticUnitKind::ReactivePower;
         };
@@ -2723,13 +2806,7 @@ Quantity &Quantity::operator*=(const Quantity& other)
 Quantity Quantity::operator/(const Quantity& other) const
 {
     Quantity result = divideUnits(other);
-    if (!result.isCollection() && !result.isNan()
-        && (!result.hasUnit() || result.unitOrigin() == UnitOrigin::Derived))
-    {
-        const QString kept = keptPowerFamilySymbol(*this, other, true);
-        if (!kept.isEmpty())
-            result.setDisplayUnit(CNumber(1), kept);
-    }
+    applyPowerFamilyRules(result, *this, other, true);
     result.setProductTypedUnit(*this, other, true);
     return result;
 }
@@ -3709,6 +3786,7 @@ Quantity DMath::sqrt(const Quantity& n)
         ++i;
     }
     keepUnitThroughPower(n, Rational(1, 2), &result);
+    keepPowerFamilyThroughPower(n, Rational(1, 2), &result);
     setPowerTypedUnit(n, Rational(1, 2), &result);
     return result;
 }
@@ -3891,6 +3969,7 @@ Quantity DMath::cbrt(const Quantity& n)
         ++i;
     }
     keepUnitThroughPower(n, Rational(1, 3), &result);
+    keepPowerFamilyThroughPower(n, Rational(1, 3), &result);
     setPowerTypedUnit(n, Rational(1, 3), &result);
     return result;
 }
@@ -3931,6 +4010,7 @@ Quantity DMath::root(const Quantity& n, const Quantity& x)
         for (auto i = x.m_dimension.constBegin(); i != x.m_dimension.constEnd(); ++i)
             result.modifyDimension(i.key(), i.value() * dimensionExponent);
         keepUnitThroughPower(x, dimensionExponent, &result);
+        keepPowerFamilyThroughPower(x, dimensionExponent, &result);
         setPowerTypedUnit(x, dimensionExponent, &result);
     }
     return result;
@@ -3956,6 +4036,7 @@ Quantity DMath::raise(const Quantity& n1, int n)
         if (n1.unitOrigin() == UnitOrigin::Typed)
             result.setUnitOrigin(UnitOrigin::Typed);
     }
+    keepPowerFamilyThroughPower(n1, Rational(n, 1), &result);
     setPowerTypedUnit(n1, Rational(n, 1), &result);
     return result;
 }
@@ -3979,6 +4060,7 @@ Quantity DMath::raise(const Quantity& n1, const Quantity& n2)
             const int integerExponent = exponent.numerator();
             result.setDisplayUnit(CMath::raise(n1.unit(), integerExponent),
                                   formatUnitFactorWithExponent(n1.unitName(), integerExponent));
+            keepPowerFamilyThroughPower(n1, exponent, &result);
         }
         return result;
     }
@@ -4000,6 +4082,7 @@ Quantity DMath::raise(const Quantity& n1, const Quantity& n2)
         ++i;
     }
     keepUnitThroughPower(n1, exponent, &result);
+    keepPowerFamilyThroughPower(n1, exponent, &result);
     setPowerTypedUnit(n1, exponent, &result);
     return result;
 }

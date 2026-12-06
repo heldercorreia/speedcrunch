@@ -129,6 +129,13 @@ do not change.
   turns them into ``W`` or into each other: ``(3[var])^2 / [var]`` is
   ``9 var``, and ``[VA] * [h]`` is ``1 VA⋅h``, not ``Wh``. ``12[V] * 2[A]``
   stays ``24 W``.
+* A product or quotient with ``VA`` or ``var`` never simplifies only because
+  the dimensions match. It keeps all its units: ``(3[var])^2 / [VA]`` is
+  ``9 var²⋅VA⁻¹``, ``[kWh] / [kVA]`` is ``1 kWh⋅kVA⁻¹`` and ``[W] / [VA]``
+  is ``1 W⋅VA⁻¹``. Only the same unit cancels, with any prefix: ``[VA] /
+  [VA]`` is ``1`` and ``[kVA] / [VA]`` is ``1000``. Volt-amperes divided by
+  volts give amperes: ``2[VA] / [V]`` is ``2 A``. These rules hold in every
+  result unit mode.
 * Watts, volt-amperes and vars cannot be added to or subtracted from each
   other, with any prefixes, as ``1[kW] + 1[kVA]`` would mix two quantities.
   The same holds for ``Hz`` and ``Bq``, and for ``Gy`` and ``Sv``:
