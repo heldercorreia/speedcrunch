@@ -121,7 +121,8 @@ Calculus
     - Denominators of degree 3 or more, as in ``1/(x^3+1)``, powers of
       trigonometric functions, as in ``sin(x)^2``, square roots of
       quadratics, as in ``sqrt(1-x^2)``, and :func:`sec`, :func:`csc`,
-      :func:`gamma` and :func:`lngamma` have no supported rule.
+      :func:`gamma`, :func:`lngamma`, :func:`zeta` and :func:`eta` have
+      no supported rule.
     - Other products with error functions, such as ``x*exp(-x^2)*erf(x)``,
       and exponentials that cancel, such as ``exp(x^2)*exp(-x^2)``, are not
       supported.
@@ -142,9 +143,10 @@ Calculus
     digit, up to the highest result precision. An integrand with an
     infinite slope at a bound, as ``sqrt(1-x^2)`` from 0 to 1, gets a
     double exponential rule, which handles such ends. Numerical integration
-    cannot evaluate :func:`gamma` or :func:`lngamma`, and some integrable
-    singularities inside a product, as in ``ln(x)*exp(x)`` from 0, give an
-    error because SpeedCrunch cannot verify that the integral converges.
+    cannot evaluate :func:`gamma`, :func:`lngamma`, :func:`zeta` or
+    :func:`eta`, and some integrable singularities inside a product, as in
+    ``ln(x)*exp(x)`` from 0, give an error because SpeedCrunch cannot verify
+    that the integral converges.
 
     Some improper integrals are supported, such as ``1/sqrt(x)`` or
     ``ln(x)`` at zero, and a decaying exponential or a Gaussian over an
@@ -218,9 +220,9 @@ Calculus
 
     A numerical estimate has at most about 32 significant digits, whatever
     the result precision. At higher precisions, the digits after these are
-    zeros. The rules do not cover :func:`lngamma`, the poles of
-    :func:`gamma`, as in ``lim(gamma(x); 0; 1)``, or some forms such as
-    ``lim(ln(x)^(1/x); inf)``, which give an error.
+    zeros. The rules do not cover :func:`lngamma`, :func:`zeta`,
+    :func:`eta`, the poles of :func:`gamma`, as in ``lim(gamma(x); 0; 1)``,
+    or some forms such as ``lim(ln(x)^(1/x); inf)``, which give an error.
 
     Limits follow real paths and the real domains of the functions in the
     expression. The expression can be undefined at the point itself.

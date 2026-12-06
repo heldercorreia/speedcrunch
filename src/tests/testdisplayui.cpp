@@ -66,6 +66,7 @@ private slots:
     void mathml_and_latex_follow_export_layout_settings();
     void pdf_session_export_writes_typeset_pages();
     void math_export_stacks_expression_lines();
+    void zeta_and_eta_print_as_greek_letters();
     void sums_and_products_are_displayed_and_exported();
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
@@ -247,6 +248,9 @@ void TestDisplayUi::latex_export_typesets_math_data()
     row("log-base", "log(2;8)", R"(\log_{2}(8))");
     row("log10", "log10(1000)", R"(\log_{10}(1000))");
     row("other-function", "asin(1)", R"(\operatorname{asin}(1))");
+    row("zeta", "zeta(2)", R"(\zeta(2))");
+    row("eta", "eta(1/2)", R"(\eta\left( \frac{1}{2} \right))");
+    row("zeta-expression", "zeta(s)*(1 - 2^(1-s))", R"(\zeta(s) \cdot (1 - 2^{1 - s}))");
     row("user-function", "f(x) = x^2", R"(\operatorname{f}(x) = x^{2})");
     row("matrix", "{{1;2};{3;4}}", R"(\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix})");
     row("unit", "3[m/s^2]", R"(3\,\left[ \frac{\mathrm{m}}{\mathrm{s}^{2}} \right])");
@@ -554,6 +558,41 @@ void TestDisplayUi::math_export_stacks_expression_lines()
     QVERIFY2(!symbolReader.hasError(), qPrintable(symbolReader.errorString()));
     QCOMPARE(tokens, QStringList({QStringLiteral("2"), QString(MathDsl::MulDotOp), QString(UnicodeChars::Pi),
                                   QString(MathDsl::SubOp), QStringLiteral("x")}));
+}
+
+void TestDisplayUi::zeta_and_eta_print_as_greek_letters()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    // Plain MathML, as copied to other programs.
+    const QString zeta = MathExport::expressionMathMl({QStringLiteral("zeta(2)")}, evaluator);
+    QVERIFY2(zeta.contains(QStringLiteral("<mi>&#x3B6;</mi>")), qPrintable(zeta));
+    QVERIFY2(!zeta.contains(QStringLiteral("zeta")), qPrintable(zeta));
+    const QString eta = MathExport::expressionMathMl({QStringLiteral("eta(0.5)")}, evaluator);
+    QVERIFY2(eta.contains(QStringLiteral("<mi>&#x3B7;</mi>")), qPrintable(eta));
+    // A name that only starts like one of these functions keeps its letters.
+    const QString zetas = MathExport::expressionLatex({QStringLiteral("zetas(2)")}, evaluator);
+    QCOMPARE(zetas, QStringLiteral("\\operatorname{zetas}(2)"));
+
+    // The HTML export colors the letter as a function name.
+    Session session;
+    HistoryEntry entry(QStringLiteral("zeta(2)"), Quantity(1));
+    entry.setRenderedLines({QStringLiteral("zeta(2)"), QStringLiteral("= π²/6")});
+    session.addHistoryEntry(entry);
+    ResultDisplay display;
+    display.setSession(&session);
+    const QString html = display.exportMathMl(false);
+    QVERIFY2(html.contains(QStringLiteral("<mi class=\"function\">ζ</mi>"))
+                 || html.contains(QStringLiteral("<mi class=\"function\">&#x3B6;</mi>")),
+             qPrintable(html));
+
+    // The typeset preview and the PDF export draw one letter, not the name.
+    QVERIFY(MathPreview::hasMathFont());
+    const auto width = [&evaluator](const QString& line) {
+        return MathPreview::Layout({line}, evaluator, QFont(), 32).size().width();
+    };
+    QVERIFY(width(QStringLiteral("zeta(2)")) < width(QStringLiteral("erf(2)")));
+    QVERIFY(width(QStringLiteral("eta(2)")) < width(QStringLiteral("erf(2)")));
 }
 
 void TestDisplayUi::sums_and_products_are_displayed_and_exported()

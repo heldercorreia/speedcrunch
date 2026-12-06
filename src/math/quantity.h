@@ -291,6 +291,9 @@ public:
     static Quantity erf(const Quantity&);
     static Quantity erfc(const Quantity&);
     static Quantity erfi(const Quantity&);
+    // Integers with a closed form keep it as the exact expression.
+    static Quantity zeta(const Quantity&);
+    static Quantity eta(const Quantity&);
     // PROBABILITY
     static Quantity nCr(const Quantity& n, const Quantity& k);
     static Quantity nPr(const Quantity& n, const Quantity& r);

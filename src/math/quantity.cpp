@@ -14,6 +14,7 @@
 #include "core/unitprefixes.h"
 #include "core/unitprovenance.h"
 #include "rational.h"
+#include "zeta.h"
 #include "core/units.h"
 
 #include <QMutex>
@@ -3716,6 +3717,42 @@ WRAPPER_DMATH_1(lnGamma)
 WRAPPER_DMATH_1(erf)
 WRAPPER_DMATH_1(erfc)
 WRAPPER_DMATH_1(erfi)
+
+namespace {
+
+// A value without a closed form is a numeric estimate, even when it rounds
+// to a short number: zeta(1e9) shows as 1, but is above 1.
+Quantity exactOrNumeric(const std::optional<Zeta::ExactValue>& exact, const CNumber& numeric)
+{
+    if (!exact) {
+        Quantity result(numeric);
+        if (!result.isNan())
+            result.markApproximate();
+        return result;
+    }
+    Quantity result(exact->value);
+    if (!exact->expression.isEmpty())
+        result.setExactExpression(exact->expression);
+    return result;
+}
+
+}
+
+Quantity DMath::zeta(const Quantity& s)
+{
+    ENSURE_DIMENSIONLESS(s);
+    const CNumber& value = s.m_numericValue;
+    const auto exact = value.isReal() && !value.isNan() ? Zeta::exactZeta(value.real) : std::nullopt;
+    return exactOrNumeric(exact, exact ? CNumber() : COMPLEX_WRAP_1(zeta, value));
+}
+
+Quantity DMath::eta(const Quantity& s)
+{
+    ENSURE_DIMENSIONLESS(s);
+    const CNumber& value = s.m_numericValue;
+    const auto exact = value.isReal() && !value.isNan() ? Zeta::exactEta(value.real) : std::nullopt;
+    return exactOrNumeric(exact, exact ? CNumber() : COMPLEX_WRAP_1(eta, value));
+}
 
 WRAPPER_DMATH_2(gcd)
 WRAPPER_DMATH_2(lcm)

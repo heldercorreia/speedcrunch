@@ -65,6 +65,9 @@ enum class CallType {
 QChar largeOperatorSymbol(CallType);
 
 CallType callType(const Expression&);
+// The Greek letter that names a built-in function in print, as ζ for zeta,
+// or a null character.
+QChar functionSymbol(const Expression& call);
 bool isLargeOperator(const Expression&);
 Expression hypotRadicand(const QList<Expression>& args);
 

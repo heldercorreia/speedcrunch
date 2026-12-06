@@ -742,6 +742,23 @@ Special
 
     Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.
 
+.. function:: eta(s)
+
+    Evaluates the Dirichlet eta function, often written *η(s)*. It is the
+    alternating series ``eta(s) = 1 - 1/2^s + 1/3^s - 1/4^s + ...``, and it
+    is defined for every real and complex ``s``, also where the series
+    diverges. It is related to the Riemann zeta function by
+    ``eta(s) = (1 - 2^(1-s))*zeta(s)``, but unlike :func:`zeta` it has no
+    pole: ``eta(1)`` is ``ln(2)``. Near ``s = 1`` and near the other zeros of
+    ``1 - 2^(1-s)``, at ``s = 1 + 2*pi*i*k/ln(2)``, the result keeps its
+    digits.
+
+    At integers with a closed form, the result is exact, for example
+    ``eta(2) = π²/12``, ``eta(-3) = -1/8``, and ``eta(-2) = 0``. See
+    :func:`zeta` for how these are shown.
+
+    The function only accepts dimensionless arguments.
+
 .. function:: gamma(x)
 
     Evaluates the gamma function (frequently denoted by the Greek letter Γ). The gamma function is an analytic extension to the factorial operation which is defined on real numbers as well. The relation between factorial and the gamma function is given by *Γ(n) = (n - 1)!*.
@@ -761,6 +778,40 @@ Special
     Computes ``ln(abs(gamma(x)))``. As the gamma function grows extremely quickly, it is sometimes easier to work with its logarithm instead. :func:`lngamma` allows much larger arguments that would otherwise overflow :func:`gamma`.
 
     Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.
+
+.. function:: zeta(s)
+
+    Evaluates the Riemann zeta function, often written *ζ(s)*. For a real
+    part of ``s`` above 1, it is the sum ``zeta(s) = 1 + 1/2^s + 1/3^s + ...``,
+    and it extends to every other real and complex ``s`` except ``s = 1``,
+    where it has a pole and gives a division by zero error. Close to the pole,
+    ``zeta(s)`` behaves like *1/(s-1)*. The function is zero at the negative
+    even integers, and its other zeros lie in the strip where the real part of
+    ``s`` is from 0 to 1.
+
+    At integers with a closed form, the result is exact:
+
+    * the positive even integers give a rational multiple of a power of π,
+      such as ``zeta(2) = π²/6`` and ``zeta(4) = π⁴/90``,
+    * ``zeta(0) = -1/2``, the negative odd integers give fractions, such as
+      ``zeta(-1) = -1/12`` and ``zeta(-3) = 1/120``,
+    * the negative even integers give exactly 0.
+
+    These values come from the Bernoulli numbers. An exact result shows its
+    closed form on a line of its own above the decimal value, and a fraction
+    shows in the *Rational* result format. Closed forms with more digits than
+    a result shows, and further arithmetic on an exact result, give decimal
+    values. The positive odd integers, such as ``zeta(3)``, have no known
+    closed form.
+
+    All results use the full working precision. The cost grows with the
+    imaginary part of ``s``: arguments with an imaginary part above about
+    10\ :sup:`5` give an error because the calculation would take too long.
+    For a real part of ``s`` above about 10\ :sup:`10`, the result is 1. For
+    large negative real parts, the result quickly grows beyond the number
+    range and gives an overflow error.
+
+    The function only accepts dimensionless arguments.
 
 
 Complex Numbers

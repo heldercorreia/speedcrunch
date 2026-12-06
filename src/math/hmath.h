@@ -226,6 +226,9 @@ public:
     static HNumber erf(const HNumber&);
     static HNumber erfc(const HNumber&);
     static HNumber erfi(const HNumber&);
+    // Defined in zeta.cpp.
+    static HNumber zeta(const HNumber&);
+    static HNumber eta(const HNumber&);
     static HNumber sumInversePowers(const HNumber& offset, const HNumber& exponent,
                                     const HNumber& tolerance);
     // PROBABILITY

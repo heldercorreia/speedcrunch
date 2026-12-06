@@ -27,6 +27,7 @@ set(speedcrunch_MATH_SOURCES
     math/cnumberparser.cpp
     math/rational.cpp
     math/quantity.cpp
+    math/zeta.cpp
     core/units.cpp
     core/unitdisplayformat.cpp
     core/unitprefixes.cpp

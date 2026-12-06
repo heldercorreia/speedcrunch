@@ -94,6 +94,9 @@
 
 ### Other improvements
 
+- Add the Riemann zeta function `zeta` and the Dirichlet eta function `eta`
+  for real and complex numbers. Results are exact where possible, such as
+  `zeta(2) = π²/6` and `zeta(-1) = -1/12`.
 - Apply functions of one value to each element of a list or matrix. For
   example, `sqrt({1; 4; 9})` gives `{1; 2; 3}`.
 - Speed up startup and history display, especially with many saved tabs.

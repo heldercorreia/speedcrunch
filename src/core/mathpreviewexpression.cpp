@@ -447,6 +447,18 @@ CallType callType(const Expression& expr)
     return CallType::Function;
 }
 
+QChar functionSymbol(const Expression& call)
+{
+    const Function* function = FunctionRepo::instance()->find(call.text);
+    if (!function)
+        return QChar();
+    if (function->identifier() == QLatin1String("zeta"))
+        return UnicodeChars::GreekSmallLetterZeta;
+    if (function->identifier() == QLatin1String("eta"))
+        return UnicodeChars::GreekSmallLetterEta;
+    return QChar();
+}
+
 bool isLargeOperator(const Expression& expr)
 {
     if (expr.kind != Expression::Call)

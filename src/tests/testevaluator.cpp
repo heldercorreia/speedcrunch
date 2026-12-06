@@ -8904,6 +8904,7 @@ static void test_function_reference_values()
 
     checkAll(FunctionReferenceCases::radians, "1e-76");
     checkAll(FunctionReferenceCases::special, "1e-76");
+    checkAll(FunctionReferenceCases::zeta, "1e-76");
     settings->angleUnit = 'd';
     checkAll(FunctionReferenceCases::degrees, "1e-76");
     settings->angleUnit = 'g';
@@ -8940,6 +8941,10 @@ static void test_function_reference_values()
         {"erf(0.5)", {"1", "0.5", "0.52050", "0.52049987781304653768", "0.52049987781304653768274665389196452873645157575796", "0.520499877813046537682746653891964528736451575757963700058805725647193521716854"}},
         {"erfc(3)", {"0", "0.0", "0.00002", "0.00002209049699858544", "0.00002209049699858544137277612958232037984770708740", "0.000022090496998585441372776129582320379847707087399249657238954842942456683620"}},
         {"lngamma(100)", {"359", "359.1", "359.13421", "359.13420536957539877604", "359.13420536957539877604401046028690961262171808562973", "359.134205369575398776044010460286909612621718085629728775612793074840799228624315"}},
+        {"zeta(3)", {"1", "1.2", "1.20206", "1.20205690315959428540", "1.20205690315959428539973816151144999076498629234050", ""}},
+        {"zeta(2)", {"2", "1.6", "1.64493", "1.64493406684822643647", "1.64493406684822643647241516664602518921894990120680", ""}},
+        {"eta(0.5)", {"1", "0.6", "0.60490", "0.60489864342163037025", "0.60489864342163037024726591423595549975976254513025", "0.604898643421630370247265914235955499759762545130247380378546648082187253495060"}},
+        {"zeta(-0.5)", {"0", "-0.2", "-0.20789", "-0.20788622497735456602", "-0.20788622497735456601730672539704930222626853128767", "-0.207886224977354566017306725397049302226268531287672537610113557106147291932292"}},
         {"arctan(1e100)", {"2", "1.6", "1.57080", "1.57079632679489661923", "1.57079632679489661923132169163975144209858469968755", "1.570796326794896619231321691639751442098584699687552910487472296153908203143104"}},
         {"sum(1;inf;1/n^2)", {"2", "1.6", "1.64493", "1.64493406684822643647", "1.64493406684822643647241516664602518921894990120680", "1.644934066848226436472415166646025189218949901206798437735558229370007470403201"}},
         {"prod(1;inf;1+1/n^3)", {"2", "2.4", "2.42819", "2.42818979209887032874", "2.42818979209887032873604143617914635811836294478339", "2.428189792098870328736041436179146358118362944783390497632749974726444734120868"}},
@@ -9067,6 +9072,188 @@ static void test_function_validation_regressions()
     // Products with an exact form are not limited.
     CHECK_EVAL("prod(2;1e6;1-1/n^2)", "0.5000005");
     CHECK_EVAL("prod(1;1e30;1)", "1");
+}
+
+// The Riemann zeta and Dirichlet eta functions as the evaluator calls them.
+static void test_function_zeta_eta()
+{
+    Settings* settings = Settings::instance();
+    const QScopedValueRollback<int> precision(settings->resultPrecision, -1);
+    const auto check = [](bool condition, const QString& message) {
+        ++eval_total_tests;
+        if (!condition) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << '[' << __LINE__ << "]\t" << qPrintable(message)
+                 << "\t[NEW]\n\tError: " << qPrintable(eval->error()) << endl;
+        }
+    };
+    const auto evaluate = [](const QString& expression) {
+        eval->setExpression(expression);
+        return eval->evalUpdateAns();
+    };
+    const auto resultLines = [&](const QString& expression) {
+        const Quantity value = evaluate(expression);
+        return ResultLineFormatUtils::formatResultLinesForDisplay(
+            eval->expression(), eval->interpretedExpression(), value, false, false, eval);
+    };
+
+    CHECK_EVAL("zeta(0.5)", "-1.46035450880958681289");
+    CHECK_EVAL("zeta(1.5)", "2.61237534868548834335");
+    CHECK_EVAL("zeta(3)", "1.2020569031595942854");
+    CHECK_EVAL("zeta(5)", "1.03692775514336992633");
+    CHECK_EVAL("eta(0.5)", "0.60489864342163037025");
+    CHECK_EVAL("eta(1)", "0.69314718055994530942");
+    CHECK_EVAL("eta(3)", "0.90154267736969571405");
+
+    // The closed forms at integers.
+    CHECK_EVAL("zeta(0)", "-0.5");
+    CHECK_EVAL("zeta(-1)", "-0.08333333333333333333");
+    CHECK_EVAL("zeta(-2)", "0");
+    CHECK_EVAL("zeta(-3)", "0.00833333333333333333");
+    CHECK_EVAL("zeta(-4)", "0");
+    CHECK_EVAL("zeta(2) - pi^2/6", "0");
+    CHECK_EVAL("zeta(4) - pi^4/90", "0");
+    CHECK_EVAL("zeta(6) - pi^6/945", "0");
+    CHECK_EVAL("zeta(8) - pi^8/9450", "0");
+    CHECK_EVAL("eta(0)", "0.5");
+    CHECK_EVAL("eta(1) - ln(2)", "0");
+    CHECK_EVAL("eta(2) - pi^2/12", "0");
+    CHECK_EVAL("eta(4) - 7*pi^4/720", "0");
+    CHECK_EVAL("eta(-1)", "0.25");
+    CHECK_EVAL("eta(-2)", "0");
+    CHECK_EVAL("eta(-3)", "-0.125");
+    CHECK_EVAL("eta(-4)", "0");
+    // The identity with the functions written out, at integers and between.
+    CHECK_EVAL("eta(3) - (1 - 2^(1-3))*zeta(3)", "0");
+    CHECK_EVAL("eta(-2.5) - (1 - 2^(1+2.5))*zeta(-2.5)", "0");
+    CHECK_EVAL("eta(-11) / zeta(-11)", "-4095");
+
+    // Both sides of the pole of zeta, where eta stays finite.
+    CHECK_EVAL_FAIL("zeta(1)");
+    check(eval->error().contains(QStringLiteral("division by zero")), QStringLiteral("zeta(1) is a pole"));
+    CHECK_EVAL("zeta(1 + 1e-30)", "1000000000000000000000000000000.57721566490153286061");
+    CHECK_EVAL("zeta(1 - 1e-30)", "-999999999999999999999999999999.42278433509846713939");
+    CHECK_EVAL("eta(1 + 1e-30) - ln(2)", "0");
+
+    // Only dimensionless arguments.
+    CHECK_EVAL_FAIL("zeta(2[m])");
+    check(eval->error().contains(QStringLiteral("dimension")), QStringLiteral("zeta of a length"));
+    CHECK_EVAL_FAIL("eta(1[s])");
+    CHECK_EVAL_FAIL("zeta(1;2)");
+    CHECK_EVAL_FAIL("eta()");
+
+    // Function names are case insensitive, and lists map element by element.
+    CHECK_EVAL("ZETA(3) - Zeta(3)", "0");
+    CHECK_EVAL("zeta({2; -2; -3})", "{1.64493406684822643647; 0; 0.00833333333333333333}");
+    CHECK_EVAL("eta({{0; 1}})", "{{0.5; 0.69314718055994530942}}");
+    // The index of a sum is known only when each term is evaluated.
+    CHECK_EVAL("sum(1; 3; zeta(-n))", "-0.075");
+
+    // A closed form shows as an exact result. Arithmetic on it gives a number.
+    const QString exact = ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals);
+    const QString approximate = ResultLineFormatUtils::resultLinePrefix(MathDsl::Approximate);
+    const QString dot = space + QString(MathDsl::MulDotOp) + space;
+    const QString pi(UnicodeChars::Pi);
+    QStringList lines = resultLines(QStringLiteral("zeta(2)"));
+    check(lines == QStringList{exact + pi + MathDsl::Pow2 + slash + QStringLiteral("6"),
+                               approximate + QStringLiteral("1.64493406684822643647")},
+          QStringLiteral("zeta(2) shows pi^2/6: ") + lines.join(QStringLiteral(" | ")));
+    lines = resultLines(QStringLiteral("zeta(12)"));
+    check(!lines.isEmpty()
+              && lines.first() == exact + QStringLiteral("691") + dot + pi + MathDsl::Pow1 + MathDsl::Pow2
+                     + slash + QStringLiteral("638512875"),
+          QStringLiteral("zeta(12) shows its closed form: ") + lines.join(QStringLiteral(" | ")));
+    lines = resultLines(QStringLiteral("eta(1)"));
+    check(lines == QStringList{exact + QStringLiteral("ln(2)"), approximate + QStringLiteral("0.69314718055994530942")},
+          QStringLiteral("eta(1) shows ln(2): ") + lines.join(QStringLiteral(" | ")));
+    lines = resultLines(QStringLiteral("zeta(3)"));
+    check(lines.size() == 1 && lines.first().startsWith(approximate),
+          QStringLiteral("zeta(3) has no closed form: ") + lines.join(QStringLiteral(" | ")));
+    lines = resultLines(QStringLiteral("2*zeta(2)"));
+    check(lines.size() == 1 && !lines.first().contains(pi),
+          QStringLiteral("2*zeta(2) is a number: ") + lines.join(QStringLiteral(" | ")));
+    check(NumberFormatter::format(evaluate(QStringLiteral("zeta(-11)")), 'r')
+              == QStringLiteral("691") + slash + QStringLiteral("32760"),
+          QStringLiteral("zeta(-11) as a fraction"));
+    check(NumberFormatter::format(evaluate(QStringLiteral("eta(-11)")), 'r')
+              == QString(MathDsl::SubOp) + QStringLiteral("691") + slash + QStringLiteral("8"),
+          QStringLiteral("eta(-11) as a fraction"));
+    // A numeric result is an estimate, even when it rounds to a short number:
+    // zeta(s) > 1 and eta(s) < 1 for every finite s > 1. Closed forms stay
+    // exact.
+    for (const char* expression : {"zeta(1e9)", "eta(1e9)", "zeta(1e300)"}) {
+        lines = resultLines(QString::fromLatin1(expression));
+        check(lines == QStringList{approximate + QStringLiteral("1")},
+              QString::fromLatin1(expression) + QStringLiteral(" is approximate: ") + lines.join(QStringLiteral(" | ")));
+    }
+    for (const char* expression : {"zeta(-2)", "zeta(-1e100)", "eta(-4)"}) {
+        lines = resultLines(QString::fromLatin1(expression));
+        check(lines == QStringList{exact + QStringLiteral("0")},
+              QString::fromLatin1(expression) + QStringLiteral(" is exact: ") + lines.join(QStringLiteral(" | ")));
+    }
+    lines = resultLines(QStringLiteral("zeta(0)"));
+    check(lines == QStringList{exact + QString(MathDsl::SubOp) + QStringLiteral("0.5")},
+          QStringLiteral("zeta(0) is exact: ") + lines.join(QStringLiteral(" | ")));
+    // The digits beyond the rounded part are still there, and differences
+    // keep the approximate mark.
+    for (const auto& [expression, digits, expected] : {
+             std::tuple{"zeta(100.5) - 1", 20, "5.57808895494735801374e-31"},
+             std::tuple{"zeta(1e-30) + 0.5", 19, "-9.1893853320467274178e-31"},
+             std::tuple{"zeta(1 + 1e-30) - 1e30", 19, "5.7721566490153286061e-1"},
+             std::tuple{"zeta(1 - 1e-30) + 1e30", 19, "5.7721566490153286061e-1"},
+         }) {
+        const QString source = QString::fromLatin1(expression);
+        const Quantity value = evaluate(source);
+        lines = resultLines(source);
+        const QString shown = DMath::format(value, Format::Scientific() + Format::Precision(digits));
+        check(eval->error().isEmpty() && value.isApproximate() && shown == QString::fromLatin1(expected)
+                  && lines.size() == 1 && lines.first().startsWith(approximate),
+              source + QStringLiteral(" gives ") + shown + QStringLiteral(" | ") + lines.join(QStringLiteral(" | ")));
+    }
+
+    // The closed form evaluates to the same value.
+    const Quantity zeta12 = evaluate(QStringLiteral("zeta(12)"));
+    const Quantity reread = evaluate(zeta12.exactExpression());
+    check(eval->error().isEmpty() && DMath::format(zeta12, Format::Scientific() + Format::Precision(75))
+              == DMath::format(reread, Format::Scientific() + Format::Precision(75)),
+          QStringLiteral("zeta(12) closed form reads back: ") + zeta12.exactExpression());
+
+    // Complex arguments.
+    {
+        const QScopedValueRollback<bool> complex(settings->complexNumbers, true);
+        const QScopedValueRollback<bool> dmath(DMath::complexMode, true);
+        eval->initializeBuiltInVariables();
+        CHECK_EVAL("zeta(2+3i)", "0.79802198514627572062-0.11374430805293850022i");
+        CHECK_EVAL("zeta(2-3i) - conj(zeta(2+3i))", "0");
+        CHECK_EVAL("eta(-2+3i)", "-0.20878218203158581091+1.53156492987465720641i");
+        // Near the first nontrivial zero the result is tiny, but not zero.
+        const Quantity nearZero = evaluate(
+            QStringLiteral("zeta(0.5+14.134725141734693790457251983562470270784257115699i)"));
+        check(eval->error().isEmpty() && !nearZero.isZero()
+                  && DMath::abs(nearZero) < Quantity(HNumber("2e-49")) && DMath::abs(nearZero) > Quantity(HNumber("1e-49")),
+              QStringLiteral("zeta near its first zero: ") + DMath::format(nearZero, Format::Scientific()));
+        CHECK_EVAL("zeta(-0.5)", "-0.20788622497735456602");
+        CHECK_EVAL_FAIL("zeta(0.5+1e6i)");
+        check(eval->error().contains(QStringLiteral("too expensive")), QStringLiteral("zeta(0.5+1e6i)"));
+    }
+    eval->initializeBuiltInVariables();
+
+    // The catalog lists both functions with the other special functions.
+    for (const char* identifier : {"zeta", "eta"}) {
+        const Function* function = FunctionRepo::instance()->find(QString::fromLatin1(identifier));
+        check(function && function->domainType() == FunctionDomain::SpecialFunctions
+                  && function->usage() == QStringLiteral("s") && !function->name().isEmpty()
+                  && !function->description().isEmpty() && function->mapsOverCollections(),
+              QStringLiteral("catalog entry for %1").arg(QString::fromLatin1(identifier)));
+    }
+    check(FunctionRepo::instance()->find(QStringLiteral("zeta"))->name() == QStringLiteral("Riemann Zeta Function"),
+          QStringLiteral("zeta name"));
+    check(FunctionRepo::instance()->find(QStringLiteral("eta"))->name() == QStringLiteral("Dirichlet Eta Function"),
+          QStringLiteral("eta name"));
+    check(FunctionRepo::instance()->getListedIdentifiers().contains(QStringLiteral("zeta"))
+              && FunctionRepo::instance()->getListedIdentifiers().contains(QStringLiteral("eta")),
+          QStringLiteral("zeta and eta are listed"));
 }
 
 void test_function_stat()
@@ -18039,6 +18226,7 @@ int main(int argc, char* argv[])
     test_function_tanh_range();
     test_function_reference_values();
     test_function_validation_regressions();
+    test_function_zeta_eta();
     test_function_stat();
     test_infinite_summation();
     test_infinite_products();

@@ -924,6 +924,18 @@ Quantity function_lngamma(Function* f, const Function::ArgumentList& args)
     return DMath::lnGamma(args[0]);
 }
 
+Quantity function_zeta(Function* f, const Function::ArgumentList& args)
+{
+    ENSURE_ARGUMENT_COUNT(1);
+    return DMath::zeta(args[0]);
+}
+
+Quantity function_eta(Function* f, const Function::ArgumentList& args)
+{
+    ENSURE_ARGUMENT_COUNT(1);
+    return DMath::eta(args[0]);
+}
+
 Quantity function_rand(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_EITHER_ARGUMENT_COUNT(0, 1);
@@ -2206,8 +2218,10 @@ void FunctionRepo::createFunctions()
     FUNCTION_INSERT(FunctionDomain::SpecialFunctions, erf);
     FUNCTION_INSERT(FunctionDomain::SpecialFunctions, erfc);
     FUNCTION_INSERT(FunctionDomain::SpecialFunctions, erfi);
+    FUNCTION_INSERT(FunctionDomain::SpecialFunctions, eta);
     FUNCTION_INSERT(FunctionDomain::SpecialFunctions, gamma);
     FUNCTION_INSERT(FunctionDomain::SpecialFunctions, lngamma);
+    FUNCTION_INSERT(FunctionDomain::SpecialFunctions, zeta);
 
     // Statistics.
     FUNCTION_INSERT(FunctionDomain::Statistics, absdev);
@@ -2270,7 +2284,7 @@ void FunctionRepo::createFunctions()
         // Angle conversion.
         "degrees", "gradians", "radians", "turns",
         // Special functions.
-        "erf", "erfc", "erfi", "gamma", "lngamma",
+        "erf", "erfc", "erfi", "eta", "gamma", "lngamma", "zeta",
         // Complex numbers.
         "conj", "imag", "phase", "real",
         "cisform", "expform", "phasorform", "rectform", "trigform",
@@ -2470,6 +2484,7 @@ void FunctionRepo::setNonTranslatableFunctionUsages()
     FUNCTION_USAGE(erf, "x");
     FUNCTION_USAGE(erfc, "x");
     FUNCTION_USAGE(erfi, "x");
+    FUNCTION_USAGE(eta, "s");
     FUNCTION_USAGE(exp, "x");
     FUNCTION_USAGE(expform, "x");
     FUNCTION_USAGE(floor, "x");
@@ -2553,6 +2568,7 @@ void FunctionRepo::setNonTranslatableFunctionUsages()
     FUNCTION_USAGE(varp, "x<sub>1</sub>; x<sub>2</sub>; ...");
     FUNCTION_USAGE(vars, "x<sub>1</sub>; x<sub>2</sub>; ...");
     FUNCTION_USAGE(xor, "x<sub>1</sub>; x<sub>2</sub>; ...");
+    FUNCTION_USAGE(zeta, "s");
 }
 
 void FunctionRepo::setTranslatableFunctionUsages()
@@ -2645,6 +2661,9 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(erf, tr("Error Function"));
     FUNCTION_NAME(erfc, tr("Complementary Error Function"));
     FUNCTION_NAME(erfi, tr("Imaginary Error Function"));
+    FUNCTION_NAME(eta, tr("Dirichlet Eta Function"));
+    find(QStringLiteral("eta"))->setDescription(
+        tr("The alternating zeta function, 1 - 1/2^s + 1/3^s - ..., defined for all s."));
     FUNCTION_NAME(exp, tr("Exponential"));
     FUNCTION_NAME(expform, tr("Convert to Exponential Complex Form"));
     FUNCTION_NAME(floor, tr("Round Down (Floor)"));
@@ -2753,6 +2772,9 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(varp, tr("Population Variance (n)"));
     FUNCTION_NAME(vars, tr("Sample Variance (n-1)"));
     FUNCTION_NAME(xor, tr("Logical XOR"));
+    FUNCTION_NAME(zeta, tr("Riemann Zeta Function"));
+    find(QStringLiteral("zeta"))->setDescription(
+        tr("The sum of 1/n^s over n = 1, 2, 3, ..., defined for all s except the pole at 1."));
 }
 
 void FunctionRepo::retranslateText()

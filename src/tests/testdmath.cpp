@@ -159,6 +159,47 @@ void test_functions()
     CHECK(DMath::sin(Units::metre()), "NaN");
 }
 
+void test_zeta_eta()
+{
+    // Dimensioned arguments are rejected.
+    CHECK(DMath::zeta(Units::metre()), "NaN");
+    CHECK(DMath::eta(Quantity(CNumber("2"))*Units::second()), "NaN");
+    CHECK_BOOL(DMath::zeta(Units::metre()).error() == InvalidDimension, true);
+    CHECK_BOOL(DMath::eta(Units::metre()).error() == InvalidDimension, true);
+
+    // Integers with a closed form keep it as the exact expression.
+    const Quantity zeta2 = DMath::zeta(Quantity(2));
+    CHECK_STRING(zeta2.exactExpression().toStdString(), "π^2/6");
+    CHECK(zeta2, "1.64493406684822643647");
+    CHECK_STRING(DMath::zeta(Quantity(-1)).exactExpression().toStdString(), "-1/12");
+    CHECK_STRING(DMath::eta(Quantity(1)).exactExpression().toStdString(), "ln(2)");
+    CHECK_STRING(DMath::eta(Quantity(4)).exactExpression().toStdString(), "7*π^4/720");
+    CHECK(DMath::zeta(Quantity(-2)), "0");
+    CHECK_BOOL(DMath::zeta(Quantity(-2)).exactExpression().isEmpty(), true);
+    // Other values have none, and are estimates even when they round to a
+    // short number, as zeta(1e9) does to 1.
+    CHECK_BOOL(DMath::zeta(Quantity(3)).exactExpression().isEmpty(), true);
+    CHECK_BOOL(DMath::zeta(Quantity(3)).isApproximate(), true);
+    CHECK(DMath::zeta(Quantity(HNumber("1e9"))), "1");
+    CHECK_BOOL(DMath::zeta(Quantity(HNumber("1e9"))).isApproximate(), true);
+    CHECK_BOOL(DMath::eta(Quantity(HNumber("1e9"))).isApproximate(), true);
+    CHECK_BOOL(DMath::zeta(Quantity(-2)).isApproximate(), false);
+    CHECK_BOOL(DMath::zeta(Quantity(2)).isApproximate(), false);
+    CHECK_BOOL(DMath::eta(Quantity(1)).isApproximate(), false);
+    CHECK_BOOL(DMath::zeta(Quantity(CNumber("2+1j"))).exactExpression().isEmpty(), true);
+    CHECK(DMath::zeta(Quantity(1)), "NaN");
+    CHECK_BOOL(DMath::zeta(Quantity(1)).error() == ZeroDivide, true);
+
+    // Complex arguments need complex mode. A real argument works in both.
+    CHECK(DMath::zeta(Quantity(CNumber("2+3j"))), "0.79802198514627572062-0.11374430805293850022j");
+    CHECK(DMath::eta(Quantity(CNumber("-0.5"))), "0.38010481260968401678");
+    DMath::complexMode = false;
+    CHECK(DMath::zeta(Quantity(CNumber("-0.5"))), "-0.20788622497735456602");
+    CHECK(DMath::eta(Quantity(CNumber("2.5"))), "0.86719988901218413819");
+    CHECK_STRING(DMath::zeta(Quantity(4)).exactExpression().toStdString(), "π^4/90");
+    DMath::complexMode = true;
+}
+
 void test_format()
 {
     Quantity a = Quantity(CNumber("12365234.45647"));
@@ -185,6 +226,7 @@ int main(int argc, char* argv[])
     test_basic();
     test_collection_comparison();
     test_functions();
+    test_zeta_eta();
     test_format();
 
     cerr.flush();

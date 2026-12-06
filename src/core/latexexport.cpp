@@ -640,8 +640,10 @@ private:
     QString function(const Expression& expr, CallType type) const
     {
         QString name;
-        if (type == CallType::Function)
-            name = functionName(expr.text);
+        if (type == CallType::Function) {
+            const QChar letter = functionSymbol(expr);
+            name = letter.isNull() ? functionName(expr.text) : symbol(letter);
+        }
         else if (type == CallType::ListSum || type == CallType::ListProduct)
             name = symbol(largeOperatorSymbol(type));
         else if (type == CallType::Log)

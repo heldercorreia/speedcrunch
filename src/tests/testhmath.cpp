@@ -3,6 +3,7 @@
 
 
 #include "math/hmath.h"
+#include "math/zeta.h"
 #include "math/floatnum/floatconst.h"
 #include "math/floatnum/floatconvert.h"
 #include "tests/testcommon.h"
@@ -11,6 +12,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <string>
 
 using namespace std;
@@ -1103,6 +1105,245 @@ void test_scoped_working_precision()
     CHECK((large + HNumber(7)) - large, "7");
 }
 
+// Compares with a reference value of 80 digits, read with all its digits.
+// Subtraction treats a difference below the last 8 working digits as zero,
+// so the comparison uses more digits than the result has.
+static void check_close(const char* file, int line, const char* msg, const HNumber& n, const char* expected,
+                        const char* tolerance)
+{
+    ++hmath_total_tests;
+    const HMath::ScopedExtraPrecision extra(16);
+    const HNumber target = HMath::parseAllDigits(QString::fromLatin1(expected));
+    const bool close = !n.isNan() && HMath::abs(n - target) <= HMath::abs(target) * HNumber(tolerance);
+    const string result = close ? string(expected)
+                                : HMath::format(n, Format::Scientific() + Format::Precision(78)).toStdString();
+    DisplayErrorOnMismatch(file, line, msg, result, expected, hmath_failed_tests, hmath_new_failed_tests);
+}
+#define CHECK_CLOSE(x,y) check_close(__FILE__,__LINE__,#x,x,y,"1e-78")
+
+static void check_error(const char* file, int line, const char* msg, const HNumber& n, Error expected)
+{
+    ++hmath_total_tests;
+    const string result = n.isNan() ? std::to_string(int(n.error())) : HMath::format(n).toStdString();
+    DisplayErrorOnMismatch(file, line, msg, result, std::to_string(int(expected)).c_str(),
+                           hmath_failed_tests, hmath_new_failed_tests);
+}
+#define CHECK_ERROR(x,y) check_error(__FILE__,__LINE__,#x,x,y)
+
+static void check_text(const char* file, int line, const char* msg, const QString& text, const char* expected)
+{
+    ++hmath_total_tests;
+    DisplayErrorOnMismatch(file, line, msg, text.toStdString(), expected, hmath_failed_tests, hmath_new_failed_tests);
+}
+#define CHECK_TEXT(x,y) check_text(__FILE__,__LINE__,#x,x,y)
+
+void test_zeta_eta()
+{
+    const Format decimals20 = Format::Fixed() + Format::Precision(20);
+    // Spot values to 20 decimals.
+    CHECK_FORMAT(decimals20, HMath::zeta(HNumber("0.5")), "-1.46035450880958681289");
+    CHECK_FORMAT(decimals20, HMath::zeta(HNumber("1.5")), "2.61237534868548834335");
+    CHECK_FORMAT(decimals20, HMath::zeta(3), "1.20205690315959428540");
+    CHECK_FORMAT(decimals20, HMath::zeta(5), "1.03692775514336992633");
+    CHECK_FORMAT(decimals20, HMath::eta(HNumber("0.5")), "0.60489864342163037025");
+    CHECK_FORMAT(decimals20, HMath::eta(1), "0.69314718055994530942");
+    CHECK_FORMAT(decimals20, HMath::eta(3), "0.90154267736969571405");
+
+    // Full working precision, against an independent implementation.
+    CHECK_CLOSE(HMath::zeta(HNumber("0.5")),
+                "-1.4603545088095868128894991525152980124672293310125814905428860878255305294745006e0");
+    CHECK_CLOSE(HMath::zeta(3), "1.2020569031595942853997381615114499907649862923404988817922715553418382057863131e0");
+    CHECK_CLOSE(HMath::zeta(HNumber("-0.5")),
+                "-2.0788622497735456601730672539704930222626853128767253761011355710614729193229234e-1");
+    CHECK_CLOSE(HMath::zeta(HNumber("-10.5")),
+                "1.1146122473942814136138675470066976084788253314507095002001545635773506042732343e-2");
+    CHECK_CLOSE(HMath::eta(HNumber("0.25")),
+                "5.5448738591407312154935249419289585702204144348270005418145079186105993143141186e-1");
+    CHECK_CLOSE(HMath::eta(HNumber("-1.5")),
+                "1.1868087071984021204359855724919298785601240163177826358459121860942516630092644e-1");
+
+    // Closed forms at integers.
+    CHECK(HMath::zeta(0), "-0.5");
+    CHECK(HMath::eta(0), "0.5");
+    CHECK_CLOSE(HMath::zeta(2), "1.6449340668482264364724151666460251892189499012067984377355582293700074704032009e0");
+    CHECK_CLOSE(HMath::zeta(4), "1.0823232337111381915160036965411679027747509519187269076829762154441206161869688e0");
+    CHECK_CLOSE(HMath::eta(1), "6.9314718055994530941723212145817656807550013436025525412068000949339362196969472e-1");
+    CHECK_CLOSE(HMath::eta(2), "8.2246703342411321823620758332301259460947495060339921886777911468500373520160044e-1");
+    CHECK_CLOSE(HMath::zeta(-11), "2.1092796092796092796092796092796092796092796092796092796092796092796092796092796e-2");
+    CHECK_CLOSE(HMath::eta(-11), "-8.6375e1");
+    CHECK(HMath::zeta(-1), "-0.08333333333333333333");
+    CHECK(HMath::zeta(-3), "0.00833333333333333333");
+    CHECK(HMath::eta(-1), "0.25");
+    CHECK(HMath::eta(-3), "-0.125");
+    // The trivial zeros are exact, whatever their size.
+    for (const char* s : {"-2", "-4", "-1000", "-1e100"}) {
+        CHECK(HMath::zeta(HNumber(s)), "0");
+        CHECK(HMath::eta(HNumber(s)), "0");
+    }
+    // Beyond the table of Bernoulli numbers, the integers are evaluated.
+    CHECK_CLOSE(HMath::zeta(-141), "-1.7290907606676748316748920707104711549065982422524228493186477696487730119227281e130");
+    CHECK_CLOSE(HMath::zeta(141), "1.0000000000000000000000000000000000000000003587324068671531701564748265211714595e0");
+    CHECK_CLOSE(HMath::zeta(-139), "3.4580429141577771791992283364259580543664678530231871703654183041430451076086804e127");
+    CHECK_CLOSE(HMath::eta(140), "9.9999999999999999999999999999999999999999928253518626569365968705061295242173058e-1");
+
+    // The pole of zeta at 1, and the values close to it on both sides.
+    CHECK_ERROR(HMath::zeta(1), ZeroDivide);
+    CHECK_CLOSE(HMath::zeta(HNumber("1.0000000001")),
+                "1.0000000000577215664908814445154831310752496364731490108388252082698955163558836e10");
+    CHECK_CLOSE(HMath::zeta(HNumber("0.9999999999")),
+                "-9.9999999994227843351057487239419040342196202258320167209906731314868442062826927e9");
+    CHECK_CLOSE(HMath::eta(HNumber("1.0000000001")),
+                "6.9314718057593219979114835567107843110396624491513442322736684120762391777741183e-1");
+    CHECK_CLOSE(HMath::eta(HNumber("0.999")),
+                "6.9298727896833835736749527802217882588272264217809413804845380213260216576358318e-1");
+    // 1 + 1e-80 is the closest number above 1, where only the pole term counts.
+    CHECK_FORMAT(Format::Scientific() + Format::Precision(20), HMath::zeta(HNumber("1") + HNumber("1e-80")),
+                 "1.00000000000000000000e80");
+
+    // Near the trivial zeros, the sine of the reflection keeps its digits.
+    CHECK_CLOSE(HMath::zeta(HNumber("-2.0000001")),
+                "3.0448453770217600096387949219858953786623464375136579286218484015870680796877464e-9");
+    CHECK_CLOSE(HMath::zeta(HNumber("-1.9999999")),
+                "-3.0448460346569218838915709831810678404219593440241488243899445958238097513312005e-9");
+    CHECK_CLOSE(HMath::zeta(HNumber("-3.999999")),
+                "7.9838143189747513355245652786632826812811080612344836894895792511998932390001756e-9");
+    CHECK_CLOSE(HMath::eta(HNumber("-2.0000001")),
+                "-2.1313919327573169242571757531216515847116327302164921067514960414027664127698992e-8");
+    // Close to 0, Euler–Maclaurin summation keeps the digits of a tiny s.
+    CHECK_CLOSE(HMath::zeta(HNumber("1e-20")),
+                "-5.0000000000000000000918938533204672741790361518685160564117548052290880919248944e-1");
+    CHECK_CLOSE(HMath::zeta(HNumber("-1e-20")),
+                "-4.9999999999999999999081061466795327258229702045873925284394552947976418685133048e-1");
+
+    // Large arguments.
+    CHECK_CLOSE(HMath::zeta(HNumber("100.5")),
+                "1.0000000000000000000000000000005578088954947358013735219234892857193008770473631e0");
+    CHECK_CLOSE(HMath::zeta(HNumber("-100.5")),
+                "-1.2790431911215158384277662111761928974398990921987022147447451203899453114264024e78");
+    CHECK_CLOSE(HMath::eta(HNumber("-50.5")),
+                "-7.6399775849726618995232149267895593421469870472427564092087250511549658644444027e39");
+    CHECK(HMath::zeta(HNumber("1e9")), "1");
+    CHECK(HMath::eta(HNumber("1e9")), "1");
+    CHECK(HMath::zeta(HNumber("1e300")), "1");
+    CHECK_ERROR(HMath::zeta(HNumber("-1e9") - HNumber("0.5")), Overflow);
+    CHECK_ERROR(HMath::eta(HNumber("-1e9") - HNumber("0.5")), Overflow);
+
+    // A NaN argument keeps its error.
+    CHECK_ERROR(HMath::zeta(HMath::nan(OutOfDomain)), OutOfDomain);
+    CHECK_ERROR(HMath::eta(HMath::nan()), NoOperand);
+
+    // The results agree at every working precision.
+    for (const int digits : {20, 32, 50}) {
+        const HMath::ScopedWorkingPrecision precision(digits);
+        const Format format = Format::Scientific() + Format::Precision(digits - 1);
+        const HNumber zeta = HMath::zeta(HNumber("2.5"));
+        const HNumber eta = HMath::eta(HNumber("-0.5"));
+        const HMath::ScopedWorkingPrecision full(81);
+        ++hmath_total_tests;
+        const string expectedZeta = HMath::format(HMath::zeta(HNumber("2.5")), format).toStdString();
+        const string expectedEta = HMath::format(HMath::eta(HNumber("-0.5")), format).toStdString();
+        DisplayErrorOnMismatch(__FILE__, __LINE__, "zeta(2.5) at a lower precision",
+                               HMath::format(zeta, format).toStdString(), expectedZeta.c_str(),
+                               hmath_failed_tests, hmath_new_failed_tests);
+        DisplayErrorOnMismatch(__FILE__, __LINE__, "eta(-0.5) at a lower precision",
+                               HMath::format(eta, format).toStdString(), expectedEta.c_str(),
+                               hmath_failed_tests, hmath_new_failed_tests);
+    }
+}
+
+void test_bernoulli_numbers()
+{
+    QString numerator;
+    QString denominator;
+    const auto fraction = [&](int n) -> QString {
+        if (!Zeta::bernoulli(n, &numerator, &denominator))
+            return QStringLiteral("none");
+        return numerator + QLatin1Char('/') + denominator;
+    };
+    CHECK_TEXT(fraction(0), "1/1");
+    CHECK_TEXT(fraction(1), "-1/2");
+    CHECK_TEXT(fraction(2), "1/6");
+    CHECK_TEXT(fraction(3), "0/1");
+    CHECK_TEXT(fraction(4), "-1/30");
+    CHECK_TEXT(fraction(12), "-691/2730");
+    CHECK_TEXT(fraction(20), "-174611/330");
+    CHECK_TEXT(fraction(60), "-1215233140483755572040304994079820246041491/56786730");
+    CHECK_TEXT(fraction(139), "0/1");
+    CHECK_TEXT(fraction(140), "-3289490986435898803930699548851884006880537476931130981307"
+                              "467085162504802973618096693859598125274741604181467826651144393874696601946049/679470");
+    CHECK_TEXT(fraction(141), "none");
+    CHECK_TEXT(fraction(-1), "none");
+
+    // The table of floatnum has the same numbers, exact up to B(60) and with
+    // about 66 digits after that.
+    for (int k = 1; k <= MAXBERNOULLIIDX && 2 * k <= Zeta::maxBernoulliIndex(); ++k) {
+        char numeratorDigits[MAXDIGITS + 48];
+        char denominatorDigits[MAXDIGITS + 48];
+        float_getscientific(numeratorDigits, sizeof numeratorDigits, &cBernoulliNum[k - 1]);
+        float_getscientific(denominatorDigits, sizeof denominatorDigits, &cBernoulliDen[k - 1]);
+        const HNumber floatnum = HNumber(numeratorDigits) / HNumber(denominatorDigits);
+        Zeta::bernoulli(2 * k, &numerator, &denominator);
+        const HNumber exact = HMath::fromIntegerRatio(qPrintable(numerator), qPrintable(denominator));
+        ++hmath_total_tests;
+        const bool close = HMath::abs(exact - floatnum) <= HMath::abs(exact) * HNumber("1e-60");
+        DisplayErrorOnMismatch(__FILE__, __LINE__, qPrintable(QStringLiteral("B(%1)").arg(2 * k)),
+                               close ? "same" : qPrintable(fraction(2 * k)), "same",
+                               hmath_failed_tests, hmath_new_failed_tests);
+    }
+}
+
+void test_zeta_eta_closed_forms()
+{
+    const auto expression = [](const std::optional<Zeta::ExactValue>& value) {
+        return value ? value->expression : QStringLiteral("none");
+    };
+    CHECK_TEXT(expression(Zeta::exactZeta(0)), "-1/2");
+    CHECK_TEXT(expression(Zeta::exactZeta(1)), "none");
+    CHECK_TEXT(expression(Zeta::exactZeta(2)), "π^2/6");
+    CHECK_TEXT(expression(Zeta::exactZeta(4)), "π^4/90");
+    CHECK_TEXT(expression(Zeta::exactZeta(6)), "π^6/945");
+    CHECK_TEXT(expression(Zeta::exactZeta(8)), "π^8/9450");
+    CHECK_TEXT(expression(Zeta::exactZeta(12)), "691*π^12/638512875");
+    CHECK_TEXT(expression(Zeta::exactZeta(3)), "none");
+    CHECK_TEXT(expression(Zeta::exactZeta(HNumber("2.5"))), "none");
+    CHECK_TEXT(expression(Zeta::exactZeta(-1)), "-1/12");
+    CHECK_TEXT(expression(Zeta::exactZeta(-2)), "");
+    CHECK_TEXT(expression(Zeta::exactZeta(-3)), "1/120");
+    CHECK_TEXT(expression(Zeta::exactZeta(-4)), "");
+    CHECK_TEXT(expression(Zeta::exactZeta(-11)), "691/32760");
+    CHECK_TEXT(expression(Zeta::exactZeta(-13)), "-1/12");
+    // Fractions with more digits than a result keep only their value.
+    CHECK_TEXT(expression(Zeta::exactZeta(-97)), "-1385882870875622359674512602987828685864126443438867092021917576530468307311/12");
+    CHECK_TEXT(expression(Zeta::exactZeta(-99)), "");
+    CHECK_TEXT(expression(Zeta::exactZeta(66)), "");
+    CHECK_TEXT(expression(Zeta::exactZeta(-141)), "none");
+
+    CHECK_TEXT(expression(Zeta::exactEta(0)), "1/2");
+    CHECK_TEXT(expression(Zeta::exactEta(1)), "ln(2)");
+    CHECK_TEXT(expression(Zeta::exactEta(2)), "π^2/12");
+    CHECK_TEXT(expression(Zeta::exactEta(4)), "7*π^4/720");
+    CHECK_TEXT(expression(Zeta::exactEta(6)), "31*π^6/30240");
+    CHECK_TEXT(expression(Zeta::exactEta(3)), "none");
+    CHECK_TEXT(expression(Zeta::exactEta(-1)), "1/4");
+    CHECK_TEXT(expression(Zeta::exactEta(-2)), "");
+    CHECK_TEXT(expression(Zeta::exactEta(-3)), "-1/8");
+    CHECK_TEXT(expression(Zeta::exactEta(-4)), "");
+    CHECK_TEXT(expression(Zeta::exactEta(-7)), "-17/16");
+    CHECK_TEXT(expression(Zeta::exactEta(-11)), "-691/8");
+
+    // The values follow the formulas with Bernoulli numbers.
+    CHECK_CLOSE(Zeta::exactZeta(12)->value,
+                "1.0002460865533080482986379980477396709604160884580034045330409521332520196819409e0");
+    CHECK_CLOSE(Zeta::exactZeta(64)->value,
+                "1.0000000000000000000542101086245664541091870040438863371506342238942403905838900e0");
+    CHECK_CLOSE(Zeta::exactZeta(-97)->value,
+                "-1.1549023923963519663954271691565239048867720361990559100182646471087235894258333e74");
+    CHECK_CLOSE(Zeta::exactEta(12)->value,
+                "9.9975768514385819085317967871275542307420494778981102005817130323084320521920559e-1");
+    CHECK_CLOSE(Zeta::exactEta(-139)->value,
+                "-4.8198083696385558273785566676236273503426756201746559399868056395464108168116748e169");
+}
+
 static void check_same(const char* file, int line, const char* msg, const HNumber& n, const char* expected)
 {
     ++hmath_total_tests;
@@ -1162,6 +1403,9 @@ int main(int argc, char* argv[])
     test_op();
     test_functions();
     test_erfi();
+    test_zeta_eta();
+    test_bernoulli_numbers();
+    test_zeta_eta_closed_forms();
     test_negative_hyperbolic_and_large_erf();
     test_scoped_working_precision();
     test_round_for_display();

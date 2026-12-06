@@ -472,7 +472,16 @@ private:
     void function(const Expression& expr, CallType type)
     {
         if (type == CallType::Function) {
-            identifier(expr.text, "function");
+            const QChar letter = functionSymbol(expr);
+            if (letter.isNull()) {
+                identifier(expr.text, "function");
+            } else {
+                // A single letter is italic, as \zeta is in LaTeX.
+                start("mi");
+                className(QStringLiteral("function"));
+                m_writer.writeCharacters(QString(letter));
+                end();
+            }
         } else if (type == CallType::ListSum || type == CallType::ListProduct) {
             op(QString(largeOperatorSymbol(type)));
         } else {
