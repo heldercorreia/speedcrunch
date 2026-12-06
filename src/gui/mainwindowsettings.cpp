@@ -493,7 +493,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
     resultUnits.toolTip = tr("Show results in SI units, in the units that you typed, "
                              "or in the typed units with the SI form on the next line.");
     Page formatPage{tr("Format"), {
-        roundingMode, trailingZeroes, unitNotation, prefixScaling, resultUnits
+        roundingMode, trailingZeroes, unitNotation, resultUnits, prefixScaling
     }};
     formatPage.id = QStringLiteral("format");
     formatPage.widgetFirst = true;

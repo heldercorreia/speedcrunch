@@ -965,7 +965,7 @@ They control result output and post-evaluation behavior. On the
 and precision of each line, the :guilabel:`Rounding` group holds
 :guilabel:`Rounding mode` and :guilabel:`Remove trailing zeroes`, and the
 :guilabel:`Units` group holds :guilabel:`Unit notation`,
-:guilabel:`Automatically scale SI prefixes` and :guilabel:`Result units`.
+:guilabel:`Result units` and :guilabel:`Automatically scale SI prefixes`.
 
 * :guilabel:`Show live result preview`
     If set, SpeedCrunch will display partial results as you type your expression as well
@@ -1040,6 +1040,16 @@ and precision of each line, the :guilabel:`Rounding` group holds
     ``m·s⁻¹``, or fractional notation, such as ``m/s``. The default is
     exponential. Changing it shows the displayed history and editor previews
     again with the new notation.
+* :guilabel:`Result units`
+    Choose the unit that results show: :guilabel:`SI` for the unit used for
+    calculations, :guilabel:`As typed` for the units that you typed, such as
+    ``23324 km⋅h⁻¹`` for ``23324[km] / [h]``, or
+    :guilabel:`As typed and SI`, the default, which adds the SI form on the
+    next line when it is a different unit. It changes only the display, never
+    a value or later calculations. Changing it shows the displayed history and
+    editor previews again. See :ref:`result-units` for the rules.
+
+    .. versionadded:: 1.2
 * :guilabel:`Automatically scale SI prefixes`
     Show unit results with a readable SI prefix, such as ``2 kW`` for
     ``2000[W]``. This option is on by default. It changes only the display:
@@ -1048,16 +1058,6 @@ and precision of each line, the :guilabel:`Rounding` group holds
     prefix. Changing it shows the displayed history and editor previews again
     with the new setting; stored results are not evaluated again or changed.
     See :ref:`unit-display-policy` for the rules.
-
-    .. versionadded:: 1.2
-* :guilabel:`Result units`
-    Choose the unit that results show: :guilabel:`SI` for the unit used for
-    calculations, :guilabel:`As typed` for the units that you typed, such as
-    ``23324 km⋅h⁻¹`` for ``23324[km] / [h]``, or
-    :guilabel:`As typed and SI`, the default, which adds the SI form on the
-    next line when it is a different unit. It changes only the display, never
-    a value or later calculations. Changing it shows the displayed history and editor previews
-    again. See :ref:`result-units` for the rules.
 
     .. versionadded:: 1.2
 * :guilabel:`Copy new results automatically`
