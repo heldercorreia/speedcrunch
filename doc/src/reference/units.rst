@@ -335,7 +335,7 @@ katal for it. A typed ``kat``, ``Gy`` or ``Sv`` keeps its name.
 
 The ``Automatically scale SI prefixes`` setting in
 :menuselection:`Settings... --> Results --> Format` turns this prefix
-selection on (the default) or off. It changes only the display. With it off,
+selection on or off. It is on by default. It changes only the display. With it off,
 a typed unit shows as typed and other results use the SI unit without a
 prefix. More rules:
 

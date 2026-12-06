@@ -981,8 +981,9 @@ They control result output and post-evaluation behavior.
     Hide trailing fractional zeroes after rounding to the selected decimal
     places. For example, at three decimal places, ``3.140`` becomes ``3.14``
     and ``12.000`` becomes ``12``. This option is off by default and applies
-    to the main and extra result lines. Changing it refreshes editor previews
-    without rewriting displayed history.
+    to the main and extra result lines. Changing it shows the displayed
+    history and editor previews again with the new setting; stored results are
+    not evaluated again or changed.
 
     .. versionadded:: 1.1
 
@@ -1022,16 +1023,18 @@ They control result output and post-evaluation behavior.
 
     This setting affects result formatting (including live previews), not the
     numeric value of expressions. Use the named function in parentheses when a
-    calculation must apply the same rounding strategy explicitly. Like other
-    result-format settings, changes apply to subsequent calculations and
-    previews; already stored history entries keep their original display.
+    calculation must apply the same rounding strategy explicitly. Changing it
+    shows the displayed history and editor previews again with the new mode;
+    stored results are not evaluated again or changed.
 
 * :guilabel:`Complex form` and :guilabel:`Imaginary unit`
     Configure the complex result form and imaginary unit. See :ref:`complex_numbers`.
 
 * :guilabel:`Unit notation`
     Configure whether unit results use exponential notation, such as
-    ``m·s⁻¹``, or fractional notation, such as ``m/s``.
+    ``m·s⁻¹``, or fractional notation, such as ``m/s``. The default is
+    exponential. Changing it shows the displayed history and editor previews
+    again with the new notation.
 * :guilabel:`Automatically scale SI prefixes`
     Show unit results with a readable SI prefix, such as ``2 kW`` for
     ``2000[W]``. This option is on by default. It changes only the display:
