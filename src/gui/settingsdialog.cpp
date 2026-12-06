@@ -665,8 +665,16 @@ QWidget* SettingsDialog::createPage(int sectionIndex, int pageIndex)
         if (page.bind)
             page.bind(pageWidget);
     }
+    // The widget itself, or the group around it.
+    QWidget* pageBlock = pageWidget;
+    if (pageWidget != nullptr && !page.widgetGroupTitle.isEmpty()) {
+        auto* group = new QGroupBox(withoutMnemonics(page.widgetGroupTitle), content);
+        auto* groupLayout = new QVBoxLayout(group);
+        groupLayout->addWidget(pageWidget);
+        pageBlock = group;
+    }
     if (pageWidget != nullptr && page.widgetFirst) {
-        contentLayout->addWidget(pageWidget, page.scrolls ? 0 : 1);
+        contentLayout->addWidget(pageBlock, page.scrolls ? 0 : 1);
         if (!page.options.isEmpty())
             contentLayout->addSpacing(groupSpacing);
     }
@@ -789,7 +797,7 @@ QWidget* SettingsDialog::createPage(int sectionIndex, int pageIndex)
     if (pageWidget != nullptr && !page.widgetFirst) {
         if (!page.options.isEmpty())
             contentLayout->addSpacing(groupSpacing);
-        contentLayout->addWidget(pageWidget, page.scrolls ? 0 : 1);
+        contentLayout->addWidget(pageBlock, page.scrolls ? 0 : 1);
     }
     if (page.scrolls)
         contentLayout->addStretch();

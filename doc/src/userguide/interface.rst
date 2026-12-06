@@ -960,14 +960,19 @@ Results
 
 These settings are in :menuselection:`Settings... --> Results`, on the
 :guilabel:`Format`, :guilabel:`Complex Numbers` and :guilabel:`Behavior` tabs.
-They control result output and post-evaluation behavior.
+They control result output and post-evaluation behavior. On the
+:guilabel:`Format` tab, the :guilabel:`Result Lines` group holds the notation
+and precision of each line, the :guilabel:`Rounding` group holds
+:guilabel:`Rounding mode` and :guilabel:`Remove trailing zeroes`, and the
+:guilabel:`Units` group holds :guilabel:`Unit notation`,
+:guilabel:`Automatically scale SI prefixes` and :guilabel:`Result units`.
 
 * :guilabel:`Show live result preview`
     If set, SpeedCrunch will display partial results as you type your expression as well
     as results when selecting a partial expression in the editor.
 
 * Notation and precision
-    The table at the top of the :guilabel:`Format` tab has one mandatory
+    The table in the :guilabel:`Result Lines` group has one mandatory
     ``Main Line`` row and four optional extra result-line rows. Each row has
     columns for enabling the line, notation, and decimal places. Extra lines
     are ignored unless their row is enabled.

@@ -131,6 +131,8 @@ public:
         std::function<void(SettingsPageWidget*)> bind;
         // Shows the widget above the options instead.
         bool widgetFirst = false;
+        // Shows the widget in a named group, like the groups of options.
+        QString widgetGroupTitle;
         // A page widget with scroll bars of its own fills the page instead.
         bool scrolls = true;
     };

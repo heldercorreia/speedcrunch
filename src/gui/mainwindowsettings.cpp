@@ -466,23 +466,28 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
     // Results
 
     // The notation and precision of each result line, above the other options.
+    Option roundingMode = dataChoice(QStringLiteral("resultRoundingMode"), tr("Rounding mode"),
+                                     m_controls->actionGroups.resultRoundingMode->actions(),
+                                     [this]() { return int(m_settings->resultRoundingMode); });
+    roundingMode.groupTitle = tr("Rounding");
+    Option unitNotation = dataChoice(QStringLiteral("unitNegativeExponentStyle"), tr("Unit notation"),
+                                     m_controls->actionGroups.unitNegativeExponentStyle->actions(),
+                                     [this]() { return int(m_settings->unitNegativeExponentStyle); });
+    unitNotation.groupTitle = tr("Units");
     Page formatPage{tr("Format"), {
-        dataChoice(QStringLiteral("resultRoundingMode"), tr("Rounding mode"),
-                   m_controls->actionGroups.resultRoundingMode->actions(),
-                   [this]() { return int(m_settings->resultRoundingMode); }),
-        dataChoice(QStringLiteral("unitNegativeExponentStyle"), tr("Unit notation"),
-                   m_controls->actionGroups.unitNegativeExponentStyle->actions(),
-                   [this]() { return int(m_settings->unitNegativeExponentStyle); }),
+        roundingMode,
         toggle(m_controls->actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
-               tr("Remove trailing zeroes"), true),
+               tr("Remove trailing zeroes")),
+        unitNotation,
         toggle(m_controls->actions.settingsAutoScaleUnitPrefixes, &Settings::autoScaleUnitPrefixes,
-               tr("Automatically scale SI prefixes"), true),
+               tr("Automatically scale SI prefixes")),
         dataChoice(QStringLiteral("resultUnits"), tr("Result units"),
                    m_controls->actionGroups.resultUnits->actions(),
                    [this]() { return int(m_settings->resultUnits); })
     }};
     formatPage.id = QStringLiteral("format");
     formatPage.widgetFirst = true;
+    formatPage.widgetGroupTitle = tr("Result Lines");
     formatPage.widget = []() -> SettingsPageWidget* { return new ResultSlotsPage; };
     formatPage.bind = [this](SettingsPageWidget* widget) {
         static_cast<ResultSlotsPage*>(widget)->setBindings(
