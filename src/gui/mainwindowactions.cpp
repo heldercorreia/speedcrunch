@@ -724,7 +724,7 @@ void MainWindow::setActionsText()
         MainWindow::tr("Automatically Scale SI &Prefixes"));
     m_controls->actions.settingsResultUnitsSi->setText(MainWindow::tr("&SI"));
     m_controls->actions.settingsResultUnitsTyped->setText(MainWindow::tr("As &Typed"));
-    m_controls->actions.settingsResultUnitsBoth->setText(MainWindow::tr("&Both"));
+    m_controls->actions.settingsResultUnitsBoth->setText(MainWindow::tr("As Typed &and SI"));
     m_controls->actions.settingsResultRoundingHalfAwayFromZero->setText(
         MainWindow::tr("Nearest, Half &Away (round)"));
     m_controls->actions.settingsResultRoundingHalfEven->setText(

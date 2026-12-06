@@ -489,7 +489,7 @@ Notes
   the quantity itself is still read.
 * ``pfx`` in an evaluation context records whether automatic SI prefix
   scaling was on when the history entry's lines were saved, and ``rus`` the
-  result units setting: ``s`` for SI, ``t`` for as typed and ``b`` for both.
+  result units setting: ``s`` for SI, ``t`` for as typed and ``b`` for as typed and SI.
   When either differs from the current setting, or is missing, SpeedCrunch
   shows the stored result again with the current settings. The saved lines
   and result do not change. Entries whose result has no unit leave both out,

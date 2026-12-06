@@ -1048,10 +1048,10 @@ They control result output and post-evaluation behavior.
 * :guilabel:`Result units`
     Choose the unit that results show: :guilabel:`SI` for the unit used for
     calculations, :guilabel:`As typed` for the units that you typed, such as
-    ``23324 km⋅h⁻¹`` for ``23324[km] / [h]``, or :guilabel:`Both`, the
-    default, which adds the SI form on the next line when it is a different
-    unit. It changes only the display, never a value or later
-    calculations. Changing it shows the displayed history and editor previews
+    ``23324 km⋅h⁻¹`` for ``23324[km] / [h]``, or
+    :guilabel:`As typed and SI`, the default, which adds the SI form on the
+    next line when it is a different unit. It changes only the display, never
+    a value or later calculations. Changing it shows the displayed history and editor previews
     again. See :ref:`result-units` for the rules.
 
     .. versionadded:: 1.2
