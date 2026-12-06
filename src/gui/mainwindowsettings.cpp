@@ -470,20 +470,30 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                                      m_controls->actionGroups.resultRoundingMode->actions(),
                                      [this]() { return int(m_settings->resultRoundingMode); });
     roundingMode.groupTitle = tr("Rounding");
+    roundingMode.toolTip = tr("How results are rounded to the shown digits. "
+                              "It changes only the display, never a value.");
+    Option trailingZeroes = toggle(m_controls->actions.settingsRemoveTrailingZeroes,
+                                   &Settings::removeTrailingZeroes, tr("Remove trailing zeroes"));
+    trailingZeroes.toolTip = tr("Hide zeroes at the end of the decimal places, "
+                                "so 3.140 shows as 3.14 and 12.000 as 12.");
     Option unitNotation = dataChoice(QStringLiteral("unitNegativeExponentStyle"), tr("Unit notation"),
                                      m_controls->actionGroups.unitNegativeExponentStyle->actions(),
                                      [this]() { return int(m_settings->unitNegativeExponentStyle); });
     unitNotation.groupTitle = tr("Units");
+    unitNotation.toolTip = tr("Show units with negative exponents, as in m·s⁻¹, "
+                              "or as a fraction, as in m/s.");
+    Option prefixScaling = toggle(m_controls->actions.settingsAutoScaleUnitPrefixes,
+                                  &Settings::autoScaleUnitPrefixes,
+                                  tr("Automatically scale SI prefixes"));
+    prefixScaling.toolTip = tr("Show unit results with a readable SI prefix, "
+                               "so 2000 W shows as 2 kW. It changes only the display.");
+    Option resultUnits = dataChoice(QStringLiteral("resultUnits"), tr("Result units"),
+                                    m_controls->actionGroups.resultUnits->actions(),
+                                    [this]() { return int(m_settings->resultUnits); });
+    resultUnits.toolTip = tr("Show results in SI units, in the units that you typed, "
+                             "or in the typed units with the SI form on the next line.");
     Page formatPage{tr("Format"), {
-        roundingMode,
-        toggle(m_controls->actions.settingsRemoveTrailingZeroes, &Settings::removeTrailingZeroes,
-               tr("Remove trailing zeroes")),
-        unitNotation,
-        toggle(m_controls->actions.settingsAutoScaleUnitPrefixes, &Settings::autoScaleUnitPrefixes,
-               tr("Automatically scale SI prefixes")),
-        dataChoice(QStringLiteral("resultUnits"), tr("Result units"),
-                   m_controls->actionGroups.resultUnits->actions(),
-                   [this]() { return int(m_settings->resultUnits); })
+        roundingMode, trailingZeroes, unitNotation, prefixScaling, resultUnits
     }};
     formatPage.id = QStringLiteral("format");
     formatPage.widgetFirst = true;

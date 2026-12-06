@@ -61,10 +61,20 @@ ResultSlotsEditor::ResultSlotsEditor(QWidget* parent)
     m_grid->setHorizontalSpacing(12);
     m_grid->setVerticalSpacing(6);
 
-    m_grid->addWidget(createHeaderLabel(tr("Result Line"), this), 0, 0);
-    m_grid->addWidget(createHeaderLabel(tr("Enabled"), this), 0, 1);
-    m_grid->addWidget(createHeaderLabel(tr("Notation"), this), 0, 2);
-    m_grid->addWidget(createHeaderLabel(tr("Decimal Places"), this), 0, 3);
+    const QString lineTip = tr("Each result shows the main line and then every enabled extra line.");
+    const QString enabledTip = tr("Show this line under each result. The main line is always shown.");
+    const QString notationTip = tr("The notation of this line, such as fixed-point decimal or hexadecimal.");
+    const QString precisionTip = tr("The number of decimal places of this line.");
+    const QString autoTip = tr("Show as many decimal places as the result needs.");
+    const QList<QPair<QString, QString>> headers = {
+        {tr("Result Line"), lineTip}, {tr("Enabled"), enabledTip},
+        {tr("Notation"), notationTip}, {tr("Decimal Places"), precisionTip}
+    };
+    for (int column = 0; column < headers.size(); ++column) {
+        QLabel* header = createHeaderLabel(headers.at(column).first, this);
+        header->setToolTip(headers.at(column).second);
+        m_grid->addWidget(header, 0, column);
+    }
 
     const QStringList rowNames = {
         tr("Main Line"),
@@ -76,17 +86,23 @@ ResultSlotsEditor::ResultSlotsEditor(QWidget* parent)
 
     for (int row = 0; row < 5; ++row) {
         const int gridRow = row + 1;
-        m_grid->addWidget(new QLabel(rowNames.at(row), this), gridRow, 0);
+        QLabel* rowLabel = new QLabel(rowNames.at(row), this);
+        rowLabel->setToolTip(row == 0
+            ? tr("The first line of each result. Each window has its own main line.")
+            : tr("An optional line under each result. All windows share the extra lines."));
+        m_grid->addWidget(rowLabel, gridRow, 0);
 
         RowWidgets widgets;
         widgets.enabled = new QCheckBox(this);
         widgets.enabled->setChecked(row == 0);
         widgets.enabled->setEnabled(row != 0);
         widgets.enabled->setAccessibleName(tr("Enable %1").arg(rowNames.at(row)));
+        widgets.enabled->setToolTip(enabledTip);
         m_grid->addWidget(widgets.enabled, gridRow, 1, Qt::AlignCenter);
 
         widgets.notation = createNotationCombo(this);
         widgets.notation->setAccessibleName(tr("Notation of %1").arg(rowNames.at(row)));
+        widgets.notation->setToolTip(notationTip);
         m_grid->addWidget(widgets.notation, gridRow, 2);
 
         QWidget* precisionWidget = new QWidget(this);
@@ -96,6 +112,8 @@ ResultSlotsEditor::ResultSlotsEditor(QWidget* parent)
         widgets.precision = new QSpinBox(precisionWidget);
         widgets.precision->setRange(0, 50);
         widgets.precision->setAccessibleName(tr("Decimal places of %1").arg(rowNames.at(row)));
+        widgets.precision->setToolTip(precisionTip);
+        widgets.autoPrecision->setToolTip(autoTip);
         precisionLayout->addWidget(widgets.autoPrecision);
         precisionLayout->addWidget(widgets.precision);
         m_grid->addWidget(precisionWidget, gridRow, 3);
