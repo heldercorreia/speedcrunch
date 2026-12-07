@@ -2276,6 +2276,21 @@ void test_bare_units()
     expect("1e3m", Quantity(1000) * m);
     expect("1e3[m]", Quantity(1000) * m);
     expect("1E-3 m", m / Quantity(1000));
+    // A spaced unit after the exponent or the digits of a number.
+    expect("1e3 m", Quantity(1000) * m);
+    expect("1E3 m", Quantity(1000) * m);
+    expect("1e+3 m", Quantity(1000) * m);
+    expect("1e-3 km", m);
+    expect("2.5e2 kg", Quantity(250) * kg);
+    expect("-2e1 s", Quantity(-20) * s);
+    expect("1e300 mi", Quantity(HNumber("1e300")) * Units::mile());
+    expect("1e-300 m", m * Quantity(HNumber("1e-300")));
+    expect("1e3 km / 2e1 s", Quantity(50000) * m / s);
+    expect("1e3 kg m", Quantity(1000) * kg * m);
+    expect("1e3 m + 1 m", Quantity(1001) * m);
+    expect("1e3 m -> km", Quantity(1000) * m, "km");
+    expect("0x1F m", Quantity(31) * m);
+    expect("0b101 m", Quantity(5) * m);
     expect("0x1Fm", Quantity(31) * m);
     expect("0byte", Quantity(0) * Units::byte());
     expect("1e0bar", Units::bar());
@@ -2324,6 +2339,7 @@ void test_bare_units()
 
     expect("m = 7", Quantity(7));
     expect("2*m", Quantity(14));
+    ambiguous("1e3 m", {"m"});
     ambiguous("2m/[s]", {"m"});
     ambiguous("2m*s", {"m"});
     ambiguous("2s*m", {"m"});
@@ -10336,6 +10352,15 @@ void test_auto_fix_powers()
     CHECK_AUTOFIX("2          ×pi×  pi + 2^12.000−2",
                   "2·pi·pi + 2^12.000−2");
     CHECK_AUTOFIX("4/2[s]", "4/2·[s]");
+    // A unit after the exponent or the digits of a number keeps its space.
+    // Other names still get a dot.
+    CHECK_AUTOFIX("1e3 m", "1e3 m");
+    CHECK_AUTOFIX("1E3   km", "1E3   km");
+    CHECK_AUTOFIX("si(1e300 mi)", "si(1e300 mi)");
+    CHECK_AUTOFIX("0x1F m", "0x1F m");
+    CHECK_AUTOFIX("0xab cd m", "0xab cd m");
+    CHECK_AUTOFIX("1e3 kg m", "1e3 kg·m");
+    CHECK_AUTOFIX("1e3 pi", "1e3·pi");
     CHECK_AUTOFIX("1[metre] in [metre]", "1[metre] in [metre]");
     CHECK_AUTOFIX("1[metre] IN [metre]", "1[metre] IN [metre]");
     CHECK_AUTOFIX("sqrt(16)+cbrt(27)", "√(16)+cbrt(27)");
@@ -14411,6 +14436,27 @@ void test_function_usage_tooltip()
         "<b>fff</b>(pao;<b>barro</b>;gis)",
         "tooltip highlights current user-function parametre"
     );
+
+    checkTooltip("sec(", 4, "<b>sec</b>(<b>x</b>)", "sec tooltip has no extra parenthesis");
+
+    // Every built-in usage keeps its parentheses balanced.
+    for (const QString& identifier : FunctionRepo::instance()->getIdentifiers()) {
+        ++eval_total_tests;
+        const QString usage = FunctionRepo::instance()->find(identifier)->usage();
+        int depth = 0;
+        for (const QChar ch : usage) {
+            if (ch == MathDsl::GroupStart)
+                ++depth;
+            else if (ch == MathDsl::GroupEnd && --depth < 0)
+                break;
+        }
+        if (depth != 0) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\tunbalanced usage for " << qPrintable(identifier)
+                 << ": " << qPrintable(usage) << "\t[NEW]" << endl;
+        }
+    }
 }
 
 void test_grouped_numeric_literal_display_format()

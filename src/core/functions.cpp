@@ -2556,7 +2556,7 @@ void FunctionRepo::setNonTranslatableFunctionUsages()
     FUNCTION_USAGE(root, "n; x");
     FUNCTION_USAGE(rule3, "a; b; c");
     FUNCTION_USAGE(sci, "x");
-    FUNCTION_USAGE(sec, "x)");
+    FUNCTION_USAGE(sec, "x");
     FUNCTION_USAGE(sgn, "x");
     FUNCTION_USAGE(si, "x");
     FUNCTION_USAGE(rows, "matrix");

@@ -9991,6 +9991,20 @@ QString Evaluator::autoFix(const QString& expr, ImplicitFunctionArgument implici
 
             const QString left = match.captured(1);
             const QString right = match.captured(2);
+            // The left name can be the end of a number, as the exponent in
+            // "1e3 m" or the digits in "0x1F m". The space then attaches a
+            // unit, as in "1000 m". A dot would read the unit as a variable.
+            const int leftStart = match.capturedStart(1);
+            const bool leftEndsNumber = std::any_of(matchedTokens.cbegin(), matchedTokens.cend(),
+                [leftStart](const Token& token) {
+                    return token.isNumber() && token.pos() <= leftStart
+                        && leftStart < token.pos() + token.size();
+                });
+            if (leftEndsNumber && tryGetAnyUnitQuantity(right, nullptr)) {
+                offset = match.capturedStart(2);
+                continue;
+            }
+
             const bool keepAsUnitConversionAlias =
                 left.compare(MathDsl::TransOpAl1, Qt::CaseInsensitive) == 0
                 || right.compare(MathDsl::TransOpAl1, Qt::CaseInsensitive) == 0;
