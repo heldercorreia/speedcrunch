@@ -13,8 +13,11 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QLineF>
+#include <QPainterPath>
 #include <QPolygonF>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -215,8 +218,42 @@ void appendSimplified(const QPolygonF& run, double tolerance, QList<QPolygonF>& 
     runs.append(std::move(simplified));
 }
 
+double distanceToSegment(const QPointF& point, const QPointF& a, const QPointF& b)
+{
+    const QPointF delta = b - a;
+    const double lengthSquared = QPointF::dotProduct(delta, delta);
+    const double t = lengthSquared > 0 ? qBound(0.0, QPointF::dotProduct(point - a, delta) / lengthSquared, 1.0) : 0.0;
+    const QPointF nearest = a + t * delta;
+    return std::hypot(point.x() - nearest.x(), point.y() - nearest.y());
+}
+
+// Drops points that stay within a distance of the line between the points
+// that remain. Contour runs can turn in any direction, so each new point
+// checks the points it would replace. Those are at most a fixed number, so
+// long straight runs stay fast.
+void appendSimplifiedPath(const QPolygonF& run, double tolerance, QList<QPolygonF>& runs)
+{
+    constexpr qsizetype maxDropped = 64;
+    QPolygonF simplified;
+    simplified.reserve(run.size());
+    simplified.append(run.first());
+    qsizetype anchor = 0;
+    for (qsizetype k = 2; k < run.size(); ++k) {
+        bool fits = k - anchor <= maxDropped;
+        for (qsizetype m = anchor + 1; fits && m < k; ++m)
+            fits = distanceToSegment(run.at(m), run.at(anchor), run.at(k)) <= tolerance;
+        if (!fits) {
+            anchor = k - 1;
+            simplified.append(run.at(anchor));
+        }
+    }
+    simplified.append(run.last());
+    runs.append(std::move(simplified));
+}
+
 struct CurveGeometry {
     QList<QPolygonF> runs;
+    QList<QPointF> dots;
     bool dense = false;
 };
 
@@ -262,6 +299,62 @@ CurveGeometry curveGeometry(const QVector<QPointF>& samples, const PlotTransform
     flush();
     // Dense curves can cover the same pixels hundreds of times.
     geometry.dense = verticalTravel > qMax(graph.width() * 12, graph.height() * 8);
+    return geometry;
+}
+
+CurveGeometry contourGeometry(const QVector<QPointF>& samples, const PlotTransform& transform,
+                              double margin, double tolerance)
+{
+    const QRectF& graph = transform.graph;
+    const QRectF area = graph.adjusted(-margin, -margin, margin, margin);
+    CurveGeometry geometry;
+    QPolygonF run;
+    double travel = 0;
+    const auto flush = [&]() {
+        if (run.size() >= 2) {
+            // A run that never moves, such as an isolated zero found from
+            // neighboring samples, is a dot.
+            if (std::all_of(run.cbegin(), run.cend(), [&](const QPointF& point) { return point == run.first(); }))
+                geometry.dots.append(run.first());
+            else
+                appendSimplifiedPath(run, tolerance, geometry.runs);
+        }
+        run.clear();
+    };
+    const auto toPixels = [&](const QPointF& point) { return QPointF(transform.x(point.x()), transform.y(point.y())); };
+    qsizetype start = 0;
+    for (qsizetype end = 0; end <= samples.size(); ++end) {
+        if (end < samples.size() && std::isfinite(samples.at(end).x()) && std::isfinite(samples.at(end).y()))
+            continue;
+        // The points from start to end form one polyline.
+        if (end - start == 1) {
+            const QPointF dot = toPixels(samples.at(start));
+            if (area.contains(dot))
+                geometry.dots.append(dot);
+        }
+        for (qsizetype i = start + 1; i < end; ++i) {
+            QPointF a = toPixels(samples.at(i - 1));
+            QPointF b = toPixels(samples.at(i));
+            const QPointF last = b;
+            if (!clipLine(a, b, area)) {
+                flush();
+                continue;
+            }
+            if (run.isEmpty() || run.constLast() != a) {
+                flush();
+                run.append(a);
+            }
+            run.append(b);
+            travel += std::hypot(b.x() - a.x(), b.y() - a.y());
+            // The curve leaves the area here, so the next line starts a new run.
+            if (b != last)
+                flush();
+        }
+        flush();
+        start = end + 1;
+    }
+    // Contours closer than a few pixels on average fill the graph.
+    geometry.dense = travel > graph.width() * graph.height() / 4;
     return geometry;
 }
 
@@ -354,6 +447,14 @@ QPen PlotCanvas::curvePen(int style, const QPalette& palette)
     const QColor preferred = QColor::fromHslF(hue / 360, 0.77,
                                               background.lightnessF() < 0.5 ? 0.68 : 0.34);
     return QPen(legibleForegroundForBackground(background, preferred, 3.5), 2);
+}
+
+QPen PlotCanvas::curvePen(const Curve& curve, const QPalette& palette)
+{
+    QPen pen = curvePen(curve.style, palette);
+    if (curve.color.isValid())
+        pen.setColor(curve.color);
+    return pen;
 }
 
 QRectF PlotCanvas::graphRect() const
@@ -469,11 +570,47 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     // Points this close to a straight line, in device pixels, do not change
     // the stroke on screen, but each one adds a join to stroke.
     const double tolerance = 0.05 / painter.device()->devicePixelRatioF();
+    const auto fillAreas = [&](const Curve& curve) {
+        if ((curve.areas.isEmpty() && curve.polygons.isEmpty()) || curve.fillOpacity <= 0)
+            return;
+        // One path, so that neighboring parts leave no seams.
+        const QRectF area = graph.adjusted(-1, -1, 1, 1);
+        QPainterPath path;
+        path.setFillRule(Qt::WindingFill);
+        for (const QRectF& rect : curve.areas) {
+            const QRectF pixels = QRectF(QPointF(transform.x(rect.left()), transform.y(rect.bottom())),
+                                         QPointF(transform.x(rect.right()), transform.y(rect.top())))
+                                      .normalized().intersected(area);
+            if (!pixels.isEmpty())
+                path.addRect(pixels);
+        }
+        for (const QPolygonF& polygon : curve.polygons) {
+            QPolygonF pixels;
+            pixels.reserve(polygon.size());
+            for (const QPointF& point : polygon)
+                pixels.append(QPointF(transform.x(point.x()), transform.y(point.y())));
+            if (pixels.boundingRect().intersects(area))
+                path.addPolygon(pixels);
+        }
+        QColor fill = curvePen(curve, palette()).color();
+        fill.setAlphaF(qBound(0.0, curve.fillOpacity, 1.0));
+        // A region is made of many rectangles and polygons that share edges.
+        // Smoothed, each pixel on a shared edge gets its coverage from parts
+        // that do not quite add up, which shows as faint seams along the
+        // cells near the boundary. Without smoothing, each pixel is either
+        // in the region or not. The curve, which stays smooth, covers the
+        // stepped edge of the fill.
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        painter.fillPath(path, fill);
+    };
     const auto drawCurve = [&](const Curve& curve) {
-        QPen pen = curvePen(curve.style, palette());
+        QPen pen = curvePen(curve, palette());
         if (m_curves.size() > 1 && curve.style == m_focusedStyle)
             pen.setWidthF(3.5);
-        const CurveGeometry geometry = curveGeometry(curve.samples, transform, pen.widthF() + 1, tolerance);
+        const double margin = pen.widthF() + 1;
+        const CurveGeometry geometry = curve.contour
+            ? contourGeometry(curve.samples, transform, margin, tolerance)
+            : curveGeometry(curve.samples, transform, margin, tolerance);
         // Use Qt's narrow raster line for dense curves instead of smoothing
         // every overlapping edge.
         painter.setRenderHint(QPainter::Antialiasing, !geometry.dense);
@@ -481,23 +618,61 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         pen.setJoinStyle(Qt::RoundJoin);
         if (geometry.dense)
             pen.setWidth(0);
+        // Dashes of three pen widths, with gaps of two.
+        const double dashUnit = qMax(1.0, pen.widthF());
+        if (curve.dashed) {
+            pen.setDashPattern({3, 2});
+            pen.setCapStyle(Qt::FlatCap);
+        }
         painter.setPen(pen);
         // Stroke each run as a few short polylines. Stroking every segment
         // alone costs far more, while the time Qt needs to fill one stroke
         // grows quickly when a long path turns back over itself.
         constexpr qsizetype polylinePoints = 64;
         for (const QPolygonF& run : geometry.runs) {
+            double length = 0;
             for (qsizetype start = 0; start + 1 < run.size(); start += polylinePoints - 1) {
                 const qsizetype count = qMin(polylinePoints, run.size() - start);
+                if (curve.dashed) {
+                    // Continue the dashes of the polyline before.
+                    pen.setDashOffset(length / dashUnit);
+                    painter.setPen(pen);
+                    for (qsizetype k = start + 1; k < start + count; ++k)
+                        length += QLineF(run.at(k - 1), run.at(k)).length();
+                }
                 painter.drawPolyline(run.constData() + start, int(count));
             }
         }
+        if (geometry.dots.isEmpty())
+            return;
+        if (curve.dashed) {
+            // An open circle for a point left out of a region.
+            QPen ring = pen;
+            ring.setStyle(Qt::SolidLine);
+            ring.setWidthF(qMax(1.0, pen.widthF() * 0.75));
+            painter.setPen(ring);
+            painter.setBrush(palette().base());
+            const double radius = qMax(2.5, pen.widthF() * 1.5);
+            for (const QPointF& dot : std::as_const(geometry.dots))
+                painter.drawEllipse(dot, radius, radius);
+            painter.setBrush(Qt::NoBrush);
+            return;
+        }
+        // The round cap of the pen gives each dot the width of the curve.
+        painter.drawPoints(geometry.dots.constData(), int(geometry.dots.size()));
     };
+    // Areas first, so that no fill covers the lines of another curve.
     const Curve* focused = nullptr;
     for (const Curve& curve : m_curves) {
         if (curve.style == m_focusedStyle)
             focused = &curve;
         else
+            fillAreas(curve);
+    }
+    if (focused)
+        fillAreas(*focused);
+    for (const Curve& curve : m_curves) {
+        if (&curve != focused)
             drawCurve(curve);
     }
     if (focused)

@@ -64,7 +64,9 @@ How do I plot a function?
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Choose :menuselection:`View --> Plots` and enter an expression in ``x``,
-such as ``sin(x)``. See :ref:`plots` for the chart controls and limits.
+such as ``sin(x)``, an equation in ``x`` and ``y``, such as
+``x^2 + y^2 = 1``, or an inequality, such as ``y < sin(x)``. See
+:ref:`plots` for the chart controls and limits.
 
 .. _faq-limitations:
 

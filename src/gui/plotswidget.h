@@ -4,6 +4,8 @@
 #ifndef GUI_PLOTSWIDGET_H
 #define GUI_PLOTSWIDGET_H
 
+#include "core/variable.h"
+#include "gui/implicitplotsampler.h"
 #include "gui/plotcanvas.h"
 #include "gui/plotsampler.h"
 
@@ -52,31 +54,55 @@ private:
     struct EvaluationState;
 
     struct CachedSample {
-        // NaN where the expression has no real value.
+        // NaN where the expression has no real value. For an equation, the
+        // mantissa of the value, which is y * 10^exponent.
         double y;
         // The evaluator error for a value that cannot be plotted.
         QString error;
         quint32 pass;
+        int exponent = 0;
     };
 
     struct Row {
         QWidget* widget;
         QCheckBox* visible;
-        QLabel* swatch;
+        // Shows the color of the curve and opens its color menu.
+        QToolButton* swatch;
         QLineEdit* expression;
         QToolButton* remove;
         QString error;
         int style;
         QVector<QPointF> samples;
+        // The samples trace an equation in x and y instead of a function.
+        bool contour = false;
+        // Where a relation holds, in plot coordinates: the areas, and the
+        // parts of cells along the boundary of an inequality.
+        QVector<QRectF> areas;
+        QVector<QPolygonF> polygons;
+        // The samples bound a strict inequality, so they are no solutions.
+        bool dashed = false;
+        // A note about the curve shown, such as that it shows less detail.
+        // An error, which shows no curve, comes first.
+        QString note;
+        // The color chosen for the curve, or none for the color of its style.
+        QColor color;
+        double fillOpacity = PlotCanvas::defaultFillOpacity;
         // Values by X from earlier passes. The sample grid is anchored to the
         // X axis, so panning and zooming reuse most of them.
         QHash<double, CachedSample> cache;
+        // Values of an equation by point, on a grid anchored to both axes.
+        QHash<ImplicitPlotSampler::Point, CachedSample> pointCache;
         // Evaluation time of the rough pass, which the full pass continues.
         qint64 roughTimeNs = 0;
     };
 
     void addExpression(bool focus, const QString& text = {}, bool enabled = true);
     void removeExpression(QWidget* widget);
+    Row* rowFor(const QWidget* widget);
+    void chooseColor(QWidget* widget);
+    void setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity);
+    // Whether the row has anything to draw.
+    static bool drawsSomething(const Row& row);
     void configureRow(Row& row);
     void fitExpressionList();
     void showAxisRangeDialog();
@@ -85,11 +111,22 @@ private:
     bool samplingPending() const;
     void sampleNextBatch();
     bool beginSampling(Row& row);
-    std::optional<CachedSample> evaluateAt(double x);
+    void setPlotVariable(const QString& name, double value);
+    void restoreGlobalY();
+    std::optional<CachedSample> evaluateAt(double x, std::optional<double> y = std::nullopt);
+    void noteSample(const CachedSample& sample, bool inRange);
     std::optional<double> sampleAt(double x);
+    std::optional<double> sampleAt(double x, double y);
     QSizeF graphSize() const;
+    void limitEquationEvaluations();
+    // What a row shows after its pass: the curve the pass found, the curve
+    // shown before, or none.
+    enum class Shown { Found, Before, None };
+    // Shows the curve found, or none with an error.
     void finishSampling(Row& row, QString error = {});
-    void setRowError(Row& row, QString error);
+    // With a curve shown, the message is a note about it, else an error.
+    void finishSampling(Row& row, QString message, Shown shown);
+    void setRowMessage(Row& row, QString error, QString note = {});
     bool roughSamplesMatchFinerGrid();
     void finishRoughSampling(Row& row, bool completed);
     void updateCurves();
@@ -121,7 +158,20 @@ private:
     // The graph size in pixels decides where curves need more samples.
     QSizeF m_samplingSize;
     PlotSampler m_sampler;
+    ImplicitPlotSampler m_implicitSampler;
+    // The row being sampled is an equation in x and y.
+    bool m_implicitRow = false;
+    // The row being sampled is a strict inequality.
+    bool m_strictRow = false;
+    // Divides the values of an equation in this pass by one power of ten.
+    ImplicitPlotSampler::Scale m_scale;
+    // A global y, which equations replace with their own coordinate.
+    std::optional<Variable> m_globalY;
     qint64 m_sampleTimeNs = 0;
+    // Evaluation time before this pass of the row, from its rough pass.
+    qint64 m_passStartTimeNs = 0;
+    // Values this pass evaluated, not found in the cache.
+    qsizetype m_passEvaluations = 0;
     QString m_sampleError;
     bool m_hasValue = false;
     bool m_samplingRow = false;

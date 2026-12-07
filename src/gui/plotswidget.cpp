@@ -11,11 +11,14 @@
 #include "gui/editorcompletion.h"
 #include "gui/editorutils.h"
 #include "gui/oklchutils.h"
+#include "gui/plotequation.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
 #include <QJsonObject>
@@ -26,12 +29,14 @@
 #include <QEvent>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QIcon>
 #include <QHeaderView>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
@@ -39,6 +44,7 @@
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
 #include <QStandardItemModel>
+#include <QStyleOption>
 #include <QStylePainter>
 #include <QTextDocumentFragment>
 #include <QToolButton>
@@ -422,8 +428,37 @@ protected:
     }
 };
 
+// Shows the color of a curve. Its menu has no arrow, so the button stays a
+// plain dot until it has focus or the mouse is over it.
+class PlotColorButton : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.features &= ~QStyleOptionToolButton::HasMenu;
+        QStylePainter painter(this);
+        if (!styleSheet().isEmpty() || underMouse() || isDown() || hasFocus())
+            painter.drawComplexControl(QStyle::CC_ToolButton, option);
+        else
+            painter.drawControl(QStyle::CE_ToolButtonLabel, option);
+    }
+};
+
+// Fill opacities in the color menu of a curve, in percent. At 0, a region
+// shows only its boundary.
+constexpr int fillOpacities[] = {0, 10, 20, 30, 50, 70, 100};
+
 constexpr int sampleTimeLimitMs = 20;
 constexpr int curveTimeLimitMs = 1000;
+// Equations sample the plane instead of a line, so they get more time.
+constexpr int equationTimeLimitMs = 4000;
+// The rough pass of an equation plans its cells for this share of the time
+// limit, so that it shows the curve soon.
+constexpr int roughEquationTimeShare = 4;
 constexpr int samplePrecisionDigits = 32;
 // A new curve is first sampled on a grid this many times coarser, so it shows
 // sooner. The full pass reuses those values, which lie on its own grid.
@@ -433,6 +468,18 @@ constexpr int roughStepFactor = 4;
 constexpr qsizetype maxCachedSamples = 1 << 16;
 static_assert(maxCachedSamples > PlotSampler::maxEvaluations(2 * PlotSampler::minGridIntervals + 2));
 constexpr int visibleFunctionRows = 5;
+
+const QString& xName()
+{
+    static const QString name = QStringLiteral("x");
+    return name;
+}
+
+const QString& yName()
+{
+    static const QString name = QStringLiteral("y");
+    return name;
+}
 
 }
 
@@ -564,10 +611,15 @@ QJsonArray PlotsWidget::expressions() const
     QJsonArray result;
     for (const Row& row : m_expressions) {
         if (!row.expression->text().trimmed().isEmpty()) {
-            result.append(QJsonObject{
+            QJsonObject object{
                 {QStringLiteral("expression"), row.expression->text()},
                 {QStringLiteral("visible"), row.visible->isChecked()}
-            });
+            };
+            if (row.color.isValid())
+                object.insert(QStringLiteral("color"), row.color.name(QColor::HexRgb));
+            if (row.fillOpacity != PlotCanvas::defaultFillOpacity)
+                object.insert(QStringLiteral("fillOpacity"), row.fillOpacity);
+            result.append(object);
         }
     }
     return result;
@@ -591,8 +643,13 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     for (const QJsonValue& value : expressions) {
         const QJsonObject row = value.toObject();
         const QString text = row.value(QStringLiteral("expression")).toString();
-        if (!text.trimmed().isEmpty())
-            addExpression(false, text, row.value(QStringLiteral("visible")).toBool(true));
+        if (text.trimmed().isEmpty())
+            continue;
+        addExpression(false, text, row.value(QStringLiteral("visible")).toBool(true));
+        const QColor color(row.value(QStringLiteral("color")).toString());
+        const double fillOpacity = row.value(QStringLiteral("fillOpacity")).toDouble(PlotCanvas::defaultFillOpacity);
+        setRowAppearance(m_expressions.last().widget, color,
+                         std::isfinite(fillOpacity) ? qBound(0.0, fillOpacity, 1.0) : PlotCanvas::defaultFillOpacity);
     }
     if (m_expressions.isEmpty())
         addExpression(false);
@@ -609,7 +666,10 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     if (sessionChanged) {
         for (Row& row : m_expressions) {
             row.samples.clear();
+            row.areas.clear();
+            row.polygons.clear();
             row.error.clear();
+            row.note.clear();
             row.expression->setAccessibleDescription({});
             row.expression->setToolTip({});
         }
@@ -637,6 +697,8 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     clearSampleCaches();
     // Plots are kept in app settings, so they must not depend on one session.
     m_evaluator->copyGlobalSymbolContextFrom(*evaluator);
+    m_globalY = m_evaluator->hasVariable(yName()) ? std::optional<Variable>(m_evaluator->getVariable(yName()))
+                                                  : std::nullopt;
     m_evaluationState = std::make_unique<EvaluationState>(EvaluationState{
         evaluator->symbolContext(), context, settings.numberFormatStyle, settings.radixCharacter()
     });
@@ -661,10 +723,27 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     visible->setObjectName(QStringLiteral("plotCurveVisible"));
     visible->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     visible->setChecked(enabled);
-    auto* swatch = new QLabel(widget);
-    swatch->setAlignment(Qt::AlignCenter);
+    auto* swatch = new PlotColorButton(widget);
+    swatch->setObjectName(QStringLiteral("plotCurveColor"));
+    swatch->setAutoRaise(true);
+    swatch->setPopupMode(QToolButton::InstantPopup);
     swatch->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-    auto* equals = new QLabel(QStringLiteral("y ") + MathDsl::Equals, widget);
+    auto* menu = new QMenu(swatch);
+    menu->setObjectName(QStringLiteral("plotCurveColorMenu"));
+    auto* chooseColor = menu->addAction(QString());
+    chooseColor->setObjectName(QStringLiteral("plotChooseColor"));
+    auto* defaultColor = menu->addAction(QString());
+    defaultColor->setObjectName(QStringLiteral("plotDefaultColor"));
+    auto* opacityMenu = menu->addMenu(QString());
+    opacityMenu->setObjectName(QStringLiteral("plotFillOpacityMenu"));
+    auto* opacities = new QActionGroup(opacityMenu);
+    for (int percent : fillOpacities) {
+        auto* action = opacityMenu->addAction(QString());
+        action->setCheckable(true);
+        action->setData(percent);
+        opacities->addAction(action);
+    }
+    swatch->setMenu(menu);
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
     expression->setText(text);
@@ -673,14 +752,14 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     remove->setText(QStringLiteral("×"));
     layout->addWidget(visible, 0, 0);
     layout->addWidget(swatch, 0, 1);
-    layout->addWidget(equals, 0, 2);
-    layout->addWidget(expression, 0, 3, 1, 1);
-    layout->addWidget(remove, 0, 4);
-    layout->setColumnStretch(3, 1);
+    layout->addWidget(expression, 0, 2, 1, 1);
+    layout->addWidget(remove, 0, 3);
+    layout->setColumnStretch(2, 1);
 
     setTabOrder(m_expressions.isEmpty() ? static_cast<QWidget*>(m_canvas) : m_expressions.last().remove,
                 visible);
-    setTabOrder(visible, expression);
+    setTabOrder(visible, swatch);
+    setTabOrder(swatch, expression);
     setTabOrder(expression, remove);
     setTabOrder(remove, m_add);
     m_rowsLayout->addWidget(widget);
@@ -693,7 +772,10 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         for (Row& row : m_expressions) {
             if (row.widget == widget) {
                 row.samples.clear();
+                row.areas.clear();
+                row.polygons.clear();
                 row.cache.clear();
+                row.pointCache.clear();
                 break;
             }
         }
@@ -707,6 +789,23 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         emit expressionsChanged();
     });
     connect(remove, &QToolButton::clicked, this, [this, widget]() { removeExpression(widget); });
+    connect(menu, &QMenu::aboutToShow, this, [this, widget, defaultColor, opacities]() {
+        const Row* row = rowFor(widget);
+        if (!row)
+            return;
+        defaultColor->setEnabled(row->color.isValid());
+        for (QAction* action : opacities->actions())
+            action->setChecked(action->data().toInt() == qRound(row->fillOpacity * 100));
+    });
+    connect(chooseColor, &QAction::triggered, this, [this, widget]() { this->chooseColor(widget); });
+    connect(defaultColor, &QAction::triggered, this, [this, widget]() {
+        if (const Row* row = rowFor(widget))
+            setRowAppearance(widget, {}, row->fillOpacity);
+    });
+    connect(opacities, &QActionGroup::triggered, this, [this, widget](QAction* action) {
+        if (const Row* row = rowFor(widget))
+            setRowAppearance(widget, row->color, action->data().toInt() / 100.0);
+    });
     if (focus) {
         expression->setFocus();
         if (m_expressions.size() > visibleFunctionRows) {
@@ -739,15 +838,67 @@ void PlotsWidget::removeExpression(QWidget* widget)
     emit expressionsChanged();
 }
 
+PlotsWidget::Row* PlotsWidget::rowFor(const QWidget* widget)
+{
+    const auto row = std::find_if(m_expressions.begin(), m_expressions.end(),
+                                  [widget](const Row& row) { return row.widget == widget; });
+    return row == m_expressions.end() ? nullptr : &*row;
+}
+
+void PlotsWidget::chooseColor(QWidget* widget)
+{
+    const Row* row = rowFor(widget);
+    if (!row)
+        return;
+    const QColor current = row->color.isValid() ? row->color
+                                                : PlotCanvas::curvePen(row->style, m_canvas->palette()).color();
+    const QColor chosen = QColorDialog::getColor(current, this,
+                                                 tr("Select color for expression %1").arg(row->style + 1));
+    // The row can go while the dialog is open.
+    row = rowFor(widget);
+    if (chosen.isValid() && row)
+        setRowAppearance(widget, chosen, row->fillOpacity);
+}
+
+void PlotsWidget::setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity)
+{
+    Row* row = rowFor(widget);
+    if (!row || (row->color == color && row->fillOpacity == fillOpacity))
+        return;
+    row->color = color.isValid() ? color : QColor();
+    row->fillOpacity = fillOpacity;
+    configureRow(*row);
+    updateCurves();
+    emit expressionsChanged();
+}
+
+bool PlotsWidget::drawsSomething(const Row& row)
+{
+    return !row.samples.isEmpty() || !row.areas.isEmpty() || !row.polygons.isEmpty();
+}
+
 void PlotsWidget::configureRow(Row& row)
 {
     const int number = row.style + 1;
     row.visible->setAccessibleName(tr("Show expression %1").arg(number));
     row.visible->setToolTip(tr("Show or hide this curve"));
+    row.swatch->setAccessibleName(tr("Color of expression %1").arg(number));
+    row.swatch->setToolTip(tr("Choose the color and fill opacity of this curve"));
     row.expression->setAccessibleName(tr("Expression %1").arg(number));
-    row.expression->setPlaceholderText(tr("Enter an expression in x"));
+    row.expression->setPlaceholderText(tr("Enter an expression in x, or an equation or inequality in x and y"));
     row.remove->setAccessibleName(tr("Remove expression %1").arg(number));
     row.remove->setToolTip(tr("Remove expression"));
+    if (QMenu* menu = row.swatch->menu()) {
+        const QList<QAction*> actions = menu->actions();
+        actions.at(0)->setText(tr("Color…"));
+        actions.at(1)->setText(tr("Default Color"));
+        if (QMenu* opacities = actions.at(2)->menu()) {
+            opacities->setTitle(tr("Fill Opacity"));
+            const QLocale locale;
+            for (QAction* action : opacities->actions())
+                action->setText(tr("%1%", "fill opacity").arg(locale.toString(action->data().toInt())));
+        }
+    }
 
     const QSize size(12, 12);
     const qreal scale = devicePixelRatioF();
@@ -757,9 +908,11 @@ void PlotsWidget::configureRow(Row& row)
     QPainter painter(&swatch);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(PlotCanvas::curvePen(row.style, m_canvas->palette()).color());
+    painter.setBrush(row.color.isValid() ? row.color : PlotCanvas::curvePen(row.style, m_canvas->palette()).color());
     painter.drawEllipse(QPointF(size.width() / 2.0, size.height() / 2.0), 6, 6);
-    row.swatch->setPixmap(swatch);
+    painter.end();
+    row.swatch->setIcon(QIcon(swatch));
+    row.swatch->setIconSize(size);
 }
 
 void PlotsWidget::fitExpressionList()
@@ -889,6 +1042,9 @@ QSizeF PlotsWidget::graphSize() const
 void PlotsWidget::scheduleSampling(int delayMs)
 {
     m_sampler.takeSamples();
+    m_implicitSampler.takeCurve();
+    m_implicitSampler.takeAreas();
+    m_implicitSampler.takePolygons();
     m_samplingRow = false;
     m_rowIndex = 0;
     m_roughPhase = true;
@@ -905,8 +1061,10 @@ void PlotsWidget::scheduleSampling(int delayMs)
 
 void PlotsWidget::clearSampleCaches()
 {
-    for (Row& row : m_expressions)
+    for (Row& row : m_expressions) {
         row.cache.clear();
+        row.pointCache.clear();
+    }
 }
 
 bool PlotsWidget::samplingPending() const
@@ -925,69 +1083,133 @@ bool PlotsWidget::beginSampling(Row& row)
             finishSampling(row, error);
         return false;
     };
-    if (m_roughPhase && !row.samples.isEmpty())
+    if (m_roughPhase && drawsSomething(row))
         return skip();
     const QString text = row.expression->text().trimmed();
     if (!row.visible->isChecked() || text.isEmpty() || Evaluator::isCommentOnlyExpression(text))
         return skip();
 
-    const QString expression = m_evaluator->autoFix(text, Evaluator::ImplicitFunctionArgument::Disabled);
-    const Tokens tokens = m_evaluator->scan(expression.section(MathDsl::CommentSep, 0, 0));
-    if (tokens.size() == 1 && tokens.at(0).isIdentifier()) {
-        const QString name = tokens.at(0).text();
-        if (!m_evaluator->hasVariable(name)
-            && (FunctionRepo::instance()->find(name) || m_evaluator->hasUserFunction(name))) {
-            return skip(tr("Enter a function argument, such as x."));
-        }
+    const PlotEquation equation = PlotEquation::parse(text, *m_evaluator);
+    switch (equation.error) {
+    case PlotEquation::Error::ManyRelations:
+        return skip(tr("Enter only one of =, <, <=, > and >=."));
+    case PlotEquation::Error::MissingSide:
+        return skip(tr("Enter an expression on both sides of the sign."));
+    case PlotEquation::Error::None:
+        break;
     }
-    if (std::any_of(tokens.cbegin(), tokens.cend(), [](const Token& token) {
-            return token.asOperator() == Token::Assignment;
-        })) {
-        return skip(tr("Enter an expression without an assignment."));
-    }
-    m_evaluator->setExpression(expression);
-    // Anchor samples to the X axis. A small pan changes which points are
-    // visible without moving the points or changing their distance to poles.
-    double step = PlotSampler::gridStepFor(m_samplingRange.width());
-    if (m_roughPhase)
-        step *= roughStepFactor;
     const PlotRange& range = m_samplingRange;
-    // The rough pass only previews the curve, so it skips extra samples
-    // where the curve bends. Poles and jumps still get them.
-    m_sampler.start({range.xMin, range.xMax, range.yMin, range.yMax,
-                     m_samplingSize.width(), m_samplingSize.height()},
-                    step, !m_roughPhase);
+    const PlotSampler::Viewport view{range.xMin, range.xMax, range.yMin, range.yMax,
+                                     m_samplingSize.width(), m_samplingSize.height()};
+    m_implicitRow = equation.kind == PlotEquation::Kind::Implicit;
+    m_strictRow = m_implicitRow && equation.strict();
+    if (m_implicitRow) {
+        const auto fix = [this](const QString& side) {
+            return m_evaluator->autoFix(side, Evaluator::ImplicitFunctionArgument::Disabled);
+        };
+        // Both coordinates are plot variables, also where the global user
+        // definitions have an x or a y.
+        setPlotVariable(xName(), 0);
+        setPlotVariable(yName(), 0);
+        // An inequality fills where F = lower - upper is negative, or not
+        // positive. An undefined F fills nothing, so the region keeps the
+        // domain of both sides.
+        m_evaluator->setExpression(PlotEquation::difference(fix(equation.lower()), fix(equation.upper())));
+        const ImplicitPlotSampler::Region region = !equation.inequality() ? ImplicitPlotSampler::Region::Zero
+            : equation.strict() ? ImplicitPlotSampler::Region::Negative
+                                : ImplicitPlotSampler::Region::NotPositive;
+        // The rough pass stops at bigger cells of the same grid, so the full
+        // pass reuses its values.
+        m_implicitSampler.start(view, m_roughPhase ? ImplicitPlotSampler::roughCellPx
+                                                   : ImplicitPlotSampler::fineCellPx, region);
+    } else {
+        restoreGlobalY();
+        const QString expression = m_evaluator->autoFix(equation.function,
+                                                        Evaluator::ImplicitFunctionArgument::Disabled);
+        const Tokens tokens = m_evaluator->scan(expression.section(MathDsl::CommentSep, 0, 0));
+        if (tokens.size() == 1 && tokens.at(0).isIdentifier()) {
+            const QString name = tokens.at(0).text();
+            if (!m_evaluator->hasVariable(name)
+                && (FunctionRepo::instance()->find(name) || m_evaluator->hasUserFunction(name))) {
+                return skip(tr("Enter a function argument, such as x."));
+            }
+        }
+        m_evaluator->setExpression(expression);
+        // Anchor samples to the X axis. A small pan changes which points are
+        // visible without moving the points or changing their distance to poles.
+        double step = PlotSampler::gridStepFor(m_samplingRange.width());
+        if (m_roughPhase)
+            step *= roughStepFactor;
+        // The rough pass only previews the curve, so it skips extra samples
+        // where the curve bends. Poles and jumps still get them.
+        m_sampler.start(view, step, !m_roughPhase);
+    }
     m_sampleError.clear();
     m_hasValue = false;
     m_samplingRow = true;
     // The time limit of a curve covers its rough pass too.
     m_sampleTimeNs = m_roughPhase ? 0 : std::exchange(row.roughTimeNs, 0);
+    m_passStartTimeNs = m_sampleTimeNs;
+    m_passEvaluations = 0;
+    m_scale = {};
     return true;
 }
 
-std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x)
+void PlotsWidget::setPlotVariable(const QString& name, double value)
+{
+    m_evaluator->setVariable(name, Quantity(HNumber(QByteArray::number(value, 'g', 17).constData())),
+                             Variable::BuiltIn);
+}
+
+void PlotsWidget::restoreGlobalY()
+{
+    // Functions of x see y as the global user definitions give it.
+    if (m_globalY) {
+        m_evaluator->setVariable(m_globalY->identifier(), m_globalY->value(), m_globalY->type(),
+                                 m_globalY->description());
+    } else if (m_evaluator->hasVariable(yName())) {
+        m_evaluator->unsetVariable(yName(), true);
+    }
+}
+
+std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::optional<double> y)
 {
     QElapsedTimer sampleTime;
     sampleTime.start();
-    m_evaluator->setVariable(QStringLiteral("x"),
-                             Quantity(HNumber(QByteArray::number(x, 'g', 17).constData())),
-                             Variable::BuiltIn);
+    setPlotVariable(xName(), x);
+    if (y)
+        setPlotVariable(yName(), *y);
     m_evaluator->setTimeLimit(QDeadlineTimer(sampleTimeLimitMs));
     const Quantity result = [this]() {
         const HMath::ScopedWorkingPrecision precision(samplePrecisionDigits);
         return m_evaluator->evalNoAssign();
     }();
     m_sampleTimeNs += sampleTime.nsecsElapsed();
-    if (m_evaluator->stoppedForTimeLimit() || m_sampleTimeNs / 1000000 >= curveTimeLimitMs)
+    const int timeLimitMs = m_implicitRow ? equationTimeLimitMs : curveTimeLimitMs;
+    if (m_evaluator->stoppedForTimeLimit() || m_sampleTimeNs / 1000000 >= timeLimitMs)
         return std::nullopt;
 
     const QString error = m_evaluator->error();
-    if (error.isEmpty()) {
+    if (error.isEmpty() && m_implicitRow) {
+        // Equations keep values past the range of a double, and tiny values
+        // stay nonzero, since only exact zeros solve them.
+        const ImplicitPlotSampler::WideValue wide = ImplicitPlotSampler::wideValueOf(result);
+        if (!std::isnan(wide.mantissa))
+            return CachedSample{wide.mantissa, {}, m_samplingPass, wide.exponent};
+    } else if (error.isEmpty()) {
         const double value = PlotSampler::valueOf(result);
         if (!std::isnan(value))
             return CachedSample{value, {}, m_samplingPass};
     }
     return CachedSample{std::numeric_limits<double>::quiet_NaN(), error, m_samplingPass};
+}
+
+void PlotsWidget::noteSample(const CachedSample& sample, bool inRange)
+{
+    if (std::isfinite(sample.y))
+        m_hasValue = m_hasValue || inRange;
+    else if (inRange && m_sampleError.isEmpty() && !sample.error.isEmpty())
+        m_sampleError = QTextDocumentFragment::fromHtml(sample.error).toPlainText();
 }
 
 std::optional<double> PlotsWidget::sampleAt(double x)
@@ -1008,13 +1230,35 @@ std::optional<double> PlotsWidget::sampleAt(double x)
     } else {
         sample->pass = m_samplingPass;
     }
-
-    const bool inRange = x >= m_samplingRange.xMin && x <= m_samplingRange.xMax;
-    if (std::isfinite(sample->y))
-        m_hasValue = m_hasValue || inRange;
-    else if (inRange && m_sampleError.isEmpty() && !sample->error.isEmpty())
-        m_sampleError = QTextDocumentFragment::fromHtml(sample->error).toPlainText();
+    noteSample(*sample, x >= m_samplingRange.xMin && x <= m_samplingRange.xMax);
     return sample->y;
+}
+
+std::optional<double> PlotsWidget::sampleAt(double x, double y)
+{
+    QHash<ImplicitPlotSampler::Point, CachedSample>& cache = m_expressions[m_rowIndex].pointCache;
+    const ImplicitPlotSampler::Point point{x, y};
+    auto sample = cache.find(point);
+    if (sample == cache.end()) {
+        const std::optional<CachedSample> value = evaluateAt(x, y);
+        if (!value)
+            return std::nullopt;
+        ++m_passEvaluations;
+        // Above the evaluations of one pass, as for functions.
+        const qsizetype maxCachedPoints
+            = 2 * ImplicitPlotSampler::maxEvaluations(m_samplingSize.width(), m_samplingSize.height());
+        if (cache.size() >= maxCachedPoints) {
+            cache.removeIf([pass = m_samplingPass](QHash<ImplicitPlotSampler::Point, CachedSample>::iterator entry) {
+                return entry->pass != pass;
+            });
+        }
+        sample = cache.insert(point, *value);
+    } else {
+        sample->pass = m_samplingPass;
+    }
+    noteSample(*sample, x >= m_samplingRange.xMin && x <= m_samplingRange.xMax
+                   && y >= m_samplingRange.yMin && y <= m_samplingRange.yMax);
+    return m_scale({sample->y, sample->exponent});
 }
 
 void PlotsWidget::sampleNextBatch()
@@ -1025,6 +1269,13 @@ void PlotsWidget::sampleNextBatch()
     ScopedEvaluationContext scopedContext(*Settings::instance());
     scopedContext.apply(m_evaluationState->context);
     const PlotSampler::Function function = [this](double x) { return sampleAt(x); };
+    const ImplicitPlotSampler::Function equation = [this](double x, double y) { return sampleAt(x, y); };
+    const auto step = [&]() {
+        if (!m_implicitRow)
+            return m_sampler.step(function);
+        limitEquationEvaluations();
+        return m_implicitSampler.step(equation);
+    };
     QElapsedTimer batch;
     batch.start();
     while (samplingPending() && batch.elapsed() < 8) {
@@ -1038,22 +1289,52 @@ void PlotsWidget::sampleNextBatch()
         if (!m_samplingRow && !beginSampling(row))
             continue;
 
-        const bool sampled = m_sampler.atEnd();
+        const bool sampled = m_implicitRow ? m_implicitSampler.atEnd() : m_sampler.atEnd();
         if (m_roughPhase) {
-            if (sampled || !m_sampler.step(function))
+            if (sampled || !step())
                 finishRoughSampling(row, sampled);
         } else if (sampled) {
             // Keep only the values this view used.
-            row.cache.removeIf([pass = m_samplingPass](QHash<double, CachedSample>::iterator entry) {
-                return entry->pass != pass;
-            });
-            const QString noValues = m_sampleError.isEmpty()
-                ? tr("No finite real values in this range.") : m_sampleError;
-            finishSampling(row, m_hasValue ? QString() : noValues);
-        } else if (!m_sampler.step(function)) {
+            const auto older = [pass = m_samplingPass](auto entry) { return entry->pass != pass; };
+            row.cache.removeIf(older);
+            row.pointCache.removeIf(older);
+            const bool found = !m_implicitSampler.curve().isEmpty() || !m_implicitSampler.areas().isEmpty()
+                || !m_implicitSampler.polygons().isEmpty();
+            if (!m_hasValue) {
+                finishSampling(row, m_sampleError.isEmpty() ? tr("No finite real values in this range.") : m_sampleError);
+            } else if (!m_implicitRow) {
+                finishSampling(row);
+            } else if (m_implicitSampler.incomplete()) {
+                // Out of evaluations, some parts may be missing.
+                if (found)
+                    finishSampling(row, tr("This equation takes too long to plot in full."), Shown::Found);
+                else
+                    finishSampling(row, tr("This expression takes too long to plot."));
+            } else if (m_implicitSampler.overflow()) {
+                // Values too large for a double hid some sign changes.
+                if (found)
+                    finishSampling(row, tr("Some values are too large to show all of the curve."), Shown::Found);
+                else
+                    finishSampling(row, tr("The values are too large to find solutions here."));
+            } else if (!found) {
+                // The samples can miss solutions between them, so this does
+                // not claim that there are none.
+                finishSampling(row, tr("No solution detected in the visible range."));
+            } else if (m_implicitSampler.limited()) {
+                finishSampling(row, tr("Drawn with less detail. Zoom in to see more."), Shown::Found);
+            } else {
+                finishSampling(row);
+            }
+        } else if (!step()) {
             // Start over next time, so the same view keeps the same result.
             row.cache.clear();
-            finishSampling(row, tr("This expression takes too long to plot."));
+            row.pointCache.clear();
+            // An equation keeps what it shows, from its rough pass or from
+            // the view before.
+            if (m_implicitRow && drawsSomething(row))
+                finishSampling(row, tr("This equation takes too long to plot in full."), Shown::Before);
+            else
+                finishSampling(row, tr("This expression takes too long to plot."));
         }
     }
 
@@ -1061,27 +1342,69 @@ void PlotsWidget::sampleNextBatch()
         m_samplingTimer.start(0);
 }
 
+void PlotsWidget::limitEquationEvaluations()
+{
+    // Plan the rest of the pass with the time its evaluations took so far,
+    // so that an equation that is slow to evaluate ends with bigger cells
+    // instead of at the time limit. Values reused from earlier passes cost
+    // almost nothing.
+    constexpr qsizetype minEvaluations = 128;
+    constexpr double timeShare = 0.8;
+    const qint64 spentNs = m_sampleTimeNs - m_passStartTimeNs;
+    if (m_passEvaluations < minEvaluations || spentNs <= 0)
+        return;
+    // Plan as if no later value came from the cache.
+    const double limitNs = 1e6 * (m_roughPhase ? equationTimeLimitMs / roughEquationTimeShare : equationTimeLimitMs);
+    const double remaining = timeShare * (limitNs - double(m_sampleTimeNs)) * double(m_passEvaluations) / double(spentNs);
+    m_implicitSampler.setEvaluationLimit(m_implicitSampler.evaluations() + qsizetype(qBound(0.0, remaining, 1e12)));
+}
+
 void PlotsWidget::finishSampling(Row& row, QString error)
 {
-    QVector<QPointF> samples = m_sampler.takeSamples();
-    if (error.isEmpty())
+    const Shown shown = error.isEmpty() ? Shown::Found : Shown::None;
+    finishSampling(row, std::move(error), shown);
+}
+
+void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
+{
+    QVector<QPointF> samples = m_implicitRow ? m_implicitSampler.takeCurve() : m_sampler.takeSamples();
+    QVector<QRectF> areas = m_implicitRow ? m_implicitSampler.takeAreas() : QVector<QRectF>();
+    QVector<QPolygonF> polygons = m_implicitRow ? m_implicitSampler.takePolygons() : QVector<QPolygonF>();
+    switch (shown) {
+    case Shown::Found:
         row.samples = std::move(samples);
-    else
+        row.areas = std::move(areas);
+        row.polygons = std::move(polygons);
+        row.contour = m_implicitRow;
+        row.dashed = m_strictRow;
+        break;
+    case Shown::Before:
+        break;
+    case Shown::None:
         row.samples.clear();
+        row.areas.clear();
+        row.polygons.clear();
+        break;
+    }
     m_samplingRow = false;
     ++m_rowIndex;
-    setRowError(row, std::move(error));
+    if (shown == Shown::None)
+        setRowMessage(row, std::move(message));
+    else
+        setRowMessage(row, {}, std::move(message));
     updateCurves();
 }
 
-void PlotsWidget::setRowError(Row& row, QString error)
+void PlotsWidget::setRowMessage(Row& row, QString error, QString note)
 {
-    if (row.error == error)
+    if (row.error == error && row.note == note)
         return;
     row.error = std::move(error);
-    row.expression->setAccessibleDescription(row.error);
-    row.expression->setToolTip(row.error.isEmpty() ? QString() :
-                               QStringLiteral("<qt>%1</qt>").arg(row.error.toHtmlEscaped()));
+    row.note = std::move(note);
+    const QString& message = row.error.isEmpty() ? row.note : row.error;
+    row.expression->setAccessibleDescription(message);
+    row.expression->setToolTip(message.isEmpty() ? QString() :
+                               QStringLiteral("<qt>%1</qt>").arg(message.toHtmlEscaped()));
     updateErrorMessage();
 }
 
@@ -1132,15 +1455,24 @@ bool PlotsWidget::roughSamplesMatchFinerGrid()
 
 void PlotsWidget::finishRoughSampling(Row& row, bool completed)
 {
-    if (completed && m_hasValue && roughSamplesMatchFinerGrid()) {
+    // The rough pass of an equation uses the grid of the full pass, so it
+    // only lacks detail.
+    if (completed && m_hasValue && (m_implicitRow || roughSamplesMatchFinerGrid())) {
         // The full pass reaches these values too, so an earlier error is out
         // of date. Only its time limit can still stop it.
-        row.samples = m_sampler.takeSamples();
-        setRowError(row, {});
+        row.samples = m_implicitRow ? m_implicitSampler.takeCurve() : m_sampler.takeSamples();
+        row.areas = m_implicitRow ? m_implicitSampler.takeAreas() : QVector<QRectF>();
+        row.polygons = m_implicitRow ? m_implicitSampler.takePolygons() : QVector<QPolygonF>();
+        row.contour = m_implicitRow;
+        row.dashed = m_strictRow;
+        setRowMessage(row, {});
         updateCurves();
     }
     row.roughTimeNs = m_sampleTimeNs;
     m_sampler.takeSamples();
+    m_implicitSampler.takeCurve();
+    m_implicitSampler.takeAreas();
+    m_implicitSampler.takePolygons();
     m_samplingRow = false;
     ++m_rowIndex;
 }
@@ -1159,15 +1491,21 @@ void PlotsWidget::selectCurve(QWidget* focus)
 
 void PlotsWidget::updateErrorMessage()
 {
-    const Row* messageRow = nullptr;
-    for (const Row& row : std::as_const(m_expressions)) {
-        if (row.error.isEmpty())
-            continue;
-        if (!messageRow || row.style == m_selectedStyle)
-            messageRow = &row;
+    // Errors come before notes, and the selected row before the others.
+    QString message;
+    for (QString Row::*field : {&Row::error, &Row::note}) {
+        const Row* messageRow = nullptr;
+        for (const Row& row : std::as_const(m_expressions)) {
+            if ((row.*field).isEmpty())
+                continue;
+            if (!messageRow || row.style == m_selectedStyle)
+                messageRow = &row;
+        }
+        if (messageRow) {
+            message = messageRow->*field;
+            break;
+        }
     }
-
-    const QString message = messageRow ? messageRow->error : QString();
     if (m_errorMessage->text() != message) {
         m_errorMessage->setText(message);
         m_errorMessage->setToolTip(message.isEmpty() ? QString() :
@@ -1179,8 +1517,10 @@ void PlotsWidget::updateCurves()
 {
     QVector<PlotCanvas::Curve> curves;
     for (const Row& row : std::as_const(m_expressions)) {
-        if (row.visible->isChecked() && !row.samples.isEmpty())
-            curves.append({row.style, row.samples});
+        if (row.visible->isChecked() && drawsSomething(row)) {
+            curves.append({row.style, row.samples, row.contour, row.areas, row.polygons, row.color, row.fillOpacity,
+                           row.dashed});
+        }
     }
     m_canvas->setCurves(std::move(curves), m_selectedStyle);
 }

@@ -9,6 +9,8 @@
 
 #include <QPen>
 #include <QPointF>
+#include <QPolygonF>
+#include <QRectF>
 #include <QTimer>
 #include <QVector>
 #include <QWidget>
@@ -40,12 +42,33 @@ class PlotCanvas : public QWidget {
 public:
     explicit PlotCanvas(QWidget* parent);
 
+    // Areas show the curves and the grid through them.
+    static constexpr double defaultFillOpacity = 0.3;
+
     struct Curve {
         int style;
+        // For a graph, points with growing X, with a NaN Y between parts that
+        // must not be joined. For a contour, polylines in any direction, each
+        // followed by a point with NaN coordinates. A contour polyline with a
+        // single point draws a dot.
         QVector<QPointF> samples;
+        bool contour = false;
+        // Rectangles and polygons in plot coordinates, filled with the curve
+        // color at the fill opacity, where a relation holds: an equation such
+        // as 0 = 0, or an inequality such as y < sin(x).
+        QVector<QRectF> areas;
+        QVector<QPolygonF> polygons;
+        // The color of the curve, or the color of its style if not valid.
+        QColor color = {};
+        double fillOpacity = defaultFillOpacity;
+        // A boundary that is not part of the region, as of y < sin(x), is
+        // dashed, and its single points are open.
+        bool dashed = false;
     };
 
     static QPen curvePen(int style, const QPalette& palette);
+    // The pen of a curve, in its own color if it has one.
+    static QPen curvePen(const Curve& curve, const QPalette& palette);
     PlotRange range() const { return m_range; }
     QRectF graphRect() const;
     void setRange(const PlotRange& range);

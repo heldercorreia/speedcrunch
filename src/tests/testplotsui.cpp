@@ -17,7 +17,12 @@
 #include <QScrollArea>
 #include <QHelpEvent>
 #include <QWheelEvent>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMenu>
 #include <QSet>
+#include <QSignalSpy>
+#include <QToolButton>
 
 #include <algorithm>
 #include <cmath>
@@ -54,14 +59,14 @@ bool plotHasCurveAt(PlotCanvas* canvas, double y)
     return false;
 }
 
-bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, double y)
+bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, double y, int style = 0)
 {
     const QRectF graph = canvas->graphRect();
     const PlotRange range = canvas->range();
     const double scale = image.devicePixelRatio();
     const QPoint point(qRound((graph.left() + (x - range.xMin) / range.width() * graph.width()) * scale),
                        qRound((graph.bottom() - (y - range.yMin) / range.height() * graph.height()) * scale));
-    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor pen = PlotCanvas::curvePen(style, canvas->palette()).color();
     for (int dy = -2; dy <= 2; ++dy) {
         for (int dx = -3; dx <= 3; ++dx) {
             const QColor pixel = image.pixelColor(point + QPoint(dx, dy));
@@ -74,9 +79,79 @@ bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, do
     return false;
 }
 
+// How far the pixel at a point of the plot lies from the background toward
+// the fill of an area, from 0 for none to 1 for the full fill.
+double plotImageFillAt(PlotCanvas* canvas, const QImage& image, double x, double y, int dxPixels = 0)
+{
+    const QRectF graph = canvas->graphRect();
+    const PlotRange range = canvas->range();
+    const double scale = image.devicePixelRatio();
+    const QPoint point(qRound((graph.left() + (x - range.xMin) / range.width() * graph.width()) * scale) + dxPixels,
+                       qRound((graph.bottom() - (y - range.yMin) / range.height() * graph.height()) * scale));
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor pixel = image.pixelColor(point);
+    const auto distance = [](const QColor& a, const QColor& b) {
+        return qAbs(a.red() - b.red()) + qAbs(a.green() - b.green()) + qAbs(a.blue() - b.blue());
+    };
+    // The canvas fills areas with the pen color at 30 percent.
+    const QColor fill = QColor::fromRgbF(0.7 * base.redF() + 0.3 * pen.redF(), 0.7 * base.greenF() + 0.3 * pen.greenF(),
+                                         0.7 * base.blueF() + 0.3 * pen.blueF());
+    return double(distance(pixel, base)) / qMax(1, distance(fill, base));
+}
+
+// The pixel of the image at a point of the plot.
+QColor plotImageColorAt(PlotCanvas* canvas, const QImage& image, double x, double y)
+{
+    const QRectF graph = canvas->graphRect();
+    const PlotRange range = canvas->range();
+    const double scale = image.devicePixelRatio();
+    return image.pixelColor(qRound((graph.left() + (x - range.xMin) / range.width() * graph.width()) * scale),
+                            qRound((graph.bottom() - (y - range.yMin) / range.height() * graph.height()) * scale));
+}
+
+bool colorsMatch(const QColor& a, const QColor& b, int tolerance = 40)
+{
+    return qAbs(a.red() - b.red()) + qAbs(a.green() - b.green()) + qAbs(a.blue() - b.blue()) < tolerance;
+}
+
+// A color drawn over the background at an opacity.
+QColor blended(const QColor& background, const QColor& color, double opacity)
+{
+    return QColor::fromRgbF((1 - opacity) * background.redF() + opacity * color.redF(),
+                            (1 - opacity) * background.greenF() + opacity * color.greenF(),
+                            (1 - opacity) * background.blueF() + opacity * color.blueF());
+}
+
+// The share of points along x = constant, from yFrom to yTo, where the
+// pixel has the color.
+double plotImageShareAlongX(PlotCanvas* canvas, const QImage& image, double x, double yFrom, double yTo,
+                            const QColor& color)
+{
+    int matching = 0;
+    constexpr int points = 200;
+    for (int k = 0; k < points; ++k)
+        matching += colorsMatch(plotImageColorAt(canvas, image, x, yFrom + (yTo - yFrom) * k / (points - 1)), color, 60);
+    return double(matching) / points;
+}
+
 bool plotHasCurveNear(PlotCanvas* canvas, double x, double y)
 {
     return plotImageHasCurveNear(canvas, canvas->grab().toImage(), x, y);
+}
+
+QJsonArray plotRows(const QStringList& expressions)
+{
+    QJsonArray rows;
+    for (const QString& expression : expressions)
+        rows.append(QJsonObject{{QStringLiteral("expression"), expression}, {QStringLiteral("visible"), true}});
+    return rows;
+}
+
+QJsonObject plotView(double xMin, double xMax, double yMin, double yMax)
+{
+    return {{QStringLiteral("range"), QJsonObject{{QStringLiteral("xMin"), xMin}, {QStringLiteral("xMax"), xMax},
+                                                  {QStringLiteral("yMin"), yMin}, {QStringLiteral("yMax"), yMax}}}};
 }
 
 } // namespace
@@ -97,6 +172,21 @@ private slots:
     void plots_draw_jumps_without_vertical_lines();
     void plots_extend_pole_branches_to_the_edges();
     void plots_clip_steep_lines_at_the_edges();
+    void plots_draw_contours_in_any_direction();
+    void plots_draw_equations_in_x_and_y();
+    void plots_draw_equations_without_false_lines();
+    void plots_keep_axis_scales_for_equations();
+    void plots_explain_equations_without_points();
+    void plots_fill_areas_where_equations_always_hold();
+    void plots_finish_slow_equations_with_bigger_cells();
+    void plots_note_when_equations_show_less_detail();
+    void plots_fill_inequalities_with_dashed_or_solid_boundaries();
+    void plots_fill_inequalities_only_where_defined();
+    void plots_draw_several_inequalities();
+    void plots_set_curve_color_and_fill_opacity();
+    void plots_show_only_smooth_boundaries_at_no_opacity();
+    void plots_keep_curve_colors_between_launches();
+    void plots_keep_global_y_for_functions();
     void plots_reuse_samples_only_for_the_same_settings();
     void plots_preview_only_curves_the_rough_grid_follows();
     void plots_show_focus_frame_only_for_keyboard_focus();
@@ -665,6 +755,719 @@ void TestPlotsUi::plots_clip_steep_lines_at_the_edges()
     canvas.setCurves({{0, {QPointF(-9, 9), QPointF(9, -std::numeric_limits<double>::max())}}}, -1);
     QVERIFY(plotHasCurveNear(&canvas, -9, -9));
     QVERIFY(!plotHasCurveNear(&canvas, -8.5, -9));
+}
+
+void TestPlotsUi::plots_draw_contours_in_any_direction()
+{
+    MainWindowStateGuard guard;
+    PlotCanvas canvas(nullptr);
+    canvas.resize(640, 480);
+    canvas.setRange({-10, 10, -10, 10});
+    const double gap = std::numeric_limits<double>::quiet_NaN();
+    // A vertical line, a dot, and a closed square that goes back to the left.
+    canvas.setCurves({{0,
+                       {QPointF(2, -5), QPointF(2, 5), QPointF(gap, gap), QPointF(-3, 4), QPointF(gap, gap),
+                        QPointF(-8, -8), QPointF(-4, -8), QPointF(-4, -4), QPointF(-8, -4), QPointF(-8, -8),
+                        QPointF(gap, gap)},
+                       true}},
+                     -1);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    const QImage image = canvas.grab().toImage();
+    QVERIFY(plotImageHasCurveNear(&canvas, image, 2, 0));
+    QVERIFY(plotImageHasCurveNear(&canvas, image, 2, 4.5));
+    QVERIFY(plotImageHasCurveNear(&canvas, image, -3, 4));
+    QVERIFY(!plotImageHasCurveNear(&canvas, image, -3, 3));
+    QVERIFY(plotImageHasCurveNear(&canvas, image, -6, -4));
+    QVERIFY(plotImageHasCurveNear(&canvas, image, -8, -6));
+    QVERIFY(!plotImageHasCurveNear(&canvas, image, -6, -6));
+    // The polylines stay apart.
+    QVERIFY(!plotImageHasCurveNear(&canvas, image, 0, 0));
+    QVERIFY(!plotImageHasCurveNear(&canvas, image, -0.5, 4.5));
+}
+
+void TestPlotsUi::plots_draw_equations_in_x_and_y()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("x^2 + y^2 = 1"), QStringLiteral("x = 3"),
+                                 QStringLiteral("x * y = 1")}),
+                       plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    // The fields take functions and equations alike, without a label.
+    for (const QLabel* label : plots.findChildren<QLabel*>())
+        QVERIFY2(!label->text().contains(MathDsl::Equals), qPrintable(label->text()));
+
+    const double d = std::sqrt(0.5);
+    const auto drawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        // A closed curve with two values of y for each x.
+        return plotImageHasCurveNear(canvas, image, 1, 0) && plotImageHasCurveNear(canvas, image, 0, 1)
+            && plotImageHasCurveNear(canvas, image, -1, 0) && plotImageHasCurveNear(canvas, image, 0, -1)
+            && plotImageHasCurveNear(canvas, image, d, d) && plotImageHasCurveNear(canvas, image, -d, -d)
+            // A vertical line.
+            && plotImageHasCurveNear(canvas, image, 3, -3.5, 1) && plotImageHasCurveNear(canvas, image, 3, 0, 1)
+            && plotImageHasCurveNear(canvas, image, 3, 3.5, 1)
+            // Two branches.
+            && plotImageHasCurveNear(canvas, image, 2, 0.5, 2) && plotImageHasCurveNear(canvas, image, 0.5, 2, 2)
+            && plotImageHasCurveNear(canvas, image, -2, -0.5, 2) && plotImageHasCurveNear(canvas, image, -0.5, -2, 2);
+    };
+    QTRY_VERIFY(drawn());
+    // Wait for the full pass, which replaces the preview.
+    QTest::qWait(750);
+    QVERIFY(drawn());
+    const QImage image = canvas->grab().toImage();
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 0, 0));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 0.5, 0));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 2.5, 0, 1));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 1, -1, 2));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, -1, 1, 2));
+    for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
+        QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+}
+
+void TestPlotsUi::plots_draw_equations_without_false_lines()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    // F changes sign at the poles of tan without a zero there.
+    plots.restoreState(plotRows({QStringLiteral("tan(x) - y = 0")}), plotView(-1, 4, -10, 10));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && input);
+    const auto hasCurveNear = [canvas](double x, double y) { return plotHasCurveNear(canvas, x, y); };
+    const double pi = std::acos(-1.0);
+
+    const auto branches = [&]() {
+        return hasCurveNear(pi / 2 - std::atan(1 / 9.0), 9) && hasCurveNear(pi / 2 + std::atan(1 / 9.0), -9)
+            && hasCurveNear(0, 0) && hasCurveNear(pi, 0);
+    };
+    QTRY_VERIFY(branches());
+    QTest::qWait(750);
+    QVERIFY(branches());
+    QVERIFY(!hasCurveNear(pi / 2, 0));
+    QVERIFY(!hasCurveNear(pi / 2, 5));
+    QVERIFY(!hasCurveNear(pi / 2, -5));
+
+    // Jumps of F along whole values of x.
+    canvas->setRange({-0.75, 3.25, -1.5, 4.5});
+    input->setText(QStringLiteral("floor(x) - y = 0"));
+    const auto steps = [&]() { return hasCurveNear(0.5, 0) && hasCurveNear(1.5, 1) && hasCurveNear(2.5, 2); };
+    QTRY_VERIFY(steps());
+    QTest::qWait(750);
+    QVERIFY(steps());
+    QVERIFY(!hasCurveNear(1, 0.5));
+    QVERIFY(!hasCurveNear(2, 1.5));
+
+    // A curve that crosses itself.
+    canvas->setRange({-2, 2, -2, 2});
+    input->setText(QStringLiteral("x^2 = y^2"));
+    const auto crossing = [&]() {
+        return hasCurveNear(0, 0) && hasCurveNear(1, 1) && hasCurveNear(-1, 1) && hasCurveNear(1, -1)
+            && hasCurveNear(-1, -1);
+    };
+    QTRY_VERIFY(crossing());
+    QTest::qWait(750);
+    QVERIFY(crossing());
+    QVERIFY(!hasCurveNear(1, 0));
+    QVERIFY(!hasCurveNear(0, 1));
+
+    // Zeros without a sign change.
+    input->setText(QStringLiteral("(x^2 + y^2 - 1)^2 = 0"));
+    const auto circle = [&]() {
+        return hasCurveNear(1, 0) && hasCurveNear(0, 1) && hasCurveNear(-1, 0) && hasCurveNear(0, -1);
+    };
+    QTRY_VERIFY(circle());
+    QTest::qWait(750);
+    QVERIFY(circle());
+    QVERIFY(!hasCurveNear(0, 0));
+    QVERIFY(input->accessibleDescription().isEmpty());
+}
+
+void TestPlotsUi::plots_keep_axis_scales_for_equations()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("x^2 / 9 + y^2 / 4 = 1")}), plotView(-4, 4, -2.5, 2.5));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const auto ellipse = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return plotImageHasCurveNear(canvas, image, 3, 0) && plotImageHasCurveNear(canvas, image, -3, 0)
+            && plotImageHasCurveNear(canvas, image, 0, 2) && plotImageHasCurveNear(canvas, image, 0, -2)
+            && plotImageHasCurveNear(canvas, image, 1.5, std::sqrt(3.0));
+    };
+    QTRY_VERIFY(ellipse());
+    QTest::qWait(750);
+    QVERIFY(ellipse());
+    QVERIFY(!plotHasCurveNear(canvas, 1.5, 1));
+    QVERIFY(!plotHasCurveNear(canvas, 2, 2));
+
+    // The same equation in a view with the other scale.
+    canvas->setRange({-8, 8, -2.1, 2.1});
+    QTRY_VERIFY(plotHasCurveNear(canvas, 0, 2) && plotHasCurveNear(canvas, 3, 0));
+    QTest::qWait(750);
+    QVERIFY(plotHasCurveNear(canvas, 0, 2) && plotHasCurveNear(canvas, 3, 0) && plotHasCurveNear(canvas, -3, 0));
+    QVERIFY(!plotHasCurveNear(canvas, 0, 1));
+}
+
+void TestPlotsUi::plots_explain_equations_without_points()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* error = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && error);
+    canvas->setRange({-4, 4, -4, 4});
+    const QImage empty = canvas->grab().toImage();
+
+    const QList<std::pair<QString, QString>> messages{
+        {QStringLiteral("x^2 + y^2 = -1"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("1 = 0"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("1/x = 0"), QStringLiteral("No solution detected in the visible range.")},
+        // Small values are not zero.
+        {QStringLiteral("1e-30 = 0"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("x^2 + y^2 + 1e-30 = 0"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("exp(-1000) = 0"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("x = y = 1"), QStringLiteral("Enter only one of =, <, <=, > and >=.")},
+        {QStringLiteral("0 < x < 1"), QStringLiteral("Enter only one of =, <, <=, > and >=.")},
+        {QStringLiteral("x^2 + y^2 ="), QStringLiteral("Enter an expression on both sides of the sign.")},
+        {QStringLiteral(">= y"), QStringLiteral("Enter an expression on both sides of the sign.")},
+        {QStringLiteral("x^2 + y^2 < 0"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("x^2 + z^2 = 1"), QStringLiteral("unknown")},
+    };
+    for (const auto& [expression, message] : messages) {
+        input->setText(expression);
+        QTRY_VERIFY2(error->text().contains(message), qPrintable(expression + QStringLiteral(" → ") + error->text()));
+        QCOMPARE(input->accessibleDescription(), error->text());
+        QCOMPARE(canvas->grab().toImage(), empty);
+    }
+
+    // With y alone on one side, the equation is a function of x.
+    input->setText(QStringLiteral("y = x^2 - 1"));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 0, -1) && plotHasCurveNear(canvas, 1.5, 1.25));
+    QVERIFY(error->text().isEmpty());
+    input->setText(QStringLiteral("sin(x) = y"));
+    QTRY_VERIFY(plotHasCurveNear(canvas, std::acos(-1.0) / 2, 1));
+    QVERIFY(error->text().isEmpty());
+}
+
+void TestPlotsUi::plots_fill_areas_where_equations_always_hold()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* error = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && error);
+    canvas->setRange({-4, 4, -4, 4});
+    const auto filled = [&](const QImage& image, double x, double y) {
+        return qAbs(plotImageFillAt(canvas, image, x, y) - 1) < 0.25;
+    };
+
+    // Every point solves 0 = 0.
+    input->setText(QStringLiteral("0 = 0"));
+    QTRY_VERIFY(filled(canvas->grab().toImage(), 2.37, 1.53));
+    QImage image = canvas->grab().toImage();
+    for (const QPointF& point : {QPointF(-2.63, -1.47), QPointF(1.29, -3.13), QPointF(-3.31, 2.71)})
+        QVERIFY2(filled(image, point.x(), point.y()), qPrintable(QStringLiteral("%1, %2").arg(point.x()).arg(point.y())));
+    QVERIFY(error->text().isEmpty());
+
+    // Every point except those where x = 0.5, which have no value.
+    input->setText(QStringLiteral("(x - 0.5)/(x - 0.5) = 1"));
+    const auto drawn = [&](const QImage& image) {
+        return filled(image, 0.13, 2.37) && filled(image, 0.87, 2.37) && filled(image, -2.63, -1.47)
+            && filled(image, 2.29, -3.13);
+    };
+    QTRY_VERIFY(drawn(canvas->grab().toImage()));
+    // Wait for the full pass, which replaces the preview.
+    QTest::qWait(750);
+    image = canvas->grab().toImage();
+    QVERIFY(drawn(image));
+    QVERIFY(error->text().isEmpty());
+    // A thin gap stays empty along x = 0.5.
+    const int reach = int(std::ceil(image.devicePixelRatio()));
+    for (double y : {-2.63, 1.47, 3.13}) {
+        double lowest = 1;
+        for (int dx = -reach; dx <= reach; ++dx)
+            lowest = qMin(lowest, plotImageFillAt(canvas, image, 0.5, y, dx));
+        QVERIFY2(lowest < 0.5, qPrintable(QStringLiteral("%1 at y = %2").arg(lowest).arg(y)));
+    }
+}
+
+void TestPlotsUi::plots_finish_slow_equations_with_bigger_cells()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(420, 440);
+    // Each value takes a fraction of a millisecond, so cells of a pixel
+    // would take much longer than the time limit of the pass.
+    QString slow;
+    for (int k = 0; k < 40; ++k)
+        slow += QStringLiteral(" + erf(x + %1)").arg(k);
+    plots.restoreState(plotRows({QStringLiteral("sin(3x) + sin(3y) = 0 * (0") + slow + QStringLiteral(")")}),
+                       plotView(-10, 10, -10, 10));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* error = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && error);
+    // Lines y = -x + 2 pi k / 3 and y = x + pi / 3 + 2 pi k / 3.
+    const double third = std::acos(-1.0) / 3;
+    const auto drawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return plotImageHasCurveNear(canvas, image, 1, -1) && plotImageHasCurveNear(canvas, image, -3, 3 + 2 * third)
+            && plotImageHasCurveNear(canvas, image, 2, 2 + third) && plotImageHasCurveNear(canvas, image, -4, -4 + 3 * third);
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(), 10000);
+    // The full pass ends within its time limit of 4 seconds, with bigger
+    // cells and a note instead of an error.
+    QTest::qWait(5000);
+    QVERIFY(drawn());
+    QCOMPARE(error->text(), QStringLiteral("Drawn with less detail. Zoom in to see more."));
+}
+
+void TestPlotsUi::plots_note_when_equations_show_less_detail()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("sin(x) + sin(y) = 0")}), plotView(-100, 100, -100, 100));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && message && input);
+    const QString note = QStringLiteral("Drawn with less detail. Zoom in to see more.");
+    // So many crossings that the cells cannot get as small as a pixel. The
+    // curve shows, with a note.
+    QTRY_COMPARE(message->text(), note);
+    QCOMPARE(input->accessibleDescription(), note);
+    // A point of the line y = -x.
+    QVERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 20.3, -20.3));
+
+    // An error in another row comes first.
+    auto* add = plots.findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
+    QVERIFY(add);
+    add->click();
+    QLineEdit* second = nullptr;
+    for (QLineEdit* field : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"))) {
+        if (field != input)
+            second = field;
+    }
+    QVERIFY(second);
+    second->setText(QStringLiteral("x = y = 1"));
+    QTRY_COMPARE(message->text(), QStringLiteral("Enter only one of =, <, <=, > and >=."));
+    second->clear();
+    QTRY_COMPARE(message->text(), note);
+
+    // A closer view has cells of a pixel and no note.
+    canvas->setRange({-10, 10, -10, 10});
+    QTRY_VERIFY(message->text().isEmpty());
+    QVERIFY(input->accessibleDescription().isEmpty());
+}
+
+void TestPlotsUi::plots_fill_inequalities_with_dashed_or_solid_boundaries()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("x < 1")}), plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
+    const auto filled = [&](const QImage& image) {
+        return colorsMatch(plotImageColorAt(canvas, image, -2.37, 1.31), fill)
+            && colorsMatch(plotImageColorAt(canvas, image, 0.63, -2.71), fill)
+            && colorsMatch(plotImageColorAt(canvas, image, 2.37, 1.31), base)
+            && colorsMatch(plotImageColorAt(canvas, image, 1.37, -2.71), base);
+    };
+    // The region of a strict inequality has a dashed boundary, which is not
+    // part of it.
+    QTRY_VERIFY(filled(canvas->grab().toImage()));
+    QTest::qWait(750);
+    QImage image = canvas->grab().toImage();
+    QVERIFY(filled(image));
+    const double dashed = plotImageShareAlongX(canvas, image, 1, -3.3, 3.3, pen);
+    QVERIFY2(dashed > 0.3 && dashed < 0.8, qPrintable(QString::number(dashed)));
+    QVERIFY(message->text().isEmpty());
+
+    // An inclusive inequality has a solid boundary.
+    input->setText(QStringLiteral("x <= 1"));
+    QTRY_VERIFY(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, pen) > 0.9);
+    QVERIFY(filled(canvas->grab().toImage()));
+
+    // Greater than fills the other side.
+    input->setText(QStringLiteral("1 > x"));
+    QTRY_VERIFY(filled(canvas->grab().toImage()));
+    input->setText(QStringLiteral("x >= 1"));
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 2.37, 1.31), fill));
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), base));
+
+    // A point left out of a region is an open circle, and a point that is
+    // all of the region is a dot.
+    input->setText(QStringLiteral("x^2 + y^2 > 0"));
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), fill));
+    QTest::qWait(750);
+    image = canvas->grab().toImage();
+    // The ring has a radius of 3 pixels.
+    const double unitsPerPixel = canvas->range().width() / canvas->graphRect().width();
+    int ring = 0;
+    for (int angle = 0; angle < 360; angle += 15) {
+        const double radians = angle * std::acos(-1.0) / 180;
+        ring += colorsMatch(plotImageColorAt(canvas, image, 3 * unitsPerPixel * std::cos(radians),
+                                             3 * unitsPerPixel * std::sin(radians)), pen, 120);
+    }
+    QVERIFY2(ring >= 8, qPrintable(QString::number(ring)));
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0, 0), base));
+    input->setText(QStringLiteral("x^2 + y^2 <= 0"));
+    QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 0, 0));
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), base));
+}
+
+void TestPlotsUi::plots_fill_inequalities_only_where_defined()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("y < sqrt(x)")}), plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && input);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor fill = blended(base, PlotCanvas::curvePen(0, canvas->palette()).color(), PlotCanvas::defaultFillOpacity);
+    // sqrt(x) has no value left of the Y axis, so neither has the region.
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 2.37, -2.13), fill));
+    QTest::qWait(750);
+    QImage image = canvas->grab().toImage();
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0.13, -0.53), fill));
+    for (const QPointF& point : {QPointF(-2.37, -2.13), QPointF(-0.13, -3.53), QPointF(-3.21, 1.13)})
+        QVERIFY2(colorsMatch(plotImageColorAt(canvas, image, point.x(), point.y()), base), qPrintable(QString::number(point.x())));
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 2.37, 2.13), base));
+
+    // Across a pole, the regions on both sides end at it, without a line.
+    input->setText(QStringLiteral("y > 1/x"));
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0.21, 3.71), base));
+    QTest::qWait(750);
+    image = canvas->grab().toImage();
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -0.07, 3.71), fill));
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0.07, -3.71), base));
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -0.07, -3.71), fill));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 0, -0.5));
+}
+
+void TestPlotsUi::plots_draw_several_inequalities()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("x < 1"), QStringLiteral("y < 1")}), plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor first = blended(base, PlotCanvas::curvePen(0, canvas->palette()).color(), PlotCanvas::defaultFillOpacity);
+    const QColor second = blended(base, PlotCanvas::curvePen(1, canvas->palette()).color(), PlotCanvas::defaultFillOpacity);
+    const QColor both = blended(first, PlotCanvas::curvePen(1, canvas->palette()).color(), PlotCanvas::defaultFillOpacity);
+    // Each region has its own color, and both show where they overlap.
+    const auto drawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return colorsMatch(plotImageColorAt(canvas, image, -2.37, 2.31), first)
+            && colorsMatch(plotImageColorAt(canvas, image, 2.37, -2.31), second)
+            && colorsMatch(plotImageColorAt(canvas, image, -2.37, -2.31), both)
+            && colorsMatch(plotImageColorAt(canvas, image, 2.37, 2.31), base);
+    };
+    QTRY_VERIFY(drawn());
+
+    // Colors and opacities of their own blend the same way.
+    const QColor red(255, 0, 0);
+    const QColor blue(0, 0, 255);
+    QJsonArray rows{QJsonObject{{QStringLiteral("expression"), QStringLiteral("x < 1")},
+                                {QStringLiteral("visible"), true},
+                                {QStringLiteral("color"), red.name()},
+                                {QStringLiteral("fillOpacity"), 0.5}},
+                    QJsonObject{{QStringLiteral("expression"), QStringLiteral("y < 1")},
+                                {QStringLiteral("visible"), true},
+                                {QStringLiteral("color"), blue.name()},
+                                {QStringLiteral("fillOpacity"), 0.2}}};
+    plots.restoreState(rows, plotView(-4, 4, -4, 4));
+    const auto colored = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return colorsMatch(plotImageColorAt(canvas, image, -2.37, 2.31), blended(base, red, 0.5))
+            && colorsMatch(plotImageColorAt(canvas, image, 2.37, -2.31), blended(base, blue, 0.2))
+            && colorsMatch(plotImageColorAt(canvas, image, -2.37, -2.31), blended(blended(base, red, 0.5), blue, 0.2))
+            && colorsMatch(plotImageColorAt(canvas, image, 2.37, 2.31), base);
+    };
+    QTRY_VERIFY(colored());
+}
+
+void TestPlotsUi::plots_set_curve_color_and_fill_opacity()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    QJsonArray rows{QJsonObject{{QStringLiteral("expression"), QStringLiteral("x <= 1")},
+                                {QStringLiteral("visible"), true},
+                                {QStringLiteral("color"), QStringLiteral("#ff0000")},
+                                {QStringLiteral("fillOpacity"), 0.6}}};
+    plots.restoreState(rows, plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* swatch = plots.findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+    QVERIFY(canvas && swatch && swatch->menu());
+    QCOMPARE(swatch->accessibleName(), QStringLiteral("Color of expression 1"));
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor red(255, 0, 0);
+    // The saved color and opacity, for the boundary and the region.
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), blended(base, red, 0.6)));
+    QVERIFY(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, red) > 0.9);
+
+    QMenu* menu = swatch->menu();
+    auto* defaultColor = menu->findChild<QAction*>(QStringLiteral("plotDefaultColor"));
+    auto* opacities = menu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
+    QVERIFY(defaultColor && opacities);
+    emit menu->aboutToShow();
+    QVERIFY(defaultColor->isEnabled());
+    QAction* sixty = nullptr;
+    QAction* twenty = nullptr;
+    for (QAction* action : opacities->actions()) {
+        if (action->data().toInt() == 20)
+            twenty = action;
+        if (action->isChecked())
+            sixty = action;
+    }
+    // 60 percent is no choice of the menu, so none is checked.
+    QVERIFY(twenty && !sixty);
+    QCOMPARE(twenty->text(), QStringLiteral("20%"));
+
+    QSignalSpy changed(&plots, &PlotsWidget::expressionsChanged);
+    twenty->trigger();
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), blended(base, red, 0.2)));
+
+    // The default color of the style comes back, and is not saved.
+    defaultColor->trigger();
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), blended(base, pen, 0.2)));
+    QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("color")));
+    emit menu->aboutToShow();
+    QVERIFY(!defaultColor->isEnabled());
+    QVERIFY(twenty->isChecked());
+
+    // The default opacity is not saved either.
+    for (QAction* action : opacities->actions()) {
+        if (action->data().toInt() == 30)
+            action->trigger();
+    }
+    QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("fillOpacity")));
+}
+
+void TestPlotsUi::plots_show_only_smooth_boundaries_at_no_opacity()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(QJsonArray{QJsonObject{{QStringLiteral("expression"), QStringLiteral("y <= x / 3")},
+                                              {QStringLiteral("visible"), true},
+                                              {QStringLiteral("fillOpacity"), 0.0}}},
+                       plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* swatch = plots.findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+    QVERIFY(canvas && swatch);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    // The boundary shows, and the region below it has no fill.
+    QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 1.5, 0.5));
+    QTest::qWait(750);
+    const QImage image = canvas->grab().toImage();
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 2.37, -2.31), base));
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -1.37, -2.31), base));
+    // The line stays smooth: its edges have pixels between the two colors.
+    const double unitsPerPixel = canvas->range().height() / canvas->graphRect().height();
+    int between = 0;
+    int samples = 0;
+    for (double x = -3; x <= 3; x += 0.1) {
+        for (double offset = -2.5; offset <= 2.5; offset += 0.5) {
+            const QColor color = plotImageColorAt(canvas, image, x, x / 3 + offset * unitsPerPixel);
+            ++samples;
+            between += !colorsMatch(color, base, 30) && !colorsMatch(color, pen, 30);
+        }
+    }
+    QVERIFY2(between * 10 > samples, qPrintable(QStringLiteral("%1 of %2").arg(between).arg(samples)));
+
+    // The menu offers no fill.
+    QMenu* menu = swatch->menu();
+    auto* opacities = menu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
+    QVERIFY(opacities);
+    emit menu->aboutToShow();
+    QAction* checked = nullptr;
+    for (QAction* action : opacities->actions()) {
+        if (action->isChecked())
+            checked = action;
+    }
+    QVERIFY(checked);
+    QCOMPARE(checked->data().toInt(), 0);
+    QCOMPARE(checked->text(), QStringLiteral("0%"));
+    QCOMPARE(opacities->actions().size(), 7);
+}
+
+void TestPlotsUi::plots_keep_curve_colors_between_launches()
+{
+    MainWindowStateGuard guard;
+    // Saved by an earlier launch.
+    guard.settings->plotsStateJson = QString::fromUtf8(QJsonDocument(QJsonObject{
+        {QStringLiteral("expressions"), QJsonArray{QJsonObject{{QStringLiteral("expression"), QStringLiteral("x < 1")},
+                                                               {QStringLiteral("visible"), true},
+                                                               {QStringLiteral("color"), QStringLiteral("#00a000")},
+                                                               {QStringLiteral("fillOpacity"), 0.7}}}}})
+        .toJson(QJsonDocument::Compact));
+    MainWindow window;
+    window.resize(920, 640);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
+    QVERIFY(view);
+    auto* action = directMenuActionWithText(view, QStringLiteral("Plots"));
+    QVERIFY(action);
+    action->trigger();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    auto* plots = dock->findChild<PlotsWidget*>();
+    auto* canvas = dock->findChild<PlotCanvas*>();
+    QVERIFY(plots && canvas);
+    QJsonObject row = plots->expressions().at(0).toObject();
+    QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
+    QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.7);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31),
+                            blended(base, QColor(0, 0xa0, 0), 0.7)));
+
+    // A new opacity goes to the settings, and comes back with the dock.
+    auto* swatch = dock->findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+    auto* opacities = swatch->menu()->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
+    for (QAction* opacity : opacities->actions()) {
+        if (opacity->data().toInt() == 20)
+            opacity->trigger();
+    }
+    const QJsonObject saved = QJsonDocument::fromJson(guard.settings->plotsStateJson.toUtf8()).object();
+    row = saved.value(QStringLiteral("expressions")).toArray().at(0).toObject();
+    QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
+    QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
+    dock->close();
+    QTRY_VERIFY(!window.findChild<QDockWidget*>(QStringLiteral("PlotsDock")) || dock->isHidden());
+    action->trigger();
+    dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    plots = dock->findChild<PlotsWidget*>();
+    QVERIFY(plots);
+    row = plots->expressions().at(0).toObject();
+    QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
+    QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
+}
+
+void TestPlotsUi::plots_keep_global_y_for_functions()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const QString oldDefinitions = guard.settings->startupUserDefinitions;
+    const auto restoreDefinitions = qScopeGuard([&]() {
+        guard.settings->startupUserDefinitions = oldDefinitions;
+        GlobalSymbols::instance().clearUserDefinitionRegistry();
+    });
+    guard.settings->startupUserDefinitions = QStringLiteral("y=2");
+    UserDefinitions::saveFrom(guard.settings);
+    MainWindow window(false);
+    window.resize(1000, 720);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.setPlotsDockVisible(true);
+    auto* plots = window.findChild<PlotsWidget*>();
+    auto* canvas = window.findChild<PlotCanvas*>();
+    QVERIFY(plots && canvas);
+    canvas->setRange({-4, 4, -4, 4});
+    plots->restoreState(plotRows({QStringLiteral("x + y"), QStringLiteral("x^2 + y^2 = 1")}),
+                        plotView(-4, 4, -4, 4));
+    // The function uses the global y, and the equation its own coordinate.
+    const auto drawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return plotImageHasCurveNear(canvas, image, 1, 3) && plotImageHasCurveNear(canvas, image, -3, -1)
+            && plotImageHasCurveNear(canvas, image, 0, -1, 1) && plotImageHasCurveNear(canvas, image, 1, 0, 1);
+    };
+    QTRY_VERIFY(drawn());
+    // Sample both again after the equation set its own y.
+    canvas->setRange({-4.5, 3.5, -4, 4});
+    QTest::qWait(750);
+    QVERIFY(drawn());
+    QVERIFY(!plotHasCurveNear(canvas, 1, 1));
+    const auto* evaluator = window.findChild<ResultDisplay*>()->session()->evaluator();
+    QCOMPARE(evaluator->getVariable(QStringLiteral("y")).value(), Quantity(2));
 }
 
 void TestPlotsUi::plots_reuse_samples_only_for_the_same_settings()

@@ -194,22 +194,87 @@ column order between launches, including for panels that are hidden.
 Plots
 -----
 
-Choose :menuselection:`View --> Plots` and enter an expression in the field
-after ``y =``. For example, enter ``sin(x)``, then use
-:guilabel:`Add Expression` to add ``x^2`` to the same chart. Each row has a
-color dot that matches its curve. Clear the checkbox to hide a curve, or use
-the cross at the end of the row to remove the expression. Focusing a field
-highlights its curve when several curves are visible.
+Choose :menuselection:`View --> Plots` and enter an expression in ``x``, or
+an equation or inequality in ``x`` and ``y``, in the field. For example,
+enter ``sin(x)``, then use :guilabel:`Add Expression` to add
+``x^2 + y^2 = 1`` to the same chart. Each row has a color dot that matches
+its curve. Click the dot to choose :guilabel:`Color…` for the curve, go back
+to its :guilabel:`Default Color`, or set the :guilabel:`Fill Opacity` of its
+regions, 30% at first. At 0%, a region shows only its boundary. Clear the checkbox to hide a curve, or use the cross at the end of
+the row to remove the expression. Focusing a field highlights its curve
+when several curves are visible.
 
-Use ``x`` for the horizontal coordinate. Plots use the angle unit from the
-session used to evaluate the plot. Moving focus to another session pane by
-itself keeps the current curves in view. Call functions with an argument,
-such as ``sin(x)``.
+Use ``x`` for the horizontal coordinate. An expression without ``=``, such
+as ``sin(x)``, draws the curve ``y = sin(x)``. Writing ``y = sin(x)`` gives
+the same curve. Plots use the angle unit from the session used to evaluate
+the plot. Moving focus to another session pane by itself keeps the current
+curves in view. Call functions with an argument, such as ``sin(x)``.
 Plots can use global user variables and units from
 :menuselection:`Settings... --> User Definitions`. Variables, functions, and
 units defined only in a session, and ``ans``, are not available in Plots,
 because the plot expressions are shared by all sessions. Add a value to the
 global user definitions to plot it.
+
+An equation with one ``=`` draws all the points where both sides are equal,
+also where neither ``x`` nor ``y`` is alone on one side. Examples:
+
+* ``x^2 + y^2 = 1`` and ``x^2 / 9 + y^2 / 4 = 1`` draw closed curves.
+* ``x^2 - y^2 = 1`` and ``x * y = 1`` draw curves in two parts.
+* ``x = 3`` draws a vertical line.
+* ``sin(x) + sin(y) = 0`` draws lines that cross each other.
+* ``x^2 + y^2 = 0`` draws a single point, and ``(y - x)^2 = 0`` draws a line,
+  even though the two sides never change order there.
+* ``0 = 0`` fills the whole chart with a light shade of the curve color,
+  because every point solves it. ``floor(x) = 0`` fills the strip from
+  ``x = 0`` to ``x = 1``. ``x/x = 1`` fills the chart except for a thin gap
+  along ``x = 0``, where ``x/x`` has no value.
+
+An inequality with one of ``<``, ``<=``, ``>``, or ``>=`` fills the region
+where it holds. ``≤`` and ``≥`` work as well. The boundary is dashed where
+it is not part of the region, as for ``<`` and ``>``, and solid where it
+is, as for ``<=`` and ``>=``. Examples:
+
+* ``x^2 + y^2 < 4`` fills the inside of a circle, with a dashed boundary.
+* ``y >= sin(x)`` fills everything above the sine curve, with a solid
+  boundary.
+* ``x * y > 1`` fills two regions, one for each part of the hyperbola.
+* ``y < sqrt(x)`` fills only where ``x`` is not negative, because
+  ``sqrt(x)`` has no value there. A region never covers points where one of
+  the sides has no value.
+* ``x^2 + y^2 > 0`` fills the whole chart except the origin, which shows as
+  an open circle. ``x^2 + y^2 <= 0`` shows only the origin, as a dot.
+
+Each inequality has its own color, so several of them can overlap. The
+shift operators ``<<`` and ``>>`` and the conversion arrow ``->`` are not
+inequalities. A region ends without a line at a pole or a jump, such as at
+``x = 0`` for ``y < 1/x`` or at the steps of ``y < floor(x)``.
+
+In an equation or inequality, ``y`` is the vertical coordinate, like ``x``.
+It replaces a global user variable named ``y``, while expressions without a
+relation still use that variable. If the samples find no solution in the visible range, Plots
+shows a message below the function rows. A solution that lies between the
+samples can still go unnoticed, so the message is not a proof that there is
+none.
+
+Only exact zeros of the difference between the two sides count as solutions.
+Multiplying both sides by a number other than zero, as in
+``1e400 * (x^2 + y^2 - 1) = 0`` or ``1e-400 * (x^2 + y^2 - 1) = 0``, draws
+the same curve as ``x^2 + y^2 = 1``, even past the range of the numbers that
+the chart works with. For an inequality, a negative factor turns the
+relation, so ``-2 * (x^2 + y^2) > -2`` fills the same disk as
+``x^2 + y^2 < 1``.
+A small value is not zero: ``1e-30 = 0`` and ``x^2 + y^2 + 1e-30 = 0`` have
+no solution, and neither does ``exp(-1000) = 0``, although its left side is
+too small for the 32 digits of the samples to show. In each view, the chart
+measures values against the first value other than zero that it finds.
+Values more than about 300 powers of ten above or below that one keep only
+their sign. So the loss depends on where that first value lies, not only on
+how far apart the largest and smallest values are: values that span less
+than 600 powers of ten can still lose their size when the first one lies
+near one end, and a pan or zoom can change the first value. Where values
+lose their size, as in ``exp(1000 * x) * (x^2 + y^2 - 1) = 0``, Plots cannot
+always tell where they change sign, and it says that some values are too
+large.
 
 Plots accept only the built-in functions listed below.
 
@@ -248,8 +313,8 @@ To move around the chart:
 
 Plots draws real numbers without units. Values that are undefined or
 complex leave gaps. Values too large for the chart lie past its edge, and
-values too small to tell from zero lie on the X axis. Assignments and
-random functions are rejected. The chart samples expressions at points
+values too small to tell from zero lie on the X axis. Random functions are
+rejected. The chart samples expressions at points
 across the visible range, and adds points where the curve bends, near poles
 and jumps, and where the function stops having values. It samples again
 after each pan, zoom, or resize. Very fast oscillations may still need a
@@ -259,12 +324,29 @@ Jumps, such as the steps of ``floor`` and ``ceil``, have no vertical line
 between the two sides either, because the function has no values there.
 Steep curves without a jump, such as ``arctan(1000*x)``, stay joined. Plots
 uses 32 significant digits for sample calculations.
+
+Equations are sampled on a grid of small cells, which get smaller near the
+curve until they are about one pixel across, and points of the curve are
+found on their edges. The grid follows the size of the chart and the scale
+of each axis. A sign change across a pole or a jump, such as in
+``tan(x) - y = 0`` or ``floor(x) - y = 0``, gives no line. Very long curves,
+such as ``sin(x) + sin(y) = 0`` in the widest view, use bigger cells, so a
+closer view shows more detail. Bigger cells check their edges for places
+where a curve crosses itself, so its branches still meet there. Where the
+crossings lie closer together than the cells, some can still show as small
+loops, so zoom in to see them clearly. Equations that take long to calculate
+also get bigger cells, so that the chart is ready within a few seconds.
+Where the cells stay much bigger than a pixel, a note below the function
+rows says that the curve shows less detail. If an equation still runs out of
+time, Plots keeps the curve that it shows and says that the curve is not
+complete.
 Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the function rows.
 
-SpeedCrunch saves the expressions, their visibility, the axis ranges, and
-the grid choice in app settings between launches.
+SpeedCrunch saves the expressions, their visibility, colors, and fill
+opacities, the axis ranges, and the grid choice in app settings between
+launches.
 The chart, controls, and autocomplete follow
 :menuselection:`Settings... --> Appearance --> Style --> Docks`. The chart's
 help popup follows :guilabel:`Tooltips` on the same tab.

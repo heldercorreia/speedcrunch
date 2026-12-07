@@ -43,6 +43,9 @@ inline constexpr QChar BitAndOp = UnicodeChars::Ampersand;
 inline constexpr QChar BitOrOp = UnicodeChars::VerticalLine;
 inline constexpr QChar LessThanOp = UnicodeChars::LessThanSign;
 inline constexpr QChar GreaterThanOp = UnicodeChars::GreaterThanSign;
+// Plot inequalities also accept <= and >= for these.
+inline constexpr QChar LessOrEqualOp = UnicodeChars::LessThanOrEqualTo;
+inline constexpr QChar GreaterOrEqualOp = UnicodeChars::GreaterThanOrEqualTo;
 inline constexpr QChar Deg = UnicodeChars::DegreeSign;
 inline constexpr QChar CommaSep = UnicodeChars::Comma;
 inline constexpr QChar DotSep = UnicodeChars::FullStop;

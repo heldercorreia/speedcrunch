@@ -92,6 +92,8 @@ set(speedcrunch_WIDGET_SOURCES
     gui/historywidget.cpp
     gui/keybindings.cpp
     gui/menustyleutils.cpp
+    gui/implicitplotsampler.cpp
+    gui/plotequation.cpp
     gui/plotsampler.cpp
     gui/resultdisplay.cpp
     gui/splittertreeutils.cpp
