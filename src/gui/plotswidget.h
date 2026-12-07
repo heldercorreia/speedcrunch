@@ -87,6 +87,7 @@ private:
         // The color chosen for the curve, or none for the color of its style.
         QColor color;
         double fillOpacity = PlotCanvas::defaultFillOpacity;
+        double lineWidth = PlotCanvas::defaultLineWidth;
         // Values by X from earlier passes. The sample grid is anchored to the
         // X axis, so panning and zooming reuse most of them.
         QHash<double, CachedSample> cache;
@@ -100,7 +101,7 @@ private:
     void removeExpression(QWidget* widget);
     Row* rowFor(const QWidget* widget);
     void chooseColor(QWidget* widget);
-    void setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity);
+    void setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity, double lineWidth);
     // Whether the row has anything to draw.
     static bool drawsSomething(const Row& row);
     void configureRow(Row& row);

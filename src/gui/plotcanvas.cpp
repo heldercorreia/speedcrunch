@@ -454,6 +454,7 @@ QPen PlotCanvas::curvePen(const Curve& curve, const QPalette& palette)
     QPen pen = curvePen(curve.style, palette);
     if (curve.color.isValid())
         pen.setColor(curve.color);
+    pen.setWidthF(curve.lineWidth);
     return pen;
 }
 
@@ -606,7 +607,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     const auto drawCurve = [&](const Curve& curve) {
         QPen pen = curvePen(curve, palette());
         if (m_curves.size() > 1 && curve.style == m_focusedStyle)
-            pen.setWidthF(3.5);
+            pen.setWidthF(curve.lineWidth + 1.5);
         const double margin = pen.widthF() + 1;
         const CurveGeometry geometry = curve.contour
             ? contourGeometry(curve.samples, transform, margin, tolerance)

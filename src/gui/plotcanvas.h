@@ -44,6 +44,8 @@ public:
 
     // Areas show the curves and the grid through them.
     static constexpr double defaultFillOpacity = 0.3;
+    // The width of a curve, in pixels. A focused curve is wider.
+    static constexpr double defaultLineWidth = 2;
 
     struct Curve {
         int style;
@@ -61,13 +63,14 @@ public:
         // The color of the curve, or the color of its style if not valid.
         QColor color = {};
         double fillOpacity = defaultFillOpacity;
+        double lineWidth = defaultLineWidth;
         // A boundary that is not part of the region, as of y < sin(x), is
         // dashed, and its single points are open.
         bool dashed = false;
     };
 
     static QPen curvePen(int style, const QPalette& palette);
-    // The pen of a curve, in its own color if it has one.
+    // The pen of a curve, in its own color and width.
     static QPen curvePen(const Curve& curve, const QPalette& palette);
     PlotRange range() const { return m_range; }
     QRectF graphRect() const;

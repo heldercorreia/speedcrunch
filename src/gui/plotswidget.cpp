@@ -460,6 +460,8 @@ protected:
 // Fill opacities in the color menu of a curve, in percent. At 0, a region
 // shows only its boundary.
 constexpr int fillOpacities[] = {0, 10, 20, 30, 50, 70, 100};
+// Line widths in the color menu of a curve, in pixels.
+constexpr int lineWidths[] = {1, 2, 3, 4, 6};
 
 constexpr int sampleTimeLimitMs = 20;
 constexpr int curveTimeLimitMs = 1000;
@@ -628,6 +630,8 @@ QJsonArray PlotsWidget::expressions() const
                 object.insert(QStringLiteral("color"), row.color.name(QColor::HexRgb));
             if (row.fillOpacity != PlotCanvas::defaultFillOpacity)
                 object.insert(QStringLiteral("fillOpacity"), row.fillOpacity);
+            if (row.lineWidth != PlotCanvas::defaultLineWidth)
+                object.insert(QStringLiteral("lineWidth"), row.lineWidth);
             result.append(object);
         }
     }
@@ -659,8 +663,10 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
         addExpression(false, text, row.value(QStringLiteral("visible")).toBool(true));
         const QColor color(row.value(QStringLiteral("color")).toString());
         const double fillOpacity = row.value(QStringLiteral("fillOpacity")).toDouble(PlotCanvas::defaultFillOpacity);
+        const double lineWidth = row.value(QStringLiteral("lineWidth")).toDouble(PlotCanvas::defaultLineWidth);
         setRowAppearance(m_expressions.last().widget, color,
-                         std::isfinite(fillOpacity) ? qBound(0.0, fillOpacity, 1.0) : PlotCanvas::defaultFillOpacity);
+                         std::isfinite(fillOpacity) ? qBound(0.0, fillOpacity, 1.0) : PlotCanvas::defaultFillOpacity,
+                         std::isfinite(lineWidth) ? qBound(0.5, lineWidth, 12.0) : PlotCanvas::defaultLineWidth);
     }
     if (m_expressions.isEmpty())
         addExpression(false);
@@ -754,6 +760,15 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         action->setData(percent);
         opacities->addAction(action);
     }
+    auto* widthMenu = menu->addMenu(QString());
+    widthMenu->setObjectName(QStringLiteral("plotLineWidthMenu"));
+    auto* widths = new QActionGroup(widthMenu);
+    for (int width : lineWidths) {
+        auto* action = widthMenu->addAction(QString());
+        action->setCheckable(true);
+        action->setData(width);
+        widths->addAction(action);
+    }
     swatch->setMenu(menu);
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
@@ -800,22 +815,28 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         emit expressionsChanged();
     });
     connect(remove, &QToolButton::clicked, this, [this, widget]() { removeExpression(widget); });
-    connect(menu, &QMenu::aboutToShow, this, [this, widget, defaultColor, opacities]() {
+    connect(menu, &QMenu::aboutToShow, this, [this, widget, defaultColor, opacities, widths]() {
         const Row* row = rowFor(widget);
         if (!row)
             return;
         defaultColor->setEnabled(row->color.isValid());
         for (QAction* action : opacities->actions())
             action->setChecked(action->data().toInt() == qRound(row->fillOpacity * 100));
+        for (QAction* action : widths->actions())
+            action->setChecked(action->data().toDouble() == row->lineWidth);
     });
     connect(chooseColor, &QAction::triggered, this, [this, widget]() { this->chooseColor(widget); });
     connect(defaultColor, &QAction::triggered, this, [this, widget]() {
         if (const Row* row = rowFor(widget))
-            setRowAppearance(widget, {}, row->fillOpacity);
+            setRowAppearance(widget, {}, row->fillOpacity, row->lineWidth);
     });
     connect(opacities, &QActionGroup::triggered, this, [this, widget](QAction* action) {
         if (const Row* row = rowFor(widget))
-            setRowAppearance(widget, row->color, action->data().toInt() / 100.0);
+            setRowAppearance(widget, row->color, action->data().toInt() / 100.0, row->lineWidth);
+    });
+    connect(widths, &QActionGroup::triggered, this, [this, widget](QAction* action) {
+        if (const Row* row = rowFor(widget))
+            setRowAppearance(widget, row->color, row->fillOpacity, action->data().toDouble());
     });
     if (focus) {
         expression->setFocus();
@@ -868,16 +889,17 @@ void PlotsWidget::chooseColor(QWidget* widget)
     // The row can go while the dialog is open.
     row = rowFor(widget);
     if (chosen.isValid() && row)
-        setRowAppearance(widget, chosen, row->fillOpacity);
+        setRowAppearance(widget, chosen, row->fillOpacity, row->lineWidth);
 }
 
-void PlotsWidget::setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity)
+void PlotsWidget::setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity, double lineWidth)
 {
     Row* row = rowFor(widget);
-    if (!row || (row->color == color && row->fillOpacity == fillOpacity))
+    if (!row || (row->color == color && row->fillOpacity == fillOpacity && row->lineWidth == lineWidth))
         return;
     row->color = color.isValid() ? color : QColor();
     row->fillOpacity = fillOpacity;
+    row->lineWidth = lineWidth;
     configureRow(*row);
     updateCurves();
     if (!m_restoring)
@@ -895,7 +917,7 @@ void PlotsWidget::configureRow(Row& row)
     row.visible->setAccessibleName(tr("Show expression %1").arg(number));
     row.visible->setToolTip(tr("Show or hide this curve"));
     row.swatch->setAccessibleName(tr("Color of expression %1").arg(number));
-    row.swatch->setToolTip(tr("Choose the color and fill opacity of this curve"));
+    row.swatch->setToolTip(tr("Choose the color, fill opacity and line thickness of this curve"));
     row.expression->setAccessibleName(tr("Expression %1").arg(number));
     row.expression->setPlaceholderText(tr("Enter an expression in x, or an equation or inequality in x and y"));
     row.remove->setAccessibleName(tr("Remove expression %1").arg(number));
@@ -909,6 +931,12 @@ void PlotsWidget::configureRow(Row& row)
             const QLocale locale;
             for (QAction* action : opacities->actions())
                 action->setText(tr("%1%", "fill opacity").arg(locale.toString(action->data().toInt())));
+        }
+        if (QMenu* widths = actions.at(3)->menu()) {
+            widths->setTitle(tr("Line Thickness"));
+            const QLocale locale;
+            for (QAction* action : widths->actions())
+                action->setText(tr("%1 px", "line thickness").arg(locale.toString(action->data().toInt())));
         }
     }
 
@@ -1531,7 +1559,7 @@ void PlotsWidget::updateCurves()
     for (const Row& row : std::as_const(m_expressions)) {
         if (row.visible->isChecked() && drawsSomething(row)) {
             curves.append({row.style, row.samples, row.contour, row.areas, row.polygons, row.color, row.fillOpacity,
-                           row.dashed});
+                           row.lineWidth, row.dashed});
         }
     }
     m_canvas->setCurves(std::move(curves), m_selectedStyle);

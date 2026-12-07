@@ -187,6 +187,7 @@ private slots:
     void plots_show_only_smooth_boundaries_at_no_opacity();
     void plots_keep_curve_colors_between_launches();
     void plots_share_rows_between_windows();
+    void plots_set_curve_line_thickness();
     void plots_keep_global_y_for_functions();
     void plots_reuse_samples_only_for_the_same_settings();
     void plots_preview_only_curves_the_rough_grid_follows();
@@ -1473,6 +1474,86 @@ void TestPlotsUi::plots_share_rows_between_windows()
     QCOMPARE(saved.value(QStringLiteral("view")).toObject().value(QStringLiteral("range")).toObject()
                  .value(QStringLiteral("xMax")).toDouble(), 5.0);
     QVERIFY(firstPlots->findChild<PlotCanvas*>()->range() == PlotRange{});
+}
+
+void TestPlotsUi::plots_set_curve_line_thickness()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(QJsonArray{QJsonObject{{QStringLiteral("expression"), QStringLiteral("y <= 1")},
+                                              {QStringLiteral("visible"), true},
+                                              {QStringLiteral("fillOpacity"), 0.0}}},
+                       plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* swatch = plots.findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+    QVERIFY(canvas && swatch);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    // Pixels of the line across y = 1, in one column of the image.
+    const auto thickness = [&]() {
+        const QImage image = canvas->grab().toImage();
+        const QRectF graph = canvas->graphRect();
+        const double scale = image.devicePixelRatio();
+        const int column = qRound((graph.left() + graph.width() * 0.37) * scale);
+        const double lineY = graph.top() + graph.height() * 3 / 8;
+        int count = 0;
+        for (int row = qRound((lineY - 10) * scale); row <= qRound((lineY + 10) * scale); ++row)
+            count += colorsMatch(image.pixelColor(column, row), pen, 60);
+        return count / scale;
+    };
+    QTRY_VERIFY(thickness() >= 1);
+    const double normal = thickness();
+
+    QMenu* menu = swatch->menu();
+    auto* widths = menu->findChild<QMenu*>(QStringLiteral("plotLineWidthMenu"));
+    QVERIFY(widths);
+    QCOMPARE(widths->title(), QStringLiteral("Line Thickness"));
+    emit menu->aboutToShow();
+    QStringList labels;
+    QAction* checked = nullptr;
+    QAction* widest = nullptr;
+    QAction* thinnest = nullptr;
+    for (QAction* action : widths->actions()) {
+        labels.append(action->text());
+        if (action->isChecked())
+            checked = action;
+        if (action->data().toInt() == 6)
+            widest = action;
+        if (action->data().toInt() == 1)
+            thinnest = action;
+    }
+    QCOMPARE(labels, QStringList({QStringLiteral("1 px"), QStringLiteral("2 px"), QStringLiteral("3 px"),
+                                  QStringLiteral("4 px"), QStringLiteral("6 px")}));
+    QVERIFY(checked && widest && thinnest);
+    QCOMPARE(checked->data().toInt(), 2);
+
+    // A wider line, saved with the row.
+    QSignalSpy changed(&plots, &PlotsWidget::expressionsChanged);
+    widest->trigger();
+    QCOMPARE(changed.count(), 1);
+    QTRY_VERIFY(thickness() >= normal + 3);
+    const QJsonArray saved = plots.expressions();
+    QCOMPARE(saved.at(0).toObject().value(QStringLiteral("lineWidth")).toDouble(), 6.0);
+    thinnest->trigger();
+    QTRY_VERIFY(thickness() < normal);
+
+    // It comes back with the saved rows, and the default is not saved.
+    plots.restoreState(saved, plotView(-4, 4, -4, 4));
+    QTRY_VERIFY(thickness() >= normal + 3);
+    emit plots.findChild<QToolButton*>(QStringLiteral("plotCurveColor"))->menu()->aboutToShow();
+    const QList<QAction*> restored = plots.findChild<QMenu*>(QStringLiteral("plotLineWidthMenu"))->actions();
+    for (QAction* action : restored)
+        QCOMPARE(action->isChecked(), action->data().toInt() == 6);
+    for (QAction* action : restored) {
+        if (action->data().toInt() == 2)
+            action->trigger();
+    }
+    QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("lineWidth")));
 }
 
 void TestPlotsUi::plots_keep_global_y_for_functions()
