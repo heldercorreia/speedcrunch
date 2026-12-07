@@ -604,14 +604,10 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         painter.setRenderHint(QPainter::Antialiasing, false);
         painter.fillPath(path, fill);
     };
-    const auto drawCurve = [&](const Curve& curve) {
-        QPen pen = curvePen(curve, palette());
-        if (m_curves.size() > 1 && curve.style == m_focusedStyle)
-            pen.setWidthF(curve.lineWidth + 1.5);
+    const auto drawLines = [&](const QVector<QPointF>& samples, bool contour, bool dashed, QPen pen) {
         const double margin = pen.widthF() + 1;
-        const CurveGeometry geometry = curve.contour
-            ? contourGeometry(curve.samples, transform, margin, tolerance)
-            : curveGeometry(curve.samples, transform, margin, tolerance);
+        const CurveGeometry geometry = contour ? contourGeometry(samples, transform, margin, tolerance)
+                                               : curveGeometry(samples, transform, margin, tolerance);
         // Use Qt's narrow raster line for dense curves instead of smoothing
         // every overlapping edge.
         painter.setRenderHint(QPainter::Antialiasing, !geometry.dense);
@@ -621,7 +617,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             pen.setWidth(0);
         // Dashes of three pen widths, with gaps of two.
         const double dashUnit = qMax(1.0, pen.widthF());
-        if (curve.dashed) {
+        if (dashed) {
             pen.setDashPattern({3, 2});
             pen.setCapStyle(Qt::FlatCap);
         }
@@ -634,7 +630,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             double length = 0;
             for (qsizetype start = 0; start + 1 < run.size(); start += polylinePoints - 1) {
                 const qsizetype count = qMin(polylinePoints, run.size() - start);
-                if (curve.dashed) {
+                if (dashed) {
                     // Continue the dashes of the polyline before.
                     pen.setDashOffset(length / dashUnit);
                     painter.setPen(pen);
@@ -646,7 +642,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         }
         if (geometry.dots.isEmpty())
             return;
-        if (curve.dashed) {
+        if (dashed) {
             // An open circle for a point left out of a region.
             QPen ring = pen;
             ring.setStyle(Qt::SolidLine);
@@ -661,6 +657,15 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         }
         // The round cap of the pen gives each dot the width of the curve.
         painter.drawPoints(geometry.dots.constData(), int(geometry.dots.size()));
+    };
+    const auto drawCurve = [&](const Curve& curve) {
+        QPen pen = curvePen(curve, palette());
+        if (m_curves.size() > 1 && curve.style == m_focusedStyle)
+            pen.setWidthF(curve.lineWidth + 1.5);
+        if (!curve.samples.isEmpty())
+            drawLines(curve.samples, curve.contour, curve.dashed, pen);
+        if (!curve.dashedSamples.isEmpty())
+            drawLines(curve.dashedSamples, true, true, pen);
     };
     // Areas first, so that no fill covers the lines of another curve.
     const Curve* focused = nullptr;

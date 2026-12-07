@@ -80,13 +80,21 @@ PlotEquation PlotEquation::parse(const QString& text, const Evaluator& evaluator
     }
 
     equation.kind = Kind::Implicit;
-    const Found& found = relations.first();
-    equation.relation = found.relation;
-    equation.left = source.left(found.at).trimmed();
-    equation.right = source.mid(found.at + found.length).trimmed();
-    if (relations.size() > 1) {
-        equation.error = Error::ManyRelations;
-    } else if (equation.left.isEmpty() || equation.right.isEmpty()) {
+    qsizetype start = 0;
+    for (const Found& found : std::as_const(relations)) {
+        equation.operands.append(source.mid(start, found.at - start).trimmed());
+        equation.relations.append(found.relation);
+        start = found.at + found.length;
+    }
+    equation.operands.append(source.mid(start).trimmed());
+    equation.relation = equation.relations.first();
+    equation.left = equation.operands.at(0);
+    equation.right = equation.operands.at(1);
+    const bool missing = std::any_of(equation.operands.cbegin(), equation.operands.cend(),
+                                     [](const QString& operand) { return operand.isEmpty(); });
+    if (equation.chain() && equation.relations.contains(Relation::Equal)) {
+        equation.error = Error::ChainedEquation;
+    } else if (missing) {
         equation.error = Error::MissingSide;
     } else if (equation.relation != Relation::Equal) {
         // An inequality fills a region, so it never becomes a function.

@@ -7,6 +7,7 @@
 #include "core/variable.h"
 #include "gui/implicitplotsampler.h"
 #include "gui/plotcanvas.h"
+#include "gui/plotchain.h"
 #include "gui/plotsampler.h"
 
 #include <QHash>
@@ -61,6 +62,8 @@ private:
         QString error;
         quint32 pass;
         int exponent = 0;
+        // For an inequality chain, the value of each comparison.
+        QVector<ImplicitPlotSampler::WideValue> comparisons;
     };
 
     struct Row {
@@ -81,6 +84,9 @@ private:
         QVector<QPolygonF> polygons;
         // The samples bound a strict inequality, so they are no solutions.
         bool dashed = false;
+        // The parts of the boundary of a chain that mixes < and <= which are
+        // not part of its region, as contour polylines.
+        QVector<QPointF> dashedSamples;
         // A note about the curve shown, such as that it shows less detail.
         // An error, which shows no curve, comes first.
         QString note;
@@ -118,6 +124,9 @@ private:
     void noteSample(const CachedSample& sample, bool inRange);
     std::optional<double> sampleAt(double x);
     std::optional<double> sampleAt(double x, double y);
+    // The values of the comparisons of a chain.
+    std::optional<QVector<double>> chainSampleAt(double x, double y);
+    const CachedSample* pointSampleAt(double x, double y);
     QSizeF graphSize() const;
     void limitEquationEvaluations();
     // What a row shows after its pass: the curve the pass found, the curve
@@ -166,8 +175,15 @@ private:
     bool m_restoring = false;
     // The row being sampled is a strict inequality.
     bool m_strictRow = false;
+    // The row being sampled is an inequality chain, which evaluates each
+    // operand on its own.
+    bool m_chainRow = false;
+    std::unique_ptr<PlotChain> m_chain;
     // Divides the values of an equation in this pass by one power of ten.
     ImplicitPlotSampler::Scale m_scale;
+    // The same for each comparison of a chain, so that one far larger than
+    // another keeps its size too.
+    QVector<ImplicitPlotSampler::Scale> m_comparisonScales;
     // A global y, which equations replace with their own coordinate.
     std::optional<Variable> m_globalY;
     qint64 m_sampleTimeNs = 0;

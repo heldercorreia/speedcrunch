@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -54,6 +55,17 @@ constexpr double touchFraction = 1e-10;
 // A minimum is only followed if three samples across it predict a value this
 // close to zero, compared to the lower of the two outer samples.
 constexpr double touchCandidateFraction = 0.5;
+// Three samples fit a corner of |F|, as at a corner of max(F1, F2) or of
+// abs(F), where the third one lies this close to the mirror line through the
+// other two, compared to its value. Cells allow for curved sides, and the
+// last check, a tiny distance apart, only for rounding.
+constexpr double cornerFraction = 0.25;
+constexpr double exactCornerFraction = 1e-3;
+// F within touchFraction of zero puts a minimum within about the square root
+// of that share of a cell from the zero, where F grows with the square of the
+// distance. S, which grows at most about linearly there, counts as zero too
+// when it is this small compared to S one cell away.
+constexpr double strictTouchFraction = 1e-4;
 constexpr int maxMinimizeSteps = 12;
 // Steps closer to the best point than this share of the bracket give no
 // new information.
@@ -77,6 +89,27 @@ constexpr qsizetype samplesPerGraphPixel = 64;
 QPointF toQPointF(const ImplicitPlotSampler::Point& point)
 {
     return {point.x, point.y};
+}
+
+// Where |F| falls along a line on one side of the middle sample, and rises
+// along the mirror line on the other, it has a corner that reaches zero, as
+// max(x - 1, 1 - x) does at x = 1. A parabola through the samples misses
+// such a zero, and finds it only slowly. Gives the place of the zero, from
+// the steeper side, or NaN where the samples do not fit a corner.
+double cornerZero(double a, double fa, double b, double fb, double c, double fc, double fraction)
+{
+    const double left = (fa - fb) / (b - a);
+    const double right = (fc - fb) / (c - b);
+    if (!std::isfinite(left) || !std::isfinite(right) || !(fb >= 0))
+        return undefined;
+    if (left >= right) {
+        const double zero = b + fb / left;
+        const double expected = left * (c - zero);
+        return left > 0 && zero <= c && qAbs(fc - expected) <= fraction * qMax(fc, expected) ? zero : undefined;
+    }
+    const double zero = b - fb / right;
+    const double expected = right * (zero - a);
+    return right > 0 && zero >= a && qAbs(fa - expected) <= fraction * qMax(fa, expected) ? zero : undefined;
 }
 
 
@@ -109,7 +142,13 @@ ImplicitPlotSampler::WideValue ImplicitPlotSampler::wideValueOf(const Quantity& 
     // The same results have no value as for a function.
     if (std::isnan(PlotSampler::valueOf(result)))
         return {undefined, 0};
-    const HNumber value = result.numericValue().real;
+    return wideValueOf(result.numericValue().real);
+}
+
+ImplicitPlotSampler::WideValue ImplicitPlotSampler::wideValueOf(const HNumber& value)
+{
+    if (value.isNan())
+        return {undefined, 0};
     if (value.isZero())
         return {0, 0};
     // The digits and the exponent of the number apart, as in 1.25e-400.
@@ -187,6 +226,11 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
     m_cells.clear();
     m_nextCells.clear();
     m_values.clear();
+    m_strictValues.clear();
+    m_chainStrict.clear();
+    m_chainConstant.clear();
+    m_chainScales.clear();
+    m_chainBase.clear();
     m_request.reset();
     m_evaluations = 0;
     m_maxEvaluations = maxEvaluations(view.width, view.height);
@@ -201,12 +245,25 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
     m_crossings.clear();
     m_splits.clear();
     m_segments.clear();
+    m_segmentSamples.clear();
     m_candidates.clear();
     m_touches.clear();
     m_touchOrder.clear();
     m_curve.clear();
+    m_dashedCurve.clear();
     m_areas.clear();
     m_polygons.clear();
+}
+
+void ImplicitPlotSampler::startChain(const Viewport& view, double cellPx, const QVector<bool>& strict,
+                                     const QVector<bool>& constant)
+{
+    const bool anyStrict = strict.contains(true);
+    const bool anyInclusive = strict.contains(false);
+    start(view, cellPx, anyStrict && anyInclusive ? Region::Mixed : anyStrict ? Region::Negative : Region::NotPositive);
+    m_chainStrict = strict;
+    m_chainConstant = constant;
+    m_chainConstant.resize(strict.size(), false);
 }
 
 void ImplicitPlotSampler::setEvaluationLimit(qsizetype limit)
@@ -224,6 +281,11 @@ QVector<QPointF> ImplicitPlotSampler::takeCurve()
     return std::exchange(m_curve, {});
 }
 
+QVector<QPointF> ImplicitPlotSampler::takeDashedCurve()
+{
+    return std::exchange(m_dashedCurve, {});
+}
+
 QVector<QRectF> ImplicitPlotSampler::takeAreas()
 {
     return std::exchange(m_areas, {});
@@ -234,7 +296,7 @@ QVector<QPolygonF> ImplicitPlotSampler::takePolygons()
     return std::exchange(m_polygons, {});
 }
 
-bool ImplicitPlotSampler::holds(double f) const
+bool ImplicitPlotSampler::holds(const Point& point, double f) const
 {
     switch (m_region) {
     case Region::Zero:
@@ -243,11 +305,35 @@ bool ImplicitPlotSampler::holds(double f) const
         return f < 0;
     case Region::NotPositive:
         return f <= 0;
+    case Region::Mixed:
+        // S <= F, so F < 0 means that S < 0 too. Where F is zero, a strict
+        // comparison that is zero too leaves the point out.
+        return f < 0 || (f == 0 && m_strictValues.value(point, undefined) < 0);
     }
     return false;
 }
 
-bool ImplicitPlotSampler::areaCandidate(const double corners[4], bool active) const
+bool ImplicitPlotSampler::strictAt(const Point& point) const
+{
+    return m_region == Region::Mixed && m_strictValues.value(point, undefined) == m_values.value(point, undefined);
+}
+
+bool ImplicitPlotSampler::strictTouch(const Point& point, const Point neighbors[4]) const
+{
+    if (m_region != Region::Mixed)
+        return false;
+    if (strictAt(point))
+        return true;
+    double size = 0;
+    for (int k = 0; k < 4; ++k) {
+        const double s = m_strictValues.value(neighbors[k], undefined);
+        if (std::isfinite(s))
+            size = qMax(size, qAbs(s));
+    }
+    return qAbs(m_strictValues.value(point, undefined)) <= strictTouchFraction * size;
+}
+
+bool ImplicitPlotSampler::areaCandidate(const double corners[4], const Point points[4], bool active) const
 {
     // F zero at all corners may be zero everywhere, also though zeros make
     // every cell active. Such an area fills only where zero satisfies the
@@ -255,14 +341,16 @@ bool ImplicitPlotSampler::areaCandidate(const double corners[4], bool active) co
     if (corners[0] == 0 && corners[1] == 0 && corners[2] == 0 && corners[3] == 0)
         return true;
     // Otherwise, the boundary can pass close to an active cell.
-    return holds(corners[0]) && holds(corners[1]) && holds(corners[2]) && holds(corners[3]) && !active;
+    return holds(points[0], corners[0]) && holds(points[1], corners[1]) && holds(points[2], corners[2])
+        && holds(points[3], corners[3]) && !active;
 }
 
-bool ImplicitPlotSampler::showsTouch(bool minimum) const
+bool ImplicitPlotSampler::showsTouch(bool minimum, bool strict) const
 {
     // A minimum of zero is a solution for an equation and for F <= 0, where
     // the region is nothing else there. A maximum of zero leaves out a
     // line or a point of the region for F < 0, and lies inside for F <= 0.
+    // In a mixed chain, the strict comparisons that are zero there decide.
     switch (m_region) {
     case Region::Zero:
         return true;
@@ -270,6 +358,8 @@ bool ImplicitPlotSampler::showsTouch(bool minimum) const
         return !minimum;
     case Region::NotPositive:
         return minimum;
+    case Region::Mixed:
+        return minimum != strict;
     }
     return false;
 }
@@ -348,16 +438,132 @@ bool ImplicitPlotSampler::onArea(const Vertex& vertex) const
 
 bool ImplicitPlotSampler::step(const Function& function)
 {
+    return stepValues([&function](double x, double y) -> std::optional<Value> {
+        const std::optional<double> f = function(x, y);
+        if (!f)
+            return std::nullopt;
+        return Value{*f, undefined};
+    });
+}
+
+bool ImplicitPlotSampler::stepChain(const ChainFunction& function)
+{
+    return stepValues([this, &function](double x, double y) -> std::optional<Value> {
+        const std::optional<QVector<double>> comparisons = function(x, y);
+        if (!comparisons)
+            return std::nullopt;
+        // Until the first grid is complete, the values keep their own sizes.
+        if (m_chainScales.isEmpty())
+            m_chainBase.insert({x, y}, *comparisons);
+        return combine(*comparisons);
+    });
+}
+
+double ImplicitPlotSampler::normalizeComparison(double value, double scale, bool strict)
+{
+    if (std::isnan(value))
+        return undefined;
+    if (!(scale > 0) || !std::isfinite(scale)) {
+        const bool holds = strict ? value < 0 : value <= 0;
+        return holds ? -flatComparisonPx : flatComparisonPx;
+    }
+    const double result = value / scale;
+    if (result == 0 && value != 0)
+        return std::copysign(std::numeric_limits<double>::denorm_min(), value);
+    if (std::isinf(result) && std::isfinite(value))
+        return std::copysign(std::numeric_limits<double>::max(), value);
+    return result;
+}
+
+ImplicitPlotSampler::Value ImplicitPlotSampler::combine(const QVector<double>& comparisons) const
+{
+    if (comparisons.size() != m_chainStrict.size())
+        return {undefined, undefined};
+    double f = -std::numeric_limits<double>::infinity();
+    double strict = -std::numeric_limits<double>::infinity();
+    for (qsizetype k = 0; k < comparisons.size(); ++k) {
+        const double value = m_chainScales.isEmpty()
+            ? comparisons.at(k)
+            : normalizeComparison(comparisons.at(k), m_chainScales.at(k), m_chainStrict.at(k));
+        if (std::isnan(value))
+            return {undefined, undefined};
+        f = qMax(f, value);
+        if (m_chainStrict.at(k))
+            strict = qMax(strict, value);
+    }
+    return {f, m_region == Region::Mixed ? strict : undefined};
+}
+
+void ImplicitPlotSampler::scaleChain()
+{
+    // The typical change of each comparison from one point of the grid to
+    // the next, along X and along Y, in pixels. Medians leave out poles and
+    // jumps, and changes of zero, as of x along Y, say nothing. A constant
+    // comparison keeps a scale of zero.
+    const qsizetype count = m_chainStrict.size();
+    QVector<double> scales(count, 0);
+    QVector<double> changes;
+    for (qsizetype k = 0; k < count; ++k) {
+        if (m_chainConstant.at(k))
+            continue;
+        double steepest = 0;
+        for (const bool alongX : {true, false}) {
+            changes.clear();
+            for (qint64 j = m_j0; j <= m_j1 - (alongX ? 0 : 1); ++j) {
+                for (qint64 i = m_i0; i <= m_i1 - (alongX ? 1 : 0); ++i) {
+                    const auto a = m_chainBase.constFind(at(i, j));
+                    const auto b = m_chainBase.constFind(alongX ? at(i + 1, j) : at(i, j + 1));
+                    if (a == m_chainBase.constEnd() || b == m_chainBase.constEnd())
+                        continue;
+                    const double change = qAbs(b->at(k) - a->at(k));
+                    if (std::isfinite(change) && change > 0)
+                        changes.append(change);
+                }
+            }
+            if (changes.isEmpty())
+                continue;
+            const auto middle = changes.begin() + changes.size() / 2;
+            std::nth_element(changes.begin(), middle, changes.end());
+            steepest = qMax(steepest, *middle / (alongX ? m_xStep * m_xScale : m_yStep * m_yScale));
+        }
+        if (std::isfinite(steepest) && steepest > 0) {
+            scales[k] = steepest;
+            continue;
+        }
+        // The samples happen not to change. Its largest value, if any, then
+        // lies as far from zero as a constant comparison would.
+        double largest = 0;
+        for (const QVector<double>& values : std::as_const(m_chainBase)) {
+            if (std::isfinite(values.at(k)))
+                largest = qMax(largest, qAbs(values.at(k)));
+        }
+        const double sized = largest / flatComparisonPx;
+        scales[k] = sized > 0 ? sized : largest > 0 ? largest : 1;
+    }
+    m_chainScales = scales;
+    for (auto entry = m_chainBase.cbegin(); entry != m_chainBase.cend(); ++entry) {
+        const Value value = combine(entry.value());
+        m_values.insert(entry.key(), value.f);
+        if (m_region == Region::Mixed)
+            m_strictValues.insert(entry.key(), value.strict);
+    }
+    m_chainBase.clear();
+}
+
+bool ImplicitPlotSampler::stepValues(const ValueFunction& function)
+{
     while (m_phase != Phase::Done || m_request) {
         if (m_request) {
             const Point point = *m_request;
-            const std::optional<double> result = function(point.x, point.y);
+            const std::optional<Value> result = function(point.x, point.y);
             if (!result)
                 return false;
             m_request.reset();
-            m_values.insert(point, *result);
+            m_values.insert(point, result->f);
+            if (m_region == Region::Mixed)
+                m_strictValues.insert(point, result->strict);
             ++m_evaluations;
-            if (std::isfinite(*result) && point.x >= m_view.xMin && point.x <= m_view.xMax
+            if (std::isfinite(result->f) && point.x >= m_view.xMin && point.x <= m_view.xMax
                 && point.y >= m_view.yMin && point.y <= m_view.yMax) {
                 m_hasValue = true;
             }
@@ -372,8 +578,11 @@ bool ImplicitPlotSampler::step(const Function& function)
                 if (value(at(m_i0 + m_index % columns, m_j0 + m_index / columns)))
                     ++m_index;
             }
-            if (!m_request)
+            if (!m_request) {
+                if (!m_chainStrict.isEmpty())
+                    scaleChain();
                 classifyBaseCells();
+            }
             break;
         }
         case Phase::Areas:
@@ -381,16 +590,18 @@ bool ImplicitPlotSampler::step(const Function& function)
             // the corners share.
             while (m_index < m_areaCandidates.size() && !m_request) {
                 const Cell& cell = m_areaCandidates.at(m_index);
-                const std::optional<double> center = value({(double(cell.i) + 0.5) * m_xStep,
-                                                            (double(cell.j) + 0.5) * m_yStep});
+                const Point middle{(double(cell.i) + 0.5) * m_xStep, (double(cell.j) + 0.5) * m_yStep};
+                const std::optional<double> center = value(middle);
                 if (!center)
                     break;
                 const bool zeros = known(cell.i, cell.j) == 0 && known(cell.i + 1, cell.j) == 0
                     && known(cell.i, cell.j + 1) == 0 && known(cell.i + 1, cell.j + 1) == 0;
                 if (zeros && *center == 0) {
-                    if (holds(0))
+                    if (holds(middle, 0) && holds(at(cell.i, cell.j), 0) && holds(at(cell.i + 1, cell.j), 0)
+                        && holds(at(cell.i, cell.j + 1), 0) && holds(at(cell.i + 1, cell.j + 1), 0)) {
                         addArea(m_level, cell);
-                } else if (!zeros && holds(*center)) {
+                    }
+                } else if (!zeros && holds(middle, *center)) {
                     addArea(m_level, cell);
                 } else {
                     m_cells.append(cell);
@@ -503,13 +714,14 @@ void ImplicitPlotSampler::classifyBaseCells()
     for (qint64 j = m_j0; j < m_j1; ++j) {
         for (qint64 i = m_i0; i < m_i1; ++i) {
             const double corners[4] = {known(i, j), known(i + 1, j), known(i, j + 1), known(i + 1, j + 1)};
+            const Point points[4] = {at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)};
             // Curvature in X and in Y can both bend F toward zero.
             const double xCurvature = qMax(bend(xDifference(i, j), xDifference(i + 1, j)),
                                            bend(xDifference(i, j + 1), xDifference(i + 1, j + 1)));
             const double yCurvature = qMax(bend(yDifference(i, j), yDifference(i, j + 1)),
                                            bend(yDifference(i + 1, j), yDifference(i + 1, j + 1)));
             const bool isActive = active(corners, xCurvature + yCurvature);
-            if (areaCandidate(corners, isActive))
+            if (areaCandidate(corners, points, isActive))
                 m_areaCandidates.append({i, j});
             else if (isActive)
                 m_cells.append({i, j});
@@ -562,9 +774,11 @@ bool ImplicitPlotSampler::splitCell(const Cell& cell)
     const double xStep = m_xStep / 2;
     const double yStep = m_yStep / 2;
     double grid[3][3];
+    Point places[3][3];
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
-            const std::optional<double> f = value({double(2 * cell.i + c) * xStep, double(2 * cell.j + r) * yStep});
+            places[r][c] = {double(2 * cell.i + c) * xStep, double(2 * cell.j + r) * yStep};
+            const std::optional<double> f = value(places[r][c]);
             if (!f)
                 return false;
             grid[r][c] = *f;
@@ -591,19 +805,22 @@ bool ImplicitPlotSampler::splitCell(const Cell& cell)
     for (int b = 0; b <= 1; ++b) {
         for (int a = 0; a <= 1; ++a) {
             const double corners[4] = {grid[b][a], grid[b][a + 1], grid[b + 1][a], grid[b + 1][a + 1]};
+            const Point points[4] = {places[b][a], places[b][a + 1], places[b + 1][a], places[b + 1][a + 1]};
             const bool isActive = active(corners, xCurvature + yCurvature);
             fates[b][a] = isActive ? Fate::Split : Fate::Drop;
-            if (!areaCandidate(corners, isActive))
+            if (!areaCandidate(corners, points, isActive))
                 continue;
             if (corners[0] != 0 || corners[1] != 0 || corners[2] != 0 || corners[3] != 0) {
                 fates[b][a] = Fate::Area;
                 continue;
             }
-            const std::optional<double> f = value({double(4 * cell.i + 2 * a + 1) * xStep / 2,
-                                                   double(4 * cell.j + 2 * b + 1) * yStep / 2});
+            const Point middle{double(4 * cell.i + 2 * a + 1) * xStep / 2, double(4 * cell.j + 2 * b + 1) * yStep / 2};
+            const std::optional<double> f = value(middle);
             if (!f)
                 return false;
-            fates[b][a] = *f != 0 ? Fate::Split : holds(0) ? Fate::Area : Fate::Drop;
+            const bool zeroHolds = holds(middle, 0) && holds(points[0], 0) && holds(points[1], 0)
+                && holds(points[2], 0) && holds(points[3], 0);
+            fates[b][a] = *f != 0 ? Fate::Split : zeroHolds ? Fate::Area : Fate::Drop;
         }
     }
     for (int b = 0; b <= 1; ++b) {
@@ -619,10 +836,11 @@ bool ImplicitPlotSampler::splitCell(const Cell& cell)
 }
 
 ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double flo, Point hi, double fhi,
-                                                              double widthPx, Point& result)
+                                                              double widthPx, Point& result, Point& outside)
 {
     int growth = 0;
     while (true) {
+        outside = negative(flo) ? hi : lo;
         const Point middle{lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2};
         if (middle == lo || middle == hi) {
             result = interpolate(lo, flo, hi, fhi);
@@ -640,6 +858,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
             return Status::None;
         if (*fm == 0) {
             result = middle;
+            outside = middle;
             return Status::Found;
         }
         const double change = qAbs(fhi - flo);
@@ -657,6 +876,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
             hi = middle;
             fhi = *fm;
         }
+        outside = negative(flo) ? hi : lo;
         if (!abrupt) {
             result = interpolate(lo, flo, hi, fhi);
             return Status::Found;
@@ -683,7 +903,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
 }
 
 ImplicitPlotSampler::Status ImplicitPlotSampler::findDomainCrossing(Point defined, double fd, Point undefinedEnd,
-                                                                    double widthPx, Point& result)
+                                                                    double widthPx, Point& result, Point& outside)
 {
     // Halve the edge toward the end without a value, keeping a defined end,
     // until F changes sign or the edge of the domain is narrower than a jump.
@@ -700,9 +920,10 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findDomainCrossing(Point define
             undefinedEnd = middle;
         } else if (*fm == 0) {
             result = middle;
+            outside = middle;
             return Status::Found;
         } else if (negative(*fm) != negative(fd)) {
-            return findCrossing(defined, fd, middle, *fm, widthPx, result);
+            return findCrossing(defined, fd, middle, *fm, widthPx, result, outside);
         } else {
             defined = middle;
             fd = *fm;
@@ -728,23 +949,24 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::edgeCrossing(const Vertex& edge
     const Vertex bSample{i, j, Vertex::LatticePoint};
     if ((fa == 0 && std::isnan(fb)) || (fb == 0 && std::isnan(fa))) {
         // The curve passes through a sample at the edge of the domain.
-        crossing = fa == 0 ? Crossing{true, true, aSample, toQPointF(a)}
-                           : Crossing{true, true, bSample, toQPointF(b)};
+        crossing = fa == 0 ? Crossing{true, true, aSample, toQPointF(a), strictAt(a)}
+                           : Crossing{true, true, bSample, toQPointF(b), strictAt(b)};
         m_crossings.insert(edge, crossing);
         return Status::Found;
     }
     Point point{};
+    Point outside{undefined, undefined};
     const double widthPx = vertical ? m_yStep * m_yScale : m_xStep * m_xScale;
-    const Status status = std::isnan(fa) ? findDomainCrossing(b, fb, a, widthPx, point)
-        : std::isnan(fb)                 ? findDomainCrossing(a, fa, b, widthPx, point)
-                                         : findCrossing(a, fa, b, fb, widthPx, point);
+    const Status status = std::isnan(fa) ? findDomainCrossing(b, fb, a, widthPx, point, outside)
+        : std::isnan(fb)                 ? findDomainCrossing(a, fa, b, widthPx, point, outside)
+                                         : findCrossing(a, fa, b, fb, widthPx, point, outside);
     if (status == Status::NeedValue)
         return status;
     // Toward a sample where F is zero, F can change sign before it, as where
     // the curve crosses itself next to the sample. Where it changes sign at
     // the sample, the curve passes through it, and neighboring cells share it.
     const Vertex vertex = (fa == 0 && point == a) ? aSample : (fb == 0 && point == b) ? bSample : edge;
-    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point)};
+    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point), strictAt(outside)};
     m_crossings.insert(edge, crossing);
     return status;
 }
@@ -828,8 +1050,9 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::halfEdgeCrossing(const Vertex& 
     const double share = vertical ? (hi.y - lo.y) / m_yStep : (hi.x - lo.x) / m_xStep;
     const double widthPx = share * (vertical ? m_yStep * m_yScale : m_xStep * m_xScale);
     Point point{};
+    Point outside{undefined, undefined};
     const Status status = findCrossing(lo, m_values.value(lo, undefined), hi, m_values.value(hi, undefined),
-                                       widthPx, point);
+                                       widthPx, point, outside);
     if (status == Status::NeedValue)
         return status;
     // A sign change at a sample where F is zero joins the cells around it,
@@ -839,7 +1062,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::halfEdgeCrossing(const Vertex& 
     const Vertex vertex = (half == 0 && point == a && known(edge.i, edge.j) == 0)
         ? Vertex{edge.i, edge.j, Vertex::LatticePoint}
         : (half == 1 && point == b && known(i, j) == 0) ? Vertex{i, j, Vertex::LatticePoint} : key;
-    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point)};
+    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point), strictAt(outside)};
     m_crossings.insert(key, crossing);
     return status;
 }
@@ -871,8 +1094,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
     const Vertex edges[4] = {{i, j, Vertex::HorizontalEdge}, {i + 1, j, Vertex::VerticalEdge},
                              {i, j + 1, Vertex::HorizontalEdge}, {i, j, Vertex::VerticalEdge}};
     const double starts[4] = {f00, f10, f11, f01};
-    const QPointF corners[4] = {toQPointF(at(i, j)), toQPointF(at(i + 1, j)), toQPointF(at(i + 1, j + 1)),
-                                toQPointF(at(i, j + 1))};
+    const Point corners[4] = {at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)};
     Point splits[4];
     bool split[4] = {};
     for (int e = 0; e < 4; ++e) {
@@ -885,7 +1107,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
     // The samples around the cell, with the crossings between them in the
     // same order. Crossing k lies just after sample after[k].
     double samples[8];
-    QPointF places[8];
+    Point points[8];
     int sampleCount = 0;
     Crossing crossings[8];
     bool found[8] = {};
@@ -898,7 +1120,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
         ++count;
     };
     for (int e = 0; e < 4; ++e) {
-        places[sampleCount] = corners[e];
+        points[sampleCount] = corners[e];
         samples[sampleCount++] = starts[e];
         if (split[e]) {
             for (int k = 0; k < 2; ++k) {
@@ -908,7 +1130,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
                     return false;
                 add(status, crossing);
                 if (k == 0) {
-                    places[sampleCount] = toQPointF(splits[e]);
+                    points[sampleCount] = splits[e];
                     samples[sampleCount++] = m_values.value(splits[e], undefined);
                 }
             }
@@ -923,13 +1145,19 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
     const bool defined = !std::isnan(f00) && !std::isnan(f10) && !std::isnan(f01) && !std::isnan(f11);
     if (count == 0) {
         // A cell of a region without its boundary.
-        if (m_region != Region::Zero && defined && holds(f00) && holds(f10) && holds(f01) && holds(f11))
+        if (m_region != Region::Zero && defined && holds(corners[0], f00) && holds(corners[1], f10)
+            && holds(corners[2], f11) && holds(corners[3], f01)) {
             addArea(m_level, cell);
+        }
         return true;
     }
+    // A line with a strict end is dashed, so that a strict comparison wins
+    // where it meets an inclusive one.
     const auto join = [&](int a, int b) {
-        if (found[a] && found[b])
-            addSegment(crossings[a].vertex, crossings[a].point, crossings[b].vertex, crossings[b].point);
+        if (found[a] && found[b]) {
+            addSegment(crossings[a].vertex, crossings[a].point, crossings[b].vertex, crossings[b].point,
+                       crossings[a].strict || crossings[b].strict);
+        }
     };
 
     // Next to a point without a value, the region is left empty, because
@@ -963,7 +1191,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
         const Vertex vertex{i, j, Vertex::CellCenter};
         for (int k = 0; k < count; ++k) {
             if (found[k])
-                addSegment(crossings[k].vertex, crossings[k].point, vertex, toQPointF(middle));
+                addSegment(crossings[k].vertex, crossings[k].point, vertex, toQPointF(middle), crossings[k].strict);
         }
     } else {
         for (int k = 0; k < count; ++k) {
@@ -972,7 +1200,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
         }
     }
     if (m_region != Region::Zero)
-        fillCell(crossings, count, samples, places, sampleCount, after, partner, star, middle);
+        fillCell(crossings, count, samples, points, sampleCount, after, partner, star, middle);
     return true;
 }
 
@@ -1053,7 +1281,7 @@ bool ImplicitPlotSampler::pairCrossings(const Cell& cell, const Crossing crossin
 }
 
 void ImplicitPlotSampler::fillCell(const Crossing crossings[], int count, const double samples[],
-                                   const QPointF places[], int sampleCount, const int after[], const int partner[],
+                                   const Point points[], int sampleCount, const int after[], const int partner[],
                                    bool star, const Point& middle)
 {
     // Without the place of every sign change, leave the cell empty rather
@@ -1063,16 +1291,17 @@ void ImplicitPlotSampler::fillCell(const Crossing crossings[], int count, const 
             return;
     }
     // The samples from just after crossing k up to crossing k + 1 all have
-    // the same sign. A part with F zero all along lies inside for <=.
+    // the same sign. A part with F zero all along lies inside for <=, and
+    // in a mixed chain where no strict comparison is zero there.
     const auto firstOf = [&](int k) { return (after[k] + 1) % sampleCount; };
     const auto endOf = [&](int k) { return (after[(k + 1) % count] + 1) % sampleCount; };
     const auto inside = [&](int k) {
         if (negative(samples[firstOf(k)]))
             return true;
-        if (m_region != Region::NotPositive)
+        if (m_region != Region::NotPositive && m_region != Region::Mixed)
             return false;
         for (int s = firstOf(k); s != endOf(k); s = (s + 1) % sampleCount) {
-            if (samples[s] != 0)
+            if (samples[s] != 0 || !holds(points[s], 0))
                 return false;
         }
         return true;
@@ -1089,7 +1318,7 @@ void ImplicitPlotSampler::fillCell(const Crossing crossings[], int count, const 
             visited[k] = true;
             polygon.append(crossings[k].point);
             for (int s = firstOf(k); s != endOf(k); s = (s + 1) % sampleCount)
-                polygon.append(places[s]);
+                polygon.append(toQPointF(points[s]));
             const int next = (k + 1) % count;
             polygon.append(crossings[next].point);
             if (star) {
@@ -1105,6 +1334,12 @@ void ImplicitPlotSampler::fillCell(const Crossing crossings[], int count, const 
 
 void ImplicitPlotSampler::collectTouchCandidates()
 {
+    for (const Segment& segment : std::as_const(m_segments)) {
+        for (const Vertex& end : {segment.a, segment.b}) {
+            if (end.kind == Vertex::LatticePoint)
+                m_segmentSamples.insert({end.i, end.j});
+        }
+    }
     // A zero of F without a sign change is a minimum of |F|. Any corner of a
     // cell without a sign change can lie next to one. A zero counts as
     // positive, so a sample where F is zero with negative values all around
@@ -1143,7 +1378,9 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::minimize(const Point& origin, c
                                                           double& best)
 {
     // Parabolas through three samples around the minimum, from one step
-    // below the origin to one step above it.
+    // below the origin to one step above it. Where they stop short of zero,
+    // a corner of |F|, as of max(F1, F2) or abs(F), can still reach it along
+    // its straight sides, which parabolas approach only slowly.
     double a = -1;
     double b = 0;
     double c = 1;
@@ -1152,16 +1389,24 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::minimize(const Point& origin, c
     double fc = above;
     bestOffset = 0;
     best = at;
-    for (int step = 0; step < maxMinimizeSteps && best > touchFraction * ref; ++step) {
-        const double p = (b - a) * (fb - fc);
-        const double q = (b - c) * (fb - fa);
-        const double denominator = 2 * (p - q);
-        double u = denominator != 0 ? b - ((b - a) * p - (b - c) * q) / denominator : b;
+    for (int step = 0; step < 2 * maxMinimizeSteps && best > touchFraction * ref; ++step) {
         const double width = c - a;
-        // Fall back to halving the wider side where the parabola gives no new
-        // point inside the bracket.
-        if (!(u > a && u < c) || qAbs(u - b) < minimizeStepFraction * width)
-            u = b - a > c - b ? b - (b - a) / 2 : b + (c - b) / 2;
+        double u = b;
+        if (step >= maxMinimizeSteps) {
+            u = cornerZero(a, fa, b, fb, c, fc, cornerFraction);
+            if (!(u > a && u < c) || qAbs(u - b) < minimizeStepFraction * width)
+                break;
+        } else {
+            const double p = (b - a) * (fb - fc);
+            const double q = (b - c) * (fb - fa);
+            const double denominator = 2 * (p - q);
+            if (denominator != 0)
+                u = b - ((b - a) * p - (b - c) * q) / denominator;
+            // Fall back to halving the wider side where the parabola gives
+            // no new point inside the bracket.
+            if (!(u > a && u < c) || qAbs(u - b) < minimizeStepFraction * width)
+                u = b - a > c - b ? b - (b - a) / 2 : b + (c - b) / 2;
+        }
         const Point point{origin.x + u * direction.x, origin.y + u * direction.y};
         if (point == origin || !affordable(point))
             break;
@@ -1236,8 +1481,8 @@ bool ImplicitPlotSampler::followTouch(const Cell& candidate)
         }
         return followTouch(candidate);
     }
-    const auto accept = [this, &candidate](const QPointF& point) {
-        m_touches.insert(candidate, point);
+    const auto accept = [this, &candidate](const Point& point, bool strict) {
+        m_touches.insert(candidate, {toQPointF(point), strict});
         m_touchOrder.append(candidate);
         return true;
     };
@@ -1245,11 +1490,16 @@ bool ImplicitPlotSampler::followTouch(const Cell& candidate)
     // passes through it and the cells around it draw that. Otherwise F has a
     // minimum or a maximum of zero there, as x^2 + y^2 or -(x^2 + y^2) has.
     if (f0 == 0) {
+        // Lines between crossings already pass through it, as along a line
+        // left out of the region of -(y - x)^2 < 0.
+        if (m_segmentSamples.contains(candidate))
+            return true;
         const bool anyNegative = std::any_of(g, g + 4, [](double v) { return v < 0; });
         const bool anyPositive = std::any_of(g, g + 4, [](double v) { return v > 0; });
         if (anyNegative && anyPositive)
             return true;
-        return !showsTouch(!anyNegative) || accept(toQPointF(origin));
+        const bool strict = strictTouch(origin, neighbors);
+        return !showsTouch(!anyNegative, strict) || accept(origin, strict);
     }
     // Next to values too large for a double, nothing says how close to zero
     // the sample is.
@@ -1275,8 +1525,24 @@ bool ImplicitPlotSampler::followTouch(const Cell& candidate)
         predicted -= (g[2] - g[3]) * (g[2] - g[3]) / (8 * yCurvature);
         rise = qMin(rise, qMin(g[2], g[3]));
     }
-    if (predicted > touchCandidateFraction * rise)
-        return true;
+    if (predicted > touchCandidateFraction * rise) {
+        // A corner of |F| can still reach zero between the samples, as
+        // max(x - 1, 1 - x) does at x = 1. A jump fits the same samples, so
+        // F must fall toward the zero of the corner too.
+        const double xCorner = xMinimum ? cornerZero(-1, g[0], 0, g0, 1, g[1], cornerFraction) : undefined;
+        const double yCorner = yMinimum ? cornerZero(-1, g[2], 0, g0, 1, g[3], cornerFraction) : undefined;
+        if (!std::isfinite(xCorner) && !std::isfinite(yCorner))
+            return true;
+        const Point zero = std::isfinite(xCorner) ? Point{origin.x + xCorner * m_xStep, origin.y}
+                                                  : Point{origin.x, origin.y + yCorner * m_yStep};
+        if (zero == origin || !affordable(zero))
+            return true;
+        const std::optional<double> fz = value(zero);
+        if (!fz)
+            return false;
+        if (!(sign * *fz < cornerFraction * g0))
+            return true;
+    }
 
     // Look across the valley first, along the axis where F bends most.
     const bool alongX = xMinimum && (!yMinimum || xCurvature >= yCurvature);
@@ -1290,14 +1556,15 @@ bool ImplicitPlotSampler::followTouch(const Cell& candidate)
     // a small loop of the curve.
     const auto acceptZero = [&](const Point& point, double lowest, double firstBend, double secondBend) {
         if (lowest < 0)
-            return accept(toQPointF(point));
+            return accept(point, strictAt(point));
+        const bool strict = strictTouch(point, neighbors);
         if (lowest == 0)
-            return !showsTouch(sign > 0) || accept(toQPointF(point));
+            return !showsTouch(sign > 0, strict) || accept(point, strict);
         const double bends[2] = {firstBend, secondBend};
         bool above = false;
         if (staysAboveZero(point, sign, lowest, directions, bends, above) == Status::NeedValue)
             return false;
-        return above || !showsTouch(sign > 0) || accept(toQPointF(point));
+        return above || !showsTouch(sign > 0, strict) || accept(point, strict);
     };
     double offset = 0;
     double best = g0;
@@ -1371,6 +1638,10 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::staysAboveZero(const Point& poi
         const double gHi = sign * *fHi;
         if (gLo <= 0 || gHi <= 0)
             return Status::Found;
+        // A corner keeps falling to its zero, while a minimum above zero
+        // rises the same on both sides.
+        if (std::isfinite(cornerZero(-1, gLo, 0, best, 1, gHi, exactCornerFraction)))
+            return Status::Found;
         const double bend = gLo + gHi - 2 * best;
         if (!std::isfinite(bend) || bend < 0)
             continue;
@@ -1387,14 +1658,15 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::staysAboveZero(const Point& poi
 void ImplicitPlotSampler::linkTouches()
 {
     for (const Cell& cell : std::as_const(m_touchOrder)) {
-        const QPointF point = m_touches.value(cell);
+        const Touch touch = m_touches.value(cell);
         const Vertex vertex{cell.i, cell.j, Vertex::Touch};
         const auto has = [this](qint64 i, qint64 j) { return m_touches.contains({i, j}); };
         bool linked = has(cell.i - 1, cell.j) || has(cell.i, cell.j - 1)
             || (has(cell.i - 1, cell.j - 1) && !has(cell.i - 1, cell.j) && !has(cell.i, cell.j - 1))
             || (has(cell.i - 1, cell.j + 1) && !has(cell.i - 1, cell.j) && !has(cell.i, cell.j + 1));
         const auto link = [&](qint64 i, qint64 j) {
-            addSegment(vertex, point, {i, j, Vertex::Touch}, m_touches.value({i, j}));
+            const Touch other = m_touches.value({i, j});
+            addSegment(vertex, touch.point, {i, j, Vertex::Touch}, other.point, touch.strict || other.strict);
             linked = true;
         };
         if (has(cell.i + 1, cell.j))
@@ -1407,37 +1679,72 @@ void ImplicitPlotSampler::linkTouches()
         if (has(cell.i + 1, cell.j - 1) && !has(cell.i + 1, cell.j) && !has(cell.i, cell.j - 1))
             link(cell.i + 1, cell.j - 1);
         if (!linked) {
-            m_curve.append(point);
-            m_curve.append(QPointF(undefined, undefined));
+            QVector<QPointF>& curve = touch.strict ? m_dashedCurve : m_curve;
+            curve.append(touch.point);
+            curve.append(QPointF(undefined, undefined));
         }
     }
 }
 
-void ImplicitPlotSampler::addSegment(const Vertex& a, const QPointF& pa, const Vertex& b, const QPointF& pb)
+void ImplicitPlotSampler::addSegment(const Vertex& a, const QPointF& pa, const Vertex& b, const QPointF& pb,
+                                     bool strict)
 {
     // The edge of an area is part of the area.
     if (!(a == b) && !(onArea(a) && onArea(b)))
-        m_segments.append({a, pa, b, pb});
+        m_segments.append({a, pa, b, pb, strict && m_region == Region::Mixed});
 }
 
 void ImplicitPlotSampler::assemble()
 {
-    QHash<Vertex, QVector<qsizetype>> incident;
-    incident.reserve(m_segments.size() * 2);
-    for (qsizetype s = 0; s < m_segments.size(); ++s) {
-        incident[m_segments.at(s).a].append(s);
-        incident[m_segments.at(s).b].append(s);
+    // The cells on both sides of a line of samples where F is zero can both
+    // give the line between two of them. One copy keeps the polylines whole,
+    // so that dashes run on along them. A strict copy wins.
+    QHash<std::pair<Vertex, Vertex>, qsizetype> copies;
+    QVector<Segment> unique;
+    unique.reserve(m_segments.size());
+    for (const Segment& segment : std::as_const(m_segments)) {
+        const bool swap = std::tie(segment.a.kind, segment.a.i, segment.a.j)
+            > std::tie(segment.b.kind, segment.b.i, segment.b.j);
+        const std::pair<Vertex, Vertex> key = swap ? std::make_pair(segment.b, segment.a)
+                                                   : std::make_pair(segment.a, segment.b);
+        const auto copy = copies.constFind(key);
+        if (copy == copies.constEnd()) {
+            copies.insert(key, unique.size());
+            unique.append(segment);
+        } else {
+            unique[*copy].strict = unique.at(*copy).strict || segment.strict;
+        }
     }
-    QVector<bool> used(m_segments.size(), false);
+    m_segments = std::move(unique);
+    // Dashed and solid parts of a mixed chain end where they meet.
+    const auto solid = std::stable_partition(m_segments.begin(), m_segments.end(),
+                                             [](const Segment& segment) { return !segment.strict; });
+    const QVector<Segment> dashed(solid, m_segments.end());
+    m_segments.erase(solid, m_segments.end());
+    assembleSegments(m_segments, m_curve);
+    assembleSegments(dashed, m_dashedCurve);
+    m_segments.clear();
+    m_crossings.clear();
+    m_splits.clear();
+}
+
+void ImplicitPlotSampler::assembleSegments(const QVector<Segment>& segments, QVector<QPointF>& curve)
+{
+    QHash<Vertex, QVector<qsizetype>> incident;
+    incident.reserve(segments.size() * 2);
+    for (qsizetype s = 0; s < segments.size(); ++s) {
+        incident[segments.at(s).a].append(s);
+        incident[segments.at(s).b].append(s);
+    }
+    QVector<bool> used(segments.size(), false);
     const auto walk = [&](Vertex current, qsizetype segment) {
-        m_curve.append(m_segments.at(segment).a == current ? m_segments.at(segment).pa
-                                                           : m_segments.at(segment).pb);
+        curve.append(segments.at(segment).a == current ? segments.at(segment).pa : segments.at(segment).pb);
         while (segment >= 0) {
             used[segment] = true;
-            const Segment& next = m_segments.at(segment);
+            const Segment& next = segments.at(segment);
             const bool forward = next.a == current;
             current = forward ? next.b : next.a;
-            m_curve.append(forward ? next.pb : next.pa);
+            curve.append(forward ? next.pb : next.pa);
             segment = -1;
             const QVector<qsizetype>& around = incident[current];
             if (around.size() == 2) {
@@ -1447,23 +1754,20 @@ void ImplicitPlotSampler::assemble()
                 }
             }
         }
-        m_curve.append(QPointF(undefined, undefined));
+        curve.append(QPointF(undefined, undefined));
     };
     // Open polylines end where a vertex does not join exactly two segments.
-    for (qsizetype s = 0; s < m_segments.size(); ++s) {
-        for (const Vertex& end : {m_segments.at(s).a, m_segments.at(s).b}) {
+    for (qsizetype s = 0; s < segments.size(); ++s) {
+        for (const Vertex& end : {segments.at(s).a, segments.at(s).b}) {
             if (!used.at(s) && incident[end].size() != 2)
                 walk(end, s);
         }
     }
     // The rest are closed loops.
-    for (qsizetype s = 0; s < m_segments.size(); ++s) {
+    for (qsizetype s = 0; s < segments.size(); ++s) {
         if (!used.at(s))
-            walk(m_segments.at(s).a, s);
+            walk(segments.at(s).a, s);
     }
-    m_segments.clear();
-    m_crossings.clear();
-    m_splits.clear();
 }
 
 void ImplicitPlotSampler::collectAreas()

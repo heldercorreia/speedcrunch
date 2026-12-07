@@ -184,6 +184,8 @@ private slots:
     void plots_fill_inequalities_with_dashed_or_solid_boundaries();
     void plots_fill_inequalities_only_where_defined();
     void plots_draw_several_inequalities();
+    void plots_fill_inequality_chains();
+    void plots_draw_several_inequality_chains();
     void plots_set_curve_color_and_fill_opacity();
     void plots_show_only_smooth_boundaries_at_no_opacity();
     void plots_keep_curve_colors_when_the_dock_opens_again();
@@ -961,10 +963,14 @@ void TestPlotsUi::plots_explain_equations_without_points()
         {QStringLiteral("1e-30 = 0"), QStringLiteral("No solution detected in the visible range.")},
         {QStringLiteral("x^2 + y^2 + 1e-30 = 0"), QStringLiteral("No solution detected in the visible range.")},
         {QStringLiteral("exp(-1000) = 0"), QStringLiteral("No solution detected in the visible range.")},
-        {QStringLiteral("x = y = 1"), QStringLiteral("Enter only one of =, <, <=, > and >=.")},
-        {QStringLiteral("0 < x < 1"), QStringLiteral("Enter only one of =, <, <=, > and >=.")},
+        {QStringLiteral("x = y = 1"), QStringLiteral("Enter = only once and without <, <=, > or >=. Only inequalities form chains.")},
+        {QStringLiteral("0 < x = 1"), QStringLiteral("Enter = only once and without <, <=, > or >=. Only inequalities form chains.")},
         {QStringLiteral("x^2 + y^2 ="), QStringLiteral("Enter an expression on both sides of the sign.")},
         {QStringLiteral(">= y"), QStringLiteral("Enter an expression on both sides of the sign.")},
+        {QStringLiteral("0 < x <"), QStringLiteral("Enter an expression on both sides of each sign.")},
+        {QStringLiteral("< x ≤ 1"), QStringLiteral("Enter an expression on both sides of each sign.")},
+        {QStringLiteral("1 < x <= 1"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("0 < y < nosuchname"), QStringLiteral("unknown")},
         {QStringLiteral("x^2 + y^2 < 0"), QStringLiteral("No solution detected in the visible range.")},
         {QStringLiteral("x^2 + z^2 = 1"), QStringLiteral("unknown")},
     };
@@ -1102,7 +1108,7 @@ void TestPlotsUi::plots_note_when_equations_show_less_detail()
     }
     QVERIFY(second);
     second->setText(QStringLiteral("x = y = 1"));
-    QTRY_COMPARE(message->text(), QStringLiteral("Enter only one of =, <, <=, > and >=."));
+    QTRY_COMPARE(message->text(), QStringLiteral("Enter = only once and without <, <=, > or >=. Only inequalities form chains."));
     second->clear();
     QTRY_COMPARE(message->text(), note);
 
@@ -1262,6 +1268,206 @@ void TestPlotsUi::plots_draw_several_inequalities()
             && colorsMatch(plotImageColorAt(canvas, image, 2.37, 2.31), base);
     };
     QTRY_VERIFY(colored());
+}
+
+void TestPlotsUi::plots_fill_inequality_chains()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("-1 < x <= 1")}), plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
+    const auto at = [&](const QImage& image, double x, double y) { return plotImageColorAt(canvas, image, x, y); };
+    // A chain fills where all of its comparisons hold.
+    const auto strip = [&](const QImage& image) {
+        return colorsMatch(at(image, 0.37, 1.31), fill) && colorsMatch(at(image, -0.63, -2.71), fill)
+            && colorsMatch(at(image, -2.37, 1.31), base) && colorsMatch(at(image, 2.37, -2.71), base);
+    };
+    // The boundary of the strict comparison is dashed, and the other solid.
+    const auto styled = [&](const QImage& image) {
+        const double dashed = plotImageShareAlongX(canvas, image, -1, -3.3, 3.3, pen);
+        return dashed > 0.3 && dashed < 0.8 && plotImageShareAlongX(canvas, image, 1, -3.3, 3.3, pen) > 0.9;
+    };
+    QTRY_VERIFY(strip(canvas->grab().toImage()));
+    QTest::qWait(750);
+    QImage image = canvas->grab().toImage();
+    QVERIFY(strip(image));
+    QVERIFY(styled(image));
+    QVERIFY(message->text().isEmpty());
+
+    // The same with the relations reversed, in Unicode.
+    input->setText(QStringLiteral("1 ≥ x > -1"));
+    QTRY_VERIFY(strip(canvas->grab().toImage()) && styled(canvas->grab().toImage()));
+    QVERIFY(message->text().isEmpty());
+
+    // A solid inner and a dashed outer circle.
+    input->setText(QStringLiteral("1 ≤ x^2 + y^2 < 4"));
+    // Points along a circle, each with a pixel of slack across the curve,
+    // since a curved stroke has smooth edges. Gaps between dashes still
+    // count.
+    const double unitsPerPixel = canvas->range().width() / canvas->graphRect().width();
+    const auto shareAlongCircle = [&](const QImage& image, double radius) {
+        int matching = 0;
+        constexpr int points = 360;
+        for (int k = 0; k < points; ++k) {
+            const double angle = 2 * std::acos(-1.0) * k / points;
+            bool found = false;
+            for (double slack : {0.0, -0.5, 0.5, -1.0, 1.0}) {
+                const double r = radius + slack * unitsPerPixel;
+                found = found || colorsMatch(at(image, r * std::cos(angle), r * std::sin(angle)), pen, 60);
+            }
+            matching += found;
+        }
+        return double(matching) / points;
+    };
+    const auto annulus = [&](const QImage& image) {
+        return colorsMatch(at(image, 1.03, 1.03), fill) && colorsMatch(at(image, 0.13, 0.21), base)
+            && colorsMatch(at(image, 2.03, 2.03), base);
+    };
+    QTRY_VERIFY(annulus(canvas->grab().toImage()));
+    QTest::qWait(750);
+    image = canvas->grab().toImage();
+    QVERIFY(annulus(image));
+    QVERIFY2(shareAlongCircle(image, 1) > 0.9, qPrintable(QString::number(shareAlongCircle(image, 1))));
+    const double outer = shareAlongCircle(image, 2);
+    QVERIFY2(outer > 0.3 && outer < 0.8, qPrintable(QString::number(outer)));
+
+    // Only the parts that bound the region show: here x > 0 alone.
+    input->setText(QStringLiteral("0 < x > -1"));
+    QTRY_VERIFY(colorsMatch(at(canvas->grab().toImage(), -0.53, 1.31), base));
+    QTest::qWait(750);
+    image = canvas->grab().toImage();
+    QVERIFY(colorsMatch(at(image, 0.53, 1.31), fill));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, -1, 0.5) && !plotImageHasCurveNear(canvas, image, -1, -2.5));
+    QVERIFY(plotImageHasCurveNear(canvas, image, 0, 0.5) || plotImageHasCurveNear(canvas, image, 0, 0.6));
+
+    // A comparison zero everywhere holds everywhere for <=, so this strip
+    // keeps its dashed edges.
+    input->setText(QStringLiteral("0 < x <= x < 1"));
+    // The share of points along a line where it has the pen color, with a
+    // pixel of slack across it, since edges along an axis lie on top of it.
+    // Gaps between dashes still count.
+    const auto shareAlong = [&](const QImage& image, const QPointF& from, const QPointF& to) {
+        const QPointF along = to - from;
+        const QPointF across = QPointF(-along.y(), along.x()) / std::hypot(along.x(), along.y()) * unitsPerPixel;
+        int matching = 0;
+        constexpr int points = 200;
+        for (int k = 0; k < points; ++k) {
+            const QPointF point = from + along * (double(k) / (points - 1));
+            bool found = false;
+            for (double slack : {0.0, -0.5, 0.5, -1.0, 1.0}) {
+                const QPointF probe = point + across * slack;
+                found = found || colorsMatch(at(image, probe.x(), probe.y()), pen, 60);
+            }
+            matching += found;
+        }
+        return double(matching) / points;
+    };
+    const auto dashedAlong = [&](const QImage& image, const QPointF& from, const QPointF& to) {
+        const double share = shareAlong(image, from, to);
+        return share > 0.3 && share < 0.8;
+    };
+    const auto openStrip = [&](const QImage& image) {
+        const double left = shareAlong(image, {0, -3.3}, {0, 3.3});
+        const double right = shareAlong(image, {1, -3.3}, {1, 3.3});
+        return colorsMatch(at(image, 0.53, 1.31), fill) && colorsMatch(at(image, -0.53, 1.31), base)
+            && colorsMatch(at(image, 1.53, 1.31), base) && left > 0.3 && left < 0.8 && right > 0.3 && right < 0.8;
+    };
+    QTRY_VERIFY(openStrip(canvas->grab().toImage()));
+    QVERIFY(message->text().isEmpty());
+
+    // A comparison far larger than the other keeps its size, and its edge.
+    input->setText(QStringLiteral("0 < x < 1e400*y"));
+    const auto quadrant = [&](const QImage& image) {
+        return colorsMatch(at(image, 1.37, 1.31), fill) && colorsMatch(at(image, 1.37, -1.31), base)
+            && colorsMatch(at(image, -1.37, 1.31), base) && dashedAlong(image, {0.3, 0}, {3.3, 0})
+            && dashedAlong(image, {0, 0.3}, {0, 3.3});
+    };
+    QTRY_VERIFY(quadrant(canvas->grab().toImage()));
+    QTest::qWait(750);
+    QVERIFY(quadrant(canvas->grab().toImage()));
+    QVERIFY(message->text().isEmpty());
+
+    // A chain that holds only on a line draws that line, solid, and one
+    // that leaves it out draws nothing.
+    input->setText(QStringLiteral("1 <= x <= 1"));
+    QTRY_VERIFY(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, pen) > 0.9);
+    image = canvas->grab().toImage();
+    QVERIFY(colorsMatch(at(image, 0.37, 1.31), base) && colorsMatch(at(image, 2.37, 1.31), base));
+    QVERIFY(message->text().isEmpty());
+    input->setText(QStringLiteral("1 < x <= 1"));
+    QTRY_COMPARE(message->text(), QStringLiteral("No solution detected in the visible range."));
+    QVERIFY(!plotImageHasCurveNear(canvas, canvas->grab().toImage(), 1, 0.5));
+}
+
+void TestPlotsUi::plots_draw_several_inequality_chains()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    // Each chain has its own color, fill opacity and line thickness.
+    const QColor red(255, 0, 0);
+    const QColor blue(0, 0, 255);
+    QJsonArray rows{QJsonObject{{QStringLiteral("expression"), QStringLiteral("-3 < x <= 1")},
+                                {QStringLiteral("visible"), true},
+                                {QStringLiteral("color"), red.name()},
+                                {QStringLiteral("fillOpacity"), 0.5}},
+                    QJsonObject{{QStringLiteral("expression"), QStringLiteral("3 ≥ y > -1")},
+                                {QStringLiteral("visible"), true},
+                                {QStringLiteral("color"), blue.name()},
+                                {QStringLiteral("fillOpacity"), 0.2},
+                                {QStringLiteral("lineWidth"), 4.0}}};
+    plots.restoreState(rows, plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const auto colored = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return colorsMatch(plotImageColorAt(canvas, image, -2.37, -2.31), blended(base, red, 0.5))
+            && colorsMatch(plotImageColorAt(canvas, image, 2.37, 2.31), blended(base, blue, 0.2))
+            && colorsMatch(plotImageColorAt(canvas, image, -2.37, 2.31), blended(blended(base, red, 0.5), blue, 0.2))
+            && colorsMatch(plotImageColorAt(canvas, image, 2.37, -2.31), base)
+            && colorsMatch(plotImageColorAt(canvas, image, -3.63, 0.31), blended(base, blue, 0.2));
+    };
+    QTRY_VERIFY(colored());
+    QTest::qWait(750);
+    QVERIFY(colored());
+    QVERIFY(message->text().isEmpty());
+    // The solid line y = 3 is about twice as thick as the solid line x = 1.
+    const QImage image = canvas->grab().toImage();
+    const QRectF graph = canvas->graphRect();
+    const double scale = image.devicePixelRatio();
+    const auto pixels = [&](const QColor& color, bool alongX, double at, double across) {
+        int count = 0;
+        for (int offset = -12; offset <= 12; ++offset) {
+            const double x = alongX ? at : across;
+            const double y = alongX ? across : at;
+            const QPoint point(qRound((graph.left() + (x + 4) / 8 * graph.width()) * scale) + (alongX ? offset : 0),
+                               qRound((graph.bottom() - (y + 4) / 8 * graph.height()) * scale) + (alongX ? 0 : offset));
+            count += colorsMatch(image.pixelColor(point), color, 80);
+        }
+        return count / scale;
+    };
+    const double thin = pixels(red, true, 1, 0.37);
+    const double thick = pixels(blue, false, 3, 0.37);
+    QVERIFY2(thin >= 1 && thick >= 1.5 * thin, qPrintable(QStringLiteral("%1 and %2").arg(thin).arg(thick)));
 }
 
 void TestPlotsUi::plots_set_curve_color_and_fill_opacity()

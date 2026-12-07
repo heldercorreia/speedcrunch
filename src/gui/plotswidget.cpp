@@ -807,6 +807,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         for (Row& row : m_expressions) {
             if (row.widget == widget) {
                 row.samples.clear();
+                row.dashedSamples.clear();
                 row.areas.clear();
                 row.polygons.clear();
                 row.cache.clear();
@@ -917,7 +918,7 @@ void PlotsWidget::setRowAppearance(QWidget* widget, const QColor& color, double 
 
 bool PlotsWidget::drawsSomething(const Row& row)
 {
-    return !row.samples.isEmpty() || !row.areas.isEmpty() || !row.polygons.isEmpty();
+    return !row.samples.isEmpty() || !row.dashedSamples.isEmpty() || !row.areas.isEmpty() || !row.polygons.isEmpty();
 }
 
 void PlotsWidget::configureRow(Row& row)
@@ -1093,6 +1094,7 @@ void PlotsWidget::scheduleSampling(int delayMs)
 {
     m_sampler.takeSamples();
     m_implicitSampler.takeCurve();
+    m_implicitSampler.takeDashedCurve();
     m_implicitSampler.takeAreas();
     m_implicitSampler.takePolygons();
     m_samplingRow = false;
@@ -1141,10 +1143,11 @@ bool PlotsWidget::beginSampling(Row& row)
 
     const PlotEquation equation = PlotEquation::parse(text, *m_evaluator);
     switch (equation.error) {
-    case PlotEquation::Error::ManyRelations:
-        return skip(tr("Enter only one of =, <, <=, > and >=."));
+    case PlotEquation::Error::ChainedEquation:
+        return skip(tr("Enter = only once and without <, <=, > or >=. Only inequalities form chains."));
     case PlotEquation::Error::MissingSide:
-        return skip(tr("Enter an expression on both sides of the sign."));
+        return skip(equation.chain() ? tr("Enter an expression on both sides of each sign.")
+                                     : tr("Enter an expression on both sides of the sign."));
     case PlotEquation::Error::None:
         break;
     }
@@ -1152,6 +1155,7 @@ bool PlotsWidget::beginSampling(Row& row)
     const PlotSampler::Viewport view{range.xMin, range.xMax, range.yMin, range.yMax,
                                      m_samplingSize.width(), m_samplingSize.height()};
     m_implicitRow = equation.kind == PlotEquation::Kind::Implicit;
+    m_chainRow = m_implicitRow && equation.chain();
     m_strictRow = m_implicitRow && equation.strict();
     if (m_implicitRow) {
         const auto fix = [this](const QString& side) {
@@ -1161,17 +1165,28 @@ bool PlotsWidget::beginSampling(Row& row)
         // definitions have an x or a y.
         setPlotVariable(xName(), 0);
         setPlotVariable(yName(), 0);
-        // An inequality fills where F = lower - upper is negative, or not
-        // positive. An undefined F fills nothing, so the region keeps the
-        // domain of both sides.
-        m_evaluator->setExpression(PlotEquation::difference(fix(equation.lower()), fix(equation.upper())));
-        const ImplicitPlotSampler::Region region = !equation.inequality() ? ImplicitPlotSampler::Region::Zero
-            : equation.strict() ? ImplicitPlotSampler::Region::Negative
-                                : ImplicitPlotSampler::Region::NotPositive;
         // The rough pass stops at bigger cells of the same grid, so the full
         // pass reuses its values.
-        m_implicitSampler.start(view, m_roughPhase ? ImplicitPlotSampler::roughCellPx
-                                                   : ImplicitPlotSampler::fineCellPx, region);
+        const double cellPx = m_roughPhase ? ImplicitPlotSampler::roughCellPx : ImplicitPlotSampler::fineCellPx;
+        if (m_chainRow) {
+            // A chain fills where every comparison holds. Its operands keep
+            // compiled expressions of their own, which see the plot
+            // variables as this evaluator does.
+            if (!m_chain)
+                m_chain = std::make_unique<PlotChain>(allowedPlotFunctions());
+            m_chain->setUp(equation, *m_evaluator);
+            m_implicitSampler.startChain(view, cellPx, m_chain->strict(), m_chain->constant());
+            m_strictRow = m_implicitSampler.region() == ImplicitPlotSampler::Region::Negative;
+        } else {
+            // An inequality fills where F = lower - upper is negative, or not
+            // positive. An undefined F fills nothing, so the region keeps the
+            // domain of both sides.
+            m_evaluator->setExpression(PlotEquation::difference(fix(equation.lower()), fix(equation.upper())));
+            const ImplicitPlotSampler::Region region = !equation.inequality() ? ImplicitPlotSampler::Region::Zero
+                : equation.strict() ? ImplicitPlotSampler::Region::Negative
+                                    : ImplicitPlotSampler::Region::NotPositive;
+            m_implicitSampler.start(view, cellPx, region);
+        }
     } else {
         restoreGlobalY();
         const QString expression = m_evaluator->autoFix(equation.function,
@@ -1202,6 +1217,7 @@ bool PlotsWidget::beginSampling(Row& row)
     m_passStartTimeNs = m_sampleTimeNs;
     m_passEvaluations = 0;
     m_scale = {};
+    m_comparisonScales = QVector<ImplicitPlotSampler::Scale>(m_chainRow ? m_chain->comparisons().size() : 0);
     return true;
 }
 
@@ -1226,6 +1242,19 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
 {
     QElapsedTimer sampleTime;
     sampleTime.start();
+    if (m_chainRow) {
+        const std::optional<PlotChain::Sample> sample = [&]() {
+            const HMath::ScopedWorkingPrecision precision(samplePrecisionDigits);
+            return m_chain->evaluate(x, y.value_or(0), QDeadlineTimer(sampleTimeLimitMs));
+        }();
+        m_sampleTimeNs += sampleTime.nsecsElapsed();
+        if (!sample || m_sampleTimeNs / 1000000 >= equationTimeLimitMs)
+            return std::nullopt;
+        // The first value tells whether the point has values at all.
+        const ImplicitPlotSampler::WideValue first
+            = sample->values.value(0, {std::numeric_limits<double>::quiet_NaN(), 0});
+        return CachedSample{first.mantissa, sample->error, m_samplingPass, first.exponent, sample->values};
+    }
     setPlotVariable(xName(), x);
     if (y)
         setPlotVariable(yName(), *y);
@@ -1286,13 +1315,35 @@ std::optional<double> PlotsWidget::sampleAt(double x)
 
 std::optional<double> PlotsWidget::sampleAt(double x, double y)
 {
+    const CachedSample* sample = pointSampleAt(x, y);
+    if (!sample)
+        return std::nullopt;
+    return m_scale({sample->y, sample->exponent});
+}
+
+std::optional<QVector<double>> PlotsWidget::chainSampleAt(double x, double y)
+{
+    const CachedSample* sample = pointSampleAt(x, y);
+    if (!sample)
+        return std::nullopt;
+    // Each comparison measures its values against its own first value of the
+    // pass. The sampler then sizes them against each other.
+    QVector<double> values;
+    values.reserve(sample->comparisons.size());
+    for (qsizetype k = 0; k < sample->comparisons.size() && k < m_comparisonScales.size(); ++k)
+        values.append(m_comparisonScales[k](sample->comparisons.at(k)));
+    return values;
+}
+
+const PlotsWidget::CachedSample* PlotsWidget::pointSampleAt(double x, double y)
+{
     QHash<ImplicitPlotSampler::Point, CachedSample>& cache = m_expressions[m_rowIndex].pointCache;
     const ImplicitPlotSampler::Point point{x, y};
     auto sample = cache.find(point);
     if (sample == cache.end()) {
         const std::optional<CachedSample> value = evaluateAt(x, y);
         if (!value)
-            return std::nullopt;
+            return nullptr;
         ++m_passEvaluations;
         // Above the evaluations of one pass, as for functions.
         const qsizetype maxCachedPoints
@@ -1308,7 +1359,7 @@ std::optional<double> PlotsWidget::sampleAt(double x, double y)
     }
     noteSample(*sample, x >= m_samplingRange.xMin && x <= m_samplingRange.xMax
                    && y >= m_samplingRange.yMin && y <= m_samplingRange.yMax);
-    return m_scale({sample->y, sample->exponent});
+    return &*sample;
 }
 
 void PlotsWidget::sampleNextBatch()
@@ -1320,11 +1371,12 @@ void PlotsWidget::sampleNextBatch()
     scopedContext.apply(m_evaluationState->context);
     const PlotSampler::Function function = [this](double x) { return sampleAt(x); };
     const ImplicitPlotSampler::Function equation = [this](double x, double y) { return sampleAt(x, y); };
+    const ImplicitPlotSampler::ChainFunction chain = [this](double x, double y) { return chainSampleAt(x, y); };
     const auto step = [&]() {
         if (!m_implicitRow)
             return m_sampler.step(function);
         limitEquationEvaluations();
-        return m_implicitSampler.step(equation);
+        return m_chainRow ? m_implicitSampler.stepChain(chain) : m_implicitSampler.step(equation);
     };
     QElapsedTimer batch;
     batch.start();
@@ -1348,8 +1400,8 @@ void PlotsWidget::sampleNextBatch()
             const auto older = [pass = m_samplingPass](auto entry) { return entry->pass != pass; };
             row.cache.removeIf(older);
             row.pointCache.removeIf(older);
-            const bool found = !m_implicitSampler.curve().isEmpty() || !m_implicitSampler.areas().isEmpty()
-                || !m_implicitSampler.polygons().isEmpty();
+            const bool found = !m_implicitSampler.curve().isEmpty() || !m_implicitSampler.dashedCurve().isEmpty()
+                || !m_implicitSampler.areas().isEmpty() || !m_implicitSampler.polygons().isEmpty();
             if (!m_hasValue) {
                 finishSampling(row, m_sampleError.isEmpty() ? tr("No finite real values in this range.") : m_sampleError);
             } else if (!m_implicitRow) {
@@ -1418,11 +1470,13 @@ void PlotsWidget::finishSampling(Row& row, QString error)
 void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
 {
     QVector<QPointF> samples = m_implicitRow ? m_implicitSampler.takeCurve() : m_sampler.takeSamples();
+    QVector<QPointF> dashedSamples = m_implicitRow ? m_implicitSampler.takeDashedCurve() : QVector<QPointF>();
     QVector<QRectF> areas = m_implicitRow ? m_implicitSampler.takeAreas() : QVector<QRectF>();
     QVector<QPolygonF> polygons = m_implicitRow ? m_implicitSampler.takePolygons() : QVector<QPolygonF>();
     switch (shown) {
     case Shown::Found:
         row.samples = std::move(samples);
+        row.dashedSamples = std::move(dashedSamples);
         row.areas = std::move(areas);
         row.polygons = std::move(polygons);
         row.contour = m_implicitRow;
@@ -1432,6 +1486,7 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         break;
     case Shown::None:
         row.samples.clear();
+        row.dashedSamples.clear();
         row.areas.clear();
         row.polygons.clear();
         break;
@@ -1511,6 +1566,7 @@ void PlotsWidget::finishRoughSampling(Row& row, bool completed)
         // The full pass reaches these values too, so an earlier error is out
         // of date. Only its time limit can still stop it.
         row.samples = m_implicitRow ? m_implicitSampler.takeCurve() : m_sampler.takeSamples();
+        row.dashedSamples = m_implicitRow ? m_implicitSampler.takeDashedCurve() : QVector<QPointF>();
         row.areas = m_implicitRow ? m_implicitSampler.takeAreas() : QVector<QRectF>();
         row.polygons = m_implicitRow ? m_implicitSampler.takePolygons() : QVector<QPolygonF>();
         row.contour = m_implicitRow;
@@ -1521,6 +1577,7 @@ void PlotsWidget::finishRoughSampling(Row& row, bool completed)
     row.roughTimeNs = m_sampleTimeNs;
     m_sampler.takeSamples();
     m_implicitSampler.takeCurve();
+    m_implicitSampler.takeDashedCurve();
     m_implicitSampler.takeAreas();
     m_implicitSampler.takePolygons();
     m_samplingRow = false;
@@ -1569,7 +1626,7 @@ void PlotsWidget::updateCurves()
     for (const Row& row : std::as_const(m_expressions)) {
         if (row.visible->isChecked() && drawsSomething(row)) {
             curves.append({row.style, row.samples, row.contour, row.areas, row.polygons, row.color, row.fillOpacity,
-                           row.lineWidth, row.dashed});
+                           row.lineWidth, row.dashed, row.dashedSamples});
         }
     }
     m_canvas->setCurves(std::move(curves), m_selectedStyle);

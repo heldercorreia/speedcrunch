@@ -5,6 +5,8 @@
 #define GUI_PLOTEQUATION_H
 
 #include <QString>
+#include <QStringList>
+#include <QVector>
 
 class Evaluator;
 
@@ -21,36 +23,53 @@ class Evaluator;
 // matching sign around that curve. ImplicitPlotSampler::holds() decides where
 // the relation holds, and the areas it finds are filled the same way as the
 // areas where an equation holds everywhere, such as all of 0 = 0.
+//
+// Inequalities can form a chain of any length, as in 0 < x <= y < 2, which
+// holds where each operand compares with the next one as their relation
+// says. A chain can mix strict and inclusive relations, and relations that
+// point either way, as in 0 < x > -1. PlotChain evaluates it. An equation
+// has only one =.
 struct PlotEquation {
     enum class Kind { Function, Implicit };
     enum class Relation { Equal, Less, LessOrEqual, Greater, GreaterOrEqual };
-    enum class Error { None, MissingSide, ManyRelations };
+    // ChainedEquation is an = with another relation, as in x = y = 1.
+    enum class Error { None, MissingSide, ChainedEquation };
 
     Kind kind = Kind::Function;
+    // The first relation.
     Relation relation = Relation::Equal;
     Error error = Error::None;
     // The expression in x of a function, which can keep a comment.
     QString function;
-    // The two sides of a relation, without the comment.
+    // The two sides of the first relation, without the comment.
     QString left;
     QString right;
+    // All operands of the relations in order, without the comment, and the
+    // relation between each operand and the next one. One relation has two
+    // operands, and a chain such as 0 < x < y < 2 has more.
+    QStringList operands;
+    QVector<Relation> relations;
 
     bool inequality() const { return relation != Relation::Equal; }
-    // A strict inequality does not include its boundary.
-    bool strict() const { return relation == Relation::Less || relation == Relation::Greater; }
-    // For > and >=, the sides swap, so that the region has a negative F.
-    QString lower() const { return reversed() ? right : left; }
-    QString upper() const { return reversed() ? left : right; }
+    bool chain() const { return relations.size() > 1; }
+    bool strict() const { return strict(relation); }
+    QString lower() const { return reversed(relation) ? right : left; }
+    QString upper() const { return reversed(relation) ? left : right; }
 
-    // Splits the text at its relation. A comment after the comment sign
+    // A strict inequality does not include its boundary.
+    static bool strict(Relation relation) { return relation == Relation::Less || relation == Relation::Greater; }
+    // For > and >=, the sides swap, so that the region has a negative F.
+    static bool reversed(Relation relation)
+    {
+        return relation == Relation::Greater || relation == Relation::GreaterOrEqual;
+    }
+
+    // Splits the text at its relations. A comment after the comment sign
     // does not count. The evaluator finds the names in each side.
     static PlotEquation parse(const QString& text, const Evaluator& evaluator);
     // The expression that gives F from the two sides, each one already in
     // the form the evaluator takes.
     static QString difference(const QString& left, const QString& right);
-
-private:
-    bool reversed() const { return relation == Relation::Greater || relation == Relation::GreaterOrEqual; }
 };
 
 #endif

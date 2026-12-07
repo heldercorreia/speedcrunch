@@ -246,6 +246,53 @@ is, as for ``<=`` and ``>=``. Examples:
 * ``x^2 + y^2 > 0`` fills the whole chart except the origin, which shows as
   an open circle. ``x^2 + y^2 <= 0`` shows only the origin, as a dot.
 
+Inequalities can form a chain of any length, such as ``-1 < x < 1`` or
+``0 < x < y < x + y < 5``. A chain fills the region where each operand
+compares with the next one as the sign between them says, so
+``a < b <= c > d`` means ``a < b`` and ``b <= c`` and ``c > d``. A chain can
+mix ``<`` with ``<=``, ``<=`` with ``≤``, and signs that point either way.
+Only the parts of the boundaries that bound the region show. Each part is
+dashed where the region leaves it out and solid where the region includes
+it. Where a strict and an inclusive comparison share a boundary, the
+boundary is dashed, and the points on it are left out. Examples:
+
+* ``-1 < x <= 1`` fills a vertical strip, with a dashed left side and a
+  solid right side.
+* ``1 ≤ x^2 + y^2 < 4`` fills a ring with a solid inner circle and a dashed
+  outer circle.
+* ``0 < x < y < 2`` fills a triangle.
+* ``0 < x > -1`` fills the same region as ``x > 0``, without a line at
+  ``x = -1``.
+* ``-1 < 1/x < 1`` fills two regions, left of ``x = -1`` and right of
+  ``x = 1``, without a line at ``x = 0``.
+* ``1 <= x <= 1`` draws the line ``x = 1``, and ``0 <= x <= 0 <= y <= 0``
+  draws only the origin. ``1 < x <= 1`` and ``2 < x < 1`` have no solution.
+* A comparison that never changes holds everywhere or nowhere. So
+  ``0 < x < 1 < 2`` fills the same strip as ``0 < x < 1``, and
+  ``0 < x < 1 > 2`` has no solution. ``x <= x`` always holds and ``x < x``
+  never does, so ``0 < x <= x < 1`` fills that strip too, and
+  ``0 < x < x < 1`` has no solution.
+
+A comparison counts as one that never changes only when neither side uses
+``x`` or ``y``, or when both sides are written the same way, as in
+``x <= x``. Values that are only the same at the points the chart samples do
+not count. A comparison that is zero everywhere in another way, as in
+``0 < x <= 1 + x - 1 < 1``, is sampled like any other: the region is still
+right away from its edges, but those edges may not show, and the fill may
+stop a few pixels short of them.
+
+A chain that holds only at single points shows such a point where it lies
+on a sample of the chart, as the origin does for ``0 <= x <= 0 <= y <= 0``.
+A point between the samples can go unnoticed when the chain pins ``x`` and
+``y`` with separate comparisons, as ``0.3 <= x <= 0.3 <= y <= 0.3`` does,
+because the chart cannot follow the sharp corner there along both axes at
+once. Lines between the samples, such as for ``1.3 <= x <= 1.3``, show.
+
+A point is part of the region of a chain only where every operand has a
+real value. An infinite value is not one, while a value too large for the
+chart keeps its sign. ``=`` does not form chains, so ``x = y = 1`` and ``0 < x = 1`` show
+an error, and so does a sign without an expression on each side.
+
 Each inequality has its own color, so several of them can overlap. The
 shift operators ``<<`` and ``>>`` and the conversion arrow ``->`` are not
 inequalities. A region ends without a line at a pole or a jump, such as at
@@ -264,7 +311,13 @@ Multiplying both sides by a number other than zero, as in
 the same curve as ``x^2 + y^2 = 1``, even past the range of the numbers that
 the chart works with. For an inequality, a negative factor turns the
 relation, so ``-2 * (x^2 + y^2) > -2`` fills the same disk as
-``x^2 + y^2 < 1``.
+``x^2 + y^2 < 1``. In a chain, each comparison counts at its own scale, so
+``-1e400 < 1e400 * x < 1e400`` fills the same strip as ``-1 < x < 1``, and
+a steep comparison next to a flat one, as in ``0 < x < 1e10 * y`` or
+``0 < x < 1e400 * y``, still shows all of its boundary. Each comparison
+measures its values against its own first value, so values more than about
+300 powers of ten apart within one comparison keep only their sign, while
+two comparisons can differ in size as much as they like.
 A small value is not zero: ``1e-30 = 0`` and ``x^2 + y^2 + 1e-30 = 0`` have
 no solution, and neither does ``exp(-1000) = 0``, although its left side is
 too small for the 32 digits of the samples to show. In each view, the chart

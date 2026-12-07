@@ -44,6 +44,11 @@
 // sign or the domain ends. Where F does not change sign but its samples have
 // a minimum close to zero, as for x^2 + y^2 = 0 or (y - x)^2 = 0, the
 // minimum is followed between the samples, and kept if F reaches zero there.
+// A corner of |F| that reaches zero, as for abs(x - 1.3) = 0, which
+// parabolas through the samples approach only slowly, is followed along its
+// straight sides. A single point where corners along both axes meet, as for
+// max(abs(x - 0.3), abs(y - 0.3)) = 0, is found only where it is a sample,
+// since following one axis at a time does not reach it.
 //
 // Where F is exactly zero at the corners and the center of a cell, as
 // everywhere for 0 = 0 or x/x = 1, the cell is part of an area of solutions.
@@ -57,6 +62,30 @@
 // level that the boundary crosses fill the part on its side, cut along the
 // curve. Cells next to a point without a value stay empty, because the edge
 // of the domain lies somewhere between the samples.
+//
+// An inequality chain, as in 0 < x <= y < 2, gives the value of each of its
+// comparisons, which holds where that value is negative, or not positive for
+// <= and >=. Each value is divided by how much it changes from one point of
+// the first grid to the next, typically, along the axis where it changes
+// most, so that it is about the distance to its boundary in pixels. F is the
+// largest of them, which holds exactly where all comparisons hold, and its
+// curve is the boundary of the region. With values of the same size near
+// that boundary, the comparison that bounds the region decides F there, so a
+// steep comparison next to a flat one gives no false jump, and a factor on a
+// comparison changes nothing. A comparison known to be constant, such as
+// 1 < 2 or x <= x, bounds nothing: it keeps only whether it holds, as a
+// value farther from zero than any other, so that it never decides where
+// the boundary lies. One whose samples only happen not to change, as
+// x - round(x) at whole x, is sized by its largest value instead, so that
+// it keeps its sign and shape everywhere. No division ever changes whether a
+// comparison holds, and a finite value stays finite.
+// A chain that mixes strict and inclusive
+// comparisons fills where F <= 0 and S < 0, with S the largest of the strict
+// ones, so S <= F. Where F is zero, S tells whether a strict comparison is
+// zero there too, which leaves the point out. The boundary is dashed where S
+// reaches F, outside the region next to it, so that a strict comparison
+// draws that part, and solid elsewhere.
+class HNumber;
 class Quantity;
 
 class ImplicitPlotSampler {
@@ -73,8 +102,24 @@ public:
 
     // What a pass fills besides the curve F = 0: where F is zero everywhere,
     // as for an equation, or where F is negative, or not positive, as for
-    // the inequalities F < 0 and F <= 0.
-    enum class Region { Zero, Negative, NotPositive };
+    // the inequalities F < 0 and F <= 0. Mixed fills where F is not positive
+    // and S is negative, as for a chain such as -1 < x <= 1.
+    enum class Region { Zero, Negative, NotPositive, Mixed };
+    // Gives the value of each comparison of a chain at (x, y), NaN where it
+    // has none, or nothing if the chain stopped.
+    using ChainFunction = std::function<std::optional<QVector<double>>(double x, double y)>;
+    // The size, in pixels, of a comparison that does not change, farther
+    // from zero than any distance in a view.
+    static constexpr double flatComparisonPx = 1e6;
+    // The value of a comparison of a chain divided by its scale, how much it
+    // changes for each pixel. Whether it holds, as a strict comparison or
+    // not, never changes: zero stays zero, and the sign of any other value
+    // stays, also where the quotient is too small for a double. A finite
+    // value stays finite, also where the quotient is too large for one, and
+    // an infinity, the sign of a value too large to tell its size, stays
+    // one. A scale that is zero or not finite is for a constant comparison,
+    // which gives -flatComparisonPx where it holds, or else flatComparisonPx.
+    static double normalizeComparison(double value, double scale, bool strict);
 
     // The first grid has cells at most this many pixels wide and high.
     static constexpr double baseCellPx = 16;
@@ -94,6 +139,8 @@ public:
     };
     // F from an evaluation result, with the checks of PlotSampler::valueOf.
     static WideValue wideValueOf(const Quantity& result);
+    // F from a real number that passed those checks.
+    static WideValue wideValueOf(const HNumber& value);
 
     // Turns the wide values of one pass into doubles, all divided by the
     // same power of ten: that of the first value other than zero. F only
@@ -114,12 +161,20 @@ public:
     };
 
     void start(const Viewport& view, double cellPx = fineCellPx, Region region = Region::Zero);
+    // Starts a pass for a chain with comparisons that are strict or not, and
+    // known to be constant or not. Its region is Negative where all of them
+    // are strict, NotPositive where none is, and Mixed otherwise.
+    void startChain(const Viewport& view, double cellPx, const QVector<bool>& strict,
+                    const QVector<bool>& constant = {});
     // Lowers the number of evaluations the pass can make, such as for an F
     // that takes long to evaluate. Later levels then stop at bigger cells.
     void setEvaluationLimit(qsizetype limit);
     bool atEnd() const;
     // Evaluates the next point. Returns false if the function stopped.
     bool step(const Function& function);
+    // The same for a pass of startChain().
+    bool stepChain(const ChainFunction& function);
+    Region region() const { return m_region; }
 
     qsizetype evaluations() const { return m_evaluations; }
     // Width and height of the smallest cells, in pixels.
@@ -144,6 +199,10 @@ public:
     // x^2 + y^2 = 0. A closed polyline ends with its first point.
     const QVector<QPointF>& curve() const { return m_curve; }
     QVector<QPointF> takeCurve();
+    // For Region::Mixed, the parts of the boundary that are not part of the
+    // region, as polylines in the same form. The curve has the other parts.
+    const QVector<QPointF>& dashedCurve() const { return m_dashedCurve; }
+    QVector<QPointF> takeDashedCurve();
     // Rectangles in plot coordinates where the relation holds everywhere,
     // such as all of the view for 0 = 0, or inside the circle for
     // x^2 + y^2 < 1.
@@ -189,6 +248,8 @@ private:
         bool placed;
         Vertex vertex;
         QPointF point;
+        // Not part of the region, for Region::Mixed.
+        bool strict = false;
     };
 
     struct Segment {
@@ -196,7 +257,20 @@ private:
         QPointF pa;
         Vertex b;
         QPointF pb;
+        bool strict;
     };
+
+    struct Touch {
+        QPointF point;
+        bool strict;
+    };
+
+    // F at a point, and S for Region::Mixed.
+    struct Value {
+        double f;
+        double strict;
+    };
+    using ValueFunction = std::function<std::optional<Value>(double x, double y)>;
 
     enum class Phase { Base, Areas, Split, Edges, Touches, Done };
     // Jump is a sign change without a zero, at a pole or a jump, at a known
@@ -206,6 +280,11 @@ private:
     double xAt(qint64 i) const { return double(i) * m_xStep; }
     double yAt(qint64 j) const { return double(j) * m_yStep; }
     Point at(qint64 i, qint64 j) const { return {xAt(i), yAt(j)}; }
+    bool stepValues(const ValueFunction& function);
+    // F and S from the values of the comparisons of a chain.
+    Value combine(const QVector<double>& comparisons) const;
+    // Sizes the comparisons of a chain from the first grid.
+    void scaleChain();
     std::optional<double> value(const Point& point);
     double known(qint64 i, qint64 j) const;
     bool budgetSpent() const;
@@ -215,13 +294,19 @@ private:
     // Otherwise the pass is incomplete.
     bool affordable(const Point& point);
     bool active(const double corners[4], double curvature) const;
-    // Whether the relation holds where F has this value.
-    bool holds(double f) const;
+    // Whether the relation holds at a point where F has this value.
+    bool holds(const Point& point, double f) const;
+    // Whether S reaches F at a point, for Region::Mixed. Next to the region,
+    // a strict comparison then draws the boundary.
+    bool strictAt(const Point& point) const;
+    // Whether S is zero too, or as good as zero, where F has a minimum or a
+    // maximum of zero, for Region::Mixed. The neighbors tell its size.
+    bool strictTouch(const Point& point, const Point neighbors[4]) const;
     // Whether a cell where the relation holds at all corners may be an area.
-    bool areaCandidate(const double corners[4], bool active) const;
+    bool areaCandidate(const double corners[4], const Point points[4], bool active) const;
     // Whether a zero without a sign change shows, where F has a minimum of
-    // zero, or else a maximum.
-    bool showsTouch(bool minimum) const;
+    // zero, or else a maximum, and where a strict comparison is zero or not.
+    bool showsTouch(bool minimum, bool strict) const;
     void addArea(int level, const Cell& cell);
     bool onArea(qint64 i, qint64 j) const;
     bool onArea(const Vertex& vertex) const;
@@ -234,14 +319,18 @@ private:
     bool pairCrossings(const Cell& cell, const Crossing crossings[], const bool found[], int count,
                        const double samples[], int sampleCount, const int after[], int partner[], bool& star,
                        Point& middle);
-    void fillCell(const Crossing crossings[], int count, const double samples[], const QPointF places[],
+    void fillCell(const Crossing crossings[], int count, const double samples[], const Point points[],
                   int sampleCount, const int after[], const int partner[], bool star, const Point& middle);
     Status edgeCrossing(const Vertex& edge, Crossing& crossing);
     Status edgeSplit(const Vertex& edge, Point& split);
     Status halfEdgeCrossing(const Vertex& edge, int half, const Point& split, Crossing& crossing);
     bool hasSplitEdge(const Cell& cell) const;
-    Status findCrossing(Point lo, double flo, Point hi, double fhi, double widthPx, Point& result);
-    Status findDomainCrossing(Point defined, double fd, Point undefinedEnd, double widthPx, Point& result);
+    // Outside is the end of the last interval where F is not negative, or
+    // the zero found.
+    Status findCrossing(Point lo, double flo, Point hi, double fhi, double widthPx, Point& result,
+                        Point& outside);
+    Status findDomainCrossing(Point defined, double fd, Point undefinedEnd, double widthPx, Point& result,
+                              Point& outside);
     void collectTouchCandidates();
     bool followTouch(const Cell& candidate);
     Status minimize(const Point& origin, const Point& direction, double sign, double ref,
@@ -249,8 +338,9 @@ private:
     Status staysAboveZero(const Point& point, double sign, double best, const Point directions[2],
                           const double bends[2], bool& above);
     void linkTouches();
-    void addSegment(const Vertex& a, const QPointF& pa, const Vertex& b, const QPointF& pb);
+    void addSegment(const Vertex& a, const QPointF& pa, const Vertex& b, const QPointF& pb, bool strict);
     void assemble();
+    void assembleSegments(const QVector<Segment>& segments, QVector<QPointF>& curve);
     void collectAreas();
 
     Viewport m_view{};
@@ -272,6 +362,15 @@ private:
     QVector<Cell> m_cells;
     QVector<Cell> m_nextCells;
     QHash<Point, double> m_values;
+    // S at each point, for Region::Mixed.
+    QHash<Point, double> m_strictValues;
+    // Which comparisons of a chain are strict, and what each one is divided
+    // by, once the first grid gave it. The values of the first grid until
+    // then.
+    QVector<bool> m_chainStrict;
+    QVector<bool> m_chainConstant;
+    QVector<double> m_chainScales;
+    QHash<Point, QVector<double>> m_chainBase;
     std::optional<Point> m_request;
     qsizetype m_evaluations = 0;
     qsizetype m_maxEvaluations = 0;
@@ -293,10 +392,14 @@ private:
     // point where it does not.
     QHash<Vertex, Point> m_splits;
     QVector<Segment> m_segments;
+    // Samples where F is zero that lines between crossings reach, which
+    // need no touch.
+    QSet<Cell> m_segmentSamples;
     QVector<Cell> m_candidates;
-    QHash<Cell, QPointF> m_touches;
+    QHash<Cell, Touch> m_touches;
     QVector<Cell> m_touchOrder;
     QVector<QPointF> m_curve;
+    QVector<QPointF> m_dashedCurve;
     QVector<QRectF> m_areas;
     QVector<QPolygonF> m_polygons;
 };
