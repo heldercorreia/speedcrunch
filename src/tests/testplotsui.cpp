@@ -1287,11 +1287,13 @@ void TestPlotsUi::plots_set_curve_color_and_fill_opacity()
     QVERIFY(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, red) > 0.9);
 
     QMenu* menu = swatch->menu();
-    auto* defaultColor = menu->findChild<QAction*>(QStringLiteral("plotDefaultColor"));
+    auto* reset = menu->findChild<QAction*>(QStringLiteral("plotResetAppearance"));
     auto* opacities = menu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
-    QVERIFY(defaultColor && opacities);
+    auto* widths = menu->findChild<QMenu*>(QStringLiteral("plotLineWidthMenu"));
+    QVERIFY(reset && opacities && widths);
+    QCOMPARE(reset->text(), QStringLiteral("Reset to Defaults"));
     emit menu->aboutToShow();
-    QVERIFY(defaultColor->isEnabled());
+    QVERIFY(reset->isEnabled());
     QAction* sixty = nullptr;
     QAction* twenty = nullptr;
     for (QAction* action : opacities->actions()) {
@@ -1310,21 +1312,37 @@ void TestPlotsUi::plots_set_curve_color_and_fill_opacity()
     QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), blended(base, red, 0.2)));
 
-    // The default color of the style comes back, and is not saved.
-    defaultColor->trigger();
-    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
-    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), blended(base, pen, 0.2)));
-    QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("color")));
-    emit menu->aboutToShow();
-    QVERIFY(!defaultColor->isEnabled());
-    QVERIFY(twenty->isChecked());
-
-    // The default opacity is not saved either.
-    for (QAction* action : opacities->actions()) {
-        if (action->data().toInt() == 30)
+    for (QAction* action : widths->actions()) {
+        if (action->data().toInt() == 6)
             action->trigger();
     }
-    QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("fillOpacity")));
+    QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("lineWidth")).toDouble(), 6.0);
+
+    // The default color, opacity and thickness come back, and are not saved.
+    changed.clear();
+    reset->trigger();
+    QCOMPARE(changed.count(), 1);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31),
+                            blended(base, pen, PlotCanvas::defaultFillOpacity)));
+    const QJsonObject saved = plots.expressions().at(0).toObject();
+    QVERIFY(!saved.contains(QStringLiteral("color")));
+    QVERIFY(!saved.contains(QStringLiteral("fillOpacity")));
+    QVERIFY(!saved.contains(QStringLiteral("lineWidth")));
+    emit menu->aboutToShow();
+    QVERIFY(!reset->isEnabled());
+    for (QAction* action : opacities->actions())
+        QCOMPARE(action->isChecked(), action->data().toInt() == 30);
+    for (QAction* action : widths->actions())
+        QCOMPARE(action->isChecked(), action->data().toInt() == 2);
+
+    // Any setting off its default enables the entry again.
+    for (QAction* action : widths->actions()) {
+        if (action->data().toInt() == 3)
+            action->trigger();
+    }
+    emit menu->aboutToShow();
+    QVERIFY(reset->isEnabled());
 }
 
 void TestPlotsUi::plots_show_only_smooth_boundaries_at_no_opacity()

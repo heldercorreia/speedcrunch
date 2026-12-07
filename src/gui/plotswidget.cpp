@@ -749,8 +749,6 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     menu->setObjectName(QStringLiteral("plotCurveColorMenu"));
     auto* chooseColor = menu->addAction(QString());
     chooseColor->setObjectName(QStringLiteral("plotChooseColor"));
-    auto* defaultColor = menu->addAction(QString());
-    defaultColor->setObjectName(QStringLiteral("plotDefaultColor"));
     auto* opacityMenu = menu->addMenu(QString());
     opacityMenu->setObjectName(QStringLiteral("plotFillOpacityMenu"));
     auto* opacities = new QActionGroup(opacityMenu);
@@ -769,6 +767,9 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         action->setData(width);
         widths->addAction(action);
     }
+    menu->addSeparator();
+    auto* resetAppearance = menu->addAction(QString());
+    resetAppearance->setObjectName(QStringLiteral("plotResetAppearance"));
     swatch->setMenu(menu);
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
@@ -815,20 +816,20 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         emit expressionsChanged();
     });
     connect(remove, &QToolButton::clicked, this, [this, widget]() { removeExpression(widget); });
-    connect(menu, &QMenu::aboutToShow, this, [this, widget, defaultColor, opacities, widths]() {
+    connect(menu, &QMenu::aboutToShow, this, [this, widget, resetAppearance, opacities, widths]() {
         const Row* row = rowFor(widget);
         if (!row)
             return;
-        defaultColor->setEnabled(row->color.isValid());
+        resetAppearance->setEnabled(row->color.isValid() || row->fillOpacity != PlotCanvas::defaultFillOpacity
+                                    || row->lineWidth != PlotCanvas::defaultLineWidth);
         for (QAction* action : opacities->actions())
             action->setChecked(action->data().toInt() == qRound(row->fillOpacity * 100));
         for (QAction* action : widths->actions())
             action->setChecked(action->data().toDouble() == row->lineWidth);
     });
     connect(chooseColor, &QAction::triggered, this, [this, widget]() { this->chooseColor(widget); });
-    connect(defaultColor, &QAction::triggered, this, [this, widget]() {
-        if (const Row* row = rowFor(widget))
-            setRowAppearance(widget, {}, row->fillOpacity, row->lineWidth);
+    connect(resetAppearance, &QAction::triggered, this, [this, widget]() {
+        setRowAppearance(widget, {}, PlotCanvas::defaultFillOpacity, PlotCanvas::defaultLineWidth);
     });
     connect(opacities, &QActionGroup::triggered, this, [this, widget](QAction* action) {
         if (const Row* row = rowFor(widget))
@@ -923,16 +924,17 @@ void PlotsWidget::configureRow(Row& row)
     row.remove->setAccessibleName(tr("Remove expression %1").arg(number));
     row.remove->setToolTip(tr("Remove expression"));
     if (QMenu* menu = row.swatch->menu()) {
-        const QList<QAction*> actions = menu->actions();
-        actions.at(0)->setText(tr("Color…"));
-        actions.at(1)->setText(tr("Default Color"));
-        if (QMenu* opacities = actions.at(2)->menu()) {
+        if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotChooseColor")))
+            action->setText(tr("Color…"));
+        if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotResetAppearance")))
+            action->setText(tr("Reset to Defaults"));
+        if (auto* opacities = menu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"))) {
             opacities->setTitle(tr("Fill Opacity"));
             const QLocale locale;
             for (QAction* action : opacities->actions())
                 action->setText(tr("%1%", "fill opacity").arg(locale.toString(action->data().toInt())));
         }
-        if (QMenu* widths = actions.at(3)->menu()) {
+        if (auto* widths = menu->findChild<QMenu*>(QStringLiteral("plotLineWidthMenu"))) {
             widths->setTitle(tr("Line Thickness"));
             const QLocale locale;
             for (QAction* action : widths->actions())

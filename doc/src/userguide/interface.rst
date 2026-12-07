@@ -198,9 +198,10 @@ Choose :menuselection:`View --> Plots` and enter an expression in ``x``, or
 an equation or inequality in ``x`` and ``y``, in the field. For example,
 enter ``sin(x)``, then use :guilabel:`Add Expression` to add
 ``x^2 + y^2 = 1`` to the same chart. Each row has a color dot that matches
-its curve. Click the dot to choose :guilabel:`Color…` for the curve, go back
-to its :guilabel:`Default Color`, set the :guilabel:`Fill Opacity` of its
-regions, 30% at first, or set its :guilabel:`Line Thickness`, 2 px at first.
+its curve. Click the dot to choose :guilabel:`Color…` for the curve, set the
+:guilabel:`Fill Opacity` of its regions, 30% at first, or set its
+:guilabel:`Line Thickness`, 2 px at first. :guilabel:`Reset to Defaults` brings
+back the default color, fill opacity and line thickness.
 At 0%, a region shows only its boundary. Clear the checkbox to hide a curve, or use the cross at the end of
 the row to remove the expression. Focusing a field highlights its curve
 when several curves are visible.
