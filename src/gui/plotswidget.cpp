@@ -390,6 +390,15 @@ private:
             insert(QString(MathDsl::PowOp));
             return true;
         }
+        // <= and >= become ≤ and ≥, but not after a shift, << or >>.
+        if (typed == MathDsl::Equals && position > 0
+            && (current.at(position - 1) == MathDsl::LessThanOp || current.at(position - 1) == MathDsl::GreaterThanOp)
+            && (position < 2 || current.at(position - 2) != current.at(position - 1))) {
+            const bool less = current.at(position - 1) == MathDsl::LessThanOp;
+            applyPowerEdit({position - 1, position,
+                            QString(less ? MathDsl::LessOrEqualOp : MathDsl::GreaterOrEqualOp)});
+            return true;
+        }
         if (typed == MathDsl::MulOpAl1
             && (previous == MathDsl::MulOpAl1 || previous == MathDsl::MulCrossOp
                 || (unitContext && previous == MathDsl::MulDotOp))) {

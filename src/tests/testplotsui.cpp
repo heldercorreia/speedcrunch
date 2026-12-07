@@ -198,6 +198,7 @@ private slots:
     void plots_support_requested_functions();
     void plots_complete_supported_functions_only();
     void plots_use_editor_power_entry_and_show_focus();
+    void plots_turn_typed_relations_into_signs();
     void plots_keep_errors_visible_while_typing();
     void plots_follow_platform_color_mode();
     void plots_restore_hidden_expressions_after_relaunch();
@@ -1871,6 +1872,48 @@ void TestPlotsUi::plots_complete_supported_functions_only()
     QVERIFY(completion->popup()->styleSheet().isEmpty());
     QTest::keyClick(completion->popup(), Qt::Key_Escape);
     QVERIFY(!completion->popup()->isVisible());
+}
+
+void TestPlotsUi::plots_turn_typed_relations_into_signs()
+{
+    MainWindowStateGuard guard;
+    guard.settings->automaticInputAdjustments = true;
+    Evaluator evaluator;
+    PlotsWidget plots(nullptr);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(input);
+    input->setFocus();
+    QTRY_VERIFY(input->hasFocus());
+    const QString lessOrEqual(MathDsl::LessOrEqualOp);
+    const QString greaterOrEqual(MathDsl::GreaterOrEqualOp);
+
+    QTest::keyClicks(input, QStringLiteral("y<=x"));
+    QCOMPARE(input->text(), QStringLiteral("y") + lessOrEqual + QStringLiteral("x"));
+    input->clear();
+    QTest::keyClicks(input, QStringLiteral("x^2 >= 1"));
+    QCOMPARE(input->text(), QStringLiteral("x² ") + greaterOrEqual + QStringLiteral(" 1"));
+    // Input methods commit text the same way.
+    input->setText(QStringLiteral("y>"));
+    QInputMethodEvent commit;
+    commit.setCommitString(QStringLiteral("="));
+    QApplication::sendEvent(input, &commit);
+    QCOMPARE(input->text(), QStringLiteral("y") + greaterOrEqual);
+
+    // Not after a shift, apart from the sign, or in a comment.
+    for (const QString& text : {QStringLiteral("x<<="), QStringLiteral("x>>="), QStringLiteral("x< ="),
+                                QStringLiteral("x ? a<=")}) {
+        input->clear();
+        QTest::keyClicks(input, text);
+        QCOMPARE(input->text(), text);
+    }
+    // Only with automatic input adjustments.
+    guard.settings->automaticInputAdjustments = false;
+    input->clear();
+    QTest::keyClicks(input, QStringLiteral("y<=x"));
+    QCOMPARE(input->text(), QStringLiteral("y<=x"));
 }
 
 void TestPlotsUi::plots_use_editor_power_entry_and_show_focus()

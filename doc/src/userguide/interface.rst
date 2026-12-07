@@ -291,7 +291,8 @@ Press :kbd:`Tab` or :kbd:`Enter` to accept a suggestion. The cursor moves
 inside the parentheses so you can enter the argument. Press :kbd:`Escape`
 to dismiss the list. With :guilabel:`Automatic input adjustments` enabled
 under :menuselection:`Settings... --> Editing --> Input`, typing ``x*2``
-changes it to ``x×2``, and typing ``x**2`` gives ``x²``.
+changes it to ``x×2``, typing ``x**2`` gives ``x²``, and typing ``<=`` or
+``>=`` gives ``≤`` or ``≥``.
 
 To move around the chart:
 
