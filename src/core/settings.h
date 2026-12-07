@@ -249,8 +249,6 @@ public:
     bool formulaBookDockVisible;
     bool expressionPreviewDockVisible;
     bool plotsDockVisible;
-    PlotsGrid plotsGrid;
-    QString plotsStateJson;
     bool statusBarVisible;
     bool menuBarVisible;
     bool variablesDockVisible;

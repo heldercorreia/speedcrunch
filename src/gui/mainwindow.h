@@ -387,6 +387,7 @@ private:
     void checkInitialLanguage();
     void checkInitialDigitGrouping();
     void refreshPlotsEvaluator();
+    void restorePlotsState();
     void restoreSession(bool restoreHistory = true);
     bool restoreSessionLayout(bool restoreHistory);
     void deleteKeypad(bool deferredDeletion = true);

@@ -18,7 +18,6 @@
 #include "gui/historywidget.h"
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
-#include "gui/mainwindowregistry.h"
 #include "gui/mainwindowworkspace.h"
 #include "gui/plotswidget.h"
 #include "gui/menustyleutils.h"
@@ -36,7 +35,6 @@
 #include <QDockWidget>
 #include <QHeaderView>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLayout>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -898,6 +896,15 @@ void MainWindow::setExpressionPreviewDockVisible(bool visible)
     dock->scheduleRefresh();
 }
 
+void MainWindow::restorePlotsState()
+{
+    if (!m_dockLayout->docks.plots)
+        return;
+    const QJsonObject& state = m_dockLayout->plotsState;
+    m_dockLayout->docks.plots->widget()->restoreState(state.value(QStringLiteral("expressions")).toArray(),
+                                                      state.value(QStringLiteral("view")).toObject());
+}
+
 void MainWindow::setPlotsDockVisible(bool visible)
 {
     m_settings->plotsDockVisible = visible;
@@ -919,25 +926,12 @@ void MainWindow::setPlotsDockVisible(bool visible)
     dock->setAllowedAreas(Qt::AllDockWidgetAreas);
     dock->installEventFilter(this);
     auto* plots = dock->widget();
-    const QJsonObject state = QJsonDocument::fromJson(m_settings->plotsStateJson.toUtf8()).object();
-    plots->restoreState(state.value(QStringLiteral("expressions")).toArray(),
-                        state.value(QStringLiteral("view")).toObject());
+    restorePlotsState();
     const auto refresh = [this]() { refreshPlotsEvaluator(); };
+    // Each window has its own plots.
     const auto savePlotState = [this, plots]() {
-        const QJsonArray expressions = plots->expressions();
-        const QJsonObject state{{QStringLiteral("expressions"), expressions},
-                                {QStringLiteral("view"), plots->viewState()}};
-        m_settings->plotsStateJson = QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
-        // All windows show the same plot rows. Give the others these rows,
-        // so that a later save there does not bring back older ones. Each
-        // window keeps its own view.
-        for (const QPointer<MainWindow>& window : MainWindowRegistry::allMainWindows()) {
-            if (!window || window == this || !window->m_dockLayout->docks.plots)
-                continue;
-            PlotsWidget* other = window->m_dockLayout->docks.plots->widget();
-            if (other->expressions() != expressions)
-                other->restoreState(expressions, other->viewState());
-        }
+        m_dockLayout->plotsState = {{QStringLiteral("expressions"), plots->expressions()},
+                                    {QStringLiteral("view"), plots->viewState()}};
     };
     connect(plots, &PlotsWidget::expressionsChanged, this, savePlotState);
     connect(plots, &PlotsWidget::expressionsChanged, this, refresh);

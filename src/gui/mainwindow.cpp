@@ -2826,6 +2826,8 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
         if (keypadVisible)
             window.insert(QStringLiteral("keypadMode"), static_cast<int>(windowObject->m_keypadMode));
         window.insert(QStringLiteral("keypadZoomPercent"), windowObject->m_keypadZoomPercent);
+        if (!windowObject->m_dockLayout->plotsState.isEmpty())
+            window.insert(QStringLiteral("plots"), windowObject->m_dockLayout->plotsState);
         window.insert(QStringLiteral("windowState"),
                       QString::fromLatin1(windowObject->saveState(MainWindowDockLayout::StateVersion).toBase64()));
         if (windowObject->m_settings->windowPositionSave)
@@ -6413,6 +6415,9 @@ void MainWindow::restoreWindowUiState(const QJsonObject& window, bool restoreLay
         applyStatusBarSelectionState();
     const QString geometryBase64 = window.value(QStringLiteral("geometry")).toString();
     if (restoreLayout) {
+        // Before the docks, so that a restored plots dock shows the rows of this window.
+        m_dockLayout->plotsState = window.value(QStringLiteral("plots")).toObject();
+        restorePlotsState();
         if (window.value(QStringLiteral("dockColumnOrders")).isObject())
             m_dockLayout->restoreDockColumnOrders(window.value(QStringLiteral("dockColumnOrders")).toObject());
         const QString windowStateBase64 = window.value(QStringLiteral("windowState")).toString();

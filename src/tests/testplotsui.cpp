@@ -5,6 +5,7 @@
 #include "core/mathdsl.h"
 #include "core/unicodechars.h"
 #include "gui/dockappearance.h"
+#include "gui/mainwindowdocklayout.h"
 #include "gui/plotcanvas.h"
 #include "gui/plotswidget.h"
 #include "gui/themeappearance.h"
@@ -185,8 +186,8 @@ private slots:
     void plots_draw_several_inequalities();
     void plots_set_curve_color_and_fill_opacity();
     void plots_show_only_smooth_boundaries_at_no_opacity();
-    void plots_keep_curve_colors_between_launches();
-    void plots_share_rows_between_windows();
+    void plots_keep_curve_colors_when_the_dock_opens_again();
+    void plots_keep_their_own_state_in_each_window();
     void plots_set_curve_line_thickness();
     void plots_keep_global_y_for_functions();
     void plots_reuse_samples_only_for_the_same_settings();
@@ -347,8 +348,7 @@ void TestPlotsUi::plots_use_only_global_user_definitions()
     display->session()->serialize(saved);
     QVERIFY(!saved.contains(QStringLiteral("plots")));
     QVERIFY(!saved.contains(QStringLiteral("plotView")));
-    const QJsonObject settings = QJsonDocument::fromJson(guard.settings->plotsStateJson.toUtf8()).object();
-    const QJsonArray rows = settings.value(QStringLiteral("expressions")).toArray();
+    const QJsonArray rows = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray();
     QCOMPARE(rows.size(), 1);
     QCOMPARE(rows.first().toObject().value(QStringLiteral("expression")).toString(), QStringLiteral("x^2"));
     QCOMPARE(rows.first().toObject().value(QStringLiteral("visible")), QJsonValue(false));
@@ -530,10 +530,13 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     const QImage withoutGrid = canvas->grab().toImage();
     grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
     QVERIFY(canvas->grab().toImage() != withoutGrid);
-    QCOMPARE(guard.settings->plotsGrid, Settings::PlotsGridCartesian);
+    const auto savedView = [&]() {
+        return window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject();
+    };
+    QCOMPARE(savedView().value(QStringLiteral("grid")).toString(), QStringLiteral("cartesian"));
     grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridNone)));
     QCOMPARE(canvas->grab().toImage(), withoutGrid);
-    QCOMPARE(guard.settings->plotsGrid, Settings::PlotsGridNone);
+    QVERIFY(!savedView().contains(QStringLiteral("grid")));
 
     const PlotRange narrow{-2.25e-20, PlotRange::MinimumAxisSpan, -0.01, 0.01};
     canvas->setRange(narrow);
@@ -1399,17 +1402,16 @@ void TestPlotsUi::plots_show_only_smooth_boundaries_at_no_opacity()
     QCOMPARE(opacities->actions().size(), 7);
 }
 
-void TestPlotsUi::plots_keep_curve_colors_between_launches()
+void TestPlotsUi::plots_keep_curve_colors_when_the_dock_opens_again()
 {
     MainWindowStateGuard guard;
-    // Saved by an earlier launch.
-    guard.settings->plotsStateJson = QString::fromUtf8(QJsonDocument(QJsonObject{
+    MainWindow window;
+    // Restored with the window.
+    window.m_dockLayout->plotsState = QJsonObject{
         {QStringLiteral("expressions"), QJsonArray{QJsonObject{{QStringLiteral("expression"), QStringLiteral("x < 1")},
                                                                {QStringLiteral("visible"), true},
                                                                {QStringLiteral("color"), QStringLiteral("#00a000")},
-                                                               {QStringLiteral("fillOpacity"), 0.7}}}}})
-        .toJson(QJsonDocument::Compact));
-    MainWindow window;
+                                                               {QStringLiteral("fillOpacity"), 0.7}}}}};
     window.resize(920, 640);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
@@ -1430,15 +1432,14 @@ void TestPlotsUi::plots_keep_curve_colors_between_launches()
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31),
                             blended(base, QColor(0, 0xa0, 0), 0.7)));
 
-    // A new opacity goes to the settings, and comes back with the dock.
+    // A new opacity stays with the window, and comes back with the dock.
     auto* swatch = dock->findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
     auto* opacities = swatch->menu()->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
     for (QAction* opacity : opacities->actions()) {
         if (opacity->data().toInt() == 20)
             opacity->trigger();
     }
-    const QJsonObject saved = QJsonDocument::fromJson(guard.settings->plotsStateJson.toUtf8()).object();
-    row = saved.value(QStringLiteral("expressions")).toArray().at(0).toObject();
+    row = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray().at(0).toObject();
     QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
     QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
     dock->close();
@@ -1453,45 +1454,91 @@ void TestPlotsUi::plots_keep_curve_colors_between_launches()
     QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
 }
 
-void TestPlotsUi::plots_share_rows_between_windows()
+void TestPlotsUi::plots_keep_their_own_state_in_each_window()
 {
     MainWindowStateGuard guard;
-    guard.settings->plotsStateJson = QStringLiteral(
-        "{\"expressions\":[{\"expression\":\"x < 1\",\"visible\":true}]}");
-    MainWindow first;
-    MainWindow second;
-    first.show();
-    second.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&first));
-    QVERIFY(QTest::qWaitForWindowExposed(&second));
-    // The menu acts on the active window.
-    for (MainWindow* window : {&second, &first}) {
-        window->activateWindow();
-        window->raise();
-        QTRY_VERIFY(window->isActiveWindow());
-        directMenuActionWithText(menuWithTitle(window->menuBar(), QStringLiteral("&View")), QStringLiteral("Plots"))
-            ->trigger();
-        QTRY_VERIFY(window->findChild<QDockWidget*>(QStringLiteral("PlotsDock")));
-    }
-    auto* firstPlots = first.findChild<QDockWidget*>(QStringLiteral("PlotsDock"))->findChild<PlotsWidget*>();
-    auto* secondPlots = second.findChild<QDockWidget*>(QStringLiteral("PlotsDock"))->findChild<PlotsWidget*>();
-    QVERIFY(firstPlots && secondPlots && firstPlots != secondPlots);
+    PrivateSessionStorage storage;
+    const auto plotsOf = [](MainWindow& window) {
+        QDockWidget* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+        return dock ? dock->findChild<PlotsWidget*>() : nullptr;
+    };
+    const auto opacityOf = [](PlotsWidget* plots) {
+        return plots->expressions().at(0).toObject().value(QStringLiteral("fillOpacity")).toDouble(
+            PlotCanvas::defaultFillOpacity);
+    };
+    {
+        MainWindow first(false);
+        MainWindow second(false);
+        first.setPlotsDockVisible(true);
+        second.setPlotsDockVisible(true);
+        PlotsWidget* firstPlots = plotsOf(first);
+        PlotsWidget* secondPlots = plotsOf(second);
+        QVERIFY(firstPlots && secondPlots && firstPlots != secondPlots);
 
-    // A new opacity in one window reaches the other.
-    auto* swatch = firstPlots->findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
-    for (QAction* opacity : swatch->menu()->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"))->actions()) {
-        if (opacity->data().toInt() == 70)
-            opacity->trigger();
+        // Rows, colors, view and grid of one window do not reach the other.
+        firstPlots->findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("x < 1"));
+        secondPlots->findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("x^2"));
+        auto* swatch = firstPlots->findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+        for (QAction* opacity : swatch->menu()->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"))->actions()) {
+            if (opacity->data().toInt() == 70)
+                opacity->trigger();
+        }
+        auto* grid = firstPlots->findChild<QComboBox*>(QStringLiteral("plotGrid"));
+        grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+        secondPlots->findChild<PlotCanvas*>()->setRange({-5, 5, -5, 5});
+        QCOMPARE(firstPlots->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
+                 QStringLiteral("x < 1"));
+        QCOMPARE(secondPlots->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
+                 QStringLiteral("x^2"));
+        QCOMPARE(opacityOf(firstPlots), 0.7);
+        QCOMPARE(opacityOf(secondPlots), PlotCanvas::defaultFillOpacity);
+        QCOMPARE(secondPlots->findChild<QComboBox*>(QStringLiteral("plotGrid"))->currentData().toInt(),
+                 int(Settings::PlotsGridNone));
+        QVERIFY(firstPlots->findChild<PlotCanvas*>()->range() == PlotRange{});
+
+        // A closed dock keeps the plots of its window.
+        second.setPlotsDockVisible(false);
+        second.setPlotsDockVisible(true);
+        QCOMPARE(plotsOf(second)->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
+                 QStringLiteral("x^2"));
+        first.persistSessionAndSettingsForShutdown();
     }
-    QCOMPARE(secondPlots->expressions().at(0).toObject().value(QStringLiteral("fillOpacity")).toDouble(), 0.7);
-    // So a later save there keeps it, with the view of that window.
-    secondPlots->findChild<PlotCanvas*>()->setRange({-5, 5, -5, 5});
-    const QJsonObject saved = QJsonDocument::fromJson(guard.settings->plotsStateJson.toUtf8()).object();
-    QCOMPARE(saved.value(QStringLiteral("expressions")).toArray().at(0).toObject()
-                 .value(QStringLiteral("fillOpacity")).toDouble(), 0.7);
-    QCOMPARE(saved.value(QStringLiteral("view")).toObject().value(QStringLiteral("range")).toObject()
-                 .value(QStringLiteral("xMax")).toDouble(), 5.0);
+
+    // Each window gets its own plots back.
+    QJsonObject layout = QJsonDocument::fromJson(guard.settings->sessionLayoutJson.toUtf8()).object();
+    const QJsonArray windows = layout.value(QStringLiteral("windows")).toArray();
+    QCOMPARE(windows.size(), 2);
+    const auto selectWindow = [&](int index) {
+        const QJsonObject record = windows.at(index).toObject();
+        layout.insert(QStringLiteral("windows"), QJsonArray{record});
+        layout.insert(QStringLiteral("activeWindow"), record.value(QStringLiteral("id")));
+        guard.settings->sessionLayoutJson = QString::fromUtf8(QJsonDocument(layout).toJson(QJsonDocument::Compact));
+    };
+    selectWindow(0);
+    MainWindow restoredFirst;
+    selectWindow(1);
+    MainWindow restoredSecond;
+    PlotsWidget* firstPlots = plotsOf(restoredFirst);
+    PlotsWidget* secondPlots = plotsOf(restoredSecond);
+    QVERIFY(firstPlots && secondPlots);
+    QCOMPARE(firstPlots->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
+             QStringLiteral("x < 1"));
+    QCOMPARE(opacityOf(firstPlots), 0.7);
+    QCOMPARE(firstPlots->findChild<QComboBox*>(QStringLiteral("plotGrid"))->currentData().toInt(),
+             int(Settings::PlotsGridCartesian));
     QVERIFY(firstPlots->findChild<PlotCanvas*>()->range() == PlotRange{});
+    QCOMPARE(secondPlots->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
+             QStringLiteral("x^2"));
+    QCOMPARE(opacityOf(secondPlots), PlotCanvas::defaultFillOpacity);
+    QCOMPARE(secondPlots->findChild<QComboBox*>(QStringLiteral("plotGrid"))->currentData().toInt(),
+             int(Settings::PlotsGridNone));
+    QVERIFY(secondPlots->findChild<PlotCanvas*>()->range() == PlotRange({-5, 5, -5, 5}));
+
+    // A new window starts with plots of its own.
+    MainWindow third(false);
+    third.copyWindowLayoutFrom(&restoredFirst);
+    QVERIFY(plotsOf(third));
+    QVERIFY(plotsOf(third)->expressions().isEmpty());
 }
 
 void TestPlotsUi::plots_set_curve_line_thickness()

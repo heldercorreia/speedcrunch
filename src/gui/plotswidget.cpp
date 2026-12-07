@@ -579,12 +579,10 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_grid->setObjectName(QStringLiteral("plotGrid"));
     m_grid->addItem(tr("None"), int(Settings::PlotsGridNone));
     m_grid->addItem(tr("Cartesian"), int(Settings::PlotsGridCartesian));
-    m_grid->setCurrentIndex(m_grid->findData(int(Settings::instance()->plotsGrid)));
-    m_canvas->setGrid(Settings::instance()->plotsGrid);
+    m_grid->setCurrentIndex(m_grid->findData(int(Settings::PlotsGridNone)));
     connect(m_grid, &QComboBox::currentIndexChanged, this, [this]() {
-        const auto grid = static_cast<Settings::PlotsGrid>(m_grid->currentData().toInt());
-        Settings::instance()->plotsGrid = grid;
-        m_canvas->setGrid(grid);
+        m_canvas->setGrid(static_cast<Settings::PlotsGrid>(m_grid->currentData().toInt()));
+        emit viewChanged();
     });
     connect(m_add, &QPushButton::clicked, this, [this]() { addExpression(true); });
     connect(qApp, &QApplication::focusChanged, this,
@@ -640,7 +638,10 @@ QJsonArray PlotsWidget::expressions() const
 
 QJsonObject PlotsWidget::viewState() const
 {
-    return m_canvas->viewState();
+    QJsonObject view = m_canvas->viewState();
+    if (m_grid->currentData().toInt() == int(Settings::PlotsGridCartesian))
+        view.insert(QStringLiteral("grid"), QStringLiteral("cartesian"));
+    return view;
 }
 
 void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view)
@@ -649,6 +650,13 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     // A save of the rows restored so far would lose the others.
     const QScopedValueRollback restoring(m_restoring, true);
     m_canvas->restoreViewState(view);
+    const auto grid = view.value(QStringLiteral("grid")).toString() == QLatin1String("cartesian")
+        ? Settings::PlotsGridCartesian : Settings::PlotsGridNone;
+    {
+        const QSignalBlocker noSaveOfGrid(m_grid);
+        m_grid->setCurrentIndex(m_grid->findData(int(grid)));
+    }
+    m_canvas->setGrid(grid);
     QList<Row> previousRows;
     previousRows.swap(m_expressions);
     for (const Row& row : previousRows)
