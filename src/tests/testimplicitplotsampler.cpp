@@ -611,21 +611,20 @@ void verifyEquation(const Equation& equation, const Viewport& view)
 
 class PlotEvaluation {
 public:
-    explicit PlotEvaluation(const QString& text)
+    explicit PlotEvaluation(const QString& text, bool complex = false)
         : m_scopedContext(*Settings::instance())
     {
         EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
         context.angle = 'r';
-        context.complexOn = false;
+        context.complexOn = complex;
         m_scopedContext.apply(context);
         m_evaluator.initializeBuiltInVariables();
+        for (const char* name : {"x", "y"})
+            m_evaluator.setVariable(QLatin1String(name), Quantity(0), Variable::BuiltIn);
         const PlotEquation equation = PlotEquation::parse(text, m_evaluator);
-        const auto fix = [this](const QString& side) {
-            return m_evaluator.autoFix(side, Evaluator::ImplicitFunctionArgument::Disabled);
-        };
         // As the plots do, F is lower - upper, with the sides of > and >=
-        // swapped.
-        m_evaluator.setExpression(PlotEquation::difference(fix(equation.lower()), fix(equation.upper())));
+        // swapped, and each side evaluated on its own.
+        m_chain.setUp(equation, m_evaluator);
         using Region = ImplicitPlotSampler::Region;
         m_region = !equation.inequality() ? Region::Zero : equation.strict() ? Region::Negative : Region::NotPositive;
     }
@@ -635,18 +634,9 @@ public:
     // F with its size kept, as the plots evaluate it.
     ImplicitPlotSampler::WideValue wide(double x, double y)
     {
-        const auto set = [this](const QString& name, double value) {
-            m_evaluator.setVariable(name, Quantity(HNumber(QByteArray::number(value, 'g', 17).constData())),
-                                    Variable::BuiltIn);
-        };
-        set(QStringLiteral("x"), x);
-        set(QStringLiteral("y"), y);
-        const Quantity result = [this]() {
-            const HMath::ScopedWorkingPrecision precision(32);
-            return m_evaluator.evalNoAssign();
-        }();
-        return m_evaluator.error().isEmpty() ? ImplicitPlotSampler::wideValueOf(result)
-                                             : ImplicitPlotSampler::WideValue{undefined, 0};
+        const HMath::ScopedWorkingPrecision precision(32);
+        const std::optional<PlotChain::Sample> sample = m_chain.evaluate(x, y, QDeadlineTimer::Forever);
+        return sample->values.value(0, {undefined, 0});
     }
 
     // F as a double, without the scale of a pass.
@@ -667,6 +657,7 @@ public:
 private:
     ScopedEvaluationContext m_scopedContext;
     Evaluator m_evaluator;
+    PlotChain m_chain;
     ImplicitPlotSampler::Region m_region = ImplicitPlotSampler::Region::Zero;
     ImplicitPlotSampler::Scale m_scale;
 };
@@ -675,12 +666,12 @@ private:
 // do: a chain with PlotChain, and one inequality with PlotEvaluation.
 class ChainEvaluation {
 public:
-    explicit ChainEvaluation(const QString& text)
+    explicit ChainEvaluation(const QString& text, bool complex = false)
         : m_scopedContext(*Settings::instance())
     {
         EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
         context.angle = 'r';
-        context.complexOn = false;
+        context.complexOn = complex;
         m_scopedContext.apply(context);
         m_evaluator.initializeBuiltInVariables();
         for (const char* name : {"x", "y"})
@@ -689,7 +680,7 @@ public:
         if (m_equation.chain())
             m_chain.setUp(m_equation, m_evaluator);
         else
-            m_single.emplace(text);
+            m_single.emplace(text, complex);
     }
 
     const PlotEquation& equation() const { return m_equation; }
@@ -789,6 +780,8 @@ private slots:
     void chains_draw_like_their_equivalents();
     void chains_stay_within_evaluation_limits();
     void boundary_lines_stay_whole();
+    void identical_sides_keep_their_domain_data();
+    void identical_sides_keep_their_domain();
 };
 
 void TestImplicitPlotSampler::equations_split_at_the_relation()
@@ -2405,6 +2398,99 @@ void TestImplicitPlotSampler::chains_keep_what_holds_when_normalized()
         }
     }
     QVERIFY2(onSteps > 100, qPrintable(QString::number(onSteps)));
+}
+
+void TestImplicitPlotSampler::identical_sides_keep_their_domain_data()
+{
+    QTest::addColumn<int>("row");
+    QTest::addColumn<bool>("complex");
+    QTest::addColumn<int>("view");
+    const char* rows[] = {"1/x <= 1/x", "sqrt(x) <= sqrt(x)", "ln(x) <= ln(x)", "sqrt(x) <= sqrt(x) <= 2"};
+    for (int r = 0; r < int(std::size(rows)); ++r) {
+        for (const bool complex : {false, true}) {
+            for (int v = 0; v < 2; ++v) {
+                QTest::addRow("%s, %s, %s", rows[r], complex ? "complex" : "real", v == 0 ? "same scales" : "own scales")
+                    << r << complex << v;
+            }
+        }
+    }
+}
+
+void TestImplicitPlotSampler::identical_sides_keep_their_domain()
+{
+    QFETCH(int, row);
+    QFETCH(bool, complex);
+    QFETCH(int, view);
+    // Sides that are the same expression are zero apart only where they have
+    // real values, also where their values are not real but cancel, as with
+    // complex numbers, and also in a chain, where the comparison of the same
+    // expression counts as constant.
+    struct Row {
+        const char* text;
+        std::function<bool(double)> holds;
+        // The only line of the boundary, or NaN.
+        double line;
+    };
+    const Row rows[] = {
+        {"1/x <= 1/x", [](double x) { return x != 0; }, undefined},
+        {"sqrt(x) <= sqrt(x)", [](double x) { return x >= 0; }, undefined},
+        {"ln(x) <= ln(x)", [](double x) { return x > 0; }, undefined},
+        {"sqrt(x) <= sqrt(x) <= 2", [](double x) { return x >= 0 && x <= 4; }, 4},
+    };
+    const Row& expected = rows[row];
+    const QString name = QString::fromUtf8(expected.text);
+    const Viewport range = view == 0 ? Viewport{-3, 5, -2, 2, 400, 200} : Viewport{-3, 5, -1, 1, 240, 360};
+    const double xScale = range.width / (range.xMax - range.xMin);
+    const double yScale = range.height / (range.yMax - range.yMin);
+    ChainEvaluation evaluation(name, complex);
+    const ImplicitPlotSampler::Region region = evaluation.region();
+    QCOMPARE(region, ImplicitPlotSampler::Region::NotPositive);
+    // Each side or operand needs a value of its own, never just their
+    // difference: none where one side has no real value.
+    const double outside = expected.holds(-1) ? 0 : -1;
+    if (evaluation.equation().chain()) {
+        const QVector<double> values = evaluation.values(outside, 0.5);
+        QVERIFY(!values.isEmpty() && std::all_of(values.cbegin(), values.cend(), [](double v) { return std::isnan(v); }));
+    } else {
+        QVERIFY(std::isnan(PlotEvaluation(name, complex).value(outside, 0.5)));
+    }
+    const SampleResult result = evaluation.sample(range);
+    QVERIFY(result.hasValue);
+    QVERIFY(!result.incomplete);
+
+    // The region, away from the Y axis, where the domain ends or has a gap,
+    // and from the line of the boundary. Nothing fills left of the axis.
+    const QImage image = fillImage(range, result);
+    constexpr double marginPx = 2;
+    for (int py = 0; py < image.height(); py += 2) {
+        for (int px = 0; px < image.width(); px += 2) {
+            const double x = range.xMin + (px + 0.5) / xScale;
+            const double y = range.yMax - (py + 0.5) / yScale;
+            if (qAbs(x) * xScale <= marginPx + ImplicitPlotSampler::baseCellPx
+                || (!std::isnan(expected.line) && qAbs(x - expected.line) * xScale <= marginPx)) {
+                continue;
+            }
+            QVERIFY2((qGray(image.pixel(px, py)) < 128) == expected.holds(x),
+                     qPrintable(QStringLiteral("%1 at %2").arg(name, describe(QPointF(x, y)))));
+        }
+    }
+
+    // No line along the edge of the domain, and the boundary of the chain
+    // solid at x = 4, all along.
+    const QVector<QPointF> dashed = ChainEvaluation::dashed(result, region);
+    QVERIFY2(dashed.isEmpty(), qPrintable(describe(dashed.value(0))));
+    const QVector<QPointF> solid = ChainEvaluation::solid(result, region);
+    QCOMPARE(solid.isEmpty(), std::isnan(expected.line));
+    for (const QPointF& point : solid) {
+        if (std::isfinite(point.x()) && point.y() >= range.yMin && point.y() <= range.yMax)
+            QVERIFY2(qAbs(point.x() - expected.line) * xScale < 0.5, qPrintable(describe(point)));
+    }
+    if (!std::isnan(expected.line)) {
+        PointIndex drawn(range, 2);
+        insertPolylines(drawn, solid);
+        for (double y = range.yMin + 3 / yScale; y < range.yMax - 3 / yScale; y += 2 / yScale)
+            QVERIFY2(drawn.distance(QPointF(expected.line, y)) <= 1, qPrintable(describe(QPointF(expected.line, y))));
+    }
 }
 
 int main(int argc, char** argv)

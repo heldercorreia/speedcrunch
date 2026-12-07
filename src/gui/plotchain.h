@@ -19,19 +19,22 @@ class Evaluator;
 class Quantity;
 struct PlotEquation;
 
-// Evaluates an inequality chain, such as 0 < x <= y < 2, for the implicit
-// plot sampler. The chain holds where each comparison of an operand with
-// the next one holds, as in (0 < x) and (x <= y) and (y < 2), whatever the
-// direction of each relation. Each comparison gives lower - upper, with the
-// sides of > and >= swapped as for one inequality, so that it holds where
-// that value is negative, or not positive for <= and >=. The sampler
-// combines these values, as ImplicitPlotSampler describes.
+// Evaluates the relations of a plot row in x and y for the implicit plot
+// sampler: one equation or inequality, whose comparison gives F, or an
+// inequality chain, such as 0 < x <= y < 2. A chain holds where each
+// comparison of an operand with the next one holds, as in (0 < x) and
+// (x <= y) and (y < 2), whatever the direction of each relation. Each
+// comparison gives lower - upper, with the sides of > and >= swapped, so
+// that an inequality holds where that value is negative, or not positive
+// for <= and >=. The sampler combines the values of a chain, as
+// ImplicitPlotSampler describes.
 //
 // Each operand has its own evaluator, which keeps its compiled expression,
 // so each one is evaluated once for each point. A point is part of the
-// region only where every operand has a real value, and the value of every
-// comparison is a plain number, as the difference of the sides is for one
-// inequality. An infinite operand has no real value, so it leaves the point
+// region only where every operand has a real value on its own, so sides
+// such as sqrt(x) and sqrt(x), whose values are not real for x < 0, never
+// cancel there, and only where the value of every comparison is a plain
+// number. An infinite operand has no real value, so it leaves the point
 // out, while a finite value too large for a double keeps its size here.
 class PlotChain {
 public:

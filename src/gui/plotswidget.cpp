@@ -1158,30 +1158,30 @@ bool PlotsWidget::beginSampling(Row& row)
     m_chainRow = m_implicitRow && equation.chain();
     m_strictRow = m_implicitRow && equation.strict();
     if (m_implicitRow) {
-        const auto fix = [this](const QString& side) {
-            return m_evaluator->autoFix(side, Evaluator::ImplicitFunctionArgument::Disabled);
-        };
         // Both coordinates are plot variables, also where the global user
         // definitions have an x or a y.
         setPlotVariable(xName(), 0);
         setPlotVariable(yName(), 0);
+        // Each side, or each operand of a chain, keeps a compiled expression
+        // of its own, which sees the plot variables as this evaluator does.
+        // Each one must have a real value on its own, so that sides whose
+        // values are not real can never cancel, as sqrt(x) - sqrt(x) does for
+        // x < 0 with complex numbers.
+        if (!m_chain)
+            m_chain = std::make_unique<PlotChain>(allowedPlotFunctions());
+        m_chain->setUp(equation, *m_evaluator);
         // The rough pass stops at bigger cells of the same grid, so the full
         // pass reuses its values.
         const double cellPx = m_roughPhase ? ImplicitPlotSampler::roughCellPx : ImplicitPlotSampler::fineCellPx;
         if (m_chainRow) {
-            // A chain fills where every comparison holds. Its operands keep
-            // compiled expressions of their own, which see the plot
-            // variables as this evaluator does.
-            if (!m_chain)
-                m_chain = std::make_unique<PlotChain>(allowedPlotFunctions());
-            m_chain->setUp(equation, *m_evaluator);
+            // A chain fills where every comparison holds.
             m_implicitSampler.startChain(view, cellPx, m_chain->strict(), m_chain->constant());
             m_strictRow = m_implicitSampler.region() == ImplicitPlotSampler::Region::Negative;
         } else {
-            // An inequality fills where F = lower - upper is negative, or not
-            // positive. An undefined F fills nothing, so the region keeps the
-            // domain of both sides.
-            m_evaluator->setExpression(PlotEquation::difference(fix(equation.lower()), fix(equation.upper())));
+            // An equation draws where F = lower - upper is zero, and an
+            // inequality fills where F is negative, or not positive. An
+            // undefined F fills nothing, so the region keeps the domain of
+            // both sides.
             const ImplicitPlotSampler::Region region = !equation.inequality() ? ImplicitPlotSampler::Region::Zero
                 : equation.strict() ? ImplicitPlotSampler::Region::Negative
                                     : ImplicitPlotSampler::Region::NotPositive;
@@ -1242,7 +1242,7 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
 {
     QElapsedTimer sampleTime;
     sampleTime.start();
-    if (m_chainRow) {
+    if (m_implicitRow) {
         const std::optional<PlotChain::Sample> sample = [&]() {
             const HMath::ScopedWorkingPrecision precision(samplePrecisionDigits);
             return m_chain->evaluate(x, y.value_or(0), QDeadlineTimer(sampleTimeLimitMs));
@@ -1250,10 +1250,12 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
         m_sampleTimeNs += sampleTime.nsecsElapsed();
         if (!sample || m_sampleTimeNs / 1000000 >= equationTimeLimitMs)
             return std::nullopt;
-        // The first value tells whether the point has values at all.
+        // The first value tells whether the point has values at all, and is F
+        // where there is one relation.
         const ImplicitPlotSampler::WideValue first
             = sample->values.value(0, {std::numeric_limits<double>::quiet_NaN(), 0});
-        return CachedSample{first.mantissa, sample->error, m_samplingPass, first.exponent, sample->values};
+        return CachedSample{first.mantissa, sample->error, m_samplingPass, first.exponent,
+                            m_chainRow ? sample->values : QVector<ImplicitPlotSampler::WideValue>()};
     }
     setPlotVariable(xName(), x);
     if (y)
@@ -1264,18 +1266,11 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
         return m_evaluator->evalNoAssign();
     }();
     m_sampleTimeNs += sampleTime.nsecsElapsed();
-    const int timeLimitMs = m_implicitRow ? equationTimeLimitMs : curveTimeLimitMs;
-    if (m_evaluator->stoppedForTimeLimit() || m_sampleTimeNs / 1000000 >= timeLimitMs)
+    if (m_evaluator->stoppedForTimeLimit() || m_sampleTimeNs / 1000000 >= curveTimeLimitMs)
         return std::nullopt;
 
     const QString error = m_evaluator->error();
-    if (error.isEmpty() && m_implicitRow) {
-        // Equations keep values past the range of a double, and tiny values
-        // stay nonzero, since only exact zeros solve them.
-        const ImplicitPlotSampler::WideValue wide = ImplicitPlotSampler::wideValueOf(result);
-        if (!std::isnan(wide.mantissa))
-            return CachedSample{wide.mantissa, {}, m_samplingPass, wide.exponent};
-    } else if (error.isEmpty()) {
+    if (error.isEmpty()) {
         const double value = PlotSampler::valueOf(result);
         if (!std::isnan(value))
             return CachedSample{value, {}, m_samplingPass};

@@ -242,7 +242,9 @@ is, as for ``<=`` and ``>=``. Examples:
 * ``x * y > 1`` fills two regions, one for each part of the hyperbola.
 * ``y < sqrt(x)`` fills only where ``x`` is not negative, because
   ``sqrt(x)`` has no value there. A region never covers points where one of
-  the sides has no value.
+  the sides has no value. Each side needs a real value on its own, so
+  ``sqrt(x) <= sqrt(x)`` fills only where ``x`` is not negative too, also
+  with complex numbers, where the two sides would cancel.
 * ``x^2 + y^2 > 0`` fills the whole chart except the origin, which shows as
   an open circle. ``x^2 + y^2 <= 0`` shows only the origin, as a dot.
 

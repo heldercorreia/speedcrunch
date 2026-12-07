@@ -15,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QGroupBox>
 #include <QInputMethodEvent>
+#include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QHelpEvent>
 #include <QWheelEvent>
@@ -186,6 +187,7 @@ private slots:
     void plots_draw_several_inequalities();
     void plots_fill_inequality_chains();
     void plots_draw_several_inequality_chains();
+    void plots_keep_the_domain_of_identical_sides();
     void plots_set_curve_color_and_fill_opacity();
     void plots_show_only_smooth_boundaries_at_no_opacity();
     void plots_keep_curve_colors_when_the_dock_opens_again();
@@ -1468,6 +1470,60 @@ void TestPlotsUi::plots_draw_several_inequality_chains()
     const double thin = pixels(red, true, 1, 0.37);
     const double thick = pixels(blue, false, 3, 0.37);
     QVERIFY2(thin >= 1 && thick >= 1.5 * thin, qPrintable(QStringLiteral("%1 and %2").arg(thin).arg(thick)));
+}
+
+void TestPlotsUi::plots_keep_the_domain_of_identical_sides()
+{
+    MainWindowStateGuard guard;
+    // With complex numbers, sqrt(x) - sqrt(x) is a real zero for x < 0 too,
+    // but neither side has a real value there.
+    Settings* settings = Settings::instance();
+    const QScopedValueRollback<bool> complexNumbers(settings->complexNumbers, true);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("sqrt(x) <= sqrt(x)")}), plotView(-3, 5, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
+    const auto at = [&](const QImage& image, double x, double y) { return plotImageColorAt(canvas, image, x, y); };
+    // Filled right of the Y axis only.
+    const auto rightHalf = [&](const QImage& image) {
+        return colorsMatch(at(image, 1.37, 1.31), fill) && colorsMatch(at(image, 3.63, -2.71), fill)
+            && colorsMatch(at(image, -1.37, 1.31), base) && colorsMatch(at(image, -2.63, -2.71), base);
+    };
+    for (const char* text : {"sqrt(x) <= sqrt(x)", "ln(x) <= ln(x)", "sqrt(x) = sqrt(x)"}) {
+        input->setText(QString::fromUtf8(text));
+        QTRY_VERIFY2(rightHalf(canvas->grab().toImage()), text);
+        QTest::qWait(750);
+        QVERIFY2(rightHalf(canvas->grab().toImage()), text);
+        QVERIFY2(message->text().isEmpty(), text);
+    }
+    // 1/x has a value on both sides, except on the Y axis.
+    input->setText(QStringLiteral("1/x <= 1/x"));
+    const auto bothHalves = [&](const QImage& image) {
+        return colorsMatch(at(image, 1.37, 1.31), fill) && colorsMatch(at(image, -1.37, 1.31), fill);
+    };
+    QTRY_VERIFY(bothHalves(canvas->grab().toImage()));
+    QTest::qWait(750);
+    QVERIFY(bothHalves(canvas->grab().toImage()));
+    // In a chain, the same holds, with a solid edge where sqrt(x) = 2.
+    input->setText(QStringLiteral("sqrt(x) <= sqrt(x) <= 2"));
+    const auto strip = [&](const QImage& image) {
+        return colorsMatch(at(image, 1.37, 1.31), fill) && colorsMatch(at(image, 3.63, -2.71), fill)
+            && colorsMatch(at(image, -1.37, 1.31), base) && colorsMatch(at(image, 4.53, 1.31), base)
+            && plotImageShareAlongX(canvas, image, 4, -3.3, 3.3, pen) > 0.9;
+    };
+    QTRY_VERIFY(strip(canvas->grab().toImage()));
+    QVERIFY(message->text().isEmpty());
 }
 
 void TestPlotsUi::plots_set_curve_color_and_fill_opacity()
