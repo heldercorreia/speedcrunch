@@ -161,6 +161,8 @@ private:
     ImplicitPlotSampler m_implicitSampler;
     // The row being sampled is an equation in x and y.
     bool m_implicitRow = false;
+    // Rows are being restored, so changes are not saved.
+    bool m_restoring = false;
     // The row being sampled is a strict inequality.
     bool m_strictRow = false;
     // Divides the values of an equation in this pass by one power of ten.

@@ -642,6 +642,8 @@ QJsonObject PlotsWidget::viewState() const
 void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view)
 {
     const QSignalBlocker noSaveDuringRestore(m_canvas);
+    // A save of the rows restored so far would lose the others.
+    const QScopedValueRollback restoring(m_restoring, true);
     m_canvas->restoreViewState(view);
     QList<Row> previousRows;
     previousRows.swap(m_expressions);
@@ -878,7 +880,8 @@ void PlotsWidget::setRowAppearance(QWidget* widget, const QColor& color, double 
     row->fillOpacity = fillOpacity;
     configureRow(*row);
     updateCurves();
-    emit expressionsChanged();
+    if (!m_restoring)
+        emit expressionsChanged();
 }
 
 bool PlotsWidget::drawsSomething(const Row& row)

@@ -186,6 +186,7 @@ private slots:
     void plots_set_curve_color_and_fill_opacity();
     void plots_show_only_smooth_boundaries_at_no_opacity();
     void plots_keep_curve_colors_between_launches();
+    void plots_share_rows_between_windows();
     void plots_keep_global_y_for_functions();
     void plots_reuse_samples_only_for_the_same_settings();
     void plots_preview_only_curves_the_rough_grid_follows();
@@ -1431,6 +1432,47 @@ void TestPlotsUi::plots_keep_curve_colors_between_launches()
     row = plots->expressions().at(0).toObject();
     QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
     QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
+}
+
+void TestPlotsUi::plots_share_rows_between_windows()
+{
+    MainWindowStateGuard guard;
+    guard.settings->plotsStateJson = QStringLiteral(
+        "{\"expressions\":[{\"expression\":\"x < 1\",\"visible\":true}]}");
+    MainWindow first;
+    MainWindow second;
+    first.show();
+    second.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&first));
+    QVERIFY(QTest::qWaitForWindowExposed(&second));
+    // The menu acts on the active window.
+    for (MainWindow* window : {&second, &first}) {
+        window->activateWindow();
+        window->raise();
+        QTRY_VERIFY(window->isActiveWindow());
+        directMenuActionWithText(menuWithTitle(window->menuBar(), QStringLiteral("&View")), QStringLiteral("Plots"))
+            ->trigger();
+        QTRY_VERIFY(window->findChild<QDockWidget*>(QStringLiteral("PlotsDock")));
+    }
+    auto* firstPlots = first.findChild<QDockWidget*>(QStringLiteral("PlotsDock"))->findChild<PlotsWidget*>();
+    auto* secondPlots = second.findChild<QDockWidget*>(QStringLiteral("PlotsDock"))->findChild<PlotsWidget*>();
+    QVERIFY(firstPlots && secondPlots && firstPlots != secondPlots);
+
+    // A new opacity in one window reaches the other.
+    auto* swatch = firstPlots->findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+    for (QAction* opacity : swatch->menu()->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"))->actions()) {
+        if (opacity->data().toInt() == 70)
+            opacity->trigger();
+    }
+    QCOMPARE(secondPlots->expressions().at(0).toObject().value(QStringLiteral("fillOpacity")).toDouble(), 0.7);
+    // So a later save there keeps it, with the view of that window.
+    secondPlots->findChild<PlotCanvas*>()->setRange({-5, 5, -5, 5});
+    const QJsonObject saved = QJsonDocument::fromJson(guard.settings->plotsStateJson.toUtf8()).object();
+    QCOMPARE(saved.value(QStringLiteral("expressions")).toArray().at(0).toObject()
+                 .value(QStringLiteral("fillOpacity")).toDouble(), 0.7);
+    QCOMPARE(saved.value(QStringLiteral("view")).toObject().value(QStringLiteral("range")).toObject()
+                 .value(QStringLiteral("xMax")).toDouble(), 5.0);
+    QVERIFY(firstPlots->findChild<PlotCanvas*>()->range() == PlotRange{});
 }
 
 void TestPlotsUi::plots_keep_global_y_for_functions()

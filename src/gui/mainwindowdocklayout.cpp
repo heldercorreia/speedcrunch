@@ -18,6 +18,7 @@
 #include "gui/historywidget.h"
 #include "gui/mainwindow.h"
 #include "gui/mainwindowcontrols.h"
+#include "gui/mainwindowregistry.h"
 #include "gui/mainwindowworkspace.h"
 #include "gui/plotswidget.h"
 #include "gui/menustyleutils.h"
@@ -923,9 +924,20 @@ void MainWindow::setPlotsDockVisible(bool visible)
                         state.value(QStringLiteral("view")).toObject());
     const auto refresh = [this]() { refreshPlotsEvaluator(); };
     const auto savePlotState = [this, plots]() {
-        const QJsonObject state{{QStringLiteral("expressions"), plots->expressions()},
+        const QJsonArray expressions = plots->expressions();
+        const QJsonObject state{{QStringLiteral("expressions"), expressions},
                                 {QStringLiteral("view"), plots->viewState()}};
         m_settings->plotsStateJson = QString::fromUtf8(QJsonDocument(state).toJson(QJsonDocument::Compact));
+        // All windows show the same plot rows. Give the others these rows,
+        // so that a later save there does not bring back older ones. Each
+        // window keeps its own view.
+        for (const QPointer<MainWindow>& window : MainWindowRegistry::allMainWindows()) {
+            if (!window || window == this || !window->m_dockLayout->docks.plots)
+                continue;
+            PlotsWidget* other = window->m_dockLayout->docks.plots->widget();
+            if (other->expressions() != expressions)
+                other->restoreState(expressions, other->viewState());
+        }
     };
     connect(plots, &PlotsWidget::expressionsChanged, this, savePlotState);
     connect(plots, &PlotsWidget::expressionsChanged, this, refresh);
