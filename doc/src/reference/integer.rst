@@ -145,6 +145,8 @@ that is used for displaying results, select one of the corresponding settings in
         eng(123456789.123456789; 1e-6)
         = 123456789123456.789e-6
 
+    To show a result in SI units, use :func:`si`.
+
 .. function:: rat(n)
               ratio(n)
               rational(n)

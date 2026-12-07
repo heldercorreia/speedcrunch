@@ -231,6 +231,39 @@ calculations are the same in every mode.
 
 .. versionadded:: 1.2
 
+.. function:: si(x)
+
+    .. versionadded:: 1.2
+
+    Show ``x`` in SI units, whatever the ``Result units`` setting, without
+    changing the setting. Units that are not SI units, such as ``mi``,
+    ``kph``, ``h``, ``L``, ``Btu``, ``eV``, ``°C`` or ``°``, give way to the SI
+    unit of the dimension, with named units such as ``J`` and ``Pa``::
+
+        si(1[mi])
+        = 1.609344 km
+
+        si(36[kph])
+        = 10 m⋅s⁻¹
+
+        si(1[Btu])
+        = 1.05505585262 kJ
+
+    Rules:
+
+    * SI units stay, also with a prefix or a kept name: ``si(2[N] * 3[m])``
+      shows ``6 N⋅m``, never ``6 J``.
+    * Readable prefixes follow the ``Automatically scale SI prefixes``
+      setting. With it off, ``si(1[mi])`` shows ``1609.344 m``.
+    * Plain numbers, and units with no SI unit, such as ``KiB``, do not
+      change.
+    * The value stays the same, but ``si`` works like a conversion to the
+      SI unit: :func:`numval` gives the value in that unit, so
+      ``numval(si(1[mi]))`` is ``1609.344``, and later steps build on it. A
+      later conversion such as ``si(1[mi]) -> [ft]`` still wins.
+    * Notations and the other format functions still apply, as in
+      ``eng(si(1[mi]))``.
+
 
 Authored Units
 --------------

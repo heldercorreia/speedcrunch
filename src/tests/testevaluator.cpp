@@ -3635,6 +3635,90 @@ void test_units_result_units_modes()
     check(__LINE__, "30 ° * 2 km", typed, true, 0,
           qPrintable(format("30 ° * 2 km", Settings::ResultUnitsSi, true, 0)));
 
+    // si() shows SI units in every mode. Expected results with prefix
+    // scaling on and off (nullptr: the same).
+    struct SiRow {
+        const char* expression;
+        const char* on;
+        const char* off;
+    };
+    const SiRow siMatrix[] = {
+        // Other units give way to the SI unit of the dimension.
+        {"si(1 mi)", "1.609344[km]", "1609.344[m]"},
+        {"si(-1 mi)", "-1.609344[km]", "-1609.344[m]"},
+        {"si(0 mi)", "0[m]", nullptr},
+        {"si(1e300 [mi])", "1.609344e303[m]", nullptr},
+        {"si(1e-300 [in])", "2.54e-302[m]", nullptr},
+        {"si(36 kph)", u8"10[m·s⁻¹]", nullptr},
+        {"si(1 mi / 1 h)", u8"0.44704[m·s⁻¹]", nullptr},
+        {"si(23324 km / h)", u8"6478.88888888888888888889[m·s⁻¹]", nullptr},
+        {"si(5 minute)", "300[s]", nullptr},
+        {"si(1 h)", "3600[s]", nullptr},
+        {"si(2 h * 3 min)", u8"1296000[s²]", nullptr},
+        {"si(2 L)", u8"0.002[m³]", nullptr},
+        {"si(100 km / 8 L)", u8"12500000[m⁻²]", nullptr},
+        {"si(1 tonne)", "1000[kg]", nullptr},
+        {"si(1 Btu)", "1.05505585262[kJ]", "1055.05585262[J]"},
+        {"si(2 Wh)", "7.2[kJ]", "7200[J]"},
+        {"si(1 eV)", "160.2176634[zJ]", "1.602176634e-19[J]"},
+        {"si(1 bar)", "100[kPa]", "100000[Pa]"},
+        {"si(20 °C)", "293.15[K]", nullptr},
+        {"si(32 °F)", "273.15[K]", nullptr},
+        {"si(20 °C + 5 K)", "298.15[K]", nullptr},
+        {"si(30 °)", "0.52359877559829887308[rad]", nullptr},
+        {"si(molarity(3[mmol];2[mL]))", u8"1500[m⁻³·mol]", nullptr},
+        // Exact speeds of 1 kph, 1 mph and 1 kn are never named so.
+        {"si(1 kph)", u8"0.27777777777777777778[m·s⁻¹]", nullptr},
+        {"si(1 mph)", u8"0.44704[m·s⁻¹]", nullptr},
+        {"si(1 kn)", u8"0.51444444444444444444[m·s⁻¹]", nullptr},
+        // SI units stay, also with a prefix or a kept name.
+        {"si(2 km * 3 m)", u8"6000[m²]", nullptr},
+        {"si(23324 km)", "23.324[Mm]", "23324[km]"},
+        {"si(2 N * 3 m)", u8"6[N·m]", nullptr},
+        {"si(2 W * 3 s)", u8"6[W·s]", nullptr},
+        {"si(1 mV / 1 Ω)", "1[mA]", "0.001[A]"},
+        {"si(2000 W -> W)", "2000[W]", nullptr},
+        // Plain numbers, and units with no SI unit, do not change.
+        {"si(1 km / 1 m)", "1000", nullptr},
+        {"si(0)", "0", nullptr},
+        {"si(-1.5e-30)", "-1.5e-30", nullptr},
+        {"si(1e400)", "1e400", nullptr},
+        {"si(1 KiB)", "1[KiB]", nullptr},
+        {"si({1; 2})", "{1; 2}", nullptr},
+    };
+    for (const SiRow& row : siMatrix) {
+        for (const char mode : {char(Settings::ResultUnitsSi), typed, char(Settings::ResultUnitsBoth)}) {
+            check(__LINE__, row.expression, mode, true, 0, row.on);
+            check(__LINE__, row.expression, mode, false, 0, row.off ? row.off : row.on);
+        }
+    }
+    for (const char mode : {char(Settings::ResultUnitsSi), typed, char(Settings::ResultUnitsBoth)}) {
+        // Notations and the other format functions still apply, in any
+        // order. A kept prefix goes as in SI without prefix scaling.
+        check(__LINE__, "si(0.5 km)", mode, false, 'e', "5e2[m]");
+        check(__LINE__, "si(1 mi)", mode, false, 'e', "1.609344e3[m]");
+        check(__LINE__, "eng(si(1 mi))", mode, true, 0, "1.609344e0[km]");
+        check(__LINE__, "si(eng(1 mi))", mode, true, 0, "1.609344e0[km]");
+        check(__LINE__, "hex(si(100 km / 1 h))", mode, true, 0, u8"0x1B.C71C71C71C71C71C71C7[m·s⁻¹]");
+        // A later conversion wins.
+        check(__LINE__, "si(1 mi) -> mi", mode, true, 0, "1[mi]");
+        check(__LINE__, "si(2 km) -> km", mode, true, 0, "2[km]");
+    }
+    // Later steps build on the SI unit, as after a conversion.
+    check(__LINE__, "numval(si(1 mi))", typed, true, 0, "1609.344");
+    check(__LINE__, "numval(si(36 kph))", typed, true, 0, "10");
+    check(__LINE__, "numval(si(23324 km))", typed, true, 0, "23324");
+    check(__LINE__, "si(36 kph) * 2 s", typed, true, 0, "20[m]");
+    check(__LINE__, "si(1 Btu) / 2 s", typed, true, 0, "527.52792631[W]");
+    check(__LINE__, "si(1 mi) + 1 ft", typed, true, 0, "1.6096488[km]");
+    check(__LINE__, "sispeed = si(36 kph)", typed, true, 0, u8"10[m·s⁻¹]");
+    check(__LINE__, "sispeed", typed, true, 0, u8"10[m·s⁻¹]");
+    eval->unsetVariable(QStringLiteral("sispeed"));
+    // Errors.
+    check(__LINE__, "si()", typed, true, 0, "<b>si</b>(x)");
+    check(__LINE__, "si(1; 2)", typed, true, 0, "<b>si</b>: wrong number of arguments");
+    check(__LINE__, "si(1 km / 0)", typed, true, 0, "<b>si</b>: division by zero");
+
     // Notations and bases use the typed unit too. Scientific results keep a
     // typed prefix also without automatic prefix scaling.
     check(__LINE__, "0.5 km", typed, false, 'e', "5e-1[km]");
@@ -3671,7 +3755,8 @@ void test_units_result_units_modes()
     for (const char* expression : {"23324 km / h", "2 km * 3 m", "60 km / h * 30 min", "1 mi / 1 h",
                                    "1 km + 300 m", "sqrt(4 km²)", "2 kΩ * 3 mA", "1 mV / 1 Ω",
                                    "2 N * 3 m", "20 °C + 5 K", "2000 W -> W", "36 kph * 2 h",
-                                   "1 km^10", "round(1.26 km; 1)", "2 [W*h] / 4 [W]"}) {
+                                   "1 km^10", "round(1.26 km; 1)", "2 [W*h] / 4 [W]",
+                                   "si(23324 km / h)", "si(36 kph)", "si(2 km * 3 m)"}) {
         QStringList states;
         for (const char mode : {char(Settings::ResultUnitsSi), char(Settings::ResultUnitsTyped),
                                 char(Settings::ResultUnitsBoth)}) {
@@ -3766,6 +3851,12 @@ void test_units_result_units_both_lines()
     // Explicit targets never get an SI line.
     check(__LINE__, "2000 W -> W", both, "= 2000 W");
     check(__LINE__, "36 km/h -> m/s", both, u8"= 10 m·s⁻¹");
+    // si() shows only the SI form.
+    check(__LINE__, "si(23324 km / h)", both, u8"≈ 6478.88888888888888888889 m·s⁻¹");
+    check(__LINE__, "si(5 minute)", both, "= 300 s");
+    check(__LINE__, "si(2 h * 3 min)", both, u8"= 1296000 s²");
+    check(__LINE__, "si(2 km * 3 m)", both, u8"= 6000 m²");
+    check(__LINE__, "si(1 mi / 1 h)", both, u8"= 0.44704 m·s⁻¹");
     // The SI line stays right after its result, also when only the SI form
     // is exact. (A typed min stays the unit for calculations, so SI shows
     // it too and there is one line.)
@@ -12672,6 +12763,13 @@ void test_format()
     CHECK_EVAL("eng(123456789.123456789; 1e-6)", "123456789123456.789e-6");
     CHECK_EVAL("eng(123456789.123456789; 1e6)", "123.456789123456789e6");
     CHECK_EVAL_FAIL("eng(0.000123456; 1e-4)");
+    CHECK_EVAL("si(123)", "123");
+    CHECK_EVAL("si(-0.5)", "-0.5");
+    CHECK_EVAL("1+si(2)", "3");
+    CHECK_EVAL("si(sci(123))", "1.23e2");
+    CHECK_EVAL("sci(si(123))", "1.23e2");
+    CHECK_EVAL_FAIL("si()");
+    CHECK_EVAL_FAIL("si(1; 2)");
     CHECK_EVAL_FORMAT_EXACT("rat(0.5)", QStringLiteral("1") + slash + QStringLiteral("2"));
     CHECK_EVAL_FORMAT_EXACT("ratio(0.5)", QStringLiteral("1") + slash + QStringLiteral("2"));
     CHECK_EVAL_FORMAT_EXACT("rational(0.5)", QStringLiteral("1") + slash + QStringLiteral("2"));

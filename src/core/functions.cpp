@@ -9,6 +9,7 @@
 #include "core/geometryfunctions.h"
 #include "core/mathdsl.h"
 #include "core/settings.h"
+#include "core/siunits.h"
 #include "core/units.h"
 #include "core/unicodechars.h"
 #include "math/hmath.h"
@@ -1512,6 +1513,12 @@ Quantity function_eng(Function* f, const Function::ArgumentList& args)
     return Quantity(args.at(0)).setFormat(format);
 }
 
+Quantity function_si(Function* f, const Function::ArgumentList& args)
+{
+    ENSURE_ARGUMENT_COUNT(1);
+    return toSiUnits(args.at(0));
+}
+
 Quantity function_dms(Function* f, const Function::ArgumentList& args)
 {
     ENSURE_ARGUMENT_COUNT(1);
@@ -2194,6 +2201,7 @@ void FunctionRepo::createFunctions()
     FUNCTION_INSERT(FunctionDomain::NumberFormatting, eng);
     FUNCTION_INSERT(FunctionDomain::NumberFormatting, rat);
     FUNCTION_INSERT(FunctionDomain::NumberFormatting, sci);
+    FUNCTION_INSERT(FunctionDomain::NumberFormatting, si);
     FUNCTION_INSERT(FunctionDomain::NumberFormatting, numval);
 
     // Probability.
@@ -2290,7 +2298,7 @@ void FunctionRepo::createFunctions()
         "cisform", "expform", "phasorform", "rectform", "trigform",
         // Number formatting and base conversion.
         "bin", "binpad", "dec", "dms", "eng", "hex", "hexpad", "numval", "oct",
-        "octpad", "rat", "sci",
+        "octpad", "rat", "sci", "si",
         // Bitwise.
         "not", "popcount",
         // IEEE 754.
@@ -2550,6 +2558,7 @@ void FunctionRepo::setNonTranslatableFunctionUsages()
     FUNCTION_USAGE(sci, "x");
     FUNCTION_USAGE(sec, "x)");
     FUNCTION_USAGE(sgn, "x");
+    FUNCTION_USAGE(si, "x");
     FUNCTION_USAGE(rows, "matrix");
     FUNCTION_USAGE(shape, "list-or-matrix");
     FUNCTION_USAGE(sin, "x");
@@ -2753,6 +2762,9 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(shl, tr("Arithmetic Shift Left"));
     FUNCTION_NAME(shr, tr("Arithmetic Shift Right"));
     FUNCTION_NAME(sgn, tr("Signum"));
+    FUNCTION_NAME(si, tr("Convert to SI Units"));
+    find(QStringLiteral("si"))->setDescription(
+        tr("Shows the result in SI units, whatever the Result units setting."));
     FUNCTION_NAME(rows, tr("Matrix Row Count"));
     FUNCTION_NAME(shape, tr("List or Matrix Shape"));
     FUNCTION_NAME(sin, tr("Sine"));

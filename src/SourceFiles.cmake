@@ -31,6 +31,7 @@ set(speedcrunch_MATH_SOURCES
     core/units.cpp
     core/unitdisplayformat.cpp
     core/unitprefixes.cpp
+    core/siunits.cpp
     core/unitprovenance.cpp
 )
 

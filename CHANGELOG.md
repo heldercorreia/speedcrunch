@@ -22,6 +22,9 @@
 - Cancel matching units correctly and show time results in time units,
   such as `J/W` as `s`.
 - Keep upper and lower case unit symbols distinct, such as `kT` and `kt`.
+- Add the `si` function to show a result in SI units, whatever the result
+  units setting. For example, `si(1 mi)` gives `1.609344 km` and
+  `si(36 kph)` gives `10 m·s⁻¹`.
 
 ### Input
 
