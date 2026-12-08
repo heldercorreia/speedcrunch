@@ -93,11 +93,13 @@ set(speedcrunch_WIDGET_SOURCES
     gui/keybindings.cpp
     gui/menustyleutils.cpp
     gui/implicitplotsampler.cpp
+    gui/plotaxis.cpp
     gui/plotchain.cpp
     gui/plotequation.cpp
     gui/plotlogic.cpp
     gui/plotlogicsampler.cpp
     gui/plotsampler.cpp
+    gui/plotticks.cpp
     gui/resultdisplay.cpp
     gui/splittertreeutils.cpp
     gui/syntaxhighlighter.cpp

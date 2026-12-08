@@ -11,6 +11,7 @@
 #include "gui/editorcompletion.h"
 #include "gui/editorutils.h"
 #include "gui/oklchutils.h"
+#include "gui/plotaxis.h"
 #include "gui/plotequation.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
@@ -78,12 +79,51 @@ class PlotBoundSpinBox : public QDoubleSpinBox {
 public:
     using QDoubleSpinBox::QDoubleSpinBox;
 
+    // A bound of a logarithmic axis steps by a decade.
+    void setLogarithmic(bool logarithmic) { m_logarithmic = logarithmic; }
+
+    void stepBy(int steps) override
+    {
+        if (!m_logarithmic) {
+            QDoubleSpinBox::stepBy(steps);
+            return;
+        }
+        setValue(qBound(minimum(), value() * std::pow(10.0, steps), maximum()));
+        selectAll();
+    }
+
+    QValidator::State validate(QString& input, int& position) const override
+    {
+        const QValidator::State state = QDoubleSpinBox::validate(input, position);
+        if (state != QValidator::Invalid)
+            return state;
+        // A number with the start of an exponent, such as 1e or 1e-, can
+        // still become one such as 1e-50.
+        const QLocale numbers = locale();
+        QString mantissa = input.trimmed();
+        for (const QString& sign : {numbers.negativeSign(), numbers.positiveSign()}) {
+            if (mantissa.endsWith(sign)) {
+                mantissa.chop(sign.size());
+                break;
+            }
+        }
+        if (!mantissa.endsWith(numbers.exponential(), Qt::CaseInsensitive))
+            return state;
+        mantissa.chop(numbers.exponential().size());
+        int mantissaPosition = int(mantissa.size());
+        return !mantissa.isEmpty() && QDoubleSpinBox::validate(mantissa, mantissaPosition) != QValidator::Invalid
+            ? QValidator::Intermediate : state;
+    }
+
 protected:
     QString textFromValue(double value) const override
     {
-        const char format = value != 0 && qAbs(value) < 1e-9 ? 'g' : 'f';
+        const char format = value != 0 && (qAbs(value) < 1e-9 || qAbs(value) >= 1e9) ? 'g' : 'f';
         return locale().toString(value, format, QLocale::FloatingPointShortest);
     }
+
+private:
+    bool m_logarithmic = false;
 };
 
 class PlotExpressionEdit : public ThemedLineEdit {
@@ -571,7 +611,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_add->setText(tr("Add Expression"));
     m_add->setObjectName(QStringLiteral("plotAddExpression"));
     m_reset->setText(tr("Reset View"));
-    m_axisRange->setText(tr("Axis Range…"));
+    m_axisRange->setText(tr("Axes…"));
     m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
 
     m_gridLabel->setText(tr("Grid"));
@@ -591,12 +631,16 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         for (Row& row : m_expressions)
             configureRow(row);
     });
-    connect(m_reset, &QPushButton::clicked, this, [this]() { m_canvas->setRange({}); });
+    connect(m_reset, &QPushButton::clicked, m_canvas, &PlotCanvas::resetView);
     connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxisRangeDialog);
     connect(m_canvas, &PlotCanvas::viewChanged, this, [this]() {
+        // Curves lie in the transformed coordinates of their scales.
+        const bool scalesChanged = m_canvas->scales() != m_samplingScales;
+        if (scalesChanged)
+            clearCurves();
         // Most samples of a new view are cached, so curves can follow a drag.
         // The Y range decides where the curves need more samples.
-        if (!(m_canvas->range() == m_samplingRange))
+        if (scalesChanged || !(m_canvas->view() == m_samplingView))
             scheduleSampling(0);
         emit viewChanged();
     });
@@ -982,7 +1026,7 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_functions->setTitle(tr("Functions"));
         m_add->setText(tr("Add Expression"));
         m_reset->setText(tr("Reset View"));
-        m_axisRange->setText(tr("Axis Range…"));
+        m_axisRange->setText(tr("Axes…"));
         m_gridLabel->setText(tr("Grid"));
         m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridNone)), tr("None"));
         m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridCartesian)), tr("Cartesian"));
@@ -1012,28 +1056,34 @@ bool PlotsWidget::eventFilter(QObject* watched, QEvent* event)
 void PlotsWidget::showAxisRangeDialog()
 {
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Plot Range"));
+    dialog.setWindowTitle(tr("Axes"));
     dialog.setPalette(palette());
     auto* layout = new QGridLayout(&dialog);
-    auto* minimum = new QLabel(tr("Minimum"), &dialog);
-    auto* maximum = new QLabel(tr("Maximum"), &dialog);
-    layout->addWidget(minimum, 0, 1);
-    layout->addWidget(maximum, 0, 2);
+    layout->addWidget(new QLabel(tr("Scale"), &dialog), 0, 1);
+    layout->addWidget(new QLabel(tr("Minimum"), &dialog), 0, 2);
+    layout->addWidget(new QLabel(tr("Maximum"), &dialog), 0, 3);
     layout->addWidget(new QLabel(tr("X axis"), &dialog), 1, 0);
     layout->addWidget(new QLabel(tr("Y axis"), &dialog), 2, 0);
 
-    PlotRange range = m_canvas->range();
+    const PlotRange current = m_canvas->range();
+    const PlotScales currentScales = m_canvas->scales();
     const QLocale locale = plotLocale();
-    const auto addBound = [&](const QString& name, const QString& objectName, double value, double span,
-                              int row, int column) {
+    const auto addScale = [&](const QString& name, const QString& objectName, PlotScale scale, int row) {
+        auto* field = new QComboBox(&dialog);
+        field->addItem(tr("Linear"), int(PlotScale::Linear));
+        field->addItem(tr("Logarithmic"), int(PlotScale::Log10));
+        field->setCurrentIndex(field->findData(int(scale)));
+        field->setAccessibleName(name);
+        field->setObjectName(objectName);
+        layout->addWidget(field, row, 1);
+        return field;
+    };
+    const auto addBound = [&](const QString& name, const QString& objectName, int row, int column) {
         auto* field = new PlotBoundSpinBox(&dialog);
         field->setLocale(locale);
         // Keep the precision of small ranges reached by zooming.
         field->setDecimals(std::numeric_limits<double>::max_exponent10 + std::numeric_limits<double>::digits10);
-        field->setRange(-PlotRange::AxisLimit, PlotRange::AxisLimit);
-        field->setSingleStep(std::pow(10.0, std::floor(std::log10(span / 10))));
         field->setKeyboardTracking(false);
-        field->setValue(value);
         field->setAccessibleName(name);
         field->setObjectName(objectName);
         field->setMinimumWidth(field->sizeHint().width()
@@ -1041,46 +1091,124 @@ void PlotsWidget::showAxisRangeDialog()
         layout->addWidget(field, row, column);
         return field;
     };
-    auto* xMin = addBound(tr("X minimum"), QStringLiteral("plotXMin"), range.xMin, range.width(), 1, 1);
-    auto* xMax = addBound(tr("X maximum"), QStringLiteral("plotXMax"), range.xMax, range.width(), 1, 2);
-    auto* yMin = addBound(tr("Y minimum"), QStringLiteral("plotYMin"), range.yMin, range.height(), 2, 1);
-    auto* yMax = addBound(tr("Y maximum"), QStringLiteral("plotYMax"), range.yMax, range.height(), 2, 2);
+    // Fits the bounds of an axis to its scale.
+    const auto setBounds = [](PlotBoundSpinBox* low, PlotBoundSpinBox* high, PlotScale scale, double minimum,
+                              double maximum) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        const double step = std::pow(10.0, std::floor(std::log10((maximum - minimum) / 10)));
+        for (PlotBoundSpinBox* field : {low, high}) {
+            field->setLogarithmic(scale == PlotScale::Log10);
+            field->setRange(limits.lowestCoordinate, limits.highestCoordinate);
+            field->setSingleStep(std::isfinite(step) && step > 0 ? step : 1);
+        }
+        low->setValue(minimum);
+        high->setValue(maximum);
+    };
+    auto* xScale = addScale(tr("X scale"), QStringLiteral("plotXScale"), currentScales.x, 1);
+    auto* yScale = addScale(tr("Y scale"), QStringLiteral("plotYScale"), currentScales.y, 2);
+    auto* xMin = addBound(tr("X minimum"), QStringLiteral("plotXMin"), 1, 2);
+    auto* xMax = addBound(tr("X maximum"), QStringLiteral("plotXMax"), 1, 3);
+    auto* yMin = addBound(tr("Y minimum"), QStringLiteral("plotYMin"), 2, 2);
+    auto* yMax = addBound(tr("Y maximum"), QStringLiteral("plotYMax"), 2, 3);
+    setBounds(xMin, xMax, currentScales.x, current.xMin, current.xMax);
+    setBounds(yMin, yMax, currentScales.y, current.yMin, current.yMax);
     auto* error = new QLabel(&dialog);
     error->setObjectName(QStringLiteral("plotRangeError"));
     error->setWordWrap(true);
     error->hide();
-    layout->addWidget(error, 3, 0, 1, 3);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    layout->addWidget(buttons, 4, 0, 1, 3);
+    layout->addWidget(error, 3, 0, 1, 4);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel
+                                             | QDialogButtonBox::RestoreDefaults, &dialog);
+    layout->addWidget(buttons, 4, 0, 1, 4);
 
+    const auto scaleOf = [](const QComboBox* field) { return static_cast<PlotScale>(field->currentData().toInt()); };
+    // A new scale keeps the bounds that suit it. Back at the scale of the
+    // view, the axis shows the bounds of the view again.
+    const auto changeScale = [&](QComboBox* field, PlotBoundSpinBox* low, PlotBoundSpinBox* high,
+                                 PlotScale viewScale, double viewMinimum, double viewMaximum) {
+        low->interpretText();
+        high->interpretText();
+        const PlotScale scale = scaleOf(field);
+        const PlotAxis::Bounds bounds = scale == viewScale ? PlotAxis::Bounds{viewMinimum, viewMaximum}
+                                                           : PlotAxis::boundsFor(scale, low->value(), high->value());
+        setBounds(low, high, scale, bounds.minimum, bounds.maximum);
+        error->hide();
+    };
+    connect(xScale, &QComboBox::currentIndexChanged, &dialog, [&]() {
+        changeScale(xScale, xMin, xMax, currentScales.x, current.xMin, current.xMax);
+    });
+    connect(yScale, &QComboBox::currentIndexChanged, &dialog, [&]() {
+        changeScale(yScale, yMin, yMax, currentScales.y, current.yMin, current.yMax);
+    });
+    connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, &dialog, [&]() {
+        const PlotRange defaults = PlotAxis::defaultRange({});
+        for (QComboBox* field : {xScale, yScale}) {
+            const QSignalBlocker noBoundsFromScale(field);
+            field->setCurrentIndex(field->findData(int(PlotScale::Linear)));
+        }
+        setBounds(xMin, xMax, PlotScale::Linear, defaults.xMin, defaults.xMax);
+        setBounds(yMin, yMax, PlotScale::Linear, defaults.yMin, defaults.yMax);
+        error->hide();
+    });
+
+    // Why the bounds of an axis do not suit its scale.
+    const auto boundsError = [&](const QString& axis, PlotScale scale, PlotAxis::BoundsError reason) {
+        using PlotAxis::BoundsError;
+        if (scale == PlotScale::Linear) {
+            return axis == QLatin1String("X")
+                ? tr("The X maximum must be at least %1 above the minimum.").arg(locale.toString(PlotRange::MinimumAxisSpan))
+                : tr("The Y maximum must be at least %1 above the minimum.").arg(locale.toString(PlotRange::MinimumAxisSpan));
+        }
+        const PlotAxis::Limits& limits = PlotAxis::logLimits;
+        switch (reason) {
+        case BoundsError::NotPositive:
+            //: %1 is the name of the axis, X or Y.
+            return tr("On a logarithmic scale, the %1 minimum must be above 0.").arg(axis);
+        case BoundsError::OutOfRange:
+            //: %1 is the name of the axis, X or Y.
+            return tr("On a logarithmic scale, the %1 bounds must be from %2 to %3.")
+                .arg(axis, locale.toString(limits.lowestCoordinate, 'g'), locale.toString(limits.highestCoordinate, 'g'));
+        case BoundsError::TooWide:
+            //: %1 is the name of the axis, X or Y.
+            return tr("On a logarithmic scale, the %1 maximum can be at most %2 times the minimum.")
+                .arg(axis, locale.toString(std::pow(10.0, limits.maximumSpan), 'g'));
+        case BoundsError::None:
+        case BoundsError::NotFinite:
+        case BoundsError::TooNarrow:
+            break;
+        }
+        //: %1 is the name of the axis, X or Y.
+        return tr("On a logarithmic scale, the %1 maximum must be at least %2 times the minimum.")
+            .arg(axis, locale.toString(std::pow(10.0, limits.minimumSpan), 'g', 7));
+    };
+    PlotScales scales;
+    PlotRange range;
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
-        const auto readAxis = [&](QDoubleSpinBox* low, QDoubleSpinBox* high, double& min, double& max,
-                                  const QString& invalidRange) {
+        const auto readAxis = [&](const QString& axis, QComboBox* scaleField, QDoubleSpinBox* low,
+                                  QDoubleSpinBox* high, PlotScale& scale, double& min, double& max) {
             low->interpretText();
             high->interpretText();
+            scale = scaleOf(scaleField);
             min = low->value();
             max = high->value();
-            if (PlotRange::validAxis(min, max))
+            const PlotAxis::BoundsError reason = PlotAxis::checkBounds(scale, min, max);
+            if (reason == PlotAxis::BoundsError::None)
                 return true;
-            error->setText(invalidRange);
+            error->setText(boundsError(axis, scale, reason));
             error->show();
             low->setFocus();
             return false;
         };
-        if (readAxis(xMin, xMax, range.xMin, range.xMax,
-                     tr("The X maximum must be at least %1 above the minimum.")
-                         .arg(locale.toString(PlotRange::MinimumAxisSpan)))
-            && readAxis(yMin, yMax, range.yMin, range.yMax,
-                        tr("The Y maximum must be at least %1 above the minimum.")
-                            .arg(locale.toString(PlotRange::MinimumAxisSpan)))) {
+        if (readAxis(QStringLiteral("X"), xScale, xMin, xMax, scales.x, range.xMin, range.xMax)
+            && readAxis(QStringLiteral("Y"), yScale, yMin, yMax, scales.y, range.yMin, range.yMax)) {
             dialog.accept();
         }
     });
     xMin->setFocus();
     xMin->selectAll();
     if (dialog.exec() == QDialog::Accepted)
-        m_canvas->setRange(range);
+        m_canvas->setAxes(scales, range);
 }
 
 QSizeF PlotsWidget::graphSize() const
@@ -1100,7 +1228,8 @@ void PlotsWidget::scheduleSampling(int delayMs)
     for (Row& row : m_expressions)
         row.roughTimeNs = 0;
     ++m_samplingPass;
-    m_samplingRange = m_canvas->range();
+    m_samplingView = m_canvas->view();
+    m_samplingScales = m_canvas->scales();
     m_samplingSize = graphSize();
     if (m_evaluator && !DockListStyle::shouldDeferPopulation(this))
         m_samplingTimer.start(delayMs);
@@ -1160,7 +1289,8 @@ bool PlotsWidget::beginSampling(Row& row)
     case PlotEquation::Error::None:
         break;
     }
-    const PlotRange& range = m_samplingRange;
+    // The samplers work in transformed coordinates.
+    const PlotRange& range = m_samplingView;
     const PlotSampler::Viewport view{range.xMin, range.xMax, range.yMin, range.yMax,
                                      m_samplingSize.width(), m_samplingSize.height()};
     m_implicitRow = equation.kind == PlotEquation::Kind::Implicit;
@@ -1217,7 +1347,7 @@ bool PlotsWidget::beginSampling(Row& row)
         m_evaluator->setExpression(expression);
         // Anchor samples to the X axis. A small pan changes which points are
         // visible without moving the points or changing their distance to poles.
-        double step = PlotSampler::gridStepFor(m_samplingRange.width());
+        double step = PlotSampler::gridStepFor(m_samplingView.width());
         if (m_roughPhase)
             step *= roughStepFactor;
         // The rough pass only previews the curve, so it skips extra samples
@@ -1227,6 +1357,7 @@ bool PlotsWidget::beginSampling(Row& row)
     m_sampleError.clear();
     m_nameError.clear();
     m_hasValue = false;
+    m_hasShownValue = false;
     m_samplingRow = true;
     // The time limit of a curve covers its rough pass too.
     m_sampleTimeNs = m_roughPhase ? 0 : std::exchange(row.roughTimeNs, 0);
@@ -1253,6 +1384,17 @@ void PlotsWidget::restoreGlobalY()
     } else if (m_evaluator->hasVariable(yName())) {
         m_evaluator->unsetVariable(yName(), true);
     }
+}
+
+void PlotsWidget::clearCurves()
+{
+    for (Row& row : m_expressions) {
+        row.samples.clear();
+        row.dashedSamples.clear();
+        row.areas.clear();
+        row.polygons.clear();
+    }
+    updateCurves();
 }
 
 std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::optional<double> y, bool withSizes)
@@ -1310,14 +1452,18 @@ void PlotsWidget::noteSample(const CachedSample& sample, bool inRange)
     // false, but a name that does not exist is a mistake in the text.
     if (m_implicitRow && m_nameError.isEmpty() && Evaluator::isNameError(sample.error))
         m_nameError = QTextDocumentFragment::fromHtml(sample.error).toPlainText();
-    if (std::isfinite(sample.y))
+    if (std::isfinite(sample.y)) {
         m_hasValue = m_hasValue || inRange;
-    else if (inRange && m_sampleError.isEmpty() && !sample.error.isEmpty())
+        // An equation gives F, and every point of its grid is in view.
+        if (inRange && (m_implicitRow || PlotAxis::representable(m_samplingScales.y, sample.y)))
+            m_hasShownValue = true;
+    } else if (inRange && m_sampleError.isEmpty() && !sample.error.isEmpty())
         m_sampleError = QTextDocumentFragment::fromHtml(sample.error).toPlainText();
 }
 
-std::optional<double> PlotsWidget::sampleAt(double x)
+std::optional<double> PlotsWidget::sampleAt(double position)
 {
+    const double x = PlotAxis::inverse(m_samplingScales.x, position);
     QHash<double, CachedSample>& cache = m_expressions[m_rowIndex].cache;
     auto sample = cache.find(x);
     if (sample == cache.end()) {
@@ -1334,13 +1480,18 @@ std::optional<double> PlotsWidget::sampleAt(double x)
     } else {
         sample->pass = m_samplingPass;
     }
-    noteSample(*sample, x >= m_samplingRange.xMin && x <= m_samplingRange.xMax);
-    return sample->y;
+    noteSample(*sample, position >= m_samplingView.xMin && position <= m_samplingView.xMax);
+    return PlotAxis::forward(m_samplingScales.y, sample->y);
 }
 
-std::optional<ImplicitPlotSampler::Comparisons> PlotsWidget::comparisonSampleAt(double x, double y, bool withSizes)
+std::optional<ImplicitPlotSampler::Comparisons> PlotsWidget::comparisonSampleAt(double u, double v, bool withSizes)
 {
-    const CachedSample* sample = pointSampleAt(x, y, withSizes);
+    // Every transformed point has an original one, also on logarithmic
+    // axes, which never reach zero. The values stay as they are.
+    const bool inRange = u >= m_samplingView.xMin && u <= m_samplingView.xMax && v >= m_samplingView.yMin
+        && v <= m_samplingView.yMax;
+    const CachedSample* sample = pointSampleAt(PlotAxis::inverse(m_samplingScales.x, u),
+                                               PlotAxis::inverse(m_samplingScales.y, v), inRange, withSizes);
     if (!sample)
         return std::nullopt;
     ImplicitPlotSampler::Comparisons result{{}, sample->sizes};
@@ -1356,7 +1507,7 @@ std::optional<ImplicitPlotSampler::Comparisons> PlotsWidget::comparisonSampleAt(
     return result;
 }
 
-const PlotsWidget::CachedSample* PlotsWidget::pointSampleAt(double x, double y, bool withSizes)
+const PlotsWidget::CachedSample* PlotsWidget::pointSampleAt(double x, double y, bool inRange, bool withSizes)
 {
     QHash<ImplicitPlotSampler::Point, CachedSample>& cache = m_expressions[m_rowIndex].pointCache;
     const ImplicitPlotSampler::Point point{x, y};
@@ -1384,8 +1535,7 @@ const PlotsWidget::CachedSample* PlotsWidget::pointSampleAt(double x, double y, 
     } else {
         sample->pass = m_samplingPass;
     }
-    noteSample(*sample, x >= m_samplingRange.xMin && x <= m_samplingRange.xMax
-                   && y >= m_samplingRange.yMin && y <= m_samplingRange.yMax);
+    noteSample(*sample, inRange);
     return &*sample;
 }
 
@@ -1443,6 +1593,9 @@ void PlotsWidget::sampleNextBatch()
             const bool limited = m_logicRow ? m_logicSampler.limited() : m_implicitSampler.limited();
             if (!m_hasValue) {
                 finishSampling(row, m_sampleError.isEmpty() ? tr("No finite real values in this range.") : m_sampleError);
+            } else if (!m_hasShownValue) {
+                // Only a function can have values the Y axis cannot show.
+                finishSampling(row, tr("The logarithmic Y axis shows only values above 0."));
             } else if (!m_implicitRow) {
                 finishSampling(row);
             } else if (incomplete) {
@@ -1598,19 +1751,19 @@ bool PlotsWidget::roughSamplesMatchFinerGrid()
     const QRectF graph = m_canvas->graphRect();
     if (graph.height() <= 0)
         return false;
-    const double tolerance = 2 * m_samplingRange.height() / graph.height();
+    const double tolerance = 2 * m_samplingView.height() / graph.height();
     // Rough grid intervals that the sampler did not split.
     const QVector<QPointF>& samples = m_sampler.samples();
     const double spacing = m_sampler.gridStep() / 2;
     const auto hidden = [&](double a, double b) {
-        return (a > m_samplingRange.yMax + tolerance && b > m_samplingRange.yMax + tolerance)
-            || (a < m_samplingRange.yMin - tolerance && b < m_samplingRange.yMin - tolerance);
+        return (a > m_samplingView.yMax + tolerance && b > m_samplingView.yMax + tolerance)
+            || (a < m_samplingView.yMin - tolerance && b < m_samplingView.yMin - tolerance);
     };
     QVector<qsizetype> candidates;
     for (qsizetype i = 1; i < samples.size(); ++i) {
         const QPointF& a = samples.at(i - 1);
         const QPointF& b = samples.at(i);
-        if (b.x() - a.x() == spacing && a.x() >= m_samplingRange.xMin && b.x() <= m_samplingRange.xMax
+        if (b.x() - a.x() == spacing && a.x() >= m_samplingView.xMin && b.x() <= m_samplingView.xMax
             && std::isfinite(a.y()) && std::isfinite(b.y()) && !hidden(a.y(), b.y())) {
             candidates.append(i);
         }
@@ -1638,7 +1791,7 @@ void PlotsWidget::finishRoughSampling(Row& row, bool completed)
 {
     // The rough pass of an equation uses the grid of the full pass, so it
     // only lacks detail.
-    if (completed && m_hasValue && (m_implicitRow || roughSamplesMatchFinerGrid())) {
+    if (completed && m_hasShownValue && (m_implicitRow || roughSamplesMatchFinerGrid())) {
         // The full pass reaches these values too, so an earlier error is out
         // of date. Only its time limit can still stop it.
         ImplicitResult result

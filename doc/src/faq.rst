@@ -70,6 +70,15 @@ such as ``sin(x)``, an equation in ``x`` and ``y``, such as
 ``x > 0 and y > 0``. See
 :ref:`plots` for the chart controls and limits.
 
+How do I plot on a logarithmic scale?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In the Plots dock, click :guilabel:`Axes…` and set the :guilabel:`Scale` of
+the X axis, the Y axis or both to :guilabel:`Logarithmic`. A logarithmic
+axis shows only values above zero, from 1e-100 to 1e100, and from 0.01 to 12
+decades at a time. On log-log axes, powers such as ``x^2`` become straight
+lines. See :ref:`plot-log-axes` for details.
+
 .. _faq-limitations:
 
 What can SpeedCrunch NOT do?

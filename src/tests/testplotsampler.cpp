@@ -4,6 +4,7 @@
 #include "core/evaluator.h"
 #include "core/sessionhistory.h"
 #include "core/settings.h"
+#include "gui/plotaxis.h"
 #include "gui/plotsampler.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
@@ -567,6 +568,9 @@ private slots:
     void dense_curves_stay_within_limits();
     void sampling_stops_with_the_function();
     void views_reuse_grid_points();
+    void logarithmic_axes_data();
+    void logarithmic_axes();
+    void logarithmic_axes_spread_samples_over_decades();
 };
 
 void TestPlotSampler::listed_curves()
@@ -791,6 +795,129 @@ void TestPlotSampler::views_reuse_grid_points()
         if (x >= -5 && x <= 5)
             QVERIFY2(zoomed.contains(x), qPrintable(QString::number(x)));
     }
+}
+
+// What a function looks like on axes with given scales, in transformed
+// coordinates.
+enum class Shape { Line, Nothing, PositiveLobes, TwoBranches };
+
+void TestPlotSampler::logarithmic_axes_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<bool>("xLog");
+    QTest::addColumn<bool>("yLog");
+    QTest::addColumn<int>("shape");
+    QTest::addColumn<double>("slope");
+    const auto row = [](const char* expression, bool xLog, bool yLog, Shape shape, double slope = 0) {
+        QTest::addRow("%s, %s-%s", expression, xLog ? "log" : "linear", yLog ? "log" : "linear")
+            << QString::fromUtf8(expression) << xLog << yLog << int(shape) << slope;
+    };
+    row("x", false, false, Shape::Line, 1);
+    row("x", true, true, Shape::Line, 1);
+    row("x^2", true, true, Shape::Line, 2);
+    row("x^3", true, true, Shape::Line, 3);
+    row("1/x", true, true, Shape::Line, -1);
+    row("sqrt(x)", true, true, Shape::Line, 0.5);
+    row("10^x", false, true, Shape::Line, 1);
+    row("exp(x)", false, true, Shape::Line, std::log10(std::exp(1.0)));
+    row("log10(x)", true, false, Shape::Line, 1);
+    row("ln(x)", true, false, Shape::Line, std::log(10.0));
+    row("-x", true, true, Shape::Nothing);
+    row("0", false, true, Shape::Nothing);
+    row("1", true, true, Shape::Line, 0);
+    row("sin(x)", false, true, Shape::PositiveLobes);
+    row("abs(x)", false, true, Shape::TwoBranches);
+    row("x^2", false, true, Shape::TwoBranches);
+}
+
+void TestPlotSampler::logarithmic_axes()
+{
+    QFETCH(QString, expression);
+    QFETCH(bool, xLog);
+    QFETCH(bool, yLog);
+    QFETCH(int, shape);
+    QFETCH(double, slope);
+    const PlotScales scales{xLog ? PlotScale::Log10 : PlotScale::Linear, yLog ? PlotScale::Log10 : PlotScale::Linear};
+    const PlotRange view = PlotAxis::forward(scales, PlotAxis::defaultRange(scales));
+    const PlotSampler::Viewport viewport{view.xMin, view.xMax, view.yMin, view.yMax, 640, 400};
+    PlotEvaluation evaluation(expression);
+    // The samples are transformed coordinates, and the expression gets and
+    // gives original ones, as in the plots.
+    const SampleResult result = sample(viewport, [&](double x) {
+        return std::optional<double>(PlotAxis::forward(scales.y, evaluation(PlotAxis::inverse(scales.x, x))));
+    });
+    QVERIFY(result.evaluations <= PlotSampler::maxEvaluations(result.gridIntervals));
+    QVector<QVector<QPointF>> runs;
+    bool broken = true;
+    for (const QPointF& point : std::as_const(result.samples)) {
+        if (!std::isfinite(point.y())) {
+            broken = true;
+            continue;
+        }
+        if (broken)
+            runs.append(QVector<QPointF>());
+        runs.last().append(point);
+        broken = false;
+    }
+    const auto onLine = [&](const QVector<QPointF>& run) {
+        const double offset = run.first().y() - slope * run.first().x();
+        for (const QPointF& point : run) {
+            if (qAbs(point.y() - (slope * point.x() + offset)) > 1e-9 * (1 + qAbs(point.y())))
+                return false;
+        }
+        return true;
+    };
+    // An end next to a value the Y axis cannot show leaves the view below.
+    const auto leavesBelow = [&](const QPointF& end) { return end.y() < view.yMin; };
+    switch (Shape(shape)) {
+    case Shape::Line:
+        QCOMPARE(runs.size(), 1);
+        QVERIFY(runs.first().first().x() <= view.xMin);
+        QVERIFY(runs.first().last().x() >= view.xMax);
+        QVERIFY(onLine(runs.first()));
+        break;
+    case Shape::Nothing:
+        QVERIFY(runs.isEmpty());
+        break;
+    case Shape::PositiveLobes: {
+        // sin(x) is above zero on four parts of the view from -10 to 10.
+        QCOMPARE(runs.size(), 4);
+        for (const QVector<QPointF>& run : std::as_const(runs)) {
+            for (const QPointF& point : run)
+                QVERIFY(std::sin(point.x()) > 0);
+            if (run.first().x() > view.xMin)
+                QVERIFY(leavesBelow(run.first()));
+            if (run.last().x() < view.xMax)
+                QVERIFY(leavesBelow(run.last()));
+        }
+        break;
+    }
+    case Shape::TwoBranches:
+        QCOMPARE(runs.size(), 2);
+        QVERIFY(runs.first().last().x() < 0 && leavesBelow(runs.first().last()));
+        QVERIFY(runs.last().first().x() > 0 && leavesBelow(runs.last().first()));
+        break;
+    }
+}
+
+void TestPlotSampler::logarithmic_axes_spread_samples_over_decades()
+{
+    // A logarithmic X axis over 12 decades gets as many samples in each
+    // decade, not most of them in the last one.
+    const double low = PlotAxis::forward(PlotScale::Log10, 1e-6);
+    const double high = PlotAxis::forward(PlotScale::Log10, 1e6);
+    const PlotSampler::Viewport view{low, high, -10, 10, 640, 400};
+    const SampleResult result = sample(view, [](double x) {
+        return std::optional<double>(std::log10(PlotAxis::inverse(PlotScale::Log10, x)));
+    });
+    QVector<int> perDecade(12);
+    for (const QPointF& point : std::as_const(result.samples)) {
+        const int decade = int(std::floor(point.x() - low));
+        if (decade >= 0 && decade < 12)
+            ++perDecade[decade];
+    }
+    const auto [fewest, most] = std::minmax_element(perDecade.cbegin(), perDecade.cend());
+    QVERIFY2(*fewest >= 64 && *most <= *fewest + 2, qPrintable(QString::number(*fewest)));
 }
 
 int main(int argc, char** argv)

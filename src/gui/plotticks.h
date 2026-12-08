@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#ifndef GUI_PLOTTICKS_H
+#define GUI_PLOTTICKS_H
+
+#include "gui/plotaxis.h"
+
+#include <QList>
+#include <QString>
+
+// A place on an axis of a plot where the grid draws a line, with a label or
+// without one.
+struct PlotTick {
+    // The coordinate, original and transformed.
+    double value;
+    double position;
+    // Empty for a line without a label.
+    QString label;
+    // A fainter line, such as at 2 to 9 times a power of ten between the
+    // decades of a logarithmic axis.
+    bool minor = false;
+};
+
+// Chooses the ticks of one axis. Each axis gets its own, so the two axes of
+// a plot need not have matching steps, or the same scale.
+namespace PlotTicks {
+
+// Ticks of a linear axis, all labeled: steps of 1, 2 or 5 times a power of
+// ten, at least the span divided by count apart.
+QList<PlotTick> linear(double minimum, double maximum, int count);
+
+// Ticks of a logarithmic axis between transformed bounds, along an axis
+// lengthPx long, with labels at least labelPx apart and grid lines at least
+// linePx apart. Over a decade or more, labels go at powers of ten, skipping
+// decades where they would be too close, or also at 2 and 5, or at 2 to 9
+// times them, where there is room. Unlabeled lines mark the decades in
+// between, and 2 to 9 times each power of ten where there is room. Under a
+// decade, labels go at steps of 1, 2 or 5 times a power of ten, as on a
+// linear axis. Labels show original coordinates, in scientific notation for
+// powers of ten below 1e-4 or above 1e5.
+QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, double labelPx, double linePx);
+
+}
+
+#endif

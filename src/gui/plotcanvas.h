@@ -5,6 +5,7 @@
 #define GUI_PLOTCANVAS_H
 
 #include "core/settings.h"
+#include "gui/plotaxis.h"
 #include "gui/tooltipstyleutils.h"
 
 #include <QPen>
@@ -19,23 +20,6 @@
 
 class QJsonObject;
 
-struct PlotRange {
-    static constexpr double AxisLimit = 100;
-    static constexpr double MinimumAxisSpan = 0.02;
-    double xMin = -10;
-    double xMax = 10;
-    double yMin = -10;
-    double yMax = 10;
-
-    static bool validAxis(double minimum, double maximum);
-    double width() const { return xMax - xMin; }
-    double height() const { return yMax - yMin; }
-    bool operator==(const PlotRange& other) const
-    {
-        return xMin == other.xMin && xMax == other.xMax && yMin == other.yMin && yMax == other.yMax;
-    }
-};
-
 class PlotCanvas : public QWidget {
     Q_OBJECT
 
@@ -47,6 +31,8 @@ public:
     // The width of a curve, in pixels. A focused curve is wider.
     static constexpr double defaultLineWidth = 2;
 
+    // All points, rectangles and polygons of a curve are in the transformed
+    // coordinates of the scales of the view.
     struct Curve {
         int style;
         // For a graph, points with growing X, with a NaN Y between parts that
@@ -74,9 +60,23 @@ public:
     static QPen curvePen(int style, const QPalette& palette);
     // The pen of a curve, in its own color and width.
     static QPen curvePen(const Curve& curve, const QPalette& palette);
-    PlotRange range() const { return m_range; }
+    // The bounds of the view in original coordinates, as the axes show them.
+    PlotRange range() const;
+    // The bounds of the view in transformed coordinates, where the curves
+    // lie. The same as the range on linear axes.
+    PlotRange view() const { return m_view; }
+    PlotScales scales() const { return m_scales; }
     QRectF graphRect() const;
+    // Shows the bounds, in original coordinates, if they suit the scales.
     void setRange(const PlotRange& range);
+    // Changes the scales of the axes. An axis that changes its scale takes
+    // the bounds PlotAxis::boundsFor() gives. The other axis keeps its view.
+    void setScales(const PlotScales& scales);
+    // Shows the bounds with the scales, if they suit them. Returns whether
+    // it did.
+    bool setAxes(const PlotScales& scales, const PlotRange& range);
+    // Shows the default bounds of the scales.
+    void resetView();
     QJsonObject viewState() const;
     void restoreViewState(const QJsonObject& state);
     void setCurves(QVector<Curve> curves, int focusedStyle);
@@ -100,16 +100,19 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
-    void applyView(const PlotRange& range);
-    void navigateTo(PlotRange range);
-    void pan(const PlotRange& range, const QPointF& offset);
+    void applyView(const PlotScales& scales, const PlotRange& view);
+    void navigateTo(PlotRange view);
+    void pan(const PlotRange& view, const QPointF& offset);
     void zoom(double factor, Qt::KeyboardModifiers modifiers,
               std::optional<QPointF> anchor = std::nullopt);
     void retranslate();
 
-    PlotRange m_range;
+    PlotScales m_scales;
+    // In transformed coordinates, so that navigation keeps steps of the
+    // same size on the screen without rounding through the original ones.
+    PlotRange m_view;
     QVector<Curve> m_curves;
-    PlotRange m_dragRange;
+    PlotRange m_dragView;
     QPointF m_dragOrigin;
     bool m_dragging = false;
     bool m_keyboardFocus = false;

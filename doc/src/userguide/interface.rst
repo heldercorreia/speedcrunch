@@ -478,17 +478,26 @@ To move around the chart:
 * Click the chart or reach it with :kbd:`F6` (:guilabel:`Focus Next Control`
   by default), then use the arrow keys to pan and :kbd:`+` or :kbd:`-`
   to zoom.
-* Use :guilabel:`Axis Range…` to enter the minimum and maximum for each
-  axis. Both axes stay within −100 and 100. The smallest span is 0.02,
-  which gives −0.01 to 0.01 when centered at zero.
-* Use :guilabel:`Reset View` to return both axes to −10 through 10.
+* Use :guilabel:`Axes…` to choose the :guilabel:`Scale` of each axis,
+  :guilabel:`Linear` or :guilabel:`Logarithmic`, and to enter its minimum and
+  maximum. A linear axis stays within −100 and 100, and shows at least 0.02
+  and at most 200 units. The smallest span gives −0.01 to 0.01 when
+  centered at zero. See :ref:`plot-log-axes` for the limits of a logarithmic
+  axis. If the bounds do not suit the scale, the dialog says why and keeps
+  them for you to change. :guilabel:`Restore Defaults` in the dialog makes
+  both axes linear again, from −10 through 10.
+* Use :guilabel:`Reset View` to return each axis to its default range: −10
+  through 10 on a linear axis, and 0.01 through 100 on a logarithmic one.
+  The scales stay as they are.
 * Use :guilabel:`Grid` to choose the grid behind the curves:
   :guilabel:`None` (the default) or :guilabel:`Cartesian`, which draws lines
-  at the axis labels.
+  at the axis labels. On a logarithmic axis, it also draws a line at each
+  decade and, where there is room, fainter lines between them.
 
 Plots draws real numbers without units. Values that are undefined or
 complex leave gaps. Values too large for the chart lie past its edge, and
-values too small to tell from zero lie on the X axis. Random functions are
+values too small to tell from zero count as zero: they lie on the X axis,
+and a logarithmic Y axis does not show them. Random functions are
 rejected. The chart samples expressions at points
 across the visible range, and adds points where the curve bends, near poles
 and jumps, and where the function stops having values. It samples again
@@ -519,9 +528,99 @@ Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the function rows.
 
+.. _plot-log-axes:
+
+Logarithmic Axes
+~~~~~~~~~~~~~~~~
+
+Each axis has its own scale, so a chart can be linear on both axes, have a
+logarithmic Y axis (semi-log Y), a logarithmic X axis (semi-log X), or be
+logarithmic on both axes (log-log). Both axes are linear at first. Choose
+the scale of each axis in :guilabel:`Axes…`.
+
+A logarithmic axis uses base 10. Each power of ten, such as 0.01, 0.1, 1, 10
+and 100, takes the same distance on the screen. The scale changes only where
+the chart places points. Expressions still get and give the same values as
+on a linear axis, so ``x^2`` means the same on every scale, and the axis
+labels show those values, not their logarithms. Some curves become straight
+lines:
+
+* On log-log axes, a power such as ``x^2``, ``x^3``, ``1/x`` or ``sqrt(x)``
+  is a straight line whose slope is its exponent, and ``x * y = 1`` is a
+  falling line.
+* With a logarithmic Y axis, ``10^x`` and ``exp(x)`` are straight lines.
+* With a logarithmic X axis, ``log10(x)`` and ``ln(x)`` are straight lines.
+
+A logarithmic axis shows only values above zero. Zero, negative values and
+values without a real value have no place on it. The chart never takes the
+absolute value of a coordinate, never moves it to a small value above zero,
+and never changes an expression to fit the scale. So:
+
+* A curve shows only its parts with values above zero, and no line joins
+  them. With a logarithmic Y axis, ``sin(x)`` shows only the arcs above zero,
+  ``abs(x)`` and ``x^2`` show two separate branches, each running down past
+  the bottom edge as the value gets close to zero, and ``-x`` or ``0`` show
+  nothing. A message below the function rows then says that the axis shows
+  only values above 0.
+* An equation or inequality uses ``x`` and ``y`` with the values they have,
+  and fills only the part of the region that the axes can show. On log-log
+  axes, ``x^2 + y^2 < 4`` fills the part of the disk above zero on both axes,
+  ``x > 0 and y > 0`` and ``0 = 0`` fill the whole chart, and ``x <= 0`` has
+  no solution in view. ``x = 0`` and ``x = -1`` draw nothing on a logarithmic
+  X axis.
+* Where a region reaches the edge of the chart, or the values close to zero
+  that the axis cannot show, it has no line there. Real boundaries keep their
+  styles: ``1 < x <= 100`` has a dashed edge at ``x = 1`` and a solid one at
+  ``x = 100``.
+* The axis through zero shows only where the other axis can show zero. With
+  a logarithmic X axis, the horizontal axis at ``y = 0`` can show, but no
+  vertical axis at ``x = 0``. On log-log axes, neither shows. The labels at
+  the left and bottom edges always show.
+
+A logarithmic axis has its own limits. It shows values from 1e-100 to 1e100,
+at least 0.01 and at most 12 decades at a time. A decade is the step from one
+power of ten to the next, so 0.01 through 100 is four decades. That range is
+its default. For example, 1e-6 through 1e6 is the widest view centered at 1,
+and about 0.988553 through 1.011579 the narrowest one. In :guilabel:`Axes…`,
+both bounds of a logarithmic axis must be above zero, from 1e-100 to 1e100,
+and the maximum must be at least 1.023293 (10^0.01) and at most 1e12 times
+the minimum. You can type bounds in scientific notation, such as ``1e-50``,
+and the arrows of a field change a logarithmic bound by a decade.
+
+Zooming and panning work in decades on a logarithmic axis. Zooming keeps the
+value under the pointer in place and changes how many decades the axis shows.
+Panning multiplies both bounds by the same factor, so the axis keeps the same
+number of decades. Both stop at the limits without a jump, and keep the
+number of decades there. Each axis keeps its own limits, so a chart with one
+linear and one logarithmic axis stops each axis at its own limits.
+
+When you change an axis to a logarithmic scale, the other axis stays as it
+is. An axis whose bounds are both above zero, and suit the limits, keeps
+them. Otherwise it shows the part of its view above zero, at most 12 decades
+below its maximum, or four decades below the maximum when the view reached
+zero. So −10 through 10 becomes 0.001 through 10. If no part of the view is
+above zero, the axis shows 0.01 through 100. When you change an axis back to
+a linear scale, it keeps its bounds if they suit a linear axis, and otherwise
+takes the nearest view that does.
+
+The grid of a logarithmic axis has a line at each power of ten. Where there
+is room, fainter lines mark 2 to 9 times each power of ten. Labels show
+powers of ten, skipping some decades where they would be too close, or also
+2 and 5, or 2 to 9, times each power of ten where there is room. When the axis
+shows less than a decade, the labels go at even steps, as on a linear axis.
+Powers of ten below 1e-4 or above 1e5 show in scientific notation, such as
+``1e-06`` and ``1e+12``. Labels use the radix character of the app settings.
+
+The chart samples a logarithmic axis evenly in decades, so a wide view gets
+as many samples in its smallest decade as in its largest. Each sample is a
+power of ten, and the chart passes it to the expression with 17 significant
+digits, as on a linear axis. Equations and inequalities compare their two
+sides as they are, not their logarithms, so their limits on large and small
+values stay the same as on a linear axis.
+
 SpeedCrunch saves the expressions, their visibility, colors, fill
-opacities, and line thicknesses, the axis ranges, and the grid choice in app
-settings between launches.
+opacities, and line thicknesses, the axis scales and ranges, and the grid
+choice in app settings between launches.
 The chart, controls, and autocomplete follow
 :menuselection:`Settings... --> Appearance --> Style --> Docks`. The chart's
 help popup follows :guilabel:`Tooltips` on the same tab.

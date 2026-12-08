@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "gui/plotticks.h"
+
+#include "core/mathdsl.h"
+#include "core/settings.h"
+
+#include <QVector>
+
+#include <cmath>
+#include <iterator>
+
+namespace {
+
+double tickStep(double span, int count)
+{
+    const double target = span / count;
+    const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
+    const double normalized = target / magnitude;
+    const double step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+    return step * magnitude;
+}
+
+QString tickLabel(double value, char format, int precision)
+{
+    return QString::number(value == 0 ? 0 : value, format, precision)
+        .replace(MathDsl::DotSep, Settings::instance()->radixCharacter() == ','
+            ? MathDsl::CommaSep : MathDsl::DotSep);
+}
+
+// Powers of ten from 1e-4 to 1e5 show in full, others in scientific
+// notation, so that no label gets longer than six characters.
+constexpr int lowestFixedExponent = -4;
+constexpr int highestFixedExponent = 5;
+// Bounds that lie on a tick up to rounding still show it.
+constexpr double positionTolerance = 1e-9;
+
+QString logLabel(double value, int exponent)
+{
+    if (exponent >= lowestFixedExponent && exponent <= highestFixedExponent)
+        return tickLabel(value, 'f', qMax(0, -exponent));
+    return tickLabel(value, 'e', 0);
+}
+
+// Multiples of each power of ten that get labels, from the sparsest set
+// to the densest, with the smallest gap between two of them, in decades.
+struct Multiples {
+    QVector<int> factors;
+    double gap;
+};
+
+const QVector<Multiples>& labeledMultiples()
+{
+    static const QVector<Multiples> sets{
+        {{1, 2, 5}, std::log10(2.0)},
+        {{1, 2, 3, 4, 5, 6, 7, 8, 9}, std::log10(10.0 / 9)},
+    };
+    return sets;
+}
+
+// Steps between labeled decades, where labels at every decade would be too
+// close together.
+constexpr int decadeSteps[] = {1, 2, 3, 5, 10, 20, 25, 50, 100};
+
+}
+
+namespace PlotTicks {
+
+QList<PlotTick> linear(double minimum, double maximum, int count)
+{
+    const double step = tickStep(maximum - minimum, count);
+    if (!std::isfinite(step) || step <= 0)
+        return {};
+    const double farthest = qMax(qAbs(minimum), qAbs(maximum));
+    const int stepExponent = int(std::floor(std::log10(step)));
+    const int magnitude = int(std::floor(std::log10(farthest)));
+    const bool fixed = magnitude < 7 && stepExponent >= -6;
+    const int precision = fixed ? qMax(0, -stepExponent)
+                                : qBound(1, magnitude - stepExponent + 1, 17);
+    const double first = std::ceil(minimum / step);
+    QList<PlotTick> result;
+    for (int i = 0; i <= count + 1; ++i) {
+        const double value = (first + i) * step;
+        if (value >= minimum && value <= maximum)
+            result.append({value, value, tickLabel(value, fixed ? 'f' : 'g', precision)});
+    }
+    return result;
+}
+
+QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, double labelPx, double linePx)
+{
+    const double span = maximum - minimum;
+    // Views never span more than a few dozen decades. Others have no ticks
+    // that could show.
+    if (!std::isfinite(minimum) || !std::isfinite(maximum) || !(span > 0) || span > 1000 || !(lengthPx > 0))
+        return {};
+    const double pxPerDecade = lengthPx / span;
+    if (span < 1) {
+        // Within a decade, the scale is close to linear.
+        const double low = PlotAxis::inverse(PlotScale::Log10, minimum);
+        const double high = PlotAxis::inverse(PlotScale::Log10, maximum);
+        QList<PlotTick> result = linear(low, high, qMax(2, int(lengthPx / labelPx)));
+        for (PlotTick& tick : result)
+            tick.position = PlotAxis::forward(PlotScale::Log10, tick.value);
+        return result;
+    }
+
+    const int first = int(std::ceil(minimum - positionTolerance));
+    const int last = int(std::floor(maximum + positionTolerance));
+    const auto inView = [&](double position) {
+        return position >= minimum - positionTolerance && position <= maximum + positionTolerance;
+    };
+    // The densest labels that keep their distance. Where that leaves fewer
+    // than two in the view, take denser ones.
+    int decadeStep = 1;
+    const Multiples* multiples = nullptr;
+    const auto labelCount = [&]() {
+        int count = 0;
+        for (int exponent = first - 1; exponent <= last; ++exponent) {
+            if (multiples) {
+                for (int factor : multiples->factors)
+                    count += inView(exponent + std::log10(double(factor)));
+            } else if (exponent % decadeStep == 0) {
+                count += inView(exponent);
+            }
+        }
+        return count;
+    };
+    for (const Multiples& set : labeledMultiples()) {
+        if (pxPerDecade * set.gap >= labelPx)
+            multiples = &set;
+    }
+    if (!multiples) {
+        int index = 0;
+        while (index + 1 < int(std::size(decadeSteps)) && decadeSteps[index] * pxPerDecade < labelPx)
+            ++index;
+        for (; index >= 0; --index) {
+            decadeStep = decadeSteps[index];
+            if (labelCount() >= 2)
+                break;
+        }
+        decadeStep = decadeSteps[qMax(0, index)];
+        if (index < 0) {
+            for (const Multiples& set : labeledMultiples()) {
+                multiples = &set;
+                if (labelCount() >= 2)
+                    break;
+            }
+        }
+    }
+
+    const bool decadeLines = pxPerDecade >= linePx;
+    const bool minorLines = pxPerDecade * std::log10(10.0 / 9) >= linePx;
+    QList<PlotTick> result;
+    for (int exponent = first - 1; exponent <= last; ++exponent) {
+        const double power = std::pow(10.0, exponent);
+        for (int factor = 1; factor <= 9; ++factor) {
+            const double position = factor == 1 ? double(exponent) : exponent + std::log10(double(factor));
+            if (!inView(position))
+                continue;
+            const double value = factor * power;
+            const bool labeled = multiples ? multiples->factors.contains(factor)
+                                           : factor == 1 && exponent % decadeStep == 0;
+            if (labeled)
+                result.append({value, position, logLabel(value, exponent)});
+            else if (factor == 1 ? decadeLines : minorLines)
+                result.append({value, position, {}, factor != 1});
+        }
+    }
+    return result;
+}
+
+}

@@ -3,9 +3,9 @@
 
 #include "gui/plotcanvas.h"
 
-#include "core/mathdsl.h"
 #include "core/settings.h"
 #include "gui/oklchutils.h"
+#include "gui/plotticks.h"
 
 #include <QFocusEvent>
 #include <QFrame>
@@ -25,9 +25,37 @@
 
 namespace {
 
-bool validRange(const PlotRange& range)
+const QString& xScaleKey()
 {
-    return PlotRange::validAxis(range.xMin, range.xMax) && PlotRange::validAxis(range.yMin, range.yMax);
+    static const QString key = QStringLiteral("xScale");
+    return key;
+}
+
+const QString& yScaleKey()
+{
+    static const QString key = QStringLiteral("yScale");
+    return key;
+}
+
+const QString& logScaleName()
+{
+    static const QString name = QStringLiteral("log10");
+    return name;
+}
+
+// Saved views without a scale, or with one this version does not know, are
+// linear.
+PlotScale scaleFromJson(const QJsonValue& value)
+{
+    return value.toString() == logScaleName() ? PlotScale::Log10 : PlotScale::Linear;
+}
+
+// Whether bounds in original coordinates suit the scales.
+bool validRange(const PlotScales& scales, const PlotRange& range)
+{
+    using PlotAxis::BoundsError;
+    return PlotAxis::checkBounds(scales.x, range.xMin, range.xMax) == BoundsError::None
+        && PlotAxis::checkBounds(scales.y, range.yMin, range.yMax) == BoundsError::None;
 }
 
 QJsonObject rangeToJson(const PlotRange& range)
@@ -47,87 +75,41 @@ PlotRange rangeFromJson(const QJsonObject& object, const PlotRange& fallback)
         && std::isfinite(range.height()) && range.height() > 0 ? range : fallback;
 }
 
-void constrainAxis(double& minimum, double& maximum)
+// Labels are at least this many pixels apart along the X axis, and grid
+// lines at least this many along both axes.
+constexpr int horizontalLabelPx = 75;
+constexpr double minimumLinePx = 3;
+
+QList<PlotTick> axisTicks(PlotScale scale, double minimum, double maximum, double lengthPx, int labelPx)
 {
-    constexpr double lowerLimit = -PlotRange::AxisLimit;
-    constexpr double upperLimit = PlotRange::AxisLimit;
-    if (maximum < minimum + PlotRange::MinimumAxisSpan) {
-        const double center = minimum + (maximum - minimum) / 2;
-        minimum = center - PlotRange::MinimumAxisSpan / 2;
-        maximum = minimum + PlotRange::MinimumAxisSpan;
-    }
-    const double span = maximum - minimum;
-    if (span >= upperLimit - lowerLimit) {
-        minimum = lowerLimit;
-        maximum = upperLimit;
-    } else if (minimum < lowerLimit) {
-        minimum = lowerLimit;
-        maximum = qMin(upperLimit, lowerLimit + span);
-    } else if (maximum > upperLimit) {
-        minimum = qMax(lowerLimit, upperLimit - span);
-        maximum = upperLimit;
-    }
+    if (scale == PlotScale::Linear)
+        return PlotTicks::linear(minimum, maximum, qMax(2, int(lengthPx) / labelPx));
+    return PlotTicks::logarithmic(minimum, maximum, lengthPx, labelPx, minimumLinePx);
 }
 
-double tickStep(double span, int count)
-{
-    const double target = span / count;
-    const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
-    const double normalized = target / magnitude;
-    const double step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
-    return step * magnitude;
-}
-
-QString tickLabel(double value, char format, int precision)
-{
-    return QString::number(value == 0 ? 0 : value, format, precision)
-        .replace(MathDsl::DotSep, Settings::instance()->radixCharacter() == ','
-            ? MathDsl::CommaSep : MathDsl::DotSep);
-}
-
-struct Tick {
-    double value;
-    QString label;
-};
-
-QList<Tick> ticks(double minimum, double maximum, int count)
-{
-    const double step = tickStep(maximum - minimum, count);
-    if (!std::isfinite(step) || step <= 0)
-        return {};
-    const double farthest = qMax(qAbs(minimum), qAbs(maximum));
-    const int stepExponent = int(std::floor(std::log10(step)));
-    const int magnitude = int(std::floor(std::log10(farthest)));
-    const bool fixed = magnitude < 7 && stepExponent >= -6;
-    const int precision = fixed ? qMax(0, -stepExponent)
-                                : qBound(1, magnitude - stepExponent + 1, 17);
-    const double first = std::ceil(minimum / step);
-    QList<Tick> result;
-    for (int i = 0; i <= count + 1; ++i) {
-        const double value = (first + i) * step;
-        if (value >= minimum && value <= maximum)
-            result.append({value, tickLabel(value, fixed ? 'f' : 'g', precision)});
-    }
-    return result;
-}
-
-QList<Tick> verticalTicks(const PlotRange& range, int height, const QFontMetrics& metrics)
+QList<PlotTick> verticalTicks(const PlotRange& view, PlotScale scale, int height, const QFontMetrics& metrics)
 {
     const int graphHeight = height - metrics.height() / 2 - metrics.height() - 11;
-    return ticks(range.yMin, range.yMax, qMax(2, graphHeight / (metrics.height() + 6)));
+    return axisTicks(scale, view.yMin, view.yMax, graphHeight, metrics.height() + 6);
 }
 
-QRectF graphRectFor(const QRect& bounds, const QList<Tick>& yTicks, const QFontMetrics& metrics)
+QList<PlotTick> horizontalTicks(const PlotRange& view, PlotScale scale, double graphWidth)
+{
+    return axisTicks(scale, view.xMin, view.xMax, graphWidth, horizontalLabelPx);
+}
+
+QRectF graphRectFor(const QRect& bounds, const QList<PlotTick>& yTicks, const QFontMetrics& metrics)
 {
     int labelWidth = 0;
-    for (const Tick& tick : yTicks)
+    for (const PlotTick& tick : yTicks)
         labelWidth = qMax(labelWidth, metrics.horizontalAdvance(tick.label));
     const int left = qMin(labelWidth + 9, bounds.width() / 3);
     return bounds.adjusted(left, metrics.height() / 2 + 3, -7, -metrics.height() - 7);
 }
 
+// Places transformed coordinates on the graph, linearly on every scale.
 struct PlotTransform {
-    const PlotRange& range;
+    const PlotRange& view;
     const QRectF& graph;
     // Keeps pixel arithmetic finite. Curves are clipped long before this, so
     // a line keeps its direction up to the edge of the graph.
@@ -135,11 +117,11 @@ struct PlotTransform {
 
     double x(double value) const
     {
-        return graph.left() + graph.width() * qBound(-limit, (value - range.xMin) / range.width(), limit);
+        return graph.left() + graph.width() * qBound(-limit, (value - view.xMin) / view.width(), limit);
     }
     double y(double value) const
     {
-        return graph.bottom() - graph.height() * qBound(-limit, (value - range.yMin) / range.height(), limit);
+        return graph.bottom() - graph.height() * qBound(-limit, (value - view.yMin) / view.height(), limit);
     }
 };
 
@@ -360,11 +342,6 @@ CurveGeometry contourGeometry(const QVector<QPointF>& samples, const PlotTransfo
 
 }
 
-bool PlotRange::validAxis(double minimum, double maximum)
-{
-    return minimum >= -AxisLimit && maximum <= AxisLimit && maximum >= minimum + MinimumAxisSpan;
-}
-
 PlotCanvas::PlotCanvas(QWidget* parent)
     : QWidget(parent)
 {
@@ -461,44 +438,87 @@ QPen PlotCanvas::curvePen(const Curve& curve, const QPalette& palette)
 QRectF PlotCanvas::graphRect() const
 {
     const QFontMetrics metrics = fontMetrics();
-    return graphRectFor(rect(), verticalTicks(m_range, height(), metrics), metrics);
+    return graphRectFor(rect(), verticalTicks(m_view, m_scales.y, height(), metrics), metrics);
+}
+
+PlotRange PlotCanvas::range() const
+{
+    return PlotAxis::inverse(m_scales, m_view);
 }
 
 void PlotCanvas::setRange(const PlotRange& range)
 {
-    if (validRange(range))
-        applyView(range);
+    setAxes(m_scales, range);
+}
+
+bool PlotCanvas::setAxes(const PlotScales& scales, const PlotRange& range)
+{
+    if (!validRange(scales, range))
+        return false;
+    applyView(scales, PlotAxis::forward(scales, range));
+    return true;
+}
+
+void PlotCanvas::setScales(const PlotScales& scales)
+{
+    PlotRange view = m_view;
+    const PlotRange range = this->range();
+    if (scales.x != m_scales.x) {
+        const PlotAxis::Bounds bounds = PlotAxis::boundsFor(scales.x, range.xMin, range.xMax);
+        view.xMin = PlotAxis::forward(scales.x, bounds.minimum);
+        view.xMax = PlotAxis::forward(scales.x, bounds.maximum);
+    }
+    if (scales.y != m_scales.y) {
+        const PlotAxis::Bounds bounds = PlotAxis::boundsFor(scales.y, range.yMin, range.yMax);
+        view.yMin = PlotAxis::forward(scales.y, bounds.minimum);
+        view.yMax = PlotAxis::forward(scales.y, bounds.maximum);
+    }
+    applyView(scales, view);
+}
+
+void PlotCanvas::resetView()
+{
+    applyView(m_scales, PlotAxis::forward(m_scales, PlotAxis::defaultRange(m_scales)));
 }
 
 QJsonObject PlotCanvas::viewState() const
 {
-    if (m_range == PlotRange{})
-        return {};
-    return {{QStringLiteral("range"), rangeToJson(m_range)}};
+    QJsonObject state;
+    if (!(m_view == PlotAxis::forward(m_scales, PlotAxis::defaultRange(m_scales))))
+        state.insert(QStringLiteral("range"), rangeToJson(range()));
+    if (m_scales.x == PlotScale::Log10)
+        state.insert(xScaleKey(), logScaleName());
+    if (m_scales.y == PlotScale::Log10)
+        state.insert(yScaleKey(), logScaleName());
+    return state;
 }
 
 void PlotCanvas::restoreViewState(const QJsonObject& state)
 {
-    PlotRange range = rangeFromJson(state.value(QStringLiteral("range")).toObject(), {});
-    // Saved views may predate the current navigation limits.
-    constrainAxis(range.xMin, range.xMax);
-    constrainAxis(range.yMin, range.yMax);
-    applyView(validRange(range) ? range : PlotRange{});
+    const PlotScales scales{scaleFromJson(state.value(xScaleKey())), scaleFromJson(state.value(yScaleKey()))};
+    const PlotRange range
+        = rangeFromJson(state.value(QStringLiteral("range")).toObject(), PlotAxis::defaultRange(scales));
+    // Saved views may predate the current navigation limits, or hold bounds
+    // that do not suit their scales.
+    const PlotAxis::Bounds x = PlotAxis::boundsFor(scales.x, range.xMin, range.xMax);
+    const PlotAxis::Bounds y = PlotAxis::boundsFor(scales.y, range.yMin, range.yMax);
+    applyView(scales, PlotAxis::forward(scales, {x.minimum, x.maximum, y.minimum, y.maximum}));
 }
 
-void PlotCanvas::navigateTo(PlotRange range)
+void PlotCanvas::navigateTo(PlotRange view)
 {
-    constrainAxis(range.xMin, range.xMax);
-    constrainAxis(range.yMin, range.yMax);
-    setRange(range);
+    PlotAxis::constrain(PlotAxis::limits(m_scales.x), view.xMin, view.xMax);
+    PlotAxis::constrain(PlotAxis::limits(m_scales.y), view.yMin, view.yMax);
+    applyView(m_scales, view);
 }
 
-void PlotCanvas::applyView(const PlotRange& range)
+void PlotCanvas::applyView(const PlotScales& scales, const PlotRange& view)
 {
-    if (m_range == range)
+    if (m_scales == scales && m_view == view)
         return;
 
-    m_range = range;
+    m_scales = scales;
+    m_view = view;
     update();
     emit viewChanged();
 }
@@ -521,22 +541,25 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     QPainter painter(this);
     painter.fillRect(rect(), palette().base());
     const QFontMetrics metrics = fontMetrics();
-    const QList<Tick> yTicks = verticalTicks(m_range, height(), metrics);
+    const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
     const QRectF graph = graphRectFor(rect(), yTicks, metrics);
-    const PlotTransform transform{m_range, graph};
+    const PlotTransform transform{m_view, graph};
     const auto xPixel = [&](double x) { return transform.x(x); };
     const auto yPixel = [&](double y) { return transform.y(y); };
     const QColor text = palette().color(QPalette::Text);
     QColor grid = text;
     grid.setAlpha(38);
-    const int xTicks = qMax(2, int(graph.width()) / 75);
+    QColor minorGrid = text;
+    minorGrid.setAlpha(18);
     double rightmostLabel = -5;
-    for (const Tick& tick : ticks(m_range.xMin, m_range.xMax, xTicks)) {
-        const double x = xPixel(tick.value);
+    for (const PlotTick& tick : horizontalTicks(m_view, m_scales.x, graph.width())) {
+        const double x = xPixel(tick.position);
         if (m_grid == Settings::PlotsGridCartesian) {
-            painter.setPen(grid);
+            painter.setPen(tick.minor ? minorGrid : grid);
             painter.drawLine(QPointF(x, graph.top()), QPointF(x, graph.bottom()));
         }
+        if (tick.label.isEmpty())
+            continue;
         const int labelWidth = metrics.horizontalAdvance(tick.label);
         const double left = qBound(0.0, x - labelWidth / 2.0, qMax(0.0, width() - 1.0 - labelWidth));
         if (left >= rightmostLabel + 5) {
@@ -545,24 +568,35 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             rightmostLabel = left + labelWidth;
         }
     }
-    for (const Tick& tick : yTicks) {
-        const double y = yPixel(tick.value);
+    // Labels of a logarithmic axis are closer together where its scale
+    // stretches the least. Each one keeps clear of the one below it.
+    double lowestLabelTop = std::numeric_limits<double>::infinity();
+    for (const PlotTick& tick : yTicks) {
+        const double y = yPixel(tick.position);
         if (m_grid == Settings::PlotsGridCartesian) {
-            painter.setPen(grid);
+            painter.setPen(tick.minor ? minorGrid : grid);
             painter.drawLine(QPointF(graph.left(), y), QPointF(graph.right(), y));
+        }
+        if (tick.label.isEmpty())
+            continue;
+        const double baseline = y + (metrics.ascent() - metrics.descent()) / 2.0;
+        if (m_scales.y == PlotScale::Log10) {
+            if (baseline + metrics.descent() > lowestLabelTop - 2)
+                continue;
+            lowestLabelTop = baseline - metrics.ascent();
         }
         painter.setPen(text);
         const QString label = metrics.elidedText(tick.label, Qt::ElideLeft, int(graph.left()) - 6);
-        painter.drawText(QPointF(graph.left() - metrics.horizontalAdvance(label) - 5,
-                                 y + (metrics.ascent() - metrics.descent()) / 2.0), label);
+        painter.drawText(QPointF(graph.left() - metrics.horizontalAdvance(label) - 5, baseline), label);
     }
 
     painter.setPen(legibleForegroundForBackground(palette().color(QPalette::Base),
                                                   palette().color(QPalette::Mid), 3.0));
     painter.drawRect(graph);
-    if (m_range.xMin < 0 && m_range.xMax > 0)
+    // An axis through zero shows only where the scale across it has a zero.
+    if (m_scales.x == PlotScale::Linear && m_view.xMin < 0 && m_view.xMax > 0)
         painter.drawLine(QPointF(xPixel(0), graph.top()), QPointF(xPixel(0), graph.bottom()));
-    if (m_range.yMin < 0 && m_range.yMax > 0)
+    if (m_scales.y == PlotScale::Linear && m_view.yMin < 0 && m_view.yMax > 0)
         painter.drawLine(QPointF(graph.left(), yPixel(0)), QPointF(graph.right(), yPixel(0)));
 
     painter.save();
@@ -691,50 +725,44 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     }
 }
 
-void PlotCanvas::pan(const PlotRange& range, const QPointF& offset)
+void PlotCanvas::pan(const PlotRange& view, const QPointF& offset)
 {
     const QRectF graph = graphRect();
-    const double dx = range.width() * (offset.x() / graph.width());
-    const double dy = range.height() * (offset.y() / graph.height());
-    navigateTo({range.xMin - dx, range.xMax - dx, range.yMin + dy, range.yMax + dy});
+    PlotRange next = view;
+    PlotAxis::pan(PlotAxis::limits(m_scales.x), next.xMin, next.xMax, -view.width() * (offset.x() / graph.width()));
+    PlotAxis::pan(PlotAxis::limits(m_scales.y), next.yMin, next.yMax, view.height() * (offset.y() / graph.height()));
+    applyView(m_scales, next);
 }
 
 void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
                       std::optional<QPointF> anchor)
 {
     // Keeps the value under the anchor point at the same place on screen.
-    // Without an anchor, the middle of the view stays in place.
-    const auto scaleAxis = [factor](double& minimum, double& maximum, double fraction) {
-        const double span = maximum - minimum;
-        const double scale = factor < 1 ? qMax(factor, PlotRange::MinimumAxisSpan / span) : factor;
-        if (scale >= 1 && factor < 1)
-            return;
-        const double value = minimum + span * fraction;
-        minimum = value - span * scale * fraction;
-        maximum = minimum + span * scale;
-    };
+    // Without an anchor, the middle of the view stays in place. Each axis
+    // zooms in its transformed coordinates, so a logarithmic axis changes
+    // how many decades it shows.
     const QRectF graph = graphRect();
     const double xFraction = anchor
         ? qBound(0.0, (anchor->x() - graph.left()) / graph.width(), 1.0) : 0.5;
     const double yFraction = anchor
         ? qBound(0.0, (graph.bottom() - anchor->y()) / graph.height(), 1.0) : 0.5;
-    PlotRange range = m_range;
+    PlotRange view = m_view;
     if (!(modifiers & Qt::ShiftModifier))
-        scaleAxis(range.yMin, range.yMax, yFraction);
+        PlotAxis::zoom(PlotAxis::limits(m_scales.y), view.yMin, view.yMax, yFraction, factor);
     if (!(modifiers & Qt::AltModifier)) {
-        const double value = range.xMin + range.width() * xFraction;
-        scaleAxis(range.xMin, range.xMax, xFraction);
+        const double value = view.xMin + view.width() * xFraction;
+        PlotAxis::zoom(PlotAxis::limits(m_scales.x), view.xMin, view.xMax, xFraction, factor);
         if (anchor) {
             // The Y labels can change the graph width, so place X with the new graph.
             const QFontMetrics metrics = fontMetrics();
-            const QRectF next = graphRectFor(rect(), verticalTicks(range, height(), metrics), metrics);
+            const QRectF next = graphRectFor(rect(), verticalTicks(view, m_scales.y, height(), metrics), metrics);
             const double nextFraction = qBound(0.0, (anchor->x() - next.left()) / next.width(), 1.0);
-            const double width = range.width();
-            range.xMin = value - width * nextFraction;
-            range.xMax = range.xMin + width;
+            const double width = view.width();
+            view.xMin = value - width * nextFraction;
+            view.xMax = view.xMin + width;
         }
     }
-    navigateTo(range);
+    navigateTo(view);
 }
 
 void PlotCanvas::wheelEvent(QWheelEvent* event)
@@ -791,7 +819,7 @@ void PlotCanvas::mousePressEvent(QMouseEvent* event)
         m_keyboardFocus = false;
         update();
     }
-    m_dragRange = m_range;
+    m_dragView = m_view;
     m_dragOrigin = event->position();
     m_dragging = true;
     setCursor(Qt::ClosedHandCursor);
@@ -800,7 +828,7 @@ void PlotCanvas::mousePressEvent(QMouseEvent* event)
 void PlotCanvas::mouseMoveEvent(QMouseEvent* event)
 {
     if (m_dragging)
-        pan(m_dragRange, event->position() - m_dragOrigin);
+        pan(m_dragView, event->position() - m_dragOrigin);
 }
 
 void PlotCanvas::mouseReleaseEvent(QMouseEvent* event)
@@ -817,10 +845,10 @@ void PlotCanvas::keyPressEvent(QKeyEvent* event)
     const double dx = graph.width() / 10;
     const double dy = graph.height() / 10;
     switch (event->key()) {
-    case Qt::Key_Left: pan(m_range, {dx, 0}); break;
-    case Qt::Key_Right: pan(m_range, {-dx, 0}); break;
-    case Qt::Key_Up: pan(m_range, {0, dy}); break;
-    case Qt::Key_Down: pan(m_range, {0, -dy}); break;
+    case Qt::Key_Left: pan(m_view, {dx, 0}); break;
+    case Qt::Key_Right: pan(m_view, {-dx, 0}); break;
+    case Qt::Key_Up: pan(m_view, {0, dy}); break;
+    case Qt::Key_Down: pan(m_view, {0, -dy}); break;
     case Qt::Key_Plus: zoom(0.8, Qt::NoModifier); break;
     case Qt::Key_Minus: zoom(1.25, Qt::NoModifier); break;
     default: QWidget::keyPressEvent(event); break;

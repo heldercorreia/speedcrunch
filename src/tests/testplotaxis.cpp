@@ -1,0 +1,620 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "core/settings.h"
+#include "gui/plotaxis.h"
+#include "gui/plotticks.h"
+
+#include <QApplication>
+#include <QRandomGenerator>
+#include <QTest>
+
+#include <cmath>
+#include <limits>
+
+namespace {
+
+constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
+constexpr double infinity = std::numeric_limits<double>::infinity();
+
+using PlotAxis::BoundsError;
+using PlotAxis::Bounds;
+
+bool valid(PlotScale scale, const Bounds& bounds)
+{
+    return PlotAxis::checkBounds(scale, bounds.minimum, bounds.maximum) == BoundsError::None;
+}
+
+double span(PlotScale scale, const Bounds& bounds)
+{
+    return PlotAxis::forward(scale, bounds.maximum) - PlotAxis::forward(scale, bounds.minimum);
+}
+
+QStringList labelsOf(const QList<PlotTick>& ticks)
+{
+    QStringList labels;
+    for (const PlotTick& tick : ticks) {
+        if (!tick.label.isEmpty())
+            labels.append(tick.label);
+    }
+    return labels;
+}
+
+QList<PlotTick> labeled(const QList<PlotTick>& ticks)
+{
+    QList<PlotTick> result;
+    for (const PlotTick& tick : ticks) {
+        if (!tick.label.isEmpty())
+            result.append(tick);
+    }
+    return result;
+}
+
+} // namespace
+
+Q_DECLARE_METATYPE(PlotScale)
+
+class TestPlotAxis : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void transforms_round_trip();
+    void logarithmic_axes_show_only_positive_values();
+    void limits_follow_the_scale();
+    void bounds_suit_their_scale_data();
+    void bounds_suit_their_scale();
+    void views_stay_within_limits();
+    void zoom_keeps_the_anchor_in_place();
+    void zoom_stops_at_the_span_limits();
+    void zoom_reverses_away_from_limits();
+    void pan_multiplies_logarithmic_bounds();
+    void pan_stops_at_the_coordinate_limits();
+    void scale_changes_keep_or_fit_bounds_data();
+    void scale_changes_keep_or_fit_bounds();
+    void scale_changes_never_give_invalid_bounds();
+    void equal_axes_need_the_same_scale();
+    void linear_ticks_stay_as_before();
+    void logarithmic_ticks_mark_each_decade_evenly();
+    void logarithmic_ticks_add_minor_lines_where_there_is_room();
+    void logarithmic_ticks_skip_decades_where_labels_would_overlap();
+    void logarithmic_ticks_label_multiples_where_there_is_room();
+    void logarithmic_ticks_within_a_decade();
+    void logarithmic_labels_use_scientific_notation_at_extremes();
+    void logarithmic_ticks_stay_above_zero();
+};
+
+void TestPlotAxis::initTestCase()
+{
+    Settings::instance()->setRadixCharacter('.');
+}
+
+void TestPlotAxis::transforms_round_trip()
+{
+    for (double value : {-1e100, -3.5, -1e-100, 0.0, 1e-100, 2.5, 1e100})
+        QCOMPARE(PlotAxis::inverse(PlotScale::Linear, PlotAxis::forward(PlotScale::Linear, value)), value);
+    QCOMPARE(PlotAxis::forward(PlotScale::Log10, 1e-100), -100.0);
+    QCOMPARE(PlotAxis::forward(PlotScale::Log10, 0.01), -2.0);
+    QCOMPARE(PlotAxis::forward(PlotScale::Log10, 1.0), 0.0);
+    QCOMPARE(PlotAxis::forward(PlotScale::Log10, 1e100), 100.0);
+    QCOMPARE(PlotAxis::inverse(PlotScale::Log10, -2), 0.01);
+    QCOMPARE(PlotAxis::inverse(PlotScale::Log10, 100), 1e100);
+    QRandomGenerator random(7);
+    for (int k = 0; k < 2000; ++k) {
+        const double exponent = random.bounded(200.0) - 100;
+        const double value = std::pow(10.0, exponent) * (1 + random.bounded(9.0));
+        const double back = PlotAxis::inverse(PlotScale::Log10, PlotAxis::forward(PlotScale::Log10, value));
+        QVERIFY2(qAbs(back / value - 1) < 1e-13, qPrintable(QString::number(value, 'g', 17)));
+        const double transformed = PlotAxis::forward(PlotScale::Log10, value);
+        QVERIFY(qAbs(PlotAxis::forward(PlotScale::Log10, PlotAxis::inverse(PlotScale::Log10, transformed)) - transformed)
+                < 1e-13);
+    }
+}
+
+void TestPlotAxis::logarithmic_axes_show_only_positive_values()
+{
+    for (double value : {0.0, -0.0, -1e-300, -1.0, -infinity, undefined})
+        QVERIFY(std::isnan(PlotAxis::forward(PlotScale::Log10, value)));
+    QCOMPARE(PlotAxis::forward(PlotScale::Log10, infinity), infinity);
+    QVERIFY(std::isfinite(PlotAxis::forward(PlotScale::Log10, std::numeric_limits<double>::denorm_min())));
+    for (double value : {0.0, -1.0, infinity, -infinity, undefined})
+        QVERIFY(!PlotAxis::representable(PlotScale::Log10, value));
+    QVERIFY(PlotAxis::representable(PlotScale::Log10, 1e-300));
+    QVERIFY(PlotAxis::representable(PlotScale::Linear, 0));
+    QVERIFY(PlotAxis::representable(PlotScale::Linear, -1));
+    QVERIFY(!PlotAxis::representable(PlotScale::Linear, infinity));
+    QVERIFY(!PlotAxis::representable(PlotScale::Linear, undefined));
+}
+
+void TestPlotAxis::limits_follow_the_scale()
+{
+    const PlotAxis::Limits& linear = PlotAxis::limits(PlotScale::Linear);
+    QCOMPARE(linear.minimumSpan, 0.02);
+    QCOMPARE(linear.maximumSpan, 200.0);
+    QCOMPARE(linear.lowest, -100.0);
+    QCOMPARE(linear.highest, 100.0);
+    QCOMPARE(PlotRange::AxisLimit, 100.0);
+    QCOMPARE(PlotRange::MinimumAxisSpan, 0.02);
+    const PlotAxis::Limits& log = PlotAxis::limits(PlotScale::Log10);
+    QCOMPARE(log.minimumSpan, 0.01);
+    QCOMPARE(log.maximumSpan, 12.0);
+    QCOMPARE(log.lowest, -100.0);
+    QCOMPARE(log.highest, 100.0);
+    QCOMPARE(log.lowestCoordinate, 1e-100);
+    QCOMPARE(log.highestCoordinate, 1e100);
+    // The original coordinate limits are the transformed ones.
+    QCOMPARE(PlotAxis::forward(PlotScale::Log10, log.lowestCoordinate), log.lowest);
+    QCOMPARE(PlotAxis::forward(PlotScale::Log10, log.highestCoordinate), log.highest);
+    QCOMPARE(PlotAxis::defaultBounds(PlotScale::Linear), (Bounds{-10, 10}));
+    QCOMPARE(PlotAxis::defaultBounds(PlotScale::Log10), (Bounds{0.01, 100}));
+    QVERIFY(PlotAxis::defaultRange({}) == PlotRange{});
+    const PlotRange logLog = PlotAxis::defaultRange({PlotScale::Log10, PlotScale::Log10});
+    QVERIFY((logLog == PlotRange{0.01, 100, 0.01, 100}));
+    const PlotRange mixed = PlotAxis::defaultRange({PlotScale::Linear, PlotScale::Log10});
+    QVERIFY((mixed == PlotRange{-10, 10, 0.01, 100}));
+}
+
+void TestPlotAxis::bounds_suit_their_scale_data()
+{
+    QTest::addColumn<PlotScale>("scale");
+    QTest::addColumn<double>("minimum");
+    QTest::addColumn<double>("maximum");
+    QTest::addColumn<int>("error");
+    const auto row = [](const char* name, PlotScale scale, double minimum, double maximum, BoundsError error) {
+        QTest::newRow(name) << scale << minimum << maximum << int(error);
+    };
+    const PlotScale linear = PlotScale::Linear;
+    const PlotScale log = PlotScale::Log10;
+    row("linear default", linear, -10, 10, BoundsError::None);
+    row("linear widest", linear, -100, 100, BoundsError::None);
+    row("linear narrowest", linear, -0.01, 0.01, BoundsError::None);
+    row("linear too narrow", linear, -0.01, 0.0099, BoundsError::TooNarrow);
+    row("linear reversed", linear, 10, -10, BoundsError::TooNarrow);
+    row("linear past the limit", linear, -101, 0, BoundsError::OutOfRange);
+    row("linear infinite", linear, -infinity, 0, BoundsError::NotFinite);
+    row("linear undefined", linear, 0, undefined, BoundsError::NotFinite);
+    row("log default", log, 0.01, 100, BoundsError::None);
+    row("log widest", log, 1e-6, 1e6, BoundsError::None);
+    row("log 8 decades", log, 1e-4, 1e4, BoundsError::None);
+    row("log 0.1 decades", log, 0.891251, 1.122018, BoundsError::None);
+    row("log narrowest", log, 0.988553, 1.011579, BoundsError::None);
+    row("log lowest", log, 1e-100, 1e-98, BoundsError::None);
+    row("log highest", log, 1e98, 1e100, BoundsError::None);
+    row("log too narrow", log, 1, 1.02, BoundsError::TooNarrow);
+    row("log just too narrow", log, 1, 1.0232, BoundsError::TooNarrow);
+    row("log reversed", log, 100, 0.01, BoundsError::TooNarrow);
+    row("log too wide", log, 1e-6, 1.1e6, BoundsError::TooWide);
+    row("log zero", log, 0, 10, BoundsError::NotPositive);
+    row("log negative", log, -10, 10, BoundsError::NotPositive);
+    row("log negative maximum", log, -10, -1, BoundsError::NotPositive);
+    row("log below the limit", log, 9e-101, 1e-99, BoundsError::OutOfRange);
+    row("log above the limit", log, 1e99, 1.1e100, BoundsError::OutOfRange);
+    row("log infinite", log, 1, infinity, BoundsError::NotFinite);
+    row("log undefined", log, undefined, 1, BoundsError::NotFinite);
+}
+
+void TestPlotAxis::bounds_suit_their_scale()
+{
+    QFETCH(PlotScale, scale);
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, error);
+    QCOMPARE(int(PlotAxis::checkBounds(scale, minimum, maximum)), error);
+    if (scale == PlotScale::Linear)
+        QCOMPARE(PlotRange::validAxis(minimum, maximum), error == int(BoundsError::None));
+}
+
+void TestPlotAxis::views_stay_within_limits()
+{
+    for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        // Too narrow grows around its middle.
+        double low = 3;
+        double high = 3;
+        PlotAxis::constrain(limits, low, high);
+        QVERIFY(high - low >= limits.minimumSpan * (1 - 1e-12));
+        QVERIFY(qAbs((low + high) / 2 - 3) < 1e-12);
+        // Rounding near a limit never collapses the view.
+        low = 99.99;
+        high = std::nextafter(low, 200.0);
+        PlotAxis::constrain(limits, low, high);
+        QVERIFY(high - low >= limits.minimumSpan * (1 - 1e-12));
+        QVERIFY(low >= limits.lowest && high <= limits.highest);
+        // Too wide shrinks to the widest view.
+        low = -50;
+        high = 120;
+        PlotAxis::constrain(limits, low, high);
+        QVERIFY(high - low <= limits.maximumSpan);
+        QVERIFY(low >= limits.lowest && high <= limits.highest);
+        // Past a coordinate limit moves back and keeps its span.
+        low = 95;
+        high = 105;
+        PlotAxis::constrain(limits, low, high);
+        QCOMPARE(high, limits.highest);
+        QCOMPARE(high - low, 10.0);
+        low = -103;
+        high = -101;
+        PlotAxis::constrain(limits, low, high);
+        QCOMPARE(low, limits.lowest);
+        QCOMPARE(high - low, 2.0);
+        // Bounds that are not finite fall back to a valid view.
+        low = undefined;
+        high = 1;
+        PlotAxis::constrain(limits, low, high);
+        QVERIFY(std::isfinite(low) && std::isfinite(high));
+        QVERIFY(high - low >= limits.minimumSpan && high - low <= limits.maximumSpan);
+    }
+    // The widest linear view is the whole coordinate range, as before.
+    double low = -150;
+    double high = 150;
+    PlotAxis::constrain(PlotAxis::linearLimits, low, high);
+    QCOMPARE(low, -100.0);
+    QCOMPARE(high, 100.0);
+    // The widest logarithmic view keeps its middle.
+    low = -20;
+    high = 0;
+    PlotAxis::constrain(PlotAxis::logLimits, low, high);
+    QCOMPARE(low, -16.0);
+    QCOMPARE(high, -4.0);
+}
+
+void TestPlotAxis::zoom_keeps_the_anchor_in_place()
+{
+    for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        for (double fraction : {0.0, 0.25, 0.5, 0.9, 1.0}) {
+            for (double factor : {0.8, 1.25}) {
+                double low = -1.5;
+                double high = 2.5;
+                const double anchor = low + (high - low) * fraction;
+                QVERIFY(PlotAxis::zoom(limits, low, high, fraction, factor));
+                QVERIFY(qAbs(low + (high - low) * fraction - anchor) < 1e-12);
+                QVERIFY(qAbs((high - low) - 4 * factor) < 1e-12);
+            }
+        }
+    }
+    // On a logarithmic axis, the original coordinate under the anchor stays,
+    // and the bounds keep their ratio to it.
+    double low = PlotAxis::forward(PlotScale::Log10, 0.01);
+    double high = PlotAxis::forward(PlotScale::Log10, 100);
+    const double fraction = (std::log10(5.0) - low) / (high - low);
+    QVERIFY(PlotAxis::zoom(PlotAxis::logLimits, low, high, fraction, 0.5));
+    QVERIFY(qAbs(PlotAxis::inverse(PlotScale::Log10, low + (high - low) * fraction) - 5) < 1e-12);
+    QVERIFY(qAbs((high - low) - 2) < 1e-12);
+}
+
+void TestPlotAxis::zoom_stops_at_the_span_limits()
+{
+    for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        double low = 1;
+        double high = 2;
+        // Repeated zooming in stops at the narrowest view, around the anchor.
+        for (int k = 0; k < 200; ++k)
+            PlotAxis::zoom(limits, low, high, 0.3, 0.8);
+        QCOMPARE(high - low, limits.minimumSpan);
+        QVERIFY(qAbs(low + (high - low) * 0.3 - 1.3) < 1e-12);
+        const double narrowLow = low;
+        const double narrowHigh = high;
+        for (int k = 0; k < 20; ++k)
+            QVERIFY(!PlotAxis::zoom(limits, low, high, 0.3, 0.8));
+        QVERIFY(low == narrowLow && high == narrowHigh);
+        // Repeated zooming out stops at the widest view, within the limits.
+        for (int k = 0; k < 200; ++k) {
+            PlotAxis::zoom(limits, low, high, 0.3, 1.25);
+            PlotAxis::constrain(limits, low, high);
+            QVERIFY(low >= limits.lowest && high <= limits.highest);
+            QVERIFY(high - low <= limits.maximumSpan);
+        }
+        QCOMPARE(high - low, limits.maximumSpan);
+        const double wideLow = low;
+        const double wideHigh = high;
+        for (int k = 0; k < 20; ++k)
+            QVERIFY(!PlotAxis::zoom(limits, low, high, 0.3, 1.25));
+        QVERIFY(low == wideLow && high == wideHigh);
+    }
+}
+
+void TestPlotAxis::zoom_reverses_away_from_limits()
+{
+    for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        double low = -1.25;
+        double high = 1.75;
+        for (int k = 0; k < 10; ++k)
+            QVERIFY(PlotAxis::zoom(limits, low, high, 0.4, 0.8));
+        for (int k = 0; k < 10; ++k)
+            QVERIFY(PlotAxis::zoom(limits, low, high, 0.4, 1.25));
+        QVERIFY(qAbs(low + 1.25) < 1e-12);
+        QVERIFY(qAbs(high - 1.75) < 1e-12);
+    }
+}
+
+void TestPlotAxis::pan_multiplies_logarithmic_bounds()
+{
+    double low = PlotAxis::forward(PlotScale::Log10, 0.01);
+    double high = PlotAxis::forward(PlotScale::Log10, 100);
+    PlotAxis::pan(PlotAxis::logLimits, low, high, std::log10(3.0));
+    QVERIFY(qAbs(PlotAxis::inverse(PlotScale::Log10, low) / 0.03 - 1) < 1e-12);
+    QVERIFY(qAbs(PlotAxis::inverse(PlotScale::Log10, high) / 300 - 1) < 1e-12);
+    QVERIFY(qAbs(PlotAxis::inverse(PlotScale::Log10, high) / PlotAxis::inverse(PlotScale::Log10, low) - 1e4) < 1e-8);
+    // Panning back returns to the start.
+    PlotAxis::pan(PlotAxis::logLimits, low, high, -std::log10(3.0));
+    QVERIFY(qAbs(low + 2) < 1e-14);
+    QVERIFY(qAbs(high - 2) < 1e-14);
+}
+
+void TestPlotAxis::pan_stops_at_the_coordinate_limits()
+{
+    for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        for (double span : {limits.minimumSpan, 1.0, limits.maximumSpan / 2}) {
+            for (double direction : {-1.0, 1.0}) {
+                double low = -span / 2;
+                double high = span / 2;
+                for (int k = 0; k < 400; ++k) {
+                    PlotAxis::pan(limits, low, high, direction * 0.7);
+                    QVERIFY(low >= limits.lowest && high <= limits.highest);
+                    QVERIFY(qAbs((high - low) - span) < 1e-12);
+                }
+                QCOMPARE(direction < 0 ? low : high, direction < 0 ? limits.lowest : limits.highest);
+                // Away from the limit, the view moves again at once.
+                const double edge = direction < 0 ? low : high;
+                PlotAxis::pan(limits, low, high, -direction * 0.5);
+                QVERIFY(qAbs((direction < 0 ? low : high) - (edge - direction * 0.5)) < 1e-12);
+            }
+        }
+    }
+    // Original bounds stay within 1e-100 and 1e100.
+    double low = 96;
+    double high = 99;
+    PlotAxis::pan(PlotAxis::logLimits, low, high, 5);
+    QCOMPARE(PlotAxis::inverse(PlotScale::Log10, high), 1e100);
+    QVERIFY(qAbs(PlotAxis::inverse(PlotScale::Log10, low) / 1e97 - 1) < 1e-12);
+}
+
+void TestPlotAxis::scale_changes_keep_or_fit_bounds_data()
+{
+    QTest::addColumn<PlotScale>("scale");
+    QTest::addColumn<double>("minimum");
+    QTest::addColumn<double>("maximum");
+    QTest::addColumn<double>("expectedMinimum");
+    QTest::addColumn<double>("expectedMaximum");
+    const PlotScale linear = PlotScale::Linear;
+    const PlotScale log = PlotScale::Log10;
+    // Bounds that suit the new scale stay.
+    QTest::newRow("to log, positive") << log << 0.5 << 20.0 << 0.5 << 20.0;
+    QTest::newRow("to linear, valid") << linear << 0.01 << 100.0 << 0.01 << 100.0;
+    // The part above zero, four decades below the maximum.
+    QTest::newRow("to log, across zero") << log << -10.0 << 10.0 << 1e-3 << 10.0;
+    QTest::newRow("to log, at zero") << log << 0.0 << 50.0 << 0.005 << 50.0;
+    // At most 12 decades below the maximum.
+    QTest::newRow("to log, too wide") << log << 1e-20 << 50.0 << 5e-11 << 50.0;
+    // No part above zero.
+    QTest::newRow("to log, negative") << log << -10.0 << -1.0 << 0.01 << 100.0;
+    QTest::newRow("to log, ending at zero") << log << -10.0 << 0.0 << 0.01 << 100.0;
+    // Linear views take the nearest valid one.
+    QTest::newRow("to linear, too wide") << linear << 1e-6 << 1e6 << -100.0 << 100.0;
+    QTest::newRow("to linear, too narrow") << linear << 1e-50 << 1e-49 << -0.01 << 0.01;
+    QTest::newRow("to linear, too far") << linear << 1e3 << 1e5 << -100.0 << 100.0;
+    QTest::newRow("to linear, partly too far") << linear << 50.0 << 150.0 << 0.0 << 100.0;
+}
+
+void TestPlotAxis::scale_changes_keep_or_fit_bounds()
+{
+    QFETCH(PlotScale, scale);
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(double, expectedMinimum);
+    QFETCH(double, expectedMaximum);
+    const Bounds bounds = PlotAxis::boundsFor(scale, minimum, maximum);
+    QVERIFY2(qAbs(bounds.minimum / expectedMinimum - 1) < 1e-12 || bounds.minimum == expectedMinimum,
+             qPrintable(QString::number(bounds.minimum, 'g', 17)));
+    QVERIFY2(qAbs(bounds.maximum / expectedMaximum - 1) < 1e-12 || bounds.maximum == expectedMaximum,
+             qPrintable(QString::number(bounds.maximum, 'g', 17)));
+    QVERIFY(valid(scale, bounds));
+}
+
+void TestPlotAxis::scale_changes_never_give_invalid_bounds()
+{
+    QRandomGenerator random(11);
+    const auto any = [&]() {
+        switch (random.bounded(6)) {
+        case 0: return undefined;
+        case 1: return random.bounded(2) ? infinity : -infinity;
+        case 2: return 0.0;
+        case 3: return (random.bounded(2) ? 1 : -1) * std::pow(10.0, random.bounded(600.0) - 300);
+        default: return random.bounded(400.0) - 200;
+        }
+    };
+    for (int k = 0; k < 20000; ++k) {
+        const double minimum = any();
+        const double maximum = any();
+        for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+            const Bounds bounds = PlotAxis::boundsFor(scale, minimum, maximum);
+            QVERIFY2(valid(scale, bounds), qPrintable(QStringLiteral("%1 %2").arg(minimum).arg(maximum)));
+            const double width = span(scale, bounds);
+            QVERIFY(width > 0);
+            // And back again.
+            const PlotScale other = scale == PlotScale::Linear ? PlotScale::Log10 : PlotScale::Linear;
+            QVERIFY(valid(other, PlotAxis::boundsFor(other, bounds.minimum, bounds.maximum)));
+        }
+    }
+}
+
+void TestPlotAxis::equal_axes_need_the_same_scale()
+{
+    QVERIFY((PlotScales{PlotScale::Linear, PlotScale::Linear}.canHaveEqualAxes()));
+    QVERIFY((PlotScales{PlotScale::Log10, PlotScale::Log10}.canHaveEqualAxes()));
+    QVERIFY(!(PlotScales{PlotScale::Linear, PlotScale::Log10}.canHaveEqualAxes()));
+    QVERIFY(!(PlotScales{PlotScale::Log10, PlotScale::Linear}.canHaveEqualAxes()));
+    QVERIFY(PlotScales{}.linear());
+}
+
+void TestPlotAxis::linear_ticks_stay_as_before()
+{
+    QCOMPARE(labelsOf(PlotTicks::linear(-10, 10, 8)),
+             QStringList({QStringLiteral("-10"), QStringLiteral("-5"), QStringLiteral("0"), QStringLiteral("5"),
+                          QStringLiteral("10")}));
+    QCOMPARE(labelsOf(PlotTicks::linear(-0.01, 0.01, 4)),
+             QStringList({QStringLiteral("-0.010"), QStringLiteral("-0.005"), QStringLiteral("0.000"),
+                          QStringLiteral("0.005"), QStringLiteral("0.010")}));
+    for (const PlotTick& tick : PlotTicks::linear(-3, 7, 6)) {
+        QCOMPARE(tick.position, tick.value);
+        QVERIFY(!tick.minor);
+    }
+}
+
+void TestPlotAxis::logarithmic_ticks_mark_each_decade_evenly()
+{
+    const QList<PlotTick> ticks = PlotTicks::logarithmic(-2, 2, 600, 75, 3);
+    const QList<PlotTick> labels = labeled(ticks);
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("0.01"), QStringLiteral("0.1"), QStringLiteral("1"),
+                                           QStringLiteral("10"), QStringLiteral("100")}));
+    // Each decade takes the same distance on the screen.
+    for (qsizetype k = 1; k < labels.size(); ++k)
+        QCOMPARE(labels.at(k).position - labels.at(k - 1).position, 1.0);
+    for (const PlotTick& tick : labels)
+        QVERIFY(!tick.minor);
+    // The same after panning and zooming.
+    const QList<PlotTick> panned = labeled(PlotTicks::logarithmic(-1.3, 2.7, 600, 75, 3));
+    QCOMPARE(panned.first().value, 0.1);
+    for (qsizetype k = 1; k < panned.size(); ++k)
+        QCOMPARE(panned.at(k).position - panned.at(k - 1).position, 1.0);
+}
+
+void TestPlotAxis::logarithmic_ticks_add_minor_lines_where_there_is_room()
+{
+    // 150 pixels per decade leave room for lines at 2 to 9 times each power.
+    const QList<PlotTick> ticks = PlotTicks::logarithmic(-2, 2, 600, 75, 3);
+    QVector<double> minor;
+    for (const PlotTick& tick : ticks) {
+        if (tick.minor) {
+            QVERIFY(tick.label.isEmpty());
+            minor.append(tick.value);
+        }
+    }
+    QCOMPARE(minor.size(), 4 * 8);
+    QVERIFY(qAbs(minor.first() - 0.02) < 1e-15);
+    QVERIFY(qAbs(minor.last() - 90) < 1e-12);
+    for (const PlotTick& tick : ticks)
+        QVERIFY(qAbs(tick.position - std::log10(tick.value)) < 1e-12);
+    // At 25 pixels per decade, the last gap of a decade would be a pixel.
+    for (const PlotTick& tick : PlotTicks::logarithmic(-6, 6, 300, 75, 3))
+        QVERIFY(!tick.minor);
+}
+
+void TestPlotAxis::logarithmic_ticks_skip_decades_where_labels_would_overlap()
+{
+    // 12 decades on 300 pixels: a label every third decade, a line at each.
+    QList<PlotTick> ticks = PlotTicks::logarithmic(-6, 6, 300, 75, 3);
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("1e-06"), QStringLiteral("0.001"), QStringLiteral("1"),
+                                           QStringLiteral("1000"), QStringLiteral("1e+06")}));
+    QCOMPARE(ticks.size(), 13);
+    // Labels keep their distance at the widest view, for any length.
+    for (double length : {150.0, 200.0, 300.0, 450.0, 600.0, 900.0, 1400.0}) {
+        for (double start : {-100.0, -7.3, -6.0, 0.4, 88.0}) {
+            ticks = labeled(PlotTicks::logarithmic(start, start + 12, length, 75, 3));
+            QVERIFY2(ticks.size() >= 2, qPrintable(QString::number(length)));
+            for (qsizetype k = 1; k < ticks.size(); ++k) {
+                const double gap = (ticks.at(k).position - ticks.at(k - 1).position) * length / 12;
+                // Where few decades get labels, a denser step can be needed
+                // to show two, which still leaves room for short labels.
+                QVERIFY2(gap >= 75 || (ticks.size() <= 3 && gap >= 40),
+                         qPrintable(QStringLiteral("%1 %2 %3").arg(length).arg(start).arg(gap)));
+            }
+        }
+    }
+}
+
+void TestPlotAxis::logarithmic_ticks_label_multiples_where_there_is_room()
+{
+    // Two decades on 600 pixels label 1, 2 and 5 times each power of ten.
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(-1, 1, 600, 75, 3)),
+             QStringList({QStringLiteral("0.1"), QStringLiteral("0.2"), QStringLiteral("0.5"), QStringLiteral("1"),
+                          QStringLiteral("2"), QStringLiteral("5"), QStringLiteral("10")}));
+    // A little over a decade on a long axis labels every multiple.
+    const QStringList labels = labelsOf(PlotTicks::logarithmic(0, 1.2, 2400, 75, 3));
+    QCOMPARE(labels.first(), QStringLiteral("1"));
+    QVERIFY(labels.contains(QStringLiteral("3")));
+    QVERIFY(labels.contains(QStringLiteral("9")));
+    QVERIFY(labels.contains(QStringLiteral("10")));
+}
+
+void TestPlotAxis::logarithmic_ticks_within_a_decade()
+{
+    // Between 2 and 5, steps of 1, 2 or 5 times a power of ten.
+    QList<PlotTick> ticks = PlotTicks::logarithmic(std::log10(2.0), std::log10(5.0), 600, 75, 3);
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("2.0"), QStringLiteral("2.5"), QStringLiteral("3.0"),
+                                           QStringLiteral("3.5"), QStringLiteral("4.0"), QStringLiteral("4.5"),
+                                           QStringLiteral("5.0")}));
+    for (const PlotTick& tick : ticks)
+        QVERIFY(qAbs(tick.position - std::log10(tick.value)) < 1e-12);
+    // The narrowest view around 1 still has useful labels and lines.
+    ticks = PlotTicks::logarithmic(-0.005, 0.005, 600, 75, 3);
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("0.990"), QStringLiteral("0.995"), QStringLiteral("1.000"),
+                                           QStringLiteral("1.005"), QStringLiteral("1.010")}));
+    // Also on a short axis, and near the coordinate limits.
+    for (double start : {-100.0, -50.005, 0.0, 99.99}) {
+        for (double length : {120.0, 300.0}) {
+            ticks = PlotTicks::logarithmic(start, start + 0.01, length, 20, 3);
+            QVERIFY2(labelsOf(ticks).size() >= 2, qPrintable(QStringLiteral("%1 %2").arg(start).arg(length)));
+            for (qsizetype k = 1; k < ticks.size(); ++k)
+                QVERIFY(ticks.at(k).position > ticks.at(k - 1).position);
+        }
+    }
+}
+
+void TestPlotAxis::logarithmic_labels_use_scientific_notation_at_extremes()
+{
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(-100, -96, 600, 75, 3)),
+             QStringList({QStringLiteral("1e-100"), QStringLiteral("1e-99"), QStringLiteral("1e-98"),
+                          QStringLiteral("1e-97"), QStringLiteral("1e-96")}));
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(96, 100, 600, 75, 3)),
+             QStringList({QStringLiteral("1e+96"), QStringLiteral("1e+97"), QStringLiteral("1e+98"),
+                          QStringLiteral("1e+99"), QStringLiteral("1e+100")}));
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(-6, -4, 600, 75, 3)),
+             QStringList({QStringLiteral("1e-06"), QStringLiteral("2e-06"), QStringLiteral("5e-06"),
+                          QStringLiteral("1e-05"), QStringLiteral("2e-05"), QStringLiteral("5e-05"),
+                          QStringLiteral("0.0001")}));
+    // Within a decade far from 1, labels are scientific too.
+    for (const QString& label : labelsOf(PlotTicks::logarithmic(99.99, 100, 600, 75, 3)))
+        QVERIFY2(label.contains(QLatin1String("e+")), qPrintable(label));
+    for (const QString& label : labelsOf(PlotTicks::logarithmic(-100, -99.99, 600, 75, 3)))
+        QVERIFY2(label.contains(QLatin1String("e-")), qPrintable(label));
+    // Labels follow the radix setting.
+    Settings::instance()->setRadixCharacter(',');
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(-2, -1, 600, 75, 3)).first(), QStringLiteral("0,01"));
+    Settings::instance()->setRadixCharacter('.');
+}
+
+void TestPlotAxis::logarithmic_ticks_stay_above_zero()
+{
+    QRandomGenerator random(3);
+    for (int k = 0; k < 3000; ++k) {
+        const double span = std::pow(10.0, random.bounded(3.1) - 2);
+        const double start = random.bounded(200.0 - span) - 100;
+        const double length = 100 + random.bounded(1500.0);
+        const double labelPx = random.bounded(2) ? 75 : 20;
+        for (const PlotTick& tick : PlotTicks::logarithmic(start, start + span, length, labelPx, 3)) {
+            QVERIFY(tick.value > 0);
+            QVERIFY(std::isfinite(tick.position));
+            QVERIFY(tick.position >= start - 1e-9 && tick.position <= start + span + 1e-9);
+            QVERIFY2(!tick.label.startsWith(QLatin1Char('-')), qPrintable(tick.label));
+            bool ok = false;
+            const double labelValue = QString(tick.label).toDouble(&ok);
+            QVERIFY2(tick.label.isEmpty() || (ok && labelValue > 0), qPrintable(tick.label));
+        }
+    }
+}
+
+int main(int argc, char** argv)
+{
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    TestPlotAxis test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "testplotaxis.moc"

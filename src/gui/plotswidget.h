@@ -96,10 +96,13 @@ private:
         QColor color;
         double fillOpacity = PlotCanvas::defaultFillOpacity;
         double lineWidth = PlotCanvas::defaultLineWidth;
-        // Values by X from earlier passes. The sample grid is anchored to the
-        // X axis, so panning and zooming reuse most of them.
+        // Values by original X from earlier passes. The sample grid is
+        // anchored to the X axis, so panning and zooming reuse most of them.
+        // Values do not depend on the scales, so a change of scale only
+        // stops reusing them.
         QHash<double, CachedSample> cache;
-        // Values of an equation by point, on a grid anchored to both axes.
+        // Values of an equation by original point, on a grid anchored to
+        // both axes.
         QHash<ImplicitPlotSampler::Point, CachedSample> pointCache;
         // Evaluation time of the rough pass, which the full pass continues.
         qint64 roughTimeNs = 0;
@@ -122,13 +125,22 @@ private:
     bool beginSampling(Row& row);
     void setPlotVariable(const QString& name, double value);
     void restoreGlobalY();
+    // Leaves rows without curves after a change of scale, since their
+    // geometry is in the transformed coordinates of the scales before.
+    void clearCurves();
     std::optional<CachedSample> evaluateAt(double x, std::optional<double> y = std::nullopt, bool withSizes = false);
     void noteSample(const CachedSample& sample, bool inRange);
+    // The samplers work in transformed coordinates, and expressions in
+    // original ones. These take a transformed x, or a transformed point, and
+    // evaluate at the original one. A function gives its value transformed,
+    // or NaN where the Y axis cannot show it, and an equation its values
+    // as they are.
     std::optional<double> sampleAt(double x);
 
     // The values of the comparisons of a chain.
     std::optional<ImplicitPlotSampler::Comparisons> comparisonSampleAt(double x, double y, bool withSizes);
-    const CachedSample* pointSampleAt(double x, double y, bool withSizes = false);
+    // Takes a point in original coordinates.
+    const CachedSample* pointSampleAt(double x, double y, bool inRange, bool withSizes = false);
     QSizeF graphSize() const;
     void limitEquationEvaluations();
     // What the pass of an equation, inequality or joined conditions found.
@@ -178,7 +190,9 @@ private:
     qsizetype m_rowIndex = 0;
     quint32 m_samplingPass = 0;
     bool m_roughPhase = false;
-    PlotRange m_samplingRange;
+    // The view of the pass in transformed coordinates, and its scales.
+    PlotRange m_samplingView;
+    PlotScales m_samplingScales;
     // The graph size in pixels decides where curves need more samples.
     QSizeF m_samplingSize;
     PlotSampler m_sampler;
@@ -212,6 +226,9 @@ private:
     // or unit that does not exist.
     QString m_nameError;
     bool m_hasValue = false;
+    // A value in view that the Y axis can show, which a logarithmic axis
+    // can only for values above zero.
+    bool m_hasShownValue = false;
     bool m_samplingRow = false;
 };
 

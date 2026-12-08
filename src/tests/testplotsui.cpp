@@ -6,6 +6,7 @@
 #include "core/unicodechars.h"
 #include "gui/dockappearance.h"
 #include "gui/mainwindowdocklayout.h"
+#include "gui/oklchutils.h"
 #include "gui/plotcanvas.h"
 #include "gui/plotswidget.h"
 #include "gui/themeappearance.h"
@@ -25,9 +26,11 @@
 #include <QSet>
 #include <QSignalSpy>
 #include <QToolButton>
+#include <QtMath>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 using namespace MainWindowTestHelpers;
@@ -39,15 +42,24 @@ void drainDockTestAutoreleasePool(void* pool);
 
 namespace {
 
+// Where a point in original coordinates lies on the graph, on the scales of
+// the canvas.
+QPointF plotPixel(PlotCanvas* canvas, double x, double y)
+{
+    const QRectF graph = canvas->graphRect();
+    const PlotRange view = canvas->view();
+    const PlotScales scales = canvas->scales();
+    return {graph.left() + (PlotAxis::forward(scales.x, x) - view.xMin) / view.width() * graph.width(),
+            graph.bottom() - (PlotAxis::forward(scales.y, y) - view.yMin) / view.height() * graph.height()};
+}
+
 bool plotHasCurveAt(PlotCanvas* canvas, double y)
 {
     const QRectF graph = canvas->graphRect();
     const QImage image = canvas->grab().toImage();
     const qreal scale = image.devicePixelRatio();
-    const PlotRange range = canvas->range();
-    const double fraction = (y - range.yMin) / range.height();
     const QPoint point(qRound(graph.center().x() * scale),
-                       qRound((graph.bottom() - fraction * graph.height()) * scale));
+                       qRound(plotPixel(canvas, canvas->range().xMin, y).y() * scale));
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     for (int dy = -2; dy <= 2; ++dy) {
         for (int dx = -2; dx <= 2; ++dx) {
@@ -63,11 +75,9 @@ bool plotHasCurveAt(PlotCanvas* canvas, double y)
 
 bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, double y, int style = 0)
 {
-    const QRectF graph = canvas->graphRect();
-    const PlotRange range = canvas->range();
+    const QPointF pixel = plotPixel(canvas, x, y);
     const double scale = image.devicePixelRatio();
-    const QPoint point(qRound((graph.left() + (x - range.xMin) / range.width() * graph.width()) * scale),
-                       qRound((graph.bottom() - (y - range.yMin) / range.height() * graph.height()) * scale));
+    const QPoint point(qRound(pixel.x() * scale), qRound(pixel.y() * scale));
     const QColor pen = PlotCanvas::curvePen(style, canvas->palette()).color();
     for (int dy = -2; dy <= 2; ++dy) {
         for (int dx = -3; dx <= 3; ++dx) {
@@ -85,11 +95,9 @@ bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, do
 // the fill of an area, from 0 for none to 1 for the full fill.
 double plotImageFillAt(PlotCanvas* canvas, const QImage& image, double x, double y, int dxPixels = 0)
 {
-    const QRectF graph = canvas->graphRect();
-    const PlotRange range = canvas->range();
+    const QPointF position = plotPixel(canvas, x, y);
     const double scale = image.devicePixelRatio();
-    const QPoint point(qRound((graph.left() + (x - range.xMin) / range.width() * graph.width()) * scale) + dxPixels,
-                       qRound((graph.bottom() - (y - range.yMin) / range.height() * graph.height()) * scale));
+    const QPoint point(qRound(position.x() * scale) + dxPixels, qRound(position.y() * scale));
     const QColor base = canvas->palette().color(QPalette::Base);
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     const QColor pixel = image.pixelColor(point);
@@ -105,11 +113,9 @@ double plotImageFillAt(PlotCanvas* canvas, const QImage& image, double x, double
 // The pixel of the image at a point of the plot.
 QColor plotImageColorAt(PlotCanvas* canvas, const QImage& image, double x, double y)
 {
-    const QRectF graph = canvas->graphRect();
-    const PlotRange range = canvas->range();
+    const QPointF pixel = plotPixel(canvas, x, y);
     const double scale = image.devicePixelRatio();
-    return image.pixelColor(qRound((graph.left() + (x - range.xMin) / range.width() * graph.width()) * scale),
-                            qRound((graph.bottom() - (y - range.yMin) / range.height() * graph.height()) * scale));
+    return image.pixelColor(qRound(pixel.x() * scale), qRound(pixel.y() * scale));
 }
 
 bool colorsMatch(const QColor& a, const QColor& b, int tolerance = 40)
@@ -150,10 +156,85 @@ QJsonArray plotRows(const QStringList& expressions)
     return rows;
 }
 
-QJsonObject plotView(double xMin, double xMax, double yMin, double yMax)
+QJsonObject plotView(double xMin, double xMax, double yMin, double yMax, const PlotScales& scales = {})
 {
-    return {{QStringLiteral("range"), QJsonObject{{QStringLiteral("xMin"), xMin}, {QStringLiteral("xMax"), xMax},
-                                                  {QStringLiteral("yMin"), yMin}, {QStringLiteral("yMax"), yMax}}}};
+    QJsonObject view{{QStringLiteral("range"), QJsonObject{{QStringLiteral("xMin"), xMin}, {QStringLiteral("xMax"), xMax},
+                                                           {QStringLiteral("yMin"), yMin}, {QStringLiteral("yMax"), yMax}}}};
+    if (scales.x == PlotScale::Log10)
+        view.insert(QStringLiteral("xScale"), QStringLiteral("log10"));
+    if (scales.y == PlotScale::Log10)
+        view.insert(QStringLiteral("yScale"), QStringLiteral("log10"));
+    return view;
+}
+
+// The share of points along a path where the pixel has the color. The path
+// gives points in original coordinates for t from 0 to 1.
+// A pixel across the path from the point counts too, so that a line at a
+// fraction of a pixel matches, but none along it, so that gaps still show.
+double plotImageShareAlong(PlotCanvas* canvas, const QImage& image, const std::function<QPointF(double)>& path,
+                           const QColor& color)
+{
+    int matching = 0;
+    constexpr int points = 200;
+    const double scale = image.devicePixelRatio();
+    const auto pixelAt = [&](double t) {
+        const QPointF point = path(t);
+        return plotPixel(canvas, point.x(), point.y()) * scale;
+    };
+    const QPointF direction = pixelAt(1) - pixelAt(0);
+    const double length = std::hypot(direction.x(), direction.y());
+    const QPointF normal = length > 0 ? QPointF(-direction.y(), direction.x()) / length : QPointF();
+    for (int k = 0; k < points; ++k) {
+        const QPointF pixel = pixelAt(double(k) / (points - 1));
+        bool found = false;
+        for (int offset = -1; offset <= 1 && !found; ++offset) {
+            const QPointF probe = pixel + offset * normal;
+            found = colorsMatch(image.pixelColor(qRound(probe.x()), qRound(probe.y())), color, 60);
+        }
+        matching += found;
+    }
+    return double(matching) / points;
+}
+
+// A line between two points that is straight in transformed coordinates.
+std::function<QPointF(double)> plotLine(PlotCanvas* canvas, const QPointF& from, const QPointF& to)
+{
+    const PlotScales scales = canvas->scales();
+    const QPointF a(PlotAxis::forward(scales.x, from.x()), PlotAxis::forward(scales.y, from.y()));
+    const QPointF b(PlotAxis::forward(scales.x, to.x()), PlotAxis::forward(scales.y, to.y()));
+    return [scales, a, b](double t) {
+        const QPointF point = a + t * (b - a);
+        return QPointF(PlotAxis::inverse(scales.x, point.x()), PlotAxis::inverse(scales.y, point.y()));
+    };
+}
+
+// The share of the pixels along a line of the image, from a to b in device
+// independent pixels, with the color.
+double imageShareAlongPixels(const QImage& image, const QPointF& a, const QPointF& b, const QColor& color)
+{
+    int matching = 0;
+    constexpr int points = 200;
+    const double scale = image.devicePixelRatio();
+    for (int k = 0; k < points; ++k) {
+        const QPointF point = (a + double(k) / (points - 1) * (b - a)) * scale;
+        matching += colorsMatch(image.pixelColor(qRound(point.x()), qRound(point.y())), color, 60);
+    }
+    return double(matching) / points;
+}
+
+// Whether any pixel inside the graph has the color of a curve style.
+bool plotImageHasPenColor(PlotCanvas* canvas, const QImage& image, int style = 0)
+{
+    const QRectF graph = canvas->graphRect().adjusted(2, 2, -2, -2);
+    const double scale = image.devicePixelRatio();
+    const QColor pen = PlotCanvas::curvePen(style, canvas->palette()).color();
+    for (int y = qCeil(graph.top() * scale); y < qFloor(graph.bottom() * scale); ++y) {
+        for (int x = qCeil(graph.left() * scale); x < qFloor(graph.right() * scale); ++x) {
+            if (colorsMatch(image.pixelColor(x, y), pen, 50))
+                return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -214,6 +295,13 @@ private slots:
     void plots_restore_hidden_expressions_after_relaunch();
     void plots_render_saved_erfi_at_launch();
     void plots_expression_list_grows_before_scrolling();
+    void plots_draw_functions_on_logarithmic_axes();
+    void plots_draw_relations_on_logarithmic_axes();
+    void plots_draw_logarithmic_grids();
+    void plots_navigate_logarithmic_axes();
+    void plots_switch_axis_scales_in_the_axes_dialog();
+    void plots_keep_axis_scales_after_relaunch();
+    void plots_restore_invalid_axis_scales_safely();
 
 #ifdef Q_OS_MACOS
 private:
@@ -2903,6 +2991,634 @@ void TestPlotsUi::plots_expression_list_grows_before_scrolling()
     QCOMPARE(rows.size(), 6);
     QTRY_VERIFY(scroll->viewport()->rect().contains(
         QRect(rows.last()->mapTo(scroll->viewport(), QPoint()), rows.last()->size())));
+}
+
+void TestPlotsUi::plots_draw_functions_on_logarithmic_axes()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    const PlotScales logLog{PlotScale::Log10, PlotScale::Log10};
+    const PlotScales semiLogY{PlotScale::Linear, PlotScale::Log10};
+    plots.restoreState(plotRows({QStringLiteral("x^2"), QStringLiteral("1/x")}), plotView(0.01, 100, 0.01, 100, logLog));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    QVERIFY(canvas->scales() == logLog);
+    // Each curve is a straight line in its own color.
+    const auto drawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        for (double x : {0.13, 0.3, 1.0, 3.0, 9.0}) {
+            if (!plotImageHasCurveNear(canvas, image, x, x * x, 0) || !plotImageHasCurveNear(canvas, image, x, 1 / x, 1))
+                return false;
+        }
+        return !plotImageHasCurveNear(canvas, image, 3, 1, 0) && !plotImageHasCurveNear(canvas, image, 0.3, 10, 1);
+    };
+    QTRY_VERIFY(drawn());
+    QTest::qWait(500);
+    QVERIFY(drawn());
+    QVERIFY(message->text().isEmpty());
+
+    // Values the Y axis cannot show leave no curve, with a note why.
+    plots.restoreState(plotRows({QStringLiteral("-x")}), plotView(0.01, 100, 0.01, 100, logLog));
+    QTRY_COMPARE(message->text(), QStringLiteral("The logarithmic Y axis shows only values above 0."));
+    QVERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage()));
+
+    // A curve that crosses zero shows its parts above it, each one reaching
+    // the bottom edge, with nothing between them.
+    plots.restoreState(plotRows({QStringLiteral("x^2"), QStringLiteral("sin(x)")}), plotView(-10, 10, 0.01, 100, semiLogY));
+    const auto branches = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return plotImageHasCurveNear(canvas, image, -3, 9, 0) && plotImageHasCurveNear(canvas, image, 3, 9, 0)
+            && plotImageHasCurveNear(canvas, image, -0.1, 0.01, 0) && plotImageHasCurveNear(canvas, image, 0.1, 0.01, 0)
+            && plotImageHasCurveNear(canvas, image, std::acos(-1.0) / 2, 1, 1)
+            && plotImageHasCurveNear(canvas, image, -3 * std::acos(-1.0) / 2, 1, 1);
+    };
+    QTRY_VERIFY(branches());
+    QTest::qWait(500);
+    const QImage image = canvas->grab().toImage();
+    QVERIFY(branches());
+    // Where sin(x) is negative, nothing shows: no absolute values, no line
+    // along the edge.
+    const QColor second = PlotCanvas::curvePen(1, canvas->palette()).color();
+    for (double x : {-1.6, -0.8, 3.9, 4.7})
+        QCOMPARE(plotImageShareAlong(canvas, image, plotLine(canvas, {x, 0.0105}, {x, 95}), second), 0.0);
+    QVERIFY(message->text().isEmpty());
+}
+
+void TestPlotsUi::plots_draw_relations_on_logarithmic_axes()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
+    const QString noSolution = QStringLiteral("No solution detected in the visible range.");
+    const QString belowZero = QStringLiteral("The logarithmic Y axis shows only values above 0.");
+
+    enum class Line { Solid, Dashed, Nothing };
+    struct Path {
+        std::function<QPointF(double)> points;
+        Line line;
+    };
+    struct Case {
+        QString expression;
+        PlotScales scales;
+        PlotRange range;
+        QVector<QPointF> curve;
+        QVector<QPointF> filled;
+        QVector<QPointF> empty;
+        // Paths in original coordinates, straight in transformed ones.
+        QVector<std::pair<QPointF, QPointF>> solid;
+        QVector<std::pair<QPointF, QPointF>> dashed;
+        QString message;
+        // Whether the region reaches the left and bottom edges of the view,
+        // which must draw no boundary there.
+        bool clippedAtEdges = false;
+    };
+    const PlotScales logLog{PlotScale::Log10, PlotScale::Log10};
+    const PlotScales logX{PlotScale::Log10, PlotScale::Linear};
+    const PlotScales logY{PlotScale::Linear, PlotScale::Log10};
+    const PlotRange logLogRange{0.01, 100, 0.01, 100};
+    const PlotRange logXRange{0.01, 1000, -10, 10};
+    const PlotRange logYRange{-10, 10, 0.01, 100};
+    const double root2 = std::sqrt(2.0);
+    const QVector<QPointF> square{{0.13, 0.0169}, {0.3, 0.09}, {1, 1}, {3, 9}, {7, 49}};
+    const QVector<QPointF> offSquare{{3, 1}, {0.3, 1}, {0.05, 50}};
+    const QVector<QPointF> hyperbola{{0.02, 50}, {0.1, 10}, {1, 1}, {20, 0.05}};
+    const QVector<QPointF> offHyperbola{{0.1, 0.1}, {10, 10}};
+    const QVector<QPointF> arc{{root2, root2}, {1.9, std::sqrt(4 - 3.61)}, {0.05, std::sqrt(4 - 0.0025)},
+                               {1, std::sqrt(3.0)}};
+    const std::pair<QPointF, QPointF> descending{{0.05, 20}, {20, 0.05}};
+    const QVector<Case> cases{
+        // Equations.
+        {QStringLiteral("x*y = 1"), logLog, logLogRange, hyperbola, {}, offHyperbola},
+        {QStringLiteral("x^2+y^2 = 4"), logLog, logLogRange, arc, {}, {{0.5, 0.5}, {5, 5}}},
+        {QStringLiteral("x = 0"), logX, logXRange, {}, {}, {}, {}, {}, noSolution},
+        // y = f(x) is a function, whose values the Y axis cannot show.
+        {QStringLiteral("y = 0"), logY, logYRange, {}, {}, {}, {}, {}, belowZero},
+        {QStringLiteral("x = -1"), logX, logXRange, {}, {}, {}, {}, {}, noSolution},
+        {QStringLiteral("y = -1"), logY, logYRange, {}, {}, {}, {}, {}, belowZero},
+        {QStringLiteral("0 = y + 1"), logY, logYRange, {}, {}, {}, {}, {}, noSolution},
+        {QStringLiteral("x = 1"), logLog, logLogRange, {}, {}, {{2, 1}, {0.5, 1}}, {{{1, 0.02}, {1, 50}}}},
+        {QStringLiteral("y = 1"), logLog, logLogRange, {}, {}, {{1, 2}, {1, 0.5}}, {{{0.02, 1}, {50, 1}}}},
+        // An isolated point on a sample of the grid.
+        {QStringLiteral("(x - 1)^2 + (y - 1)^2 = 0"), logLog, logLogRange, {{1, 1}}, {}, {{2, 2}, {0.5, 0.5}}},
+        // Equivalent forms draw the same curve.
+        {QStringLiteral("x^2"), logLog, logLogRange, square, {}, offSquare},
+        {QStringLiteral("y = x^2"), logLog, logLogRange, square, {}, offSquare},
+        {QStringLiteral("log10(y) = 2*log10(x)"), logLog, logLogRange, square, {}, offSquare},
+        {QStringLiteral("y = 1/x"), logLog, logLogRange, hyperbola, {}, offHyperbola},
+        {QStringLiteral("sqrt(4-x^2)"), logLog, logLogRange, arc, {}, {{0.5, 0.5}, {5, 5}}},
+        // Regions, clipped to the view without lines along its edges.
+        {QStringLiteral("x^2+y^2 < 4"), logLog, logLogRange, {}, {{0.5, 0.5}, {0.02, 1}, {1, 0.02}},
+         {{3, 3}, {0.02, 5}, {5, 0.02}}, {}, {}, {}, true},
+        {QStringLiteral("x^2+y^2 <= 4"), logLog, logLogRange, {}, {{0.5, 0.5}, {0.02, 1}, {1, 0.02}},
+         {{3, 3}, {0.02, 5}, {5, 0.02}}, {}, {}, {}, true},
+        {QStringLiteral("1 < x < 100"), logX, logXRange, {}, {{10, 3.3}, {2, 5}, {50, -7}}, {{0.5, 3.3}, {500, 3.3}}, {},
+         {{{1, -8}, {1, 8}}, {{100, -8}, {100, 8}}}},
+        {QStringLiteral("1 <= x <= 100"), logX, logXRange, {}, {{10, 3.3}, {2, 5}}, {{0.5, 3.3}, {500, 3.3}},
+         {{{1, -8}, {1, 8}}, {{100, -8}, {100, 8}}}},
+        {QStringLiteral("1 < x <= 100"), logX, logXRange, {}, {{10, 3.3}, {2, 5}}, {{0.5, 3.3}, {500, 3.3}},
+         {{{100, -8}, {100, 8}}}, {{{1, -8}, {1, 8}}}},
+        {QStringLiteral("x*y > 1"), logLog, logLogRange, {}, {{10, 10}, {0.5, 50}}, {{0.1, 0.1}, {0.02, 5}}, {},
+         {descending}},
+        {QStringLiteral("x*y >= 1"), logLog, logLogRange, {}, {{10, 10}, {0.5, 50}}, {{0.1, 0.1}, {0.02, 5}},
+         {descending}},
+        {QStringLiteral("x < 0 or x > 10"), logX, logXRange, {}, {{50, 3.3}, {500, -5}}, {{5, 3.3}, {0.05, 3.3}}, {},
+         {{{10, -8}, {10, 8}}}},
+        {QStringLiteral("x > 0 and y > 0"), logLog, logLogRange, {}, {{0.02, 0.02}, {1, 1}, {50, 50}, {0.02, 50}},
+         {}, {}, {}, {}, true},
+        {QStringLiteral("x <= 0"), logX, logXRange, {}, {}, {{1, 3.3}, {0.05, 5}}, {}, {}, noSolution},
+        {QStringLiteral("0 = 0"), logLog, logLogRange, {}, {{0.02, 0.02}, {1, 1}, {50, 50}}, {}, {}, {}, {}, true},
+        {QStringLiteral("1 = 0"), logLog, logLogRange, {}, {}, {{0.02, 0.02}, {1, 1}, {50, 50}}, {}, {}, noSolution},
+    };
+
+    for (const Case& test : cases) {
+        const char* name = qPrintable(test.expression);
+        plots.restoreState(plotRows({test.expression}),
+                           plotView(test.range.xMin, test.range.xMax, test.range.yMin, test.range.yMax, test.scales));
+        QVERIFY2(canvas->scales() == test.scales, name);
+        QString problem;
+        const auto matches = [&](const QImage& image) {
+            problem.clear();
+            for (const QPointF& point : test.curve) {
+                if (!plotImageHasCurveNear(canvas, image, point.x(), point.y()))
+                    problem = QStringLiteral("no curve at %1, %2").arg(point.x()).arg(point.y());
+            }
+            for (const QPointF& point : test.filled) {
+                if (!colorsMatch(plotImageColorAt(canvas, image, point.x(), point.y()), fill))
+                    problem = QStringLiteral("no fill at %1, %2").arg(point.x()).arg(point.y());
+            }
+            for (const QPointF& point : test.empty) {
+                if (!colorsMatch(plotImageColorAt(canvas, image, point.x(), point.y()), base))
+                    problem = QStringLiteral("not empty at %1, %2").arg(point.x()).arg(point.y());
+            }
+            for (const auto& [from, to] : test.solid) {
+                const double share = plotImageShareAlong(canvas, image, plotLine(canvas, from, to), pen);
+                if (share <= 0.9)
+                    problem = QStringLiteral("solid line from %1, %2 covers %3").arg(from.x()).arg(from.y()).arg(share);
+            }
+            for (const auto& [from, to] : test.dashed) {
+                const double share = plotImageShareAlong(canvas, image, plotLine(canvas, from, to), pen);
+                if (share < 0.3 || share > 0.8)
+                    problem = QStringLiteral("dashed line from %1, %2 covers %3").arg(from.x()).arg(from.y()).arg(share);
+            }
+            if (test.clippedAtEdges) {
+                const QRectF graph = canvas->graphRect();
+                const double left = imageShareAlongPixels(image, graph.topLeft() + QPointF(1.5, 4),
+                                                          graph.bottomLeft() + QPointF(1.5, -4), pen);
+                const double bottom = imageShareAlongPixels(image, graph.bottomLeft() + QPointF(4, -1.5),
+                                                            graph.bottomRight() + QPointF(-4, -1.5), pen);
+                if (left > 0.02 || bottom > 0.02)
+                    problem = QStringLiteral("lines along the edges: %1 %2").arg(left).arg(bottom);
+            }
+            if (message->text() != test.message)
+                problem = QStringLiteral("message: ") + message->text();
+            if (test.curve.isEmpty() && test.solid.isEmpty() && test.dashed.isEmpty() && test.clippedAtEdges == false
+                && test.filled.isEmpty() && plotImageHasPenColor(canvas, image)) {
+                problem = QStringLiteral("draws a curve");
+            }
+            return problem.isEmpty();
+        };
+        QTRY_VERIFY2(matches(canvas->grab().toImage()), qPrintable(test.expression + QStringLiteral(": ") + problem));
+        // The full pass keeps what the first one showed.
+        QTest::qWait(400);
+        QVERIFY2(matches(canvas->grab().toImage()), qPrintable(test.expression + QStringLiteral(": ") + problem));
+        Q_UNUSED(name);
+    }
+}
+
+void TestPlotsUi::plots_draw_logarithmic_grids()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(640, 420);
+    canvas.setGrid(Settings::PlotsGridCartesian);
+    // The part of the view above zero, four decades below its maximum.
+    canvas.setScales({PlotScale::Log10, PlotScale::Linear});
+    QVERIFY((canvas.range() == PlotRange{std::pow(10.0, -3), 10, -10, 10}));
+    canvas.resetView();
+    QVERIFY((canvas.range() == PlotRange{0.01, 100, -10, 10}));
+    const QColor base = canvas.palette().color(QPalette::Base);
+    const QColor text = canvas.palette().color(QPalette::Text);
+    const auto distance = [](const QColor& a, const QColor& b) {
+        return qAbs(a.red() - b.red()) + qAbs(a.green() - b.green()) + qAbs(a.blue() - b.blue());
+    };
+    // How far the pixel within a pixel of a point that differs most from
+    // the background lies toward the text color, from 0 to 1.
+    const auto lineStrength = [&](const QImage& image, double x, double y) {
+        const QPointF pixel = plotPixel(&canvas, x, y) * image.devicePixelRatio();
+        double strongest = 0;
+        for (int dx = -2; dx <= 2; ++dx) {
+            const QColor color = image.pixelColor(qRound(pixel.x()) + dx, qRound(pixel.y()));
+            strongest = qMax(strongest, double(distance(color, base)) / qMax(1, distance(text, base)));
+        }
+        return strongest;
+    };
+    const auto check = [&]() {
+        const QImage image = canvas.grab().toImage();
+        // Lines at each decade, fainter ones at 2 to 9 times each power,
+        // and none between them. Linear Y has its own lines.
+        QVERIFY(lineStrength(image, 0.1, 3.3) > 0.1);
+        QVERIFY(lineStrength(image, 1, 3.3) > 0.1);
+        const double minor = lineStrength(image, 0.3, 3.3);
+        QVERIFY(minor > 0.03 && minor < lineStrength(image, 1, 3.3));
+        QVERIFY(lineStrength(image, 0.25, 3.3) < 0.02);
+        QVERIFY(lineStrength(image, 0.25, 4) > 0.1);
+    };
+    check();
+    // The vertical axis through x = 0 has no place on a logarithmic X axis.
+    // The horizontal one stays.
+    const QColor axis = legibleForegroundForBackground(base, canvas.palette().color(QPalette::Mid), 3.0);
+    // Whether the axis color lies within a pixel of a point.
+    const auto axisNear = [&](const QImage& image, double x, double y) {
+        const QPointF pixel = plotPixel(&canvas, x, y) * image.devicePixelRatio();
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (colorsMatch(image.pixelColor(qRound(pixel.x()) + dx, qRound(pixel.y()) + dy), axis))
+                    return true;
+            }
+        }
+        return false;
+    };
+    canvas.setGrid(Settings::PlotsGridNone);
+    QImage image = canvas.grab().toImage();
+    QVERIFY(axisNear(image, 2.5, 0));
+    QVERIFY(!axisNear(image, 1, 3.3));
+    // A linear X axis with a logarithmic Y axis shows only the vertical one.
+    canvas.setScales({PlotScale::Linear, PlotScale::Log10});
+    canvas.resetView();
+    QVERIFY((canvas.range() == PlotRange{-10, 10, 0.01, 100}));
+    image = canvas.grab().toImage();
+    QVERIFY(axisNear(image, 0, 3.3));
+    QVERIFY(!axisNear(image, 2.5, 1));
+    canvas.setScales({PlotScale::Log10, PlotScale::Log10});
+    image = canvas.grab().toImage();
+    QVERIFY(!axisNear(image, 1, 3.3));
+    QVERIFY(!axisNear(image, 2.5, 1));
+
+    // The lines follow the decades after panning, zooming and resizing.
+    canvas.setScales({PlotScale::Log10, PlotScale::Linear});
+    canvas.resetView();
+    canvas.setGrid(Settings::PlotsGridCartesian);
+    QTest::keyClick(&canvas, Qt::Key_Left);
+    QTest::keyClick(&canvas, Qt::Key_Left);
+    QTest::keyClick(&canvas, Qt::Key_Plus);
+    QVERIFY(canvas.range().xMin < 0.005 && canvas.range().xMax > 1);
+    check();
+    canvas.resize(900, 300);
+    check();
+}
+
+void TestPlotsUi::plots_navigate_logarithmic_axes()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(500, 300);
+    canvas.setScales({PlotScale::Log10, PlotScale::Log10});
+    canvas.resetView();
+    QVERIFY((canvas.range() == PlotRange{0.01, 100, 0.01, 100}));
+    const auto valueAt = [&canvas](const QPointF& pixel) {
+        const QRectF graph = canvas.graphRect();
+        const PlotRange view = canvas.view();
+        return QPointF(std::pow(10.0, view.xMin + view.width() * (pixel.x() - graph.left()) / graph.width()),
+                       std::pow(10.0, view.yMin + view.height() * (graph.bottom() - pixel.y()) / graph.height()));
+    };
+    const auto scroll = [&canvas](const QPointF& position, int amount, Qt::KeyboardModifiers modifiers) {
+        QWheelEvent event(position, canvas.mapToGlobal(position), {}, {0, amount}, Qt::NoButton, modifiers,
+                          Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&canvas, &event);
+    };
+    const auto decades = [&canvas]() { return QPointF(canvas.view().width(), canvas.view().height()); };
+
+    // Zooming keeps the original coordinate under the pointer, on both axes.
+    const QPointF mouse = canvas.graphRect().topLeft() + QPointF(70, 40);
+    const QPointF before = valueAt(mouse);
+    scroll(mouse, 120, Qt::NoModifier);
+    QVERIFY(qAbs(valueAt(mouse).x() / before.x() - 1) < 1e-9);
+    QVERIFY(qAbs(valueAt(mouse).y() / before.y() - 1) < 1e-9);
+    QVERIFY(qAbs(decades().x() - 4 * 0.8) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 4 * 0.8) < 1e-12);
+    // Zooming out again returns to the same view.
+    scroll(mouse, -120, Qt::NoModifier);
+    QVERIFY(qAbs(canvas.range().xMin / 0.01 - 1) < 1e-9);
+    QVERIFY(qAbs(canvas.range().yMax / 100 - 1) < 1e-9);
+
+    // Each axis zooms on its own.
+    scroll(mouse, 240, Qt::ShiftModifier);
+    QVERIFY(qAbs(decades().x() - 4 * 0.64) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 4) < 1e-12);
+    scroll(mouse, 240, Qt::AltModifier);
+    QVERIFY(qAbs(decades().y() - 4 * 0.64) < 1e-12);
+
+    // Panning multiplies both bounds by the same factor.
+    const PlotRange start = canvas.range();
+    QTest::keyClick(&canvas, Qt::Key_Left);
+    const double factor = canvas.range().xMin / start.xMin;
+    QVERIFY(factor < 1);
+    QVERIFY(qAbs(canvas.range().xMax / start.xMax / factor - 1) < 1e-12);
+    QVERIFY(qAbs(canvas.range().xMax / canvas.range().xMin / (start.xMax / start.xMin) - 1) < 1e-12);
+    QCOMPARE(canvas.range().yMin, start.yMin);
+
+    // Zooming stops at 0.01 and 12 decades.
+    scroll(mouse, 12000, Qt::NoModifier);
+    QVERIFY(qAbs(decades().x() - 0.01) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 0.01) < 1e-12);
+    const PlotRange narrowest = canvas.view();
+    scroll(mouse, 1200, Qt::NoModifier);
+    QVERIFY(canvas.view() == narrowest);
+    scroll(mouse, -12000, Qt::NoModifier);
+    QVERIFY(qAbs(decades().x() - 12) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 12) < 1e-12);
+
+    // Panning stops at 1e100 and keeps the span.
+    for (int k = 0; k < 200; ++k)
+        QTest::keyClick(&canvas, Qt::Key_Right);
+    QCOMPARE(canvas.range().xMax, 1e100);
+    QVERIFY(qAbs(decades().x() - 12) < 1e-12);
+    for (int k = 0; k < 200; ++k)
+        QTest::keyClick(&canvas, Qt::Key_Down);
+    QVERIFY(qAbs(canvas.range().yMin / 1e-100 - 1) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 12) < 1e-12);
+    // Dragging past the limit stays there, and back moves at once.
+    const QPointF center = canvas.graphRect().center();
+    QTest::mousePress(&canvas, Qt::LeftButton, {}, center.toPoint());
+    QTest::mouseMove(&canvas, (center - QPointF(150, 0)).toPoint());
+    QCOMPARE(canvas.range().xMax, 1e100);
+    QTest::mouseMove(&canvas, (center + QPointF(50, 0)).toPoint());
+    QVERIFY(canvas.range().xMax < 1e100);
+    QTest::mouseRelease(&canvas, Qt::LeftButton, {}, (center + QPointF(50, 0)).toPoint());
+
+    // Reset View keeps the scales.
+    canvas.resetView();
+    QVERIFY((canvas.scales() == PlotScales{PlotScale::Log10, PlotScale::Log10}));
+    QVERIFY((canvas.range() == PlotRange{0.01, 100, 0.01, 100}));
+
+    // Mixed scales keep the limits of each axis.
+    canvas.setScales({PlotScale::Linear, PlotScale::Log10});
+    QVERIFY((canvas.range() == PlotRange{0.01, 100, 0.01, 100}));
+    scroll(canvas.graphRect().center(), -12000, Qt::NoModifier);
+    QCOMPARE(canvas.range().xMin, -100.0);
+    QCOMPARE(canvas.range().xMax, 100.0);
+    QVERIFY(qAbs(decades().y() - 12) < 1e-12);
+    scroll(canvas.graphRect().center(), 12000, Qt::NoModifier);
+    QVERIFY(qAbs(canvas.range().width() - 0.02) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 0.01) < 1e-12);
+
+    // A new scale keeps the other axis as it is.
+    canvas.setRange({-10, 10, 0.5, 20});
+    canvas.setScales({PlotScale::Log10, PlotScale::Log10});
+    QVERIFY(qAbs(canvas.range().xMin / 0.001 - 1) < 1e-12);
+    QCOMPARE(canvas.range().xMax, 10.0);
+    QCOMPARE(canvas.range().yMin, 0.5);
+    QCOMPARE(canvas.range().yMax, 20.0);
+    canvas.setScales({});
+    QVERIFY(qAbs(canvas.range().xMin - 0.001) < 1e-15);
+    QCOMPARE(canvas.range().xMax, 10.0);
+    // Bounds that do not suit the scales change nothing.
+    canvas.setScales({PlotScale::Log10, PlotScale::Linear});
+    const PlotRange kept = canvas.range();
+    canvas.setRange({-1, 10, -10, 10});
+    QVERIFY(canvas.range() == kept);
+    QVERIFY(!canvas.setAxes({PlotScale::Log10, PlotScale::Log10}, {1, 10, 1e-7, 1e6}));
+    QVERIFY(canvas.range() == kept);
+    QVERIFY(canvas.setAxes({PlotScale::Log10, PlotScale::Log10}, {1, 10, 1e-6, 1e6}));
+    QVERIFY((canvas.range() == PlotRange{1, 10, 1e-6, 1e6}));
+}
+
+void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
+    QVERIFY(canvas && axes);
+    QCOMPARE(axes->text(), QStringLiteral("Axes…"));
+    QPushButton* reset = nullptr;
+    for (QPushButton* button : plots.findChildren<QPushButton*>()) {
+        if (button->text() == QLatin1String("Reset View"))
+            reset = button;
+    }
+    QVERIFY(reset);
+
+    const auto withDialog = [&](const std::function<void(QDialog*)>& actions) {
+        QTimer::singleShot(0, &plots, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog]() {
+                if (dialog->isVisible())
+                    dialog->reject();
+            });
+            actions(dialog);
+        });
+        axes->click();
+    };
+    withDialog([&](QDialog* dialog) {
+        QCOMPARE(dialog->windowTitle(), QStringLiteral("Axes"));
+        auto* xScale = dialog->findChild<QComboBox*>(QStringLiteral("plotXScale"));
+        auto* yScale = dialog->findChild<QComboBox*>(QStringLiteral("plotYScale"));
+        auto* xMin = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMin"));
+        auto* xMax = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMax"));
+        auto* error = dialog->findChild<QLabel*>(QStringLiteral("plotRangeError"));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        QVERIFY(xScale && yScale && xMin && xMax && error && buttons);
+        QCOMPARE(xScale->currentData().toInt(), int(PlotScale::Linear));
+        QCOMPARE(yScale->currentData().toInt(), int(PlotScale::Linear));
+        QCOMPARE(xScale->itemText(1), QStringLiteral("Logarithmic"));
+        // A logarithmic axis shows the part of the view above zero.
+        xScale->setCurrentIndex(xScale->findData(int(PlotScale::Log10)));
+        QVERIFY(qAbs(xMin->value() - 0.001) < 1e-15);
+        QCOMPARE(xMax->value(), 10.0);
+        QCOMPARE(xMin->minimum(), 1e-100);
+        QCOMPARE(xMax->maximum(), 1e100);
+        // Bounds can be typed in scientific notation.
+        QString partial = QStringLiteral("1e");
+        int position = int(partial.size());
+        QCOMPARE(xMin->validate(partial, position), QValidator::Intermediate);
+        partial = QStringLiteral("1e-");
+        QCOMPARE(xMin->validate(partial, position), QValidator::Intermediate);
+        partial = QStringLiteral("1e-50");
+        QCOMPARE(xMin->validate(partial, position), QValidator::Acceptable);
+        partial = QStringLiteral("-1");
+        QCOMPARE(xMin->validate(partial, position), QValidator::Invalid);
+        // A step changes a logarithmic bound by a decade.
+        xMax->stepUp();
+        QCOMPARE(xMax->value(), 100.0);
+        // Bounds that do not suit the scale give a reason.
+        xMin->setValue(5);
+        xMax->setValue(5.05);
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(error->text(),
+                 QStringLiteral("On a logarithmic scale, the X maximum must be at least 1.023293 times the minimum."));
+        xMin->setValue(1e-7);
+        xMax->setValue(1e6);
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(error->text(),
+                 QStringLiteral("On a logarithmic scale, the X maximum can be at most 1e+12 times the minimum."));
+        // Back on the scale of the view, the axis shows its bounds again.
+        xScale->setCurrentIndex(xScale->findData(int(PlotScale::Linear)));
+        QCOMPARE(xMin->value(), -10.0);
+        QCOMPARE(xMax->value(), 10.0);
+        QCOMPARE(xMin->minimum(), -100.0);
+        QVERIFY(error->isHidden());
+        xScale->setCurrentIndex(xScale->findData(int(PlotScale::Log10)));
+        xMin->setValue(0.01);
+        xMax->setValue(1000);
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(dialog->result(), int(QDialog::Accepted));
+    });
+    QVERIFY((canvas->scales() == PlotScales{PlotScale::Log10, PlotScale::Linear}));
+    QVERIFY((canvas->range() == PlotRange{0.01, 1000, -10, 10}));
+    QCOMPARE(plots.viewState().value(QStringLiteral("xScale")).toString(), QStringLiteral("log10"));
+    QVERIFY(!plots.viewState().contains(QStringLiteral("yScale")));
+
+    // Reset View keeps the scales.
+    reset->click();
+    QVERIFY((canvas->scales() == PlotScales{PlotScale::Log10, PlotScale::Linear}));
+    QVERIFY((canvas->range() == PlotRange{0.01, 100, -10, 10}));
+
+    // Restore Defaults returns both axes to linear scales and default bounds.
+    withDialog([&](QDialog* dialog) {
+        auto* xScale = dialog->findChild<QComboBox*>(QStringLiteral("plotXScale"));
+        auto* yScale = dialog->findChild<QComboBox*>(QStringLiteral("plotYScale"));
+        auto* yMin = dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotYMin"));
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        QVERIFY(xScale && yScale && yMin && buttons);
+        QCOMPARE(xScale->currentData().toInt(), int(PlotScale::Log10));
+        yScale->setCurrentIndex(yScale->findData(int(PlotScale::Log10)));
+        QCOMPARE(yMin->minimum(), 1e-100);
+        buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+        QCOMPARE(xScale->currentData().toInt(), int(PlotScale::Linear));
+        QCOMPARE(yScale->currentData().toInt(), int(PlotScale::Linear));
+        QCOMPARE(yMin->value(), -10.0);
+        QCOMPARE(yMin->minimum(), -100.0);
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(dialog->result(), int(QDialog::Accepted));
+    });
+    QVERIFY(canvas->scales() == PlotScales{});
+    QVERIFY(canvas->range() == PlotRange{});
+    QVERIFY(plots.viewState().isEmpty());
+}
+
+void TestPlotsUi::plots_keep_axis_scales_after_relaunch()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const auto showPlots = [](MainWindow& window) {
+        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
+    };
+
+    {
+        MainWindow window(false);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(showPlots(window));
+        auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+        QVERIFY(dock);
+        auto* canvas = dock->findChild<PlotCanvas*>();
+        auto* expression = dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+        QVERIFY(canvas && expression);
+        expression->setText(QStringLiteral("x^2"));
+        canvas->setScales({PlotScale::Linear, PlotScale::Log10});
+        canvas->setRange({-5, 5, 1e-3, 1e5});
+        QTest::keyClick(canvas, Qt::Key_Plus);
+        const QJsonObject view = window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject();
+        QCOMPARE(view.value(QStringLiteral("yScale")).toString(), QStringLiteral("log10"));
+        QVERIFY(!view.contains(QStringLiteral("xScale")));
+        window.persistSessionAndSettingsForShutdown();
+    }
+
+    guard.settings->load();
+    MainWindow restored;
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(showPlots(restored));
+    auto* dock = restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    auto* canvas = dock->findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    QTRY_COMPARE(dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"))->text(), QStringLiteral("x^2"));
+    QVERIFY((canvas->scales() == PlotScales{PlotScale::Linear, PlotScale::Log10}));
+    // The key zoomed into 6.4 of the 8 decades, around their middle.
+    QCOMPARE(canvas->range().xMin, -4.0);
+    QVERIFY(qAbs(canvas->range().yMin / std::pow(10.0, -2.2) - 1) < 1e-12);
+    QVERIFY(qAbs(canvas->range().yMax / std::pow(10.0, 4.2) - 1) < 1e-12);
+    QTest::keyClick(canvas, Qt::Key_Minus);
+    QVERIFY(qAbs(canvas->range().yMin / 1e-3 - 1) < 1e-12);
+    QVERIFY(qAbs(canvas->range().yMax / 1e5 - 1) < 1e-12);
+    QTRY_VERIFY(plotHasCurveNear(canvas, 3, 9));
+}
+
+void TestPlotsUi::plots_restore_invalid_axis_scales_safely()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(500, 300);
+    const auto restore = [&canvas](const QJsonObject& state) {
+        canvas.restoreViewState(state);
+        const PlotRange range = canvas.range();
+        return std::make_pair(canvas.scales(), range);
+    };
+    const auto range = [](double xMin, double xMax, double yMin, double yMax) {
+        return QJsonObject{{QStringLiteral("xMin"), xMin}, {QStringLiteral("xMax"), xMax},
+                           {QStringLiteral("yMin"), yMin}, {QStringLiteral("yMax"), yMax}};
+    };
+    // Unknown scales are linear.
+    auto [scales, bounds] = restore({{QStringLiteral("xScale"), QStringLiteral("log2")},
+                                     {QStringLiteral("yScale"), 3}});
+    QVERIFY(scales == PlotScales{});
+    QVERIFY(bounds == PlotRange{});
+    // A logarithmic scale without a range shows its default bounds.
+    std::tie(scales, bounds) = restore({{QStringLiteral("xScale"), QStringLiteral("log10")}});
+    QVERIFY((scales == PlotScales{PlotScale::Log10, PlotScale::Linear}));
+    QVERIFY((bounds == PlotRange{0.01, 100, -10, 10}));
+    // Bounds that do not suit the scale give the part above zero, or the
+    // default bounds.
+    std::tie(scales, bounds) = restore({{QStringLiteral("xScale"), QStringLiteral("log10")},
+                                        {QStringLiteral("yScale"), QStringLiteral("log10")},
+                                        {QStringLiteral("range"), range(-5, 10, -10, -1)}});
+    QVERIFY((scales == PlotScales{PlotScale::Log10, PlotScale::Log10}));
+    QVERIFY(qAbs(bounds.xMin / 1e-3 - 1) < 1e-12);
+    QCOMPARE(bounds.xMax, 10.0);
+    QVERIFY((PlotAxis::Bounds{bounds.yMin, bounds.yMax} == PlotAxis::Bounds{0.01, 100}));
+    // Bounds past the limits come back within them.
+    std::tie(scales, bounds) = restore({{QStringLiteral("yScale"), QStringLiteral("log10")},
+                                        {QStringLiteral("range"), range(-10, 10, 1e-130, 1e-125)}});
+    QCOMPARE(bounds.yMin, 1e-100);
+    QVERIFY(qAbs(bounds.yMax / 1e-95 - 1) < 1e-12);
+    std::tie(scales, bounds) = restore({{QStringLiteral("yScale"), QStringLiteral("log10")},
+                                        {QStringLiteral("range"), range(-10, 10, 1e-20, 1e20)}});
+    QVERIFY(qAbs(std::log10(bounds.yMax) - std::log10(bounds.yMin) - 12) < 1e-9);
+    // The saved state round-trips.
+    canvas.setScales({PlotScale::Log10, PlotScale::Log10});
+    canvas.setRange({3e-7, 2e4, 0.5, 70});
+    const QJsonObject saved = canvas.viewState();
+    canvas.restoreViewState({});
+    QVERIFY(canvas.scales() == PlotScales{});
+    canvas.restoreViewState(saved);
+    QVERIFY((canvas.scales() == PlotScales{PlotScale::Log10, PlotScale::Log10}));
+    QVERIFY(qAbs(canvas.range().xMin / 3e-7 - 1) < 1e-14);
+    QVERIFY(qAbs(canvas.range().yMax / 70 - 1) < 1e-14);
 }
 
 int main(int argc, char** argv)
