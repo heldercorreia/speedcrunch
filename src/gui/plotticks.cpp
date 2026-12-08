@@ -97,12 +97,25 @@ QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, dou
         return {};
     const double pxPerDecade = lengthPx / span;
     if (span < 1) {
-        // Within a decade, the scale is close to linear.
+        // Within a decade, the scale is close to linear. Steps that would
+        // leave a single label, or two labels too close to show both, get
+        // smaller, so that the axis shows a scale.
         const double low = PlotAxis::inverse(PlotScale::Log10, minimum);
         const double high = PlotAxis::inverse(PlotScale::Log10, maximum);
-        QList<PlotTick> result = linear(low, high, qMax(2, int(lengthPx / labelPx)));
-        for (PlotTick& tick : result)
-            tick.position = PlotAxis::forward(PlotScale::Log10, tick.value);
+        const int count = qMax(2, int(lengthPx / labelPx));
+        const double neededPx = qMin(labelPx, lengthPx / 2);
+        QList<PlotTick> result;
+        for (int steps = count; steps <= count + 8; ++steps) {
+            QList<PlotTick> ticks = linear(low, high, steps);
+            for (PlotTick& tick : ticks)
+                tick.position = PlotAxis::forward(PlotScale::Log10, tick.value);
+            const bool spread = ticks.size() >= 2
+                && (ticks.constLast().position - ticks.constFirst().position) * pxPerDecade >= neededPx;
+            if (spread || result.size() < 2)
+                result = std::move(ticks);
+            if (spread)
+                break;
+        }
         return result;
     }
 

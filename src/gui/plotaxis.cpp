@@ -140,8 +140,14 @@ PlotRange forward(const PlotScales& scales, const PlotRange& range)
 
 PlotRange inverse(const PlotScales& scales, const PlotRange& range)
 {
-    return {inverse(scales.x, range.xMin), inverse(scales.x, range.xMax), inverse(scales.y, range.yMin),
-            inverse(scales.y, range.yMax)};
+    // A power of ten at a limit can round past it, which would make the
+    // bounds of a valid view invalid.
+    const auto original = [](PlotScale scale, double value) {
+        const Limits& limits = PlotAxis::limits(scale);
+        return qBound(limits.lowestCoordinate, inverse(scale, value), limits.highestCoordinate);
+    };
+    return {original(scales.x, range.xMin), original(scales.x, range.xMax), original(scales.y, range.yMin),
+            original(scales.y, range.yMax)};
 }
 
 PlotRange defaultRange(const PlotScales& scales)

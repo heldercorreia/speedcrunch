@@ -1440,8 +1440,11 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
     const QString error = m_evaluator->error();
     if (error.isEmpty()) {
         const double value = PlotSampler::valueOf(result);
-        if (!std::isnan(value))
-            return CachedSample{value, {}, m_samplingPass};
+        if (!std::isnan(value)) {
+            CachedSample sample{value, {}, m_samplingPass};
+            sample.belowDoubleRange = value == 0 && !std::signbit(value) && result.numericValue().real.isPositive();
+            return sample;
+        }
     }
     return CachedSample{std::numeric_limits<double>::quiet_NaN(), error, m_samplingPass};
 }
@@ -1454,9 +1457,12 @@ void PlotsWidget::noteSample(const CachedSample& sample, bool inRange)
         m_nameError = QTextDocumentFragment::fromHtml(sample.error).toPlainText();
     if (std::isfinite(sample.y)) {
         m_hasValue = m_hasValue || inRange;
-        // An equation gives F, and every point of its grid is in view.
-        if (inRange && (m_implicitRow || PlotAxis::representable(m_samplingScales.y, sample.y)))
+        // An equation gives F, and every point of its grid is in view. A
+        // value too small for a double is still above zero.
+        if (inRange && (m_implicitRow || sample.belowDoubleRange
+                        || PlotAxis::representable(m_samplingScales.y, sample.y))) {
             m_hasShownValue = true;
+        }
     } else if (inRange && m_sampleError.isEmpty() && !sample.error.isEmpty())
         m_sampleError = QTextDocumentFragment::fromHtml(sample.error).toPlainText();
 }
@@ -1481,6 +1487,8 @@ std::optional<double> PlotsWidget::sampleAt(double position)
         sample->pass = m_samplingPass;
     }
     noteSample(*sample, position >= m_samplingView.xMin && position <= m_samplingView.xMax);
+    if (sample->belowDoubleRange && m_samplingScales.y == PlotScale::Log10)
+        return -std::numeric_limits<double>::infinity();
     return PlotAxis::forward(m_samplingScales.y, sample->y);
 }
 

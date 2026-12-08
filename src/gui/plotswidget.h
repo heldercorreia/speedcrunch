@@ -68,6 +68,9 @@ private:
         // For a relation, the size of the larger operand of each comparison,
         // where the sampler asked for it.
         QVector<double> sizes;
+        // A function value above zero too small for a double, which y gives
+        // as zero. A logarithmic Y axis places it far below its view.
+        bool belowDoubleRange = false;
     };
 
     struct Row {

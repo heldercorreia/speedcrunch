@@ -571,6 +571,10 @@ private slots:
     void logarithmic_axes_data();
     void logarithmic_axes();
     void logarithmic_axes_spread_samples_over_decades();
+    void logarithmic_axes_break_at_discontinuities_data();
+    void logarithmic_axes_break_at_discontinuities();
+    void logarithmic_axes_reach_the_coordinate_limits_data();
+    void logarithmic_axes_reach_the_coordinate_limits();
 };
 
 void TestPlotSampler::listed_curves()
@@ -918,6 +922,133 @@ void TestPlotSampler::logarithmic_axes_spread_samples_over_decades()
     }
     const auto [fewest, most] = std::minmax_element(perDecade.cbegin(), perDecade.cend());
     QVERIFY2(*fewest >= 64 && *most <= *fewest + 2, qPrintable(QString::number(*fewest)));
+}
+
+void TestPlotSampler::logarithmic_axes_break_at_discontinuities_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<bool>("xLog");
+    QTest::addColumn<double>("xMin");
+    QTest::addColumn<double>("xMax");
+    // Where the curve must not join: poles, places without a value, and
+    // places where the value reaches or crosses zero.
+    QTest::addColumn<QVector<double>>("breaks");
+    const auto row = [](const char* expression, bool xLog, double xMin, double xMax, const QVector<double>& breaks) {
+        QTest::addRow("%s, %s X", expression, xLog ? "log" : "linear")
+            << QString::fromUtf8(expression) << xLog << xMin << xMax << breaks;
+    };
+    const auto halfPeriods = [](double offset, double from, double to) {
+        QVector<double> points;
+        for (double k = std::ceil((from - offset) / (pi / 2)); offset + k * pi / 2 <= to; ++k)
+            points.append(offset + k * pi / 2);
+        return points;
+    };
+    for (bool xLog : {false, true}) {
+        const double low = xLog ? 0.1 : -10;
+        const double high = 10;
+        row("1 / (x - 1)", xLog, low, high, {1});
+        // tan(x) has a pole at each odd multiple of pi / 2 and crosses zero
+        // at each multiple of pi.
+        row("tan(x)", xLog, low, high, halfPeriods(0, low, high));
+        row("sin(x)", xLog, low, high, multiples(pi, 0, low, high));
+        row("abs(x - 1)", xLog, low, high, {1});
+        row("(x - 1)^2", xLog, low, high, {1});
+        row("ln(x)", xLog, low, high, {0, 1});
+    }
+}
+
+void TestPlotSampler::logarithmic_axes_break_at_discontinuities()
+{
+    QFETCH(QString, expression);
+    QFETCH(bool, xLog);
+    QFETCH(double, xMin);
+    QFETCH(double, xMax);
+    QFETCH(QVector<double>, breaks);
+    const PlotScales scales{xLog ? PlotScale::Log10 : PlotScale::Linear, PlotScale::Log10};
+    const PlotRange view = PlotAxis::forward(scales, {xMin, xMax, 0.01, 100});
+    const PlotSampler::Viewport viewport{view.xMin, view.xMax, view.yMin, view.yMax, 640, 400};
+    PlotEvaluation evaluation(expression);
+    const SampleResult result = sample(viewport, [&](double x) {
+        return std::optional<double>(PlotAxis::forward(scales.y, evaluation(PlotAxis::inverse(scales.x, x))));
+    });
+    QVERIFY(result.evaluations <= PlotSampler::maxEvaluations(result.gridIntervals));
+    QVector<double> positions;
+    for (double point : std::as_const(breaks)) {
+        const double position = PlotAxis::forward(scales.x, point);
+        if (std::isfinite(position))
+            positions.append(position);
+    }
+    const auto outside = [&](double y) { return y < view.yMin || y > view.yMax; };
+    const QVector<QPointF>& samples = result.samples;
+    int runs = 0;
+    for (qsizetype i = 0; i < samples.size(); ++i) {
+        const QPointF& point = samples.at(i);
+        if (!std::isfinite(point.y()))
+            continue;
+        const bool first = i == 0 || !std::isfinite(samples.at(i - 1).y());
+        const bool last = i + 1 == samples.size() || !std::isfinite(samples.at(i + 1).y());
+        runs += first;
+        // A curve that ends inside the chart, at a pole, at the end of its
+        // values or at zero, runs past the top or the bottom first.
+        if ((first && point.x() > view.xMin) || (last && point.x() < view.xMax)) {
+            QVERIFY2(outside(point.y()),
+                     qPrintable(QStringLiteral("ends in view at %1, %2").arg(point.x()).arg(point.y())));
+        }
+        if (last)
+            continue;
+        // No line that shows crosses a break.
+        const QPointF& next = samples.at(i + 1);
+        for (double position : std::as_const(positions)) {
+            if (point.x() < position && position < next.x()) {
+                const bool hidden = (point.y() < view.yMin && next.y() < view.yMin)
+                    || (point.y() > view.yMax && next.y() > view.yMax);
+                QVERIFY2(hidden, qPrintable(QStringLiteral("joins across %1").arg(position)));
+            }
+        }
+    }
+    QVERIFY(runs >= 1);
+}
+
+void TestPlotSampler::logarithmic_axes_reach_the_coordinate_limits_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<double>("xMin");
+    QTest::addColumn<double>("yMin");
+    QTest::addColumn<double>("slope");
+    // Four decades from each coordinate limit, with the values in view.
+    QTest::newRow("x / 1e-100") << QStringLiteral("x / 1e-100") << 1e-100 << 1.0 << 1.0;
+    QTest::newRow("x / 1e100") << QStringLiteral("x / 1e100") << 1e96 << 1e-4 << 1.0;
+    QTest::newRow("x near 1e-100") << QStringLiteral("x") << 1e-100 << 1e-100 << 1.0;
+    QTest::newRow("x near 1e100") << QStringLiteral("x") << 1e96 << 1e96 << 1.0;
+    QTest::newRow("1 / x near 1e-100") << QStringLiteral("1 / x") << 1e-100 << 1e96 << -1.0;
+    QTest::newRow("1 / x near 1e100") << QStringLiteral("1 / x") << 1e96 << 1e-100 << -1.0;
+}
+
+void TestPlotSampler::logarithmic_axes_reach_the_coordinate_limits()
+{
+    QFETCH(QString, expression);
+    QFETCH(double, xMin);
+    QFETCH(double, yMin);
+    QFETCH(double, slope);
+    const PlotScales scales{PlotScale::Log10, PlotScale::Log10};
+    const PlotRange view = PlotAxis::forward(scales, {xMin, xMin * 1e4, yMin, yMin * 1e4});
+    const PlotSampler::Viewport viewport{view.xMin, view.xMax, view.yMin, view.yMax, 640, 400};
+    PlotEvaluation evaluation(expression);
+    const SampleResult result = sample(viewport, [&](double x) {
+        return std::optional<double>(PlotAxis::forward(scales.y, evaluation(PlotAxis::inverse(scales.x, x))));
+    });
+    // One straight line across the whole view, which it crosses from one
+    // corner to the other.
+    QVERIFY(!result.samples.isEmpty());
+    int inView = 0;
+    for (const QPointF& point : std::as_const(result.samples)) {
+        QVERIFY2(std::isfinite(point.y()), qPrintable(QString::number(point.x(), 'g', 17)));
+        const double expected = slope > 0 ? view.yMin + (point.x() - view.xMin) : view.yMax - (point.x() - view.xMin);
+        QVERIFY2(qAbs(point.y() - expected) < 1e-9,
+                 qPrintable(QStringLiteral("%1, %2").arg(point.x(), 0, 'g', 17).arg(point.y(), 0, 'g', 17)));
+        inView += point.x() >= view.xMin && point.x() <= view.xMax;
+    }
+    QVERIFY(inView >= PlotSampler::minGridIntervals);
 }
 
 int main(int argc, char** argv)

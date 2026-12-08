@@ -302,6 +302,12 @@ private slots:
     void plots_switch_axis_scales_in_the_axes_dialog();
     void plots_keep_axis_scales_after_relaunch();
     void plots_restore_invalid_axis_scales_safely();
+    void plots_keep_the_view_when_axes_are_accepted_unchanged();
+    void plots_lay_out_axis_labels_without_overlaps();
+    void plots_draw_geometry_near_the_coordinate_limits();
+    void plots_explain_only_values_a_logarithmic_axis_cannot_show();
+    void plots_change_one_axis_scale_at_a_time();
+    void plots_draw_cartesian_grids_on_every_scale();
 
 #ifdef Q_OS_MACOS
 private:
@@ -3619,6 +3625,487 @@ void TestPlotsUi::plots_restore_invalid_axis_scales_safely()
     QVERIFY((canvas.scales() == PlotScales{PlotScale::Log10, PlotScale::Log10}));
     QVERIFY(qAbs(canvas.range().xMin / 3e-7 - 1) < 1e-14);
     QVERIFY(qAbs(canvas.range().yMax / 70 - 1) < 1e-14);
+}
+
+void TestPlotsUi::plots_keep_the_view_when_axes_are_accepted_unchanged()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
+    QVERIFY(canvas && axes);
+    const auto scroll = [canvas](int amount, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        // Off center, so that the bounds are not round numbers.
+        const QPointF position = canvas->graphRect().topLeft() + QPointF(83.37, 61.21);
+        QWheelEvent event(position, canvas->mapToGlobal(position), {}, {0, amount}, Qt::NoButton, modifiers,
+                          Qt::NoScrollPhase, false);
+        QApplication::sendEvent(canvas, &event);
+    };
+    const auto acceptDialog = [&](const std::function<void(QDialog*)>& edit = {}) {
+        QTimer::singleShot(0, &plots, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog]() {
+                if (dialog->isVisible())
+                    dialog->reject();
+            });
+            if (edit) {
+                edit(dialog);
+            } else {
+                // The fields show every digit of the bounds.
+                const PlotRange range = canvas->range();
+                const double bounds[] = {range.xMin, range.xMax, range.yMin, range.yMax};
+                const char* names[] = {"plotXMin", "plotXMax", "plotYMin", "plotYMax"};
+                for (int k = 0; k < 4; ++k) {
+                    auto* field = dialog->findChild<QDoubleSpinBox*>(QLatin1String(names[k]));
+                    field->interpretText();
+                    QVERIFY2(field->value() == bounds[k],
+                             qPrintable(field->text() + QStringLiteral(" for ") + QString::number(bounds[k], 'g', 17)));
+                    QCOMPARE(field->valueFromText(field->text()), bounds[k]);
+                }
+            }
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(dialog->result(), int(QDialog::Accepted));
+        });
+        axes->click();
+    };
+    struct View {
+        const char* name;
+        std::function<void()> reach;
+    };
+    const PlotScales logLog{PlotScale::Log10, PlotScale::Log10};
+    const QVector<View> views{
+        {"narrowest logarithmic", [&]() {
+             canvas->setScales(logLog);
+             canvas->resetView();
+             scroll(12000);
+         }},
+        {"widest logarithmic", [&]() { scroll(-12000); }},
+        {"near 1e-100", [&]() {
+             QVERIFY(canvas->setAxes(logLog, {1e-100, 1e-96, 1e-100, 1e-91}));
+             scroll(120);
+             QTest::keyClick(canvas, Qt::Key_Left);
+             QTest::keyClick(canvas, Qt::Key_Down);
+         }},
+        {"near 1e100", [&]() {
+             QVERIFY(canvas->setAxes(logLog, {1e96, 1e100, 1e91, 1e100}));
+             scroll(120);
+             QTest::keyClick(canvas, Qt::Key_Right);
+             QTest::keyClick(canvas, Qt::Key_Up);
+         }},
+        {"narrowest near 1e100", [&]() { scroll(12000); }},
+        {"linear X, logarithmic Y", [&]() {
+             canvas->setScales({PlotScale::Linear, PlotScale::Log10});
+             QVERIFY(canvas->setAxes({PlotScale::Linear, PlotScale::Log10}, {-3.3, 7.1, 2e-5, 3e3}));
+             scroll(240);
+         }},
+        {"logarithmic X, linear Y", [&]() {
+             QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Linear}, {3e-7, 2e2, -0.0123, 0.0177}));
+             scroll(360);
+         }},
+        {"linear at the limits", [&]() {
+             QVERIFY(canvas->setAxes({}, {-100, 100, -0.01, 0.01}));
+             scroll(-120, Qt::ShiftModifier);
+         }},
+    };
+    for (const View& view : views) {
+        view.reach();
+        const PlotScales scales = canvas->scales();
+        const PlotRange before = canvas->view();
+        QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
+        acceptDialog();
+        QVERIFY2(canvas->scales() == scales, view.name);
+        QVERIFY2(canvas->view() == before,
+                 qPrintable(QStringLiteral("%1: %2 %3 -> %4 %5").arg(QLatin1String(view.name))
+                                .arg(before.xMin, 0, 'g', 17).arg(before.yMax, 0, 'g', 17)
+                                .arg(canvas->view().xMin, 0, 'g', 17).arg(canvas->view().yMax, 0, 'g', 17)));
+        QVERIFY2(changes.isEmpty(), view.name);
+    }
+
+    // Bounds typed close to a span limit come within it.
+    canvas->setScales(logLog);
+    acceptDialog([](QDialog* dialog) {
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMin"))->setValue(0.988553);
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMax"))->setValue(1.011579);
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotYMin"))->setValue(1e-6);
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotYMax"))->setValue(1e6);
+    });
+    QVERIFY(qAbs(canvas->view().width() - 0.01) < 1e-15);
+    QVERIFY(canvas->view().width() >= 0.01 * (1 - 1e-12));
+    QVERIFY(qAbs((canvas->view().xMin + canvas->view().xMax) / 2 - std::log10(std::sqrt(0.988553 * 1.011579))) < 1e-12);
+    QCOMPARE(canvas->view().yMin, -6.0);
+    QCOMPARE(canvas->view().yMax, 6.0);
+    // The bounds shown then stay valid.
+    const PlotRange shown = canvas->range();
+    QCOMPARE(PlotAxis::checkBounds(PlotScale::Log10, shown.xMin, shown.xMax), PlotAxis::BoundsError::None);
+    // At the highest coordinate.
+    acceptDialog([](QDialog* dialog) {
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMin"))->setValue(1e88);
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMax"))->setValue(1e100);
+    });
+    QCOMPARE(canvas->view().xMax, 100.0);
+    QCOMPARE(canvas->view().xMin, 88.0);
+    QCOMPARE(canvas->range().xMax, 1e100);
+}
+
+void TestPlotsUi::plots_lay_out_axis_labels_without_overlaps()
+{
+    PlotCanvas canvas(nullptr);
+    const QVector<QSize> sizes{{170, 620}, {160, 140}, {240, 900}, {900, 180}, {520, 400}};
+    // Views of a logarithmic axis: decades shown, from the lowest
+    // coordinate, the middle and the highest coordinate.
+    const QVector<double> spans{0.01, 0.05, 0.3, 0.9, 1.5, 4, 8, 12};
+    QString problem;
+    const auto check = [&](const QString& name) {
+        const QList<PlotCanvas::AxisLabel> labels = canvas.axisLabels();
+        const QRectF bounds = canvas.rect();
+        for (Qt::Orientation axis : {Qt::Horizontal, Qt::Vertical}) {
+            QList<PlotCanvas::AxisLabel> ofAxis;
+            for (const PlotCanvas::AxisLabel& label : labels) {
+                if (label.axis == axis)
+                    ofAxis.append(label);
+            }
+            const bool logarithmic = (axis == Qt::Horizontal ? canvas.scales().x : canvas.scales().y) == PlotScale::Log10;
+            const QString where = name + (axis == Qt::Horizontal ? QStringLiteral(" X") : QStringLiteral(" Y"));
+            // A short axis can have room for one label only.
+            const double length = axis == Qt::Horizontal ? canvas.graphRect().width() : canvas.graphRect().height();
+            if (logarithmic && ofAxis.size() < (length >= 150 ? 2 : 1))
+                problem = where + QStringLiteral(": %1 labels").arg(ofAxis.size());
+            QSet<QString> texts;
+            for (qsizetype i = 0; i < ofAxis.size(); ++i) {
+                const PlotCanvas::AxisLabel& label = ofAxis.at(i);
+                if (texts.contains(label.text))
+                    problem = where + QStringLiteral(": twice ") + label.text;
+                texts.insert(label.text);
+                if (label.rect.left() < 0 || label.rect.right() > bounds.right() + 1)
+                    problem = where + QStringLiteral(": outside ") + label.text;
+                if (logarithmic && (label.text.startsWith(QLatin1Char('-')) || label.text == QLatin1String("0")))
+                    problem = where + QStringLiteral(": not above zero ") + label.text;
+                for (qsizetype j = i + 1; j < ofAxis.size(); ++j) {
+                    if (label.rect.intersects(ofAxis.at(j).rect))
+                        problem = where + QStringLiteral(": ") + label.text + QStringLiteral(" overlaps ")
+                            + ofAxis.at(j).text;
+                }
+            }
+        }
+        return problem.isEmpty();
+    };
+    for (const QSize& size : sizes) {
+        canvas.resize(size);
+        for (const PlotScales& scales : {PlotScales{}, PlotScales{PlotScale::Log10, PlotScale::Linear},
+                                         PlotScales{PlotScale::Linear, PlotScale::Log10},
+                                         PlotScales{PlotScale::Log10, PlotScale::Log10}}) {
+            canvas.setScales(scales);
+            canvas.resetView();
+            QVERIFY2(check(QStringLiteral("%1x%2 default").arg(size.width()).arg(size.height())), qPrintable(problem));
+            for (double span : spans) {
+                for (double start : {-100.0, -span / 2, 100 - span, 37.3}) {
+                    PlotRange view = PlotAxis::forward(scales, canvas.range());
+                    const auto place = [&](PlotScale scale, double& minimum, double& maximum) {
+                        if (scale == PlotScale::Log10) {
+                            minimum = start;
+                            maximum = start + span;
+                        }
+                    };
+                    place(scales.x, view.xMin, view.xMax);
+                    place(scales.y, view.yMin, view.yMax);
+                    QVERIFY(canvas.setAxes(scales, PlotAxis::inverse(scales, view)));
+                    const QString name = QStringLiteral("%1x%2, %3 decades from %4")
+                                             .arg(size.width()).arg(size.height()).arg(span).arg(start);
+                    QVERIFY2(check(name), qPrintable(problem));
+                }
+            }
+        }
+    }
+}
+
+void TestPlotsUi::plots_draw_geometry_near_the_coordinate_limits()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
+    const PlotScales logLog{PlotScale::Log10, PlotScale::Log10};
+    const PlotScales logX{PlotScale::Log10, PlotScale::Linear};
+    const PlotRange low{1e-100, 1e-96, 1e-100, 1e-96};
+    const PlotRange high{1e96, 1e100, 1e96, 1e100};
+
+    struct Case {
+        QString expression;
+        PlotScales scales;
+        PlotRange range;
+        QVector<QPointF> curve;
+        QVector<QPointF> filled;
+        QVector<QPointF> empty;
+        QVector<std::pair<QPointF, QPointF>> solid;
+        QVector<std::pair<QPointF, QPointF>> dashed;
+    };
+    const QVector<Case> cases{
+        {QStringLiteral("x / 1e-100"), logLog, {1e-100, 1e-96, 1, 1e4}, {{2e-100, 2}, {1e-98, 100}, {5e-97, 5000}},
+         {}, {{1e-98, 10}, {1e-98, 1000}}},
+        {QStringLiteral("x / 1e100"), logLog, {1e96, 1e100, 1e-4, 1}, {{2e96, 2e-4}, {1e98, 0.01}, {5e99, 0.5}},
+         {}, {{1e98, 0.1}, {1e98, 0.001}}},
+        {QStringLiteral("y = x"), logLog, low, {{2e-100, 2e-100}, {1e-98, 1e-98}, {5e-97, 5e-97}}, {},
+         {{1e-98, 1e-97}, {1e-97, 1e-98}}},
+        {QStringLiteral("y = x"), logLog, high, {{2e96, 2e96}, {1e98, 1e98}, {5e99, 5e99}}, {},
+         {{1e98, 1e97}, {1e97, 1e98}}},
+        {QStringLiteral("x - y = 0"), logLog, low, {{2e-100, 2e-100}, {1e-98, 1e-98}, {5e-97, 5e-97}}, {},
+         {{1e-98, 1e-97}}},
+        {QStringLiteral("x - y = 0"), logLog, high, {{2e96, 2e96}, {1e98, 1e98}, {5e99, 5e99}}, {}, {{1e98, 1e97}}},
+        {QStringLiteral("x * y = 1"), logLog, {1e-100, 1e-96, 1e96, 1e100},
+         {{2e-100, 5e99}, {1e-98, 1e98}, {5e-97, 2e96}}, {}, {{1e-98, 1e97}, {1e-97, 1e98}}},
+        {QStringLiteral("x * y = 1"), logLog, {1e96, 1e100, 1e-100, 1e-96},
+         {{2e96, 5e-97}, {1e98, 1e-98}, {5e99, 2e-100}}, {}, {{1e98, 1e-97}}},
+        {QStringLiteral("1e-99 < x < 1e-98"), logX, {1e-100, 1e-96, -10, 10}, {}, {{3e-99, 3.3}, {6e-99, -5}},
+         {{3e-100, 3.3}, {3e-98, 3.3}}, {}, {{{1e-99, -8}, {1e-99, 8}}, {{1e-98, -8}, {1e-98, 8}}}},
+        {QStringLiteral("1e98 < x < 1e99"), logX, {1e96, 1e100, -10, 10}, {}, {{3e98, 3.3}, {6e98, -5}},
+         {{3e97, 3.3}, {3e99, 3.3}}, {}, {{{1e98, -8}, {1e98, 8}}, {{1e99, -8}, {1e99, 8}}}},
+        {QStringLiteral("1e98 <= x <= 1e99"), logX, {1e96, 1e100, -10, 10}, {}, {{3e98, 3.3}}, {{3e99, 3.3}},
+         {{{1e98, -8}, {1e98, 8}}, {{1e99, -8}, {1e99, 8}}}},
+    };
+    QString problem;
+    const auto matches = [&](const Case& test) {
+        const QImage image = canvas->grab().toImage();
+        problem.clear();
+        for (const QPointF& point : test.curve) {
+            if (!plotImageHasCurveNear(canvas, image, point.x(), point.y()))
+                problem = QStringLiteral("no curve at %1, %2").arg(point.x()).arg(point.y());
+        }
+        for (const QPointF& point : test.filled) {
+            if (!colorsMatch(plotImageColorAt(canvas, image, point.x(), point.y()), fill))
+                problem = QStringLiteral("no fill at %1, %2").arg(point.x()).arg(point.y());
+        }
+        for (const QPointF& point : test.empty) {
+            if (!colorsMatch(plotImageColorAt(canvas, image, point.x(), point.y()), base))
+                problem = QStringLiteral("not empty at %1, %2").arg(point.x()).arg(point.y());
+        }
+        for (const auto& [from, to] : test.solid) {
+            const double share = plotImageShareAlong(canvas, image, plotLine(canvas, from, to), pen);
+            if (share <= 0.9)
+                problem = QStringLiteral("solid line at %1 covers %2").arg(from.x()).arg(share);
+        }
+        for (const auto& [from, to] : test.dashed) {
+            const double share = plotImageShareAlong(canvas, image, plotLine(canvas, from, to), pen);
+            if (share < 0.3 || share > 0.8)
+                problem = QStringLiteral("dashed line at %1 covers %2").arg(from.x()).arg(share);
+        }
+        if (!message->text().isEmpty())
+            problem = QStringLiteral("message: ") + message->text();
+        return problem.isEmpty();
+    };
+    // Each label of a decade lies at its own place on the axis.
+    const auto labelsInPlace = [&]() {
+        for (const PlotCanvas::AxisLabel& label : canvas->axisLabels()) {
+            bool ok = false;
+            const double value = label.text.toDouble(&ok);
+            if (!ok)
+                return false;
+            const QPointF pixel = label.axis == Qt::Horizontal ? plotPixel(canvas, value, canvas->range().yMin)
+                                                               : plotPixel(canvas, canvas->range().xMin, value);
+            const bool clamped = label.rect.left() <= 0 || label.rect.right() >= canvas->width() - 1.5;
+            if (label.axis == Qt::Horizontal && !clamped && qAbs(label.rect.center().x() - pixel.x()) > 1)
+                return false;
+            if (label.axis == Qt::Vertical && qAbs(label.rect.center().y() - pixel.y()) > 2)
+                return false;
+        }
+        return true;
+    };
+    for (const Case& test : cases) {
+        plots.restoreState(plotRows({test.expression}),
+                           plotView(test.range.xMin, test.range.xMax, test.range.yMin, test.range.yMax, test.scales));
+        const QString name = test.expression + QStringLiteral(" from %1").arg(test.range.xMin);
+        QVERIFY2((canvas->range() == test.range), qPrintable(name));
+        QTRY_VERIFY2(matches(test), qPrintable(name + QStringLiteral(": ") + problem));
+        QTest::qWait(400);
+        QVERIFY2(matches(test), qPrintable(name + QStringLiteral(": ") + problem));
+        QVERIFY2(labelsInPlace(), qPrintable(name));
+        QStringList labels;
+        for (const PlotCanvas::AxisLabel& label : canvas->axisLabels()) {
+            if (label.axis == Qt::Horizontal)
+                labels.append(label.text);
+        }
+        const QString first = test.range.xMin < 1 ? QStringLiteral("1e-100") : QStringLiteral("1e+96");
+        const QString last = test.range.xMin < 1 ? QStringLiteral("1e-96") : QStringLiteral("1e+100");
+        QVERIFY2(labels.contains(first) && labels.contains(last), qPrintable(name + labels.join(QLatin1Char(' '))));
+    }
+
+    // Navigation at the limits keeps the geometry in place.
+    const Case& lowLine = cases.at(2);
+    plots.restoreState(plotRows({lowLine.expression}), plotView(1e-100, 1e-96, 1e-100, 1e-96, logLog));
+    QTRY_VERIFY2(matches(lowLine), qPrintable(problem));
+    const PlotRange atLimit = canvas->view();
+    QTest::keyClick(canvas, Qt::Key_Left);
+    QTest::keyClick(canvas, Qt::Key_Down);
+    QVERIFY(canvas->view() == atLimit);
+    const QPointF anchor = plotPixel(canvas, 1e-98, 1e-98);
+    QWheelEvent zoomIn(anchor, canvas->mapToGlobal(anchor), {}, {0, 360}, Qt::NoButton, Qt::NoModifier,
+                       Qt::NoScrollPhase, false);
+    QApplication::sendEvent(canvas, &zoomIn);
+    QVERIFY(canvas->view().width() < atLimit.width());
+    QVERIFY((plotPixel(canvas, 1e-98, 1e-98) - anchor).manhattanLength() < 1e-6);
+    const Case zoomed{lowLine.expression, logLog, canvas->range(), {{1e-98, 1e-98}, {1.3e-98, 1.3e-98}}, {},
+                      {{1e-98, 1.5e-98}}};
+    QTRY_VERIFY2(matches(zoomed), qPrintable(problem));
+    for (int k = 0; k < 10; ++k) {
+        QTest::keyClick(canvas, Qt::Key_Left);
+        QTest::keyClick(canvas, Qt::Key_Down);
+    }
+    QCOMPARE(canvas->range().xMin, 1e-100);
+    QCOMPARE(canvas->range().yMin, 1e-100);
+    QVERIFY(qAbs(canvas->view().width() - atLimit.width() * 0.512) < 1e-12);
+    const Case panned{lowLine.expression, logLog, canvas->range(), {{2e-100, 2e-100}}, {}, {}};
+    QTRY_VERIFY2(matches(panned), qPrintable(problem));
+    QVERIFY(labelsInPlace());
+}
+
+void TestPlotsUi::plots_explain_only_values_a_logarithmic_axis_cannot_show()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    const QString belowZero = QStringLiteral("The logarithmic Y axis shows only values above 0.");
+    const PlotScales logY{PlotScale::Linear, PlotScale::Log10};
+    const auto show = [&](const QString& expression) {
+        plots.restoreState(plotRows({expression}), plotView(-10, 10, 0.01, 100, logY));
+    };
+    // Values that exist but are never above zero.
+    for (const QString& expression : {QStringLiteral("0"), QStringLiteral("-x^2"), QStringLiteral("-sqrt(x)"),
+                                      QStringLiteral("-abs(sin(x)) - 1")}) {
+        show(expression);
+        QTRY_COMPARE(message->text(), belowZero);
+    }
+    // Other reasons keep their own messages.
+    show(QStringLiteral("sqrt(-1 - x^2)"));
+    QTRY_COMPARE(message->text(), QStringLiteral("No finite real values in this range."));
+    show(QStringLiteral("nosuchfunction(x)"));
+    QTRY_VERIFY(!message->text().isEmpty());
+    QVERIFY(message->text() != belowZero);
+    const QString nameError = message->text();
+    show(QStringLiteral("x + nosuchvariable"));
+    QTRY_VERIFY(!message->text().isEmpty() && message->text() != nameError);
+    QVERIFY(message->text() != belowZero);
+    // A slow function that runs out of time says so, also where its values
+    // are below zero.
+    QString slow = QStringLiteral("-2");
+    for (int k = 0; k < 80; ++k)
+        slow += QStringLiteral(" - erf(x + %1)").arg(k);
+    show(slow);
+    QTRY_COMPARE_WITH_TIMEOUT(message->text(), QStringLiteral("This expression takes too long to plot."), 10000);
+    // A value above zero too small for a double lies below the view, without
+    // a message.
+    show(QStringLiteral("exp(-1000)"));
+    QTest::qWait(500);
+    QVERIFY(message->text().isEmpty());
+    QVERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage()));
+    // A function with some values above zero shows them.
+    show(QStringLiteral("x"));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 5, 5));
+    QVERIFY(message->text().isEmpty());
+    // On a linear Y axis, the same values show.
+    plots.restoreState(plotRows({QStringLiteral("-x^2")}), plotView(-10, 10, -10, 10));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 2, -4));
+    QVERIFY(message->text().isEmpty());
+}
+
+void TestPlotsUi::plots_change_one_axis_scale_at_a_time()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(500, 300);
+    QVERIFY(canvas.setAxes({}, {-3.7, 8.1, -0.37, 91.3}));
+    // Every change of one scale keeps the other axis exactly as it is.
+    const QVector<PlotScales> steps{{PlotScale::Log10, PlotScale::Linear}, {PlotScale::Log10, PlotScale::Log10},
+                                    {PlotScale::Linear, PlotScale::Log10}, {PlotScale::Linear, PlotScale::Linear},
+                                    {PlotScale::Linear, PlotScale::Log10}, {PlotScale::Log10, PlotScale::Log10},
+                                    {PlotScale::Log10, PlotScale::Linear}, {}};
+    for (const PlotScales& scales : steps) {
+        const PlotScales before = canvas.scales();
+        const PlotRange view = canvas.view();
+        canvas.setScales(scales);
+        QVERIFY(canvas.scales() == scales);
+        if (scales.x == before.x)
+            QVERIFY(canvas.view().xMin == view.xMin && canvas.view().xMax == view.xMax);
+        if (scales.y == before.y)
+            QVERIFY(canvas.view().yMin == view.yMin && canvas.view().yMax == view.yMax);
+        // The new view suits the scales.
+        const PlotRange range = canvas.range();
+        QCOMPARE(PlotAxis::checkBounds(scales.x, range.xMin, range.xMax), PlotAxis::BoundsError::None);
+        QCOMPARE(PlotAxis::checkBounds(scales.y, range.yMin, range.yMax), PlotAxis::BoundsError::None);
+        // Reset View keeps the scales.
+        const PlotRange kept = canvas.view();
+        canvas.resetView();
+        QVERIFY(canvas.scales() == scales);
+        QVERIFY(canvas.range() == PlotAxis::defaultRange(scales));
+        QVERIFY(canvas.setAxes(scales, PlotAxis::inverse(scales, kept)));
+    }
+    // From the default view, a logarithmic X axis shows the part above zero.
+    canvas.resetView();
+    canvas.setScales({PlotScale::Log10, PlotScale::Linear});
+    QVERIFY(qAbs(canvas.range().xMin / 0.001 - 1) < 1e-12);
+    QCOMPARE(canvas.range().xMax, 10.0);
+    QCOMPARE(canvas.range().yMin, -10.0);
+    QCOMPARE(canvas.range().yMax, 10.0);
+}
+
+void TestPlotsUi::plots_draw_cartesian_grids_on_every_scale()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    // The grid choices are None and Cartesian. Both suit every scale.
+    QCOMPARE(grid->count(), 2);
+    for (const PlotScales& scales : {PlotScales{}, PlotScales{PlotScale::Log10, PlotScale::Linear},
+                                     PlotScales{PlotScale::Linear, PlotScale::Log10},
+                                     PlotScales{PlotScale::Log10, PlotScale::Log10}}) {
+        QJsonObject view = plotView(1, 2, 1, 2, scales);
+        view.remove(QStringLiteral("range"));
+        view.insert(QStringLiteral("grid"), QStringLiteral("cartesian"));
+        plots.restoreState({}, view);
+        QVERIFY(canvas->scales() == scales);
+        QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridCartesian));
+        QCOMPARE(plots.viewState().value(QStringLiteral("grid")).toString(), QStringLiteral("cartesian"));
+        const QImage withGrid = canvas->grab().toImage();
+        grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridNone)));
+        QVERIFY(canvas->grab().toImage() != withGrid);
+    }
+    // A saved grid this version does not have shows none, whatever the
+    // scales.
+    QJsonObject view = plotView(0.01, 100, 0.01, 100, {PlotScale::Log10, PlotScale::Log10});
+    view.insert(QStringLiteral("grid"), QStringLiteral("polar"));
+    plots.restoreState({}, view);
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
+    QVERIFY(!plots.viewState().contains(QStringLiteral("grid")));
 }
 
 int main(int argc, char** argv)

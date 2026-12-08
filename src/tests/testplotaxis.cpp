@@ -7,6 +7,7 @@
 
 #include <QApplication>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QTest>
 
 #include <cmath>
@@ -82,6 +83,8 @@ private slots:
     void logarithmic_ticks_within_a_decade();
     void logarithmic_labels_use_scientific_notation_at_extremes();
     void logarithmic_ticks_stay_above_zero();
+    void logarithmic_labels_stay_distinct_near_the_limits();
+    void labels_keep_their_notation_for_any_result_format();
 };
 
 void TestPlotAxis::initTestCase()
@@ -606,6 +609,48 @@ void TestPlotAxis::logarithmic_ticks_stay_above_zero()
             QVERIFY2(tick.label.isEmpty() || (ok && labelValue > 0), qPrintable(tick.label));
         }
     }
+}
+
+void TestPlotAxis::logarithmic_labels_stay_distinct_near_the_limits()
+{
+    QRandomGenerator random(5);
+    for (int k = 0; k < 4000; ++k) {
+        const double span = std::pow(10.0, random.bounded(3.1) - 2);
+        // Views that touch or nearly touch a limit.
+        const double offset = random.bounded(4) == 0 ? 0 : random.bounded(2.0);
+        const double start = random.bounded(2) ? -100 + offset : 100 - offset - span;
+        const double length = 100 + random.bounded(1500.0);
+        const double labelPx = random.bounded(2) ? 75 : 20;
+        const QList<PlotTick> ticks = labeled(PlotTicks::logarithmic(start, start + span, length, labelPx, 3));
+        const QString view = QStringLiteral("%1 + %2 over %3").arg(start).arg(span).arg(length);
+        QVERIFY2(ticks.size() >= 2 || length < 2 * labelPx, qPrintable(view));
+        QSet<QString> seen;
+        for (const PlotTick& tick : ticks) {
+            QVERIFY2(!seen.contains(tick.label), qPrintable(view + QStringLiteral(": ") + tick.label));
+            seen.insert(tick.label);
+            // Each label shows its own value, never rounded to zero.
+            bool ok = false;
+            const double shown = tick.label.toDouble(&ok);
+            QVERIFY2(ok && shown > 0, qPrintable(view + QStringLiteral(": ") + tick.label));
+            QVERIFY2(qAbs(shown / tick.value - 1) < 1e-6, qPrintable(view + QStringLiteral(": ") + tick.label));
+        }
+    }
+}
+
+void TestPlotAxis::labels_keep_their_notation_for_any_result_format()
+{
+    // Axis labels have a notation of their own, which the result format
+    // does not change.
+    Settings* settings = Settings::instance();
+    const char format = settings->resultFormat;
+    const QStringList logLabels = labelsOf(PlotTicks::logarithmic(-6, 6, 600, 75, 3));
+    const QStringList linearLabels = labelsOf(PlotTicks::linear(-10, 10, 8));
+    for (char other : {'f', 'e', 'n', 'g'}) {
+        settings->resultFormat = other;
+        QCOMPARE(labelsOf(PlotTicks::logarithmic(-6, 6, 600, 75, 3)), logLabels);
+        QCOMPARE(labelsOf(PlotTicks::linear(-10, 10, 8)), linearLabels);
+    }
+    settings->resultFormat = format;
 }
 
 int main(int argc, char** argv)

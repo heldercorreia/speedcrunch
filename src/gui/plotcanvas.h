@@ -6,6 +6,7 @@
 
 #include "core/settings.h"
 #include "gui/plotaxis.h"
+#include "gui/plotticks.h"
 #include "gui/tooltipstyleutils.h"
 
 #include <QPen>
@@ -100,6 +101,20 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
+    friend class TestPlotsUi;
+
+    // An axis label as the canvas draws it: its text, where its baseline
+    // starts, and the rectangle the text covers.
+    struct AxisLabel {
+        Qt::Orientation axis;
+        QString text;
+        QPointF origin;
+        QRectF rect;
+    };
+    // The labels of both axes, without two labels of one axis overlapping.
+    QList<AxisLabel> axisLabels() const;
+    QList<AxisLabel> axisLabels(const QRectF& graph, const QList<PlotTick>& xTicks, const QList<PlotTick>& yTicks,
+                                const QFontMetrics& metrics) const;
     void applyView(const PlotScales& scales, const PlotRange& view);
     void navigateTo(PlotRange view);
     void pan(const PlotRange& view, const QPointF& offset);

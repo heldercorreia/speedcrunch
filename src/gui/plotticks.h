@@ -37,8 +37,9 @@ QList<PlotTick> linear(double minimum, double maximum, int count);
 // times them, where there is room. Unlabeled lines mark the decades in
 // between, and 2 to 9 times each power of ten where there is room. Under a
 // decade, labels go at steps of 1, 2 or 5 times a power of ten, as on a
-// linear axis. Labels show original coordinates, in scientific notation for
-// powers of ten below 1e-4 or above 1e5.
+// linear axis, small enough for at least two labels. Labels show original
+// coordinates, in scientific notation for powers of ten below 1e-4 or above
+// 1e5.
 QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, double labelPx, double linePx);
 
 }

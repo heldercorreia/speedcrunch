@@ -560,8 +560,13 @@ and never changes an expression to fit the scale. So:
   them. With a logarithmic Y axis, ``sin(x)`` shows only the arcs above zero,
   ``abs(x)`` and ``x^2`` show two separate branches, each running down past
   the bottom edge as the value gets close to zero, and ``-x`` or ``0`` show
-  nothing. A message below the function rows then says that the axis shows
-  only values above 0.
+  nothing. When a function has values in view but none of them is above
+  zero, a message below the function rows says that the axis shows only
+  values above 0. Other problems keep their own messages: a function with no
+  real values at all, a name that does not exist, or a function that takes
+  too long. A value above zero that is too small for the chart, as for
+  ``exp(-1000)``, lies far below the view, so it shows nothing and gives no
+  message.
 * An equation or inequality uses ``x`` and ``y`` with the values they have,
   and fills only the part of the region that the axes can show. On log-log
   axes, ``x^2 + y^2 < 4`` fills the part of the disk above zero on both axes,
@@ -585,7 +590,10 @@ and about 0.988553 through 1.011579 the narrowest one. In :guilabel:`Axes…`,
 both bounds of a logarithmic axis must be above zero, from 1e-100 to 1e100,
 and the maximum must be at least 1.023293 (10^0.01) and at most 1e12 times
 the minimum. You can type bounds in scientific notation, such as ``1e-50``,
-and the arrows of a field change a logarithmic bound by a decade.
+and the arrows of a field change a logarithmic bound by a decade. The fields
+show every digit of the bounds, so :guilabel:`OK` without a change keeps the
+view exactly as it is. Bounds typed within rounding of a limit, such as six
+digits of the narrowest view, move to that limit.
 
 Zooming and panning work in decades on a logarithmic axis. Zooming keeps the
 value under the pointer in place and changes how many decades the axis shows.
@@ -603,13 +611,18 @@ above zero, the axis shows 0.01 through 100. When you change an axis back to
 a linear scale, it keeps its bounds if they suit a linear axis, and otherwise
 takes the nearest view that does.
 
-The grid of a logarithmic axis has a line at each power of ten. Where there
-is room, fainter lines mark 2 to 9 times each power of ten. Labels show
-powers of ten, skipping some decades where they would be too close, or also
-2 and 5, or 2 to 9, times each power of ten where there is room. When the axis
-shows less than a decade, the labels go at even steps, as on a linear axis.
-Powers of ten below 1e-4 or above 1e5 show in scientific notation, such as
-``1e-06`` and ``1e+12``. Labels use the radix character of the app settings.
+Both grid choices, :guilabel:`None` and :guilabel:`Cartesian`, work with every
+combination of scales. The grid of a logarithmic axis has a line at each
+power of ten. Where there is room, fainter lines mark 2 to 9 times each power
+of ten. Labels show powers of ten, skipping some decades where they would be
+too close, or also 2 and 5, or 2 to 9, times each power of ten where there is
+room. When the axis shows less than a decade, the labels go at even steps, as
+on a linear axis, with at least two labels. Powers of ten below 1e-4 or above
+1e5 show in scientific notation, such as ``1e-06`` and ``1e+12``, and so do
+the labels of a view near 1e-100 or 1e100, such as ``1.002e-100``. Labels of a
+logarithmic Y axis can take up to half of a narrow chart, so that they show
+in full. Labels use the radix character of the app settings. They have a
+notation of their own, which the result format settings do not change.
 
 The chart samples a logarithmic axis evenly in decades, so a wide view gets
 as many samples in its smallest decade as in its largest. Each sample is a
