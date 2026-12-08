@@ -1412,10 +1412,11 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::domainMembership(const Point& d
             continue;
         }
         // The comparison loses its value at the edge. Where the sizes of its
-        // operands grow without bound toward it, it has no real value there
-        // either, as for ln(x) at x = 0. Where they settle, the edge could
-        // still have no value, as for sqrt(x)/sqrt(x) at x = 0, so the
-        // samples cannot tell.
+        // operands seem to grow without bound toward it, it is taken to have
+        // no real value there either, as ln(x) has none at x = 0. Three
+        // samples suggest this but cannot prove it. Where they settle, the
+        // edge could still have no value, as for sqrt(x)/sqrt(x) at x = 0,
+        // so the samples cannot tell.
         const double s1 = sizes[0].at(k);
         const double s2 = sizes[1].at(k);
         const double s3 = sizes[2].at(k);

@@ -260,9 +260,9 @@ is, as for ``<=`` and ``>=``. Examples:
   a value, and dashed where they are not, as at ``x = 0`` for
   ``ln(x) <= ln(x)``, because ``ln(0)`` has none. Between the samples of the
   chart, as on the circle of ``ln(4 - x^2 - y^2) <= ln(4 - x^2 - y^2)``, an
-  edge is dashed where the sides grow without bound toward it, as ``ln``
-  does. Where they settle at a value instead, the edge itself could still
-  have no value, so it shows no line. A line without values inside a region,
+  edge is dashed where the sides seem to grow without bound toward it, as
+  ``ln`` does. Where they settle at a value instead, the edge itself could
+  still have no value, so it shows no line. A line without values inside a region,
   as ``x = 0`` for ``x/x > 0``, is left out of it and shows dashed.
 * ``x^2 + y^2 > 0`` fills the whole chart except the origin, which shows as
   an open circle. ``x^2 + y^2 <= 0`` shows only the origin, as a dot.
@@ -399,11 +399,16 @@ boundaries need more than that:
   the samples cannot tell which. Such a part of the boundary shows no line,
   rather than a wrong style. A jump on a line of the chart's samples, as at
   whole ``x`` for ``floor(x)``, shows with its style.
+* An edge between the samples is dashed where the sides seem to grow
+  without bound toward it. The chart judges this from a few samples near
+  the edge, so it is a rule of thumb, not a proof: sides that grow fast but
+  stop just short of the edge look the same.
 * At the end of the values between the samples, sides that settle at a
   value say nothing about the edge itself: ``sqrt(x - 0.3)`` has a value at
   ``x = 0.3``, but ``sqrt(x - 0.3)/sqrt(x - 0.3)`` has none. Such an edge
-  shows no line, so ``sqrt(x - 0.3) = sqrt(x - 0.3)`` fills ``x >= 0.3``
-  without a line at ``x = 0.3``, and the circle of
+  shows no line. So ``sqrt(x - 0.3) = sqrt(x - 0.3)``, which includes
+  ``x = 0.3``, and ``sqrt(x - 0.3)/sqrt(x - 0.3) = 1``, which does not, look
+  the same, though their solutions differ. The circle of
   ``sqrt(4 - x^2 - y^2) = sqrt(4 - x^2 - y^2)`` has no line either, apart
   from where it meets the samples, as on the axes. An edge on a line of the
   chart's samples, as at ``x = 0`` for ``sqrt(x) = sqrt(x)``, shows with its

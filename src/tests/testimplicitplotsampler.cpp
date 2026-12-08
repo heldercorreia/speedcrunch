@@ -2894,11 +2894,14 @@ const QVector<ChainRow>& solutionSetRows()
         {"x^2 + y^2 = 0", none, none, origin},
         // An equation that holds where its sides have a value. The edge of
         // the domain is left out where the sides grow without bound toward
-        // it, as ln(x) does, also between the samples. On a sample, it is
-        // part of the region where the sides have a value, as sqrt(0).
-        // Between the samples, sides that settle at a value could still have
-        // none at the edge, as sqrt(x - 0.3)/sqrt(x - 0.3) at x = 0.3, so
-        // such an edge draws no line.
+        // it, as ln(x) does, also between the samples, which the samples
+        // suggest but cannot prove. On a sample, it is part of the region
+        // where the sides have a value, as sqrt(0). Between the samples,
+        // sides that settle at a value could still have none at the edge,
+        // so such an edge draws no line, as a known limit of the samples.
+        // sqrt(x - 0.3) = sqrt(x - 0.3) keeps x = 0.3, and
+        // sqrt(x - 0.3)/sqrt(x - 0.3) = 1 does not: their solutions differ,
+        // though the samples cannot show it.
         {"ln(4-x^2-y^2) = ln(4-x^2-y^2)", [](double x, double y) { return x * x + y * y < 4; }, all},
         {"sqrt(4-x^2-y^2) = sqrt(4-x^2-y^2)", [](double x, double y) { return x * x + y * y <= 4; }, none, {},
          {}, nearCircle},
@@ -3313,7 +3316,6 @@ void TestImplicitPlotSampler::conditions_draw_like_their_equivalents()
         {"ln(x) = ln(x)", "x > 0"},
         {"sqrt(x) = sqrt(x)", "x >= 0"},
         {"ln(x - 0.3) = ln(x - 0.3)", "x > 0.3"},
-        {"sqrt(x - 0.3)/sqrt(x - 0.3) = 1", "sqrt(x - 0.3) = sqrt(x - 0.3)"},
         {"sin(x)/x = sin(x)/x", "x < 0 or x > 0"},
         {"not (ln(x) > 0)", "0 < x <= 1"},
         {"not (ln(x - 0.3) > 0)", "0.3 < x <= 1.3"},

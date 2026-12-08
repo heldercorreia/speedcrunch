@@ -83,7 +83,9 @@
 // both samples on either side, as at a pole, has none. Toward the edge of
 // the domain, the sizes of the operands grow without bound for ln(x) at
 // x = 0, which has no value there, also where the operands cancel, as in
-// ln(x) = ln(x), so that edge is left out. Where they settle at a value,
+// ln(x) = ln(x), so that edge is left out. This is a rule of thumb from a
+// few samples, not a proof: they cannot tell growth without bound from
+// growth that stops just short of the edge. Where they settle at a value,
 // the edge could still have no value, as sqrt(x - 0.3)/sqrt(x - 0.3) at
 // x = 0.3, so a limit says nothing about the edge itself. A comparison
 // that jumps by a finite step could have either value at the jump itself,
