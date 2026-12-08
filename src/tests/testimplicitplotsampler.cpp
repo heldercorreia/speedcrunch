@@ -837,6 +837,8 @@ private slots:
     void conditions_stay_within_evaluation_limits();
     void solution_sets_draw_across_views_data();
     void solution_sets_draw_across_views();
+    void unknown_memberships_draw_no_line_data();
+    void unknown_memberships_draw_no_line();
     void three_valued_logic_decides_with_undefined_operands();
 };
 
@@ -2858,6 +2860,11 @@ const QVector<ChainRow>& solutionSetRows()
     const auto origin = [](const QRectF& area, double, double) {
         return area.contains(QPointF(0, 0)) ? QVector<QPointF>{QPointF(0, 0)} : QVector<QPointF>();
     };
+    // Edges whose membership the samples cannot tell, which draw no line.
+    const auto nearLine = [](double x, double, double xScale, double) { return qAbs(x - 0.3) * xScale < 2; };
+    const auto nearCircle = [](double x, double y, double xScale, double yScale) {
+        return qAbs(std::hypot(x, y) - 2) * qMin(xScale, yScale) < 2;
+    };
     QVector<QPointF> stepCorners;
     for (int n = -25; n <= 25; ++n)
         stepCorners += {QPointF(n, n), QPointF(n, n - 1)};
@@ -2885,19 +2892,29 @@ const QVector<ChainRow>& solutionSetRows()
         {"0 = 0", all, all},
         {"x - x = 1", none, all},
         {"x^2 + y^2 = 0", none, none, origin},
-        // An equation that holds where its sides have a value: the edge of
-        // the domain is part of the region where the sides have a value
-        // there, as sqrt(0), and left out where they do not, as ln(0), also
-        // between the samples.
+        // An equation that holds where its sides have a value. The edge of
+        // the domain is left out where the sides grow without bound toward
+        // it, as ln(x) does, also between the samples. On a sample, it is
+        // part of the region where the sides have a value, as sqrt(0).
+        // Between the samples, sides that settle at a value could still have
+        // none at the edge, as sqrt(x - 0.3)/sqrt(x - 0.3) at x = 0.3, so
+        // such an edge draws no line.
         {"ln(4-x^2-y^2) = ln(4-x^2-y^2)", [](double x, double y) { return x * x + y * y < 4; }, all},
-        {"sqrt(4-x^2-y^2) = sqrt(4-x^2-y^2)", [](double x, double y) { return x * x + y * y <= 4; }, none},
+        {"sqrt(4-x^2-y^2) = sqrt(4-x^2-y^2)", [](double x, double y) { return x * x + y * y <= 4; }, none, {},
+         {}, nearCircle},
         {"ln(x) = ln(x)", [](double x, double) { return x > 0; }, all},
         {"sqrt(x) = sqrt(x)", [](double x, double) { return x >= 0; }, none},
         {"ln(x - 0.3) = ln(x - 0.3)", [](double x, double) { return x > 0.3; }, all},
-        {"sqrt(x - 0.3) = sqrt(x - 0.3)", [](double x, double) { return x >= 0.3; }, none},
-        // A line without a value, left out of the region on both sides.
+        {"sqrt(x - 0.3) = sqrt(x - 0.3)", [](double x, double) { return x >= 0.3; }, none, {}, {}, nearLine},
+        {"sqrt(x - 0.3)/sqrt(x - 0.3) = 1", [](double x, double) { return x > 0.3; }, all, {}, {}, nearLine},
+        // A line without a value, left out of the region on both sides, on
+        // the samples. Between them, it goes unnoticed.
         {"x/x = 1", [](double x, double) { return x != 0; }, all,
          [](const QRectF& area, double, double dy) { return lineX(0, area, dy); }},
+        {"sin(x)/x = sin(x)/x", [](double x, double) { return x != 0; }, all,
+         [](const QRectF& area, double, double dy) { return lineX(0, area, dy); }},
+        {"(x - 0.3)/(x - 0.3) = 1", [](double x, double) { return x != 0.3; }, all,
+         [](const QRectF& area, double, double dy) { return lineX(0.3, area, dy); }, {}, nearLine},
         // A zero of F without a change of the solutions bounds nothing.
         {"-(y-x)^2 <= 0", all, all},
         {"(y-x)^2 >= 0", all, all},
@@ -3293,11 +3310,11 @@ void TestImplicitPlotSampler::conditions_draw_like_their_equivalents()
         // Edges of the domain, jumps and poles, with the style the solution
         // set gives them, on the samples and between them.
         {"ln(4-x^2-y^2) = ln(4-x^2-y^2)", "x^2 + y^2 < 4"},
-        {"sqrt(4-x^2-y^2) = sqrt(4-x^2-y^2)", "x^2 + y^2 <= 4"},
         {"ln(x) = ln(x)", "x > 0"},
         {"sqrt(x) = sqrt(x)", "x >= 0"},
         {"ln(x - 0.3) = ln(x - 0.3)", "x > 0.3"},
-        {"sqrt(x - 0.3) = sqrt(x - 0.3)", "x >= 0.3"},
+        {"sqrt(x - 0.3)/sqrt(x - 0.3) = 1", "sqrt(x - 0.3) = sqrt(x - 0.3)"},
+        {"sin(x)/x = sin(x)/x", "x < 0 or x > 0"},
         {"not (ln(x) > 0)", "0 < x <= 1"},
         {"not (ln(x - 0.3) > 0)", "0.3 < x <= 1.3"},
         {"floor(x) = 0", "0 <= x < 1"},
@@ -3549,6 +3566,57 @@ void TestImplicitPlotSampler::solution_sets_draw_across_views()
     QVERIFY(!drawn.result.overflow);
     const QString problem = verifyRegion(name, expected, range, drawn.result, drawn.solid, drawn.dashed);
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
+}
+
+void TestImplicitPlotSampler::unknown_memberships_draw_no_line_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<int>("view");
+    for (const char* text : {"sqrt(x - 0.3) = sqrt(x - 0.3)", "sqrt(x - 0.3)/sqrt(x - 0.3) = 1",
+                             "(x - 0.3)/(x - 0.3) = 1", "sqrt(4-x^2-y^2) = sqrt(4-x^2-y^2)",
+                             "floor(x - 0.3) = 0"}) {
+        for (int v = 0; v < int(std::size(solutionViews)); ++v)
+            QTest::addRow("%s, %s", text, solutionViews[v].name) << QString::fromUtf8(text) << v;
+    }
+}
+
+void TestImplicitPlotSampler::unknown_memberships_draw_no_line()
+{
+    QFETCH(QString, text);
+    QFETCH(int, view);
+    // Between the samples, sides that settle at a value at the edge of the
+    // domain could still have none there, as sqrt(x - 0.3)/sqrt(x - 0.3)
+    // has none at x = 0.3, and a jump could have either value. A line there
+    // would claim what the samples cannot tell, so none shows. Only where
+    // the edge lies on a sample, as at the four points of the circle on the
+    // axes, does the sample tell.
+    const Viewport& range = solutionViews[view].view;
+    const double xScale = range.width / (range.xMax - range.xMin);
+    const double yScale = range.height / (range.yMax - range.yMin);
+    const Drawn drawn = drawLikeThePlots(text, range);
+    QVERIFY(!drawn.result.incomplete);
+    const QRectF visible(QPointF(range.xMin, range.yMin), QPointF(range.xMax, range.yMax));
+    const bool circle = text.startsWith(QLatin1String("sqrt(4"));
+    const bool floor = text.startsWith(QLatin1String("floor"));
+    const auto unknown = [&](const QPointF& point) {
+        if (circle) {
+            const bool onAxis = std::hypot(point.x() * xScale, (point.y() - 2) * yScale) < 2
+                || std::hypot(point.x() * xScale, (point.y() + 2) * yScale) < 2
+                || std::hypot((point.x() - 2) * xScale, point.y() * yScale) < 2
+                || std::hypot((point.x() + 2) * xScale, point.y() * yScale) < 2;
+            return !onAxis && qAbs(std::hypot(point.x(), point.y()) - 2) * qMin(xScale, yScale) < 2;
+        }
+        if (floor)
+            return qAbs(point.x() - 0.3) * xScale < 2 || qAbs(point.x() - 1.3) * xScale < 2;
+        return qAbs(point.x() - 0.3) * xScale < 2;
+    };
+    for (const QVector<QPointF>* curve : {&drawn.solid, &drawn.dashed}) {
+        for (const QVector<QPointF>& line : polylines(*curve)) {
+            for (const QPointF& point : line) {
+                QVERIFY2(!visible.contains(point) || !unknown(point), qPrintable(describe(point)));
+            }
+        }
+    }
 }
 
 void TestImplicitPlotSampler::three_valued_logic_decides_with_undefined_operands()

@@ -58,11 +58,9 @@ constexpr double domainProbeFactor = 8;
 // lies at that sample where a point this share of the last interval away
 // from it is already past the jump or the edge.
 constexpr double sampleEdgeShare = 1.0 / 65536;
-// The sizes of the operands converge toward the edge of the domain where
-// each change is at most this share of the change one step farther, and
-// grow without bound where it is at least the other one, as with a
-// logarithm, where each change is the same.
-constexpr double convergingShare = 0.7;
+// The sizes of the operands grow without bound toward the edge of the
+// domain where each change is at least this share of the change one step
+// farther from it, as with a logarithm, where each change is the same.
 constexpr double divergingShare = 0.9;
 // Where F at the saddle of a cell is this close to zero, compared to its
 // largest corner, the curve crosses itself there. Near a crossing, F grows
@@ -1340,9 +1338,9 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findDomainCrossing(Point define
                     return Status::Found;
                 }
             }
-            // Elsewhere, the comparisons and the sizes of their operands
-            // toward the edge tell, as for sqrt(x), which keeps the edge, and
-            // ln(x), which does not.
+            // Elsewhere, the edge is left out only where the sizes of the
+            // operands show that a comparison has no value there, as for
+            // ln(x), and the samples cannot tell otherwise.
             Membership decided = Membership::Unknown;
             const Status status = domainMembership(defined, undefinedEnd, decided);
             if (status == Status::NeedValue)
@@ -1396,10 +1394,9 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::domainMembership(const Point& d
     }
     const QVector<double> atDefined = comparisonsAt(defined);
     const QVector<double> atUndefined = comparisonsAt(undefinedEnd);
-    const QVector<double> atProbe = comparisonsAt(probes[0]);
     const QVector<double> sizes[3] = {sizesAt(probes[0]), sizesAt(probes[1]), sizesAt(probes[2])};
     const qsizetype count = m_truth.relations.size();
-    if (atDefined.size() != count || atUndefined.size() != count || atProbe.size() != count
+    if (atDefined.size() != count || atUndefined.size() != count
         || std::any_of(std::begin(sizes), std::end(sizes), [count](const QVector<double>& size) {
                return size.size() != count;
            })) {
@@ -1415,30 +1412,18 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::domainMembership(const Point& d
             continue;
         }
         // The comparison loses its value at the edge. Where the sizes of its
-        // operands grow without bound toward it, it has none there either,
-        // as for ln(x) at x = 0. Where they settle, it keeps the value they
-        // settle at, as for sqrt(x) there.
+        // operands grow without bound toward it, it has no real value there
+        // either, as for ln(x) at x = 0. Where they settle, the edge could
+        // still have no value, as for sqrt(x)/sqrt(x) at x = 0, so the
+        // samples cannot tell.
         const double s1 = sizes[0].at(k);
         const double s2 = sizes[1].at(k);
         const double s3 = sizes[2].at(k);
-        if (std::isnan(s1) || std::isnan(s2) || std::isnan(s3) || std::isnan(atProbe.at(k))) {
-            unknown[k] = true;
-            continue;
-        }
         const double d12 = qAbs(s1 - s2);
         const double d23 = qAbs(s2 - s3);
         if (std::isinf(s1) || (s1 > s2 && s2 > s3 && d12 >= divergingShare * d23))
             continue;
-        if (!(d12 <= convergingShare * d23)) {
-            unknown[k] = true;
-            continue;
-        }
-        // The value settles within about its last change, so a value closer
-        // to zero than that lies on its boundary.
-        const double value = sizedComparison(k, atDefined.at(k));
-        const double nearer = sizedComparison(k, atProbe.at(k));
-        states[k] = qAbs(value) <= qAbs(nearer - value) ? State::On
-                                                         : stateBetween(k, atDefined.at(k), atDefined.at(k));
+        unknown[k] = true;
     }
     for (qsizetype k = 0; k < count; ++k) {
         if (!m_logic.isEmpty() && m_truth.relations.at(k) == PlotLogic::Relation::Equal

@@ -41,7 +41,7 @@ struct PlotEquation;
 // three-valued logic (see PlotLogic). A chain holds only where all of its
 // comparisons hold, so it needs every operand anyway. Each comparison also
 // gives the size of its larger operand, which tells the sampler whether it
-// keeps a value at the edge of its domain.
+// has no value at the edge of its domain.
 class PlotChain {
 public:
     // A comparison holds where operand lower minus operand upper is

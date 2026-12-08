@@ -237,8 +237,8 @@ also where neither ``x`` nor ``y`` is alone on one side. Examples:
   whole chart except the dashed line ``x = 0``, where ``x/x`` has no value.
   ``ln(4 - x^2 - y^2) = ln(4 - x^2 - y^2)`` fills the same disk as
   ``x^2 + y^2 < 4``, with a dashed circle, because ``ln(0)`` has no value,
-  and ``sqrt(4 - x^2 - y^2) = sqrt(4 - x^2 - y^2)`` fills the same disk as
-  ``x^2 + y^2 <= 4``, with a solid circle, because ``sqrt(0)`` is 0.
+  and ``sqrt(x) = sqrt(x)`` fills the same region as ``x >= 0``, with a solid
+  edge, because ``sqrt(0)`` is 0.
 
 An inequality with one of ``<``, ``<=``, ``>``, or ``>=`` fills the region
 where it holds. ``≤`` and ``≥`` work as well. The boundary is dashed where
@@ -259,11 +259,11 @@ is, as for ``<=`` and ``>=``. Examples:
   at ``x = 0`` below the origin for ``y < sqrt(x)``, because ``sqrt(0)`` has
   a value, and dashed where they are not, as at ``x = 0`` for
   ``ln(x) <= ln(x)``, because ``ln(0)`` has none. Between the samples of the
-  chart, as on the circle of ``ln(4 - x^2 - y^2) <= ln(4 - x^2 - y^2)``, the
-  chart tells the two apart by how the sides change toward the edge: they
-  settle at a value for ``sqrt``, and grow without bound for ``ln``. A line
-  without values inside a region, as ``x = 0`` for ``x/x > 0``, is left out
-  of it and shows dashed.
+  chart, as on the circle of ``ln(4 - x^2 - y^2) <= ln(4 - x^2 - y^2)``, an
+  edge is dashed where the sides grow without bound toward it, as ``ln``
+  does. Where they settle at a value instead, the edge itself could still
+  have no value, so it shows no line. A line without values inside a region,
+  as ``x = 0`` for ``x/x > 0``, is left out of it and shows dashed.
 * ``x^2 + y^2 > 0`` fills the whole chart except the origin, which shows as
   an open circle. ``x^2 + y^2 <= 0`` shows only the origin, as a dot.
 * A line where both sides are equal is a boundary only where the solutions
@@ -399,10 +399,15 @@ boundaries need more than that:
   the samples cannot tell which. Such a part of the boundary shows no line,
   rather than a wrong style. A jump on a line of the chart's samples, as at
   whole ``x`` for ``floor(x)``, shows with its style.
-* At the end of the values between the samples, a side that settles at a
-  value is taken to have that value at the edge. A side that has no value
-  there anyway, as ``sqrt(x - 0.3)/sqrt(x - 0.3)`` at ``x = 0.3``, still
-  shows a solid edge.
+* At the end of the values between the samples, sides that settle at a
+  value say nothing about the edge itself: ``sqrt(x - 0.3)`` has a value at
+  ``x = 0.3``, but ``sqrt(x - 0.3)/sqrt(x - 0.3)`` has none. Such an edge
+  shows no line, so ``sqrt(x - 0.3) = sqrt(x - 0.3)`` fills ``x >= 0.3``
+  without a line at ``x = 0.3``, and the circle of
+  ``sqrt(4 - x^2 - y^2) = sqrt(4 - x^2 - y^2)`` has no line either, apart
+  from where it meets the samples, as on the axes. An edge on a line of the
+  chart's samples, as at ``x = 0`` for ``sqrt(x) = sqrt(x)``, shows with its
+  style.
 * A line or a point without values between the samples, as ``x = 0.3`` for
   ``(x - 0.3)/(x - 0.3) = 1``, can go unnoticed, so it shows no gap and no
   line.

@@ -81,16 +81,18 @@
 // at the place where the region changes: a comparison that changes little
 // across it has the value it is close to there, and one that grows past
 // both samples on either side, as at a pole, has none. Toward the edge of
-// the domain, the sizes of the operands tell whether a comparison keeps a
-// value there: they settle for sqrt(x) at x = 0, which keeps the edge, and
-// grow without bound for ln(x), which leaves it out, also where the
-// operands cancel, as in ln(x) = ln(x). A comparison that jumps by a finite
-// step could have either value at the jump itself, or another one, so where
-// that decides, the samples cannot tell, and that part of the boundary
-// draws no line, as for floor(x - 0.3) <= 0 at x = 1.3. Only a jump or an
-// edge of the domain within a jump width of a sample of the grid lies at
-// that sample, which tells, as for floor(x) <= 0 at x = 1, or for x/x > 0
-// at x = 0, where a sample without a value has values past it again.
+// the domain, the sizes of the operands grow without bound for ln(x) at
+// x = 0, which has no value there, also where the operands cancel, as in
+// ln(x) = ln(x), so that edge is left out. Where they settle at a value,
+// the edge could still have no value, as sqrt(x - 0.3)/sqrt(x - 0.3) at
+// x = 0.3, so a limit says nothing about the edge itself. A comparison
+// that jumps by a finite step could have either value at the jump itself,
+// or another one. Where the samples cannot tell, that part of the boundary
+// draws no line, as for sqrt(x - 0.3) <= sqrt(x - 0.3) at x = 0.3, or for
+// floor(x - 0.3) <= 0 at x = 1.3. A jump or an edge of the domain that lies
+// at a sample of the grid, as a point a tiny step from the sample shows,
+// takes the membership of that sample, which tells: floor(x) <= 0 leaves
+// x = 1 out, sqrt(x) <= sqrt(x) keeps x = 0, and x/x > 0 leaves x = 0 out.
 //
 // An inequality chain, as in 0 < x <= y < 2, gives the value of each of its
 // comparisons, which holds where that value is negative, or not positive for
@@ -153,11 +155,10 @@ public:
     using ChainFunction = std::function<std::optional<QVector<double>>(double x, double y)>;
     // The values of the comparisons of a pass at a point, as a chain gives
     // them, or F alone for one relation, and the size of the larger operand
-    // of each comparison. Toward the edge of the domain, the sizes tell an
-    // edge that is part of it, as for sqrt(x) at x = 0, where they stay
-    // finite, from one that is not, as for ln(x), where they grow without
-    // bound, also where the operands cancel, as in ln(x) = ln(x). Without
-    // sizes, each value is its own size.
+    // of each comparison. Toward the edge of the domain, sizes that grow
+    // without bound show an edge without a value, as for ln(x) at x = 0,
+    // also where the operands cancel, as in ln(x) = ln(x). Without sizes,
+    // each value is its own size.
     struct Comparisons {
         QVector<double> values;
         QVector<double> sizes;
