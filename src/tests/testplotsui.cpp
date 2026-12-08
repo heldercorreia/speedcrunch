@@ -346,6 +346,7 @@ private slots:
     void plots_change_one_axis_scale_at_a_time();
     void plots_draw_cartesian_grids_on_every_scale();
     void plots_label_logarithmic_axes_with_powers_of_ten();
+    void plots_share_a_power_of_ten_within_a_decade();
 
 #ifdef Q_OS_MACOS
 private:
@@ -3832,10 +3833,37 @@ void TestPlotsUi::plots_lay_out_axis_labels_without_overlaps()
             }
             const bool logarithmic = (axis == Qt::Horizontal ? canvas.scales().x : canvas.scales().y) == PlotScale::Log10;
             const QString where = name + (axis == Qt::Horizontal ? QStringLiteral(" X") : QStringLiteral(" Y"));
+            // Within a decade, the axis shows its multiplier once, beside the
+            // graph: at the right end of the X labels, or at the top of the
+            // Y labels.
+            const PlotRange view = canvas.view();
+            const int shared = !logarithmic ? 0
+                : axis == Qt::Horizontal    ? PlotTicks::sharedExponent(view.xMin, view.xMax)
+                                            : PlotTicks::sharedExponent(view.yMin, view.yMax);
+            const QRectF graphRect = canvas.graphRect();
+            qsizetype multipliers = 0;
+            for (const PlotCanvas::AxisLabel& label : std::as_const(ofAxis)) {
+                if (!label.multiplier)
+                    continue;
+                ++multipliers;
+                if (label.text != PlotTicks::multiplierLabel(shared) || !label.scripted)
+                    problem = where + QStringLiteral(": multiplier ") + plainLabel(label.text);
+                if (label.rect.intersects(graphRect))
+                    problem = where + QStringLiteral(": multiplier over the graph");
+                if (axis == Qt::Horizontal
+                    && (label.rect.left() < graphRect.right() || label.rect.bottom() > graphRect.bottom() + 1
+                        || label.rect.right() > bounds.right())) {
+                    problem = where + QStringLiteral(": multiplier not at the right end");
+                }
+                if (axis == Qt::Vertical && (label.rect.top() > 1 || label.rect.right() > graphRect.left()))
+                    problem = where + QStringLiteral(": multiplier not at the top");
+            }
+            if (multipliers != (shared != 0 ? 1 : 0))
+                problem = where + QStringLiteral(": %1 multipliers for 10^%2").arg(multipliers).arg(shared);
             // A short axis can have room for one label only.
-            const double length = axis == Qt::Horizontal ? canvas.graphRect().width() : canvas.graphRect().height();
-            if (logarithmic && ofAxis.size() < (length >= 150 ? 2 : 1))
-                problem = where + QStringLiteral(": %1 labels").arg(ofAxis.size());
+            const double length = axis == Qt::Horizontal ? graphRect.width() : graphRect.height();
+            if (logarithmic && ofAxis.size() - multipliers < (length >= 150 ? 2 : 1))
+                problem = where + QStringLiteral(": %1 labels").arg(ofAxis.size() - multipliers);
             QSet<QString> texts;
             for (qsizetype i = 0; i < ofAxis.size(); ++i) {
                 const PlotCanvas::AxisLabel& label = ofAxis.at(i);
@@ -4236,17 +4264,164 @@ void TestPlotsUi::plots_label_logarithmic_axes_with_powers_of_ten()
         for (const QString& label : labels)
             QVERIFY2(label.startsWith(QLatin1String("10^")), qPrintable(label));
     }
-    // At the narrowest view, coefficients tell the labels apart.
+    // At the narrowest view, coefficients of one power of ten for each axis
+    // tell the labels apart.
     QVERIFY(canvas.setAxes(canvas.scales(), {std::pow(10.0, -100), std::pow(10.0, -99.99), std::pow(10.0, 99.99), 1e100}));
     for (Qt::Orientation axis : {Qt::Horizontal, Qt::Vertical}) {
         const QStringList labels = labelsOf(axis);
-        QVERIFY2(labels.size() >= 2, qPrintable(labels.join(QLatin1Char(' '))));
+        QVERIFY2(labels.size() >= 3, qPrintable(labels.join(QLatin1Char(' '))));
         QCOMPARE(QSet<QString>(labels.cbegin(), labels.cend()).size(), labels.size());
+        QCOMPARE(labels.count(axis == Qt::Horizontal ? QStringLiteral("×10^-100") : QStringLiteral("×10^100")), 1);
         for (const QString& label : labels) {
-            QVERIFY2(label.contains(QLatin1String("10^")), qPrintable(label));
-            QVERIFY(labelValue(label) > 0);
+            if (!label.startsWith(QString(MathDsl::MulCrossOp))) {
+                QVERIFY2(!label.contains(QLatin1String("10^")), qPrintable(label));
+                QVERIFY(labelValue(label) > 0);
+            }
         }
     }
+}
+
+void TestPlotsUi::plots_share_a_power_of_ten_within_a_decade()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(520, 400);
+    canvas.setGrid(Settings::PlotsGridCartesian);
+    const PlotScales logLog{PlotScale::Log10, PlotScale::Log10};
+    canvas.setScales(logLog);
+    // The labels of an axis, and its multiplier, with exponents after ^.
+    const auto labelsOf = [&canvas](Qt::Orientation axis, QString* multiplier = nullptr) {
+        QStringList texts;
+        for (const PlotCanvas::AxisLabel& label : canvas.axisLabels()) {
+            if (label.axis != axis)
+                continue;
+            if (label.multiplier && multiplier)
+                *multiplier = plainLabel(label.text);
+            else if (!label.multiplier)
+                texts.append(plainLabel(label.text));
+        }
+        return texts;
+    };
+    // Each coefficient times the multiplier lies where its label is.
+    const auto labelsInPlace = [&canvas]() {
+        const PlotRange view = canvas.view();
+        for (const PlotCanvas::AxisLabel& label : canvas.axisLabels()) {
+            if (label.multiplier)
+                continue;
+            const bool x = label.axis == Qt::Horizontal;
+            const double coefficient = labelValue(label.text);
+            const PlotScale scale = x ? canvas.scales().x : canvas.scales().y;
+            const int shared = scale == PlotScale::Linear ? 0
+                : x ? PlotTicks::sharedExponent(view.xMin, view.xMax)
+                    : PlotTicks::sharedExponent(view.yMin, view.yMax);
+            const double value = coefficient * std::pow(10.0, shared);
+            const QPointF pixel = x ? plotPixel(&canvas, value, canvas.range().yMin)
+                                    : plotPixel(&canvas, canvas.range().xMin, value);
+            const bool clamped = label.rect.left() <= 0 || label.rect.right() >= canvas.width() - 1.5;
+            if (x && !clamped && qAbs(label.rect.center().x() - pixel.x()) > 1)
+                return false;
+            if (!x && qAbs(label.rect.center().y() - pixel.y()) > 2)
+                return false;
+        }
+        return true;
+    };
+    // Near both coordinate limits, four tenths of a decade.
+    QVERIFY(canvas.setAxes(logLog, {std::pow(10.0, 99.6), 1e100, 1e-100, std::pow(10.0, -99.6)}));
+    QString xMultiplier;
+    QString yMultiplier;
+    QStringList xLabels = labelsOf(Qt::Horizontal, &xMultiplier);
+    const QStringList yLabels = labelsOf(Qt::Vertical, &yMultiplier);
+    QCOMPARE(xMultiplier, QStringLiteral("×10^100"));
+    QCOMPARE(yMultiplier, QStringLiteral("×10^-100"));
+    QVERIFY2(xLabels.size() >= 3 && yLabels.size() >= 3, qPrintable(xLabels.join(QLatin1Char(' '))));
+    for (const QString& label : xLabels + yLabels)
+        QVERIFY2(!label.contains(QLatin1Char('^')) && labelValue(label) > 0, qPrintable(label));
+    QVERIFY(labelsInPlace());
+
+    // Zooming out to a decade brings back powers of ten, and zooming in
+    // again the multiplier.
+    QVERIFY(canvas.setAxes(logLog, {std::pow(10.0, 0.15), std::pow(10.0, 0.95), std::pow(10.0, 0.15),
+                                    std::pow(10.0, 0.95)}));
+    xMultiplier.clear();
+    labelsOf(Qt::Horizontal, &xMultiplier);
+    QCOMPARE(xMultiplier, QStringLiteral("×10^1"));
+    const auto scroll = [&canvas](int amount) {
+        const QPointF position = canvas.graphRect().center();
+        QWheelEvent event(position, canvas.mapToGlobal(position), {}, {0, amount}, Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&canvas, &event);
+    };
+    scroll(-120);
+    QVERIFY(qAbs(canvas.view().width() - 1) < 1e-12);
+    xMultiplier.clear();
+    xLabels = labelsOf(Qt::Horizontal, &xMultiplier);
+    QVERIFY(xMultiplier.isEmpty());
+    QVERIFY2(xLabels.contains(QStringLiteral("10^1")) || xLabels.contains(QStringLiteral("1")),
+             qPrintable(xLabels.join(QLatin1Char(' '))));
+    scroll(120);
+    labelsOf(Qt::Horizontal, &xMultiplier);
+    QCOMPARE(xMultiplier, QStringLiteral("×10^1"));
+    QVERIFY(labelsInPlace());
+
+    // Panning changes the multiplier only where the middle of the view
+    // passes half a decade, and the same view always shows the same labels.
+    QVERIFY(canvas.setAxes(logLog, {std::pow(10.0, 0.05), std::pow(10.0, 0.45), 0.5, 2}));
+    xMultiplier.clear();
+    labelsOf(Qt::Horizontal, &xMultiplier);
+    QVERIFY(xMultiplier.isEmpty());
+    int switches = 0;
+    QString last = xMultiplier;
+    // Each step moves the view by a tenth of its 0.4 decades, so the middle
+    // goes from 0.25 to 0.57 decades.
+    for (int k = 0; k < 8; ++k) {
+        QTest::keyClick(&canvas, Qt::Key_Right);
+        QString now;
+        labelsOf(Qt::Horizontal, &now);
+        switches += now != last;
+        last = now;
+        QVERIFY(labelsInPlace());
+    }
+    QCOMPARE(switches, 1);
+    QCOMPARE(last, QStringLiteral("×10^1"));
+    const PlotRange reached = canvas.view();
+    const QList<PlotCanvas::AxisLabel> labels = canvas.axisLabels();
+    PlotCanvas other(nullptr);
+    other.resize(canvas.size());
+    // The exact view, without the rounding of original coordinates.
+    other.applyView(logLog, reached);
+    QVERIFY(other.view() == reached);
+    const QList<PlotCanvas::AxisLabel> fresh = other.axisLabels();
+    QCOMPARE(fresh.size(), labels.size());
+    for (qsizetype k = 0; k < labels.size(); ++k) {
+        QCOMPARE(fresh.at(k).text, labels.at(k).text);
+        QCOMPARE(fresh.at(k).rect, labels.at(k).rect);
+    }
+
+    // Resizing keeps the multipliers beside the graph.
+    QVERIFY(canvas.setAxes(logLog, {std::pow(10.0, 99.6), 1e100, 1e-100, std::pow(10.0, -99.6)}));
+    for (const QSize& size : {QSize(230, 640), QSize(900, 180), QSize(160, 140)}) {
+        canvas.resize(size);
+        xMultiplier.clear();
+        yMultiplier.clear();
+        labelsOf(Qt::Horizontal, &xMultiplier);
+        labelsOf(Qt::Vertical, &yMultiplier);
+        QCOMPARE(xMultiplier, QStringLiteral("×10^100"));
+        QCOMPARE(yMultiplier, QStringLiteral("×10^-100"));
+        QVERIFY(labelsInPlace());
+    }
+
+    // A linear axis keeps its labels, beside a logarithmic one.
+    canvas.resize(520, 400);
+    canvas.setScales({PlotScale::Linear, PlotScale::Log10});
+    canvas.resetView();
+    const QStringList linear = labelsOf(Qt::Horizontal);
+    QVERIFY(canvas.setAxes({PlotScale::Linear, PlotScale::Log10}, {-10, 10, 1e98, std::pow(10.0, 98.3)}));
+    xMultiplier.clear();
+    yMultiplier.clear();
+    QCOMPARE(labelsOf(Qt::Horizontal, &xMultiplier), linear);
+    labelsOf(Qt::Vertical, &yMultiplier);
+    QVERIFY(xMultiplier.isEmpty());
+    QCOMPARE(yMultiplier, QStringLiteral("×10^98"));
+    QVERIFY(labelsInPlace());
 }
 
 int main(int argc, char** argv)

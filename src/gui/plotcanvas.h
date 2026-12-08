@@ -112,6 +112,9 @@ private:
         QRectF rect;
         // With exponents drawn as raised digits, on a logarithmic axis.
         bool scripted = false;
+        // The power of ten that the other labels of the axis share, as in
+        // ×10¹⁰⁰, which they show coefficients of.
+        bool multiplier = false;
     };
     // The labels of both axes, without two labels of one axis overlapping.
     // A label of a logarithmic axis that does not fit is left out, never

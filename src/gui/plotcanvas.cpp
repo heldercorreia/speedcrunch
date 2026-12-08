@@ -109,17 +109,39 @@ int labelWidth(const QString& label, PlotScale scale, const QFontMetrics& metric
     return qCeil(ScriptedText::width(label, font));
 }
 
-QRectF graphRectFor(const QRect& bounds, const QList<PlotTick>& yTicks, PlotScale yScale, const QFontMetrics& metrics,
-                    const QFont& font)
+// The power of ten that the labels of an axis share, as in ×10¹⁰⁰, or none.
+QString axisMultiplier(PlotScale scale, double minimum, double maximum)
 {
-    int labelWidth = 0;
+    return scale == PlotScale::Log10 ? PlotTicks::multiplierLabel(PlotTicks::sharedExponent(minimum, maximum))
+                                     : QString();
+}
+
+// Whether a view of an axis is under a decade on a logarithmic scale, where
+// its labels can share a multiplier.
+bool withinDecade(PlotScale scale, double minimum, double maximum)
+{
+    return scale == PlotScale::Log10 && maximum - minimum < 1;
+}
+
+// The room right of the graph for the multiplier of the X axis, as wide as
+// the widest one, so that panning never changes it.
+int xMultiplierRoom(const QFont& font)
+{
+    return qCeil(ScriptedText::width(PlotTicks::multiplierLabel(-100), font)) + 6;
+}
+
+QRectF graphRectFor(const QRect& bounds, const QList<PlotTick>& yTicks, PlotScale yScale, const QString& yMultiplier,
+                    bool xWithinDecade, const QFontMetrics& metrics, const QFont& font)
+{
+    // The column of the Y labels has room for the multiplier at its top.
+    int labelWidth = ::labelWidth(yMultiplier, yScale, metrics, font);
     for (const PlotTick& tick : yTicks)
         labelWidth = qMax(labelWidth, ::labelWidth(tick.label, yScale, metrics, font));
-    // Within a decade far from 1, the labels of a logarithmic axis need
-    // several digits and an exponent, as in 1.002 × 10⁻¹⁰⁰, to tell them
-    // apart.
+    // Labels of a logarithmic axis with an exponent, as in 2.5 × 10⁻¹⁰⁰, can
+    // need more of a narrow chart.
     const int left = qMin(labelWidth + 9, bounds.width() / (yScale == PlotScale::Log10 ? 2 : 3));
-    return bounds.adjusted(left, metrics.height() / 2 + 3, -7, -metrics.height() - 7);
+    const int right = xWithinDecade ? qMax(7, xMultiplierRoom(font)) : 7;
+    return bounds.adjusted(left, metrics.height() / 2 + 3, -right, -metrics.height() - 7);
 }
 
 // Places transformed coordinates on the graph, linearly on every scale.
@@ -453,7 +475,9 @@ QPen PlotCanvas::curvePen(const Curve& curve, const QPalette& palette)
 QRectF PlotCanvas::graphRect() const
 {
     const QFontMetrics metrics = fontMetrics();
-    return graphRectFor(rect(), verticalTicks(m_view, m_scales.y, height(), metrics), m_scales.y, metrics, font());
+    return graphRectFor(rect(), verticalTicks(m_view, m_scales.y, height(), metrics), m_scales.y,
+                        axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax),
+                        withinDecade(m_scales.x, m_view.xMin, m_view.xMax), metrics, font());
 }
 
 PlotRange PlotCanvas::range() const
@@ -579,7 +603,8 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     painter.fillRect(rect(), palette().base());
     const QFontMetrics metrics = fontMetrics();
     const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
-    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, metrics, font());
+    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax),
+                                      withinDecade(m_scales.x, m_view.xMin, m_view.xMax), metrics, font());
     const PlotTransform transform{m_view, graph};
     const auto xPixel = [&](double x) { return transform.x(x); };
     const auto yPixel = [&](double y) { return transform.y(y); };
@@ -748,7 +773,8 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels() const
 {
     const QFontMetrics metrics = fontMetrics();
     const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
-    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, metrics, font());
+    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax),
+                                      withinDecade(m_scales.x, m_view.xMin, m_view.xMax), metrics, font());
     return axisLabels(graph, horizontalTicks(m_view, m_scales.x, graph.width()), yTicks, metrics);
 }
 
@@ -760,6 +786,17 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels(const QRectF& graph, const Q
     const bool xScripted = m_scales.x == PlotScale::Log10;
     const bool yScripted = m_scales.y == PlotScale::Log10;
     QList<AxisLabel> labels;
+    // Each multiplier lies beside the graph, clear of the tick labels: the
+    // one of the X axis right of its end, above the row of X labels, in the
+    // room the graph leaves for it, and the one of the Y axis at the top of
+    // the column of Y labels, which tick labels then keep clear of.
+    const QString xMultiplier = axisMultiplier(m_scales.x, m_view.xMin, m_view.xMax);
+    if (!xMultiplier.isEmpty()) {
+        const int multiplierWidth = ::labelWidth(xMultiplier, m_scales.x, metrics, font());
+        const QPointF origin(graph.right() + 4, graph.bottom() - metrics.descent());
+        labels.append({Qt::Horizontal, xMultiplier, origin,
+                       QRectF(origin.x(), origin.y() - metrics.ascent(), multiplierWidth, textHeight), true, true});
+    }
     double rightmostLabel = -5;
     for (const PlotTick& tick : xTicks) {
         if (tick.label.isEmpty())
@@ -780,6 +817,14 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels(const QRectF& graph, const Q
     // Labels of a logarithmic axis are closer together where its scale
     // stretches the least. Each one keeps clear of the one below it.
     double lowestLabelTop = std::numeric_limits<double>::infinity();
+    double yLabelsTop = 0;
+    const QString yMultiplier = axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax);
+    if (!yMultiplier.isEmpty()) {
+        const int multiplierWidth = ::labelWidth(yMultiplier, m_scales.y, metrics, font());
+        const QPointF origin(qMax(0.0, graph.left() - multiplierWidth - 5), metrics.ascent());
+        labels.append({Qt::Vertical, yMultiplier, origin, QRectF(origin.x(), 0, multiplierWidth, textHeight), true, true});
+        yLabelsTop = textHeight + 2;
+    }
     for (const PlotTick& tick : yTicks) {
         if (tick.label.isEmpty())
             continue;
@@ -787,11 +832,14 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels(const QRectF& graph, const Q
         if (yScripted) {
             if (baseline + metrics.descent() > lowestLabelTop - 2)
                 continue;
-            // A label that does not fit beside the chart, or at its top or
-            // bottom edge, is left out rather than cut short.
+            // A label that does not fit beside the chart, at its top or
+            // bottom edge, or below the multiplier, is left out rather than
+            // cut short.
             const int labelWidth = ::labelWidth(tick.label, m_scales.y, metrics, font());
-            if (labelWidth > graph.left() - 6 || baseline - metrics.ascent() < 0 || baseline + metrics.descent() > height())
+            if (labelWidth > graph.left() - 6 || baseline - metrics.ascent() < yLabelsTop
+                || baseline + metrics.descent() > height()) {
                 continue;
+            }
             lowestLabelTop = baseline - metrics.ascent();
             const QPointF origin(graph.left() - labelWidth - 5, baseline);
             labels.append({Qt::Vertical, tick.label, origin,
@@ -838,7 +886,9 @@ void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
             // The Y labels can change the graph width, so place X with the new graph.
             const QFontMetrics metrics = fontMetrics();
             const QRectF next
-                = graphRectFor(rect(), verticalTicks(view, m_scales.y, height(), metrics), m_scales.y, metrics, font());
+                = graphRectFor(rect(), verticalTicks(view, m_scales.y, height(), metrics), m_scales.y,
+                               axisMultiplier(m_scales.y, view.yMin, view.yMax),
+                               withinDecade(m_scales.x, view.xMin, view.xMax), metrics, font());
             const double nextFraction = qBound(0.0, (anchor->x() - next.left()) / next.width(), 1.0);
             const double width = view.width();
             view.xMin = value - width * nextFraction;

@@ -59,23 +59,14 @@ QString powerLabel(const QString& coefficient, int exponent)
         + power;
 }
 
-// The label of a tick within a decade, as a coefficient from 1 to 10 with
-// just enough digits for steps of a power of ten with the given exponent.
-QString scaledLabel(double value, int stepExponent)
+// The label of a tick within a decade, as its coefficient for the shared
+// power of ten of the axis, with just enough digits for steps of a power of
+// ten with the given exponent. Ticks are whole multiples of such a step, so
+// the coefficient is exact at that number of digits, and never zero.
+QString coefficientLabel(double value, int sharedExponent, int stepExponent)
 {
-    int exponent = int(std::floor(std::log10(value)));
-    // The logarithm can round across a power of ten.
-    if (value / std::pow(10.0, exponent) >= 10)
-        ++exponent;
-    else if (value / std::pow(10.0, exponent) < 1)
-        --exponent;
-    const int decimals = qBound(0, exponent - stepExponent, 17);
-    QString coefficient = QString::number(value / std::pow(10.0, exponent), 'f', decimals);
-    if (coefficient.startsWith(QLatin1String("10"))) {
-        // Rounded up to the next power of ten.
-        ++exponent;
-        coefficient = QString::number(value / std::pow(10.0, exponent), 'f', qMax(0, decimals - 1));
-    }
+    const int decimals = qBound(0, sharedExponent - stepExponent, 17);
+    QString coefficient = QString::number(value / std::pow(10.0, sharedExponent), 'f', decimals);
     if (coefficient.contains(MathDsl::DotSep)) {
         while (coefficient.endsWith(MathDsl::Dig0))
             coefficient.chop(1);
@@ -84,7 +75,7 @@ QString scaledLabel(double value, int stepExponent)
     }
     if (Settings::instance()->radixCharacter() == ',')
         coefficient.replace(MathDsl::DotSep, MathDsl::CommaSep);
-    return powerLabel(coefficient, exponent);
+    return coefficient;
 }
 
 // Multiples of each power of ten that get labels, from the sparsest set
@@ -110,6 +101,19 @@ constexpr int decadeSteps[] = {1, 2, 3, 5, 10, 20, 25, 50, 100};
 }
 
 namespace PlotTicks {
+
+int sharedExponent(double minimum, double maximum)
+{
+    const double span = maximum - minimum;
+    if (!std::isfinite(minimum) || !std::isfinite(maximum) || !(span > 0) || span >= 1)
+        return 0;
+    return int(std::lround((minimum + maximum) / 2));
+}
+
+QString multiplierLabel(int exponent)
+{
+    return exponent == 0 ? QString() : MathDsl::MulCrossOp + QStringLiteral("10") + superscriptExponent(exponent);
+}
 
 QList<PlotTick> linear(double minimum, double maximum, int count)
 {
@@ -160,11 +164,13 @@ QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, dou
             if (spread)
                 break;
         }
-        // The same notation as the decades, with the digits the steps need.
+        // Coefficients of one power of ten for the whole axis, with the
+        // digits the steps need.
         const double step = result.size() >= 2 ? result.at(1).value - result.at(0).value : high - low;
         const int stepExponent = int(std::floor(std::log10(step) + positionTolerance));
+        const int shared = sharedExponent(minimum, maximum);
         for (PlotTick& tick : result)
-            tick.label = scaledLabel(tick.value, stepExponent);
+            tick.label = coefficientLabel(tick.value, shared, stepExponent);
         return result;
     }
 

@@ -41,8 +41,21 @@ QList<PlotTick> linear(double minimum, double maximum, int count);
 // decade, labels go at steps of 1, 2 or 5 times a power of ten, as on a
 // linear axis, small enough for at least two labels. Labels show original
 // coordinates as powers of ten: 10⁻³, 1 and 10², and 2 × 10⁻³ or 2.5 × 10³
-// between them, with just enough digits to tell neighboring labels apart.
+// between them. Under a decade, they show coefficients of the power of ten
+// that sharedExponent() gives, such as 0.998 and 1 for ×10¹⁰⁰, with just
+// enough digits to tell neighboring labels apart.
 QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, double labelPx, double linePx);
+
+// The exponent of the power of ten that the labels of a logarithmic axis
+// share, between transformed bounds less than a decade apart: the nearest
+// whole number to the logarithm of the geometric middle of the view. Zero
+// for wider views, and where the labels need no multiplier. It depends on
+// the view alone, so a view always gets the same labels.
+int sharedExponent(double minimum, double maximum);
+
+// The multiplier that a shared exponent adds to its axis, as in ×10¹⁰⁰, or
+// none for zero.
+QString multiplierLabel(int exponent);
 
 }
 
