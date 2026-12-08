@@ -5,6 +5,8 @@
 
 #include "core/evaluator.h"
 #include "gui/plotequation.h"
+#include "gui/plotsampler.h"
+#include "math/hmath.h"
 #include "math/quantity.h"
 
 #include <QByteArray>
@@ -73,10 +75,10 @@ void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator)
     QVector<bool> fixed;
     for (const QString& operand : std::as_const(m_operands))
         fixed.append(fixedOperand(operand, evaluator));
-    for (qsizetype k = 0; k < equation.relations.size(); ++k) {
-        const PlotEquation::Relation relation = equation.relations.at(k);
-        const int first = int(k);
-        const int second = int(k + 1);
+    for (const PlotEquation::Comparison& comparison : equation.comparisons) {
+        const PlotEquation::Relation relation = comparison.relation;
+        const int first = comparison.left;
+        const int second = comparison.right;
         if (PlotEquation::reversed(relation))
             m_comparisons.append({second, first, PlotEquation::strict(relation)});
         else
@@ -86,6 +88,25 @@ void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator)
         const bool same = m_operands.at(first) == m_operands.at(second)
             && !Evaluator::expressionUsesRandomFunction(m_operands.at(first), &evaluator);
         m_constant.append((fixed.at(first) && fixed.at(second)) || same);
+    }
+    // Equations with the same two sides, in either order, have one curve.
+    m_sameCurves.clear();
+    for (qsizetype k = 0; k < equation.comparisons.size(); ++k) {
+        m_sameCurves.append(int(k));
+        if (equation.comparisons.at(k).relation != PlotEquation::Relation::Equal)
+            continue;
+        const QString& lower = m_operands.at(m_comparisons.at(k).lower);
+        const QString& upper = m_operands.at(m_comparisons.at(k).upper);
+        for (qsizetype other = 0; other < k; ++other) {
+            const QString& otherLower = m_operands.at(m_comparisons.at(other).lower);
+            const QString& otherUpper = m_operands.at(m_comparisons.at(other).upper);
+            const bool sameSides
+                = (otherLower == lower && otherUpper == upper) || (otherLower == upper && otherUpper == lower);
+            if (equation.comparisons.at(other).relation == PlotEquation::Relation::Equal && sameSides) {
+                m_sameCurves[k] = m_sameCurves.at(other);
+                break;
+            }
+        }
     }
     while (m_evaluators.size() < size_t(m_operands.size()))
         m_evaluators.push_back(std::make_unique<Evaluator>(m_allowedFunctions));
@@ -109,51 +130,72 @@ QVector<bool> PlotChain::constant() const
     return m_constant;
 }
 
-std::optional<PlotChain::Sample> PlotChain::evaluate(double x, double y, QDeadlineTimer deadline)
+std::optional<PlotChain::Sample> PlotChain::evaluate(double x, double y, QDeadlineTimer deadline, bool withSizes)
 {
     const Quantity xValue = coordinate(x);
     const Quantity yValue = coordinate(y);
     QVector<Quantity> values;
     values.reserve(m_operands.size());
+    QString error;
     for (qsizetype k = 0; k < m_operands.size(); ++k) {
         Evaluator& evaluator = *m_evaluators[size_t(k)];
         evaluator.setVariable(xName(), xValue, Variable::BuiltIn);
         evaluator.setVariable(yName(), yValue, Variable::BuiltIn);
         evaluator.setTimeLimit(deadline);
-        values.append(evaluator.evalNoAssign());
+        const Quantity value = evaluator.evalNoAssign();
         if (evaluator.stoppedForTimeLimit())
             return std::nullopt;
-        // Without this operand, the point is not part of the region, so the
-        // others need no value.
+        // Without this operand, only the comparisons that use it have no
+        // value. The others can still decide the expression.
         if (!evaluator.error().isEmpty()) {
-            return Sample{QVector<ImplicitPlotSampler::WideValue>(m_comparisons.size(), {undefined, 0}),
-                          evaluator.error()};
+            if (error.isEmpty())
+                error = evaluator.error();
+            values.append(DMath::nan());
+        } else {
+            values.append(value);
         }
     }
-    return Sample{this->values(values), {}};
+    return Sample{this->values(values), withSizes ? sizes(values) : QVector<double>(), error};
+}
+
+QVector<double> PlotChain::sizes(const QVector<Quantity>& operands) const
+{
+    QVector<double> result(m_comparisons.size(), undefined);
+    if (operands.size() != m_operands.size())
+        return result;
+    for (qsizetype k = 0; k < m_comparisons.size(); ++k) {
+        const Quantity& lower = operands.at(m_comparisons.at(k).lower);
+        const Quantity& upper = operands.at(m_comparisons.at(k).upper);
+        if (!plainNumber(lower) || !plainNumber(upper))
+            continue;
+        const HNumber first = HMath::abs(lower.numericValue().real);
+        const HNumber second = HMath::abs(upper.numericValue().real);
+        result[k] = PlotSampler::valueOf(Quantity(first > second ? first : second));
+    }
+    return result;
 }
 
 QVector<ImplicitPlotSampler::WideValue> PlotChain::values(const QVector<Quantity>& operands) const
 {
-    const QVector<ImplicitPlotSampler::WideValue> outside(m_comparisons.size(), {undefined, 0});
+    const ImplicitPlotSampler::WideValue none{undefined, 0};
     if (operands.size() != m_operands.size())
-        return outside;
+        return QVector<ImplicitPlotSampler::WideValue>(m_comparisons.size(), none);
     // An infinite value is symbolic, so it has no real value either.
+    QVector<bool> real;
+    real.reserve(operands.size());
     for (const Quantity& operand : operands) {
-        if (operand.isCollection() || operand.isSymbolic() || operand.isInfinite() || operand.isNan()
-            || !operand.isReal()) {
-            return outside;
-        }
+        real.append(!operand.isCollection() && !operand.isSymbolic() && !operand.isInfinite() && !operand.isNan()
+                    && operand.isReal());
     }
     QVector<ImplicitPlotSampler::WideValue> result;
     result.reserve(m_comparisons.size());
     for (const Comparison& comparison : m_comparisons) {
+        if (!real.at(comparison.lower) || !real.at(comparison.upper)) {
+            result.append(none);
+            continue;
+        }
         const Quantity difference = operands.at(comparison.lower) - operands.at(comparison.upper);
-        if (!plainNumber(difference))
-            return outside;
-        result.append(ImplicitPlotSampler::wideValueOf(difference.numericValue().real));
-        if (std::isnan(result.constLast().mantissa))
-            return outside;
+        result.append(plainNumber(difference) ? ImplicitPlotSampler::wideValueOf(difference.numericValue().real) : none);
     }
     return result;
 }

@@ -39,6 +39,31 @@ constexpr double minJumpChangeKept = 0.99;
 // Toward a pole, the middle of an interval lies past both ends again and
 // again. A zero, even a steep one, soon looks straight instead.
 constexpr int poleSteps = 3;
+// Across a pole, a comparison close to it is at least this many times as
+// large as at the samples on either side.
+constexpr double poleGrowth = 64;
+// Across the last interval of a halving, a continuous comparison changes at
+// most this many times as fast as across the whole edge, also with a
+// vertical tangent such as that of sqrt(x), and at most this many times one
+// pixel for each pixel where it has a scale. A jump changes as much as
+// across the whole edge.
+constexpr double continuousSlopeFactor = 64;
+// A comparison with a scale within this many pixels of zero lies on its
+// boundary, at the place where the region changes abruptly.
+constexpr double onBoundaryPx = 1.0 / 16;
+// Toward the edge of the domain, the operands of a comparison are compared
+// at these multiples of the width of the last interval of the halving.
+constexpr double domainProbeFactor = 8;
+// A jump or an edge of the domain that stayed next to a sample of the grid
+// lies at that sample where a point this share of the last interval away
+// from it is already past the jump or the edge.
+constexpr double sampleEdgeShare = 1.0 / 65536;
+// The sizes of the operands converge toward the edge of the domain where
+// each change is at most this share of the change one step farther, and
+// grow without bound where it is at least the other one, as with a
+// logarithm, where each change is the same.
+constexpr double convergingShare = 0.7;
+constexpr double divergingShare = 0.9;
 // Where F at the saddle of a cell is this close to zero, compared to its
 // largest corner, the curve crosses itself there. Near a crossing, F grows
 // with the square of the distance, so this allows for a saddle found within
@@ -113,13 +138,6 @@ double cornerZero(double a, double fa, double b, double fb, double c, double fc,
 }
 
 
-// Whether F changes sign between two samples, or has a value at only one.
-bool crosses(double a, double b)
-{
-    const bool aDefined = !std::isnan(a);
-    const bool bDefined = !std::isnan(b);
-    return aDefined != bDefined || (aDefined && bDefined && negative(a) != negative(b));
-}
 
 ImplicitPlotSampler::Point interpolate(const ImplicitPlotSampler::Point& lo, double flo,
                                        const ImplicitPlotSampler::Point& hi, double fhi)
@@ -199,7 +217,7 @@ qsizetype ImplicitPlotSampler::maxEvaluations(double width, double height)
     return columns * rows + samplesPerGraphPixel * qsizetype(std::ceil(width + height));
 }
 
-void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region region)
+void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region region, std::optional<bool> pastEdges)
 {
     m_view = view;
     m_region = region;
@@ -210,10 +228,20 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
                                        qMax(1, int(std::ceil(view.width / baseCellPx))));
     m_yStep = PlotSampler::gridStepFor(view.yMax - view.yMin,
                                        qMax(1, int(std::ceil(view.height / baseCellPx))));
-    m_i0 = qint64(std::floor(view.xMin / m_xStep));
-    m_i1 = qMax(m_i0 + 1, qint64(std::ceil(view.xMax / m_xStep)));
-    m_j0 = qint64(std::floor(view.yMin / m_yStep));
-    m_j1 = qMax(m_j0 + 1, qint64(std::ceil(view.yMax / m_yStep)));
+    // The grid reaches past the view. For a region, it does so also where
+    // the view ends on one of its lines, so that a boundary along that line
+    // has samples outside the region next to it.
+    if (!pastEdges.value_or(region != Region::Zero)) {
+        m_i0 = qint64(std::floor(view.xMin / m_xStep));
+        m_i1 = qMax(m_i0 + 1, qint64(std::ceil(view.xMax / m_xStep)));
+        m_j0 = qint64(std::floor(view.yMin / m_yStep));
+        m_j1 = qMax(m_j0 + 1, qint64(std::ceil(view.yMax / m_yStep)));
+    } else {
+        m_i0 = qint64(std::ceil(view.xMin / m_xStep)) - 1;
+        m_i1 = qMax(m_i0 + 1, qint64(std::floor(view.xMax / m_xStep)) + 1);
+        m_j0 = qint64(std::ceil(view.yMin / m_yStep)) - 1;
+        m_j1 = qMax(m_j0 + 1, qint64(std::floor(view.yMax / m_yStep)) + 1);
+    }
     m_xBaseStep = m_xStep;
     m_yBaseStep = m_yStep;
     const auto levelsFor = [cellPx](double cell) {
@@ -231,7 +259,16 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
     m_chainConstant.clear();
     m_chainScales.clear();
     m_chainBase.clear();
+    m_logic = {};
+    m_logicValues.clear();
+    m_sizes.clear();
+    m_truth = PlotLogic::allOf({region == Region::Zero       ? PlotLogic::Relation::Equal
+                                : region == Region::Negative ? PlotLogic::Relation::Less
+                                                             : PlotLogic::Relation::LessOrEqual});
+    m_equationAreas.clear();
+    m_equationMargin = {};
     m_request.reset();
+    m_requestSizes = false;
     m_evaluations = 0;
     m_maxEvaluations = maxEvaluations(view.width, view.height);
     m_splitStart = 0;
@@ -264,6 +301,136 @@ void ImplicitPlotSampler::startChain(const Viewport& view, double cellPx, const 
     m_chainStrict = strict;
     m_chainConstant = constant;
     m_chainConstant.resize(strict.size(), false);
+    QVector<PlotLogic::Relation> relations;
+    for (const bool isStrict : strict)
+        relations.append(isStrict ? PlotLogic::Relation::Less : PlotLogic::Relation::LessOrEqual);
+    m_truth = PlotLogic::allOf(relations);
+}
+
+void ImplicitPlotSampler::startLogic(const Viewport& view, double cellPx, const PlotLogic& logic,
+                                     const QVector<bool>& constant, const QVector<QVector<QRectF>>& equationAreas,
+                                     const QSizeF& equationMargin, bool pastEdges)
+{
+    start(view, cellPx, Region::Mixed, pastEdges);
+    m_logic = logic;
+    m_truth = logic;
+    m_equationMargin = equationMargin;
+    m_chainStrict.clear();
+    for (const PlotLogic::Relation relation : logic.relations)
+        m_chainStrict.append(relation != PlotLogic::Relation::LessOrEqual);
+    m_chainConstant = constant;
+    m_chainConstant.resize(m_chainStrict.size(), false);
+    // The areas of each equation, by the cells of the first grid they and
+    // their margins reach.
+    m_equationAreas.clear();
+    m_equationAreas.resize(m_chainStrict.size());
+    for (qsizetype k = 0; k < equationAreas.size() && k < m_equationAreas.size(); ++k) {
+        for (const QRectF& rect : equationAreas.at(k)) {
+            const qint64 i0 = qint64(std::floor((rect.left() - m_equationMargin.width()) / m_xBaseStep));
+            const qint64 i1 = qint64(std::floor((rect.right() + m_equationMargin.width()) / m_xBaseStep));
+            const qint64 j0 = qint64(std::floor((rect.top() - m_equationMargin.height()) / m_yBaseStep));
+            const qint64 j1 = qint64(std::floor((rect.bottom() + m_equationMargin.height()) / m_yBaseStep));
+            for (qint64 i = i0; i <= i1; ++i) {
+                for (qint64 j = j0; j <= j1; ++j)
+                    m_equationAreas[k][{i, j}].append(rect);
+            }
+        }
+    }
+}
+
+bool ImplicitPlotSampler::nearEquationArea(qsizetype k, const Point& point) const
+{
+    if (k >= m_equationAreas.size())
+        return false;
+    const auto rects = m_equationAreas.at(k).constFind(
+        {qint64(std::floor(point.x / m_xBaseStep)), qint64(std::floor(point.y / m_yBaseStep))});
+    if (rects == m_equationAreas.at(k).constEnd())
+        return false;
+    // The edges of an area are part of it, as its samples are. The cells
+    // that the area ends in lie within the margin.
+    const double dx = m_equationMargin.width();
+    const double dy = m_equationMargin.height();
+    return std::any_of(rects->cbegin(), rects->cend(), [&](const QRectF& rect) {
+        return point.x >= rect.left() - dx && point.x <= rect.right() + dx && point.y >= rect.top() - dy
+            && point.y <= rect.bottom() + dy;
+    });
+}
+
+QVector<double> ImplicitPlotSampler::comparisonsAt(const Point& point) const
+{
+    if (m_chainStrict.isEmpty())
+        return {m_values.value(point, undefined)};
+    return m_logicValues.value(point);
+}
+
+QVector<double> ImplicitPlotSampler::sizesAt(const Point& point) const
+{
+    QVector<double> values = comparisonsAt(point);
+    const auto sizes = m_sizes.constFind(point);
+    if (sizes != m_sizes.constEnd() && sizes->size() == values.size())
+        return *sizes;
+    for (double& value : values)
+        value = qAbs(value);
+    return values;
+}
+
+std::optional<bool> ImplicitPlotSampler::sizesKnown(const Point& point)
+{
+    if (m_sizes.contains(point))
+        return true;
+    if (budgetSpent())
+        return false;
+    m_request = point;
+    m_requestSizes = true;
+    return std::nullopt;
+}
+
+double ImplicitPlotSampler::sizedComparison(qsizetype k, double value) const
+{
+    const double scale = m_chainScales.value(k, 0);
+    return scale > 0 && std::isfinite(scale) ? value / scale : value;
+}
+
+PlotLogic::State ImplicitPlotSampler::stateBetween(qsizetype k, double a, double b) const
+{
+    using State = PlotLogic::State;
+    const double first = sizedComparison(k, a);
+    const double second = sizedComparison(k, b);
+    const double scale = m_chainScales.value(k, 0);
+    const double tolerance = scale > 0 && std::isfinite(scale) ? onBoundaryPx : 0;
+    if (first == 0 || second == 0 || (first < 0) != (second < 0)
+        || qMax(qAbs(first), qAbs(second)) <= tolerance) {
+        return State::On;
+    }
+    return first < 0 ? State::Below : State::Above;
+}
+
+ImplicitPlotSampler::Membership ImplicitPlotSampler::membershipFor(QVector<PlotLogic::State> states,
+                                                                    const QVector<bool>& unknown) const
+{
+    // Try every state for each unknown comparison: the place is part of the
+    // region if the expression holds in all of them, and left out if it
+    // holds in none.
+    QVector<qsizetype> open;
+    for (qsizetype k = 0; k < unknown.size(); ++k) {
+        if (unknown.at(k))
+            open.append(k);
+    }
+    if (open.size() > 3)
+        return Membership::Unknown;
+    bool included = false;
+    bool excluded = false;
+    for (int combination = 0; combination < 1 << (2 * open.size()); ++combination) {
+        for (qsizetype n = 0; n < open.size(); ++n)
+            states[open.at(n)] = PlotLogic::State((combination >> (2 * n)) & 3);
+        (m_truth.holds(states) ? included : excluded) = true;
+    }
+    return included && excluded ? Membership::Unknown : included ? Membership::Included : Membership::Excluded;
+}
+
+ImplicitPlotSampler::Membership ImplicitPlotSampler::membershipAt(const Point& point) const
+{
+    return holds(point, m_values.value(point, undefined)) ? Membership::Included : Membership::Excluded;
 }
 
 void ImplicitPlotSampler::setEvaluationLimit(qsizetype limit)
@@ -313,15 +480,69 @@ bool ImplicitPlotSampler::holds(const Point& point, double f) const
     return false;
 }
 
+bool ImplicitPlotSampler::inside(const Point& point, double f) const
+{
+    // Curves are where F changes sign. A region changes where the point
+    // stops being part of it: a zero of F lies inside for <= and outside for
+    // <, so that a maximum of zero along a line of the region, as along
+    // y = x for -(y - x)^2 <= 0, bounds nothing.
+    return m_region == Region::Zero ? negative(f) : holds(point, f);
+}
+
+bool ImplicitPlotSampler::changes(const Point& a, double fa, const Point& b, double fb) const
+{
+    const bool aDefined = !std::isnan(fa);
+    const bool bDefined = !std::isnan(fb);
+    return aDefined != bDefined || (aDefined && bDefined && inside(a, fa) != inside(b, fb));
+}
+
 bool ImplicitPlotSampler::strictAt(const Point& point) const
 {
-    return m_region == Region::Mixed && m_strictValues.value(point, undefined) == m_values.value(point, undefined);
+    switch (m_region) {
+    case Region::Zero:
+    case Region::NotPositive:
+        return false;
+    case Region::Negative:
+        return true;
+    case Region::Mixed:
+        return m_strictValues.value(point, undefined) == m_values.value(point, undefined);
+    }
+    return false;
 }
 
 bool ImplicitPlotSampler::strictTouch(const Point& point, const Point neighbors[4]) const
 {
     if (m_region != Region::Mixed)
-        return false;
+        return m_region == Region::Negative;
+    if (!m_logic.isEmpty()) {
+        // Each comparison as good as zero, compared to its values around,
+        // lies on its boundary. The whole expression then tells whether the
+        // point is part of the region.
+        const auto values = m_logicValues.constFind(point);
+        if (values == m_logicValues.constEnd())
+            return strictAt(point);
+        QVector<PlotLogic::State> states(values->size(), PlotLogic::State::Above);
+        for (qsizetype k = 0; k < values->size(); ++k) {
+            const double u = logicValue(k, values->at(k), point);
+            if (m_logic.relations.at(k) == PlotLogic::Relation::Equal) {
+                states[k] = u < 0 ? PlotLogic::State::On : PlotLogic::State::Above;
+                continue;
+            }
+            double size = 0;
+            for (int n = 0; n < 4; ++n) {
+                const auto around = m_logicValues.constFind(neighbors[n]);
+                if (around == m_logicValues.constEnd())
+                    continue;
+                const double v = logicValue(k, around->at(k), neighbors[n]);
+                if (std::isfinite(v))
+                    size = qMax(size, qAbs(v));
+            }
+            states[k] = u == 0 || qAbs(u) <= strictTouchFraction * size ? PlotLogic::State::On
+                : u < 0                                                 ? PlotLogic::State::Below
+                                                                        : PlotLogic::State::Above;
+        }
+        return !m_logic.holds(states);
+    }
     if (strictAt(point))
         return true;
     double size = 0;
@@ -438,24 +659,48 @@ bool ImplicitPlotSampler::onArea(const Vertex& vertex) const
 
 bool ImplicitPlotSampler::step(const Function& function)
 {
-    return stepValues([&function](double x, double y) -> std::optional<Value> {
+    return stepComparisons([&function](double x, double y, bool) -> std::optional<Comparisons> {
         const std::optional<double> f = function(x, y);
         if (!f)
             return std::nullopt;
-        return Value{*f, undefined};
+        return Comparisons{{*f}, {}};
     });
 }
 
 bool ImplicitPlotSampler::stepChain(const ChainFunction& function)
 {
+    return stepComparisons([&function](double x, double y, bool) -> std::optional<Comparisons> {
+        std::optional<QVector<double>> values = function(x, y);
+        if (!values)
+            return std::nullopt;
+        return Comparisons{std::move(*values), {}};
+    });
+}
+
+bool ImplicitPlotSampler::stepComparisons(const ComparisonFunction& function)
+{
     return stepValues([this, &function](double x, double y) -> std::optional<Value> {
-        const std::optional<QVector<double>> comparisons = function(x, y);
+        const std::optional<Comparisons> comparisons = function(x, y, m_requestSizes);
         if (!comparisons)
             return std::nullopt;
+        const Point point{x, y};
+        // Without sizes, each value is its own size.
+        if (m_requestSizes) {
+            QVector<double> sizes = comparisons->sizes;
+            if (sizes.size() != comparisons->values.size()) {
+                sizes = comparisons->values;
+                for (double& size : sizes)
+                    size = qAbs(size);
+            }
+            m_sizes.insert(point, sizes);
+        }
+        if (m_chainStrict.isEmpty())
+            return Value{comparisons->values.value(0, undefined), undefined};
         // Until the first grid is complete, the values keep their own sizes.
         if (m_chainScales.isEmpty())
-            m_chainBase.insert({x, y}, *comparisons);
-        return combine(*comparisons);
+            m_chainBase.insert(point, comparisons->values);
+        m_logicValues.insert(point, comparisons->values);
+        return combine(point, comparisons->values);
     });
 }
 
@@ -475,22 +720,54 @@ double ImplicitPlotSampler::normalizeComparison(double value, double scale, bool
     return result;
 }
 
-ImplicitPlotSampler::Value ImplicitPlotSampler::combine(const QVector<double>& comparisons) const
+double ImplicitPlotSampler::logicValue(qsizetype k, double value, const Point& point) const
+{
+    if (std::isnan(value))
+        return undefined;
+    if (m_logic.relations.at(k) == PlotLogic::Relation::Equal) {
+        // An equation holds on an area where it never changes and holds, or
+        // where it is zero in or next to an area that the pass of its curve
+        // found, so that the region reaches as far as the area does.
+        const bool holds = value == 0 && (m_chainConstant.at(k) || nearEquationArea(k, point));
+        return holds ? -flatComparisonPx : flatComparisonPx;
+    }
+    if (m_chainScales.isEmpty())
+        return value;
+    return normalizeComparison(value, m_chainScales.at(k), m_chainStrict.at(k));
+}
+
+ImplicitPlotSampler::Value ImplicitPlotSampler::combine(const Point& point, const QVector<double>& comparisons) const
 {
     if (comparisons.size() != m_chainStrict.size())
         return {undefined, undefined};
+    if (!m_logic.isEmpty()) {
+        QVector<double> values(comparisons.size());
+        for (qsizetype k = 0; k < comparisons.size(); ++k)
+            values[k] = logicValue(k, comparisons.at(k), point);
+        const PlotLogic::Value value = m_logic.value(values);
+        return {value.f, value.strict};
+    }
     double f = -std::numeric_limits<double>::infinity();
     double strict = -std::numeric_limits<double>::infinity();
+    bool missing = false;
+    bool known = false;
     for (qsizetype k = 0; k < comparisons.size(); ++k) {
         const double value = m_chainScales.isEmpty()
             ? comparisons.at(k)
             : normalizeComparison(comparisons.at(k), m_chainScales.at(k), m_chainStrict.at(k));
-        if (std::isnan(value))
-            return {undefined, undefined};
+        if (std::isnan(value)) {
+            missing = true;
+            continue;
+        }
+        known = true;
         f = qMax(f, value);
         if (m_chainStrict.at(k))
             strict = qMax(strict, value);
     }
+    // A chain is false where one of its comparisons fails, also where
+    // another one has no value, and otherwise undefined there.
+    if (missing && (!known || PlotLogic::holds({f, strict})))
+        return {undefined, undefined};
     return {f, m_region == Region::Mixed ? strict : undefined};
 }
 
@@ -542,7 +819,7 @@ void ImplicitPlotSampler::scaleChain()
     }
     m_chainScales = scales;
     for (auto entry = m_chainBase.cbegin(); entry != m_chainBase.cend(); ++entry) {
-        const Value value = combine(entry.value());
+        const Value value = combine(entry.key(), entry.value());
         m_values.insert(entry.key(), value.f);
         if (m_region == Region::Mixed)
             m_strictValues.insert(entry.key(), value.strict);
@@ -559,6 +836,7 @@ bool ImplicitPlotSampler::stepValues(const ValueFunction& function)
             if (!result)
                 return false;
             m_request.reset();
+            m_requestSizes = false;
             m_values.insert(point, result->f);
             if (m_region == Region::Mixed)
                 m_strictValues.insert(point, result->strict);
@@ -836,11 +1114,44 @@ bool ImplicitPlotSampler::splitCell(const Cell& cell)
 }
 
 ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double flo, Point hi, double fhi,
-                                                              double widthPx, Point& result, Point& outside)
+                                                              double widthPx, Point& result, Point& outside,
+                                                              std::optional<Membership>& membership, bool exactLo,
+                                                              bool exactHi)
 {
+    const Point firstLo = lo;
+    const Point firstHi = hi;
+    // Where a region changes at a pole or a jump, that place bounds it too.
+    // A jump that stayed next to a sample of the grid all along lies at that
+    // sample, as for floor(x) at x = 1, and the sample tells whether it is
+    // part of the region. Elsewhere, the comparisons around it tell.
+    const auto abrupt = [&]() {
+        result = interpolate(lo, flo, hi, fhi);
+        for (const bool atLo : {true, false}) {
+            const Point& sample = atLo ? lo : hi;
+            const Point& other = atLo ? hi : lo;
+            if (!(atLo ? exactLo && lo == firstLo : exactHi && hi == firstHi))
+                continue;
+            // The jump lies at the sample where a point a tiny step from it
+            // is already past the jump.
+            const Point tiny{sample.x + sampleEdgeShare * (other.x - sample.x),
+                             sample.y + sampleEdgeShare * (other.y - sample.y)};
+            if (tiny == sample || !affordable(tiny))
+                continue;
+            const std::optional<double> ft = value(tiny);
+            if (!ft)
+                return Status::NeedValue;
+            if (!std::isnan(*ft) && inside(tiny, *ft) != inside(sample, atLo ? flo : fhi)) {
+                result = sample;
+                membership = membershipAt(sample);
+                return Status::Found;
+            }
+        }
+        membership = jumpMembership(firstLo, firstHi, lo, hi, widthPx);
+        return Status::Found;
+    };
     int growth = 0;
     while (true) {
-        outside = negative(flo) ? hi : lo;
+        outside = inside(lo, flo) ? hi : lo;
         const Point middle{lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2};
         if (middle == lo || middle == hi) {
             result = interpolate(lo, flo, hi, fhi);
@@ -853,13 +1164,17 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
         const std::optional<double> fm = value(middle);
         if (!fm)
             return Status::NeedValue;
-        // The sign changes across a part without values.
-        if (std::isnan(*fm))
-            return Status::None;
-        if (*fm == 0) {
-            result = middle;
-            outside = middle;
-            return Status::Found;
+        if (std::isnan(*fm)) {
+            // The sign changes across a part without values, which bounds
+            // nothing for a curve. A region ends at the edge of that part on
+            // the side where it holds.
+            if (m_region == Region::Zero)
+                return Status::None;
+            const bool loInside = inside(lo, flo);
+            DomainEdge edge = DomainEdge::None;
+            return findDomainCrossing(loInside ? lo : hi, loInside ? flo : fhi, middle, widthPx / 2, result,
+                                      outside, edge, membership, loInside ? exactLo && lo == firstLo
+                                                                          : exactHi && hi == firstHi);
         }
         const double change = qAbs(fhi - flo);
         // Across a pole the middle lies past both ends, on the branch nearer
@@ -868,21 +1183,27 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
         // shows that F is straight there.
         const bool infinite = std::isinf(flo) || std::isinf(fhi) || std::isinf(*fm);
         const bool beyond = *fm < qMin(flo, fhi) || *fm > qMax(flo, fhi);
-        const bool abrupt = infinite || beyond || qAbs(*fm - flo) < change / 4 || qAbs(fhi - *fm) < change / 4;
-        if (negative(*fm) == negative(flo)) {
+        // Where F is zero at both ends, only S tells where the region
+        // changes, so the values say nothing about the place.
+        const bool flat = change == 0;
+        const bool steep = infinite || beyond || flat || qAbs(*fm - flo) < change / 4
+            || qAbs(fhi - *fm) < change / 4;
+        if (inside(middle, *fm) == inside(lo, flo)) {
             lo = middle;
             flo = *fm;
         } else {
             hi = middle;
             fhi = *fm;
         }
-        outside = negative(flo) ? hi : lo;
-        if (!abrupt) {
+        outside = inside(lo, flo) ? hi : lo;
+        if (!steep) {
             result = interpolate(lo, flo, hi, fhi);
             return Status::Found;
         }
+        // A curve has no point at a pole, so its halving can stop early. A
+        // region changes there, so its halving goes on to find the place.
         growth = beyond ? growth + 1 : 0;
-        if (growth >= poleSteps) {
+        if (growth >= poleSteps && m_region == Region::Zero) {
             result = interpolate(lo, flo, hi, fhi);
             return Status::Jump;
         }
@@ -895,40 +1216,238 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
                 m_overflow = true;
                 return Status::Jump;
             }
+            if (fhi == flo)
+                return Status::Found;
             if (std::isinf(flo) || std::isinf(fhi) || !(qAbs(fhi - flo) < minJumpChangeKept * change))
-                return Status::Jump;
+                return m_region == Region::Zero ? Status::Jump : abrupt();
             return Status::Found;
         }
     }
 }
 
-ImplicitPlotSampler::Status ImplicitPlotSampler::findDomainCrossing(Point defined, double fd, Point undefinedEnd,
-                                                                    double widthPx, Point& result, Point& outside)
+ImplicitPlotSampler::Membership ImplicitPlotSampler::jumpMembership(const Point& firstLo, const Point& firstHi,
+                                                                    const Point& lo, const Point& hi,
+                                                                    double widthPx) const
 {
+    using State = PlotLogic::State;
+    const QVector<double> atLo = comparisonsAt(lo);
+    const QVector<double> atHi = comparisonsAt(hi);
+    const QVector<double> atFirstLo = comparisonsAt(firstLo);
+    const QVector<double> atFirstHi = comparisonsAt(firstHi);
+    const qsizetype count = m_truth.relations.size();
+    if (atLo.size() != count || atHi.size() != count || atFirstLo.size() != count || atFirstHi.size() != count)
+        return Membership::Unknown;
+    // How much narrower the last interval is than the edge.
+    const double span = qMax(qAbs(firstHi.x - firstLo.x), qAbs(firstHi.y - firstLo.y));
+    const double ratio = span > 0 ? qMax(qAbs(hi.x - lo.x), qAbs(hi.y - lo.y)) / span : 0;
+    const Point middle{(lo.x + hi.x) / 2, (lo.y + hi.y) / 2};
+    QVector<State> states(count, State::Undefined);
+    QVector<bool> unknown(count, false);
+    for (qsizetype k = 0; k < count; ++k) {
+        const double a = sizedComparison(k, atLo.at(k));
+        const double b = sizedComparison(k, atHi.at(k));
+        const double firstA = sizedComparison(k, atFirstLo.at(k));
+        const double firstB = sizedComparison(k, atFirstHi.at(k));
+        // Without a value on either side, it has none there either. Where it
+        // has a value on one side only, its own domain ends there, and the
+        // samples do not tell which side the place belongs to.
+        if (std::isnan(a) && std::isnan(b))
+            continue;
+        if (std::isnan(a) || std::isnan(b)) {
+            unknown[k] = true;
+            continue;
+        }
+        // At a pole, the comparison has no value. A finite jump could have
+        // either value at the place itself, or another one.
+        const double around = qMax(qAbs(firstA), qAbs(firstB));
+        if (std::isinf(a) || std::isinf(b)
+            || (std::isfinite(around) && qMin(qAbs(a), qAbs(b)) >= poleGrowth * around && around > 0)) {
+            continue;
+        }
+        const double scale = m_chainScales.value(k, 0);
+        const double reach = continuousSlopeFactor
+            * qMax(ratio * qAbs(firstB - firstA), scale > 0 && std::isfinite(scale) ? widthPx : 0.0);
+        if (!(qAbs(b - a) <= reach)) {
+            unknown[k] = true;
+            continue;
+        }
+        states[k] = stateBetween(k, atLo.at(k), atHi.at(k));
+    }
+    // Joined conditions count an equation only on its areas.
+    for (qsizetype k = 0; k < count; ++k) {
+        if (!m_logic.isEmpty() && m_truth.relations.at(k) == PlotLogic::Relation::Equal
+            && !m_chainConstant.value(k) && !nearEquationArea(k, middle) && states.at(k) == State::On) {
+            states[k] = State::Above;
+        }
+    }
+    return membershipFor(states, unknown);
+}
+
+ImplicitPlotSampler::Status ImplicitPlotSampler::findDomainCrossing(Point defined, double fd, Point undefinedEnd,
+                                                                    double widthPx, Point& result, Point& outside,
+                                                                    DomainEdge& edge,
+                                                                    std::optional<Membership>& membership,
+                                                                    bool exactDefined, bool exactUndefined)
+{
+    const Point firstDefined = defined;
+    const Point firstUndefined = undefinedEnd;
     // Halve the edge toward the end without a value, keeping a defined end,
     // until F changes sign or the edge of the domain is narrower than a jump.
     while (true) {
         const Point middle{defined.x + (undefinedEnd.x - defined.x) / 2,
                            defined.y + (undefinedEnd.y - defined.y) / 2};
         widthPx /= 2;
-        if (widthPx < minJumpWidthPx || middle == defined || middle == undefinedEnd || !affordable(middle))
+        if (widthPx < minJumpWidthPx || middle == defined || middle == undefinedEnd) {
+            // Where the region reaches the edge of the domain, that edge
+            // bounds it, also where the points without a value form a line
+            // or a single point, as the line x = 0 for x/x = 1.
+            if (m_region == Region::Zero || !holds(defined, fd))
+                return Status::None;
+            edge = DomainEdge::Found;
+            outside = defined;
+            // An edge that stayed next to a sample of the grid lies at that
+            // sample where a point a tiny step from it lies past the edge:
+            // the sample has a value, as sqrt(x) at x = 0, and is part of
+            // the region, or it has none, as ln(x) there or x/x on the line
+            // x = 0, and is left out.
+            const auto atSample = [&](const Point& sample, const Point& toward, bool defined) -> std::optional<bool> {
+                const Point tiny{sample.x + sampleEdgeShare * (toward.x - sample.x),
+                                 sample.y + sampleEdgeShare * (toward.y - sample.y)};
+                if (tiny == sample || !affordable(tiny))
+                    return false;
+                const std::optional<double> ft = value(tiny);
+                if (!ft)
+                    return std::nullopt;
+                return std::isnan(*ft) == defined;
+            };
+            if (exactUndefined && undefinedEnd == firstUndefined) {
+                const std::optional<bool> at = atSample(undefinedEnd, defined, false);
+                if (!at)
+                    return Status::NeedValue;
+                if (*at) {
+                    result = undefinedEnd;
+                    membership = Membership::Excluded;
+                    return Status::Found;
+                }
+            }
+            result = defined;
+            if (exactDefined && defined == firstDefined) {
+                const std::optional<bool> at = atSample(defined, undefinedEnd, true);
+                if (!at)
+                    return Status::NeedValue;
+                if (*at) {
+                    membership = Membership::Included;
+                    return Status::Found;
+                }
+            }
+            // Elsewhere, the comparisons and the sizes of their operands
+            // toward the edge tell, as for sqrt(x), which keeps the edge, and
+            // ln(x), which does not.
+            Membership decided = Membership::Unknown;
+            const Status status = domainMembership(defined, undefinedEnd, decided);
+            if (status == Status::NeedValue)
+                return status;
+            membership = decided;
+            return Status::Found;
+        }
+        if (!affordable(middle))
             return Status::None;
         const std::optional<double> fm = value(middle);
         if (!fm)
             return Status::NeedValue;
         if (std::isnan(*fm)) {
             undefinedEnd = middle;
-        } else if (*fm == 0) {
+        } else if (*fm == 0 && m_region == Region::Zero) {
             result = middle;
             outside = middle;
             return Status::Found;
-        } else if (negative(*fm) != negative(fd)) {
-            return findCrossing(defined, fd, middle, *fm, widthPx, result, outside);
+        } else if (inside(middle, *fm) != inside(defined, fd)) {
+            return findCrossing(defined, fd, middle, *fm, widthPx, result, outside, membership,
+                                exactDefined && defined == firstDefined);
         } else {
             defined = middle;
             fd = *fm;
         }
     }
+}
+
+ImplicitPlotSampler::Status ImplicitPlotSampler::domainMembership(const Point& defined, const Point& undefinedEnd,
+                                                                  Membership& membership)
+{
+    using State = PlotLogic::State;
+    membership = Membership::Unknown;
+    // Points at distances from the edge that grow by the same factor each
+    // time, from the middle of the last interval, which lies within half
+    // its width of the edge. The farthest one lies about half a cell away.
+    const Point step{defined.x - undefinedEnd.x, defined.y - undefinedEnd.y};
+    const Point middle{(defined.x + undefinedEnd.x) / 2, (defined.y + undefinedEnd.y) / 2};
+    Point probes[3];
+    double factor = 1;
+    for (Point& probe : probes) {
+        factor *= domainProbeFactor;
+        probe = {middle.x + factor * step.x, middle.y + factor * step.y};
+    }
+    for (const Point& probe : probes) {
+        const std::optional<bool> known = sizesKnown(probe);
+        if (!known)
+            return Status::NeedValue;
+        if (!*known)
+            return Status::Found;
+    }
+    const QVector<double> atDefined = comparisonsAt(defined);
+    const QVector<double> atUndefined = comparisonsAt(undefinedEnd);
+    const QVector<double> atProbe = comparisonsAt(probes[0]);
+    const QVector<double> sizes[3] = {sizesAt(probes[0]), sizesAt(probes[1]), sizesAt(probes[2])};
+    const qsizetype count = m_truth.relations.size();
+    if (atDefined.size() != count || atUndefined.size() != count || atProbe.size() != count
+        || std::any_of(std::begin(sizes), std::end(sizes), [count](const QVector<double>& size) {
+               return size.size() != count;
+           })) {
+        return Status::Found;
+    }
+    QVector<State> states(count, State::Undefined);
+    QVector<bool> unknown(count, false);
+    for (qsizetype k = 0; k < count; ++k) {
+        if (std::isnan(atDefined.at(k)))
+            continue;
+        if (!std::isnan(atUndefined.at(k))) {
+            states[k] = stateBetween(k, atDefined.at(k), atUndefined.at(k));
+            continue;
+        }
+        // The comparison loses its value at the edge. Where the sizes of its
+        // operands grow without bound toward it, it has none there either,
+        // as for ln(x) at x = 0. Where they settle, it keeps the value they
+        // settle at, as for sqrt(x) there.
+        const double s1 = sizes[0].at(k);
+        const double s2 = sizes[1].at(k);
+        const double s3 = sizes[2].at(k);
+        if (std::isnan(s1) || std::isnan(s2) || std::isnan(s3) || std::isnan(atProbe.at(k))) {
+            unknown[k] = true;
+            continue;
+        }
+        const double d12 = qAbs(s1 - s2);
+        const double d23 = qAbs(s2 - s3);
+        if (std::isinf(s1) || (s1 > s2 && s2 > s3 && d12 >= divergingShare * d23))
+            continue;
+        if (!(d12 <= convergingShare * d23)) {
+            unknown[k] = true;
+            continue;
+        }
+        // The value settles within about its last change, so a value closer
+        // to zero than that lies on its boundary.
+        const double value = sizedComparison(k, atDefined.at(k));
+        const double nearer = sizedComparison(k, atProbe.at(k));
+        states[k] = qAbs(value) <= qAbs(nearer - value) ? State::On
+                                                         : stateBetween(k, atDefined.at(k), atDefined.at(k));
+    }
+    for (qsizetype k = 0; k < count; ++k) {
+        if (!m_logic.isEmpty() && m_truth.relations.at(k) == PlotLogic::Relation::Equal
+            && !m_chainConstant.value(k) && !nearEquationArea(k, defined) && states.at(k) == State::On) {
+            states[k] = State::Above;
+        }
+    }
+    membership = membershipFor(states, unknown);
+    return Status::Found;
 }
 
 ImplicitPlotSampler::Status ImplicitPlotSampler::edgeCrossing(const Vertex& edge, Crossing& crossing)
@@ -947,26 +1466,34 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::edgeCrossing(const Vertex& edge
     const double fb = known(i, j);
     const Vertex aSample{edge.i, edge.j, Vertex::LatticePoint};
     const Vertex bSample{i, j, Vertex::LatticePoint};
-    if ((fa == 0 && std::isnan(fb)) || (fb == 0 && std::isnan(fa))) {
+    if (m_region == Region::Zero && ((fa == 0 && std::isnan(fb)) || (fb == 0 && std::isnan(fa)))) {
         // The curve passes through a sample at the edge of the domain.
-        crossing = fa == 0 ? Crossing{true, true, aSample, toQPointF(a), strictAt(a)}
-                           : Crossing{true, true, bSample, toQPointF(b), strictAt(b)};
+        crossing = fa == 0 ? Crossing{true, true, aSample, toQPointF(a)} : Crossing{true, true, bSample, toQPointF(b)};
         m_crossings.insert(edge, crossing);
         return Status::Found;
     }
     Point point{};
     Point outside{undefined, undefined};
+    DomainEdge domain = DomainEdge::None;
+    std::optional<Membership> decided;
     const double widthPx = vertical ? m_yStep * m_yScale : m_xStep * m_xScale;
-    const Status status = std::isnan(fa) ? findDomainCrossing(b, fb, a, widthPx, point, outside)
-        : std::isnan(fb)                 ? findDomainCrossing(a, fa, b, widthPx, point, outside)
-                                         : findCrossing(a, fa, b, fb, widthPx, point, outside);
+    // Both ends are samples of the grid.
+    const Status status = std::isnan(fa)
+        ? findDomainCrossing(b, fb, a, widthPx, point, outside, domain, decided, true, true)
+        : std::isnan(fb) ? findDomainCrossing(a, fa, b, widthPx, point, outside, domain, decided, true, true)
+                         : findCrossing(a, fa, b, fb, widthPx, point, outside, decided, true, true);
     if (status == Status::NeedValue)
         return status;
     // Toward a sample where F is zero, F can change sign before it, as where
     // the curve crosses itself next to the sample. Where it changes sign at
     // the sample, the curve passes through it, and neighboring cells share it.
-    const Vertex vertex = (fa == 0 && point == a) ? aSample : (fb == 0 && point == b) ? bSample : edge;
-    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point), strictAt(outside)};
+    // An edge of the domain at a sample passes through it too.
+    const Vertex vertex = ((fa == 0 || domain != DomainEdge::None) && point == a) ? aSample
+        : ((fb == 0 || domain != DomainEdge::None) && point == b)                 ? bSample
+                                                                                  : edge;
+    const Membership membership = decided ? *decided : strictAt(outside) ? Membership::Excluded : Membership::Included;
+    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point), membership,
+                domain != DomainEdge::None};
     m_crossings.insert(edge, crossing);
     return status;
 }
@@ -982,7 +1509,9 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::edgeSplit(const Vertex& edge, P
     const qint64 j = edge.j + (vertical ? 1 : 0);
     const double fa = known(edge.i, edge.j);
     const double fb = known(i, j);
-    if (!std::isfinite(fa) || !std::isfinite(fb) || negative(fa) != negative(fb))
+    const Point a = at(edge.i, edge.j);
+    const Point b = at(i, j);
+    if (!std::isfinite(fa) || !std::isfinite(fb) || inside(a, fa) != inside(b, fb))
         return Status::None;
     const auto memo = m_splits.constFind(edge);
     if (memo != m_splits.constEnd()) {
@@ -994,10 +1523,9 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::edgeSplit(const Vertex& edge, P
         m_splits.insert(edge, split);
         return point ? Status::Found : Status::None;
     };
-    const Point a = at(edge.i, edge.j);
-    const Point b = at(i, j);
-    // A zero counts as positive here too, also at the ends.
-    const auto opposite = [&](double f) { return std::isfinite(f) && negative(f) != negative(fa); };
+    const auto opposite = [&](const Point& point, double f) {
+        return std::isfinite(f) && inside(point, f) != inside(a, fa);
+    };
 
     // Without a check, the curve still shows, so the pass stays complete.
     const Point middle{a.x + (b.x - a.x) / 2, a.y + (b.y - a.y) / 2};
@@ -1006,11 +1534,11 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::edgeSplit(const Vertex& edge, P
     const std::optional<double> fm = value(middle);
     if (!fm)
         return Status::NeedValue;
-    if (opposite(*fm))
+    if (opposite(middle, *fm))
         return finish(middle);
     // Both sign changes can lie in one half. A parabola through the three
     // samples tells where F comes closest to zero.
-    const double sign = negative(fa) ? -1 : 1;
+    const double sign = inside(a, fa) ? -1 : 1;
     const double ga = sign * fa;
     const double gm = sign * *fm;
     const double gb = sign * fb;
@@ -1029,7 +1557,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::edgeSplit(const Vertex& edge, P
     const std::optional<double> fl = value(lowest);
     if (!fl)
         return Status::NeedValue;
-    return finish(opposite(*fl) ? std::optional<Point>(lowest) : std::nullopt);
+    return finish(opposite(lowest, *fl) ? std::optional<Point>(lowest) : std::nullopt);
 }
 
 ImplicitPlotSampler::Status ImplicitPlotSampler::halfEdgeCrossing(const Vertex& edge, int half, const Point& split,
@@ -1051,8 +1579,9 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::halfEdgeCrossing(const Vertex& 
     const double widthPx = share * (vertical ? m_yStep * m_yScale : m_xStep * m_xScale);
     Point point{};
     Point outside{undefined, undefined};
+    std::optional<Membership> decided;
     const Status status = findCrossing(lo, m_values.value(lo, undefined), hi, m_values.value(hi, undefined),
-                                       widthPx, point, outside);
+                                       widthPx, point, outside, decided, half == 0, half == 1);
     if (status == Status::NeedValue)
         return status;
     // A sign change at a sample where F is zero joins the cells around it,
@@ -1062,7 +1591,8 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::halfEdgeCrossing(const Vertex& 
     const Vertex vertex = (half == 0 && point == a && known(edge.i, edge.j) == 0)
         ? Vertex{edge.i, edge.j, Vertex::LatticePoint}
         : (half == 1 && point == b && known(i, j) == 0) ? Vertex{i, j, Vertex::LatticePoint} : key;
-    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point), strictAt(outside)};
+    const Membership membership = decided ? *decided : strictAt(outside) ? Membership::Excluded : Membership::Included;
+    crossing = {status == Status::Found, status != Status::None, vertex, toQPointF(point), membership};
     m_crossings.insert(key, crossing);
     return status;
 }
@@ -1134,7 +1664,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
                     samples[sampleCount++] = m_values.value(splits[e], undefined);
                 }
             }
-        } else if (crosses(starts[e], starts[(e + 1) % 4])) {
+        } else if (changes(corners[e], starts[e], corners[(e + 1) % 4], starts[(e + 1) % 4])) {
             Crossing crossing;
             const Status status = edgeCrossing(edges[e], crossing);
             if (status == Status::NeedValue)
@@ -1152,26 +1682,73 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
         return true;
     }
     // A line with a strict end is dashed, so that a strict comparison wins
-    // where it meets an inclusive one.
+    // where it meets an inclusive one, and one with an end that the samples
+    // cannot tell about is left out.
     const auto join = [&](int a, int b) {
         if (found[a] && found[b]) {
+            const Membership first = crossings[a].membership;
+            const Membership second = crossings[b].membership;
+            const Membership membership = first == Membership::Unknown || second == Membership::Unknown
+                ? Membership::Unknown
+                : first == Membership::Excluded || second == Membership::Excluded ? Membership::Excluded
+                                                                                  : Membership::Included;
             addSegment(crossings[a].vertex, crossings[a].point, crossings[b].vertex, crossings[b].point,
-                       crossings[a].strict || crossings[b].strict);
+                       membership);
         }
     };
 
-    // Next to a point without a value, the region is left empty, because
-    // the edge of the domain lies somewhere between the samples.
+    // Next to a point without a value, the samples that exist say less about
+    // where the curve runs.
     if (!defined) {
-        // Join the crossings only where the curve clearly passes through.
-        int joined[2] = {-1, -1};
-        int foundCount = 0;
-        for (int k = 0; k < count; ++k) {
-            if (found[k] && foundCount++ < 2)
-                joined[foundCount - 1] = k;
+        // Join the crossings only where a line clearly passes through: two
+        // crossings, or two on the edge of the domain and two others.
+        const auto joinPair = [&](auto&& matches) {
+            int joined[2] = {-1, -1};
+            int pairCount = 0;
+            for (int k = 0; k < count; ++k) {
+                if (found[k] && matches(k) && pairCount++ < 2)
+                    joined[pairCount - 1] = k;
+            }
+            if (pairCount == 2)
+                join(joined[0], joined[1]);
+            return pairCount;
+        };
+        if (joinPair([](int) { return true; }) > 2) {
+            joinPair([&](int k) { return crossings[k].domain; });
+            joinPair([&](int k) { return !crossings[k].domain; });
         }
-        if (foundCount == 2)
-            join(joined[0], joined[1]);
+        if (m_region == Region::Zero)
+            return true;
+        // A region fills up to the edge of the domain as up to any other
+        // boundary, where each line cuts off a part of the cell next to it.
+        int partner[8];
+        std::fill(partner, partner + 8, -1);
+        if (count == 2) {
+            partner[0] = 1;
+            partner[1] = 0;
+        } else if (count == 4) {
+            int domains[4];
+            int others[4];
+            int domainCount = 0;
+            int otherCount = 0;
+            for (int k = 0; k < count; ++k) {
+                if (crossings[k].domain)
+                    domains[domainCount++] = k;
+                else
+                    others[otherCount++] = k;
+            }
+            const bool adjacent
+                = domainCount == 2 && (domains[1] == domains[0] + 1 || (domains[0] == 0 && domains[1] == 3));
+            if (!adjacent)
+                return true;
+            partner[domains[0]] = domains[1];
+            partner[domains[1]] = domains[0];
+            partner[others[0]] = others[1];
+            partner[others[1]] = others[0];
+        } else {
+            return true;
+        }
+        fillCell(crossings, count, samples, points, sampleCount, after, partner, false, Point{});
         return true;
     }
     // Each crossing joins the crossing at the other end of its line through
@@ -1184,14 +1761,16 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
     if (count == 2) {
         partner[0] = 1;
         partner[1] = 0;
-    } else if (!pairCrossings(cell, crossings, found, count, samples, sampleCount, after, partner, star, middle)) {
+    } else if (!pairCrossings(cell, crossings, found, count, samples, points, sampleCount, after, partner, star,
+                              middle)) {
         return false;
     }
     if (star) {
         const Vertex vertex{i, j, Vertex::CellCenter};
         for (int k = 0; k < count; ++k) {
             if (found[k])
-                addSegment(crossings[k].vertex, crossings[k].point, vertex, toQPointF(middle), crossings[k].strict);
+                addSegment(crossings[k].vertex, crossings[k].point, vertex, toQPointF(middle),
+                           crossings[k].membership);
         }
     } else {
         for (int k = 0; k < count; ++k) {
@@ -1205,7 +1784,7 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
 }
 
 bool ImplicitPlotSampler::pairCrossings(const Cell& cell, const Crossing crossings[], const bool found[], int count,
-                                        const double samples[], int sampleCount, const int after[], int partner[],
+                                        const double samples[], const Point points[], int sampleCount, const int after[], int partner[],
                                         bool& star, Point& middle)
 {
     const qint64 i = cell.i;
@@ -1272,7 +1851,8 @@ bool ImplicitPlotSampler::pairCrossings(const Cell& cell, const Crossing crossin
         return true;
     // The curve cuts off each part with the other sign from the middle.
     for (int k = 0; k < count; ++k) {
-        if (negative(samples[(after[k] + 1) % sampleCount]) != negative(saddle)) {
+        const int s = (after[k] + 1) % sampleCount;
+        if (inside(points[s], samples[s]) != inside(middle, saddle)) {
             partner[k] = (k + 1) % count;
             partner[(k + 1) % count] = k;
         }
@@ -1290,27 +1870,16 @@ void ImplicitPlotSampler::fillCell(const Crossing crossings[], int count, const 
         if (!crossings[k].placed)
             return;
     }
-    // The samples from just after crossing k up to crossing k + 1 all have
-    // the same sign. A part with F zero all along lies inside for <=, and
-    // in a mixed chain where no strict comparison is zero there.
+    // The samples from just after crossing k up to crossing k + 1 are all
+    // part of the region, or none of them is.
     const auto firstOf = [&](int k) { return (after[k] + 1) % sampleCount; };
     const auto endOf = [&](int k) { return (after[(k + 1) % count] + 1) % sampleCount; };
-    const auto inside = [&](int k) {
-        if (negative(samples[firstOf(k)]))
-            return true;
-        if (m_region != Region::NotPositive && m_region != Region::Mixed)
-            return false;
-        for (int s = firstOf(k); s != endOf(k); s = (s + 1) % sampleCount) {
-            if (samples[s] != 0 || !holds(points[s], 0))
-                return false;
-        }
-        return true;
-    };
+    const auto partInside = [&](int k) { return inside(points[firstOf(k)], samples[firstOf(k)]); };
     // Walk around each part of the region: along the edges of the cell
     // where it holds, and across the cell along the curve.
     bool visited[8] = {};
     for (int start = 0; start < count; ++start) {
-        if (visited[start] || !inside(start))
+        if (visited[start] || !partInside(start))
             continue;
         QPolygonF polygon;
         int k = start;
@@ -1354,7 +1923,7 @@ void ImplicitPlotSampler::collectTouchCandidates()
         for (const Cell& corner : corners) {
             const double f = known(corner.i, corner.j);
             defined = defined && !std::isnan(f);
-            negatives += negative(f);
+            negatives += inside(at(corner.i, corner.j), f);
         }
         if (!defined)
             continue;
@@ -1666,7 +2235,8 @@ void ImplicitPlotSampler::linkTouches()
             || (has(cell.i - 1, cell.j + 1) && !has(cell.i - 1, cell.j) && !has(cell.i, cell.j + 1));
         const auto link = [&](qint64 i, qint64 j) {
             const Touch other = m_touches.value({i, j});
-            addSegment(vertex, touch.point, {i, j, Vertex::Touch}, other.point, touch.strict || other.strict);
+            addSegment(vertex, touch.point, {i, j, Vertex::Touch}, other.point,
+                       touch.strict || other.strict ? Membership::Excluded : Membership::Included);
             linked = true;
         };
         if (has(cell.i + 1, cell.j))
@@ -1687,18 +2257,22 @@ void ImplicitPlotSampler::linkTouches()
 }
 
 void ImplicitPlotSampler::addSegment(const Vertex& a, const QPointF& pa, const Vertex& b, const QPointF& pb,
-                                     bool strict)
+                                     Membership membership)
 {
-    // The edge of an area is part of the area.
-    if (!(a == b) && !(onArea(a) && onArea(b)))
-        m_segments.append({a, pa, b, pb, strict && m_region == Region::Mixed});
+    // The edge of an area of an equation is part of the area. A region
+    // changes only where its boundary lies, also along the edge of a cell
+    // inside it.
+    if (!(a == b) && (m_region != Region::Zero || !(onArea(a) && onArea(b))))
+        m_segments.append({a, pa, b, pb, membership});
 }
 
 void ImplicitPlotSampler::assemble()
 {
     // The cells on both sides of a line of samples where F is zero can both
     // give the line between two of them. One copy keeps the polylines whole,
-    // so that dashes run on along them. A strict copy wins.
+    // so that dashes run on along them. A strict copy wins, and a copy that
+    // knows whether the line is part of the region wins over one that does
+    // not.
     QHash<std::pair<Vertex, Vertex>, qsizetype> copies;
     QVector<Segment> unique;
     unique.reserve(m_segments.size());
@@ -1712,13 +2286,18 @@ void ImplicitPlotSampler::assemble()
             copies.insert(key, unique.size());
             unique.append(segment);
         } else {
-            unique[*copy].strict = unique.at(*copy).strict || segment.strict;
+            Membership& kept = unique[*copy].membership;
+            if (segment.membership == Membership::Excluded || kept == Membership::Unknown)
+                kept = segment.membership;
         }
     }
     m_segments = std::move(unique);
-    // Dashed and solid parts of a mixed chain end where they meet.
-    const auto solid = std::stable_partition(m_segments.begin(), m_segments.end(),
-                                             [](const Segment& segment) { return !segment.strict; });
+    // Dashed and solid parts end where they meet. Parts that the samples
+    // cannot tell about draw nothing.
+    m_segments.removeIf([](const Segment& segment) { return segment.membership == Membership::Unknown; });
+    const auto solid = std::stable_partition(m_segments.begin(), m_segments.end(), [](const Segment& segment) {
+        return segment.membership == Membership::Included;
+    });
     const QVector<Segment> dashed(solid, m_segments.end());
     m_segments.erase(solid, m_segments.end());
     assembleSegments(m_segments, m_curve);

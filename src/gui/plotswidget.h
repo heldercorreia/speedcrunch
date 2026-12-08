@@ -8,6 +8,7 @@
 #include "gui/implicitplotsampler.h"
 #include "gui/plotcanvas.h"
 #include "gui/plotchain.h"
+#include "gui/plotlogicsampler.h"
 #include "gui/plotsampler.h"
 
 #include <QHash>
@@ -64,6 +65,9 @@ private:
         int exponent = 0;
         // For an inequality chain, the value of each comparison.
         QVector<ImplicitPlotSampler::WideValue> comparisons;
+        // For a relation, the size of the larger operand of each comparison,
+        // where the sampler asked for it.
+        QVector<double> sizes;
     };
 
     struct Row {
@@ -82,10 +86,8 @@ private:
         // parts of cells along the boundary of an inequality.
         QVector<QRectF> areas;
         QVector<QPolygonF> polygons;
-        // The samples bound a strict inequality, so they are no solutions.
-        bool dashed = false;
-        // The parts of the boundary of a chain that mixes < and <= which are
-        // not part of its region, as contour polylines.
+        // The parts of the boundary of an inequality that are not part of its
+        // region, and its single points left out, as contour polylines.
         QVector<QPointF> dashedSamples;
         // A note about the curve shown, such as that it shows less detail.
         // An error, which shows no curve, comes first.
@@ -120,15 +122,27 @@ private:
     bool beginSampling(Row& row);
     void setPlotVariable(const QString& name, double value);
     void restoreGlobalY();
-    std::optional<CachedSample> evaluateAt(double x, std::optional<double> y = std::nullopt);
+    std::optional<CachedSample> evaluateAt(double x, std::optional<double> y = std::nullopt, bool withSizes = false);
     void noteSample(const CachedSample& sample, bool inRange);
     std::optional<double> sampleAt(double x);
-    std::optional<double> sampleAt(double x, double y);
+
     // The values of the comparisons of a chain.
-    std::optional<QVector<double>> chainSampleAt(double x, double y);
-    const CachedSample* pointSampleAt(double x, double y);
+    std::optional<ImplicitPlotSampler::Comparisons> comparisonSampleAt(double x, double y, bool withSizes);
+    const CachedSample* pointSampleAt(double x, double y, bool withSizes = false);
     QSizeF graphSize() const;
     void limitEquationEvaluations();
+    // What the pass of an equation, inequality or joined conditions found.
+    struct ImplicitResult {
+        QVector<QPointF> curve;
+        QVector<QPointF> dashedCurve;
+        QVector<QRectF> areas;
+        QVector<QPolygonF> polygons;
+    };
+    ImplicitResult takeImplicitResult();
+    void clearImplicitResults();
+    bool implicitAtEnd() const;
+    // Whether the pass found anything to draw.
+    bool implicitFound() const;
     // What a row shows after its pass: the curve the pass found, the curve
     // shown before, or none.
     enum class Shown { Found, Before, None };
@@ -173,12 +187,14 @@ private:
     bool m_implicitRow = false;
     // Rows are being restored, so changes are not saved.
     bool m_restoring = false;
-    // The row being sampled is a strict inequality.
-    bool m_strictRow = false;
     // The row being sampled is an inequality chain, which evaluates each
     // operand on its own.
     bool m_chainRow = false;
     std::unique_ptr<PlotChain> m_chain;
+    // The row being sampled joins conditions with and, or, xor or not, or
+    // puts parentheses around them.
+    bool m_logicRow = false;
+    PlotLogicSampler m_logicSampler;
     // Divides the values of an equation in this pass by one power of ten.
     ImplicitPlotSampler::Scale m_scale;
     // The same for each comparison of a chain, so that one far larger than
@@ -192,6 +208,9 @@ private:
     // Values this pass evaluated, not found in the cache.
     qsizetype m_passEvaluations = 0;
     QString m_sampleError;
+    // An operand of an equation or inequality names a function, variable
+    // or unit that does not exist.
+    QString m_nameError;
     bool m_hasValue = false;
     bool m_samplingRow = false;
 };

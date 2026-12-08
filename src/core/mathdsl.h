@@ -46,6 +46,16 @@ inline constexpr QChar GreaterThanOp = UnicodeChars::GreaterThanSign;
 // Plot inequalities also accept <= and >= for these.
 inline constexpr QChar LessOrEqualOp = UnicodeChars::LessThanOrEqualTo;
 inline constexpr QChar GreaterOrEqualOp = UnicodeChars::GreaterThanOrEqualTo;
+// Plot conditions join equations and inequalities with these words, or with
+// the symbols after them. Plots have no bitwise functions of these names.
+inline const QString AndWord = QStringLiteral("and");
+inline const QString OrWord = QStringLiteral("or");
+inline const QString XorWord = QStringLiteral("xor");
+inline const QString NotWord = QStringLiteral("not");
+inline constexpr QChar AndOp = UnicodeChars::LogicalAnd;
+inline constexpr QChar OrOp = UnicodeChars::LogicalOr;
+inline constexpr QChar XorOp = UnicodeChars::Xor;
+inline constexpr QChar NotOp = UnicodeChars::NotSign;
 inline constexpr QChar Deg = UnicodeChars::DegreeSign;
 inline constexpr QChar CommaSep = UnicodeChars::Comma;
 inline constexpr QChar DotSep = UnicodeChars::FullStop;

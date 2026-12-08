@@ -187,6 +187,9 @@ private slots:
     void plots_draw_several_inequalities();
     void plots_fill_inequality_chains();
     void plots_draw_several_inequality_chains();
+    void plots_fill_joined_conditions();
+    void plots_explain_wrong_joined_conditions();
+    void plots_draw_solution_sets_of_any_kind();
     void plots_keep_the_domain_of_identical_sides();
     void plots_set_curve_color_and_fill_opacity();
     void plots_show_only_smooth_boundaries_at_no_opacity();
@@ -1031,13 +1034,15 @@ void TestPlotsUi::plots_fill_areas_where_equations_always_hold()
     image = canvas->grab().toImage();
     QVERIFY(drawn(image));
     QVERIFY(error->text().isEmpty());
-    // A thin gap stays empty along x = 0.5.
-    const int reach = int(std::ceil(image.devicePixelRatio()));
+    // The line x = 0.5 is left out of the area: the fill reaches it from
+    // both sides, and a dashed line marks it.
+    const int reach = 4 * int(std::ceil(image.devicePixelRatio()));
     for (double y : {-2.63, 1.47, 3.13}) {
-        double lowest = 1;
-        for (int dx = -reach; dx <= reach; ++dx)
-            lowest = qMin(lowest, plotImageFillAt(canvas, image, 0.5, y, dx));
-        QVERIFY2(lowest < 0.5, qPrintable(QStringLiteral("%1 at y = %2").arg(lowest).arg(y)));
+        for (const int dx : {-reach, reach}) {
+            const double fill = plotImageFillAt(canvas, image, 0.5, y, dx);
+            QVERIFY2(qAbs(fill - 1) < 0.25, qPrintable(QStringLiteral("%1 at y = %2, %3").arg(fill).arg(y).arg(dx)));
+        }
+        QVERIFY2(plotImageHasCurveNear(canvas, image, 0.5, y), qPrintable(QString::number(y)));
     }
 }
 
@@ -1212,7 +1217,8 @@ void TestPlotsUi::plots_fill_inequalities_only_where_defined()
         QVERIFY2(colorsMatch(plotImageColorAt(canvas, image, point.x(), point.y()), base), qPrintable(QString::number(point.x())));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 2.37, 2.13), base));
 
-    // Across a pole, the regions on both sides end at it, without a line.
+    // Across a pole, the regions on both sides end at it, with a dashed
+    // line where the region changes there, since the pole has no value.
     input->setText(QStringLiteral("y > 1/x"));
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0.21, 3.71), base));
     QTest::qWait(750);
@@ -1220,7 +1226,7 @@ void TestPlotsUi::plots_fill_inequalities_only_where_defined()
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -0.07, 3.71), fill));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0.07, -3.71), base));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -0.07, -3.71), fill));
-    QVERIFY(!plotImageHasCurveNear(canvas, image, 0, -0.5));
+    QVERIFY(plotImageHasCurveNear(canvas, image, 0, -0.5));
 }
 
 void TestPlotsUi::plots_draw_several_inequalities()
@@ -1411,6 +1417,239 @@ void TestPlotsUi::plots_fill_inequality_chains()
     input->setText(QStringLiteral("1 < x <= 1"));
     QTRY_COMPARE(message->text(), QStringLiteral("No solution detected in the visible range."));
     QVERIFY(!plotImageHasCurveNear(canvas, canvas->grab().toImage(), 1, 0.5));
+}
+
+void TestPlotsUi::plots_fill_joined_conditions()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("(x > 0 and y > 0) or (x < 0 and y < 0)")}), plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
+    const auto at = [&](const QImage& image, double x, double y) { return plotImageColorAt(canvas, image, x, y); };
+    // Two opposite quadrants.
+    const auto quadrants = [&](const QImage& image) {
+        return colorsMatch(at(image, 1.37, 1.31), fill) && colorsMatch(at(image, -1.37, -1.31), fill)
+            && colorsMatch(at(image, -1.37, 1.31), base) && colorsMatch(at(image, 1.37, -1.31), base);
+    };
+    QTRY_VERIFY(quadrants(canvas->grab().toImage()));
+    QTest::qWait(750);
+    QVERIFY(quadrants(canvas->grab().toImage()));
+    QVERIFY(message->text().isEmpty());
+
+    // A disk with a square hole, whose edge the region keeps.
+    input->setText(QStringLiteral("x^2 + y^2 < 9 and not (-1 < x < 1 and -1 < y < 1)"));
+    const auto holed = [&](const QImage& image) {
+        return colorsMatch(at(image, 2.03, 0.37), fill) && colorsMatch(at(image, 0.13, 0.21), base)
+            && colorsMatch(at(image, 3.03, 3.03), base) && colorsMatch(at(image, -0.37, -2.03), fill);
+    };
+    QTRY_VERIFY(holed(canvas->grab().toImage()));
+    QTest::qWait(750);
+    QImage image = canvas->grab().toImage();
+    QVERIFY(holed(image));
+    QVERIFY(plotImageShareAlongX(canvas, image, 1, -0.8, 0.8, pen) > 0.9);
+    QVERIFY(message->text().isEmpty());
+
+    // Only the arcs of the circle in those quadrants.
+    input->setText(QStringLiteral("x^2 + y^2 = 4 and ((x > 0 and y > 0) or (x < 0 and y < 0))"));
+    const double root = std::sqrt(2.0);
+    const auto arcs = [&](const QImage& image) {
+        return plotImageHasCurveNear(canvas, image, root, root) && plotImageHasCurveNear(canvas, image, -root, -root)
+            && !plotImageHasCurveNear(canvas, image, -root, root) && !plotImageHasCurveNear(canvas, image, root, -root)
+            && colorsMatch(at(image, 0.37, 0.41), base);
+    };
+    QTRY_VERIFY(arcs(canvas->grab().toImage()));
+    QTest::qWait(750);
+    QVERIFY(arcs(canvas->grab().toImage()));
+    QVERIFY(message->text().isEmpty());
+
+    // not applies to the whole inequality after it, so this is x >= 1.
+    input->setText(QStringLiteral("not (x) < 1"));
+    const auto right = [&](const QImage& image) {
+        return colorsMatch(at(image, 2.03, 0.37), fill) && colorsMatch(at(image, 0.37, 0.53), base)
+            && plotImageShareAlongX(canvas, image, 1, -3.3, 3.3, pen) > 0.9;
+    };
+    QTRY_VERIFY(right(canvas->grab().toImage()));
+    QVERIFY(message->text().isEmpty());
+
+    // Two curves that only cross.
+    input->setText(QStringLiteral("x^2 + y^2 = 4 and y = x"));
+    QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), root, root));
+    QTest::qWait(750);
+    image = canvas->grab().toImage();
+    QVERIFY(plotImageHasCurveNear(canvas, image, -root, -root));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 0, 2) && !plotImageHasCurveNear(canvas, image, 0.5, 0.5));
+    QVERIFY(message->text().isEmpty());
+}
+
+void TestPlotsUi::plots_explain_wrong_joined_conditions()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* error = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && error);
+    canvas->setRange({-4, 4, -4, 4});
+    const QImage empty = canvas->grab().toImage();
+    const QString missing = QStringLiteral("Enter an equation or inequality on both sides of and, or and xor, "
+                                           "after not, and in each pair of parentheses.");
+    const QString notCondition
+        = QStringLiteral("Use and, or, xor and not only with equations and inequalities, such as x > 0 and y < 1.");
+    const QList<std::pair<QString, QString>> messages{
+        {QStringLiteral("x > 0 and"), missing},
+        {QStringLiteral("or y < 1"), missing},
+        {QStringLiteral("not"), missing},
+        {QStringLiteral("x > 0 and y"), notCondition},
+        {QStringLiteral("x and y"), notCondition},
+        {QStringLiteral("(x > 0) (y > 0)"), QStringLiteral("Join equations and inequalities with and, or or xor.")},
+        {QStringLiteral("sin(x > 0) < 1"),
+         QStringLiteral("Use <, >, = and the other signs only between expressions, not inside a function or a "
+                        "calculation.")},
+        {QStringLiteral("(x > 0)) or y < 0"), QStringLiteral("Remove the ) that has no matching (.")},
+        {QStringLiteral("x > 0 or y = x = 1"),
+         QStringLiteral("Enter = only once and without <, <=, > or >=. Only inequalities form chains.")},
+        {QStringLiteral("x > 0 and < 1"), QStringLiteral("Enter an expression on both sides of each sign.")},
+        {QStringLiteral("x > 0 and y < 0 and x < -1"), QStringLiteral("No solution detected in the visible range.")},
+        {QStringLiteral("x > 0 and y < nosuchname"), QStringLiteral("unknown")},
+    };
+    for (const auto& [expression, message] : messages) {
+        input->setText(expression);
+        QTRY_VERIFY2(error->text().contains(message), qPrintable(expression + QStringLiteral(" → ") + error->text()));
+        QCOMPARE(input->accessibleDescription(), error->text());
+        QCOMPARE(canvas->grab().toImage(), empty);
+    }
+}
+
+void TestPlotsUi::plots_draw_solution_sets_of_any_kind()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("x - x = 0 and x^2 + y^2 < 4")}), plotView(-6, 6, -6, 6));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && message);
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
+    const auto at = [&](const QImage& image, double x, double y) { return plotImageColorAt(canvas, image, x, y); };
+    const auto settled = [&](const std::function<bool(const QImage&)>& check) {
+        if (!QTest::qWaitFor([&]() { return check(canvas->grab().toImage()); }, 5000))
+            return false;
+        QTest::qWait(750);
+        return check(canvas->grab().toImage());
+    };
+
+    // An equation that holds everywhere leaves the disk.
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 0.37, 0.41), fill) && colorsMatch(at(image, 3.03, 3.03), base);
+    }));
+    QVERIFY(message->text().isEmpty());
+
+    // An equation that holds on a strip.
+    input->setText(QStringLiteral("floor(x) = 0 and 0 < y < 2"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 0.53, 1.03), fill) && colorsMatch(at(image, 1.53, 1.03), base)
+            && colorsMatch(at(image, -0.53, 1.03), base) && colorsMatch(at(image, 0.53, 3.03), base);
+    }));
+    QVERIFY(message->text().isEmpty());
+
+    // The whole plane, without a line along the zeros of F.
+    input->setText(QStringLiteral("-(y-x)^2 <= 0"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 0.53, 1.03), fill) && colorsMatch(at(image, -2.53, 3.03), fill)
+            && !plotImageHasCurveNear(canvas, image, 1.5, 1.5) && !plotImageHasCurveNear(canvas, image, -2, -2);
+    }));
+    QVERIFY(message->text().isEmpty());
+    input->setText(QStringLiteral("x - x = 0"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 0.53, 1.03), fill) && colorsMatch(at(image, -5.53, -5.03), fill);
+    }));
+    QVERIFY(message->text().isEmpty());
+
+    // sqrt(x) has no value for x < 0, where x < 0 alone decides.
+    input->setText(QStringLiteral("x < 0 or sqrt(x) > 2"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, -2.03, 1.03), fill) && colorsMatch(at(image, 5.03, 1.03), fill)
+            && colorsMatch(at(image, 2.03, 1.03), base);
+    }));
+    QVERIFY(message->text().isEmpty());
+
+    // Not adds no points without a value, and both edges are solid.
+    input->setText(QStringLiteral("not (sqrt(x) > 2)"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 2.03, 1.03), fill) && colorsMatch(at(image, -2.03, 1.03), base)
+            && colorsMatch(at(image, 5.03, 1.03), base) && plotImageShareAlongX(canvas, image, 0, -5, 5, pen) > 0.9
+            && plotImageShareAlongX(canvas, image, 4, -5, 5, pen) > 0.9;
+    }));
+    QVERIFY(message->text().isEmpty());
+
+    // Nothing at all.
+    input->setText(QStringLiteral("x < 0 and sqrt(x) > 2"));
+    QTRY_COMPARE(message->text(), QStringLiteral("No solution detected in the visible range."));
+    input->setText(QStringLiteral("x - x = 1"));
+    QTRY_COMPARE(message->text(), QStringLiteral("No solution detected in the visible range."));
+
+    // An equation that holds where both sides have a value fills that area,
+    // with a solid edge where the edge keeps a value, as sqrt(0), and a
+    // dashed one where it does not, as ln(0).
+    const auto solid = [&](const QImage& image, double x) {
+        return plotImageShareAlongX(canvas, image, x, -5, 5, pen) > 0.9;
+    };
+    const auto dashed = [&](const QImage& image, double x) {
+        const double share = plotImageShareAlongX(canvas, image, x, -5, 5, pen);
+        return share > 0.3 && share < 0.85;
+    };
+    input->setText(QStringLiteral("sqrt(x) = sqrt(x)"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 2.03, 1.03), fill) && colorsMatch(at(image, -2.03, 1.03), base)
+            && solid(image, 0);
+    }));
+    input->setText(QStringLiteral("ln(x) = ln(x)"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 2.03, 1.03), fill) && colorsMatch(at(image, -2.03, 1.03), base)
+            && dashed(image, 0);
+    }));
+    QVERIFY(message->text().isEmpty());
+
+    // The edges of an area at jumps: floor(x) is 0 at x = 0 and 1 at x = 1.
+    input->setText(QStringLiteral("floor(x) = 0"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 0.53, 1.03), fill) && colorsMatch(at(image, -0.53, 1.03), base)
+            && colorsMatch(at(image, 1.53, 1.03), base) && solid(image, 0) && dashed(image, 1);
+    }));
+
+    // A line without a value, left out on both sides.
+    input->setText(QStringLiteral("x/x = 1"));
+    QVERIFY(settled([&](const QImage& image) {
+        return colorsMatch(at(image, 0.13, 1.03), fill) && colorsMatch(at(image, -0.13, 1.03), fill)
+            && dashed(image, 0);
+    }));
+    QVERIFY(message->text().isEmpty());
 }
 
 void TestPlotsUi::plots_draw_several_inequality_chains()

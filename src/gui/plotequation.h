@@ -4,6 +4,8 @@
 #ifndef GUI_PLOTEQUATION_H
 #define GUI_PLOTEQUATION_H
 
+#include "gui/plotlogic.h"
+
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -29,11 +31,43 @@ class Evaluator;
 // says. A chain can mix strict and inclusive relations, and relations that
 // point either way, as in 0 < x > -1. PlotChain evaluates it. An equation
 // has only one =.
+//
+// Equations, inequalities and chains, the conditions, can be joined with
+// and, or and xor, and negated with not, also written as ∧, ∨, ⊻ and ¬, and
+// grouped with parentheses at any depth. not binds tightest, then and, xor
+// and or, and every relation binds tighter than all of them, so
+// x > 0 and not y > 0 or x < -1 means ((x > 0) and (not (y > 0))) or
+// (x < -1), and not (x + 1)^2 < 4 means not ((x + 1)^2 < 4). The words are
+// always operators: the bitwise functions of the same names are not
+// available in plots. A condition cannot be part of a calculation, as in
+// sin(x > 0) or 2 * (x > 0).
 struct PlotEquation {
     enum class Kind { Function, Implicit };
     enum class Relation { Equal, Less, LessOrEqual, Greater, GreaterOrEqual };
     // ChainedEquation is an = with another relation, as in x = y = 1.
-    enum class Error { None, MissingSide, ChainedEquation };
+    // MissingCondition is and, or, xor or not without a condition where it
+    // needs one, as in x > 0 and, or empty parentheses. NotACondition is an
+    // expression without a relation where a condition belongs, as in
+    // x > 0 and y. MissingOperator is two conditions side by side, as in
+    // (x > 0) (y > 0) or (x > 0) + 1. RelationInExpression is a relation in
+    // a calculation, as in sin(x > 0). UnmatchedParenthesis is a ) after a
+    // condition without a ( before it.
+    enum class Error {
+        None,
+        MissingSide,
+        ChainedEquation,
+        MissingCondition,
+        NotACondition,
+        MissingOperator,
+        RelationInExpression,
+        UnmatchedParenthesis
+    };
+    // A relation between two operands, given by their indices.
+    struct Comparison {
+        int left;
+        int right;
+        Relation relation;
+    };
 
     Kind kind = Kind::Function;
     // The first relation.
@@ -45,11 +79,20 @@ struct PlotEquation {
     QString left;
     QString right;
     // All operands of the relations in order, without the comment, and the
-    // relation between each operand and the next one. One relation has two
-    // operands, and a chain such as 0 < x < y < 2 has more.
+    // relation after each operand that has one. One relation has two
+    // operands, and a chain such as 0 < x < y < 2 has more. Each condition
+    // joined with and, or, xor or not adds its own operands.
     QStringList operands;
     QVector<Relation> relations;
+    // Each relation with the operands it compares. In a chain, each operand
+    // compares with the next one.
+    QVector<Comparison> comparisons;
+    // How the comparisons combine, where the text joins conditions with and,
+    // or, xor or not, or puts parentheses around one. Empty for a single
+    // relation or chain, which holds where all of its comparisons hold.
+    PlotLogic logic;
 
+    bool hasLogic() const { return !logic.isEmpty(); }
     bool inequality() const { return relation != Relation::Equal; }
     bool chain() const { return relations.size() > 1; }
     bool strict() const { return strict(relation); }
@@ -63,9 +106,12 @@ struct PlotEquation {
     {
         return relation == Relation::Greater || relation == Relation::GreaterOrEqual;
     }
+    // The relation of a comparison once its sides are in order.
+    static PlotLogic::Relation logicRelation(Relation relation);
 
-    // Splits the text at its relations. A comment after the comment sign
-    // does not count. The evaluator finds the names in each side.
+    // Splits the text at its relations, and at and, or, xor, not and the
+    // parentheses around conditions. A comment after the comment sign does
+    // not count. The evaluator finds the names in each side.
     static PlotEquation parse(const QString& text, const Evaluator& evaluator);
     // The expression that gives F from the two sides, each one already in
     // the form the evaluator takes.

@@ -20,8 +20,9 @@ class Quantity;
 struct PlotEquation;
 
 // Evaluates the relations of a plot row in x and y for the implicit plot
-// sampler: one equation or inequality, whose comparison gives F, or an
-// inequality chain, such as 0 < x <= y < 2. A chain holds where each
+// sampler: one equation or inequality, whose comparison gives F, an
+// inequality chain, such as 0 < x <= y < 2, or all the comparisons of
+// conditions joined with and, or, xor or not. A chain holds where each
 // comparison of an operand with the next one holds, as in (0 < x) and
 // (x <= y) and (y < 2), whatever the direction of each relation. Each
 // comparison gives lower - upper, with the sides of > and >= swapped, so
@@ -30,12 +31,17 @@ struct PlotEquation;
 // ImplicitPlotSampler describes.
 //
 // Each operand has its own evaluator, which keeps its compiled expression,
-// so each one is evaluated once for each point. A point is part of the
-// region only where every operand has a real value on its own, so sides
+// so each one is evaluated once for each point. A comparison has a value
+// only where both of its operands have a real value on their own, so sides
 // such as sqrt(x) and sqrt(x), whose values are not real for x < 0, never
-// cancel there, and only where the value of every comparison is a plain
-// number. An infinite operand has no real value, so it leaves the point
-// out, while a finite value too large for a double keeps its size here.
+// cancel there, and only where its difference is a plain number. An
+// infinite operand has no real value, while a finite value too large for a
+// double keeps its size here. A comparison without a value is undefined,
+// and the others keep their values, so that joined conditions can follow
+// three-valued logic (see PlotLogic). A chain holds only where all of its
+// comparisons hold, so it needs every operand anyway. Each comparison also
+// gives the size of its larger operand, which tells the sampler whether it
+// keeps a value at the edge of its domain.
 class PlotChain {
 public:
     // A comparison holds where operand lower minus operand upper is
@@ -46,9 +52,13 @@ public:
         bool strict;
     };
     struct Sample {
-        // The value of each comparison, all with a NaN mantissa where the
-        // point is not part of the region for lack of values.
+        // The value of each comparison, with a NaN mantissa where an
+        // operand of that comparison has no real value.
         QVector<ImplicitPlotSampler::WideValue> values;
+        // The size of the larger operand of each comparison, infinite past
+        // the range of a double, and NaN where the comparison has no value.
+        // Empty unless asked for.
+        QVector<double> sizes;
         // The first error of an operand, from its evaluator.
         QString error;
     };
@@ -70,18 +80,26 @@ public:
     // where both operands are the same expression, as in x <= x. Values that
     // only happen to be the same at the points sampled do not count.
     QVector<bool> constant() const;
+    // For each comparison, the first equation with the same two sides, in
+    // either order, so that each curve is drawn once. Itself for the first
+    // one, and for every inequality.
+    const QVector<int>& sameCurves() const { return m_sameCurves; }
     qsizetype operandCount() const { return m_operands.size(); }
     // Evaluates each operand once at (x, y), in the working precision of the
-    // caller. Returns nothing if an evaluator stopped at the deadline.
-    std::optional<Sample> evaluate(double x, double y, QDeadlineTimer deadline);
+    // caller, with the sizes of the operands if asked for. Returns nothing
+    // if an evaluator stopped at the deadline.
+    std::optional<Sample> evaluate(double x, double y, QDeadlineTimer deadline, bool withSizes = false);
     // The value of each comparison from the value of each operand.
     QVector<ImplicitPlotSampler::WideValue> values(const QVector<Quantity>& operands) const;
+    // The size of the larger operand of each comparison.
+    QVector<double> sizes(const QVector<Quantity>& operands) const;
 
 private:
     QStringList m_allowedFunctions;
     QStringList m_operands;
     QVector<Comparison> m_comparisons;
     QVector<bool> m_constant;
+    QVector<int> m_sameCurves;
     std::vector<std::unique_ptr<Evaluator>> m_evaluators;
 };
 

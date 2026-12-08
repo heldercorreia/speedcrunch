@@ -226,10 +226,19 @@ also where neither ``x`` nor ``y`` is alone on one side. Examples:
 * ``sin(x) + sin(y) = 0`` draws lines that cross each other.
 * ``x^2 + y^2 = 0`` draws a single point, and ``(y - x)^2 = 0`` draws a line,
   even though the two sides never change order there.
-* ``0 = 0`` fills the whole chart with a light shade of the curve color,
-  because every point solves it. ``floor(x) = 0`` fills the strip from
-  ``x = 0`` to ``x = 1``. ``x/x = 1`` fills the chart except for a thin gap
-  along ``x = 0``, where ``x/x`` has no value.
+* ``0 = 0`` and ``x - x = 0`` fill the whole chart with a light shade of the
+  curve color, without lines, because every point solves them, while
+  ``x - x = 1`` has no solution.
+* An equation that holds on a whole area fills it and draws its edges as an
+  inequality does: solid where the points on the edge solve the equation,
+  and dashed where they do not. ``floor(x) = 0`` fills the strip from
+  ``x = 0`` to ``x = 1``, with a solid edge at ``x = 0``, where ``floor(x)``
+  is 0, and a dashed edge at ``x = 1``, where it is 1. ``x/x = 1`` fills the
+  whole chart except the dashed line ``x = 0``, where ``x/x`` has no value.
+  ``ln(4 - x^2 - y^2) = ln(4 - x^2 - y^2)`` fills the same disk as
+  ``x^2 + y^2 < 4``, with a dashed circle, because ``ln(0)`` has no value,
+  and ``sqrt(4 - x^2 - y^2) = sqrt(4 - x^2 - y^2)`` fills the same disk as
+  ``x^2 + y^2 <= 4``, with a solid circle, because ``sqrt(0)`` is 0.
 
 An inequality with one of ``<``, ``<=``, ``>``, or ``>=`` fills the region
 where it holds. ``≤`` and ``≥`` work as well. The boundary is dashed where
@@ -245,8 +254,22 @@ is, as for ``<=`` and ``>=``. Examples:
   the sides has no value. Each side needs a real value on its own, so
   ``sqrt(x) <= sqrt(x)`` fills only where ``x`` is not negative too, also
   with complex numbers, where the two sides would cancel.
+* Where a region ends because the values end, that edge is part of its
+  boundary. It is solid where the points on it are part of the region, as
+  at ``x = 0`` below the origin for ``y < sqrt(x)``, because ``sqrt(0)`` has
+  a value, and dashed where they are not, as at ``x = 0`` for
+  ``ln(x) <= ln(x)``, because ``ln(0)`` has none. Between the samples of the
+  chart, as on the circle of ``ln(4 - x^2 - y^2) <= ln(4 - x^2 - y^2)``, the
+  chart tells the two apart by how the sides change toward the edge: they
+  settle at a value for ``sqrt``, and grow without bound for ``ln``. A line
+  without values inside a region, as ``x = 0`` for ``x/x > 0``, is left out
+  of it and shows dashed.
 * ``x^2 + y^2 > 0`` fills the whole chart except the origin, which shows as
   an open circle. ``x^2 + y^2 <= 0`` shows only the origin, as a dot.
+* A line where both sides are equal is a boundary only where the solutions
+  change there. ``-(y - x)^2 <= 0`` and ``(y - x)^2 >= 0`` fill the whole
+  chart without a line, ``(y - x)^2 > 0`` fills it with the dashed line
+  ``y = x`` left out, and ``(y - x)^2 <= 0`` draws only that line, solid.
 
 Inequalities can form a chain of any length, such as ``-1 < x < 1`` or
 ``0 < x < y < x + y < 5``. A chain fills the region where each operand
@@ -290,15 +313,99 @@ A point between the samples can go unnoticed when the chain pins ``x`` and
 because the chart cannot follow the sharp corner there along both axes at
 once. Lines between the samples, such as for ``1.3 <= x <= 1.3``, show.
 
-A point is part of the region of a chain only where every operand has a
-real value. An infinite value is not one, while a value too large for the
-chart keeps its sign. ``=`` does not form chains, so ``x = y = 1`` and ``0 < x = 1`` show
+A comparison has a value only where both of its sides have a real value. An
+infinite value is not one, while a value too large for the chart keeps its
+sign. A chain holds only where all of its comparisons hold, so a point is
+part of its region only where every operand has a real value. ``=`` does not form chains, so ``x = y = 1`` and ``0 < x = 1`` show
 an error, and so does a sign without an expression on each side.
+
+Equations, inequalities and chains can be joined with ``and``, ``or`` and
+``xor``, and turned around with ``not``. ``∧``, ``∨``, ``⊻`` and ``¬`` work as
+well. ``not`` binds tightest, then ``and``, then ``xor``, then ``or``, and
+every sign such as ``<`` binds tighter than all of them. So
+``x > 0 and y > 0 or x < -1`` means ``(x > 0 and y > 0) or (x < -1)``, and
+``not x > 0`` means ``not (x > 0)``. Use parentheses, nested as deep as you
+like, to choose another order. The plot fills the region where the whole
+expression holds, and draws only the boundaries of that region: dashed where
+the region leaves them out and solid where it keeps them. Examples:
+
+* ``(x > 0 and y > 0) or (x < 0 and y < 0)`` fills two opposite quadrants.
+* ``x^2 + y^2 < 9 and not (-1 < x < 1 and -1 < y < 1)`` fills a disk with a
+  square hole. The edge of the hole is solid, because ``not`` keeps it.
+* ``((x - 2)^2 + y^2 < 4 or (x + 2)^2 + y^2 < 4) and -1 < y < 1`` fills the
+  parts of two disks inside a strip.
+* ``x > 0 or (x > 1 and y > 1)`` fills ``x > 0`` only, without lines at
+  ``x = 1`` or ``y = 1``, because they lie inside the region.
+* ``x < 1 or x > 1`` fills the whole chart except the dashed line ``x = 1``,
+  while ``x <= 1 or x >= 1`` fills all of it.
+* ``not (not (x^2 + y^2 < 4))`` fills the same disk as ``x^2 + y^2 < 4``.
+
+An equation in such an expression draws the parts of its curve that count:
+solid where the expression holds on the curve but not next to it, and dashed
+where it holds next to the curve but not on it. Examples:
+
+* ``x^2 + y^2 = 4 and ((x > 0 and y > 0) or (x < 0 and y < 0))`` draws two
+  arcs of the circle.
+* ``x^2 + y^2 < 4 and not y = 0`` fills a disk with a dashed line left out
+  along ``y = 0``.
+* ``x^2 + y^2 = 4 and y = x`` shows only the two points where the circle and
+  the line cross, as dots, and ``x^2 + y^2 = 4 and not y = x`` shows the
+  circle with an open circle at each of those points.
+
+An equation can stand for a point, a curve, an area, the whole plane or
+nothing, in such an expression too. ``x - x = 0 and x^2 + y^2 < 4`` fills
+the disk with its dashed circle, and ``floor(x) = 0 and 0 < y < 2`` fills the
+rectangle from ``x = 0`` to ``x = 1``, with a solid left side, where
+``floor(x)`` is 0, and dashed other sides.
+
+A comparison without a value, because one of its sides has none, is
+undefined, neither true nor false. ``and`` is false where one side is false,
+also where the other is undefined, ``or`` is true where one side is true,
+``not`` keeps undefined undefined, and ``xor`` is undefined where a side is.
+Only points where the whole expression is true are solutions. So
+``x < 0 or sqrt(x) > 2`` fills ``x < 0`` and ``x > 4``, both with dashed
+edges, ``x < 0 or sqrt(x) >= 0`` fills the whole chart without inner lines,
+``not (sqrt(x) > 2)`` fills ``0 <= x <= 4`` with two solid edges,
+``x >= 0 and sqrt(x) < 2`` fills ``0 <= x < 4``, and
+``x < 0 and sqrt(x) > 2`` has no solution. ``not`` never adds points where
+a value is missing. A name that does not exist, as in ``x > 0 or y < z``
+without a ``z``, shows an error instead. An ``and``,
+``or`` or ``xor`` needs an equation or inequality on each side, and ``not``
+needs one after it. ``(x > 0) (y > 0)``, ``x > 0 and y`` and ``sin(x > 0) < 1``
+show an error, because a condition cannot be part of a calculation. The
+words ``and``, ``or``, ``xor`` and ``not`` always join conditions in Plots,
+which have no functions of these names.
 
 Each inequality has its own color, so several of them can overlap. The
 shift operators ``<<`` and ``>>`` and the conversion arrow ``->`` are not
-inequalities. A region ends without a line at a pole or a jump, such as at
-``x = 0`` for ``y < 1/x`` or at the steps of ``y < floor(x)``.
+inequalities.
+
+The style of every boundary comes from the solutions alone, whatever makes
+it: a sign, ``and``, ``or``, ``xor``, ``not``, a pole, a jump or the end of the
+values. A boundary is solid where its points are solutions, dashed where
+they are not, and missing where the solutions do not change across it. A
+pole or a jump bounds a region only where the region changes there. ``y <
+1/x`` has a dashed line at ``x = 0`` as well as along the curve, because the
+region changes across the pole and ``1/0`` has no value, while ``-1 < 1/x <
+1`` has no line there. The points on the sides of the steps of ``floor(x)``
+take the value of the next step, so those sides are solid for
+``y < floor(x)`` and dashed for ``y > floor(x)``.
+
+The chart finds the style of a boundary from samples near it, and some
+boundaries need more than that:
+
+* A jump of a side between the samples, such as at ``x = 1.3`` for
+  ``floor(x - 0.3) <= 0``, could have either value at the jump itself, and
+  the samples cannot tell which. Such a part of the boundary shows no line,
+  rather than a wrong style. A jump on a line of the chart's samples, as at
+  whole ``x`` for ``floor(x)``, shows with its style.
+* At the end of the values between the samples, a side that settles at a
+  value is taken to have that value at the edge. A side that has no value
+  there anyway, as ``sqrt(x - 0.3)/sqrt(x - 0.3)`` at ``x = 0.3``, still
+  shows a solid edge.
+* A line or a point without values between the samples, as ``x = 0.3`` for
+  ``(x - 0.3)/(x - 0.3) = 1``, can go unnoticed, so it shows no gap and no
+  line.
 
 In an equation or inequality, ``y`` is the vertical coordinate, like ``x``.
 It replaces a global user variable named ``y``, while expressions without a

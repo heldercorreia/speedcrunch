@@ -143,6 +143,13 @@ public:
 
     static bool isSeparatorChar(const QChar&);
     static bool isRadixChar(const QChar&);
+    // Whether a character can start a name, or continue one, as the scanner
+    // reads names.
+    static bool isIdentifierStartChar(const QChar&);
+    static bool isIdentifierContinueChar(const QChar&);
+    // Whether an error names a function, variable or unit that does not
+    // exist, which no value of the variables can fix.
+    static bool isNameError(const QString& error);
     static bool isCommentOnlyExpression(const QString&);
     static QString simplifyInterpretedExpression(const QString&);
     static QString formatInterpretedExpressionForDisplay(const QString&);

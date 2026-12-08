@@ -64,12 +64,10 @@ public:
         QColor color = {};
         double fillOpacity = defaultFillOpacity;
         double lineWidth = defaultLineWidth;
-        // A boundary that is not part of the region, as of y < sin(x), is
-        // dashed, and its single points are open.
-        bool dashed = false;
-        // Contour polylines drawn dashed in any case, for the parts of the
-        // boundary of a chain such as -1 < x <= 1 that are not part of its
-        // region, while the samples draw the other parts.
+        // Contour polylines drawn dashed, for the parts of the boundary of an
+        // inequality that are not part of its region, as for y < sin(x), and
+        // open circles for its single points left out. The samples draw the
+        // other parts.
         QVector<QPointF> dashedSamples;
     };
 

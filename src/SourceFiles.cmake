@@ -95,6 +95,8 @@ set(speedcrunch_WIDGET_SOURCES
     gui/implicitplotsampler.cpp
     gui/plotchain.cpp
     gui/plotequation.cpp
+    gui/plotlogic.cpp
+    gui/plotlogicsampler.cpp
     gui/plotsampler.cpp
     gui/resultdisplay.cpp
     gui/splittertreeutils.cpp

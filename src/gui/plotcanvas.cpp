@@ -663,7 +663,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         if (m_curves.size() > 1 && curve.style == m_focusedStyle)
             pen.setWidthF(curve.lineWidth + 1.5);
         if (!curve.samples.isEmpty())
-            drawLines(curve.samples, curve.contour, curve.dashed, pen);
+            drawLines(curve.samples, curve.contour, false, pen);
         if (!curve.dashedSamples.isEmpty())
             drawLines(curve.dashedSamples, true, true, pen);
     };

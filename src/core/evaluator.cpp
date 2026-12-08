@@ -5386,6 +5386,21 @@ static bool isIdentifierContinue(QChar ch)
     return isIdentifierStart(ch) || ch.isDigit() || isSubscriptDigit(ch);
 }
 
+bool Evaluator::isIdentifierStartChar(const QChar& ch)
+{
+    return isIdentifierStart(ch);
+}
+
+bool Evaluator::isIdentifierContinueChar(const QChar& ch)
+{
+    return isIdentifierContinue(ch);
+}
+
+bool Evaluator::isNameError(const QString& error)
+{
+    return error.endsWith(tr("unknown function or variable")) || error.endsWith(tr("unknown unit"));
+}
+
 // Helper function: return true for valid radix characters.
 bool Evaluator::isRadixChar(const QChar& ch)
 {

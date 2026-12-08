@@ -8,6 +8,8 @@
 #include "gui/implicitplotsampler.h"
 #include "gui/plotchain.h"
 #include "gui/plotequation.h"
+#include "gui/plotlogic.h"
+#include "gui/plotlogicsampler.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
 
@@ -353,6 +355,13 @@ struct SampleResult {
     QVector<QPointF> dashedCurve;
 };
 
+// The whole boundary of a region: the parts that are part of it, and the
+// parts left out.
+QVector<QPointF> boundaryOf(const SampleResult& result)
+{
+    return result.curve + result.dashedCurve;
+}
+
 void collect(ImplicitPlotSampler& sampler, SampleResult& result)
 {
     result.evaluations = sampler.evaluations();
@@ -402,6 +411,30 @@ SampleResult sampleChain(const Viewport& view, const ImplicitPlotSampler::ChainF
     };
     while (!sampler.atEnd())
         sampler.stepChain(counted);
+    collect(sampler, result);
+    return result;
+}
+
+// A pass with the sizes of the operands, as the plots run it: for one
+// relation, or for a chain where strict is not empty.
+SampleResult sampleComparisons(const Viewport& view, const ImplicitPlotSampler::ComparisonFunction& function,
+                               ImplicitPlotSampler::Region region, const QVector<bool>& strict = {},
+                               qsizetype limit = -1, const QVector<bool>& constant = {})
+{
+    ImplicitPlotSampler sampler;
+    if (strict.isEmpty())
+        sampler.start(view, ImplicitPlotSampler::fineCellPx, region);
+    else
+        sampler.startChain(view, ImplicitPlotSampler::fineCellPx, strict, constant);
+    if (limit >= 0)
+        sampler.setEvaluationLimit(limit);
+    SampleResult result;
+    const ImplicitPlotSampler::ComparisonFunction counted = [&](double x, double y, bool sizes) {
+        ++result.calls;
+        return function(x, y, sizes);
+    };
+    while (!sampler.atEnd())
+        sampler.stepComparisons(counted);
     collect(sampler, result);
     return result;
 }
@@ -653,6 +686,17 @@ public:
         m_scale = {};
         return [this](double x, double y) { return std::optional<double>((*this)(x, y)); };
     }
+    // The same with the sizes of the operands.
+    ImplicitPlotSampler::ComparisonFunction comparisonPass()
+    {
+        m_scale = {};
+        return [this](double x, double y, bool sizes) {
+            const HMath::ScopedWorkingPrecision precision(32);
+            const std::optional<PlotChain::Sample> sample = m_chain.evaluate(x, y, QDeadlineTimer::Forever, sizes);
+            return std::optional<ImplicitPlotSampler::Comparisons>(
+                {{m_scale(sample->values.value(0, {undefined, 0}))}, sample->sizes});
+        };
+    }
 
 private:
     ScopedEvaluationContext m_scopedContext;
@@ -705,32 +749,33 @@ public:
         return result;
     }
 
-    // A pass of the sampler, with the values scaled as the plots scale them.
+    // A pass of the sampler, with the values scaled as the plots scale them,
+    // and the sizes of the operands.
     SampleResult sample(const Viewport& view, qsizetype limit = -1)
     {
         if (m_single)
-            return ::sample(view, m_single->pass(), ImplicitPlotSampler::fineCellPx, limit, region());
+            return sampleComparisons(view, m_single->comparisonPass(), region(), {}, limit);
         // Each comparison against its own first value, as the plots do.
         m_scales = QVector<ImplicitPlotSampler::Scale>(m_chain.comparisons().size());
-        return sampleChain(view, [this](double x, double y) {
+        return sampleComparisons(view, [this](double x, double y, bool sizes) {
             const HMath::ScopedWorkingPrecision precision(32);
-            const std::optional<PlotChain::Sample> sample = m_chain.evaluate(x, y, QDeadlineTimer::Forever);
-            QVector<double> result;
+            const std::optional<PlotChain::Sample> sample = m_chain.evaluate(x, y, QDeadlineTimer::Forever, sizes);
+            ImplicitPlotSampler::Comparisons result{{}, sample->sizes};
             for (qsizetype k = 0; k < sample->values.size(); ++k)
-                result.append(m_scales[k](sample->values.at(k)));
-            return std::optional<QVector<double>>(result);
-        }, m_chain.strict(), limit, m_chain.constant());
+                result.values.append(m_scales[k](sample->values.at(k)));
+            return std::optional<ImplicitPlotSampler::Comparisons>(result);
+        }, region(), m_chain.strict(), limit, m_chain.constant());
     }
 
     // The boundary as the plots draw it: dashed where it is not part of the
     // region, and solid where it is.
-    static QVector<QPointF> dashed(const SampleResult& result, ImplicitPlotSampler::Region region)
+    static QVector<QPointF> dashed(const SampleResult& result, ImplicitPlotSampler::Region)
     {
-        return region == ImplicitPlotSampler::Region::Negative ? result.curve : result.dashedCurve;
+        return result.dashedCurve;
     }
-    static QVector<QPointF> solid(const SampleResult& result, ImplicitPlotSampler::Region region)
+    static QVector<QPointF> solid(const SampleResult& result, ImplicitPlotSampler::Region)
     {
-        return region == ImplicitPlotSampler::Region::Negative ? QVector<QPointF>() : result.curve;
+        return result.curve;
     }
 
 private:
@@ -782,6 +827,17 @@ private slots:
     void boundary_lines_stay_whole();
     void identical_sides_keep_their_domain_data();
     void identical_sides_keep_their_domain();
+    void conditions_split_at_and_or_xor_and_not();
+    void conditions_nest_at_any_depth();
+    void logic_values_match_the_truth_of_the_expression();
+    void conditions_hold_where_the_expression_holds_data();
+    void conditions_hold_where_the_expression_holds();
+    void conditions_draw_like_their_equivalents();
+    void conditions_draw_the_parts_of_equations_that_count();
+    void conditions_stay_within_evaluation_limits();
+    void solution_sets_draw_across_views_data();
+    void solution_sets_draw_across_views();
+    void three_valued_logic_decides_with_undefined_operands();
 };
 
 void TestImplicitPlotSampler::equations_split_at_the_relation()
@@ -990,20 +1046,30 @@ void TestImplicitPlotSampler::chains_combine_their_comparisons()
         {Quantity(HNumber("1e-400")), Quantity(HNumber("2e-400")), Quantity(HNumber("3e-400")), Quantity(0)});
     QCOMPARE(tiny.at(0).mantissa, -1.0);
     QCOMPARE(tiny.at(0).exponent, -400);
-    // Each operand needs a real value, and each comparison a plain number.
-    const auto undefinedValues = [](const QVector<ImplicitPlotSampler::WideValue>& values) {
-        return values.size() == 3 && std::all_of(values.cbegin(), values.cend(), [](const auto& v) {
-            return std::isnan(v.mantissa);
-        });
+    // A comparison needs a real value on each of its sides, and a plain
+    // number as their difference. Without one, only the comparisons with
+    // that operand have no value.
+    const auto undefinedValues = [&](const QVector<ImplicitPlotSampler::WideValue>& values,
+                                     const QVector<double>& expected) {
+        if (values.size() != expected.size())
+            return false;
+        for (qsizetype k = 0; k < values.size(); ++k) {
+            if (std::isnan(expected.at(k)) ? !std::isnan(values.at(k).mantissa) : value(values.at(k)) != expected.at(k))
+                return false;
+        }
+        return true;
     };
     const Quantity complex(CNumber(HNumber(1), HNumber(1)));
-    QVERIFY(undefinedValues(chain.values({Quantity(1), complex, complex, Quantity(0)})));
-    QVERIFY(undefinedValues(chain.values({Quantity(1), Quantity(2), Quantity(HMath::nan()), Quantity(0)})));
-    QVERIFY(undefinedValues(chain.values({Quantity(1), Quantity(2)})));
+    QVERIFY(undefinedValues(chain.values({Quantity(1), complex, complex, Quantity(0)}), {undefined, undefined, undefined}));
+    QVERIFY(undefinedValues(chain.values({Quantity(1), Quantity(2), Quantity(HMath::nan()), Quantity(0)}),
+                            {-1, undefined, undefined}));
+    QVERIFY(undefinedValues(chain.values({Quantity(1), Quantity(2)}), {undefined, undefined, undefined}));
     // An infinite operand has no real value. A finite one too large for a
     // double keeps its size, also through the scale of its comparison.
-    QVERIFY(undefinedValues(chain.values({Quantity(1), Quantity::infinity(), Quantity(3), Quantity(0)})));
-    QVERIFY(undefinedValues(chain.values({Quantity(1), -Quantity::infinity(), Quantity(3), Quantity(0)})));
+    QVERIFY(undefinedValues(chain.values({Quantity(1), Quantity::infinity(), Quantity(3), Quantity(0)}),
+                            {undefined, undefined, -3}));
+    QVERIFY(undefinedValues(chain.values({Quantity(1), -Quantity::infinity(), Quantity(3), Quantity(0)}),
+                            {undefined, undefined, -3}));
     const QVector<ImplicitPlotSampler::WideValue> huge = chain.values(
         {Quantity(HNumber("1e400")), Quantity(HNumber("3e400")), Quantity(HNumber("4e400")), Quantity(0)});
     QCOMPARE(huge.at(0).mantissa, -2.0);
@@ -1027,13 +1093,16 @@ void TestImplicitPlotSampler::chains_combine_their_comparisons()
     // The plots evaluate each operand once, with the coordinates.
     ChainEvaluation triangle(QStringLiteral("0 < x < y < 2"));
     QCOMPARE(triangle.values(0.5, 1), QVector<double>({-0.5, -0.5, -1}));
+    // Without a value for an operand, only its comparisons have none.
     ChainEvaluation root(QStringLiteral("0 < y < sqrt(x)"));
-    QVERIFY(std::isnan(root.values(-1, 0.5).value(0)));
+    QCOMPARE(root.values(-1, 0.5).value(0), -0.5);
+    QVERIFY(std::isnan(root.values(-1, 0.5).value(1)));
     QCOMPARE(root.values(4, 1), QVector<double>({-1, -1}));
     ChainEvaluation unknown(QStringLiteral("0 < y < nosuchname"));
     const std::optional<PlotChain::Sample> sample = unknown.chain().evaluate(1, 1, QDeadlineTimer::Forever);
     QVERIFY(sample);
-    QVERIFY(std::isnan(sample->values.value(0).mantissa));
+    QCOMPARE(sample->values.value(0).mantissa, -1.0);
+    QVERIFY(std::isnan(sample->values.value(1).mantissa));
     QVERIFY(!sample->error.isEmpty());
 }
 
@@ -1456,13 +1525,14 @@ void TestImplicitPlotSampler::inequalities_fill_their_regions()
         // The region ends where sqrt(x) has no value.
         {"y < sqrt(x)", [](double x, double y) { return x < 0 ? undefined : y - std::sqrt(x); },
          Region::Negative, [](double x, double y) { return x >= 0 && y < std::sqrt(x); }, true},
-        // A pole, across which F changes sign without a boundary.
+        // A pole, across which F changes sign and the region changes too.
         {"y < 1/x", [](double x, double y) { return y - reciprocal(x); }, Region::Negative,
          [](double x, double y) { return x != 0 && y < 1 / x; }, true,
          [](double x, double xScale) { return qAbs(x) * xScale; }},
-        // F is zero on a whole strip, which lies inside for <=, and jumps.
+        // F is zero on a whole strip, which lies inside for <=, and jumps
+        // where the region ends.
         {"floor(x) <= 0", [](double x, double) { return std::floor(x); }, Region::NotPositive,
-         [](double x, double) { return x < 1; }, false},
+         [](double x, double) { return x < 1; }, range.xMin < 1 && range.xMax > 1},
         {"sin(x) + sin(y) > 0", [](double x, double y) { return -std::sin(x) - std::sin(y); }, Region::Negative,
          [](double x, double y) { return std::sin(x) + std::sin(y) > 0; }, true},
         {"0 <= 0", [](double, double) { return 0.0; }, Region::NotPositive, [](double, double) { return true; },
@@ -1488,7 +1558,16 @@ void TestImplicitPlotSampler::inequalities_fill_their_regions()
         QVERIFY2(result.evaluations <= ImplicitPlotSampler::maxEvaluations(range.width, range.height),
                  qPrintable(name));
         QVERIFY2(!result.incomplete, qPrintable(name));
-        QVERIFY2(result.curve.isEmpty() != inequality.curve, qPrintable(name));
+        QVERIFY2(boundaryOf(result).isEmpty() != inequality.curve, qPrintable(name));
+        // A strict inequality leaves its whole boundary out, and an inclusive
+        // one keeps it, apart from where F jumps past zero, as floor(x) does
+        // at x = 1, where it is 1.
+        if (inequality.region == Region::NotPositive) {
+            for (const QPointF& point : result.dashedCurve) {
+                const bool jump = name == QLatin1String("floor(x) <= 0") && qAbs(point.x() - 1) * xScale < 0.5;
+                QVERIFY2(std::isnan(point.x()) || jump, qPrintable(name + QStringLiteral(" at ") + describe(point)));
+            }
+        }
         // Pixels more than two pixels from the boundary are filled inside
         // the region and empty outside it, or more than a cell where cells
         // stay bigger.
@@ -1521,7 +1600,8 @@ void TestImplicitPlotSampler::inequalities_fill_their_regions()
                                                  region);
             const double cell = qMax(boundary.cellSize.width(), boundary.cellSize.height());
             const bool fine = cell <= ImplicitPlotSampler::fineCellPx;
-            const QString problem = verifyCurve(equation, range, boundary.curve, fine ? accuracyTolerancePx : cell / 2,
+            QVERIFY(region == Region::Negative ? boundary.curve.isEmpty() : boundary.dashedCurve.isEmpty());
+            const QString problem = verifyCurve(equation, range, boundaryOf(boundary), fine ? accuracyTolerancePx : cell / 2,
                                                 fine ? coverageTolerancePx : cell + coverageTolerancePx);
             QVERIFY2(problem.isEmpty(), qPrintable(equation.expression + QStringLiteral(": ") + problem));
         }
@@ -1638,11 +1718,29 @@ void TestImplicitPlotSampler::inequalities_follow_their_relation()
     const Equation lines{QStringLiteral("x = ±1"), {}, {}, [](const QRectF& area, double, double dy) {
         return lineX(1, area, dy) + lineX(-1, area, dy);
     }, {}};
+    // The region of y < sqrt(x) ends at the edge of the domain too, along
+    // x = 0 below the origin.
     const Equation root{QStringLiteral("y = sqrt(x)"), {}, {}, [](const QRectF& area, double dx, double dy) {
-        return parametric([](double t) { return QPointF(t * t, t); }, 0, 10, area, dx, dy);
+        QVector<QPointF> points = parametric([](double t) { return QPointF(t * t, t); }, 0, 10, area, dx, dy);
+        for (const QPointF& point : lineX(0, area, dy)) {
+            if (point.y() <= 0)
+                points.append(point);
+        }
+        return points;
     }, [](double x, double, double xScale, double) { return x * xScale < 1.5; }};
     const auto hyperbola = std::find_if(otherEquations().cbegin(), otherEquations().cend(),
                                         [](const Equation& e) { return e.name == QLatin1String("reciprocal"); });
+    // The line without values bounds the region where it holds on both
+    // sides, as for x/x > 0, and where it holds on one side only, as at the
+    // pole of 1/x for y > 1/x.
+    const Equation axisLine{QStringLiteral("x = 0"), {}, {}, [](const QRectF& area, double, double dy) {
+        return lineX(0, area, dy);
+    }, {}};
+    const Equation hyperbolaAndAxis{QStringLiteral("y = 1/x and x = 0"), {}, {},
+                                    [&](const QRectF& area, double dx, double dy) {
+                                        return hyperbola->points(area, dx, dy) + lineX(0, area, dy);
+                                    },
+                                    {}};
     struct Expected {
         const char* text;
         std::function<bool(double, double)> holds;
@@ -1655,7 +1753,6 @@ void TestImplicitPlotSampler::inequalities_follow_their_relation()
     const auto all = [](double, double) { return true; };
     const auto disk = [](double x, double y) { return x * x + y * y < 1; };
     const auto outside = [](double x, double y) { return x * x + y * y > 1; };
-    const auto axis = [xScale](double x) { return qAbs(x) * xScale; };
     const Expected table[] = {
         {"x^2+y^2<1", disk, Boundary::Curve, &circle, {}},
         {"x^2+y^2<=1", disk, Boundary::Curve, &circle, {}},
@@ -1667,9 +1764,9 @@ void TestImplicitPlotSampler::inequalities_follow_their_relation()
         {"x^2+y^2>=0", all, Boundary::None, nullptr, {}},
         {"x^2<1", [](double x, double) { return qAbs(x) < 1; }, Boundary::Curve, &lines, {}},
         {"x^2>=1", [](double x, double) { return qAbs(x) > 1; }, Boundary::Curve, &lines, {}},
-        {"x/x>0", all, Boundary::None, nullptr, axis},
+        {"x/x>0", [](double x, double) { return x != 0; }, Boundary::Curve, &axisLine, {}},
         {"y<sqrt(x)", [](double x, double y) { return x >= 0 && y < std::sqrt(x); }, Boundary::Curve, &root, {}},
-        {"y>1/x", [](double x, double y) { return y > 1 / x; }, Boundary::Curve, &*hyperbola, axis},
+        {"y>1/x", [](double x, double y) { return x != 0 && y > 1 / x; }, Boundary::Curve, &hyperbolaAndAxis, {}},
         {"0<1", all, Boundary::None, nullptr, {}},
         {"1<0", none, Boundary::None, nullptr, {}},
         {"0<=0", all, Boundary::None, nullptr, {}},
@@ -1678,13 +1775,12 @@ void TestImplicitPlotSampler::inequalities_follow_their_relation()
     const Expected& expected = table[row];
     const QString name = QLatin1String(expected.text);
     PlotEvaluation evaluation(name);
-    const SampleResult result = sample(range, evaluation.pass(), ImplicitPlotSampler::fineCellPx, -1,
-                                       evaluation.region());
+    const SampleResult result = sampleComparisons(range, evaluation.comparisonPass(), evaluation.region());
     QVERIFY(!result.incomplete);
     QVERIFY(!result.limited);
     QVERIFY(!result.overflow);
 
-    // The region, away from its boundary and from lines without values.
+    // The region, away from its boundary.
     const QImage image = fillImage(range, result);
     constexpr double marginPx = 2;
     for (int py = 0; py < image.height(); py += 2) {
@@ -1706,11 +1802,24 @@ void TestImplicitPlotSampler::inequalities_follow_their_relation()
         }
     }
 
-    // The boundary.
-    const QVector<QVector<QPointF>> lines_ = polylines(result.curve);
+    // The boundary, dashed where it is not part of the region: all of it
+    // for < and >, apart from where the domain ends below the origin for
+    // y < sqrt(x), and none of it for <= and >=.
+    const QVector<QPointF> boundary = boundaryOf(result);
+    const QVector<QVector<QPointF>> lines_ = polylines(boundary);
+    if (name.contains(QLatin1Char('='))) {
+        QVERIFY2(result.dashedCurve.isEmpty(), qPrintable(describe(result.dashedCurve.value(0))));
+    } else {
+        for (const QPointF& point : result.curve) {
+            QVERIFY2(std::isnan(point.x())
+                         || (name == QLatin1String("y<sqrt(x)") && qAbs(point.x()) * xScale < 1
+                             && point.y() * yScale < 1),
+                     qPrintable(describe(point)));
+        }
+    }
     switch (expected.boundary) {
     case Boundary::None:
-        QVERIFY2(result.curve.isEmpty(), qPrintable(describe(result.curve.value(0))));
+        QVERIFY2(boundary.isEmpty(), qPrintable(describe(boundary.value(0))));
         break;
     case Boundary::Origin:
         QCOMPARE(lines_.size(), 1);
@@ -1718,7 +1827,7 @@ void TestImplicitPlotSampler::inequalities_follow_their_relation()
         QVERIFY(qAbs(lines_.first().first().x()) * xScale < 0.5 && qAbs(lines_.first().first().y()) * yScale < 0.5);
         break;
     case Boundary::Curve: {
-        const QString problem = verifyCurve(*expected.curve, range, result.curve, accuracyTolerancePx,
+        const QString problem = verifyCurve(*expected.curve, range, boundary, accuracyTolerancePx,
                                             coverageTolerancePx);
         QVERIFY2(problem.isEmpty(), qPrintable(problem));
         break;
@@ -2020,39 +2129,15 @@ void insertPolylines(PointIndex& index, const QVector<QPointF>& curve)
     }
 }
 
-}
-
-void TestImplicitPlotSampler::chains_hold_where_every_comparison_holds_data()
+// Checks the region and the boundary of a pass against what is expected:
+// the fill away from the boundary, every drawn point near the boundary with
+// the expected style, and the boundary drawn everywhere. Returns a
+// description of the first problem found.
+QString verifyRegion(const QString& name, const ChainRow& expected, const Viewport& range,
+                     const SampleResult& result, const QVector<QPointF>& solid, const QVector<QPointF>& dashed)
 {
-    QTest::addColumn<int>("row");
-    QTest::addColumn<int>("view");
-    for (int r = 0; r < chainRows().size(); ++r) {
-        for (int v = 0; v < 2; ++v)
-            QTest::addRow("%s, %s", chainRows().at(r).text, v == 0 ? "same scales" : "own scales") << r << v;
-    }
-}
-
-void TestImplicitPlotSampler::chains_hold_where_every_comparison_holds()
-{
-    QFETCH(int, row);
-    QFETCH(int, view);
-    const ChainRow& expected = chainRows().at(row);
-    const QString name = QString::fromUtf8(expected.text);
-    // The second view has much more pixels for each unit of Y than of X.
-    const Viewport range = view == 0 ? Viewport{-3, 3, -2, 2, 360, 240} : Viewport{-3, 3, -1, 1, 240, 360};
     const double xScale = range.width / (range.xMax - range.xMin);
     const double yScale = range.height / (range.yMax - range.yMin);
-    ChainEvaluation evaluation(name);
-    QVERIFY(evaluation.equation().chain());
-    QCOMPARE(evaluation.equation().error, PlotEquation::Error::None);
-    const ImplicitPlotSampler::Region region = evaluation.region();
-    const SampleResult result = evaluation.sample(range);
-    QCOMPARE(result.evaluations, result.calls);
-    QVERIFY(result.evaluations <= ImplicitPlotSampler::maxEvaluations(range.width, range.height));
-    QVERIFY(!result.incomplete);
-    QVERIFY(!result.limited);
-    QVERIFY(!result.overflow);
-
     // The region, away from its boundary.
     const QImage image = fillImage(range, result);
     constexpr double marginPx = 2;
@@ -2074,14 +2159,12 @@ void TestImplicitPlotSampler::chains_hold_where_every_comparison_holds()
             const double y = range.yMax - (py + 0.5) / yScale;
             if (around(x, y, marginPx, 8))
                 continue;
-            QVERIFY2((qGray(image.pixel(px, py)) < 128) == expected.holds(x, y),
-                     qPrintable(QStringLiteral("%1 at %2").arg(name, describe(QPointF(x, y)))));
+            if ((qGray(image.pixel(px, py)) < 128) != expected.holds(x, y))
+                return QStringLiteral("%1 at %2").arg(name, describe(QPointF(x, y)));
         }
     }
 
     // The boundary, dashed where it is not part of the region.
-    const QVector<QPointF> dashed = ChainEvaluation::dashed(result, region);
-    const QVector<QPointF> solid = ChainEvaluation::solid(result, region);
     PointIndex drawn(range, 2);
     insertPolylines(drawn, dashed);
     insertPolylines(drawn, solid);
@@ -2120,7 +2203,8 @@ void TestImplicitPlotSampler::chains_hold_where_every_comparison_holds()
                     if (problem.isEmpty() && k > 0)
                         problem = check(line.at(k - 1) + (line.at(k) - line.at(k - 1)) * t, isDashed);
                 }
-                QVERIFY2(problem.isEmpty(), qPrintable(name + QStringLiteral(": ") + problem));
+                if (!problem.isEmpty())
+                    return name + QStringLiteral(": ") + problem;
             }
         }
     }
@@ -2135,16 +2219,52 @@ void TestImplicitPlotSampler::chains_hold_where_every_comparison_holds()
             const QPointF point(range.xMin + (px + 0.5) / xScale, range.yMax - (py + 0.5) / yScale);
             if (missed(point) || !around(point.x(), point.y(), 0.5, 16))
                 continue;
-            QVERIFY2(drawn.distance(point) <= 1.5,
-                     qPrintable(QStringLiteral("%1 misses %2").arg(name, describe(point))));
+            if (drawn.distance(point) > 1.5)
+                return QStringLiteral("%1 misses %2").arg(name, describe(point));
         }
     }
     for (const QPointF& point : lines) {
-        if (!missed(point)) {
-            QVERIFY2(drawn.distance(point) <= 1.5,
-                     qPrintable(QStringLiteral("%1 misses %2").arg(name, describe(point))));
-        }
+        if (!missed(point) && drawn.distance(point) > 1.5)
+            return QStringLiteral("%1 misses %2").arg(name, describe(point));
     }
+    return {};
+}
+
+}
+
+void TestImplicitPlotSampler::chains_hold_where_every_comparison_holds_data()
+{
+    QTest::addColumn<int>("row");
+    QTest::addColumn<int>("view");
+    for (int r = 0; r < chainRows().size(); ++r) {
+        for (int v = 0; v < 2; ++v)
+            QTest::addRow("%s, %s", chainRows().at(r).text, v == 0 ? "same scales" : "own scales") << r << v;
+    }
+}
+
+void TestImplicitPlotSampler::chains_hold_where_every_comparison_holds()
+{
+    QFETCH(int, row);
+    QFETCH(int, view);
+    const ChainRow& expected = chainRows().at(row);
+    const QString name = QString::fromUtf8(expected.text);
+    // The second view has much more pixels for each unit of Y than of X.
+    const Viewport range = view == 0 ? Viewport{-3, 3, -2, 2, 360, 240} : Viewport{-3, 3, -1, 1, 240, 360};
+    ChainEvaluation evaluation(name);
+    QVERIFY(evaluation.equation().chain());
+    QCOMPARE(evaluation.equation().error, PlotEquation::Error::None);
+    const ImplicitPlotSampler::Region region = evaluation.region();
+    const SampleResult result = evaluation.sample(range);
+    QCOMPARE(result.evaluations, result.calls);
+    QVERIFY(result.evaluations <= ImplicitPlotSampler::maxEvaluations(range.width, range.height));
+    QVERIFY(!result.incomplete);
+    QVERIFY(!result.limited);
+    QVERIFY(!result.overflow);
+
+    const QVector<QPointF> dashed = ChainEvaluation::dashed(result, region);
+    const QVector<QPointF> solid = ChainEvaluation::solid(result, region);
+    const QString problem = verifyRegion(name, expected, range, result, solid, dashed);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
 }
 
 void TestImplicitPlotSampler::chains_draw_like_their_equivalents()
@@ -2201,7 +2321,13 @@ void TestImplicitPlotSampler::chains_draw_like_their_equivalents()
                     QVERIFY2(curves[k].isEmpty() == curves[1 - k].isEmpty(), qPrintable(name));
                     for (const QVector<QPointF>& line : polylines(curves[k])) {
                         for (const QPointF& point : line) {
-                            QVERIFY2(indexes[1 - k].distance(point) <= accuracyTolerancePx,
+                            // The second form of x <= x + 1 - y has its
+                            // boundary 1e-40 * x below y = 1, so it joins the
+                            // sides at the corner across the last cell.
+                            const bool corner = QLatin1String(second) == QLatin1String("0 < 1e-20*x <= 1e20*(1 - y)")
+                                && std::hypot(point.x() * view.width / (view.xMax - view.xMin),
+                                              (point.y() - 1) * view.height / (view.yMax - view.yMin)) < 2;
+                            QVERIFY2(indexes[1 - k].distance(point) <= (corner ? 1 : accuracyTolerancePx),
                                      qPrintable(QStringLiteral("%1 at %2").arg(name, describe(point))));
                         }
                     }
@@ -2274,14 +2400,21 @@ void TestImplicitPlotSampler::boundary_lines_stay_whole()
                 return QString::fromUtf8(line.text).contains(QLatin1String("y - x")) ? qAbs(point.y() - point.x()) < 0.01
                                                                                       : qAbs(point.x()) < 0.01;
             };
+            // The length in the view: the grid of a region reaches a cell
+            // past it.
+            const QRectF visible(QPointF(view.xMin, view.yMin), QPointF(view.xMax, view.yMax));
             int pieces = 0;
             double length = 0;
             for (const QVector<QPointF>& polyline : polylines(curve)) {
                 if (!onLine(polyline.first()))
                     continue;
                 ++pieces;
-                for (qsizetype k = 1; k < polyline.size(); ++k)
-                    length += QLineF(polyline.at(k - 1), polyline.at(k)).length();
+                for (qsizetype k = 1; k < polyline.size(); ++k) {
+                    if (visible.adjusted(-1e-9, -1e-9, 1e-9, 1e-9)
+                            .contains((polyline.at(k - 1) + polyline.at(k)) / 2)) {
+                        length += QLineF(polyline.at(k - 1), polyline.at(k)).length();
+                    }
+                }
             }
             const QString name = QStringLiteral("%1 in %2x%3").arg(QString::fromUtf8(line.text)).arg(view.width)
                                      .arg(view.height);
@@ -2428,14 +2561,20 @@ void TestImplicitPlotSampler::identical_sides_keep_their_domain()
     struct Row {
         const char* text;
         std::function<bool(double)> holds;
-        // The only line of the boundary, or NaN.
-        double line;
+        // The vertical lines of the boundary: solid where the region keeps
+        // them, and dashed where it leaves them out.
+        QVector<double> solid;
+        QVector<double> dashed;
     };
+    // The edge of the domain bounds the region, with the edge included
+    // where the samples there have a value, as sqrt(0), and left out where
+    // they do not, as ln(0). The single line without a value of 1/x is left
+    // out of the region on both sides of it.
     const Row rows[] = {
-        {"1/x <= 1/x", [](double x) { return x != 0; }, undefined},
-        {"sqrt(x) <= sqrt(x)", [](double x) { return x >= 0; }, undefined},
-        {"ln(x) <= ln(x)", [](double x) { return x > 0; }, undefined},
-        {"sqrt(x) <= sqrt(x) <= 2", [](double x) { return x >= 0 && x <= 4; }, 4},
+        {"1/x <= 1/x", [](double x) { return x != 0; }, {}, {0}},
+        {"sqrt(x) <= sqrt(x)", [](double x) { return x >= 0; }, {0}, {}},
+        {"ln(x) <= ln(x)", [](double x) { return x > 0; }, {}, {0}},
+        {"sqrt(x) <= sqrt(x) <= 2", [](double x) { return x >= 0 && x <= 4; }, {0, 4}, {}},
     };
     const Row& expected = rows[row];
     const QString name = QString::fromUtf8(expected.text);
@@ -2467,7 +2606,7 @@ void TestImplicitPlotSampler::identical_sides_keep_their_domain()
             const double x = range.xMin + (px + 0.5) / xScale;
             const double y = range.yMax - (py + 0.5) / yScale;
             if (qAbs(x) * xScale <= marginPx + ImplicitPlotSampler::baseCellPx
-                || (!std::isnan(expected.line) && qAbs(x - expected.line) * xScale <= marginPx)) {
+                || (expected.solid.contains(4) && qAbs(x - 4) * xScale <= marginPx)) {
                 continue;
             }
             QVERIFY2((qGray(image.pixel(px, py)) < 128) == expected.holds(x),
@@ -2475,23 +2614,1002 @@ void TestImplicitPlotSampler::identical_sides_keep_their_domain()
         }
     }
 
-    // No line along the edge of the domain, and the boundary of the chain
-    // solid at x = 4, all along.
-    const QVector<QPointF> dashed = ChainEvaluation::dashed(result, region);
-    QVERIFY2(dashed.isEmpty(), qPrintable(describe(dashed.value(0))));
-    const QVector<QPointF> solid = ChainEvaluation::solid(result, region);
-    QCOMPARE(solid.isEmpty(), std::isnan(expected.line));
-    for (const QPointF& point : solid) {
-        if (std::isfinite(point.x()) && point.y() >= range.yMin && point.y() <= range.yMax)
-            QVERIFY2(qAbs(point.x() - expected.line) * xScale < 0.5, qPrintable(describe(point)));
-    }
-    if (!std::isnan(expected.line)) {
+    // Each line all along, with its style, and nothing else.
+    for (const bool isDashed : {false, true}) {
+        const QVector<QPointF> curve = isDashed ? ChainEvaluation::dashed(result, region)
+                                                : ChainEvaluation::solid(result, region);
+        const QVector<double>& lines = isDashed ? expected.dashed : expected.solid;
+        QCOMPARE(curve.isEmpty(), lines.isEmpty());
+        for (const QPointF& point : curve) {
+            if (!std::isfinite(point.x()) || point.y() < range.yMin || point.y() > range.yMax)
+                continue;
+            const bool onLine = std::any_of(lines.cbegin(), lines.cend(),
+                                            [&](double x) { return qAbs(point.x() - x) * xScale < 0.5; });
+            QVERIFY2(onLine, qPrintable(describe(point)));
+        }
         PointIndex drawn(range, 2);
-        insertPolylines(drawn, solid);
-        for (double y = range.yMin + 3 / yScale; y < range.yMax - 3 / yScale; y += 2 / yScale)
-            QVERIFY2(drawn.distance(QPointF(expected.line, y)) <= 1, qPrintable(describe(QPointF(expected.line, y))));
+        insertPolylines(drawn, curve);
+        for (const double x : lines) {
+            for (double y = range.yMin + 3 / yScale; y < range.yMax - 3 / yScale; y += 2 / yScale)
+                QVERIFY2(drawn.distance(QPointF(x, y)) <= 1, qPrintable(describe(QPointF(x, y))));
+        }
     }
 }
+
+namespace {
+
+// Conditions joined with and, or, xor and not, evaluated and sampled as the
+// plots do.
+class LogicEvaluation {
+public:
+    explicit LogicEvaluation(const QString& text, bool complex = false)
+        : m_scopedContext(*Settings::instance())
+    {
+        EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
+        context.angle = 'r';
+        context.complexOn = complex;
+        m_scopedContext.apply(context);
+        m_evaluator.initializeBuiltInVariables();
+        for (const char* name : {"x", "y"})
+            m_evaluator.setVariable(QLatin1String(name), Quantity(0), Variable::BuiltIn);
+        m_equation = PlotEquation::parse(text, m_evaluator);
+        m_chain.setUp(m_equation, m_evaluator);
+        // An equation alone takes the passes of joined conditions, as in the
+        // plots.
+        m_logic = m_equation.hasLogic() || m_equation.chain() || m_equation.inequality()
+            ? m_equation.logic
+            : PlotLogic::allOf({PlotLogic::Relation::Equal});
+    }
+
+    const PlotEquation& equation() const { return m_equation; }
+    // Whether the plots draw the row with these passes.
+    bool usesLogic() const { return !m_logic.isEmpty(); }
+
+    // Whether the expression is true at (x, y), from the sign of each
+    // comparison, in three-valued logic.
+    bool holds(double x, double y)
+    {
+        const HMath::ScopedWorkingPrecision precision(32);
+        const std::optional<PlotChain::Sample> sample = m_chain.evaluate(x, y, QDeadlineTimer::Forever);
+        QVector<PlotLogic::State> states;
+        for (const ImplicitPlotSampler::WideValue& value : sample->values) {
+            states.append(std::isnan(value.mantissa) ? PlotLogic::State::Undefined
+                              : value.mantissa < 0   ? PlotLogic::State::Below
+                              : value.mantissa > 0   ? PlotLogic::State::Above
+                                                     : PlotLogic::State::On);
+        }
+        return m_logic.holds(states);
+    }
+
+    // All the passes, with the values scaled as the plots scale them. The
+    // evaluations count every call.
+    SampleResult sample(const Viewport& view, double cellPx = ImplicitPlotSampler::fineCellPx)
+    {
+        m_scales = QVector<ImplicitPlotSampler::Scale>(m_chain.comparisons().size());
+        PlotLogicSampler sampler;
+        sampler.start(view, cellPx, m_logic, m_chain.constant(), m_chain.sameCurves());
+        SampleResult result;
+        const PlotLogicSampler::Function function = [&](double x, double y, bool sizes) {
+            ++result.calls;
+            const HMath::ScopedWorkingPrecision precision(32);
+            const std::optional<PlotChain::Sample> sample = m_chain.evaluate(x, y, QDeadlineTimer::Forever, sizes);
+            ImplicitPlotSampler::Comparisons comparisons{{}, sample->sizes};
+            for (qsizetype k = 0; k < sample->values.size(); ++k)
+                comparisons.values.append(m_scales[k](sample->values.at(k)));
+            return std::optional<ImplicitPlotSampler::Comparisons>(comparisons);
+        };
+        while (!sampler.atEnd())
+            sampler.step(function);
+        result.evaluations = result.calls;
+        result.incomplete = sampler.incomplete();
+        result.limited = sampler.limited();
+        result.overflow = sampler.overflow();
+        result.curve = sampler.takeCurve();
+        result.dashedCurve = sampler.takeDashedCurve();
+        result.areas = sampler.takeAreas();
+        result.polygons = sampler.takePolygons();
+        return result;
+    }
+
+private:
+    ScopedEvaluationContext m_scopedContext;
+    Evaluator m_evaluator;
+    PlotEquation m_equation;
+    PlotLogic m_logic;
+    PlotChain m_chain;
+    QVector<ImplicitPlotSampler::Scale> m_scales;
+};
+
+// What a plot row draws, by the path the plots take for its text: joined
+// conditions, or a relation or chain alone.
+struct Drawn {
+    SampleResult result;
+    QVector<QPointF> solid;
+    QVector<QPointF> dashed;
+};
+
+Drawn drawLikeThePlots(const QString& text, const Viewport& view)
+{
+    Drawn drawn;
+    LogicEvaluation logic(text);
+    if (logic.usesLogic()) {
+        drawn.result = logic.sample(view);
+        drawn.solid = drawn.result.curve;
+        drawn.dashed = drawn.result.dashedCurve;
+        return drawn;
+    }
+    ChainEvaluation chain(text);
+    const ImplicitPlotSampler::Region region = chain.region();
+    drawn.result = chain.sample(view);
+    if (region == ImplicitPlotSampler::Region::Zero) {
+        drawn.solid = drawn.result.curve;
+    } else {
+        drawn.solid = ChainEvaluation::solid(drawn.result, region);
+        drawn.dashed = ChainEvaluation::dashed(drawn.result, region);
+    }
+    return drawn;
+}
+
+// The truth of each comparison, as states for PlotLogic::holds().
+QVector<PlotLogic::State> statesFor(const PlotEquation& equation, const QVector<bool>& truth)
+{
+    QVector<PlotLogic::State> states;
+    for (qsizetype k = 0; k < truth.size(); ++k) {
+        const bool equal = equation.logic.relations.value(k) == PlotLogic::Relation::Equal;
+        states.append(truth.at(k) ? (equal ? PlotLogic::State::On : PlotLogic::State::Below)
+                                  : PlotLogic::State::Above);
+    }
+    return states;
+}
+
+double radius(double x, double y)
+{
+    return std::hypot(x, y);
+}
+
+// Rows of joined conditions, which fill regions and draw their boundaries.
+// The boundary is dashed where the region leaves it out.
+const QVector<ChainRow>& logicRows()
+{
+    const auto all = [](double, double) { return true; };
+    static const QVector<ChainRow> rows = {
+        {"(x > 0 and y > 0) or (x < 0 and y < 0)", [](double x, double y) { return (x > 0 && y > 0) || (x < 0 && y < 0); },
+         all, {}, {{0, 0}}},
+        {"1 < x^2 + y^2 < 4 and not (x > 0 and y > 0)",
+         [](double x, double y) { return 1 < x * x + y * y && x * x + y * y < 4 && !(x > 0 && y > 0); },
+         // The circles are dashed, and the sides of the quadrant, which not
+         // keeps, solid.
+         [](double x, double y) {
+             const double side = qMin(y > 0 ? qAbs(x) : qInf(), x > 0 ? qAbs(y) : qInf());
+             return qMin(qAbs(radius(x, y) - 1), qAbs(radius(x, y) - 2)) < side;
+         },
+         {}, {{0, 1}, {0, 2}, {1, 0}, {2, 0}}},
+        {"x^2 + y^2 < 9 and not (-1 < x < 1 and -1 < y < 1)",
+         [](double x, double y) { return x * x + y * y < 9 && !(-1 < x && x < 1 && -1 < y && y < 1); },
+         [](double x, double y) { return qAbs(radius(x, y) - 3) < qAbs(qMax(qAbs(x), qAbs(y)) - 1); }, {},
+         {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}}},
+        {"((x - 2)^2 + y^2 < 4 or (x + 2)^2 + y^2 < 4) and -1 < y < 1",
+         [](double x, double y) {
+             return ((x - 2) * (x - 2) + y * y < 4 || (x + 2) * (x + 2) + y * y < 4) && -1 < y && y < 1;
+         },
+         all, {},
+         {{2 - std::sqrt(3.0), 1}, {2 - std::sqrt(3.0), -1}, {std::sqrt(3.0) - 2, 1}, {std::sqrt(3.0) - 2, -1},
+          {2 + std::sqrt(3.0), 1}, {2 + std::sqrt(3.0), -1}, {-2 - std::sqrt(3.0), 1}, {-2 - std::sqrt(3.0), -1},
+          {0, 0}}},
+        {"x^2 + y^2 <= 9 and not ((x^2 + y^2 < 1) or ((x > 0 and y > 0) and not (x + y > 2)))",
+         [](double x, double y) {
+             const double r2 = x * x + y * y;
+             return r2 <= 9 && !(r2 < 1 || (x > 0 && y > 0 && !(x + y > 2)));
+         },
+         // Only the side x + y = 2, which the hole keeps, is dashed.
+         [](double x, double y) {
+             const double r = radius(x, y);
+             return qAbs(x + y - 2) / std::sqrt(2.0) < qMin(qMin(qAbs(r - 3), qAbs(r - 1)), qMin(qAbs(x), qAbs(y)));
+         },
+         {}, {{0, 1}, {1, 0}, {0, 2}, {2, 0}}},
+        {"not (not (x^2 + y^2 < 4))", [](double x, double y) { return x * x + y * y < 4; }, all},
+        {"x^2 + y^2 < 4 xor y > 0", [](double x, double y) { return (x * x + y * y < 4) != (y > 0); },
+         // Each boundary is part of the region where the other condition
+         // holds.
+         [](double x, double y) { return qAbs(radius(x, y) - 2) < qAbs(y) ? y < 0 : qAbs(x) > 2; }, {},
+         {{-2, 0}, {2, 0}}},
+        {"x > 0 and y > 0 or x < -1", [](double x, double y) { return (x > 0 && y > 0) || x < -1; }, all, {},
+         {{0, 0}}},
+        // The boundaries inside the region bound nothing.
+        {"x > 0 or (x > 1 and y > 1)", [](double x, double) { return x > 0; }, all},
+        {"(x^2 + y^2 < 1 or (x - 2.5)^2 + y^2 < 1) and not x^2 + y^2 < 0.25",
+         [](double x, double y) {
+             return (x * x + y * y < 1 || (x - 2.5) * (x - 2.5) + y * y < 1) && !(x * x + y * y < 0.25);
+         },
+         [](double x, double y) {
+             return qMin(qAbs(radius(x, y) - 1), qAbs(radius(x - 2.5, y) - 1)) < qAbs(radius(x, y) - 0.5);
+         }},
+        // A line left out of the region, and one inside it.
+        {"x < 1 or x > 1", [](double x, double) { return x != 1; }, all,
+         [](const QRectF& area, double, double dy) { return lineX(1, area, dy); }},
+        {"x <= 1 or x >= 1", all, all},
+        {"x < 1 or x >= 1", all, all},
+        // Not adds no points without a value. The edge of the domain bounds
+        // the region, and sqrt(0) has a value, so the region keeps it. Near
+        // the origin the region is thinner than a pixel.
+        {"not (y < sqrt(x))", [](double x, double y) { return x >= 0 && y >= std::sqrt(x); },
+         [](double, double) { return false; },
+         [](const QRectF& area, double dx, double dy) {
+             return parametric([](double t) { return QPointF(t * t, t); }, 0, 2.1, area, dx, dy);
+         },
+         {{0, 0}},
+         [](double x, double, double xScale, double) { return x * xScale < 2; }},
+    };
+    return rows;
+}
+
+// The solution sets of equations, inequalities and joined conditions, also
+// where an equation holds on an area or nowhere, where a zero of F bounds
+// nothing, where an operand has no value, and where an operand has a pole
+// or a jump. The style of each boundary comes from the solution set alone:
+// solid where it is part of it, and dashed where it is not.
+const QVector<ChainRow>& solutionSetRows()
+{
+    const auto all = [](double, double) { return true; };
+    const auto none = [](double, double) { return false; };
+    const CurvePoints diagonal = [](const QRectF& area, double dx, double dy) {
+        return parametric([](double t) { return QPointF(t, t); }, -100, 100, area, dx, dy);
+    };
+    const auto origin = [](const QRectF& area, double, double) {
+        return area.contains(QPointF(0, 0)) ? QVector<QPointF>{QPointF(0, 0)} : QVector<QPointF>();
+    };
+    QVector<QPointF> stepCorners;
+    for (int n = -25; n <= 25; ++n)
+        stepCorners += {QPointF(n, n), QPointF(n, n - 1)};
+    // Where a jump lies between the samples, the samples cannot tell which
+    // side its points belong to, so its line may stay undrawn.
+    const auto nearJumps = [](double first, double second) {
+        return [first, second](double x, double, double xScale, double) {
+            return qAbs(x - first) * xScale < 2 || qAbs(x - second) * xScale < 2;
+        };
+    };
+    static const QVector<ChainRow> rows = {
+        // An equation that holds everywhere, in joined conditions.
+        {"x - x = 0 and x^2 + y^2 < 4", [](double x, double y) { return x * x + y * y < 4; }, all},
+        // One that holds on a strip, which keeps x = 0, where floor(x) is 0,
+        // and leaves x = 1 out.
+        {"floor(x) = 0 and 0 < y < 2", [](double x, double y) { return x >= 0 && x < 1 && y > 0 && y < 2; },
+         [](double x, double y) { return qAbs(x) >= qMin(qMin(qAbs(x - 1), qAbs(y)), qAbs(y - 2)); }, {},
+         {{0, 0}, {0, 2}, {1, 0}, {1, 2}}},
+        {"floor(x) = 0", [](double x, double) { return x >= 0 && x < 1; }, [](double x, double) { return x > 0.5; }},
+        // The same between the samples.
+        {"floor(x - 0.3) = 0", [](double x, double) { return x >= 0.3 && x < 1.3; },
+         [](double x, double) { return x > 0.8; }, {}, {}, nearJumps(0.3, 1.3)},
+        // Equations alone: the whole plane, nothing, or one point.
+        {"x - x = 0", all, all},
+        {"0 = 0", all, all},
+        {"x - x = 1", none, all},
+        {"x^2 + y^2 = 0", none, none, origin},
+        // An equation that holds where its sides have a value: the edge of
+        // the domain is part of the region where the sides have a value
+        // there, as sqrt(0), and left out where they do not, as ln(0), also
+        // between the samples.
+        {"ln(4-x^2-y^2) = ln(4-x^2-y^2)", [](double x, double y) { return x * x + y * y < 4; }, all},
+        {"sqrt(4-x^2-y^2) = sqrt(4-x^2-y^2)", [](double x, double y) { return x * x + y * y <= 4; }, none},
+        {"ln(x) = ln(x)", [](double x, double) { return x > 0; }, all},
+        {"sqrt(x) = sqrt(x)", [](double x, double) { return x >= 0; }, none},
+        {"ln(x - 0.3) = ln(x - 0.3)", [](double x, double) { return x > 0.3; }, all},
+        {"sqrt(x - 0.3) = sqrt(x - 0.3)", [](double x, double) { return x >= 0.3; }, none},
+        // A line without a value, left out of the region on both sides.
+        {"x/x = 1", [](double x, double) { return x != 0; }, all,
+         [](const QRectF& area, double, double dy) { return lineX(0, area, dy); }},
+        // A zero of F without a change of the solutions bounds nothing.
+        {"-(y-x)^2 <= 0", all, all},
+        {"(y-x)^2 >= 0", all, all},
+        {"(y-x)^2 > 0", [](double x, double y) { return x != y; }, all, diagonal},
+        {"(y-x)^2 <= 0", none, none, diagonal},
+        {"x <= 1 or x >= 1", all, all},
+        {"x < 1 or x >= 1", all, all},
+        // A point left out of the plane: an open circle.
+        {"x^2 + y^2 > 0", [](double x, double y) { return x != 0 || y != 0; }, all, origin},
+        // Three-valued logic: sqrt(x) has no value for x < 0.
+        {"x < 0 or sqrt(x) > 2", [](double x, double) { return x < 0 || x > 4; }, all},
+        {"x < 0 or sqrt(x) >= 0", all, all},
+        {"not (sqrt(x) > 2)", [](double x, double) { return x >= 0 && x <= 4; }, none},
+        {"not (ln(x) > 0)", [](double x, double) { return x > 0 && x <= 1; }, [](double x, double) { return x < 0.5; }},
+        {"not (ln(x - 0.3) > 0)", [](double x, double) { return x > 0.3 && x <= 1.3; },
+         [](double x, double) { return x < 0.8; }},
+        {"x < 0 and sqrt(x) > 2", none, all},
+        {"x >= 0 and sqrt(x) < 2", [](double x, double) { return x >= 0 && x < 4; },
+         [](double x, double) { return x > 2; }},
+        // The points on the sides of the steps of floor(x) take the value of
+        // the next step: part of the region below the steps, and left out
+        // above them. The tops of the steps are left out of both.
+        {"y < floor(x)", [](double x, double y) { return y < std::floor(x); },
+         [](double x, double y) { return qAbs(y - std::floor(x)) < qAbs(x - std::round(x)); }, {}, stepCorners},
+        {"y > floor(x)", [](double x, double y) { return y > std::floor(x); }, all, {}, stepCorners},
+        // A pole bounds the region where the region changes across it, and
+        // has no value itself, also between the samples.
+        {"1/x > 0", [](double x, double) { return x > 0; }, all},
+        {"1/(x - 0.3) > 0", [](double x, double) { return x > 0.3; }, all},
+        {"y < 1/x", [](double x, double y) { return x != 0 && y < 1 / x; }, all},
+    };
+    return rows;
+}
+
+// Views at several places, sizes and scales.
+struct SolutionView {
+    const char* name;
+    Viewport view;
+};
+
+const SolutionView solutionViews[] = {
+    {"centered", {-5, 5, -5, 5, 400, 400}},
+    {"zoomed in", {-0.6, 4.6, -0.7, 2.6, 520, 330}},
+    {"offset", {-6.3, 3.7, -2.9, 4.1, 300, 500}},
+    {"zoomed out", {-20, 20, -12, 12, 640, 400}},
+    {"stretched", {-5, 5, -1.25, 2.75, 640, 300}},
+};
+}
+
+void TestImplicitPlotSampler::conditions_split_at_and_or_xor_and_not()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const auto parse = [&](const QString& text) { return PlotEquation::parse(text, evaluator); };
+    using Truth = std::function<bool(const QVector<bool>&)>;
+    struct Expected {
+        const char* text;
+        int comparisons;
+        Truth holds;
+    };
+    // not binds tightest, then and, xor and or, and parentheses override
+    // them. Each word has a symbol as well.
+    const Expected expressions[] = {
+        {"x < 1 and y < 1 or x > 2", 3, [](const QVector<bool>& c) { return (c[0] && c[1]) || c[2]; }},
+        {"x < 1 or y < 1 and x > 2", 3, [](const QVector<bool>& c) { return c[0] || (c[1] && c[2]); }},
+        {"(x < 1 or y < 1) and x > 2", 3, [](const QVector<bool>& c) { return (c[0] || c[1]) && c[2]; }},
+        {"x < 1 or (y < 1 and x > 2)", 3, [](const QVector<bool>& c) { return c[0] || (c[1] && c[2]); }},
+        {"not x < 1 and y < 1", 2, [](const QVector<bool>& c) { return !c[0] && c[1]; }},
+        {"not (x < 1 and y < 1)", 2, [](const QVector<bool>& c) { return !(c[0] && c[1]); }},
+        {"x < 1 xor y < 1 or x > 2", 3, [](const QVector<bool>& c) { return (c[0] != c[1]) || c[2]; }},
+        {"x < 1 or y < 1 xor x > 2", 3, [](const QVector<bool>& c) { return c[0] || (c[1] != c[2]); }},
+        {"x < 1 and y < 1 xor x > 2", 3, [](const QVector<bool>& c) { return (c[0] && c[1]) != c[2]; }},
+        {"x < 1 xor y < 1 and x > 2", 3, [](const QVector<bool>& c) { return c[0] != (c[1] && c[2]); }},
+        {"x < 1 ∧ y < 1 ∨ ¬ x > 2", 3, [](const QVector<bool>& c) { return (c[0] && c[1]) || !c[2]; }},
+        {"x < 1 ⊻ y < 1", 2, [](const QVector<bool>& c) { return c[0] != c[1]; }},
+        {"¬(x<1∨y<1)∧x>2", 3, [](const QVector<bool>& c) { return !(c[0] || c[1]) && c[2]; }},
+        {"not not x < 1 or y < 1", 2, [](const QVector<bool>& c) { return c[0] || c[1]; }},
+        {"not not not x < 1", 1, [](const QVector<bool>& c) { return !c[0]; }},
+        {"not(x < 1)", 1, [](const QVector<bool>& c) { return !c[0]; }},
+        {"-1 < x < 1 and y >= 0", 3, [](const QVector<bool>& c) { return c[0] && c[1] && c[2]; }},
+        {"x^2 + y^2 = 4 and ((x > 0 and y > 0) or (x < 0 and y < 0))", 5,
+         [](const QVector<bool>& c) { return c[0] && ((c[1] && c[2]) || (c[3] && c[4])); }},
+        {"x < 1 and (y < 1 or (x > 2 and (y > 2 or (x = y))))", 5,
+         [](const QVector<bool>& c) { return c[0] && (c[1] || (c[2] && (c[3] || c[4]))); }},
+        // Words need no spaces next to parentheses, and lines may break.
+        {"(x<1)and(y<1)or(x>2)", 3, [](const QVector<bool>& c) { return (c[0] && c[1]) || c[2]; }},
+        {"x^2 + y^2 <= 9 and not (\n    (x^2 + y^2 < 1) or\n    ((x > 0 and y > 0) and not (x + y > 2))\n)", 5,
+         [](const QVector<bool>& c) { return c[0] && !(c[1] || ((c[2] && c[3]) && !c[4])); }},
+        // Groups still open close at the end, as in other expressions.
+        {"(x < 1 and (y < 1 or x > 2", 3, [](const QVector<bool>& c) { return c[0] && (c[1] || c[2]); }},
+        // A comment does not count.
+        {"x < 1 and y < 1 ? or x > 2", 2, [](const QVector<bool>& c) { return c[0] && c[1]; }},
+    };
+    for (const Expected& expected : expressions) {
+        const PlotEquation equation = parse(QString::fromUtf8(expected.text));
+        QVERIFY2(equation.kind == PlotEquation::Kind::Implicit && equation.error == PlotEquation::Error::None,
+                 expected.text);
+        QVERIFY2(equation.hasLogic(), expected.text);
+        QCOMPARE(equation.comparisons.size(), qsizetype(expected.comparisons));
+        QCOMPARE(equation.logic.relations.size(), qsizetype(expected.comparisons));
+        // Every combination of the truth of the comparisons.
+        for (int bits = 0; bits < (1 << expected.comparisons); ++bits) {
+            QVector<bool> truth;
+            for (int k = 0; k < expected.comparisons; ++k)
+                truth.append((bits >> k) & 1);
+            QVERIFY2(equation.logic.holds(statesFor(equation, truth)) == expected.holds(truth),
+                     qPrintable(QStringLiteral("%1 with %2").arg(QString::fromUtf8(expected.text)).arg(bits)));
+        }
+    }
+
+    // The operands and comparisons of each condition.
+    const PlotEquation joined = parse(QStringLiteral("-1 < x <= 1 or y > sin(x)"));
+    QCOMPARE(joined.operands, QStringList({QStringLiteral("-1"), QStringLiteral("x"), QStringLiteral("1"),
+                                           QStringLiteral("y"), QStringLiteral("sin(x)")}));
+    using R = PlotEquation::Relation;
+    QCOMPARE(joined.relations, QVector<R>({R::Less, R::LessOrEqual, R::Greater}));
+    QCOMPARE(joined.comparisons.size(), 3);
+    QCOMPARE(joined.comparisons.at(1).left, 1);
+    QCOMPARE(joined.comparisons.at(1).right, 2);
+    QCOMPARE(joined.comparisons.at(2).left, 3);
+    QCOMPARE(joined.comparisons.at(2).right, 4);
+    using L = PlotLogic::Relation;
+    QCOMPARE(joined.logic.relations, QVector<L>({L::Less, L::LessOrEqual, L::Less}));
+
+    // One condition in parentheses is a relation or a chain, as without
+    // them, also an equation of y alone.
+    const PlotEquation grouped = parse(QStringLiteral("((-1 < x < 1))"));
+    QVERIFY(!grouped.hasLogic());
+    QCOMPARE(grouped.error, PlotEquation::Error::None);
+    QVERIFY(grouped.chain());
+    QCOMPARE(grouped.operands, QStringList({QStringLiteral("-1"), QStringLiteral("x"), QStringLiteral("1")}));
+    QCOMPARE(parse(QStringLiteral("(y = sin(x))")).kind, PlotEquation::Kind::Function);
+    QCOMPARE(parse(QStringLiteral("(x^2 + y^2 < 4)")).operands,
+             QStringList({QStringLiteral("x^2 + y^2"), QStringLiteral("4")}));
+
+    // The words are always operators, also before parentheses without a
+    // relation in them, which then group an operand.
+    QCOMPARE(parse(QStringLiteral("x < 1 and not (x) < 2")).operands,
+             QStringList({QStringLiteral("x"), QStringLiteral("1"), QStringLiteral("(x)"), QStringLiteral("2")}));
+    const PlotEquation negatedGroup = parse(QStringLiteral("not (x + 1)^2 < 4"));
+    QVERIFY(negatedGroup.hasLogic());
+    QCOMPARE(negatedGroup.operands, QStringList({QStringLiteral("(x + 1)^2"), QStringLiteral("4")}));
+    QVERIFY(!negatedGroup.logic.holds({PlotLogic::State::Below}));
+    const PlotEquation spaced = parse(QStringLiteral("(x - 2)^2 + y^2 < 4 or (x + 2)^2 + y^2 < 4"));
+    QVERIFY(spaced.hasLogic());
+    QCOMPARE(spaced.operands, QStringList({QStringLiteral("(x - 2)^2 + y^2"), QStringLiteral("4"),
+                                           QStringLiteral("(x + 2)^2 + y^2"), QStringLiteral("4")}));
+    // A word within a name is no operator.
+    QCOMPARE(parse(QStringLiteral("band < x_or")).operands,
+             QStringList({QStringLiteral("band"), QStringLiteral("x_or")}));
+    QVERIFY(!parse(QStringLiteral("android > notable")).hasLogic());
+    // A ) without a ( in a single condition stays with its operand, as
+    // before.
+    QCOMPARE(parse(QStringLiteral("x < 1)")).operands, QStringList({QStringLiteral("x"), QStringLiteral("1)")}));
+
+    // Equations that hold on an area or nowhere parse as equations, alone
+    // and joined.
+    for (const char* text : {"x - x = 0", "x - x = 1", "x^2 + y^2 = 0"}) {
+        const PlotEquation equation = parse(QString::fromUtf8(text));
+        QVERIFY2(equation.kind == PlotEquation::Kind::Implicit && !equation.inequality() && !equation.hasLogic(),
+                 text);
+    }
+    const PlotEquation areaJoined = parse(QStringLiteral("floor(x) = 0 and 0 < y < 2"));
+    QVERIFY(areaJoined.hasLogic());
+    QCOMPARE(areaJoined.logic.relations,
+             QVector<PlotLogic::Relation>({PlotLogic::Relation::Equal, PlotLogic::Relation::Less,
+                                           PlotLogic::Relation::Less}));
+
+    // What is wrong, with the first problem in the text.
+    using E = PlotEquation::Error;
+    const std::pair<const char*, E> errors[] = {
+        {"x > 0 and", E::MissingCondition},
+        {"and x > 0", E::MissingCondition},
+        {"x > 0 and or y < 1", E::MissingCondition},
+        {"not", E::MissingCondition},
+        {"x > 0 and y + 1", E::NotACondition},
+        {"x > 0 and ()", E::NotACondition},
+        {"x > 0 or (y)", E::NotACondition},
+        {"and(x; 3) < y", E::MissingCondition},
+        {"y < 2 xor(x; 1)", E::NotACondition},
+        {"not(x)", E::NotACondition},
+        {"(x > 0 or ) and y < 1", E::MissingCondition},
+        {"x > 0 ∧", E::MissingCondition},
+        {"x > 0 and y", E::NotACondition},
+        {"x and y", E::NotACondition},
+        {"not x", E::NotACondition},
+        {"(x + 1) or y < 1", E::NotACondition},
+        {"(x > 0) (y > 0)", E::MissingOperator},
+        {"(x > 0) + 1 < 2", E::MissingOperator},
+        {"x > 0 not y > 0", E::MissingOperator},
+        {"sin(x > 0) < 1", E::RelationInExpression},
+        {"2 * (x > 1) < 3 or y > 0", E::RelationInExpression},
+        {"(x > 0)) or y < 0", E::UnmatchedParenthesis},
+        {"x > 0 and y = x = 1", E::ChainedEquation},
+        {"x > 0 or < 1", E::MissingSide},
+        {"x = y = 1 and", E::ChainedEquation},
+    };
+    for (const auto& [text, error] : errors) {
+        const PlotEquation equation = parse(QString::fromUtf8(text));
+        QCOMPARE(equation.kind, PlotEquation::Kind::Implicit);
+        QVERIFY2(equation.error == error, qPrintable(QStringLiteral("%1 gives %2").arg(QString::fromUtf8(text))
+                                                         .arg(int(equation.error))));
+    }
+}
+
+void TestImplicitPlotSampler::conditions_nest_at_any_depth()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const auto parse = [&](const QString& text) { return PlotEquation::parse(text, evaluator); };
+    // Far deeper than any call stack could follow with recursion.
+    constexpr int depth = 100000;
+    const QString inner = QStringLiteral("x < 1");
+    const PlotEquation groups = parse(QString(depth, QLatin1Char('(')) + inner + QString(depth, QLatin1Char(')')));
+    QCOMPARE(groups.error, PlotEquation::Error::None);
+    QVERIFY(!groups.hasLogic());
+    QCOMPARE(groups.operands, QStringList({QStringLiteral("x"), QStringLiteral("1")}));
+    QString negations;
+    for (int k = 0; k < depth; ++k)
+        negations += QStringLiteral("not (");
+    const PlotEquation negated = parse(negations + inner + QString(depth, QLatin1Char(')')));
+    QCOMPARE(negated.error, PlotEquation::Error::None);
+    QCOMPARE(negated.logic.nodes.size(), qsizetype(depth + 1));
+    QCOMPARE(negated.logic.holds({PlotLogic::State::Below}), depth % 2 == 0);
+    QCOMPARE(negated.logic.holds({PlotLogic::State::Above}), depth % 2 != 0);
+    // Alternating and and or, each one in the parentheses of the next one.
+    QString nested = inner;
+    for (int k = 0; k < 2000; ++k)
+        nested = QStringLiteral("(%1 %2 x < 1)").arg(nested, k % 2 ? QStringLiteral("or") : QStringLiteral("and"));
+    const PlotEquation alternating = parse(nested);
+    QCOMPARE(alternating.error, PlotEquation::Error::None);
+    QCOMPARE(alternating.comparisons.size(), 2001);
+    QVector<PlotLogic::State> below(2001, PlotLogic::State::Below);
+    QVERIFY(alternating.logic.holds(below));
+    below[0] = PlotLogic::State::Above;
+    // ((A and B) or C) ... with A false still holds through the last or.
+    QVERIFY(alternating.logic.holds(below));
+    QVector<double> values(2001, -1);
+    QVERIFY(alternating.logic.value(values).f < 0);
+
+    // A deep expression still plots, and the same as without the nesting.
+    QString deep = QStringLiteral("x^2 + y^2 < 4");
+    for (int k = 0; k < 500; ++k)
+        deep = QStringLiteral("not (not (%1))").arg(deep);
+    const Viewport view{-3, 3, -3, 3, 240, 240};
+    const SampleResult nestedResult = LogicEvaluation(deep).sample(view);
+    const Drawn plain = drawLikeThePlots(QStringLiteral("x^2 + y^2 < 4"), view);
+    const QImage images[2] = {fillImage(view, nestedResult), fillImage(view, plain.result)};
+    PointIndex boundary(view, 2);
+    insertPolylines(boundary, plain.dashed);
+    const double xScale = view.width / (view.xMax - view.xMin);
+    const double yScale = view.height / (view.yMax - view.yMin);
+    for (int py = 0; py < images[0].height(); ++py) {
+        for (int px = 0; px < images[0].width(); ++px) {
+            const QPointF point(view.xMin + (px + 0.5) / xScale, view.yMax - (py + 0.5) / yScale);
+            if (images[0].pixel(px, py) != images[1].pixel(px, py))
+                QVERIFY2(boundary.distance(point) <= 1.5, qPrintable(describe(point)));
+        }
+    }
+    QVERIFY(nestedResult.curve.isEmpty());
+    QVERIFY(!nestedResult.dashedCurve.isEmpty());
+}
+
+void TestImplicitPlotSampler::logic_values_match_the_truth_of_the_expression()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    // F and S say exactly where the expression holds, also on boundaries,
+    // where some comparisons are zero, for every combination of signs and
+    // of comparisons without a value. Both are NaN exactly where the
+    // expression is undefined in three-valued logic.
+    const char* texts[] = {
+        "x < 1 and y <= 1",
+        "x < 1 or y <= 1",
+        "not (x < 1 or y <= 1)",
+        "x < 1 xor y <= 1",
+        "not (x <= 1 xor y < 1) and x = 0",
+        "(x < 1 or y <= 1) and not (x <= 2 and y < 2) or x = y",
+        "x < 1 xor y < 1 xor x <= 2",
+        "not not not x <= 1",
+        "-1 < x <= 1 or not (0 <= y < 1)",
+        "x = 0 or y = 0 or x <= y",
+        "(x < 1 or x >= 1) and (y <= 1 or y > 1)",
+        "not ((x < 1 xor y <= 2) or (x <= 3 and not y < 4))",
+    };
+    for (const char* text : texts) {
+        const PlotEquation equation = PlotEquation::parse(QString::fromUtf8(text), evaluator);
+        QVERIFY2(equation.error == PlotEquation::Error::None && equation.hasLogic(), text);
+        const qsizetype count = equation.logic.relations.size();
+        int combinations = 1;
+        for (qsizetype k = 0; k < count; ++k)
+            combinations *= 4;
+        for (int combination = 0; combination < combinations; ++combination) {
+            QVector<double> values;
+            QVector<PlotLogic::State> states;
+            int digits = combination;
+            for (qsizetype k = 0; k < count; ++k) {
+                const int digit = digits % 4;
+                digits /= 4;
+                const int sign = digit - 1;
+                if (digit == 3) {
+                    values.append(undefined);
+                    states.append(PlotLogic::State::Undefined);
+                } else if (equation.logic.relations.at(k) == PlotLogic::Relation::Equal) {
+                    // The sampler gives an equation a value far from zero, on
+                    // the side that tells whether it holds.
+                    values.append(sign == 0 ? -1 : 1);
+                    states.append(sign == 0 ? PlotLogic::State::On : PlotLogic::State::Above);
+                } else {
+                    values.append(sign);
+                    states.append(sign < 0 ? PlotLogic::State::Below
+                                  : sign > 0 ? PlotLogic::State::Above
+                                             : PlotLogic::State::On);
+                }
+            }
+            const PlotLogic::Value value = equation.logic.value(values);
+            const PlotLogic::Truth truth = equation.logic.truth(states);
+            const QString name = QStringLiteral("%1 with %2").arg(QString::fromUtf8(text)).arg(combination);
+            QVERIFY2(std::isnan(value.f) == (truth == PlotLogic::Truth::Undefined), qPrintable(name));
+            QVERIFY2(std::isnan(value.f) || value.strict <= value.f, qPrintable(name));
+            QVERIFY2(PlotLogic::holds(value) == (truth == PlotLogic::Truth::True), qPrintable(name));
+        }
+    }
+}
+
+void TestImplicitPlotSampler::conditions_hold_where_the_expression_holds_data()
+{
+    QTest::addColumn<int>("row");
+    QTest::addColumn<int>("view");
+    for (int r = 0; r < logicRows().size(); ++r) {
+        for (int v = 0; v < 2; ++v)
+            QTest::addRow("%s, %s", logicRows().at(r).text, v == 0 ? "same scales" : "own scales") << r << v;
+    }
+}
+
+void TestImplicitPlotSampler::conditions_hold_where_the_expression_holds()
+{
+    QFETCH(int, row);
+    QFETCH(int, view);
+    const ChainRow& expected = logicRows().at(row);
+    const QString name = QString::fromUtf8(expected.text);
+    // The second view has twice as many pixels for each unit of Y as of X.
+    const Viewport range = view == 0 ? Viewport{-4, 4, -4, 4, 320, 320} : Viewport{-4, 4, -3.2, 3.2, 240, 384};
+    LogicEvaluation evaluation(name);
+    QCOMPARE(evaluation.equation().error, PlotEquation::Error::None);
+    QVERIFY(evaluation.equation().hasLogic());
+    const SampleResult result = evaluation.sample(range);
+    // Without equations, one pass.
+    QVERIFY(result.evaluations <= ImplicitPlotSampler::maxEvaluations(range.width, range.height));
+    QVERIFY(!result.incomplete);
+    QVERIFY(!result.limited);
+    QVERIFY(!result.overflow);
+    const QString problem = verifyRegion(name, expected, range, result, result.curve, result.dashedCurve);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+}
+
+void TestImplicitPlotSampler::conditions_draw_like_their_equivalents()
+{
+    // Each pair has the same region and boundary: by De Morgan's laws, with
+    // double negation, a chain and its comparisons joined with and, words
+    // and symbols, and the order that precedence gives with explicit
+    // parentheses.
+    const std::pair<const char*, const char*> pairs[] = {
+        {"not (x > 0 and y > 0)", "x <= 0 or y <= 0"},
+        {"not (x > 0 or y > 0)", "x <= 0 and y <= 0"},
+        {"not (x^2 + y^2 < 4)", "x^2 + y^2 >= 4"},
+        {"not (not (x^2 + y^2 < 4))", "x^2 + y^2 < 4"},
+        {"x > -1 and x < 1", "-1 < x < 1"},
+        {"x >= -1 and x < 1 and y > 0", "-1 <= x < 1 and 0 < y"},
+        {"x < 1 xor y < 1", "(x < 1 and y >= 1) or (x >= 1 and y < 1)"},
+        {"not (x < 1 xor y < 1)", "(x < 1 and y < 1) or (x >= 1 and y >= 1)"},
+        {"x > 0 ∧ y > 0", "x > 0 and y > 0"},
+        {"¬(x > 0 ∨ y > 0)", "x <= 0 and y <= 0"},
+        {"x > 0 and y > 0 or x < -1", "(x > 0 and y > 0) or x < -1"},
+        {"x < -1 or x > 0 and y > 0", "x < -1 or (x > 0 and y > 0)"},
+        {"not x > 0 and y > 0", "(not x > 0) and y > 0"},
+        {"x^2 + y^2 < 4 and y > 0 or x^2 + y^2 < 4 and y <= 0", "x^2 + y^2 < 4"},
+        {"x^2 + y^2 = 4 and x > 0", "x > 0 and x^2 + y^2 = 4"},
+        {"x^2 + y^2 = 4 or x^2 + y^2 = 4", "x^2 + y^2 = 4"},
+        {"x^2 + y^2 = 4 or y^2 + x^2 = 4 and x > 0", "x^2 + y^2 = 4"},
+        {"x = 1 and 0 < 1", "x = 1"},
+        // Equations with areas, zeros that bound nothing, and operands
+        // without a value.
+        {"x - x = 0 and x^2 + y^2 < 4", "x^2 + y^2 < 4"},
+        {"-(y-x)^2 <= 0", "(y-x)^2 >= 0"},
+        {"(y-x)^2 >= 0", "x - x = 0"},
+        {"x <= 1 or x >= 1", "0 = 0"},
+        {"x < 0 or sqrt(x) >= 0", "x - x = 0"},
+        {"x < 0 or sqrt(x) > 2", "x < 0 or x > 4"},
+        {"not (sqrt(x) > 2)", "0 <= x <= 4"},
+        {"x >= 0 and sqrt(x) < 2", "0 <= x < 4"},
+        {"x < 0 and sqrt(x) > 2", "x < 0 and x > 4"},
+        // Edges of the domain, jumps and poles, with the style the solution
+        // set gives them, on the samples and between them.
+        {"ln(4-x^2-y^2) = ln(4-x^2-y^2)", "x^2 + y^2 < 4"},
+        {"sqrt(4-x^2-y^2) = sqrt(4-x^2-y^2)", "x^2 + y^2 <= 4"},
+        {"ln(x) = ln(x)", "x > 0"},
+        {"sqrt(x) = sqrt(x)", "x >= 0"},
+        {"ln(x - 0.3) = ln(x - 0.3)", "x > 0.3"},
+        {"sqrt(x - 0.3) = sqrt(x - 0.3)", "x >= 0.3"},
+        {"not (ln(x) > 0)", "0 < x <= 1"},
+        {"not (ln(x - 0.3) > 0)", "0.3 < x <= 1.3"},
+        {"floor(x) = 0", "0 <= x < 1"},
+        {"floor(x) = 0 and 0 < y < 2", "0 <= x < 1 and 0 < y < 2"},
+        {"x/x = 1", "x < 0 or x > 0"},
+        {"1/x > 0", "x > 0"},
+        {"1/(x - 0.3) > 0", "x > 0.3"},
+        {"x < 1 or x >= 1", "0 = 0"},
+    };
+    const Viewport views[] = {{-3, 3, -3, 3, 240, 240}, {-3, 3, -1.5, 1.5, 200, 300}};
+    for (const Viewport& view : views) {
+        const QRectF visible(QPointF(view.xMin, view.yMin), QPointF(view.xMax, view.yMax));
+        for (const auto& [first, second] : pairs) {
+            const char* texts[2] = {first, second};
+            Drawn drawn[2];
+            for (int k = 0; k < 2; ++k) {
+                drawn[k] = drawLikeThePlots(QString::fromUtf8(texts[k]), view);
+                QVERIFY2(!drawn[k].result.incomplete && !drawn[k].result.overflow, texts[k]);
+            }
+            const QString name = QStringLiteral("%1 and %2").arg(QString::fromUtf8(first), QString::fromUtf8(second));
+            // Each dashed part lies within the accuracy of the sampler of a
+            // dashed part of the other, and each solid part of a solid one.
+            for (const bool isDashed : {false, true}) {
+                PointIndex indexes[2] = {PointIndex(view, 1), PointIndex(view, 1)};
+                for (int k = 0; k < 2; ++k)
+                    insertPolylines(indexes[k], isDashed ? drawn[k].dashed : drawn[k].solid);
+                for (int k = 0; k < 2; ++k) {
+                    const QVector<QPointF>& curve = isDashed ? drawn[k].dashed : drawn[k].solid;
+                    const QVector<QPointF>& other = isDashed ? drawn[1 - k].dashed : drawn[1 - k].solid;
+                    QVERIFY2(curve.isEmpty() == other.isEmpty(), qPrintable(name));
+                    for (const QVector<QPointF>& line : polylines(curve)) {
+                        for (const QPointF& point : line) {
+                            // The grid of a region reaches a cell past the
+                            // view, and that of an equation alone does not.
+                            if (!visible.contains(point))
+                                continue;
+                            QVERIFY2(indexes[1 - k].distance(point) <= 1,
+                                     qPrintable(QStringLiteral("%1 at %2").arg(name, describe(point))));
+                        }
+                    }
+                }
+            }
+            // The regions differ at most in pixels on the boundary.
+            PointIndex boundary(view, 2);
+            insertPolylines(boundary, drawn[0].solid);
+            insertPolylines(boundary, drawn[0].dashed);
+            const QImage images[2] = {fillImage(view, drawn[0].result), fillImage(view, drawn[1].result)};
+            const double xScale = view.width / (view.xMax - view.xMin);
+            const double yScale = view.height / (view.yMax - view.yMin);
+            for (int py = 0; py < images[0].height(); ++py) {
+                for (int px = 0; px < images[0].width(); ++px) {
+                    if (images[0].pixel(px, py) == images[1].pixel(px, py))
+                        continue;
+                    const QPointF point(view.xMin + (px + 0.5) / xScale, view.yMax - (py + 0.5) / yScale);
+                    QVERIFY2(boundary.distance(point) <= 1.5,
+                             qPrintable(QStringLiteral("%1 at %2").arg(name, describe(point))));
+                }
+            }
+        }
+    }
+}
+
+void TestImplicitPlotSampler::conditions_draw_the_parts_of_equations_that_count()
+{
+    const Viewport view{-3, 3, -3, 3, 300, 300};
+    const double scale = view.width / (view.xMax - view.xMin);
+    const auto onCircle = [&](const QPointF& point, double r) { return qAbs(radius(point.x(), point.y()) - r) * scale; };
+    const auto points = [](const QVector<QPointF>& curve) {
+        QVector<QPointF> result;
+        for (const QVector<QPointF>& line : polylines(curve))
+            result += line;
+        return result;
+    };
+    const auto covers = [&](const QVector<QPointF>& curve, const QPointF& point) {
+        PointIndex index(view, 2);
+        insertPolylines(index, curve);
+        return index.distance(point) <= 1.5;
+    };
+    const auto filled = [&](const SampleResult& result, double x, double y) {
+        const QImage image = fillImage(view, result);
+        return qGray(image.pixel(int((x - view.xMin) * scale), int((view.yMax - y) * scale))) < 128;
+    };
+    const auto circlePoint = [](double r, double degrees) {
+        const double angle = degrees * pi / 180;
+        return QPointF(r * std::cos(angle), r * std::sin(angle));
+    };
+
+    {
+        // Only the arcs where x and y have the same sign, solid, with no
+        // region.
+        LogicEvaluation evaluation(QStringLiteral("x^2 + y^2 = 4 and ((x > 0 and y > 0) or (x < 0 and y < 0))"));
+        const SampleResult result = evaluation.sample(view);
+        QVERIFY(!result.incomplete && !result.limited && !result.overflow);
+        QVERIFY(result.areas.isEmpty() && result.polygons.isEmpty());
+        QVERIFY2(result.dashedCurve.isEmpty(), qPrintable(describe(result.dashedCurve.value(0))));
+        for (const QPointF& point : points(result.curve)) {
+            QVERIFY2(onCircle(point, 2) < 0.5, qPrintable(describe(point)));
+            QVERIFY2(point.x() * point.y() > -1.0 / scale, qPrintable(describe(point)));
+        }
+        for (double degrees = 3; degrees < 360; degrees += 6) {
+            const QPointF point = circlePoint(2, degrees);
+            const double offset = std::fmod(degrees, 90);
+            if (offset < 2 || offset > 88)
+                continue;
+            const bool expected = (degrees < 90) || (degrees > 180 && degrees < 270);
+            QVERIFY2(covers(result.curve, point) == expected, qPrintable(describe(point)));
+        }
+    }
+    {
+        // A line left out of a disk: dashed, as is the circle.
+        LogicEvaluation evaluation(QStringLiteral("x^2 + y^2 < 4 and not (y = 0)"));
+        const SampleResult result = evaluation.sample(view);
+        QVERIFY(result.curve.isEmpty());
+        QVERIFY(filled(result, 0.5, 1) && filled(result, -1, -0.5) && !filled(result, 2.5, 1));
+        for (double x = -1.9; x <= 1.9; x += 0.1)
+            QVERIFY2(covers(result.dashedCurve, QPointF(x, 0)), qPrintable(describe(QPointF(x, 0))));
+        QVERIFY(!covers(result.dashedCurve, QPointF(2.5, 0)) && !covers(result.dashedCurve, QPointF(-2.5, 0)));
+        QVERIFY(covers(result.dashedCurve, circlePoint(2, 60)));
+    }
+    {
+        // The crossings of two curves, as dots.
+        LogicEvaluation evaluation(QStringLiteral("x^2 + y^2 = 4 and y = x"));
+        const SampleResult result = evaluation.sample(view);
+        const QVector<QVector<QPointF>> lines = polylines(result.curve);
+        QCOMPARE(lines.size(), 2);
+        for (const QVector<QPointF>& line : lines) {
+            QCOMPARE(line.size(), 1);
+            QVERIFY2(qAbs(qAbs(line.first().x()) - std::sqrt(2.0)) * scale < 0.5, qPrintable(describe(line.first())));
+            QVERIFY2(qAbs(line.first().y() - line.first().x()) * scale < 0.5, qPrintable(describe(line.first())));
+        }
+        QVERIFY(result.dashedCurve.isEmpty());
+    }
+    {
+        // A circle without those crossings, as open circles on it.
+        LogicEvaluation evaluation(QStringLiteral("x^2 + y^2 = 4 and not y = x"));
+        const SampleResult result = evaluation.sample(view);
+        for (double degrees = 0; degrees < 360; degrees += 10)
+            QVERIFY2(covers(result.curve, circlePoint(2, degrees)), qPrintable(QString::number(degrees)));
+        const QVector<QVector<QPointF>> rings = polylines(result.dashedCurve);
+        QCOMPARE(rings.size(), 2);
+        for (const QVector<QPointF>& ring : rings) {
+            QCOMPARE(ring.size(), 1);
+            QVERIFY2(qAbs(qAbs(ring.first().x()) - std::sqrt(2.0)) * scale < 0.5, qPrintable(describe(ring.first())));
+        }
+    }
+    {
+        // Both axes, without marks where they cross.
+        LogicEvaluation evaluation(QStringLiteral("x = 0 or y = 0"));
+        const SampleResult result = evaluation.sample(view);
+        QVERIFY(result.dashedCurve.isEmpty());
+        for (double t = -2.9; t <= 2.9; t += 0.2) {
+            QVERIFY(covers(result.curve, QPointF(t, 0)));
+            QVERIFY(covers(result.curve, QPointF(0, t)));
+        }
+        for (const QPointF& point : points(result.curve))
+            QVERIFY2(qMin(qAbs(point.x()), qAbs(point.y())) * scale < 0.5, qPrintable(describe(point)));
+    }
+    {
+        // A boundary along the curve counts as on it.
+        const SampleResult kept = LogicEvaluation(QStringLiteral("y = x and y <= x")).sample(view);
+        QVERIFY(kept.dashedCurve.isEmpty());
+        for (double t = -2.9; t <= 2.9; t += 0.1)
+            QVERIFY2(covers(kept.curve, QPointF(t, t)), qPrintable(describe(QPointF(t, t))));
+        const SampleResult none = LogicEvaluation(QStringLiteral("y = x and y < x")).sample(view);
+        QVERIFY(none.curve.isEmpty() && none.dashedCurve.isEmpty() && none.areas.isEmpty() && none.polygons.isEmpty());
+        // A region with the curve as its own boundary keeps it.
+        const SampleResult closed = LogicEvaluation(QStringLiteral("x^2 + y^2 = 4 or x^2 + y^2 < 4")).sample(view);
+        QVERIFY(filled(closed, 0.5, 0.5) && !filled(closed, 2.5, 0.5));
+        for (double degrees = 0; degrees < 360; degrees += 10)
+            QVERIFY2(covers(closed.curve, circlePoint(2, degrees)), qPrintable(QString::number(degrees)));
+        QVERIFY2(closed.dashedCurve.isEmpty(), qPrintable(describe(closed.dashedCurve.value(0))));
+        // And one that leaves it out of its own boundary.
+        const SampleResult open = LogicEvaluation(QStringLiteral("x^2 + y^2 <= 4 and not x^2 + y^2 = 4")).sample(view);
+        QVERIFY(filled(open, 0.5, 0.5) && !filled(open, 2.5, 0.5));
+        for (double degrees = 0; degrees < 360; degrees += 10)
+            QVERIFY2(covers(open.dashedCurve, circlePoint(2, degrees)), qPrintable(QString::number(degrees)));
+        QVERIFY2(open.curve.isEmpty(), qPrintable(describe(open.curve.value(0))));
+    }
+    {
+        // Everything but the circle.
+        LogicEvaluation evaluation(QStringLiteral("not (x^2 + y^2 = 4)"));
+        const SampleResult result = evaluation.sample(view);
+        QVERIFY(filled(result, 0, 0) && filled(result, 2.5, 2.5) && filled(result, -2.9, 2.9));
+        QVERIFY(result.curve.isEmpty());
+        for (double degrees = 0; degrees < 360; degrees += 10)
+            QVERIFY2(covers(result.dashedCurve, circlePoint(2, degrees)), qPrintable(QString::number(degrees)));
+    }
+    {
+        // Without a value, not adds no points: sqrt(x) has none for x < 0.
+        LogicEvaluation evaluation(QStringLiteral("not (y = sqrt(x))"));
+        const SampleResult result = evaluation.sample(view);
+        QVERIFY(!filled(result, -1, 1) && !filled(result, -2, -2));
+        QVERIFY(filled(result, 1, -1) && filled(result, 1, 2));
+        for (double x = 0.5; x < 2.9; x += 0.2)
+            QVERIFY2(covers(result.dashedCurve, QPointF(x, std::sqrt(x))), qPrintable(QString::number(x)));
+        // The region keeps the edge of the domain, where sqrt(0) has a value.
+        for (const QPointF& point : points(result.curve))
+            QVERIFY2(qAbs(point.x()) * scale < 1, qPrintable(describe(point)));
+        QVERIFY(covers(result.curve, QPointF(0, 1.5)) && covers(result.curve, QPointF(0, -1.5)));
+    }
+    {
+        // A semicircle ends where the other condition does.
+        LogicEvaluation evaluation(QStringLiteral("x^2 + y^2 = 4 and x >= 0"));
+        const SampleResult result = evaluation.sample(view);
+        for (const QPointF& point : points(result.curve))
+            QVERIFY2(point.x() > -0.5 / scale, qPrintable(describe(point)));
+        QVERIFY(covers(result.curve, circlePoint(2, 89)) && covers(result.curve, circlePoint(2, -89)));
+        QVERIFY(!covers(result.curve, circlePoint(2, 95)) && !covers(result.curve, circlePoint(2, 180)));
+    }
+}
+
+void TestImplicitPlotSampler::conditions_stay_within_evaluation_limits()
+{
+    const Viewport view{-3, 3, -2, 2, 360, 240};
+    const qsizetype limit = ImplicitPlotSampler::maxEvaluations(view.width, view.height);
+    // One pass for the region, one for each curve, and one evaluation for
+    // each point of a curve and each crossing. The passes share their
+    // grid, so the plots find most values of the later passes in their
+    // cache.
+    LogicEvaluation evaluation(QStringLiteral("x^2 + y^2 = 4 and not (y = x) or (x > 0 and y > 0)"));
+    const SampleResult result = evaluation.sample(view);
+    QVERIFY(!result.incomplete);
+    QVERIFY2(result.calls <= 3 * limit, qPrintable(QString::number(result.calls)));
+    // The rough pass takes far fewer.
+    const SampleResult rough = evaluation.sample(view, ImplicitPlotSampler::roughCellPx);
+    QVERIFY2(rough.calls < result.calls / 2, qPrintable(QStringLiteral("%1 %2").arg(rough.calls).arg(result.calls)));
+}
+
+
+void TestImplicitPlotSampler::solution_sets_draw_across_views_data()
+{
+    QTest::addColumn<int>("row");
+    QTest::addColumn<int>("view");
+    for (int r = 0; r < solutionSetRows().size(); ++r) {
+        for (int v = 0; v < int(std::size(solutionViews)); ++v)
+            QTest::addRow("%s, %s", solutionSetRows().at(r).text, solutionViews[v].name) << r << v;
+    }
+}
+
+void TestImplicitPlotSampler::solution_sets_draw_across_views()
+{
+    QFETCH(int, row);
+    QFETCH(int, view);
+    const ChainRow& expected = solutionSetRows().at(row);
+    const QString name = QString::fromUtf8(expected.text);
+    const Viewport& range = solutionViews[view].view;
+    const Drawn drawn = drawLikeThePlots(name, range);
+    QVERIFY(!drawn.result.incomplete);
+    QVERIFY(!drawn.result.overflow);
+    const QString problem = verifyRegion(name, expected, range, drawn.result, drawn.solid, drawn.dashed);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+}
+
+void TestImplicitPlotSampler::three_valued_logic_decides_with_undefined_operands()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    using Truth = PlotLogic::Truth;
+    using State = PlotLogic::State;
+    const PlotEquation both = PlotEquation::parse(QStringLiteral("x < 0 and y < 0"), evaluator);
+    const PlotEquation either = PlotEquation::parse(QStringLiteral("x < 0 or y < 0"), evaluator);
+    const PlotEquation exclusive = PlotEquation::parse(QStringLiteral("x < 0 xor y < 0"), evaluator);
+    const PlotEquation negated = PlotEquation::parse(QStringLiteral("not x < 0"), evaluator);
+    // The truth tables of strong Kleene logic, with T, F and U in order.
+    const State states[3] = {State::Below, State::Above, State::Undefined};
+    const Truth andTable[3][3] = {{Truth::True, Truth::False, Truth::Undefined},
+                                  {Truth::False, Truth::False, Truth::False},
+                                  {Truth::Undefined, Truth::False, Truth::Undefined}};
+    const Truth orTable[3][3] = {{Truth::True, Truth::True, Truth::True},
+                                 {Truth::True, Truth::False, Truth::Undefined},
+                                 {Truth::True, Truth::Undefined, Truth::Undefined}};
+    const Truth xorTable[3][3] = {{Truth::False, Truth::True, Truth::Undefined},
+                                  {Truth::True, Truth::False, Truth::Undefined},
+                                  {Truth::Undefined, Truth::Undefined, Truth::Undefined}};
+    const Truth notTable[3] = {Truth::False, Truth::True, Truth::Undefined};
+    for (int a = 0; a < 3; ++a) {
+        QCOMPARE(negated.logic.truth({states[a]}), notTable[a]);
+        for (int b = 0; b < 3; ++b) {
+            QCOMPARE(both.logic.truth({states[a], states[b]}), andTable[a][b]);
+            QCOMPARE(either.logic.truth({states[a], states[b]}), orTable[a][b]);
+            QCOMPARE(exclusive.logic.truth({states[a], states[b]}), xorTable[a][b]);
+        }
+    }
+
+    // The plots evaluate each operand on its own, so a comparison without a
+    // value leaves the others theirs, and the expression can still decide.
+    LogicEvaluation left(QStringLiteral("x < 0 or sqrt(x) > 2"));
+    QVERIFY(left.holds(-1, 0));
+    QVERIFY(!left.holds(1, 0));
+    QVERIFY(left.holds(9, 0));
+    LogicEvaluation all(QStringLiteral("x < 0 or sqrt(x) >= 0"));
+    for (const double x : {-3.0, -0.5, 0.0, 0.5, 3.0})
+        QVERIFY(all.holds(x, 0));
+    LogicEvaluation within(QStringLiteral("not (sqrt(x) > 2)"));
+    QVERIFY(!within.holds(-1, 0));
+    QVERIFY(within.holds(0, 0) && within.holds(4, 0));
+    QVERIFY(!within.holds(5, 0));
+    LogicEvaluation never(QStringLiteral("x < 0 and sqrt(x) > 2"));
+    for (const double x : {-9.0, -1.0, 0.0, 1.0, 9.0})
+        QVERIFY(!never.holds(x, 0));
+    LogicEvaluation upTo(QStringLiteral("x >= 0 and sqrt(x) < 2"));
+    QVERIFY(!upTo.holds(-1, 0) && upTo.holds(0, 0) && upTo.holds(3.9, 0) && !upTo.holds(4, 0));
+
+    // A chain holds only where all of its comparisons do, so it is false
+    // where one fails, and undefined where none fails but one has no value.
+    ChainEvaluation chain(QStringLiteral("0 < y < sqrt(x)"));
+    const QVector<double> undefinedSecond = chain.values(-1, 0.5);
+    QCOMPARE(undefinedSecond.value(0), -0.5);
+    QVERIFY(std::isnan(undefinedSecond.value(1)));
+}
+
+
 
 int main(int argc, char** argv)
 {
