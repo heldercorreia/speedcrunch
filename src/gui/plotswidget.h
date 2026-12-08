@@ -75,6 +75,7 @@ private:
 
     struct Row {
         QWidget* widget;
+        QToolButton* handle;
         QCheckBox* visible;
         // Shows the color of the curve and opens its color menu.
         QToolButton* swatch;
@@ -113,6 +114,12 @@ private:
 
     void addExpression(bool focus, const QString& text = {}, bool enabled = true);
     void removeExpression(QWidget* widget);
+    void moveExpression(int from, int to);
+    void setRowTabOrder(int index);
+    bool filterMoveHandleEvent(QToolButton* handle, QEvent* event);
+    int expressionDropIndex(int from, const QPoint& globalPosition) const;
+    void updateExpressionDrag();
+    void cancelExpressionDrag();
     Row* rowFor(const QWidget* widget);
     void chooseColor(QWidget* widget);
     void setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity, double lineWidth);
@@ -180,6 +187,7 @@ private:
     QScrollArea* m_scroll;
     QWidget* m_rows;
     QVBoxLayout* m_rowsLayout;
+    QWidget* m_dropIndicator;
     QPushButton* m_add;
     QPushButton* m_reset;
     QPushButton* m_axisRange;
@@ -187,6 +195,12 @@ private:
     QComboBox* m_grid;
     QLabel* m_errorMessage;
     QList<Row> m_expressions;
+    QPointer<QToolButton> m_pressedHandle;
+    QPoint m_dragStart;
+    QPoint m_dragPosition;
+    bool m_draggingExpression = false;
+    int m_dragScrollStep = 0;
+    QTimer m_dragScrollTimer;
     int m_nextStyle = 0;
     int m_selectedStyle = -1;
     QTimer m_samplingTimer;

@@ -38,6 +38,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
@@ -457,7 +458,7 @@ private:
     bool m_insertingCompletion = false;
 };
 
-class PlotRemoveButton : public QToolButton {
+class PlotRowButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
 
@@ -474,6 +475,46 @@ protected:
         initStyleOption(&option);
         QStylePainter painter(this);
         painter.drawControl(QStyle::CE_ToolButtonLabel, option);
+    }
+};
+
+class PlotMoveHandle : public PlotRowButton {
+public:
+    explicit PlotMoveHandle(QWidget* parent) : PlotRowButton(parent)
+    {
+        setAutoRaise(true);
+        setCursor(Qt::OpenHandCursor);
+        setFocusPolicy(Qt::StrongFocus);
+        setIconSize(QSize(12, 12));
+        setMinimumSize(20, 20);
+        setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        PlotRowButton::paintEvent(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette().buttonText());
+        const QPointF center = QRectF(rect()).center();
+        for (int y : {-4, 0, 4}) {
+            for (int x : {-2, 2})
+                painter.drawEllipse(center + QPointF(x, y), 1.25, 1.25);
+        }
+    }
+};
+
+class PlotDropIndicator : public QWidget {
+public:
+    using QWidget::QWidget;
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().highlight());
     }
 };
 
@@ -557,6 +598,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_scroll(new QScrollArea(m_functions))
     , m_rows(new QWidget(m_scroll))
     , m_rowsLayout(new QVBoxLayout(m_rows))
+    , m_dropIndicator(new PlotDropIndicator(m_rows))
     , m_add(new QPushButton(m_functions))
     , m_reset(new QPushButton(this))
     , m_axisRange(new QPushButton(this))
@@ -587,6 +629,14 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_rows->installEventFilter(this);
+    m_dropIndicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_dropIndicator->hide();
+    m_dragScrollTimer.setInterval(30);
+    connect(&m_dragScrollTimer, &QTimer::timeout, this, [this]() {
+        auto* bar = m_scroll->verticalScrollBar();
+        bar->setValue(bar->value() + m_dragScrollStep);
+        updateExpressionDrag();
+    });
     functionsLayout->addWidget(m_scroll);
     functionsLayout->addWidget(m_add, 0, Qt::AlignLeading);
     auto* messageArea = new QWidget(m_functions);
@@ -690,6 +740,7 @@ QJsonObject PlotsWidget::viewState() const
 
 void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view)
 {
+    cancelExpressionDrag();
     const QSignalBlocker noSaveDuringRestore(m_canvas);
     // A save of the rows restored so far would lose the others.
     const QScopedValueRollback restoring(m_restoring, true);
@@ -788,6 +839,9 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     auto* layout = new QGridLayout(widget);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(6);
+    auto* handle = new PlotMoveHandle(widget);
+    handle->setObjectName(QStringLiteral("plotMoveExpression"));
+    handle->installEventFilter(this);
     auto* visible = new QCheckBox(widget);
     visible->setObjectName(QStringLiteral("plotCurveVisible"));
     visible->setAttribute(Qt::WA_LayoutUsesWidgetRect);
@@ -826,23 +880,21 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
     expression->setText(text);
-    auto* remove = new PlotRemoveButton(widget);
+    auto* remove = new PlotRowButton(widget);
     remove->setAutoRaise(true);
     remove->setText(QStringLiteral("×"));
-    layout->addWidget(visible, 0, 0);
-    layout->addWidget(swatch, 0, 1);
-    layout->addWidget(expression, 0, 2, 1, 1);
-    layout->addWidget(remove, 0, 3);
-    layout->setColumnStretch(2, 1);
+    layout->addWidget(handle, 0, 0);
+    layout->addWidget(visible, 0, 1);
+    layout->addWidget(swatch, 0, 2);
+    layout->addWidget(expression, 0, 3);
+    layout->addWidget(remove, 0, 4);
+    layout->setColumnStretch(3, 1);
 
-    setTabOrder(m_expressions.isEmpty() ? static_cast<QWidget*>(m_canvas) : m_expressions.last().remove,
-                visible);
-    setTabOrder(visible, swatch);
-    setTabOrder(swatch, expression);
-    setTabOrder(expression, remove);
-    setTabOrder(remove, m_add);
     m_rowsLayout->addWidget(widget);
-    m_expressions.append({widget, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
+    m_expressions.append({widget, handle, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
+    setRowTabOrder(m_expressions.size() - 1);
+    setTabOrder(remove, m_add);
+    m_expressions.first().handle->setEnabled(m_expressions.size() > 1);
     configureRow(m_expressions.last());
     fitExpressionList();
     emit expressionRowAdded();
@@ -907,6 +959,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
 
 void PlotsWidget::removeExpression(QWidget* widget)
 {
+    cancelExpressionDrag();
     const auto row = std::find_if(m_expressions.begin(), m_expressions.end(),
                                   [widget](const Row& row) { return row.widget == widget; });
     m_expressions.erase(row);
@@ -915,13 +968,181 @@ void PlotsWidget::removeExpression(QWidget* widget)
     widget->deleteLater();
     if (m_expressions.isEmpty())
         addExpression(true);
-    else
+    else {
+        m_expressions.first().handle->setEnabled(m_expressions.size() > 1);
         m_expressions.first().expression->setFocus();
+    }
     fitExpressionList();
     updateCurves();
     updateErrorMessage();
     scheduleSampling();
     emit expressionsChanged();
+}
+
+void PlotsWidget::moveExpression(int from, int to)
+{
+    if (from < 0 || from == to || to < 0 || to >= m_expressions.size())
+        return;
+
+    // Move the existing row so it keeps its controls, appearance and samples.
+    m_expressions.move(from, to);
+    m_rowsLayout->insertItem(to, m_rowsLayout->takeAt(from));
+    setRowTabOrder(to);
+    m_rowsLayout->activate();
+    m_scroll->ensureWidgetVisible(m_expressions.at(to).widget, 0, 0);
+    updateCurves();
+    updateErrorMessage();
+    // A pass in progress uses row indices. Restart it with the same caches.
+    if (samplingPending())
+        scheduleSampling(0);
+    emit expressionsChanged();
+}
+
+void PlotsWidget::setRowTabOrder(int index)
+{
+    const Row& row = m_expressions.at(index);
+    QWidget* previous = index == 0 ? static_cast<QWidget*>(m_canvas) : m_expressions.at(index - 1).remove;
+    setTabOrder(previous, row.handle);
+    setTabOrder(row.handle, row.visible);
+    setTabOrder(row.visible, row.swatch);
+    setTabOrder(row.swatch, row.expression);
+    setTabOrder(row.expression, row.remove);
+}
+
+bool PlotsWidget::filterMoveHandleEvent(QToolButton* handle, QEvent* event)
+{
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick: {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton && handle->isEnabled()) {
+            m_pressedHandle = handle;
+            m_dragStart = mouse->globalPosition().toPoint();
+        }
+        break;
+    }
+    case QEvent::MouseMove: {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (m_pressedHandle != handle || !mouse->buttons().testFlag(Qt::LeftButton))
+            break;
+        m_dragPosition = mouse->globalPosition().toPoint();
+        if (!m_draggingExpression) {
+            if (qAbs(m_dragPosition.y() - m_dragStart.y()) < QApplication::startDragDistance())
+                break;
+            m_draggingExpression = true;
+            handle->setCursor(Qt::ClosedHandCursor);
+        }
+        updateExpressionDrag();
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() != Qt::LeftButton || m_pressedHandle != handle)
+            break;
+        if (!m_draggingExpression) {
+            m_pressedHandle.clear();
+            break;
+        }
+        const int from = m_rowsLayout->indexOf(handle->parentWidget());
+        const int to = expressionDropIndex(from, mouse->globalPosition().toPoint());
+        cancelExpressionDrag();
+        moveExpression(from, to);
+        return true;
+    }
+    case QEvent::KeyPress: {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (m_pressedHandle == handle && key->key() == Qt::Key_Escape) {
+            cancelExpressionDrag();
+            return true;
+        }
+        if (!m_pressedHandle && handle->isEnabled() && key->modifiers() == Qt::NoModifier
+            && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)) {
+            const int from = m_rowsLayout->indexOf(handle->parentWidget());
+            moveExpression(from, from + (key->key() == Qt::Key_Up ? -1 : 1));
+            return true;
+        }
+        break;
+    }
+    case QEvent::FocusOut:
+    case QEvent::Hide:
+    case QEvent::UngrabMouse:
+    case QEvent::EnabledChange:
+        if (m_pressedHandle == handle)
+            cancelExpressionDrag();
+        break;
+    default:
+        break;
+    }
+    return false;
+}
+
+int PlotsWidget::expressionDropIndex(int from, const QPoint& globalPosition) const
+{
+    QWidget* viewport = m_scroll->viewport();
+    if (from < 0 || !viewport->rect().contains(viewport->mapFromGlobal(globalPosition)))
+        return -1;
+
+    const int y = m_rows->mapFromGlobal(globalPosition).y();
+    int to = 0;
+    for (int i = 0; i < m_expressions.size(); ++i) {
+        if (i == from)
+            continue;
+        if (y < m_expressions.at(i).widget->geometry().center().y())
+            break;
+        ++to;
+    }
+    return to;
+}
+
+void PlotsWidget::updateExpressionDrag()
+{
+    const int from = m_pressedHandle ? m_rowsLayout->indexOf(m_pressedHandle->parentWidget()) : -1;
+    const int to = expressionDropIndex(from, m_dragPosition);
+    if (to < 0) {
+        m_dropIndicator->hide();
+        m_dragScrollTimer.stop();
+        return;
+    }
+
+    if (from == to) {
+        m_dropIndicator->hide();
+    } else {
+        const QRect target = m_expressions.at(to).widget->geometry();
+        const int halfGap = m_rowsLayout->spacing() / 2;
+        const int line = to < from ? target.top() - halfGap : target.bottom() + 1 + halfGap;
+        constexpr int thickness = 2;
+        const int top = qBound(0, line - thickness / 2, m_rows->height() - thickness);
+        m_dropIndicator->setGeometry(0, top, m_rows->width(), thickness);
+        m_dropIndicator->raise();
+        m_dropIndicator->show();
+    }
+
+    // Keep scrolling while the pointer stays near an edge of the viewport.
+    auto* bar = m_scroll->verticalScrollBar();
+    QWidget* viewport = m_scroll->viewport();
+    const int y = viewport->mapFromGlobal(m_dragPosition).y();
+    const int margin = qMin(16, viewport->height() / 2);
+    m_dragScrollStep = 0;
+    if (y < margin && bar->value() > bar->minimum())
+        m_dragScrollStep = -6;
+    else if (y >= viewport->height() - margin && bar->value() < bar->maximum())
+        m_dragScrollStep = 6;
+    if (m_dragScrollStep == 0)
+        m_dragScrollTimer.stop();
+    else if (!m_dragScrollTimer.isActive())
+        m_dragScrollTimer.start();
+}
+
+void PlotsWidget::cancelExpressionDrag()
+{
+    if (m_pressedHandle) {
+        m_pressedHandle->setDown(false);
+        m_pressedHandle->setCursor(Qt::OpenHandCursor);
+        m_pressedHandle.clear();
+    }
+    m_draggingExpression = false;
+    m_dragScrollTimer.stop();
+    m_dropIndicator->hide();
 }
 
 PlotsWidget::Row* PlotsWidget::rowFor(const QWidget* widget)
@@ -968,6 +1189,10 @@ bool PlotsWidget::drawsSomething(const Row& row)
 void PlotsWidget::configureRow(Row& row)
 {
     const int number = row.style + 1;
+    row.handle->setAccessibleName(tr("Move expression %1").arg(number));
+    const QString moveTip = tr("Drag to move this expression, or press Up or Down");
+    row.handle->setToolTip(moveTip);
+    row.handle->setAccessibleDescription(moveTip);
     row.visible->setAccessibleName(tr("Show expression %1").arg(number));
     row.visible->setToolTip(tr("Show or hide this curve"));
     row.swatch->setAccessibleName(tr("Color of expression %1").arg(number));
@@ -1050,6 +1275,10 @@ bool PlotsWidget::eventFilter(QObject* watched, QEvent* event)
     // The sample spacing follows the pixels of the graph.
     if (watched == m_canvas && event->type() == QEvent::Resize && graphSize() != m_samplingSize)
         scheduleSampling();
+    if (auto* handle = qobject_cast<QToolButton*>(watched)) {
+        if (filterMoveHandleEvent(handle, event))
+            return true;
+    }
     return QWidget::eventFilter(watched, event);
 }
 

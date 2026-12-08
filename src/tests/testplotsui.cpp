@@ -332,6 +332,8 @@ private slots:
     void plots_restore_hidden_expressions_after_relaunch();
     void plots_render_saved_erfi_at_launch();
     void plots_expression_list_grows_before_scrolling();
+    void plots_move_expression_rows();
+    void plots_scroll_while_dragging_expressions();
     void plots_draw_functions_on_logarithmic_axes();
     void plots_draw_relations_on_logarithmic_axes();
     void plots_draw_logarithmic_grids();
@@ -2100,6 +2102,12 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
         return plots->expressions().at(0).toObject().value(QStringLiteral("fillOpacity")).toDouble(
             PlotCanvas::defaultFillOpacity);
     };
+    const auto appendExpression = [](PlotsWidget* plots, const QString& text) {
+        plots->findChild<QPushButton*>(QStringLiteral("plotAddExpression"))->click();
+        plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last()->setText(text);
+    };
+    QJsonArray firstRows;
+    QJsonArray secondRows;
     {
         MainWindow first(false);
         MainWindow second(false);
@@ -2130,15 +2138,31 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
                  int(Settings::PlotsGridNone));
         QVERIFY(firstPlots->findChild<PlotCanvas*>()->range() == PlotRange{});
 
-        // A closed dock keeps the plots of its window.
+        appendExpression(firstPlots, QStringLiteral("x + 1"));
+        appendExpression(secondPlots, QStringLiteral("x - 1"));
+        const QJsonArray originalFirst = firstPlots->expressions();
+        const QJsonArray originalSecond = secondPlots->expressions();
+        firstRows = {originalFirst.at(1), originalFirst.at(0)};
+        secondRows = {originalSecond.at(1), originalSecond.at(0)};
+        QTest::keyClick(firstPlots->findChild<QToolButton*>(QStringLiteral("plotMoveExpression")), Qt::Key_Down);
+        QCOMPARE(firstPlots->expressions(), firstRows);
+        QCOMPARE(secondPlots->expressions(), originalSecond);
+        QTest::keyClick(secondPlots->findChildren<QToolButton*>(QStringLiteral("plotMoveExpression")).last(), Qt::Key_Up);
+        QCOMPARE(secondPlots->expressions(), secondRows);
+        QCOMPARE(firstPlots->expressions(), firstRows);
+
+        // A closed dock keeps the order of its window.
         second.setPlotsDockVisible(false);
         second.setPlotsDockVisible(true);
-        QCOMPARE(plotsOf(second)->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
-                 QStringLiteral("x^2"));
+        QVERIFY(plotsOf(second));
+        QCOMPARE(plotsOf(second)->expressions(), secondRows);
+        second.setPlotsDockVisible(false);
         first.persistSessionAndSettingsForShutdown();
     }
 
     // Each window gets its own plots back.
+    guard.settings->sessionLayoutJson.clear();
+    guard.settings->load();
     QJsonObject layout = QJsonDocument::fromJson(guard.settings->sessionLayoutJson.toUtf8()).object();
     const QJsonArray windows = layout.value(QStringLiteral("windows")).toArray();
     QCOMPARE(windows.size(), 2);
@@ -2152,18 +2176,16 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
     MainWindow restoredFirst;
     selectWindow(1);
     MainWindow restoredSecond;
+    QVERIFY(!plotsOf(restoredSecond));
+    restoredSecond.setPlotsDockVisible(true);
     PlotsWidget* firstPlots = plotsOf(restoredFirst);
     PlotsWidget* secondPlots = plotsOf(restoredSecond);
     QVERIFY(firstPlots && secondPlots);
-    QCOMPARE(firstPlots->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
-             QStringLiteral("x < 1"));
-    QCOMPARE(opacityOf(firstPlots), 0.7);
+    QCOMPARE(firstPlots->expressions(), firstRows);
     QCOMPARE(firstPlots->findChild<QComboBox*>(QStringLiteral("plotGrid"))->currentData().toInt(),
              int(Settings::PlotsGridCartesian));
     QVERIFY(firstPlots->findChild<PlotCanvas*>()->range() == PlotRange{});
-    QCOMPARE(secondPlots->expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
-             QStringLiteral("x^2"));
-    QCOMPARE(opacityOf(secondPlots), PlotCanvas::defaultFillOpacity);
+    QCOMPARE(secondPlots->expressions(), secondRows);
     QCOMPARE(secondPlots->findChild<QComboBox*>(QStringLiteral("plotGrid"))->currentData().toInt(),
              int(Settings::PlotsGridNone));
     QVERIFY(secondPlots->findChild<PlotCanvas*>()->range() == PlotRange({-5, 5, -5, 5}));
@@ -3036,6 +3058,93 @@ void TestPlotsUi::plots_expression_list_grows_before_scrolling()
     QCOMPARE(rows.size(), 6);
     QTRY_VERIFY(scroll->viewport()->rect().contains(
         QRect(rows.last()->mapTo(scroll->viewport(), QPoint()), rows.last()->size())));
+}
+
+void TestPlotsUi::plots_move_expression_rows()
+{
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 480);
+    QJsonArray rows = plotRows({QStringLiteral("x"), QStringLiteral("x < 1"), QStringLiteral("x^2")});
+    QJsonObject styled = rows.at(1).toObject();
+    styled.insert(QStringLiteral("visible"), false);
+    styled.insert(QStringLiteral("color"), QStringLiteral("#106080"));
+    styled.insert(QStringLiteral("fillOpacity"), 0.7);
+    styled.insert(QStringLiteral("lineWidth"), 3);
+    rows.replace(1, styled);
+    plots.restoreState(rows, {});
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    QVERIFY(UiTestFixture::activateWindow(&plots));
+
+    const auto handles = plots.findChildren<QToolButton*>(QStringLiteral("plotMoveExpression"));
+    QCOMPARE(handles.size(), 3);
+    auto* first = handles.at(0);
+    auto* second = handles.at(1);
+    auto* third = handles.at(2);
+    const auto handleY = [&plots](QWidget* handle) { return handle->mapTo(&plots, QPoint()).y(); };
+    QVERIFY(handleY(first) < handleY(second));
+    QSignalSpy changes(&plots, &PlotsWidget::expressionsChanged);
+    auto* window = plots.windowHandle();
+    const QPoint start = second->mapTo(&plots, second->rect().center());
+    const QPoint end = first->mapTo(&plots, first->rect().center() - QPoint(0, 4));
+
+    // Escape cancels a drag, even if the pointer is over a valid drop spot.
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, end);
+    QTest::keyClick(second, Qt::Key_Escape);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+    QCOMPARE(plots.expressions(), rows);
+    QCOMPARE(changes.size(), 0);
+
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, end);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+    QCOMPARE(plots.expressions(), (QJsonArray{styled, rows.at(0), rows.at(2)}));
+    QCOMPARE(changes.size(), 1);
+    QVERIFY(handleY(second) < handleY(first) && handleY(first) < handleY(third));
+    QCOMPARE(plots.findChild<PlotCanvas*>()->nextInFocusChain(), second);
+
+    second->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(second, Qt::Key_Down);
+    QCOMPARE(plots.expressions(), rows);
+    QCOMPARE(changes.size(), 2);
+    QVERIFY(handleY(first) < handleY(second) && handleY(second) < handleY(third));
+    QCOMPARE(plots.findChild<PlotCanvas*>()->nextInFocusChain(), first);
+}
+
+void TestPlotsUi::plots_scroll_while_dragging_expressions()
+{
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 560);
+    QStringList expressions;
+    for (int i = 0; i < 9; ++i)
+        expressions.append(QStringLiteral("x + %1").arg(i));
+    const QJsonArray original = plotRows(expressions);
+    plots.restoreState(original, {});
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+
+    auto* handle = plots.findChild<QToolButton*>(QStringLiteral("plotMoveExpression"));
+    auto* scroll = plots.findChild<QScrollArea*>();
+    QVERIFY(handle && scroll);
+    auto* bar = scroll->verticalScrollBar();
+    QTRY_VERIFY(bar->maximum() > 0);
+    bar->setValue(bar->minimum());
+    auto* viewport = scroll->viewport();
+    auto* window = plots.windowHandle();
+    const QPoint center = handle->rect().center();
+    const QPoint start = handle->mapTo(&plots, center);
+    const QPoint edge = viewport->mapTo(&plots, QPoint(handle->mapTo(viewport, center).x(), viewport->height() - 3));
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(window, edge);
+    QTRY_COMPARE(bar->value(), bar->maximum());
+    QCOMPARE(plots.expressions(), original);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, edge);
+
+    QJsonArray reordered = original;
+    reordered.append(reordered.takeAt(0));
+    QCOMPARE(plots.expressions(), reordered);
+    QVERIFY(viewport->rect().contains(handle->mapTo(viewport, center)));
 }
 
 void TestPlotsUi::plots_draw_functions_on_logarithmic_axes()
