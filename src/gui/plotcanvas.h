@@ -110,8 +110,12 @@ private:
         QString text;
         QPointF origin;
         QRectF rect;
+        // With exponents drawn as raised digits, on a logarithmic axis.
+        bool scripted = false;
     };
     // The labels of both axes, without two labels of one axis overlapping.
+    // A label of a logarithmic axis that does not fit is left out, never
+    // cut short.
     QList<AxisLabel> axisLabels() const;
     QList<AxisLabel> axisLabels(const QRectF& graph, const QList<PlotTick>& xTicks, const QList<PlotTick>& yTicks,
                                 const QFontMetrics& metrics) const;

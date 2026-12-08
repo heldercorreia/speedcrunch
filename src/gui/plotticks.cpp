@@ -5,6 +5,7 @@
 
 #include "core/mathdsl.h"
 #include "core/settings.h"
+#include "core/unicodechars.h"
 
 #include <QVector>
 
@@ -29,18 +30,61 @@ QString tickLabel(double value, char format, int precision)
             ? MathDsl::CommaSep : MathDsl::DotSep);
 }
 
-// Powers of ten from 1e-4 to 1e5 show in full, others in scientific
-// notation, so that no label gets longer than six characters.
-constexpr int lowestFixedExponent = -4;
-constexpr int highestFixedExponent = 5;
 // Bounds that lie on a tick up to rounding still show it.
 constexpr double positionTolerance = 1e-9;
 
-QString logLabel(double value, int exponent)
+// The exponent of a power of ten, in superscript characters. The canvas
+// draws them as raised digits of its own font (see ScriptedText).
+QString superscriptExponent(int exponent)
 {
-    if (exponent >= lowestFixedExponent && exponent <= highestFixedExponent)
-        return tickLabel(value, 'f', qMax(0, -exponent));
-    return tickLabel(value, 'e', 0);
+    QString result;
+    if (exponent < 0)
+        result += MathDsl::PowNeg;
+    for (const QChar digit : QString::number(qAbs(exponent)))
+        result += MathDsl::asciiDigitToSuperscript(digit);
+    return result;
+}
+
+// A coefficient times a power of ten, as in 2.5 × 10³, with no coefficient
+// where it is 1, as in 10³, and no power where the exponent is 0, as in 2.5.
+QString powerLabel(const QString& coefficient, int exponent)
+{
+    if (exponent == 0)
+        return coefficient;
+    const QString power = QStringLiteral("10") + superscriptExponent(exponent);
+    if (coefficient == QLatin1String("1"))
+        return power;
+    // Narrow spaces keep the label short enough for a narrow chart.
+    return coefficient + UnicodeChars::NarrowNoBreakSpace + MathDsl::MulCrossOp + UnicodeChars::NarrowNoBreakSpace
+        + power;
+}
+
+// The label of a tick within a decade, as a coefficient from 1 to 10 with
+// just enough digits for steps of a power of ten with the given exponent.
+QString scaledLabel(double value, int stepExponent)
+{
+    int exponent = int(std::floor(std::log10(value)));
+    // The logarithm can round across a power of ten.
+    if (value / std::pow(10.0, exponent) >= 10)
+        ++exponent;
+    else if (value / std::pow(10.0, exponent) < 1)
+        --exponent;
+    const int decimals = qBound(0, exponent - stepExponent, 17);
+    QString coefficient = QString::number(value / std::pow(10.0, exponent), 'f', decimals);
+    if (coefficient.startsWith(QLatin1String("10"))) {
+        // Rounded up to the next power of ten.
+        ++exponent;
+        coefficient = QString::number(value / std::pow(10.0, exponent), 'f', qMax(0, decimals - 1));
+    }
+    if (coefficient.contains(MathDsl::DotSep)) {
+        while (coefficient.endsWith(MathDsl::Dig0))
+            coefficient.chop(1);
+        if (coefficient.endsWith(MathDsl::DotSep))
+            coefficient.chop(1);
+    }
+    if (Settings::instance()->radixCharacter() == ',')
+        coefficient.replace(MathDsl::DotSep, MathDsl::CommaSep);
+    return powerLabel(coefficient, exponent);
 }
 
 // Multiples of each power of ten that get labels, from the sparsest set
@@ -116,6 +160,11 @@ QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, dou
             if (spread)
                 break;
         }
+        // The same notation as the decades, with the digits the steps need.
+        const double step = result.size() >= 2 ? result.at(1).value - result.at(0).value : high - low;
+        const int stepExponent = int(std::floor(std::log10(step) + positionTolerance));
+        for (PlotTick& tick : result)
+            tick.label = scaledLabel(tick.value, stepExponent);
         return result;
     }
 
@@ -176,7 +225,7 @@ QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, dou
             const bool labeled = multiples ? multiples->factors.contains(factor)
                                            : factor == 1 && exponent % decadeStep == 0;
             if (labeled)
-                result.append({value, position, logLabel(value, exponent)});
+                result.append({value, position, powerLabel(QString::number(factor), exponent)});
             else if (factor == 1 ? decadeLines : minorLines)
                 result.append({value, position, {}, factor != 1});
         }

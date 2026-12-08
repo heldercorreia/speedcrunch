@@ -6,6 +6,7 @@
 #include "core/settings.h"
 #include "gui/oklchutils.h"
 #include "gui/plotticks.h"
+#include "gui/scriptedtext.h"
 
 #include <QFocusEvent>
 #include <QFrame>
@@ -16,6 +17,7 @@
 #include <QLineF>
 #include <QPainterPath>
 #include <QPolygonF>
+#include <QtMath>
 
 #include <algorithm>
 #include <cmath>
@@ -98,13 +100,24 @@ QList<PlotTick> horizontalTicks(const PlotRange& view, PlotScale scale, double g
     return axisTicks(scale, view.xMin, view.xMax, graphWidth, horizontalLabelPx);
 }
 
-QRectF graphRectFor(const QRect& bounds, const QList<PlotTick>& yTicks, PlotScale yScale, const QFontMetrics& metrics)
+// The width of a label as the canvas draws it: plain text on a linear
+// axis, and with raised exponents on a logarithmic one.
+int labelWidth(const QString& label, PlotScale scale, const QFontMetrics& metrics, const QFont& font)
+{
+    if (scale == PlotScale::Linear || label.isEmpty())
+        return metrics.horizontalAdvance(label);
+    return qCeil(ScriptedText::width(label, font));
+}
+
+QRectF graphRectFor(const QRect& bounds, const QList<PlotTick>& yTicks, PlotScale yScale, const QFontMetrics& metrics,
+                    const QFont& font)
 {
     int labelWidth = 0;
     for (const PlotTick& tick : yTicks)
-        labelWidth = qMax(labelWidth, metrics.horizontalAdvance(tick.label));
+        labelWidth = qMax(labelWidth, ::labelWidth(tick.label, yScale, metrics, font));
     // Within a decade far from 1, the labels of a logarithmic axis need
-    // several digits and an exponent, as in 1.002e-100, to tell them apart.
+    // several digits and an exponent, as in 1.002 × 10⁻¹⁰⁰, to tell them
+    // apart.
     const int left = qMin(labelWidth + 9, bounds.width() / (yScale == PlotScale::Log10 ? 2 : 3));
     return bounds.adjusted(left, metrics.height() / 2 + 3, -7, -metrics.height() - 7);
 }
@@ -440,7 +453,7 @@ QPen PlotCanvas::curvePen(const Curve& curve, const QPalette& palette)
 QRectF PlotCanvas::graphRect() const
 {
     const QFontMetrics metrics = fontMetrics();
-    return graphRectFor(rect(), verticalTicks(m_view, m_scales.y, height(), metrics), m_scales.y, metrics);
+    return graphRectFor(rect(), verticalTicks(m_view, m_scales.y, height(), metrics), m_scales.y, metrics, font());
 }
 
 PlotRange PlotCanvas::range() const
@@ -566,7 +579,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     painter.fillRect(rect(), palette().base());
     const QFontMetrics metrics = fontMetrics();
     const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
-    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, metrics);
+    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, metrics, font());
     const PlotTransform transform{m_view, graph};
     const auto xPixel = [&](double x) { return transform.x(x); };
     const auto yPixel = [&](double y) { return transform.y(y); };
@@ -589,8 +602,12 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         }
     }
     painter.setPen(text);
-    for (const AxisLabel& label : axisLabels(graph, xTicks, yTicks, metrics))
-        painter.drawText(label.origin, label.text);
+    for (const AxisLabel& label : axisLabels(graph, xTicks, yTicks, metrics)) {
+        if (label.scripted)
+            ScriptedText::drawAt(&painter, label.origin, label.text, font());
+        else
+            painter.drawText(label.origin, label.text);
+    }
 
     painter.setPen(legibleForegroundForBackground(palette().color(QPalette::Base),
                                                   palette().color(QPalette::Mid), 3.0));
@@ -731,7 +748,7 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels() const
 {
     const QFontMetrics metrics = fontMetrics();
     const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
-    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, metrics);
+    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, metrics, font());
     return axisLabels(graph, horizontalTicks(m_view, m_scales.x, graph.width()), yTicks, metrics);
 }
 
@@ -740,19 +757,24 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels(const QRectF& graph, const Q
 {
     const PlotTransform transform{m_view, graph};
     const double textHeight = metrics.ascent() + metrics.descent();
+    const bool xScripted = m_scales.x == PlotScale::Log10;
+    const bool yScripted = m_scales.y == PlotScale::Log10;
     QList<AxisLabel> labels;
     double rightmostLabel = -5;
     for (const PlotTick& tick : xTicks) {
         if (tick.label.isEmpty())
             continue;
-        const int labelWidth = metrics.horizontalAdvance(tick.label);
+        const int labelWidth = ::labelWidth(tick.label, m_scales.x, metrics, font());
         const double left = qBound(0.0, transform.x(tick.position) - labelWidth / 2.0,
                                    qMax(0.0, width() - 1.0 - labelWidth));
         if (left < rightmostLabel + 5)
             continue;
+        // A label too wide for the whole chart is left out.
+        if (xScripted && left + labelWidth > width())
+            continue;
         const QPointF origin(left, graph.bottom() + metrics.ascent() + 4);
         labels.append({Qt::Horizontal, tick.label, origin,
-                       QRectF(left, origin.y() - metrics.ascent(), labelWidth, textHeight)});
+                       QRectF(left, origin.y() - metrics.ascent(), labelWidth, textHeight), xScripted});
         rightmostLabel = left + labelWidth;
     }
     // Labels of a logarithmic axis are closer together where its scale
@@ -762,16 +784,21 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels(const QRectF& graph, const Q
         if (tick.label.isEmpty())
             continue;
         const double baseline = transform.y(tick.position) + (metrics.ascent() - metrics.descent()) / 2.0;
-        if (m_scales.y == PlotScale::Log10) {
+        if (yScripted) {
             if (baseline + metrics.descent() > lowestLabelTop - 2)
                 continue;
+            // A label that does not fit beside the chart, or at its top or
+            // bottom edge, is left out rather than cut short.
+            const int labelWidth = ::labelWidth(tick.label, m_scales.y, metrics, font());
+            if (labelWidth > graph.left() - 6 || baseline - metrics.ascent() < 0 || baseline + metrics.descent() > height())
+                continue;
             lowestLabelTop = baseline - metrics.ascent();
+            const QPointF origin(graph.left() - labelWidth - 5, baseline);
+            labels.append({Qt::Vertical, tick.label, origin,
+                           QRectF(origin.x(), baseline - metrics.ascent(), labelWidth, textHeight), true});
+            continue;
         }
         const QString text = metrics.elidedText(tick.label, Qt::ElideLeft, int(graph.left()) - 6);
-        // A label cut short so much that it reads like the one below would
-        // mislead.
-        if (!labels.isEmpty() && labels.constLast().axis == Qt::Vertical && labels.constLast().text == text)
-            continue;
         const int labelWidth = metrics.horizontalAdvance(text);
         const QPointF origin(graph.left() - labelWidth - 5, baseline);
         labels.append({Qt::Vertical, text, origin,
@@ -811,7 +838,7 @@ void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
             // The Y labels can change the graph width, so place X with the new graph.
             const QFontMetrics metrics = fontMetrics();
             const QRectF next
-                = graphRectFor(rect(), verticalTicks(view, m_scales.y, height(), metrics), m_scales.y, metrics);
+                = graphRectFor(rect(), verticalTicks(view, m_scales.y, height(), metrics), m_scales.y, metrics, font());
             const double nextFraction = qBound(0.0, (anchor->x() - next.left()) / next.width(), 1.0);
             const double width = view.width();
             view.xMin = value - width * nextFraction;

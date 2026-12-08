@@ -9,6 +9,7 @@
 #include "gui/oklchutils.h"
 #include "gui/plotcanvas.h"
 #include "gui/plotswidget.h"
+#include "gui/scriptedtext.h"
 #include "gui/themeappearance.h"
 
 #include <QDoubleSpinBox>
@@ -146,6 +147,42 @@ double plotImageShareAlongX(PlotCanvas* canvas, const QImage& image, double x, d
 bool plotHasCurveNear(PlotCanvas* canvas, double x, double y)
 {
     return plotImageHasCurveNear(canvas, canvas->grab().toImage(), x, y);
+}
+
+// A label of a logarithmic axis with its superscript exponent written after
+// ^, as in 2.5 × 10^3.
+QString plainLabel(const QString& label)
+{
+    QString result;
+    bool exponent = false;
+    for (const QChar c : label) {
+        if (MathDsl::isSuperscriptPowerChar(c)) {
+            if (!exponent)
+                result += QLatin1Char('^');
+            exponent = true;
+            result += c == MathDsl::PowNeg ? QLatin1Char('-') : MathDsl::superscriptDigitToAscii(c);
+        } else {
+            exponent = false;
+            result += c == UnicodeChars::NarrowNoBreakSpace ? QLatin1Char(' ') : c;
+        }
+    }
+    return result;
+}
+
+// The value an axis label shows, or NaN.
+double labelValue(const QString& label)
+{
+    QString text = plainLabel(label).replace(QLatin1Char(','), QLatin1Char('.'));
+    const qsizetype power = text.indexOf(QLatin1String("10^"));
+    if (power >= 0) {
+        QString coefficient = text.left(power).remove(QString(MathDsl::MulCrossOp)).trimmed();
+        if (coefficient.isEmpty())
+            coefficient = QStringLiteral("1");
+        text = coefficient + QLatin1Char('e') + text.mid(power + 3);
+    }
+    bool ok = false;
+    const double value = text.toDouble(&ok);
+    return ok ? value : std::numeric_limits<double>::quiet_NaN();
 }
 
 QJsonArray plotRows(const QStringList& expressions)
@@ -308,6 +345,7 @@ private slots:
     void plots_explain_only_values_a_logarithmic_axis_cannot_show();
     void plots_change_one_axis_scale_at_a_time();
     void plots_draw_cartesian_grids_on_every_scale();
+    void plots_label_logarithmic_axes_with_powers_of_ten();
 
 #ifdef Q_OS_MACOS
 private:
@@ -3761,10 +3799,31 @@ void TestPlotsUi::plots_lay_out_axis_labels_without_overlaps()
     // Views of a logarithmic axis: decades shown, from the lowest
     // coordinate, the middle and the highest coordinate.
     const QVector<double> spans{0.01, 0.05, 0.3, 0.9, 1.5, 4, 8, 12};
+    QStringList allProblems;
     QString problem;
+    const QColor base = canvas.palette().color(QPalette::Base);
     const auto check = [&](const QString& name) {
         const QList<PlotCanvas::AxisLabel> labels = canvas.axisLabels();
         const QRectF bounds = canvas.rect();
+        // Everything drawn beside the chart lies within a label, so each
+        // label rectangle holds all of its text, exponents included.
+        const QImage image = canvas.grab().toImage();
+        const double scale = image.devicePixelRatio();
+        const QRectF graph = canvas.graphRect().adjusted(-1.5, -1.5, 1.5, 1.5);
+        for (int y = 0; y < image.height() && problem.isEmpty(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                const QPointF point((x + 0.5) / scale, (y + 0.5) / scale);
+                if (graph.contains(point) || colorsMatch(image.pixelColor(x, y), base, 60))
+                    continue;
+                const bool inLabel = std::any_of(labels.cbegin(), labels.cend(), [&](const PlotCanvas::AxisLabel& label) {
+                    return label.rect.adjusted(-1, -1, 1, 1).contains(point);
+                });
+                if (!inLabel) {
+                    problem = name + QStringLiteral(": ink outside the labels at %1, %2").arg(point.x()).arg(point.y());
+                    break;
+                }
+            }
+        }
         for (Qt::Orientation axis : {Qt::Horizontal, Qt::Vertical}) {
             QList<PlotCanvas::AxisLabel> ofAxis;
             for (const PlotCanvas::AxisLabel& label : labels) {
@@ -3783,8 +3842,19 @@ void TestPlotsUi::plots_lay_out_axis_labels_without_overlaps()
                 if (texts.contains(label.text))
                     problem = where + QStringLiteral(": twice ") + label.text;
                 texts.insert(label.text);
-                if (label.rect.left() < 0 || label.rect.right() > bounds.right() + 1)
+                if (label.rect.left() < 0 || label.rect.right() > bounds.right() + 1 || label.rect.top() < 0
+                    || label.rect.bottom() > bounds.bottom() + 1) {
                     problem = where + QStringLiteral(": outside ") + label.text;
+                }
+                // Labels of a logarithmic axis are whole, measured with their
+                // raised exponents.
+                if (logarithmic
+                    && (!label.scripted || label.text.contains(QChar(0x2026))
+                        || label.rect.width() < ScriptedText::width(label.text, canvas.font()) - 0.5)) {
+                    problem = where + QStringLiteral(": not whole ") + label.text;
+                }
+                if (!logarithmic && label.scripted)
+                    problem = where + QStringLiteral(": scripted on a linear axis");
                 if (logarithmic && (label.text.startsWith(QLatin1Char('-')) || label.text == QLatin1String("0")))
                     problem = where + QStringLiteral(": not above zero ") + label.text;
                 for (qsizetype j = i + 1; j < ofAxis.size(); ++j) {
@@ -3818,11 +3888,15 @@ void TestPlotsUi::plots_lay_out_axis_labels_without_overlaps()
                     QVERIFY(canvas.setAxes(scales, PlotAxis::inverse(scales, view)));
                     const QString name = QStringLiteral("%1x%2, %3 decades from %4")
                                              .arg(size.width()).arg(size.height()).arg(span).arg(start);
-                    QVERIFY2(check(name), qPrintable(problem));
+                    if (!check(name)) {
+                        allProblems.append(problem);
+                        problem.clear();
+                    }
                 }
             }
         }
     }
+    QVERIFY2(allProblems.isEmpty(), qPrintable(allProblems.join(QLatin1Char('\n'))));
 }
 
 void TestPlotsUi::plots_draw_geometry_near_the_coordinate_limits()
@@ -3912,9 +3986,9 @@ void TestPlotsUi::plots_draw_geometry_near_the_coordinate_limits()
     // Each label of a decade lies at its own place on the axis.
     const auto labelsInPlace = [&]() {
         for (const PlotCanvas::AxisLabel& label : canvas->axisLabels()) {
-            bool ok = false;
-            const double value = label.text.toDouble(&ok);
-            if (!ok)
+            const double value = labelValue(label.text);
+            const PlotScale scale = label.axis == Qt::Horizontal ? canvas->scales().x : canvas->scales().y;
+            if (std::isnan(value) || (scale == PlotScale::Log10 && !(value > 0)))
                 return false;
             const QPointF pixel = label.axis == Qt::Horizontal ? plotPixel(canvas, value, canvas->range().yMin)
                                                                : plotPixel(canvas, canvas->range().xMin, value);
@@ -3938,10 +4012,10 @@ void TestPlotsUi::plots_draw_geometry_near_the_coordinate_limits()
         QStringList labels;
         for (const PlotCanvas::AxisLabel& label : canvas->axisLabels()) {
             if (label.axis == Qt::Horizontal)
-                labels.append(label.text);
+                labels.append(plainLabel(label.text));
         }
-        const QString first = test.range.xMin < 1 ? QStringLiteral("1e-100") : QStringLiteral("1e+96");
-        const QString last = test.range.xMin < 1 ? QStringLiteral("1e-96") : QStringLiteral("1e+100");
+        const QString first = test.range.xMin < 1 ? QStringLiteral("10^-100") : QStringLiteral("10^96");
+        const QString last = test.range.xMin < 1 ? QStringLiteral("10^-96") : QStringLiteral("10^100");
         QVERIFY2(labels.contains(first) && labels.contains(last), qPrintable(name + labels.join(QLatin1Char(' '))));
     }
 
@@ -4106,6 +4180,73 @@ void TestPlotsUi::plots_draw_cartesian_grids_on_every_scale()
     plots.restoreState({}, view);
     QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
     QVERIFY(!plots.viewState().contains(QStringLiteral("grid")));
+}
+
+void TestPlotsUi::plots_label_logarithmic_axes_with_powers_of_ten()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(520, 400);
+    const auto labelsOf = [&canvas](Qt::Orientation axis) {
+        QStringList texts;
+        for (const PlotCanvas::AxisLabel& label : canvas.axisLabels()) {
+            if (label.axis == axis)
+                texts.append(plainLabel(label.text));
+        }
+        return texts;
+    };
+    const auto scriptedOn = [&canvas](Qt::Orientation axis) {
+        bool all = true;
+        for (const PlotCanvas::AxisLabel& label : canvas.axisLabels()) {
+            if (label.axis == axis)
+                all = all && label.scripted;
+        }
+        return all;
+    };
+    canvas.resetView();
+    const QStringList linearX = labelsOf(Qt::Horizontal);
+    const QStringList linearY = labelsOf(Qt::Vertical);
+    QVERIFY(linearX.contains(QStringLiteral("-10")) && linearY.contains(QStringLiteral("0")));
+    QVERIFY(!scriptedOn(Qt::Horizontal) && !scriptedOn(Qt::Vertical));
+    const QStringList decades{QStringLiteral("10^-2"), QStringLiteral("10^-1"), QStringLiteral("1"),
+                              QStringLiteral("10^1"), QStringLiteral("10^2")};
+    // Each logarithmic axis gets powers of ten, and a linear axis keeps its
+    // labels as they were.
+    canvas.setScales({PlotScale::Log10, PlotScale::Linear});
+    canvas.resetView();
+    QCOMPARE(labelsOf(Qt::Horizontal), decades);
+    QCOMPARE(labelsOf(Qt::Vertical), linearY);
+    QVERIFY(scriptedOn(Qt::Horizontal) && !scriptedOn(Qt::Vertical));
+    canvas.setScales({PlotScale::Linear, PlotScale::Log10});
+    canvas.resetView();
+    QCOMPARE(labelsOf(Qt::Horizontal), linearX);
+    QVERIFY(!scriptedOn(Qt::Horizontal) && scriptedOn(Qt::Vertical));
+    for (const QString& label : labelsOf(Qt::Vertical))
+        QVERIFY2(label == QLatin1String("1") || label.contains(QLatin1String("10^")) || label.size() == 1,
+                 qPrintable(label));
+    canvas.setScales({PlotScale::Log10, PlotScale::Log10});
+    canvas.resetView();
+    QCOMPARE(labelsOf(Qt::Horizontal), decades);
+    QVERIFY(scriptedOn(Qt::Horizontal) && scriptedOn(Qt::Vertical));
+
+    // At the widest view, labels skip decades in the same notation.
+    QVERIFY(canvas.setAxes(canvas.scales(), {1e-100, 1e-88, 1e88, 1e100}));
+    for (Qt::Orientation axis : {Qt::Horizontal, Qt::Vertical}) {
+        const QStringList labels = labelsOf(axis);
+        QVERIFY2(labels.size() >= 2, qPrintable(labels.join(QLatin1Char(' '))));
+        for (const QString& label : labels)
+            QVERIFY2(label.startsWith(QLatin1String("10^")), qPrintable(label));
+    }
+    // At the narrowest view, coefficients tell the labels apart.
+    QVERIFY(canvas.setAxes(canvas.scales(), {std::pow(10.0, -100), std::pow(10.0, -99.99), std::pow(10.0, 99.99), 1e100}));
+    for (Qt::Orientation axis : {Qt::Horizontal, Qt::Vertical}) {
+        const QStringList labels = labelsOf(axis);
+        QVERIFY2(labels.size() >= 2, qPrintable(labels.join(QLatin1Char(' '))));
+        QCOMPARE(QSet<QString>(labels.cbegin(), labels.cend()).size(), labels.size());
+        for (const QString& label : labels) {
+            QVERIFY2(label.contains(QLatin1String("10^")), qPrintable(label));
+            QVERIFY(labelValue(label) > 0);
+        }
+    }
 }
 
 int main(int argc, char** argv)

@@ -15,7 +15,9 @@ struct PlotTick {
     // The coordinate, original and transformed.
     double value;
     double position;
-    // Empty for a line without a label.
+    // Empty for a line without a label. On a logarithmic axis, it can end
+    // with an exponent in superscript characters, as in 2.5 × 10³, which
+    // the canvas draws as raised digits.
     QString label;
     // A fainter line, such as at 2 to 9 times a power of ten between the
     // decades of a logarithmic axis.
@@ -38,8 +40,8 @@ QList<PlotTick> linear(double minimum, double maximum, int count);
 // between, and 2 to 9 times each power of ten where there is room. Under a
 // decade, labels go at steps of 1, 2 or 5 times a power of ten, as on a
 // linear axis, small enough for at least two labels. Labels show original
-// coordinates, in scientific notation for powers of ten below 1e-4 or above
-// 1e5.
+// coordinates as powers of ten: 10⁻³, 1 and 10², and 2 × 10⁻³ or 2.5 × 10³
+// between them, with just enough digits to tell neighboring labels apart.
 QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, double labelPx, double linePx);
 
 }

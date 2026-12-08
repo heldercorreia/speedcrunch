@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/mathdsl.h"
 #include "core/settings.h"
+#include "core/unicodechars.h"
 #include "gui/plotaxis.h"
 #include "gui/plotticks.h"
 
@@ -31,12 +33,47 @@ double span(PlotScale scale, const Bounds& bounds)
     return PlotAxis::forward(scale, bounds.maximum) - PlotAxis::forward(scale, bounds.minimum);
 }
 
+// A label with its superscript exponent written after ^, as in 2.5 × 10^3.
+QString plainLabel(const QString& label)
+{
+    QString result;
+    bool exponent = false;
+    for (const QChar c : label) {
+        if (MathDsl::isSuperscriptPowerChar(c)) {
+            if (!exponent)
+                result += QLatin1Char('^');
+            exponent = true;
+            result += c == MathDsl::PowNeg ? QLatin1Char('-') : MathDsl::superscriptDigitToAscii(c);
+        } else {
+            exponent = false;
+            result += c == UnicodeChars::NarrowNoBreakSpace ? QLatin1Char(' ') : c;
+        }
+    }
+    return result;
+}
+
+// The value a label shows, or NaN if it is not a number.
+double labelValue(const QString& label)
+{
+    QString text = plainLabel(label).replace(QLatin1Char(','), QLatin1Char('.'));
+    const qsizetype power = text.indexOf(QLatin1String("10^"));
+    if (power >= 0) {
+        QString coefficient = text.left(power).remove(QString(MathDsl::MulCrossOp)).trimmed();
+        if (coefficient.isEmpty())
+            coefficient = QStringLiteral("1");
+        text = coefficient + QLatin1Char('e') + text.mid(power + 3);
+    }
+    bool ok = false;
+    const double value = text.toDouble(&ok);
+    return ok ? value : undefined;
+}
+
 QStringList labelsOf(const QList<PlotTick>& ticks)
 {
     QStringList labels;
     for (const PlotTick& tick : ticks) {
         if (!tick.label.isEmpty())
-            labels.append(tick.label);
+            labels.append(plainLabel(tick.label));
     }
     return labels;
 }
@@ -81,7 +118,7 @@ private slots:
     void logarithmic_ticks_skip_decades_where_labels_would_overlap();
     void logarithmic_ticks_label_multiples_where_there_is_room();
     void logarithmic_ticks_within_a_decade();
-    void logarithmic_labels_use_scientific_notation_at_extremes();
+    void logarithmic_labels_use_powers_of_ten();
     void logarithmic_ticks_stay_above_zero();
     void logarithmic_labels_stay_distinct_near_the_limits();
     void labels_keep_their_notation_for_any_result_format();
@@ -472,8 +509,8 @@ void TestPlotAxis::logarithmic_ticks_mark_each_decade_evenly()
 {
     const QList<PlotTick> ticks = PlotTicks::logarithmic(-2, 2, 600, 75, 3);
     const QList<PlotTick> labels = labeled(ticks);
-    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("0.01"), QStringLiteral("0.1"), QStringLiteral("1"),
-                                           QStringLiteral("10"), QStringLiteral("100")}));
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("10^-2"), QStringLiteral("10^-1"), QStringLiteral("1"),
+                                           QStringLiteral("10^1"), QStringLiteral("10^2")}));
     // Each decade takes the same distance on the screen.
     for (qsizetype k = 1; k < labels.size(); ++k)
         QCOMPARE(labels.at(k).position - labels.at(k - 1).position, 1.0);
@@ -511,8 +548,8 @@ void TestPlotAxis::logarithmic_ticks_skip_decades_where_labels_would_overlap()
 {
     // 12 decades on 300 pixels: a label every third decade, a line at each.
     QList<PlotTick> ticks = PlotTicks::logarithmic(-6, 6, 300, 75, 3);
-    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("1e-06"), QStringLiteral("0.001"), QStringLiteral("1"),
-                                           QStringLiteral("1000"), QStringLiteral("1e+06")}));
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("10^-6"), QStringLiteral("10^-3"), QStringLiteral("1"),
+                                           QStringLiteral("10^3"), QStringLiteral("10^6")}));
     QCOMPARE(ticks.size(), 13);
     // Labels keep their distance at the widest view, for any length.
     for (double length : {150.0, 200.0, 300.0, 450.0, 600.0, 900.0, 1400.0}) {
@@ -534,29 +571,32 @@ void TestPlotAxis::logarithmic_ticks_label_multiples_where_there_is_room()
 {
     // Two decades on 600 pixels label 1, 2 and 5 times each power of ten.
     QCOMPARE(labelsOf(PlotTicks::logarithmic(-1, 1, 600, 75, 3)),
-             QStringList({QStringLiteral("0.1"), QStringLiteral("0.2"), QStringLiteral("0.5"), QStringLiteral("1"),
-                          QStringLiteral("2"), QStringLiteral("5"), QStringLiteral("10")}));
+             QStringList({QStringLiteral("10^-1"), QStringLiteral("2 × 10^-1"), QStringLiteral("5 × 10^-1"),
+                          QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("5"), QStringLiteral("10^1")}));
     // A little over a decade on a long axis labels every multiple.
     const QStringList labels = labelsOf(PlotTicks::logarithmic(0, 1.2, 2400, 75, 3));
     QCOMPARE(labels.first(), QStringLiteral("1"));
     QVERIFY(labels.contains(QStringLiteral("3")));
     QVERIFY(labels.contains(QStringLiteral("9")));
-    QVERIFY(labels.contains(QStringLiteral("10")));
+    QVERIFY(labels.contains(QStringLiteral("10^1")));
 }
 
 void TestPlotAxis::logarithmic_ticks_within_a_decade()
 {
     // Between 2 and 5, steps of 1, 2 or 5 times a power of ten.
     QList<PlotTick> ticks = PlotTicks::logarithmic(std::log10(2.0), std::log10(5.0), 600, 75, 3);
-    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("2.0"), QStringLiteral("2.5"), QStringLiteral("3.0"),
-                                           QStringLiteral("3.5"), QStringLiteral("4.0"), QStringLiteral("4.5"),
-                                           QStringLiteral("5.0")}));
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("2"), QStringLiteral("2.5"), QStringLiteral("3"),
+                                           QStringLiteral("3.5"), QStringLiteral("4"), QStringLiteral("4.5"),
+                                           QStringLiteral("5")}));
     for (const PlotTick& tick : ticks)
         QVERIFY(qAbs(tick.position - std::log10(tick.value)) < 1e-12);
     // The narrowest view around 1 still has useful labels and lines.
     ticks = PlotTicks::logarithmic(-0.005, 0.005, 600, 75, 3);
-    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("0.990"), QStringLiteral("0.995"), QStringLiteral("1.000"),
-                                           QStringLiteral("1.005"), QStringLiteral("1.010")}));
+    QCOMPARE(labelsOf(ticks), QStringList({QStringLiteral("9.9 × 10^-1"), QStringLiteral("9.95 × 10^-1"),
+                                           QStringLiteral("1"), QStringLiteral("1.005"), QStringLiteral("1.01")}));
+    // Coefficients and powers above a decade.
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(std::log10(1990.0), std::log10(3010.0), 300, 75, 3)),
+             QStringList({QStringLiteral("2 × 10^3"), QStringLiteral("2.5 × 10^3"), QStringLiteral("3 × 10^3")}));
     // Also on a short axis, and near the coordinate limits.
     for (double start : {-100.0, -50.005, 0.0, 99.99}) {
         for (double length : {120.0, 300.0}) {
@@ -568,26 +608,46 @@ void TestPlotAxis::logarithmic_ticks_within_a_decade()
     }
 }
 
-void TestPlotAxis::logarithmic_labels_use_scientific_notation_at_extremes()
+void TestPlotAxis::logarithmic_labels_use_powers_of_ten()
 {
+    // Each decade from 10^-100 to 10^100 labels 1, 2 and 5 times its power
+    // of ten in the same notation, without the coefficient 1 or the power
+    // 10^0.
+    const auto power = [](int exponent) {
+        return exponent == 0 ? QStringLiteral("1") : QStringLiteral("10^%1").arg(exponent);
+    };
+    const auto times = [](int factor, int exponent) {
+        return exponent == 0 ? QString::number(factor) : QStringLiteral("%1 × 10^%2").arg(factor).arg(exponent);
+    };
+    for (int exponent = -100; exponent < 100; ++exponent) {
+        QCOMPARE(labelsOf(PlotTicks::logarithmic(exponent, exponent + 1, 600, 75, 3)),
+                 QStringList({power(exponent), times(2, exponent), times(5, exponent), power(exponent + 1)}));
+    }
     QCOMPARE(labelsOf(PlotTicks::logarithmic(-100, -96, 600, 75, 3)),
-             QStringList({QStringLiteral("1e-100"), QStringLiteral("1e-99"), QStringLiteral("1e-98"),
-                          QStringLiteral("1e-97"), QStringLiteral("1e-96")}));
+             QStringList({QStringLiteral("10^-100"), QStringLiteral("10^-99"), QStringLiteral("10^-98"),
+                          QStringLiteral("10^-97"), QStringLiteral("10^-96")}));
     QCOMPARE(labelsOf(PlotTicks::logarithmic(96, 100, 600, 75, 3)),
-             QStringList({QStringLiteral("1e+96"), QStringLiteral("1e+97"), QStringLiteral("1e+98"),
-                          QStringLiteral("1e+99"), QStringLiteral("1e+100")}));
-    QCOMPARE(labelsOf(PlotTicks::logarithmic(-6, -4, 600, 75, 3)),
-             QStringList({QStringLiteral("1e-06"), QStringLiteral("2e-06"), QStringLiteral("5e-06"),
-                          QStringLiteral("1e-05"), QStringLiteral("2e-05"), QStringLiteral("5e-05"),
-                          QStringLiteral("0.0001")}));
-    // Within a decade far from 1, labels are scientific too.
+             QStringList({QStringLiteral("10^96"), QStringLiteral("10^97"), QStringLiteral("10^98"),
+                          QStringLiteral("10^99"), QStringLiteral("10^100")}));
+    // The exponents are superscript characters, which the canvas draws as
+    // raised digits of its own font.
+    const QList<PlotTick> ticks = labeled(PlotTicks::logarithmic(-3, -2, 600, 75, 3));
+    QCOMPARE(ticks.at(0).label, QStringLiteral("10") + MathDsl::PowNeg + MathDsl::Powers[3]);
+    QCOMPARE(ticks.at(1).label, QStringLiteral("2") + UnicodeChars::NarrowNoBreakSpace + MathDsl::MulCrossOp
+                                    + UnicodeChars::NarrowNoBreakSpace + QStringLiteral("10") + MathDsl::PowNeg
+                                    + MathDsl::Powers[3]);
+    // Within a decade far from 1, the coefficients have the digits that the
+    // steps need, with the same power of ten.
     for (const QString& label : labelsOf(PlotTicks::logarithmic(99.99, 100, 600, 75, 3)))
-        QVERIFY2(label.contains(QLatin1String("e+")), qPrintable(label));
+        QVERIFY2(label.endsWith(QStringLiteral(" × 10^99")) || label == QLatin1String("10^100"), qPrintable(label));
     for (const QString& label : labelsOf(PlotTicks::logarithmic(-100, -99.99, 600, 75, 3)))
-        QVERIFY2(label.contains(QLatin1String("e-")), qPrintable(label));
-    // Labels follow the radix setting.
+        QVERIFY2(label.endsWith(QLatin1String("10^-100")), qPrintable(label));
+    // Coefficients follow the radix setting.
     Settings::instance()->setRadixCharacter(',');
-    QCOMPARE(labelsOf(PlotTicks::logarithmic(-2, -1, 600, 75, 3)).first(), QStringLiteral("0,01"));
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(std::log10(2.0), std::log10(5.0), 600, 75, 3)).at(1),
+             QStringLiteral("2,5"));
+    QCOMPARE(labelValue(PlotTicks::logarithmic(std::log10(1990.0), std::log10(3010.0), 300, 75, 3).at(1).label),
+             2500.0);
     Settings::instance()->setRadixCharacter('.');
 }
 
@@ -599,14 +659,19 @@ void TestPlotAxis::logarithmic_ticks_stay_above_zero()
         const double start = random.bounded(200.0 - span) - 100;
         const double length = 100 + random.bounded(1500.0);
         const double labelPx = random.bounded(2) ? 75 : 20;
+        QSet<QString> seen;
         for (const PlotTick& tick : PlotTicks::logarithmic(start, start + span, length, labelPx, 3)) {
             QVERIFY(tick.value > 0);
             QVERIFY(std::isfinite(tick.position));
             QVERIFY(tick.position >= start - 1e-9 && tick.position <= start + span + 1e-9);
             QVERIFY2(!tick.label.startsWith(QLatin1Char('-')), qPrintable(tick.label));
-            bool ok = false;
-            const double labelValue = QString(tick.label).toDouble(&ok);
-            QVERIFY2(tick.label.isEmpty() || (ok && labelValue > 0), qPrintable(tick.label));
+            if (tick.label.isEmpty())
+                continue;
+            // Each label shows its own value, and no two are the same.
+            const double shown = labelValue(tick.label);
+            QVERIFY2(shown > 0 && qAbs(shown / tick.value - 1) < 1e-6, qPrintable(plainLabel(tick.label)));
+            QVERIFY2(!seen.contains(tick.label), qPrintable(plainLabel(tick.label)));
+            seen.insert(tick.label);
         }
     }
 }
@@ -629,10 +694,9 @@ void TestPlotAxis::logarithmic_labels_stay_distinct_near_the_limits()
             QVERIFY2(!seen.contains(tick.label), qPrintable(view + QStringLiteral(": ") + tick.label));
             seen.insert(tick.label);
             // Each label shows its own value, never rounded to zero.
-            bool ok = false;
-            const double shown = tick.label.toDouble(&ok);
-            QVERIFY2(ok && shown > 0, qPrintable(view + QStringLiteral(": ") + tick.label));
-            QVERIFY2(qAbs(shown / tick.value - 1) < 1e-6, qPrintable(view + QStringLiteral(": ") + tick.label));
+            const double shown = labelValue(tick.label);
+            QVERIFY2(shown > 0, qPrintable(view + QStringLiteral(": ") + plainLabel(tick.label)));
+            QVERIFY2(qAbs(shown / tick.value - 1) < 1e-6, qPrintable(view + QStringLiteral(": ") + plainLabel(tick.label)));
         }
     }
 }

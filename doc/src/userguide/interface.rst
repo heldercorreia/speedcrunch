@@ -617,12 +617,28 @@ power of ten. Where there is room, fainter lines mark 2 to 9 times each power
 of ten. Labels show powers of ten, skipping some decades where they would be
 too close, or also 2 and 5, or 2 to 9, times each power of ten where there is
 room. When the axis shows less than a decade, the labels go at even steps, as
-on a linear axis, with at least two labels. Powers of ten below 1e-4 or above
-1e5 show in scientific notation, such as ``1e-06`` and ``1e+12``, and so do
-the labels of a view near 1e-100 or 1e100, such as ``1.002e-100``. Labels of a
-logarithmic Y axis can take up to half of a narrow chart, so that they show
-in full. Labels use the radix character of the app settings. They have a
-notation of their own, which the result format settings do not change.
+on a linear axis, with at least two labels.
+
+The labels of a logarithmic axis write every value as a power of ten, with a
+raised exponent: 10\ :sup:`−3`, 10\ :sup:`−2`, 10\ :sup:`−1`, 1,
+10\ :sup:`1`, 10\ :sup:`2` and so on, from 10\ :sup:`−100` to
+10\ :sup:`100`. Only 10\ :sup:`0` shows as 1. A label between the powers of
+ten puts a number from 1 to 10 in front of the power, as in
+2 × 10\ :sup:`−3` for 0.002, 5 × 10\ :sup:`1` for 50 and
+2.5 × 10\ :sup:`3` for 2500. It leaves out a factor of 1, so 1000 shows as
+10\ :sup:`3`, and the power where the exponent is 0, so 2 shows as 2. When
+the axis shows less than a decade, the numbers in front have just enough
+digits to tell neighboring labels apart, as in 9.95 × 10\ :sup:`−1`, 1 and
+1.005 around 1, or 1.005 × 10\ :sup:`−100` near the lowest coordinate. No
+label is ever rounded to 0. A label that does not fit beside the chart, or
+would overlap another one, is left out rather than cut short. The labels of
+a logarithmic Y axis can take up to half of a narrow chart, so that they
+show in full. A linear axis keeps its usual labels.
+
+Labels use the radix character of the app settings. They have a notation of
+their own, which the result format settings do not change. The bounds in
+:guilabel:`Axes…` keep their usual decimal or scientific notation, such as
+``0.001`` or ``1e-50``.
 
 The chart samples a logarithmic axis evenly in decades, so a wide view gets
 as many samples in its smallest decade as in its largest. Each sample is a

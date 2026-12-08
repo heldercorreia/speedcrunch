@@ -193,6 +193,24 @@ inline qreal width(const QString& text, const QFont& font)
     return textLine.isValid() ? textLine.naturalTextWidth() : 0;
 }
 
+// Draws one line of text with its baseline starting at a point, in the pen
+// of the painter. The scripts stay within the ascent and descent of the
+// font, so the text fits where a line of plain text would.
+inline void drawAt(QPainter* painter, const QPointF& baselineStart, const QString& text, const QFont& font)
+{
+    const Line converted = line(text, font);
+    QTextLayout layout(converted.text, font);
+    layout.setFormats(converted.formats);
+    QTextOption option;
+    option.setWrapMode(QTextOption::NoWrap);
+    layout.setTextOption(option);
+    layout.beginLayout();
+    QTextLine textLine = layout.createLine();
+    layout.endLayout();
+    if (textLine.isValid())
+        layout.draw(painter, QPointF(baselineStart.x(), baselineStart.y() - textLine.ascent()));
+}
+
 // Shortens the text with an ellipsis until it fits, like QFontMetrics does.
 inline QString elided(const QString& text, const QFont& font, qreal maxWidth)
 {
