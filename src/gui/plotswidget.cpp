@@ -29,6 +29,7 @@
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QIcon>
@@ -600,8 +601,9 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_rowsLayout(new QVBoxLayout(m_rows))
     , m_dropIndicator(new PlotDropIndicator(m_rows))
     , m_add(new QPushButton(m_functions))
-    , m_fitCurves(new QPushButton(m_functions))
+    , m_fitCurves(new QPushButton(this))
     , m_reset(new QPushButton(this))
+    , m_equalAxes(new QPushButton(this))
     , m_axisRange(new QPushButton(this))
     , m_gridLabel(new QLabel(this))
     , m_grid(new QComboBox(this))
@@ -615,7 +617,6 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     layout->addWidget(m_functions);
     auto* functionsLayout = new QGridLayout(m_functions);
     functionsLayout->setSpacing(6);
-    functionsLayout->setColumnStretch(2, 1);
     QMargins groupMargins = functionsLayout->contentsMargins();
     groupMargins.setBottom(6);
     functionsLayout->setContentsMargins(groupMargins);
@@ -639,9 +640,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         bar->setValue(bar->value() + m_dragScrollStep);
         updateExpressionDrag();
     });
-    functionsLayout->addWidget(m_scroll, 0, 0, 1, 3);
+    functionsLayout->addWidget(m_scroll, 0, 0);
     functionsLayout->addWidget(m_add, 1, 0, Qt::AlignLeading);
-    functionsLayout->addWidget(m_fitCurves, 1, 1, Qt::AlignLeading);
     auto* messageArea = new QWidget(m_functions);
     auto* messageLayout = new QHBoxLayout(messageArea);
     messageLayout->setContentsMargins(0, 0, 0, 0);
@@ -652,14 +652,26 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_errorMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     // Keep the graph in place as messages appear and clear.
     messageArea->setFixedHeight(m_errorMessage->fontMetrics().lineSpacing());
-    functionsLayout->addWidget(messageArea, 2, 0, 1, 3);
+    functionsLayout->addWidget(messageArea, 2, 0);
 
-    auto* tools = new QHBoxLayout;
-    tools->addWidget(m_reset);
-    tools->addWidget(m_axisRange);
-    tools->addStretch();
-    tools->addWidget(m_gridLabel);
-    tools->addWidget(m_grid);
+    auto* viewActions = new QWidget(this);
+    auto* viewTools = new QHBoxLayout(viewActions);
+    viewTools->setContentsMargins(0, 0, 0, 0);
+    viewTools->addWidget(m_fitCurves);
+    viewTools->addWidget(m_reset);
+    viewTools->addWidget(m_equalAxes);
+    auto* axisTools = new QHBoxLayout;
+    axisTools->addWidget(m_axisRange);
+    axisTools->addStretch();
+    axisTools->addWidget(m_gridLabel);
+    axisTools->addWidget(m_grid);
+    auto* tools = new QFormLayout;
+    tools->setContentsMargins(0, 0, 0, 0);
+    tools->setLabelAlignment(Qt::AlignLeading | Qt::AlignVCenter);
+    tools->setFormAlignment(Qt::AlignLeading | Qt::AlignTop);
+    tools->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    tools->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    tools->addRow(viewActions, axisTools);
     layout->addLayout(tools);
     m_add->setText(tr("Add Expression"));
     m_add->setObjectName(QStringLiteral("plotAddExpression"));
@@ -668,6 +680,13 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_fitCurves->setObjectName(QStringLiteral("plotFitCurves"));
     m_reset->setText(tr("Reset View"));
     m_reset->setObjectName(QStringLiteral("plotResetView"));
+    m_equalAxes->setText(tr("1:1"));
+    m_equalAxes->setToolTip(tr("Equal axis scaling"));
+    m_equalAxes->setAccessibleName(m_equalAxes->toolTip());
+    m_equalAxes->setObjectName(QStringLiteral("plotEqualAxes"));
+    m_equalAxes->setCheckable(true);
+    m_equalAxes->setChecked(true);
+    m_canvas->setEqualAxes(true);
     m_axisRange->setText(tr("Axes…"));
     m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
 
@@ -693,21 +712,31 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         invalidateFit();
         m_canvas->resetView();
     });
+    connect(m_equalAxes, &QPushButton::toggled, this, [this](bool enabled) {
+        if (m_fit || m_viewFitted)
+            invalidateFit();
+        m_canvas->setEqualAxes(enabled);
+    });
     connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxisRangeDialog);
     connect(m_canvas, &PlotCanvas::viewChanged, this, [this]() {
-        if (!m_applyingFit && (m_fit || m_viewFitted))
-            invalidateFit();
+        m_equalAxes->setEnabled(m_canvas->scales().canHaveEqualAxes());
         // Curves lie in the transformed coordinates of their scales.
         const bool scalesChanged = m_canvas->scales() != m_samplingScales;
+        const bool boundsChanged = !(m_canvas->view() == m_samplingView);
+        if (!m_applyingFit && (m_fit || m_viewFitted) && (scalesChanged || boundsChanged))
+            invalidateFit();
         if (scalesChanged)
             clearCurves();
         // Most samples of a new view are cached, so curves can follow a drag.
         // The Y range decides where the curves need more samples.
-        if (scalesChanged || !(m_canvas->view() == m_samplingView))
+        if (scalesChanged || boundsChanged)
             scheduleSampling(0);
         emit viewChanged();
     });
-    m_canvas->installEventFilter(this);
+    connect(m_canvas, &PlotCanvas::graphSizeChanged, this, [this]() {
+        if (graphSize() != m_samplingSize)
+            scheduleSampling();
+    });
     m_fitTimer.setSingleShot(true);
     connect(&m_fitTimer, &QTimer::timeout, this, &PlotsWidget::fitNextBatch);
     m_samplingTimer.setSingleShot(true);
@@ -715,7 +744,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     addExpression(false);
     setTabOrder(m_add, m_fitCurves);
     setTabOrder(m_fitCurves, m_reset);
-    setTabOrder(m_reset, m_axisRange);
+    setTabOrder(m_reset, m_equalAxes);
+    setTabOrder(m_equalAxes, m_axisRange);
     setTabOrder(m_axisRange, m_grid);
 }
 
@@ -751,6 +781,8 @@ QJsonObject PlotsWidget::viewState() const
     QJsonObject view = m_canvas->viewState();
     if (m_grid->currentData().toInt() == int(Settings::PlotsGridCartesian))
         view.insert(QStringLiteral("grid"), QStringLiteral("cartesian"));
+    if (!m_equalAxes->isChecked())
+        view.insert(QStringLiteral("equalAxes"), false);
     return view;
 }
 
@@ -761,7 +793,13 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     const QSignalBlocker noSaveDuringRestore(m_canvas);
     // A save of the rows restored so far would lose the others.
     const QScopedValueRollback restoring(m_restoring, true);
-    m_canvas->restoreViewState(view);
+    const bool equalAxes = view.value(QStringLiteral("equalAxes")).toBool(true);
+    m_canvas->restoreViewState(view, equalAxes);
+    {
+        const QSignalBlocker noToggle(m_equalAxes);
+        m_equalAxes->setChecked(equalAxes);
+        m_equalAxes->setEnabled(m_canvas->scales().canHaveEqualAxes());
+    }
     const auto grid = view.value(QStringLiteral("grid")).toString() == QLatin1String("cartesian")
         ? Settings::PlotsGridCartesian : Settings::PlotsGridNone;
     {
@@ -830,6 +868,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
         return;
     }
 
+    const bool radixChanged = m_evaluationState && m_evaluationState->radix != settings.radixCharacter();
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
     for (Row& row : m_expressions)
@@ -843,7 +882,11 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     m_evaluationState = std::make_unique<EvaluationState>(EvaluationState{
         evaluator->symbolContext(), context, settings.numberFormatStyle, settings.radixCharacter()
     });
-    scheduleSampling();
+    const quint32 pass = m_samplingPass;
+    if (radixChanged)
+        m_canvas->refreshGraphLayout();
+    if (pass == m_samplingPass)
+        scheduleSampling();
 }
 
 void PlotsWidget::resumeSampling()
@@ -1280,6 +1323,9 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_fitCurves->setText(tr("Fit Curves"));
         m_fitCurves->setToolTip(tr("Adjust the view to fit the enabled expressions."));
         m_reset->setText(tr("Reset View"));
+        m_equalAxes->setText(tr("1:1"));
+        m_equalAxes->setToolTip(tr("Equal axis scaling"));
+        m_equalAxes->setAccessibleName(m_equalAxes->toolTip());
         m_axisRange->setText(tr("Axes…"));
         m_gridLabel->setText(tr("Grid"));
         m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridNone)), tr("None"));
@@ -1301,9 +1347,6 @@ bool PlotsWidget::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_rows && event->type() == QEvent::LayoutRequest)
         fitExpressionList();
-    // The sample spacing follows the pixels of the graph.
-    if (watched == m_canvas && event->type() == QEvent::Resize && graphSize() != m_samplingSize)
-        scheduleSampling();
     if (auto* handle = qobject_cast<QToolButton*>(watched)) {
         if (filterMoveHandleEvent(handle, event))
             return true;

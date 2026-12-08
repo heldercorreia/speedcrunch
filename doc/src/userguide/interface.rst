@@ -470,11 +470,16 @@ changes it to ``x×2``, typing ``x**2`` gives ``x²``, and typing ``<=`` or
 
 To move around the chart:
 
-* Drag inside the chart to pan. Scroll inside the chart to zoom around its
-  center.
-* Scroll over the bottom labels to scale X only, or over the left labels to
-  scale Y only. Inside the chart, hold :kbd:`Shift` while scrolling for X,
-  or :kbd:`Alt` (:kbd:`Option` on macOS) for Y.
+* Drag inside the chart to pan. Scroll inside the chart to zoom around the
+  pointer.
+* :guilabel:`1:1` gives one unit the same length on both axes. With two
+  logarithmic axes, it gives each decade the same length. It is on by
+  default, and Plots saves your choice. When the axes use different scales,
+  the button is disabled until both use the same scale again.
+* With :guilabel:`1:1` off or disabled, scroll over the bottom labels to zoom
+  on X only or over the left labels to zoom on Y only. Inside the chart, hold
+  :kbd:`Shift` while scrolling for X or :kbd:`Alt` (:kbd:`Option` on macOS)
+  for Y.
 * Click the chart or reach it with :kbd:`F6` (:guilabel:`Focus Next Control`
   by default), then use the arrow keys to pan and :kbd:`+` or :kbd:`-`
   to zoom.
@@ -484,14 +489,14 @@ To move around the chart:
   and at most 200 units. The smallest span gives −0.01 to 0.01 when
   centered at zero. See :ref:`plot-log-axes` for the limits of a logarithmic
   axis. If the bounds do not suit the scale, the dialog says why and keeps
-  them for you to change. :guilabel:`Restore Defaults` in the dialog makes
-  both axes linear again, from −10 through 10.
-* Use :guilabel:`Reset View` to return each axis to its default range: −10
-  through 10 on a linear axis, and 0.01 through 100 on a logarithmic one.
-  The scales stay as they are.
-* Use :guilabel:`Fit Curves` next to :guilabel:`Add Expression` to fit the
-  enabled expressions. The view adds 5% space on each side where the axis
-  limits allow it. See :ref:`plot-fit-curves`.
+  them for you to change. With :guilabel:`1:1` on, changing the range of one
+  axis adjusts the other. :guilabel:`Restore Defaults` sets the fields to
+  linear scales with bounds from −10 through 10.
+* Use :guilabel:`Reset View` to restore the default view. It starts with
+  −10 through 10 on a linear axis and 0.01 through 100 on a logarithmic one.
+* Use :guilabel:`Fit Curves` next to :guilabel:`Reset View` to fit the enabled
+  expressions. The view adds 5% space on each side where the axis limits
+  allow it. See :ref:`plot-fit-curves`.
 * Use :guilabel:`Grid` to choose the grid behind the curves:
   :guilabel:`None` (the default) or :guilabel:`Cartesian`, which draws lines
   at the axis labels. On a logarithmic axis, it also draws a line at each
@@ -537,8 +542,8 @@ Fit Curves
 ~~~~~~~~~~
 
 :guilabel:`Fit Curves` finds a view based on the enabled expressions.
-:guilabel:`Reset View` returns each axis to its default range. Both keep
-the current axis scales.
+:guilabel:`Reset View` starts from the default ranges. Both keep the
+current scales and can expand the view to match :guilabel:`1:1`.
 
 * A function with a detected finite domain can fit both axes. Most other
   functions keep the current X range and fit Y. For simple periodic

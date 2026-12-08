@@ -14,6 +14,43 @@ constexpr double logTolerance = 1e-6;
 // span limit already, where rounding leaves the span a little off.
 constexpr double spanRounding = 1e-9;
 
+bool positiveFinite(double value)
+{
+    return value > 0 && std::isfinite(value);
+}
+
+bool hasDrawableArea(const QRectF& room)
+{
+    return positiveFinite(room.width()) && positiveFinite(room.height())
+        && std::isfinite(room.left()) && std::isfinite(room.top())
+        && std::isfinite(room.right()) && std::isfinite(room.bottom());
+}
+
+bool validViewport(const PlotAxis::Limits& limits, const PlotRange& view)
+{
+    return view.xMin >= limits.lowest && view.xMax <= limits.highest
+        && view.yMin >= limits.lowest && view.yMax <= limits.highest
+        && view.width() > 0 && view.height() > 0;
+}
+
+PlotAxis::Bounds centeredBounds(const PlotAxis::Limits& limits, double minimum, double maximum, double span)
+{
+    const double center = minimum + (maximum - minimum) / 2;
+    const double available = 2 * qMin(center - limits.lowest, limits.highest - center);
+    span = qBound(limits.minimumSpan, span, qMax(limits.minimumSpan, qMin(available, limits.maximumSpan)));
+    double low = center - span / 2;
+    double high = center + span / 2;
+    PlotAxis::constrain(limits, low, high);
+    return {low, high};
+}
+
+PlotRange centeredView(const PlotAxis::Limits& limits, const PlotRange& view, const QSizeF& size, double unitsPerPixel)
+{
+    const auto x = centeredBounds(limits, view.xMin, view.xMax, size.width() * unitsPerPixel);
+    const auto y = centeredBounds(limits, view.yMin, view.yMax, size.height() * unitsPerPixel);
+    return {x.minimum, x.maximum, y.minimum, y.maximum};
+}
+
 }
 
 bool PlotRange::validAxis(double minimum, double maximum)
@@ -155,6 +192,72 @@ PlotRange defaultRange(const PlotScales& scales)
     const Bounds x = defaultBounds(scales.x);
     const Bounds y = defaultBounds(scales.y);
     return {x.minimum, x.maximum, y.minimum, y.maximum};
+}
+
+QRectF graphForEqualSpans(const PlotRange& view, const QRectF& room)
+{
+    if (!hasDrawableArea(room) || !positiveFinite(view.width()) || !positiveFinite(view.height()))
+        return {};
+    const double unitsPerPixel = qMax(view.width() / room.width(), view.height() / room.height());
+    if (!positiveFinite(unitsPerPixel))
+        return {};
+    QRectF graph(0, 0, qMin(room.width(), view.width() / unitsPerPixel),
+                 qMin(room.height(), view.height() / unitsPerPixel));
+    graph.moveCenter(room.center());
+    return graph;
+}
+
+Viewport resizeEqualViewport(const Limits& limits, const PlotRange& reference, const QRectF& room,
+                             double unitsPerPixel)
+{
+    if (!hasDrawableArea(room) || !positiveFinite(unitsPerPixel) || !validViewport(limits, reference)) {
+        return {reference, {}};
+    }
+    // At very small sizes the graph may need to show more units per pixel
+    // to keep both spans above the minimum. At the maximum span, inset the
+    // graph where the range cannot grow any further.
+    unitsPerPixel = qMax(unitsPerPixel, limits.minimumSpan / qMin(room.width(), room.height()));
+    const PlotRange view = centeredView(limits, reference, room.size(), unitsPerPixel);
+    const QRectF scaleRoom(0, 0, qMin(room.width(), view.width() / unitsPerPixel),
+                           qMin(room.height(), view.height() / unitsPerPixel));
+    QRectF graph = graphForEqualSpans(view, scaleRoom);
+    graph.moveCenter(room.center());
+    return {view, graph};
+}
+
+Viewport equalViewport(const Limits& limits, const PlotRange& view, const QRectF& room,
+                       std::optional<Qt::Orientation> fixedAxis)
+{
+    if (!hasDrawableArea(room) || !validViewport(limits, view))
+        return {view, {}};
+
+    const double xUnitsPerPixel = view.width() / room.width();
+    const double yUnitsPerPixel = view.height() / room.height();
+    const double unitsPerPixel = fixedAxis == Qt::Horizontal ? xUnitsPerPixel
+        : fixedAxis == Qt::Vertical ? yUnitsPerPixel : qMax(xUnitsPerPixel, yUnitsPerPixel);
+    if (!positiveFinite(unitsPerPixel))
+        return {view, {}};
+    PlotRange next = centeredView(limits, view, room.size(), unitsPerPixel);
+    // Keep an unchanged axis exact, including its rounding at the limits.
+    if (fixedAxis == Qt::Horizontal || (!fixedAxis && next.width() <= view.width() * (1 + 1e-12))) {
+        next.xMin = view.xMin;
+        next.xMax = view.xMax;
+    }
+    if (fixedAxis == Qt::Vertical || (!fixedAxis && next.height() <= view.height() * (1 + 1e-12))) {
+        next.yMin = view.yMin;
+        next.yMax = view.yMax;
+    }
+    return {next, graphForEqualSpans(next, room)};
+}
+
+double equalZoomFactor(const Limits& limits, const PlotRange& view, double factor)
+{
+    if (!positiveFinite(view.width()) || !positiveFinite(view.height()) || std::isnan(factor))
+        return 1;
+    const double minimum = limits.minimumSpan / qMin(view.width(), view.height());
+    const double maximum = limits.maximumSpan / qMax(view.width(), view.height());
+    const double next = qBound(qMin(minimum, maximum), factor, maximum);
+    return std::abs(next - 1) <= spanRounding ? 1 : next;
 }
 
 }

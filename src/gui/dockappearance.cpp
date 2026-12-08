@@ -590,12 +590,13 @@ static void applyPlotButtonAppearance(const QList<QWidget*>& widgets, const Them
         "QToolButton { background-color: transparent; color: %9; }"
         "QPushButton:hover, QToolButton:hover { background-color: %3; color: %4; }"
         "QPushButton:pressed, QToolButton:pressed { background-color: %5; color: %6; }"
+        "QPushButton:checked:enabled { background-color: %10; color: %11; border-color: %7; }"
         "QPushButton:focus, QToolButton:focus { border-color: %7; }")
         .arg(normal.background.name(), normal.foreground.name(), hover.background.name(),
              hover.foreground.name(), pressed.background.name(), pressed.foreground.name(),
              focus.name())
         .arg(UiConfig::ControlCornerRadius)
-        .arg(surface.foreground.name());
+        .arg(surface.foreground.name(), surfaces.primary.background.name(), surfaces.primary.foreground.name());
     for (QWidget* widget : widgets) {
         const bool removeButton = qobject_cast<QToolButton*>(widget) != nullptr;
         if (removeButton || qobject_cast<QPushButton*>(widget)) {

@@ -199,6 +199,7 @@ private:
     QPushButton* m_add;
     QPushButton* m_fitCurves;
     QPushButton* m_reset;
+    QPushButton* m_equalAxes;
     QPushButton* m_axisRange;
     QLabel* m_gridLabel;
     QComboBox* m_grid;

@@ -17,6 +17,7 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
 #include <optional>
 
 class QJsonObject;
@@ -68,6 +69,7 @@ public:
     PlotRange view() const { return m_view; }
     PlotScales scales() const { return m_scales; }
     QRectF graphRect() const;
+    void setEqualAxes(bool enabled);
     // Shows the bounds, in original coordinates, if they suit the scales.
     void setRange(const PlotRange& range);
     // Changes the scales of the axes. An axis that changes its scale takes
@@ -81,18 +83,22 @@ public:
     // Shows the default bounds of the scales.
     void resetView();
     QJsonObject viewState() const;
-    void restoreViewState(const QJsonObject& state);
+    void restoreViewState(const QJsonObject& state, bool equalAxes = false);
+    void refreshGraphLayout();
     void setCurves(QVector<Curve> curves, int focusedStyle);
     void setGrid(Settings::PlotsGrid grid);
     void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
 
 signals:
     void viewChanged();
+    void graphSizeChanged();
     void colorsChanged();
 
 protected:
     bool event(QEvent* event) override;
     void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    void showEvent(QShowEvent*) override;
     void wheelEvent(QWheelEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -124,16 +130,33 @@ private:
     QList<AxisLabel> axisLabels() const;
     QList<AxisLabel> axisLabels(const QRectF& graph, const QList<PlotTick>& xTicks, const QList<PlotTick>& yTicks,
                                 const QFontMetrics& metrics) const;
-    void applyView(const PlotScales& scales, const PlotRange& view);
+    bool equalAxesActive() const { return m_equalAxes && m_scales.canHaveEqualAxes(); }
+    QRectF naturalGraphRect(const PlotScales& scales, const PlotRange& view) const;
+    void applyView(const PlotScales& scales, const PlotRange& view,
+                   std::optional<Qt::Orientation> fixedAxis = std::nullopt);
+    void applyEqualView(const PlotScales& scales, const PlotRange& view,
+                        const std::function<PlotAxis::Viewport(const QRectF&)>& layout, bool rememberScale = true);
+    void setViewport(const PlotScales& scales, const PlotRange& view,
+                     std::optional<QRectF> graph = std::nullopt, bool rememberScale = true);
     void pan(const PlotRange& view, const QPointF& offset);
     void zoom(double factor, Qt::KeyboardModifiers modifiers,
               std::optional<QPointF> anchor = std::nullopt);
+    void zoomEqual(double factor, std::optional<QPointF> anchor, const QRectF& graph);
     void retranslate();
 
     PlotScales m_scales;
     // In transformed coordinates, so that navigation keeps steps of the
     // same size on the screen without rounding through the original ones.
     PlotRange m_view;
+    bool m_equalAxes = false;
+    // Keep the drawn rectangle through deactivation, until the view or layout changes.
+    std::optional<QRectF> m_equalGraph;
+    struct ResizeReference {
+        PlotRange view;
+        double unitsPerPixel;
+    };
+    // Reuse the same center and scale through a series of layout changes.
+    std::optional<ResizeReference> m_resizeReference;
     QVector<Curve> m_curves;
     PlotRange m_dragView;
     QPointF m_dragOrigin;

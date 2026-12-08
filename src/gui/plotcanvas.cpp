@@ -144,6 +144,15 @@ QRectF graphRectFor(const QRect& bounds, const QList<PlotTick>& yTicks, PlotScal
     return bounds.adjusted(left, metrics.height() / 2 + 3, -right, -metrics.height() - 7);
 }
 
+// Position measured from each axis minimum, in either pixels or plot coordinates.
+QPointF fractionsAt(const QRectF& graph, const std::optional<QPointF>& anchor)
+{
+    if (!anchor)
+        return {0.5, 0.5};
+    return {qBound(0.0, (anchor->x() - graph.left()) / graph.width(), 1.0),
+            qBound(0.0, (graph.bottom() - anchor->y()) / graph.height(), 1.0)};
+}
+
 // Places transformed coordinates on the graph, linearly on every scale.
 struct PlotTransform {
     const PlotRange& view;
@@ -395,10 +404,13 @@ PlotCanvas::PlotCanvas(QWidget* parent)
 void PlotCanvas::retranslate()
 {
     setAccessibleName(tr("Plot"));
-    setToolTip(tr("Drag to pan. Scroll to zoom.\n"
-                  "Click the plot, then use arrows to pan or + and − to zoom.\n"
-                  "Scroll over the bottom labels for X or the left labels for Y.\n"
-                  "Over the plot, hold Shift for X or Alt for Y while scrolling."));
+    setToolTip(equalAxesActive()
+        ? tr("Drag to pan. Scroll to zoom.\n"
+             "Click the plot, then use arrows to pan or + and − to zoom.")
+        : tr("Drag to pan. Scroll to zoom.\n"
+             "Click the plot, then use arrows to pan or + and − to zoom.\n"
+             "Scroll over the bottom labels for X or the left labels for Y.\n"
+             "Over the plot, hold Shift for X or Alt for Y while scrolling."));
     setAccessibleDescription(toolTip());
 }
 
@@ -448,6 +460,8 @@ void PlotCanvas::changeEvent(QEvent* event)
     QWidget::changeEvent(event);
     if (event->type() == QEvent::LanguageChange)
         retranslate();
+    else if (event->type() == QEvent::FontChange)
+        refreshGraphLayout();
     else if (event->type() == QEvent::PaletteChange)
         emit colorsChanged();
 }
@@ -474,10 +488,29 @@ QPen PlotCanvas::curvePen(const Curve& curve, const QPalette& palette)
 
 QRectF PlotCanvas::graphRect() const
 {
+    return m_equalGraph ? *m_equalGraph : naturalGraphRect(m_scales, m_view);
+}
+
+QRectF PlotCanvas::naturalGraphRect(const PlotScales& scales, const PlotRange& view) const
+{
     const QFontMetrics metrics = fontMetrics();
-    return graphRectFor(rect(), verticalTicks(m_view, m_scales.y, height(), metrics), m_scales.y,
-                        axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax),
-                        withinDecade(m_scales.x, m_view.xMin, m_view.xMax), metrics, font());
+    return graphRectFor(rect(), verticalTicks(view, scales.y, height(), metrics), scales.y,
+                        axisMultiplier(scales.y, view.yMin, view.yMax),
+                        withinDecade(scales.x, view.xMin, view.xMax), metrics, font());
+}
+
+void PlotCanvas::setEqualAxes(bool enabled)
+{
+    if (m_equalAxes == enabled)
+        return;
+    m_equalAxes = enabled;
+    retranslate();
+    const PlotRange oldView = m_view;
+    if (equalAxesActive() && !m_equalGraph)
+        applyView(m_scales, m_view);
+    // Save the preference even if the bounds did not change.
+    if (m_view == oldView)
+        emit viewChanged();
 }
 
 PlotRange PlotCanvas::range() const
@@ -516,7 +549,22 @@ bool PlotCanvas::setAxes(const PlotScales& scales, const PlotRange& range)
     const bool keptYMax = keep(sameY, range.yMax, current.yMax, m_view.yMax, view.yMax);
     if (!keptYMin || !keptYMax)
         PlotAxis::constrain(PlotAxis::limits(scales.y), view.yMin, view.yMax);
-    applyView(scales, view);
+    const bool changedX = !keptXMin || !keptXMax;
+    const bool changedY = !keptYMin || !keptYMax;
+    std::optional<Qt::Orientation> fixedAxis;
+    if (m_equalAxes && scales.canHaveEqualAxes()) {
+        // A scale change can supply new bounds by itself. Only bounds that
+        // differ from that conversion count as an explicit range edit.
+        const auto edited = [](PlotScale scale, bool sameScale, bool changed,
+                               const PlotAxis::Bounds& typed, const PlotAxis::Bounds& previous) {
+            return sameScale ? changed : !(typed == PlotAxis::boundsFor(scale, previous.minimum, previous.maximum));
+        };
+        const bool editedX = edited(scales.x, sameX, changedX, {range.xMin, range.xMax}, {current.xMin, current.xMax});
+        const bool editedY = edited(scales.y, sameY, changedY, {range.yMin, range.yMax}, {current.yMin, current.yMax});
+        if (editedX != editedY)
+            fixedAxis = editedX ? Qt::Horizontal : Qt::Vertical;
+    }
+    applyView(scales, view, fixedAxis);
     return true;
 }
 
@@ -554,7 +602,7 @@ QJsonObject PlotCanvas::viewState() const
     return state;
 }
 
-void PlotCanvas::restoreViewState(const QJsonObject& state)
+void PlotCanvas::restoreViewState(const QJsonObject& state, bool equalAxes)
 {
     const PlotScales scales{scaleFromJson(state.value(xScaleKey())), scaleFromJson(state.value(yScaleKey()))};
     const PlotRange range
@@ -563,25 +611,112 @@ void PlotCanvas::restoreViewState(const QJsonObject& state)
     // that do not suit their scales.
     const PlotAxis::Bounds x = PlotAxis::boundsFor(scales.x, range.xMin, range.xMax);
     const PlotAxis::Bounds y = PlotAxis::boundsFor(scales.y, range.yMin, range.yMax);
+    m_equalAxes = equalAxes;
+    m_equalGraph.reset();
+    m_resizeReference.reset();
     applyView(scales, PlotAxis::forward(scales, {x.minimum, x.maximum, y.minimum, y.maximum}));
+    retranslate();
 }
 
 void PlotCanvas::navigateTo(PlotRange view)
 {
+    if (!std::isfinite(view.width()) || !std::isfinite(view.height()) || view.width() <= 0 || view.height() <= 0)
+        return;
     PlotAxis::constrain(PlotAxis::limits(m_scales.x), view.xMin, view.xMax);
     PlotAxis::constrain(PlotAxis::limits(m_scales.y), view.yMin, view.yMax);
     applyView(m_scales, view);
 }
 
-void PlotCanvas::applyView(const PlotScales& scales, const PlotRange& view)
+void PlotCanvas::applyView(const PlotScales& scales, const PlotRange& view, std::optional<Qt::Orientation> fixedAxis)
 {
-    if (m_scales == scales && m_view == view)
+    const bool equalAxes = m_equalAxes && scales.canHaveEqualAxes();
+    if (scales == m_scales && view == m_view && (!equalAxes || m_equalGraph))
         return;
+    if (equalAxes && isVisible()) {
+        const auto& limits = PlotAxis::limits(scales.x);
+        applyEqualView(scales, view, [&](const QRectF& room) {
+            return PlotAxis::equalViewport(limits, view, room, fixedAxis);
+        });
+    } else {
+        setViewport(scales, view);
+    }
+}
 
+void PlotCanvas::applyEqualView(const PlotScales& scales, const PlotRange& view,
+                                const std::function<PlotAxis::Viewport(const QRectF&)>& layout, bool rememberScale)
+{
+    QRectF room = naturalGraphRect(scales, view);
+    PlotAxis::Viewport next = layout(room);
+    // Wider labels may need room after the bounds change. Keep the margins
+    // already reserved during this pass so a tick change cannot toggle them
+    // back and forth. Any labels still too wide can be elided or omitted.
+    constexpr int maxLayoutPasses = 4;
+    for (int pass = 0; pass < maxLayoutPasses && !next.graph.isEmpty() && !(next.view == view); ++pass) {
+        const QRectF adjusted = room.intersected(naturalGraphRect(scales, next.view));
+        if (adjusted == room || adjusted.isEmpty())
+            break;
+        room = adjusted;
+        next = layout(room);
+    }
+    if (next.graph.isEmpty())
+        setViewport(scales, rememberScale ? view : m_view, std::nullopt, rememberScale);
+    else
+        setViewport(scales, next.view, next.graph, rememberScale);
+}
+
+void PlotCanvas::setViewport(const PlotScales& scales, const PlotRange& view, std::optional<QRectF> graph,
+                             bool rememberScale)
+{
+    const bool boundsChanged = m_scales != scales || !(m_view == view);
+    const bool graphChanged = m_equalGraph != graph;
+    const bool wasEqual = equalAxesActive();
     m_scales = scales;
     m_view = view;
-    update();
-    emit viewChanged();
+    m_equalGraph = graph;
+    if (rememberScale) {
+        m_resizeReference = graph ? std::make_optional(ResizeReference{view, view.width() / graph->width()}) : std::nullopt;
+    }
+    if (equalAxesActive() != wasEqual)
+        retranslate();
+    if (boundsChanged || graphChanged)
+        update();
+    if (boundsChanged)
+        emit viewChanged();
+    else if (graphChanged)
+        emit graphSizeChanged();
+}
+
+void PlotCanvas::refreshGraphLayout()
+{
+    if (!isVisible()) {
+        m_equalGraph.reset();
+        return;
+    }
+    if (!equalAxesActive()) {
+        m_equalGraph.reset();
+        m_resizeReference.reset();
+        update();
+        emit graphSizeChanged();
+    } else if (m_resizeReference) {
+        const ResizeReference reference = *m_resizeReference;
+        const auto& limits = PlotAxis::limits(m_scales.x);
+        applyEqualView(m_scales, reference.view, [&](const QRectF& room) {
+            return PlotAxis::resizeEqualViewport(limits, reference.view, room, reference.unitsPerPixel);
+        }, false);
+    } else {
+        applyView(m_scales, m_view);
+    }
+}
+
+void PlotCanvas::resizeEvent(QResizeEvent*)
+{
+    refreshGraphLayout();
+}
+
+void PlotCanvas::showEvent(QShowEvent*)
+{
+    if (!m_equalGraph)
+        refreshGraphLayout();
 }
 
 void PlotCanvas::setCurves(QVector<Curve> curves, int focusedStyle)
@@ -603,8 +738,11 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     painter.fillRect(rect(), palette().base());
     const QFontMetrics metrics = fontMetrics();
     const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
-    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax),
-                                      withinDecade(m_scales.x, m_view.xMin, m_view.xMax), metrics, font());
+    const QRectF graph = m_equalGraph ? *m_equalGraph
+        : graphRectFor(rect(), yTicks, m_scales.y, axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax),
+                       withinDecade(m_scales.x, m_view.xMin, m_view.xMax), metrics, font());
+    if (graph.isEmpty())
+        return;
     const PlotTransform transform{m_view, graph};
     const auto xPixel = [&](double x) { return transform.x(x); };
     const auto yPixel = [&](double y) { return transform.y(y); };
@@ -773,8 +911,9 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels() const
 {
     const QFontMetrics metrics = fontMetrics();
     const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
-    const QRectF graph = graphRectFor(rect(), yTicks, m_scales.y, axisMultiplier(m_scales.y, m_view.yMin, m_view.yMax),
-                                      withinDecade(m_scales.x, m_view.xMin, m_view.xMax), metrics, font());
+    const QRectF graph = graphRect();
+    if (graph.isEmpty())
+        return {};
     return axisLabels(graph, horizontalTicks(m_view, m_scales.x, graph.width()), yTicks, metrics);
 }
 
@@ -858,10 +997,20 @@ QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels(const QRectF& graph, const Q
 void PlotCanvas::pan(const PlotRange& view, const QPointF& offset)
 {
     const QRectF graph = graphRect();
+    if (graph.isEmpty())
+        return;
     PlotRange next = view;
     PlotAxis::pan(PlotAxis::limits(m_scales.x), next.xMin, next.xMax, -view.width() * (offset.x() / graph.width()));
     PlotAxis::pan(PlotAxis::limits(m_scales.y), next.yMin, next.yMax, view.height() * (offset.y() / graph.height()));
-    applyView(m_scales, next);
+    if (next == m_view)
+        return;
+    if (equalAxesActive()) {
+        applyEqualView(m_scales, next, [&](const QRectF& room) {
+            return PlotAxis::Viewport{next, PlotAxis::graphForEqualSpans(next, room)};
+        });
+    } else {
+        applyView(m_scales, next);
+    }
 }
 
 void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
@@ -872,30 +1021,58 @@ void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
     // zooms in its transformed coordinates, so a logarithmic axis changes
     // how many decades it shows.
     const QRectF graph = graphRect();
-    const double xFraction = anchor
-        ? qBound(0.0, (anchor->x() - graph.left()) / graph.width(), 1.0) : 0.5;
-    const double yFraction = anchor
-        ? qBound(0.0, (graph.bottom() - anchor->y()) / graph.height(), 1.0) : 0.5;
+    if (graph.isEmpty())
+        return;
+    if (equalAxesActive()) {
+        if (!(modifiers & (Qt::ShiftModifier | Qt::AltModifier)))
+            zoomEqual(factor, anchor, graph);
+        return;
+    }
+    const QPointF fraction = fractionsAt(graph, anchor);
     PlotRange view = m_view;
     if (!(modifiers & Qt::ShiftModifier))
-        PlotAxis::zoom(PlotAxis::limits(m_scales.y), view.yMin, view.yMax, yFraction, factor);
+        PlotAxis::zoom(PlotAxis::limits(m_scales.y), view.yMin, view.yMax, fraction.y(), factor);
     if (!(modifiers & Qt::AltModifier)) {
-        const double value = view.xMin + view.width() * xFraction;
-        PlotAxis::zoom(PlotAxis::limits(m_scales.x), view.xMin, view.xMax, xFraction, factor);
+        const double value = view.xMin + view.width() * fraction.x();
+        PlotAxis::zoom(PlotAxis::limits(m_scales.x), view.xMin, view.xMax, fraction.x(), factor);
         if (anchor) {
             // The Y labels can change the graph width, so place X with the new graph.
-            const QFontMetrics metrics = fontMetrics();
-            const QRectF next
-                = graphRectFor(rect(), verticalTicks(view, m_scales.y, height(), metrics), m_scales.y,
-                               axisMultiplier(m_scales.y, view.yMin, view.yMax),
-                               withinDecade(m_scales.x, view.xMin, view.xMax), metrics, font());
-            const double nextFraction = qBound(0.0, (anchor->x() - next.left()) / next.width(), 1.0);
-            const double width = view.width();
-            view.xMin = value - width * nextFraction;
-            view.xMax = view.xMin + width;
+            const QRectF next = naturalGraphRect(m_scales, view);
+            if (!next.isEmpty()) {
+                const double width = view.width();
+                view.xMin = value - width * fractionsAt(next, anchor).x();
+                view.xMax = view.xMin + width;
+            }
         }
     }
     navigateTo(view);
+}
+
+void PlotCanvas::zoomEqual(double factor, std::optional<QPointF> anchor, const QRectF& graph)
+{
+    const auto& limits = PlotAxis::limits(m_scales.x);
+    factor = PlotAxis::equalZoomFactor(limits, m_view, factor);
+    if (factor == 1)
+        return;
+    const QPointF fraction = fractionsAt(graph, anchor);
+    const QPointF value(m_view.xMin + m_view.width() * fraction.x(), m_view.yMin + m_view.height() * fraction.y());
+    PlotRange zoomed = m_view;
+    PlotAxis::zoom(limits, zoomed.xMin, zoomed.xMax, fraction.x(), factor);
+    PlotAxis::zoom(limits, zoomed.yMin, zoomed.yMax, fraction.y(), factor);
+    PlotAxis::constrain(limits, zoomed.xMin, zoomed.xMax);
+    PlotAxis::constrain(limits, zoomed.yMin, zoomed.yMax);
+    applyEqualView(m_scales, zoomed, [&](const QRectF& room) {
+        const QRectF nextGraph = PlotAxis::graphForEqualSpans(zoomed, room);
+        if (!anchor || nextGraph.isEmpty())
+            return PlotAxis::Viewport{zoomed, nextGraph};
+        // Keep the original value under the pointer even if the labels
+        // moved the graph. The coordinate limits still apply.
+        const QPointF nextFraction = fractionsAt(nextGraph, anchor);
+        PlotRange view = zoomed;
+        PlotAxis::pan(limits, view.xMin, view.xMax, value.x() - view.xMin - view.width() * nextFraction.x());
+        PlotAxis::pan(limits, view.yMin, view.yMax, value.y() - view.yMin - view.height() * nextFraction.y());
+        return PlotAxis::Viewport{view, nextGraph};
+    });
 }
 
 void PlotCanvas::wheelEvent(QWheelEvent* event)

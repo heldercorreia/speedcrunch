@@ -91,6 +91,7 @@ QList<PlotTick> labeled(const QList<PlotTick>& ticks)
 } // namespace
 
 Q_DECLARE_METATYPE(PlotScale)
+Q_DECLARE_METATYPE(PlotRange)
 
 class TestPlotAxis : public QObject {
     Q_OBJECT
@@ -112,6 +113,12 @@ private slots:
     void scale_changes_keep_or_fit_bounds();
     void scale_changes_never_give_invalid_bounds();
     void equal_axes_need_the_same_scale();
+    void equal_viewports_expand_the_required_axis_data();
+    void equal_viewports_expand_the_required_axis();
+    void equal_viewports_keep_the_edited_axis();
+    void equal_viewports_preserve_the_scale_on_resize();
+    void equal_viewports_respect_limits();
+    void equal_viewports_reject_invalid_geometry();
     void linear_ticks_stay_as_before();
     void logarithmic_ticks_mark_each_decade_evenly();
     void logarithmic_ticks_add_minor_lines_where_there_is_room();
@@ -491,6 +498,93 @@ void TestPlotAxis::equal_axes_need_the_same_scale()
     QVERIFY(!(PlotScales{PlotScale::Linear, PlotScale::Log10}.canHaveEqualAxes()));
     QVERIFY(!(PlotScales{PlotScale::Log10, PlotScale::Linear}.canHaveEqualAxes()));
     QVERIFY(PlotScales{}.linear());
+}
+
+void TestPlotAxis::equal_viewports_expand_the_required_axis_data()
+{
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<PlotRange>("start");
+    QTest::addColumn<PlotRange>("expected");
+    QTest::addColumn<PlotScale>("scale");
+    QTest::newRow("wide") << QSize(800, 400) << PlotRange{} << PlotRange{-20, 20, -10, 10} << PlotScale::Linear;
+    QTest::newRow("tall") << QSize(400, 800) << PlotRange{} << PlotRange{-10, 10, -20, 20} << PlotScale::Linear;
+    QTest::newRow("square expands Y") << QSize(600, 600) << PlotRange{-10, 10, -5, 5} << PlotRange{} << PlotScale::Linear;
+    QTest::newRow("square expands X") << QSize(600, 600) << PlotRange{-5, 5, -10, 10} << PlotRange{} << PlotScale::Linear;
+    QTest::newRow("off center") << QSize(800, 400) << PlotRange{3, 13, -17, 3} << PlotRange{-12, 28, -17, 3}
+                               << PlotScale::Linear;
+    QTest::newRow("decades") << QSize(800, 400) << PlotRange{0, 2, 2, 6} << PlotRange{-3, 5, 2, 6} << PlotScale::Log10;
+}
+
+void TestPlotAxis::equal_viewports_expand_the_required_axis()
+{
+    QFETCH(QSize, size);
+    QFETCH(PlotRange, start);
+    QFETCH(PlotRange, expected);
+    QFETCH(PlotScale, scale);
+    const QRectF room(QPointF(19, 8), size);
+    const auto& limits = PlotAxis::limits(scale);
+    const auto viewport = PlotAxis::equalViewport(limits, start, room);
+    QVERIFY(viewport.view == expected);
+    QCOMPARE(viewport.graph, room);
+    QVERIFY(PlotAxis::equalViewport(limits, viewport.view, viewport.graph).view == expected);
+}
+
+void TestPlotAxis::equal_viewports_keep_the_edited_axis()
+{
+    const QRectF room(0, 0, 800, 400);
+    const PlotRange edited{20, 40, -4, 4};
+    auto result = PlotAxis::equalViewport(PlotAxis::linearLimits, edited, room, Qt::Horizontal);
+    QVERIFY((result.view == PlotRange{20, 40, -5, 5}));
+    QCOMPARE(result.graph, room);
+    result = PlotAxis::equalViewport(PlotAxis::linearLimits, edited, room, Qt::Vertical);
+    QVERIFY((result.view == PlotRange{22, 38, -4, 4}));
+    QCOMPARE(result.graph, room);
+}
+
+void TestPlotAxis::equal_viewports_preserve_the_scale_on_resize()
+{
+    const QRectF room(12, 8, 320, 640);
+    const PlotRange reference{-10, 30, -10, 10};
+    const auto result = PlotAxis::resizeEqualViewport(PlotAxis::linearLimits, reference, room, 0.05);
+    QVERIFY((result.view == PlotRange{2, 18, -16, 16}));
+    QCOMPARE(result.graph, room);
+}
+
+void TestPlotAxis::equal_viewports_respect_limits()
+{
+    const auto& linear = PlotAxis::linearLimits;
+    const QRectF wide(0, 0, 800, 400);
+    const auto capped = PlotAxis::equalViewport(linear, {84, 96, -10, 10}, wide);
+    QVERIFY((capped.view == PlotRange{80, 100, -10, 10}));
+    QCOMPARE(capped.graph, QRectF(200, 0, 400, 400));
+    const auto resized = PlotAxis::resizeEqualViewport(linear, capped.view, QRectF(0, 0, 800, 200), 0.05);
+    QVERIFY((resized.view == PlotRange{80, 100, -5, 5}));
+    QCOMPARE(resized.graph, QRectF(200, 0, 400, 200));
+
+    const auto& log = PlotAxis::logLimits;
+    const PlotRange decades{-6, 6, 97, 99};
+    const auto fixedY = PlotAxis::equalViewport(log, decades, QRectF(0, 0, 1, 1000), Qt::Vertical);
+    QVERIFY(std::abs(fixedY.view.width() - 0.01) < 1e-12);
+    QCOMPARE(fixedY.view.yMin, 97.0);
+    QCOMPARE(fixedY.view.yMax, 99.0);
+    QCOMPARE(fixedY.graph.width(), 1.0);
+    QVERIFY(std::abs(fixedY.graph.height() - 200) < 1e-12);
+    QCOMPARE(PlotAxis::equalZoomFactor(log, decades, infinity), 1.0);
+    QCOMPARE(PlotAxis::equalZoomFactor(log, decades, 0), 0.005);
+}
+
+void TestPlotAxis::equal_viewports_reject_invalid_geometry()
+{
+    const auto& limits = PlotAxis::linearLimits;
+    const PlotRange normal;
+    const QRectF room(0, 0, 800, 400);
+    QVERIFY(PlotAxis::equalViewport(limits, normal, {}).view == normal);
+    QVERIFY(PlotAxis::resizeEqualViewport(limits, normal, {}, 0.2).graph.isEmpty());
+    QVERIFY(PlotAxis::resizeEqualViewport(limits, normal, room, infinity).graph.isEmpty());
+    QVERIFY(PlotAxis::equalViewport(limits, {0, infinity, -10, 10}, room).graph.isEmpty());
+    QVERIFY(PlotAxis::equalViewport(limits, {10, -10, -10, 10}, room).graph.isEmpty());
+    QVERIFY(PlotAxis::equalViewport(limits, normal, QRectF(0, 0, infinity, 400)).graph.isEmpty());
+    QCOMPARE(PlotAxis::equalZoomFactor(limits, normal, undefined), 1.0);
 }
 
 void TestPlotAxis::linear_ticks_stay_as_before()

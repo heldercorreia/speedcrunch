@@ -4,8 +4,11 @@
 #ifndef GUI_PLOTAXIS_H
 #define GUI_PLOTAXIS_H
 
+#include <QRectF>
+
 #include <cmath>
 #include <limits>
+#include <optional>
 
 // How an axis of a plot places coordinates on the screen.
 //
@@ -158,6 +161,28 @@ PlotRange forward(const PlotScales& scales, const PlotRange& range);
 PlotRange inverse(const PlotScales& scales, const PlotRange& range);
 // The bounds of a new view on both axes, in original coordinates.
 PlotRange defaultRange(const PlotScales& scales);
+
+// A viewport in transformed coordinates and the rectangle that draws it.
+// The rectangle can be inset when the axis limits prevent using all the room.
+struct Viewport {
+    PlotRange view;
+    QRectF graph;
+};
+
+// Expands the view about its center to show equal steps on both axes. With a
+// fixed axis, keeps its bounds and matches the other axis to it instead.
+Viewport equalViewport(const Limits& limits, const PlotRange& view, const QRectF& room,
+                       std::optional<Qt::Orientation> fixedAxis = std::nullopt);
+
+// Keeps the reference center and scale as the drawable area changes.
+Viewport resizeEqualViewport(const Limits& limits, const PlotRange& reference, const QRectF& room,
+                             double unitsPerPixel);
+
+// Fits the existing spans at equal scale within the available area.
+QRectF graphForEqualSpans(const PlotRange& view, const QRectF& room);
+
+// Limits a proportional zoom to a single factor that suits both axes.
+double equalZoomFactor(const Limits& limits, const PlotRange& view, double factor);
 
 }
 

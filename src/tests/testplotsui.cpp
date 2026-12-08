@@ -54,6 +54,25 @@ QPointF plotPixel(PlotCanvas* canvas, double x, double y)
             graph.bottom() - (PlotAxis::forward(scales.y, y) - view.yMin) / view.height() * graph.height()};
 }
 
+QPointF plotCenter(const PlotRange& view)
+{
+    return {view.xMin + view.width() / 2, view.yMin + view.height() / 2};
+}
+
+bool hasEqualAxes(const PlotCanvas& canvas)
+{
+    const QRectF graph = canvas.graphRect();
+    const PlotRange view = canvas.view();
+    return !graph.isEmpty() && std::abs((graph.width() / view.width()) / (graph.height() / view.height()) - 1) < 1e-10;
+}
+
+void scrollPlot(PlotCanvas* canvas, const QPointF& point, int amount, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+{
+    QWheelEvent event(point, canvas->mapToGlobal(point), {}, {0, amount}, Qt::NoButton, modifiers,
+                      Qt::NoScrollPhase, false);
+    QApplication::sendEvent(canvas, &event);
+}
+
 bool plotHasCurveAt(PlotCanvas* canvas, double y)
 {
     const QRectF graph = canvas->graphRect();
@@ -204,6 +223,20 @@ QJsonObject plotView(double xMin, double xMax, double yMin, double yMax, const P
     return view;
 }
 
+QJsonObject independentPlotView(double xMin, double xMax, double yMin, double yMax, const PlotScales& scales = {})
+{
+    auto view = plotView(xMin, xMax, yMin, yMax, scales);
+    view.insert(QStringLiteral("equalAxes"), false);
+    return view;
+}
+
+void useIndependentAxes(QWidget& widget)
+{
+    auto* equal = widget.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(equal);
+    equal->setChecked(false);
+}
+
 // The share of points along a path where the pixel has the color. The path
 // gives points in original coordinates for t from 0 to 1.
 // A pixel across the path from the point counts too, so that a line at a
@@ -322,6 +355,16 @@ private slots:
     void plots_tooltip_uses_tooltip_appearance();
     void plots_limit_navigation();
     void plots_keyboard_zoom_keeps_center();
+    void plots_toggle_equal_axes();
+    void plots_navigate_equal_axes();
+    void plots_resize_equal_axes();
+    void plots_edit_one_equal_axis();
+    void plots_fit_and_reset_equal_axes();
+    void plots_suspend_equal_axes_for_mixed_scales();
+    void plots_keep_equal_axes_after_relaunch_data();
+    void plots_keep_equal_axes_after_relaunch();
+    void plots_render_equal_axis_geometry_data();
+    void plots_render_equal_axis_geometry();
     void plots_clear_highlight_when_expression_loses_focus();
     void plots_support_requested_functions();
     void plots_complete_supported_functions_only();
@@ -568,6 +611,8 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     auto* rangeButton = window.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
     QVERIFY(canvas);
     QVERIFY(rangeButton);
+    useIndependentAxes(window);
+    canvas->resetView();
 
     QTimer::singleShot(0, &window, [&]() {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -750,7 +795,7 @@ void TestPlotsUi::plots_keep_poles_stable_when_panning()
     plots.restoreState(QJsonArray{QJsonObject{
         {QStringLiteral("expression"), QStringLiteral("sin(sin(sin(x)))^(cos pi)")},
         {QStringLiteral("visible"), true}
-    }}, {});
+    }}, independentPlotView(-10, 10, -10, 10));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -995,7 +1040,7 @@ void TestPlotsUi::plots_draw_equations_without_false_lines()
     PlotsWidget plots(nullptr);
     plots.resize(690, 640);
     // F changes sign at the poles of tan without a zero there.
-    plots.restoreState(plotRows({QStringLiteral("tan(x) - y = 0")}), plotView(-1, 4, -10, 10));
+    plots.restoreState(plotRows({QStringLiteral("tan(x) - y = 0")}), independentPlotView(-1, 4, -10, 10));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -1229,7 +1274,7 @@ void TestPlotsUi::plots_note_when_equations_show_less_detail()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(690, 640);
-    plots.restoreState(plotRows({QStringLiteral("sin(x) + sin(y) = 0")}), plotView(-100, 100, -100, 100));
+    plots.restoreState(plotRows({QStringLiteral("sin(x) + sin(y) = 0")}), independentPlotView(-100, 100, -100, 100));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -1426,7 +1471,7 @@ void TestPlotsUi::plots_fill_inequality_chains()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(690, 640);
-    plots.restoreState(plotRows({QStringLiteral("-1 < x <= 1")}), plotView(-4, 4, -4, 4));
+    plots.restoreState(plotRows({QStringLiteral("-1 < x <= 1")}), independentPlotView(-4, 4, -4, 4));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -1686,7 +1731,7 @@ void TestPlotsUi::plots_draw_solution_sets_of_any_kind()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(690, 640);
-    plots.restoreState(plotRows({QStringLiteral("x - x = 0 and x^2 + y^2 < 4")}), plotView(-6, 6, -6, 6));
+    plots.restoreState(plotRows({QStringLiteral("x - x = 0 and x^2 + y^2 < 4")}), independentPlotView(-6, 6, -6, 6));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -1812,7 +1857,7 @@ void TestPlotsUi::plots_draw_several_inequality_chains()
                                 {QStringLiteral("color"), blue.name()},
                                 {QStringLiteral("fillOpacity"), 0.2},
                                 {QStringLiteral("lineWidth"), 4.0}}};
-    plots.restoreState(rows, plotView(-4, 4, -4, 4));
+    plots.restoreState(rows, independentPlotView(-4, 4, -4, 4));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -1863,7 +1908,7 @@ void TestPlotsUi::plots_keep_the_domain_of_identical_sides()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(690, 640);
-    plots.restoreState(plotRows({QStringLiteral("sqrt(x) <= sqrt(x)")}), plotView(-3, 5, -4, 4));
+    plots.restoreState(plotRows({QStringLiteral("sqrt(x) <= sqrt(x)")}), independentPlotView(-3, 5, -4, 4));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -2438,17 +2483,18 @@ void TestPlotsUi::plots_accept_keyboard_on_focus()
     QTRY_VERIFY(editor->hasFocus());
     QTest::keyClick(editor, Qt::Key_F6);
     QTRY_VERIFY(canvas->hasFocus());
+    const PlotRange initial = canvas->view();
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Right);
-    QCOMPARE(canvas->range().xMin, -8.0);
+    QCOMPARE(canvas->view().xMin, initial.xMin + initial.width() / 10);
 
     editor->setFocus();
     QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, canvas->graphRect().center().toPoint());
     QTest::qWait(70);
     QVERIFY(canvas->hasFocus());
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Plus);
-    QCOMPARE(canvas->range().width(), 16.0);
+    QCOMPARE(canvas->view().width(), initial.width() * 0.8);
     QTest::keyClick(QApplication::focusWidget(), Qt::Key_Minus);
-    QCOMPARE(canvas->range().width(), 20.0);
+    QCOMPARE(canvas->view().width(), initial.width());
 }
 
 void TestPlotsUi::plots_tooltip_uses_tooltip_appearance()
@@ -2579,6 +2625,371 @@ void TestPlotsUi::plots_limit_navigation()
     canvas.setRange({});
     scroll(-4800, Qt::NoModifier);
     QCOMPARE(canvas.range().yMax, 100.0);
+}
+
+void TestPlotsUi::plots_toggle_equal_axes()
+{
+    Evaluator evaluator;
+    PlotsWidget plots(nullptr);
+    plots.resize(760, 450);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(canvas && equal && equal->isEnabled() && equal->isChecked());
+    QVERIFY(hasEqualAxes(*canvas));
+
+    const PlotRange before = canvas->view();
+    const QRectF graphBefore = canvas->graphRect();
+    equal->click();
+    QVERIFY(!equal->isChecked());
+    QVERIFY(canvas->view() == before);
+    QCOMPARE(canvas->graphRect(), graphBefore);
+    const PlotRange independent{4, 20, -14, 6};
+    canvas->setRange(independent);
+    QVERIFY(canvas->view() == independent);
+    QVERIFY(!hasEqualAxes(*canvas));
+
+    QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
+    equal->click();
+    QCOMPARE(changes.size(), 1);
+    QVERIFY(hasEqualAxes(*canvas));
+    const PlotRange expanded = canvas->view();
+    QVERIFY(expanded.xMin <= independent.xMin && expanded.xMax >= independent.xMax);
+    QVERIFY(expanded.yMin <= independent.yMin && expanded.yMax >= independent.yMax);
+    QVERIFY((plotCenter(expanded) - plotCenter(independent)).manhattanLength() < 1e-12);
+    equal->click();
+    equal->click();
+    QVERIFY(canvas->view() == expanded);
+    QVERIFY(hasEqualAxes(*canvas));
+}
+
+void TestPlotsUi::plots_navigate_equal_axes()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(680, 380);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    canvas.setRange({-5, 15, 70, 90});
+    canvas.setEqualAxes(true);
+    const PlotRange before = canvas.view();
+    const QRectF graph = canvas.graphRect();
+    QVERIFY(hasEqualAxes(canvas));
+
+    for (Qt::KeyboardModifier modifier : {Qt::ShiftModifier, Qt::AltModifier})
+        scrollPlot(&canvas, graph.center(), 120, modifier);
+    scrollPlot(&canvas, {graph.center().x(), graph.bottom() + 2}, 120);
+    scrollPlot(&canvas, {graph.left() - 2, graph.center().y()}, 120);
+    QVERIFY(canvas.view() == before);
+
+    const QPointF coordinate(9, 86);
+    const QPointF anchor = plotPixel(&canvas, coordinate.x(), coordinate.y());
+    scrollPlot(&canvas, anchor, 120);
+    QVERIFY(hasEqualAxes(canvas));
+    QVERIFY((plotPixel(&canvas, coordinate.x(), coordinate.y()) - anchor).manhattanLength() < 1e-8);
+    QVERIFY(std::abs(canvas.view().width() / before.width() - 0.8) < 1e-12);
+    QVERIFY(std::abs(canvas.view().height() / before.height() - 0.8) < 1e-12);
+
+    const QPointF center = plotCenter(canvas.view());
+    QTest::keyClick(&canvas, Qt::Key_Plus);
+    QVERIFY((plotCenter(canvas.view()) - center).manhattanLength() < 1e-10);
+    QVERIFY(hasEqualAxes(canvas));
+    const PlotRange zoomed = canvas.view();
+    QTest::keyClick(&canvas, Qt::Key_Right);
+    QVERIFY(plotCenter(canvas.view()).x() > center.x());
+    const QPoint dragPoint = canvas.graphRect().center().toPoint();
+    QTest::mousePress(&canvas, Qt::LeftButton, Qt::NoModifier, dragPoint);
+    QTest::mouseMove(&canvas, dragPoint + QPoint(14, 11));
+    QTest::mouseRelease(&canvas, Qt::LeftButton, Qt::NoModifier, dragPoint + QPoint(14, 11));
+    QVERIFY(plotCenter(canvas.view()).y() > center.y());
+    QVERIFY(std::abs(canvas.view().width() - zoomed.width()) < 1e-12);
+    QVERIFY(std::abs(canvas.view().height() - zoomed.height()) < 1e-12);
+    QVERIFY(hasEqualAxes(canvas));
+
+    scrollPlot(&canvas, canvas.graphRect().center(), 120000);
+    const auto minimum = canvas.view();
+    QVERIFY(std::abs(qMin(minimum.width(), minimum.height()) - PlotAxis::linearLimits.minimumSpan) < 1e-12);
+    QTest::keyClick(&canvas, Qt::Key_Plus);
+    QVERIFY(canvas.view() == minimum);
+    QVERIFY(hasEqualAxes(canvas));
+    scrollPlot(&canvas, canvas.graphRect().center(), -120000);
+    const auto maximum = canvas.view();
+    QCOMPARE(qMax(maximum.width(), maximum.height()), PlotAxis::linearLimits.maximumSpan);
+    QTest::keyClick(&canvas, Qt::Key_Minus);
+    QVERIFY(canvas.view() == maximum);
+    QVERIFY(hasEqualAxes(canvas));
+}
+
+void TestPlotsUi::plots_resize_equal_axes()
+{
+    QWidget host;
+    host.resize(800, 700);
+    PlotCanvas canvas(&host);
+    canvas.resize(720, 400);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    canvas.setRange({2, 14, -9, 3});
+    canvas.setEqualAxes(true);
+    const QPointF center = plotCenter(canvas.view());
+    const double unitsPerPixel = canvas.view().width() / canvas.graphRect().width();
+    const auto checkViewport = [&]() {
+        QVERIFY(hasEqualAxes(canvas));
+        QVERIFY((plotCenter(canvas.view()) - center).manhattanLength() < 1e-10);
+        QVERIFY(std::abs(canvas.view().width() - canvas.graphRect().width() * unitsPerPixel) < 1e-10);
+        QVERIFY(std::abs(canvas.view().height() - canvas.graphRect().height() * unitsPerPixel) < 1e-10);
+    };
+    checkViewport();
+    canvas.resize(430, 620);
+    checkViewport();
+    const PlotRange tall = canvas.view();
+    for (int i = 0; i < 20; ++i) {
+        canvas.resize(760, 380);
+        checkViewport();
+        canvas.resize(430, 620);
+        QVERIFY(canvas.view() == tall);
+    }
+
+    const QRectF beforeFont = canvas.graphRect();
+    QFont font = canvas.font();
+    font.setPixelSize(canvas.fontMetrics().height() * 2);
+    canvas.setFont(font);
+    QVERIFY(canvas.graphRect().size() != beforeFont.size());
+    checkViewport();
+
+    const PlotRange beforeEmpty = canvas.view();
+    canvas.setMinimumSize(0, 0);
+    canvas.resize(10, 10);
+    QVERIFY(canvas.graphRect().isEmpty());
+    QTest::keyClick(&canvas, Qt::Key_Plus);
+    QVERIFY(canvas.view() == beforeEmpty);
+    canvas.resize(430, 620);
+    QVERIFY(canvas.view() == beforeEmpty);
+    checkViewport();
+}
+
+void TestPlotsUi::plots_edit_one_equal_axis()
+{
+    Evaluator evaluator;
+    PlotsWidget plots(nullptr);
+    plots.resize(750, 480);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
+    QVERIFY(canvas && axes);
+    canvas->setRange({-6, 14, -2, 18});
+    const auto editBounds = [&](const QList<std::pair<const char*, double>>& edits) {
+        QTimer::singleShot(0, &plots, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog]() { if (dialog->isVisible()) dialog->reject(); });
+            auto* buttons = dialog->findChild<QDialogButtonBox*>();
+            QVERIFY(buttons);
+            for (const auto& [name, value] : edits) {
+                auto* field = dialog->findChild<QDoubleSpinBox*>(QLatin1String(name));
+                QVERIFY(field);
+                field->setValue(value);
+            }
+            buttons->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(dialog->result(), int(QDialog::Accepted));
+        });
+        axes->click();
+    };
+    const double yCenter = plotCenter(canvas->view()).y();
+    editBounds({{"plotXMin", 2}, {"plotXMax", 10}});
+    QCOMPARE(canvas->view().xMin, 2.0);
+    QCOMPARE(canvas->view().xMax, 10.0);
+    QCOMPARE(plotCenter(canvas->view()).y(), yCenter);
+    QVERIFY(hasEqualAxes(*canvas));
+
+    editBounds({{"plotYMin", -15}, {"plotYMax", 5}});
+    QCOMPARE(canvas->view().yMin, -15.0);
+    QCOMPARE(canvas->view().yMax, 5.0);
+    QCOMPARE(plotCenter(canvas->view()).x(), 6.0);
+    QVERIFY(hasEqualAxes(*canvas));
+
+    editBounds({{"plotXMin", -10}, {"plotXMax", 10}, {"plotYMin", -10}, {"plotYMax", 10}});
+    const PlotRange edited = canvas->view();
+    QVERIFY(edited.xMin <= -10 && edited.xMax >= 10 && edited.yMin <= -10 && edited.yMax >= 10);
+    QVERIFY(hasEqualAxes(*canvas));
+    editBounds({});
+    QVERIFY(canvas->view() == edited);
+    const PlotRange beforeInvalid = canvas->view();
+    canvas->setRange({0, std::numeric_limits<double>::infinity(), -5, 5});
+    QVERIFY(canvas->view() == beforeInvalid);
+}
+
+void TestPlotsUi::plots_fit_and_reset_equal_axes()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(740, 410);
+    plots.restoreState(plotRows({QStringLiteral("(x-3)^2+(y+2)^2=25")}), plotView(-8, 8, -8, 8));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    auto* reset = plots.findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(canvas && equal && reset && fit);
+    QTRY_VERIFY(fit->isEnabled());
+    QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QCOMPARE(changes.size(), 1);
+    const auto fitted = canvas->view();
+    QVERIFY(fitted.xMin < -2.4 && fitted.xMax > 8.4);
+    QVERIFY(fitted.yMin < -7.4 && fitted.yMax > 3.4);
+    QVERIFY(hasEqualAxes(*canvas));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 8, -2));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 3, -7));
+
+    reset->click();
+    QVERIFY(equal->isChecked() && hasEqualAxes(*canvas));
+    const auto full = canvas->view();
+    QVERIFY(full.xMin <= -10 && full.xMax >= 10 && full.yMin <= -10 && full.yMax >= 10);
+    QVERIFY(plotCenter(full).manhattanLength() < 1e-12);
+    equal->click();
+    reset->click();
+    QVERIFY(!equal->isChecked());
+    QVERIFY(canvas->view() == PlotRange{});
+}
+
+void TestPlotsUi::plots_suspend_equal_axes_for_mixed_scales()
+{
+    Evaluator evaluator;
+    PlotsWidget plots(nullptr);
+    plots.resize(740, 420);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(canvas && equal);
+    const PlotScales logarithmic{PlotScale::Log10, PlotScale::Log10};
+    for (const PlotScales mixed : {PlotScales{PlotScale::Linear, PlotScale::Log10},
+                                   PlotScales{PlotScale::Log10, PlotScale::Linear}}) {
+        canvas->setScales(mixed);
+        QVERIFY(!equal->isEnabled() && equal->isChecked());
+        const auto before = canvas->view();
+        scrollPlot(canvas, canvas->graphRect().center(), 120, Qt::ShiftModifier);
+        QVERIFY(canvas->view().width() < before.width());
+        QCOMPARE(canvas->view().yMin, before.yMin);
+        QCOMPARE(canvas->view().yMax, before.yMax);
+        canvas->setScales(logarithmic);
+        QVERIFY(equal->isEnabled() && equal->isChecked() && hasEqualAxes(*canvas));
+        canvas->resetView();
+        QVERIFY(equal->isChecked() && hasEqualAxes(*canvas));
+        const QPointF a = plotPixel(canvas, 0.1, 0.1);
+        const QPointF b = plotPixel(canvas, 1, 1);
+        QVERIFY(std::abs((b.x() - a.x()) - (a.y() - b.y())) < 1e-10);
+        const PlotRange reset = canvas->view();
+        scrollPlot(canvas, a, 120);
+        QVERIFY((plotPixel(canvas, 0.1, 0.1) - a).manhattanLength() < 1e-8);
+        QCOMPARE(canvas->view().width(), reset.width() * 0.8);
+        QCOMPARE(canvas->view().height(), reset.height() * 0.8);
+        QVERIFY(hasEqualAxes(*canvas));
+    }
+}
+
+void TestPlotsUi::plots_keep_equal_axes_after_relaunch_data()
+{
+    QTest::addColumn<bool>("checked");
+    QTest::newRow("off") << false;
+    QTest::newRow("on") << true;
+}
+
+void TestPlotsUi::plots_keep_equal_axes_after_relaunch()
+{
+    QFETCH(bool, checked);
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const auto showPlots = [](MainWindow& window) {
+        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
+    };
+    {
+        MainWindow window(false);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(showPlots(window));
+        auto* equal = window.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+        auto* canvas = window.findChild<PlotCanvas*>();
+        QVERIFY(canvas && equal && equal->isChecked());
+        equal->click();
+        if (checked)
+            equal->click();
+        canvas->setScales({PlotScale::Log10, PlotScale::Linear});
+        window.persistSessionAndSettingsForShutdown();
+    }
+    guard.settings->load();
+    MainWindow restored;
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(showPlots(restored));
+    QTRY_VERIFY(restored.findChild<PlotCanvas*>());
+    auto* canvas = restored.findChild<PlotCanvas*>();
+    auto* equal = restored.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(equal);
+    QTRY_VERIFY(!equal->isEnabled());
+    QCOMPARE(equal->isChecked(), checked);
+    canvas->setScales({});
+    QVERIFY(equal->isEnabled());
+    QCOMPARE(equal->isChecked(), checked);
+    if (checked) {
+        QTRY_VERIFY(hasEqualAxes(*canvas));
+    } else {
+        canvas->resetView();
+        QVERIFY(canvas->view() == PlotRange{});
+    }
+}
+
+void TestPlotsUi::plots_render_equal_axis_geometry_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QList<QPointF>>("edge");
+    QTest::addColumn<QList<QPointF>>("region");
+    const auto add = [](const char* name, const char* expression, const QList<QPointF>& edge,
+                        const QList<QPointF>& region = {}) {
+        QTest::newRow(name) << QString::fromLatin1(expression) << edge << region;
+    };
+    add("circle", "x^2 + y^2 = 25", {{5, 0}, {-5, 0}, {0, 5}, {0, -5}, {3, 4}});
+    add("diamond", "abs(x) + abs(y) = 5", {{5, 0}, {-5, 0}, {0, 5}, {0, -5}, {3, 2}});
+    add("disk", "x^2 + y^2 <= 25", {{5, 0}, {0, 5}}, {{1, 1}, {5, 5}});
+    add("rising line", "y = x", {{-4, -4}, {0, 0}, {4, 4}});
+    add("falling line", "y = -x", {{-4, 4}, {0, 0}, {4, -4}});
+    add("semicircle", "y = sqrt(25 - x^2)", {{-4, 3}, {0, 5}, {4, 3}});
+    add("chain", "sin(x) <= cos(y) < x + y", {}, {{2.4, 0.2}, {-3, 0.2}});
+}
+
+void TestPlotsUi::plots_render_equal_axis_geometry()
+{
+    QFETCH(QString, expression);
+    QFETCH(QList<QPointF>, edge);
+    QFETCH(QList<QPointF>, region);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(760, 440);
+    plots.restoreState(plotRows({expression}), plotView(-8, 8, -8, 8));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas && hasEqualAxes(*canvas));
+    const auto geometryDrawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        for (const QPointF& point : edge) {
+            if (!plotImageHasCurveNear(canvas, image, point.x(), point.y()))
+                return false;
+        }
+        return region.isEmpty() || (plotImageFillAt(canvas, image, region[0].x(), region[0].y()) > 0.7
+                                    && plotImageFillAt(canvas, image, region[1].x(), region[1].y()) < 0.2);
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(geometryDrawn(), 10000);
 }
 
 void TestPlotsUi::plots_clear_highlight_when_expression_loses_focus()
@@ -2947,6 +3358,7 @@ void TestPlotsUi::plots_restore_hidden_expressions_after_relaunch()
         auto* grid = dock->findChild<QComboBox*>(QStringLiteral("plotGrid"));
         auto* canvas = dock->findChild<PlotCanvas*>();
         QVERIFY(expression && visible && grid && canvas);
+        useIndependentAxes(*dock);
         canvas->setRange({-95, 85, -40, 35});
         QTest::keyClick(canvas, Qt::Key_Plus);
         expression->setText(QStringLiteral("sin(x)"));
@@ -3209,7 +3621,7 @@ void TestPlotsUi::fit_curves_on_linear_axes()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(600, 500);
-    plots.restoreState(plotRows({expression}), plotView(start.at(0), start.at(1), start.at(2), start.at(3)));
+    plots.restoreState(plotRows({expression}), independentPlotView(start.at(0), start.at(1), start.at(2), start.at(3)));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -3284,7 +3696,7 @@ void TestPlotsUi::fit_curves_on_logarithmic_axes()
     // Both layouts need to leave room for the chart and its controls.
     const QSize size = logX ? QSize(330, 620) : QSize(740, 330);
     plots.resize(size);
-    plots.restoreState(plotRows({expression}), plotView(xMin, xMax, logY ? 0.01 : -10, logY ? 100 : 10, scales));
+    plots.restoreState(plotRows({expression}), independentPlotView(xMin, xMax, logY ? 0.01 : -10, logY ? 100 : 10, scales));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -3322,7 +3734,7 @@ void TestPlotsUi::fit_curves_combines_only_enabled_valid_rows()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(620, 560);
-    const QJsonObject view = plotView(-8, 8, -8, 8);
+    const QJsonObject view = independentPlotView(-8, 8, -8, 8);
     QJsonArray rows = plotRows({QStringLiteral("otherName + x"), QStringLiteral("x * / 2"),
                                QStringLiteral("sin(x;2)"), QStringLiteral("y = 40")});
     QJsonObject disabled = rows.last().toObject();
@@ -3378,7 +3790,7 @@ void TestPlotsUi::fit_curves_can_be_cancelled()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(620, 560);
-    plots.restoreState(plotRows({QStringLiteral("sin(13*x)+sin(17*y)=1/3")}), plotView(-3, 4, -5, 6));
+    plots.restoreState(plotRows({QStringLiteral("sin(13*x)+sin(17*y)=1/3")}), independentPlotView(-3, 4, -5, 6));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -3585,8 +3997,8 @@ void TestPlotsUi::plots_draw_relations_on_logarithmic_axes()
 
     for (const Case& test : cases) {
         const char* name = qPrintable(test.expression);
-        plots.restoreState(plotRows({test.expression}),
-                           plotView(test.range.xMin, test.range.xMax, test.range.yMin, test.range.yMax, test.scales));
+        plots.restoreState(plotRows({test.expression}), independentPlotView(test.range.xMin, test.range.xMax,
+                                                                           test.range.yMin, test.range.yMax, test.scales));
         QVERIFY2(canvas->scales() == test.scales, name);
         QString problem;
         const auto matches = [&](const QImage& image) {
@@ -3854,6 +4266,8 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
             reset = button;
     }
     QVERIFY(reset);
+    useIndependentAxes(plots);
+    reset->click();
 
     const auto withDialog = [&](const std::function<void(QDialog*)>& actions) {
         QTimer::singleShot(0, &plots, [&]() {
@@ -3953,7 +4367,7 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
     });
     QVERIFY(canvas->scales() == PlotScales{});
     QVERIFY(canvas->range() == PlotRange{});
-    QVERIFY(plots.viewState().isEmpty());
+    QVERIFY(!plots.viewState().contains(QStringLiteral("range")));
 }
 
 void TestPlotsUi::plots_keep_axis_scales_after_relaunch()
@@ -4069,6 +4483,7 @@ void TestPlotsUi::plots_keep_the_view_when_axes_are_accepted_unchanged()
     auto* canvas = plots.findChild<PlotCanvas*>();
     auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
     QVERIFY(canvas && axes);
+    useIndependentAxes(plots);
     const auto scroll = [canvas](int amount, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
         // Off center, so that the bounds are not round numbers.
         const QPointF position = canvas->graphRect().topLeft() + QPointF(83.37, 61.21);
