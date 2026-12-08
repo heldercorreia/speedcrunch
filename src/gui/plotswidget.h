@@ -20,6 +20,7 @@
 #include <optional>
 
 class Evaluator;
+class PlotFit;
 class QCheckBox;
 class QComboBox;
 class QGroupBox;
@@ -71,6 +72,7 @@ private:
         // A function value above zero too small for a double, which y gives
         // as zero. A logarithmic Y axis places it far below its view.
         bool belowDoubleRange = false;
+        bool invalidExpression = false;
     };
 
     struct Row {
@@ -110,6 +112,8 @@ private:
         QHash<ImplicitPlotSampler::Point, CachedSample> pointCache;
         // Evaluation time of the rough pass, which the full pass continues.
         qint64 roughTimeNs = 0;
+        // A missing value means the edited row has not been evaluated yet.
+        std::optional<bool> fitEligible;
     };
 
     void addExpression(bool focus, const QString& text = {}, bool enabled = true);
@@ -128,6 +132,10 @@ private:
     void configureRow(Row& row);
     void fitExpressionList();
     void showAxisRangeDialog();
+    void startFit();
+    void fitNextBatch();
+    void invalidateFit();
+    void updateFitAction();
     void scheduleSampling(int delayMs = 40);
     void clearSampleCaches();
     bool samplingPending() const;
@@ -189,6 +197,7 @@ private:
     QVBoxLayout* m_rowsLayout;
     QWidget* m_dropIndicator;
     QPushButton* m_add;
+    QPushButton* m_fitCurves;
     QPushButton* m_reset;
     QPushButton* m_axisRange;
     QLabel* m_gridLabel;
@@ -203,6 +212,13 @@ private:
     QTimer m_dragScrollTimer;
     int m_nextStyle = 0;
     int m_selectedStyle = -1;
+    std::unique_ptr<PlotFit> m_fit;
+    QTimer m_fitTimer;
+    QVector<qsizetype> m_fitRows;
+    qsizetype m_fitRow = 0;
+    bool m_fitRowStarted = false;
+    bool m_viewFitted = false;
+    bool m_applyingFit = false;
     QTimer m_samplingTimer;
     qsizetype m_rowIndex = 0;
     quint32 m_samplingPass = 0;
@@ -247,6 +263,7 @@ private:
     // can only for values above zero.
     bool m_hasShownValue = false;
     bool m_samplingRow = false;
+    bool m_functionUsesX = false;
 };
 
 #endif

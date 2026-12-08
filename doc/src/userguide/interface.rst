@@ -489,6 +489,9 @@ To move around the chart:
 * Use :guilabel:`Reset View` to return each axis to its default range: −10
   through 10 on a linear axis, and 0.01 through 100 on a logarithmic one.
   The scales stay as they are.
+* Use :guilabel:`Fit Curves` next to :guilabel:`Add Expression` to fit the
+  enabled expressions. The view adds 5% space on each side where the axis
+  limits allow it. See :ref:`plot-fit-curves`.
 * Use :guilabel:`Grid` to choose the grid behind the curves:
   :guilabel:`None` (the default) or :guilabel:`Cartesian`, which draws lines
   at the axis labels. On a logarithmic axis, it also draws a line at each
@@ -527,6 +530,37 @@ complete.
 Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the function rows.
+
+.. _plot-fit-curves:
+
+Fit Curves
+~~~~~~~~~~
+
+:guilabel:`Fit Curves` finds a view based on the enabled expressions.
+:guilabel:`Reset View` returns each axis to its default range. Both keep
+the current axis scales.
+
+* A function with a detected finite domain can fit both axes. Most other
+  functions keep the current X range and fit Y. For simple periodic
+  functions such as ``sin(x)``, Plots tries to show one or two full periods
+  near zero in the current angle unit. Near a pole, it may leave extreme
+  values outside the view so the rest of the curve is easier to see.
+* For equations and inequalities, Plots checks several ranges, including
+  beyond the current view. It fits the closed curves and regions it finds,
+  including separate parts. If a curve keeps going, the view shows a
+  section of it. For an open region such as ``x^2+y^2>4``, the view fits its
+  boundary. If the search finds no useful bounds, the view stays as it is.
+* On a logarithmic axis, only values above zero count. The extra space
+  is measured in powers of ten. For example, a fitted range that spans
+  two decades gets one tenth of a decade on each side, where limits allow.
+  When more than 12 decades are needed, the axis can show only part of
+  that range. The fit favors the upper end unless the current range has
+  to be kept for another curve.
+
+The search uses a limited number of samples. It can miss small, distant,
+or fast-changing parts. A fit shows the parts the search found, and other
+solutions may exist. Changing an expression or moving the view stops a fit
+in progress.
 
 .. _plot-log-axes:
 

@@ -1,0 +1,995 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "gui/plotfit.h"
+
+#include "core/evaluator.h"
+#include "core/mathdsl.h"
+#include "gui/plotequation.h"
+#include "gui/plotlogicsampler.h"
+#include "math/hmath.h"
+
+#include <QHash>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <utility>
+
+namespace {
+
+constexpr double infinity = std::numeric_limits<double>::infinity();
+constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
+constexpr double padding = 0.05;
+constexpr int functionIntervals = 192;
+constexpr double searchPixels = 128;
+constexpr double searchCell = 3;
+constexpr qsizetype maxComparisons = 12;
+constexpr qsizetype maxCurveSamples = 2600;
+constexpr qsizetype maxPlaneSamples = 2200;
+constexpr qsizetype maxTurningPoints = 8;
+constexpr int turningPointSteps = 12;
+// Count operand evaluations as well as samples. Cache hits count too, so
+// the same fit visits the same points with or without a warm render cache.
+constexpr qsizetype maxEvaluations = 72000;
+constexpr qsizetype maxRowEvaluations = 24000;
+constexpr int sampleDeadlineMs = 12;
+
+struct Extent {
+    double low = infinity;
+    double high = -infinity;
+
+    bool found() const { return low <= high; }
+    double span() const { return high - low; }
+
+    void add(double value)
+    {
+        if (std::isfinite(value)) {
+            low = std::min(low, value);
+            high = std::max(high, value);
+        }
+    }
+
+    void unite(const Extent& other)
+    {
+        if (other.found()) {
+            add(other.low);
+            add(other.high);
+        }
+    }
+
+    Extent within(double minimum, double maximum) const
+    {
+        return {std::max(low, minimum), std::min(high, maximum)};
+    }
+};
+
+struct Bounds {
+    Extent x;
+    Extent y;
+    bool found() const { return x.found() && y.found(); }
+};
+
+Extent padded(Extent extent, PlotScale scale, double fraction)
+{
+    const auto& limits = PlotAxis::limits(scale);
+    extent = extent.within(limits.lowest, limits.highest);
+    if (!extent.found())
+        return {};
+    double margin = fraction * extent.span();
+    if (extent.span() == 0)
+        margin = scale == PlotScale::Linear ? 0.5 : 0.1;
+    return {extent.low - margin, extent.high + margin};
+}
+
+void fitAxis(const Extent& extent, const Extent& kept, PlotScale scale, double& low, double& high)
+{
+    Extent result = padded(extent, scale, padding);
+    result.unite(kept);
+    if (!result.found())
+        return;
+    const auto& limits = PlotAxis::limits(scale);
+    result = result.within(limits.lowest, limits.highest);
+    if (result.span() > limits.maximumSpan && scale == PlotScale::Log10) {
+        const double usablePadding = padding * limits.maximumSpan;
+        double highEnd = std::max(extent.high + usablePadding, kept.high);
+        if (kept.found() && kept.span() <= limits.maximumSpan) {
+            // Keep the requested span on this axis, expanding toward the
+            // bounds only as far as the span limit allows.
+            highEnd = std::min(highEnd, std::max(kept.high, kept.low + limits.maximumSpan));
+        }
+        // When the bounds cover too many decades, keep the upper end in
+        // view. Centering in a gap could miss every detected point.
+        result.high = std::clamp(highEnd, limits.lowest + limits.maximumSpan, limits.highest);
+        result.low = result.high - limits.maximumSpan;
+    }
+    low = result.low;
+    high = result.high;
+    PlotAxis::constrain(limits, low, high);
+}
+
+double fullTurn(char angle)
+{
+    switch (angle) {
+    case 'd': return 360;
+    case 'g': return 400;
+    case 't':
+    case 'v': return 1;
+    default: return 2 * std::acos(-1.0);
+    }
+}
+
+bool isX(const Token& token)
+{
+    return (token.isIdentifier() || token.isExplicitVariable()) && token.text() == QLatin1String("x");
+}
+
+// Recognize a single built-in call with an affine argument of the form
+// x, a*x or x/a, with an optional sign and constant offset. Other syntax
+// goes through numerical sampling. No period is inferred from samples.
+struct AffineCall {
+    QString name;
+    double slope;
+    double offset;
+};
+
+std::optional<AffineCall> affineCall(const Tokens& tokens)
+{
+    if (tokens.size() < 4 || !tokens.first().isIdentifier()
+        || tokens.at(1).asOperator() != Token::AssociationStart
+        || tokens.last().asOperator() != Token::AssociationEnd) {
+        return std::nullopt;
+    }
+    const auto end = tokens.cend() - 1;
+    auto it = tokens.cbegin() + 2;
+    double slope = 1;
+    if (it->asOperator() == Token::Addition || it->asOperator() == Token::Subtraction) {
+        if (it->asOperator() == Token::Subtraction)
+            slope = -1;
+        ++it;
+    }
+    if (it == end)
+        return std::nullopt;
+    if (it->isNumber()) {
+        slope *= PlotSampler::valueOf(it++->asNumber());
+        if (it != end && it->asOperator() == Token::Multiplication)
+            ++it;
+        if (it == end || !isX(*it++))
+            return std::nullopt;
+    } else if (isX(*it++)) {
+        if (end - it >= 2 && (it->asOperator() == Token::Multiplication || it->asOperator() == Token::Division)
+            && (it + 1)->isNumber()) {
+            const double factor = PlotSampler::valueOf((it + 1)->asNumber());
+            slope = it->asOperator() == Token::Division ? slope / factor : slope * factor;
+            it += 2;
+        }
+    } else {
+        return std::nullopt;
+    }
+    double offset = 0;
+    if (end - it == 2 && (it + 1)->isNumber()) {
+        if (it->asOperator() != Token::Addition && it->asOperator() != Token::Subtraction)
+            return std::nullopt;
+        offset = PlotSampler::valueOf((it + 1)->asNumber());
+        if (it->asOperator() == Token::Subtraction)
+            offset = -offset;
+        it += 2;
+    }
+    if (it != end || slope == 0 || !std::isfinite(slope) || !std::isfinite(offset))
+        return std::nullopt;
+    return AffineCall{tokens.first().text(), slope, offset};
+}
+
+Extent periodicWindow(double period, PlotScale scale)
+{
+    const auto& limits = PlotAxis::limits(scale);
+    const auto window = [&](double count) -> Extent {
+        const double first = scale == PlotScale::Linear ? -count * period / 2 : period;
+        const double last = first + count * period;
+        const Extent extent{PlotAxis::forward(scale, first), PlotAxis::forward(scale, last)};
+        if (extent.low >= limits.lowest && extent.high <= limits.highest && extent.span() >= limits.minimumSpan)
+            return extent;
+        return {};
+    };
+    const Extent two = window(2);
+    return two.found() ? two : window(1);
+}
+
+void appendGrid(QVector<double>& points, const Extent& extent, int intervals)
+{
+    for (int i = 0; i < intervals; ++i)
+        points.append(extent.low + extent.span() * i / intervals);
+    points.append(extent.high);
+}
+
+// Start with a useful Y scale for the adaptive sampler. The quantiles only
+// set its scale and identify candidates near a discontinuity. They do not
+// clip the bounds of continuous curves.
+Extent typicalY(QVector<double> values, PlotScale scale)
+{
+    if (values.isEmpty())
+        return {-1, 1};
+    std::sort(values.begin(), values.end());
+    const qsizetype last = values.size() - 1;
+    const double low = values.at(last / 5);
+    const double high = values.at(last * 4 / 5);
+    const double span = std::max(high - low, PlotAxis::limits(scale).minimumSpan);
+    return {low - 2 * span, high + 2 * span};
+}
+
+// Trim a tail only next to a break and only if it grows faster toward the
+// break. A large value on a flat step or a turning point is kept. Look a few
+// grid steps away so a pole does not dominate even when one side leaves the
+// provisional view early in the adaptive pass.
+void markDivergingTail(const QVector<QPointF>& samples, qsizetype start, int direction, double step,
+                       const Extent& typical, QVector<bool>& excluded)
+{
+    if (start < 0 || start >= samples.size())
+        return;
+    const QPointF near = samples.at(start);
+    if (!std::isfinite(near.y()) || (near.y() >= typical.low && near.y() <= typical.high))
+        return;
+
+    QPointF middle;
+    bool hasMiddle = false;
+    const double sign = near.y() > typical.high ? 1 : -1;
+    double previous = near.y();
+    for (qsizetype i = start + direction; i >= 0 && i < samples.size(); i += direction) {
+        const QPointF point = samples.at(i);
+        const double distance = std::abs(point.x() - near.x());
+        if (!std::isfinite(point.y()) || sign * (previous - point.y()) < 0)
+            return;
+        previous = point.y();
+        if (!hasMiddle && distance >= step / 2) {
+            middle = point;
+            hasMiddle = true;
+        } else if (hasMiddle && distance >= 1.5 * step) {
+            const double inner = sign * (near.y() - middle.y());
+            const double outer = sign * (middle.y() - point.y());
+            if (!(inner > 0 && inner >= outer && outer > 0))
+                return;
+            for (qsizetype j = start; j != i && std::abs(samples.at(j).x() - near.x()) <= 3 * step;
+                 j += direction) {
+                const double y = samples.at(j).y();
+                if (y >= typical.low && y <= typical.high)
+                    break;
+                excluded[j] = true;
+            }
+            return;
+        }
+    }
+}
+
+struct PlaneResult {
+    PlotRange search;
+    Bounds bounds;
+    Bounds closed;
+    bool openX = false;
+    bool openY = false;
+    bool complete = false;
+};
+
+struct TurningPoint {
+    qsizetype index;
+    double sign;
+    double change;
+};
+
+struct TurningPointSearch {
+    double low;
+    double high;
+    double best;
+    std::optional<double> leftValue;
+    double earlyGrowth = 0;
+    double laterGrowth = 0;
+    int step = 0;
+};
+
+void trimPole(const QVector<QPointF>& samples, qsizetype index, int direction, double sign, double threshold,
+              QVector<bool>& excluded)
+{
+    double previous = infinity;
+    for (qsizetype i = index; i >= 0 && i < samples.size(); i += direction) {
+        const double current = sign * samples.at(i).y();
+        if (!std::isfinite(current) || current <= threshold || current > previous)
+            break;
+        excluded[i] = true;
+        previous = current;
+    }
+}
+
+bool reachesEdge(const Extent& extent, double low, double high)
+{
+    const double margin = (high - low) / searchPixels;
+    return extent.span() > margin && (extent.low <= low + margin || extent.high >= high - margin);
+}
+
+bool encloses(const PlotRange& view, const Bounds& bounds)
+{
+    return bounds.found() && view.xMin <= bounds.x.low && view.xMax >= bounds.x.high
+        && view.yMin <= bounds.y.low && view.yMax >= bounds.y.high;
+}
+
+PlotRange searchRange(const PlotScales& scales, double linear, double logarithmic)
+{
+    const double x = scales.x == PlotScale::Linear ? linear : logarithmic;
+    const double y = scales.y == PlotScale::Linear ? linear : logarithmic;
+    return {-x, x, -y, y};
+}
+
+}
+
+struct PlotFit::State {
+    enum class Phase { Done, Constant, Domain, Pilot, Curve, Extrema, Plane };
+
+    State(const PlotRange& view, const PlotScales& scales, char angle, const Evaluator& source,
+          const QStringList& functions, qsizetype rowCount)
+        : view(view), scales(scales), angle(angle), evaluator(functions), chain(functions),
+          rowBudget(std::min(maxRowEvaluations, maxEvaluations / std::max(qsizetype(1), rowCount)))
+    {
+        evaluator.copyGlobalSymbolContextFrom(source);
+        evaluator.setVariable(QStringLiteral("x"), Quantity(0), Variable::BuiltIn);
+    }
+
+    void start(const QString& text);
+    bool step(const Cache& cache);
+    std::optional<double> functionAt(double x, const Cache& cache);
+    void startPilot();
+    void startCurve();
+    void startExtrema();
+    void refineExtremum(const Cache& cache);
+    void finishCurve();
+    void addFunctionBounds(const Bounds& bounds);
+    void startPlane();
+    void finishPlane();
+    void combinePlane();
+    std::optional<ImplicitPlotSampler::Comparisons> relationAt(double x, double y, bool sizes, const Cache& cache);
+
+    PlotRange view;
+    PlotScales scales;
+    char angle;
+    Evaluator evaluator;
+    PlotChain chain;
+    const qsizetype rowBudget;
+    qsizetype remaining = 0;
+    Phase phase = Phase::Done;
+    Bounds combined;
+    Bounds kept;
+
+    PlotSampler curve;
+    QHash<double, double> functionValues;
+    QVector<double> probes;
+    qsizetype probeIndex = 0;
+    Extent xWindow;
+    Extent typical;
+    bool fitX = false;
+    bool completePeriods = false;
+    bool unitAmplitude = false;
+    bool periodicPoles = false;
+    QVector<bool> excluded;
+    QVector<TurningPoint> extrema;
+    QVector<double> refinedValues;
+    std::optional<TurningPointSearch> extremum;
+
+    PlotEquation equation;
+    ImplicitPlotSampler plane;
+    PlotLogicSampler logic;
+    QVector<PlotRange> searches;
+    qsizetype searchIndex = 0;
+    qsizetype planeRemaining = 0;
+    QVector<PlaneResult> planeResults;
+    std::optional<PlaneResult> refinement;
+    QVector<ImplicitPlotSampler::Scale> comparisonScales;
+    bool refinePlane = false;
+    bool useLogic = false;
+    bool invalid = false;
+};
+
+void PlotFit::State::start(const QString& text)
+{
+    phase = Phase::Done;
+    if (rowBudget == 0)
+        return;
+    equation = PlotEquation::parse(text, evaluator);
+    if (equation.error != PlotEquation::Error::None)
+        return;
+    remaining = rowBudget;
+    invalid = false;
+    if (equation.kind == PlotEquation::Kind::Implicit) {
+        if (equation.comparisons.isEmpty() || equation.comparisons.size() > maxComparisons)
+            return;
+        chain.setUp(equation, evaluator);
+        useLogic = equation.hasLogic() || !equation.inequality();
+        searches = {view};
+        for (const PlotRange& search : {searchRange(scales, 4, 2), searchRange(scales, 24, 8),
+                                        searchRange(scales, 100, 100)}) {
+            if (!searches.contains(search))
+                searches.append(search);
+        }
+        searchIndex = 0;
+        planeResults.clear();
+        refinement.reset();
+        refinePlane = false;
+        startPlane();
+        return;
+    }
+
+    const QString expression = evaluator.autoFix(equation.function, Evaluator::ImplicitFunctionArgument::Disabled);
+    const Tokens tokens = evaluator.scan(expression.section(MathDsl::CommentSep, 0, 0));
+    evaluator.setExpression(expression);
+    functionValues.clear();
+    xWindow = {view.xMin, view.xMax};
+    fitX = false;
+    completePeriods = false;
+    unitAmplitude = false;
+    periodicPoles = false;
+    if (std::none_of(tokens.cbegin(), tokens.cend(), isX)) {
+        phase = Phase::Constant;
+        return;
+    }
+    if (const auto call = affineCall(tokens)) {
+        const QString& name = call->name;
+        const bool halfTurn = name == QLatin1String("tan") || name == QLatin1String("cot");
+        const bool full = name == QLatin1String("sin") || name == QLatin1String("cos");
+        periodicPoles = halfTurn || name == QLatin1String("sec") || name == QLatin1String("csc");
+        if (full || periodicPoles) {
+            const double period = fullTurn(angle) / (std::abs(call->slope) * (halfTurn ? 2 : 1));
+            if (const Extent periodic = periodicWindow(period, scales.x); periodic.found()) {
+                xWindow = periodic;
+                fitX = true;
+                completePeriods = true;
+                unitAmplitude = full;
+            }
+        } else if (name == QLatin1String("arcsin") || name == QLatin1String("arccos")) {
+            const double a = (-1 - call->offset) / call->slope;
+            const double b = (1 - call->offset) / call->slope;
+            const auto& limits = PlotAxis::limits(scales.x);
+            const Extent domain = Extent{std::min(a, b), std::max(a, b)}.within(limits.lowestCoordinate,
+                                                                             limits.highestCoordinate);
+            if (domain.span() > 0) {
+                const double high = PlotAxis::forward(scales.x, domain.high);
+                const double low = PlotAxis::forward(scales.x, domain.low);
+                xWindow = {std::max(low, high - limits.maximumSpan), high};
+                fitX = true;
+            }
+        }
+    }
+
+    if (fitX) {
+        startPilot();
+    } else {
+        const auto& limits = PlotAxis::limits(scales.x);
+        probes.clear();
+        appendGrid(probes, {limits.lowest, limits.highest}, 128);
+        const PlotRange central = searchRange(scales, 4, 2);
+        appendGrid(probes, {central.xMin, central.xMax}, 64);
+        appendGrid(probes, xWindow, 32);
+        std::sort(probes.begin(), probes.end());
+        probes.erase(std::unique(probes.begin(), probes.end()), probes.end());
+        probeIndex = 0;
+        phase = Phase::Domain;
+    }
+}
+
+std::optional<double> PlotFit::State::functionAt(double u, const Cache& cache)
+{
+    if (remaining <= 0)
+        return std::nullopt;
+    const auto stored = functionValues.constFind(u);
+    if (stored != functionValues.constEnd())
+        return *stored;
+    --remaining;
+    const double x = PlotAxis::inverse(scales.x, u);
+    if (const auto cached = cache.function ? cache.function(x) : std::nullopt) {
+        functionValues.insert(u, *cached);
+        return cached;
+    }
+    evaluator.setVariable(QStringLiteral("x"), Quantity(HNumber(QByteArray::number(x, 'g', 17).constData())),
+                          Variable::BuiltIn);
+    evaluator.setTimeLimit(QDeadlineTimer(sampleDeadlineMs));
+    const Quantity result = evaluator.evalNoAssign();
+    if (evaluator.stoppedForTimeLimit())
+        return std::nullopt;
+    const QString error = evaluator.error();
+    if (PlotEquation::invalidEvaluation(evaluator, error) || result.isCollection()
+        || (!result.isNan() && !result.isDimensionless())) {
+        invalid = true;
+        return std::nullopt;
+    }
+    const double value = error.isEmpty() ? PlotSampler::valueOf(result) : undefined;
+    functionValues.insert(u, value);
+    return value;
+}
+
+void PlotFit::State::startPilot()
+{
+    probes.clear();
+    appendGrid(probes, xWindow, functionIntervals / 2);
+    probeIndex = 0;
+    phase = Phase::Pilot;
+}
+
+void PlotFit::State::startCurve()
+{
+    // At spans below the zoom limit an anchored grid can also run out of
+    // distinct doubles. Use the exact interval's probes in that case.
+    if (xWindow.span() < PlotAxis::limits(scales.x).minimumSpan) {
+        Bounds found;
+        for (double u : std::as_const(probes)) {
+            const double v = PlotAxis::forward(scales.y, functionValues.value(u, undefined));
+            if (std::isfinite(v)) {
+                found.x.add(u);
+                found.y.add(v);
+            }
+        }
+        addFunctionBounds(found);
+        return;
+    }
+    QVector<double> values;
+    for (double u : std::as_const(probes)) {
+        const double v = PlotAxis::forward(scales.y, functionValues.value(u, undefined));
+        if (std::isfinite(v))
+            values.append(std::clamp(v, -1e250, 1e250));
+    }
+    typical = typicalY(std::move(values), scales.y);
+    Extent yView = typical;
+    const auto& limits = PlotAxis::limits(scales.y);
+    if (const Extent shown = yView.within(limits.lowest, limits.highest); shown.found())
+        yView = shown;
+    else
+        yView = {view.yMin, view.yMax};
+    PlotAxis::constrain(limits, yView.low, yView.high);
+    curve.start({xWindow.low, xWindow.high, yView.low, yView.high, 384, 256},
+                PlotSampler::gridStepFor(xWindow.span(), functionIntervals), true);
+    phase = Phase::Curve;
+}
+
+void PlotFit::State::startExtrema()
+{
+    const auto& samples = curve.samples();
+    excluded = QVector<bool>(samples.size(), false);
+    extrema.clear();
+    refinedValues.clear();
+    extremum.reset();
+    for (qsizetype i = 0; i < samples.size(); ++i) {
+        const double y = samples.at(i).y();
+        if (!std::isfinite(y)) {
+            markDivergingTail(samples, i - 1, -1, curve.gridStep(), typical, excluded);
+            markDivergingTail(samples, i + 1, 1, curve.gridStep(), typical, excluded);
+        } else if (periodicPoles && (y < typical.low || y > typical.high)) {
+            // These recognized trig calls have known poles. Their typical
+            // range shows the branches without following them to infinity.
+            excluded[i] = true;
+        }
+    }
+    if (!samples.isEmpty()) {
+        if (!std::isfinite(PlotAxis::forward(scales.y, functionValues.value(xWindow.low, undefined))))
+            markDivergingTail(samples, 0, 1, curve.gridStep(), typical, excluded);
+        if (!std::isfinite(PlotAxis::forward(scales.y, functionValues.value(xWindow.high, undefined))))
+            markDivergingTail(samples, samples.size() - 1, -1, curve.gridStep(), typical, excluded);
+    }
+    if (!periodicPoles && !unitAmplitude) {
+        for (qsizetype i = 1; i + 1 < samples.size(); ++i) {
+            const double a = samples.at(i - 1).y();
+            const double b = samples.at(i).y();
+            const double c = samples.at(i + 1).y();
+            if (excluded.at(i) || !std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c))
+                continue;
+            if ((b > a && b > c) || (b < a && b < c))
+                extrema.append({i, b > a ? 1.0 : -1.0, std::min(std::abs(b - a), std::abs(b - c))});
+        }
+        std::stable_sort(extrema.begin(), extrema.end(), [](const TurningPoint& a, const TurningPoint& b) {
+            return a.change < b.change;
+        });
+        if (extrema.size() > maxTurningPoints)
+            extrema.remove(0, extrema.size() - maxTurningPoints);
+    }
+    phase = Phase::Extrema;
+}
+
+void PlotFit::State::refineExtremum(const Cache& cache)
+{
+    if (extrema.isEmpty() || remaining <= 0) {
+        finishCurve();
+        return;
+    }
+    const auto& samples = curve.samples();
+    const TurningPoint target = extrema.last();
+    if (!extremum) {
+        extremum = TurningPointSearch{std::max(xWindow.low, samples.at(target.index - 1).x()),
+                                      std::min(xWindow.high, samples.at(target.index + 1).x()),
+                                      samples.at(target.index).y()};
+    }
+    auto& search = *extremum;
+    const double third = (search.high - search.low) / 3;
+    const double x = search.leftValue ? search.high - third : search.low + third;
+    const auto sample = functionAt(x, cache);
+    if (!sample) {
+        finishCurve();
+        return;
+    }
+    const double y = PlotAxis::forward(scales.y, *sample);
+    const double value = std::isfinite(y) ? target.sign * y : -infinity;
+    if (value > target.sign * search.best)
+        search.best = y;
+    if (!search.leftValue) {
+        search.leftValue = value;
+        return;
+    }
+    if (value < *search.leftValue)
+        search.high = x;
+    else
+        search.low += third;
+    search.leftValue.reset();
+
+    // At a smooth turning point the estimate settles as the bracket narrows.
+    // Continued growth at two later resolutions indicates a possible pole
+    // with the same sign on both sides, such as 1/(x - 0.31)^2.
+    const double center = typical.low + typical.span() / 2;
+    const double growth = target.sign * (search.best - center);
+    if (++search.step == turningPointSteps / 3)
+        search.earlyGrowth = growth;
+    if (search.step == 2 * turningPointSteps / 3)
+        search.laterGrowth = growth;
+    if (search.step < turningPointSteps)
+        return;
+    const double threshold = target.sign > 0 ? typical.high : -typical.low;
+    if (target.sign * search.best > threshold && search.earlyGrowth > 0
+        && search.laterGrowth > 1.6 * search.earlyGrowth && growth > 1.6 * search.laterGrowth) {
+        trimPole(samples, target.index, -1, target.sign, threshold, excluded);
+        trimPole(samples, target.index, 1, target.sign, threshold, excluded);
+    } else {
+        refinedValues.append(search.best);
+    }
+    extrema.removeLast();
+    extremum.reset();
+}
+
+void PlotFit::State::finishCurve()
+{
+    const auto& samples = curve.samples();
+    const auto& limits = PlotAxis::limits(scales.y);
+    Bounds found;
+    Bounds branch;
+    const auto addBranch = [&]() {
+        if (const Extent shown = branch.y.within(limits.lowest, limits.highest); shown.found()) {
+            found.x.unite(branch.x);
+            found.y.unite(shown);
+        }
+        branch = {};
+    };
+    for (qsizetype i = 0; i < samples.size(); ++i) {
+        const QPointF point = samples.at(i);
+        if (!excluded.at(i) && std::isfinite(point.y())) {
+            branch.x.add(std::clamp(point.x(), xWindow.low, xWindow.high));
+            branch.y.add(point.y());
+        } else {
+            addBranch();
+        }
+    }
+    addBranch();
+    // Two branches that lie off opposite edges do not pass through the
+    // view. A refined turning point can extend a branch that does show.
+    if (found.y.found()) {
+        for (double y : std::as_const(refinedValues))
+            found.y.add(std::clamp(y, limits.lowest, limits.highest));
+    }
+    if (unitAmplitude && found.y.found()) {
+        found.y.add(1);
+        if (scales.y == PlotScale::Linear)
+            found.y.add(-1);
+    }
+    addFunctionBounds(found);
+}
+
+void PlotFit::State::addFunctionBounds(const Bounds& bounds)
+{
+    const auto& limits = PlotAxis::limits(scales.y);
+    const Extent y = bounds.y.within(limits.lowest, limits.highest);
+    if (!invalid && y.found()) {
+        combined.y.unite(y);
+        if (fitX)
+            combined.x.unite(completePeriods ? xWindow : bounds.x);
+        else
+            kept.x.unite({view.xMin, view.xMax});
+    }
+    phase = Phase::Done;
+}
+
+void PlotFit::State::startPlane()
+{
+    const PlotRange& search = searches.at(searchIndex);
+    const PlotSampler::Viewport box{search.xMin, search.xMax, search.yMin, search.yMax, searchPixels, searchPixels};
+    comparisonScales = QVector<ImplicitPlotSampler::Scale>(equation.comparisons.size());
+    const qsizetype passes = searches.size() - searchIndex;
+    planeRemaining = remaining / (passes + (refinePlane ? 0 : 1));
+    if (useLogic) {
+        const PlotLogic condition = equation.hasLogic() ? equation.logic : PlotLogic::allOf({PlotLogic::Relation::Equal});
+        logic.start(box, searchCell, condition, chain.constant(), chain.sameCurves());
+    } else if (equation.chain()) {
+        plane.startChain(box, searchCell, chain.strict(), chain.constant());
+    } else {
+        using Region = ImplicitPlotSampler::Region;
+        plane.start(box, searchCell, equation.strict() ? Region::Negative : Region::NotPositive);
+    }
+    phase = Phase::Plane;
+}
+
+std::optional<ImplicitPlotSampler::Comparisons> PlotFit::State::relationAt(double u, double v, bool sizes,
+                                                                          const Cache& cache)
+{
+    remaining -= chain.operandCount();
+    planeRemaining -= chain.operandCount();
+    if (planeRemaining < 0)
+        return std::nullopt;
+    const double x = PlotAxis::inverse(scales.x, u);
+    const double y = PlotAxis::inverse(scales.y, v);
+    auto sample = cache.relation ? cache.relation(x, y, sizes) : std::nullopt;
+    if (!sample)
+        sample = chain.evaluate(x, y, QDeadlineTimer(sampleDeadlineMs), sizes);
+    if (!sample)
+        return std::nullopt;
+    if (sample->invalidExpression) {
+        invalid = true;
+        return std::nullopt;
+    }
+    ImplicitPlotSampler::Comparisons result{{}, std::move(sample->sizes)};
+    result.values.reserve(sample->values.size());
+    for (qsizetype i = 0; i < sample->values.size(); ++i)
+        result.values.append(comparisonScales[i](sample->values.at(i)));
+    return result;
+}
+
+void PlotFit::State::finishPlane()
+{
+    const PlotRange& search = searches.at(searchIndex);
+    PlaneResult result{search, {}, {}};
+    result.complete = useLogic ? !logic.incomplete() && !logic.overflow() : !plane.incomplete() && !plane.overflow();
+    for (const auto* curve : {&(useLogic ? logic.curve() : plane.curve()),
+                              &(useLogic ? logic.dashedCurve() : plane.dashedCurve())}) {
+        for (qsizetype first = 0, end = 0; first < curve->size(); first = end + 1) {
+            Bounds part;
+            Bounds inside;
+            for (end = first; end < curve->size(); ++end) {
+                const QPointF point = curve->at(end);
+                if (!std::isfinite(point.x()) || !std::isfinite(point.y()))
+                    break;
+                part.x.add(point.x());
+                part.y.add(point.y());
+                if (point.x() >= search.xMin && point.x() <= search.xMax
+                    && point.y() >= search.yMin && point.y() <= search.yMax) {
+                    inside.x.add(point.x());
+                    inside.y.add(point.y());
+                }
+            }
+            if (!inside.found())
+                continue;
+            result.bounds.x.unite(inside.x);
+            result.bounds.y.unite(inside.y);
+            result.openX = result.openX || part.x.low < search.xMin || part.x.high > search.xMax;
+            result.openY = result.openY || part.y.low < search.yMin || part.y.high > search.yMax;
+            if (end - first >= 4 && curve->at(first) == curve->at(end - 1) && encloses(search, part)) {
+                result.closed.x.unite(part.x);
+                result.closed.y.unite(part.y);
+            }
+        }
+    }
+    // Use fill only when its whole detected extent is interior. A filled
+    // half-plane or the whole plane must not set the view bounds.
+    Bounds fill;
+    const auto addFill = [&fill](const QPointF& point) {
+        fill.x.add(point.x());
+        fill.y.add(point.y());
+    };
+    for (const QRectF& rect : useLogic ? logic.areas() : plane.areas()) {
+        addFill(rect.topLeft());
+        addFill(rect.bottomRight());
+    }
+    for (const QPolygonF& polygon : useLogic ? logic.polygons() : plane.polygons()) {
+        for (const QPointF& point : polygon)
+            addFill(point);
+    }
+    if (encloses(search, fill) && fill.x.low > search.xMin && fill.x.high < search.xMax
+        && fill.y.low > search.yMin && fill.y.high < search.yMax) {
+        result.bounds.x.unite(fill.x);
+        result.bounds.y.unite(fill.y);
+    }
+    if (result.bounds.found()) {
+        result.openX = result.openX || reachesEdge(result.bounds.x, search.xMin, search.xMax);
+        result.openY = result.openY || reachesEdge(result.bounds.y, search.yMin, search.yMax);
+        if (refinePlane)
+            refinement = result;
+        else
+            planeResults.append(result);
+    }
+}
+
+void PlotFit::State::combinePlane()
+{
+    phase = Phase::Done;
+    if (invalid || planeResults.isEmpty())
+        return;
+
+    Bounds found;
+    for (const PlaneResult& result : std::as_const(planeResults)) {
+        found.x.unite(result.bounds.x);
+        found.y.unite(result.bounds.y);
+    }
+    // Use complete enclosing searches to check for continuation. A smaller
+    // box, or one that missed the contour or ran out of samples, cannot
+    // clear evidence of a boundary continuing through an edge.
+    bool openX = false;
+    bool openY = false;
+    for (const PlaneResult& result : std::as_const(planeResults)) {
+        if (result.complete && encloses(result.search, found)) {
+            openX = result.openX;
+            openY = result.openY;
+        } else {
+            openX = openX || result.openX;
+            openY = openY || result.openY;
+        }
+    }
+    if (!refinePlane && !openX && !openY && remaining >= 400 * chain.operandCount()) {
+        // Revisit a compact boundary at finer resolution, including where
+        // the search grids may have missed its outermost points.
+        // A small loop may have been sampled along just one row or column.
+        // Leave at least a search cell on either side of the estimate.
+        const PlotRange& outer = planeResults.last().search;
+        const double xMargin = std::max(found.x.span() / 4, outer.width() * searchCell / searchPixels);
+        const double yMargin = std::max(found.y.span() / 4, outer.height() * searchCell / searchPixels);
+        Extent x{found.x.low - xMargin, found.x.high + xMargin};
+        Extent y{found.y.low - yMargin, found.y.high + yMargin};
+        PlotAxis::constrain(PlotAxis::limits(scales.x), x.low, x.high);
+        PlotAxis::constrain(PlotAxis::limits(scales.y), y.low, y.high);
+        const PlotRange refined{x.low, x.high, y.low, y.high};
+        if (!searches.contains(refined)) {
+            searches.append(refined);
+            refinePlane = true;
+            startPlane();
+            return;
+        }
+    }
+
+    if (refinement && refinement->complete && !refinement->openX && !refinement->openY) {
+        // Prefer the finer measurements. Keep a bound from an earlier
+        // search when the difference exceeds its resolution, for example
+        // if the finer pass missed a small disconnected part.
+        found = refinement->bounds;
+        for (const PlaneResult& result : std::as_const(planeResults)) {
+            const auto preserve = [](Extent& fine, const Extent& coarse, double span) {
+                const double tolerance = span / (8 * searchPixels);
+                if (coarse.low < fine.low - tolerance)
+                    fine.add(coarse.low);
+                if (coarse.high > fine.high + tolerance)
+                    fine.add(coarse.high);
+            };
+            preserve(found.x, result.bounds.x, result.search.width());
+            preserve(found.y, result.bounds.y, result.search.height());
+        }
+    }
+
+    const PlaneResult& representative = planeResults.first();
+    if (openX || openY) {
+        // A row can have both an open branch and a separate closed loop.
+        for (const PlaneResult& result : std::as_const(planeResults)) {
+            combined.x.unite(result.closed.x);
+            combined.y.unite(result.closed.y);
+        }
+    }
+    if (openX) {
+        const bool keepCurrent = !openY && representative.bounds.x.within(view.xMin, view.xMax).found();
+        kept.x.unite(keepCurrent ? Extent{view.xMin, view.xMax}
+                                 : Extent{representative.search.xMin, representative.search.xMax});
+    } else {
+        combined.x.unite(openY ? representative.bounds.x : found.x);
+    }
+    if (openY) {
+        const bool keepCurrent = !openX && representative.bounds.y.within(view.yMin, view.yMax).found();
+        kept.y.unite(keepCurrent ? Extent{view.yMin, view.yMax}
+                                 : Extent{representative.search.yMin, representative.search.yMax});
+    } else {
+        combined.y.unite(openX ? representative.bounds.y : found.y);
+    }
+}
+
+bool PlotFit::State::step(const Cache& cache)
+{
+    const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+    switch (phase) {
+    case Phase::Done:
+        return false;
+    case Phase::Constant: {
+        Bounds bounds;
+        if (const auto value = functionAt(xWindow.low, cache))
+            bounds.y.add(PlotAxis::forward(scales.y, *value));
+        addFunctionBounds(bounds);
+        break;
+    }
+    case Phase::Domain:
+    case Phase::Pilot:
+        if (!functionAt(probes.at(probeIndex++), cache)) {
+            phase = Phase::Done;
+        } else if (probeIndex == probes.size()) {
+            if (phase == Phase::Domain) {
+                const auto defined = [this](double x) { return !std::isnan(functionValues.value(x, undefined)); };
+                const auto first = std::find_if(probes.cbegin(), probes.cend(), defined);
+                const auto last = std::find_if(probes.crbegin(), probes.crend(), defined);
+                constexpr qsizetype outerProbes = 3;
+                if (first != probes.cend() && probes.cend() - last.base() >= outerProbes
+                    && (first - probes.cbegin() >= outerProbes || scales.x == PlotScale::Log10)) {
+                    // Require several undefined samples beyond the domain,
+                    // so one gap near the search limit cannot look finite.
+                    const double low = first == probes.cbegin() ? *first : *(first - 1);
+                    const double high = *last.base();
+                    xWindow = {std::max(low, high - PlotAxis::limits(scales.x).maximumSpan), high};
+                    fitX = true;
+                }
+                startPilot();
+            } else {
+                startCurve();
+            }
+        }
+        break;
+    case Phase::Curve:
+        if (curve.atEnd() || curve.evaluations() >= maxCurveSamples
+            || !curve.step([&](double u) -> std::optional<double> {
+                // The renderer's grid goes past both ends. An out-of-range
+                // sample must not affect the fit inside the interval.
+                const auto value = functionAt(std::clamp(u, xWindow.low, xWindow.high), cache);
+                return value ? std::optional<double>(PlotAxis::forward(scales.y, *value)) : std::nullopt;
+            })) {
+            startExtrema();
+        }
+        break;
+    case Phase::Extrema:
+        refineExtremum(cache);
+        break;
+    case Phase::Plane: {
+        const qsizetype cost = chain.operandCount();
+        const qsizetype limit = std::min(maxPlaneSamples, planeRemaining / cost
+                                            + (useLogic ? logic.evaluations() : plane.evaluations()));
+        const auto sample = [&](double u, double v, bool sizes) { return relationAt(u, v, sizes, cache); };
+        if (useLogic)
+            logic.setEvaluationLimit(limit);
+        else
+            plane.setEvaluationLimit(limit);
+        if (useLogic ? logic.atEnd() : plane.atEnd()) {
+            finishPlane();
+        } else if (useLogic ? logic.step(sample) : plane.stepComparisons(sample)) {
+            break;
+        }
+        if (++searchIndex < searches.size() && remaining >= cost && !invalid)
+            startPlane();
+        else
+            combinePlane();
+        break;
+    }
+    }
+    return phase != Phase::Done;
+}
+
+PlotFit::PlotFit(const PlotRange& view, const PlotScales& scales, char angle, const Evaluator& source,
+                 const QStringList& functions, qsizetype rowCount)
+    : m_state(std::make_unique<State>(view, scales, angle, source, functions, rowCount))
+{
+}
+
+PlotFit::~PlotFit() = default;
+
+void PlotFit::startRow(const QString& text)
+{
+    m_state->start(text);
+}
+
+bool PlotFit::step(const Cache& cache)
+{
+    return m_state->step(cache);
+}
+
+std::optional<PlotRange> PlotFit::fittedView() const
+{
+    PlotRange result = m_state->view;
+    fitAxis(m_state->combined.x, m_state->kept.x, m_state->scales.x, result.xMin, result.xMax);
+    fitAxis(m_state->combined.y, m_state->kept.y, m_state->scales.y, result.yMin, result.yMax);
+    return result == m_state->view ? std::nullopt : std::optional<PlotRange>(result);
+}

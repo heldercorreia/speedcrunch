@@ -137,6 +137,7 @@ std::optional<PlotChain::Sample> PlotChain::evaluate(double x, double y, QDeadli
     QVector<Quantity> values;
     values.reserve(m_operands.size());
     QString error;
+    bool invalidExpression = false;
     for (qsizetype k = 0; k < m_operands.size(); ++k) {
         Evaluator& evaluator = *m_evaluators[size_t(k)];
         evaluator.setVariable(xName(), xValue, Variable::BuiltIn);
@@ -150,12 +151,13 @@ std::optional<PlotChain::Sample> PlotChain::evaluate(double x, double y, QDeadli
         if (!evaluator.error().isEmpty()) {
             if (error.isEmpty())
                 error = evaluator.error();
+            invalidExpression = invalidExpression || PlotEquation::invalidEvaluation(evaluator, evaluator.error());
             values.append(DMath::nan());
         } else {
             values.append(value);
         }
     }
-    return Sample{this->values(values), withSizes ? sizes(values) : QVector<double>(), error};
+    return Sample{this->values(values), withSizes ? sizes(values) : QVector<double>(), error, invalidExpression};
 }
 
 QVector<double> PlotChain::sizes(const QVector<Quantity>& operands) const

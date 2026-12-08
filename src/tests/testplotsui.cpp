@@ -349,6 +349,12 @@ private slots:
     void plots_draw_cartesian_grids_on_every_scale();
     void plots_label_logarithmic_axes_with_powers_of_ten();
     void plots_share_a_power_of_ten_within_a_decade();
+    void fit_curves_on_linear_axes_data();
+    void fit_curves_on_linear_axes();
+    void fit_curves_on_logarithmic_axes_data();
+    void fit_curves_on_logarithmic_axes();
+    void fit_curves_combines_only_enabled_valid_rows();
+    void fit_curves_can_be_cancelled();
 
 #ifdef Q_OS_MACOS
 private:
@@ -3145,6 +3151,281 @@ void TestPlotsUi::plots_scroll_while_dragging_expressions()
     reordered.append(reordered.takeAt(0));
     QCOMPARE(plots.expressions(), reordered);
     QVERIFY(viewport->rect().contains(handle->mapTo(viewport, center)));
+}
+
+void TestPlotsUi::fit_curves_on_linear_axes_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QList<double>>("start");
+    QTest::addColumn<QList<double>>("expected");
+    QTest::addColumn<double>("tolerance");
+    const double pi = std::acos(-1.0);
+    const QList<double> distant{20, 24, 25, 29};
+    const QList<double> narrow{-2, 2, -3, 3};
+    const QList<double> standard{-10, 10, -10, 10};
+    const double pole = std::numeric_limits<double>::quiet_NaN();
+    const auto add = [](const char* name, const char* text, const QList<double>& start, const QList<double>& target,
+                        double tolerance = 0.02) {
+        QTest::newRow(name) << QString::fromLatin1(text) << start << target << tolerance;
+    };
+    add("sine", "sin(x)", distant, {-2.2 * pi, 2.2 * pi, -1.1, 1.1});
+    add("scaled sine", "y = sin(2*x+1)", distant, {-1.1 * pi, 1.1 * pi, -1.1, 1.1});
+    add("square", "x^2", {-2, 3, 2, 5}, {-2, 3, -0.45, 9.45});
+    add("exponential", "exp(x)", narrow, {-2, 2, -0.22735, 7.75174});
+    add("exponential beyond axis limit", "exp(x)", standard, {-10, 10, -5, 100});
+    add("jump outside axis limits", "200*sgn(x-0.31)", narrow, narrow);
+    add("reciprocal", "1/x", standard, {-10, 10, pole, pole});
+    add("shifted reciprocal", "1/(x-0.31)", standard, {-10, 10, pole, pole});
+    add("same-sign pole", "1/(x-0.31)^2", standard, {-10, 10, pole, pole});
+    add("tangent", "tan(x)", distant, {-1.1 * pi, 1.1 * pi, pole, pole});
+    add("finite domain", "sqrt(4-x^2)", distant, {-2.2, 2.2, -0.1, 2.1});
+    add("inverse sine", "arcsin(x)", distant, {-1.1, 1.1, -0.55 * pi, 0.55 * pi});
+    add("steep finite peak", "90*exp(-4000*(x-0.31)^2)", narrow, {-2, 2, -4.5, 94.5}, 0.8);
+    add("circle", "x^2+y^2=4", distant, {-2.2, 2.2, -2.2, 2.2}, 0.04);
+    add("off-center circle", "(x-30)^2+(y+20)^2=4", narrow, {27.8, 32.2, -22.2, -17.8}, 0.07);
+    add("disk", "x^2+y^2<4", distant, {-2.2, 2.2, -2.2, 2.2}, 0.06);
+    add("exterior", "x^2+y^2>4", distant, {-2.2, 2.2, -2.2, 2.2}, 0.06);
+    add("disconnected", "((x+5)^2+y^2-1)*((x-7)^2+(y-2)^2-4)=0", distant, {-6.75, 9.75, -1.25, 4.25}, 0.12);
+    add("closed loop beside an open line", "x*((x-8)^2+y^2-1)=0", narrow, {-0.45, 9.45, -3, 3}, 0.12);
+    add("limited graph", "y = x and -2 <= x <= 2", distant, {-2.2, 2.2, -2.2, 2.2}, 0.1);
+    add("hyperbola", "x*y=1", standard, standard);
+    add("unbounded tangent contour", "x^2+y^2=2*x*y", narrow, narrow);
+    add("horizontal line", "y=5", narrow, {-2, 2, 4.5, 5.5});
+    add("vertical line", "x=5", narrow, {4.5, 5.5, -3, 3});
+    add("point", "x^2+y^2=0", distant, {-0.5, 0.5, -0.5, 0.5});
+    add("no solution", "x^2+y^2=-1", distant, distant);
+    add("whole plane", "x-x=0", distant, distant);
+    add("inequality always holds", "x^2+y^2>-1", distant, distant);
+}
+
+void TestPlotsUi::fit_curves_on_linear_axes()
+{
+    QFETCH(QString, expression);
+    QFETCH(QList<double>, start);
+    QFETCH(QList<double>, expected);
+    QFETCH(double, tolerance);
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 500);
+    plots.restoreState(plotRows({expression}), plotView(start.at(0), start.at(1), start.at(2), start.at(3)));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(canvas && fit);
+    QTRY_VERIFY(fit->isEnabled());
+    QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
+    fit->click();
+    QVERIFY(!fit->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    const PlotRange fitted = canvas->view();
+    const QList<double> actual{fitted.xMin, fitted.xMax, fitted.yMin, fitted.yMax};
+    const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
+        .arg(fitted.xMin).arg(fitted.xMax).arg(fitted.yMin).arg(fitted.yMax).toLatin1();
+    for (qsizetype i = 0; i < actual.size(); ++i) {
+        if (std::isfinite(expected.at(i)))
+            QVERIFY2(std::abs(actual.at(i) - expected.at(i)) <= tolerance, bounds.constData());
+    }
+    if (std::isnan(expected.at(2)))
+        QVERIFY2(fitted.yMin >= -20 && fitted.yMax <= 20 && fitted.height() > 0.25, bounds.constData());
+    QCOMPARE(changes.size(), start == expected ? 0 : 1);
+    fit->click();
+    QVERIFY(fit->isEnabled());
+    QVERIFY(canvas->view() == fitted);
+}
+
+void TestPlotsUi::fit_curves_on_logarithmic_axes_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<bool>("logX");
+    QTest::addColumn<bool>("logY");
+    QTest::addColumn<double>("xMin");
+    QTest::addColumn<double>("xMax");
+    QTest::addColumn<double>("yLow");
+    QTest::addColumn<double>("yHigh");
+    QTest::addColumn<QList<double>>("fittedX");
+    const double exponent = std::log10(4.0);
+    const auto add = [](const char* name, const char* text, bool logX, bool logY, double xMin, double xMax,
+                        double yLow, double yHigh, const QList<double>& fittedX = {}) {
+        QTest::newRow(name) << QString::fromLatin1(text) << logX << logY << xMin << xMax << yLow << yHigh << fittedX;
+    };
+    add("linear-linear", "x", false, false, 1, 4, 0.85, 4.15);
+    add("log-linear", "x", true, false, 1, 4, 0.85, 4.15);
+    add("linear-log", "x", false, true, 1, 4, -0.05 * exponent, 1.05 * exponent);
+    add("log-log", "x", true, true, 1, 4, -0.05 * exponent, 1.05 * exponent);
+    add("near lower limit", "x", true, true, 1e-100, 1e-96, -100, -95.8);
+    add("near upper limit", "x", true, true, 1e96, 1e100, 95.8, 100);
+    add("clip span", "10^(8*x)", false, true, -10, 10, 68.6, 80.6);
+    add("logarithm ignores nonpositive values", "floor(x)", false, true, -2, 3.8,
+        -0.05 * std::log10(3.0), 1.05 * std::log10(3.0));
+    add("equation in log-log", "log10(x)^2 + log10(y)^2 = 4", true, true, 10, 40, -2.2, 2.2, {-2.2, 2.2});
+    const double halfPi = std::acos(-1.0) / 2;
+    add("finite domain on log X", "arcsin(x)", true, false, 10, 40, -0.05 * halfPi, 1.05 * halfPi, {-11.4, 0.6});
+}
+
+void TestPlotsUi::fit_curves_on_logarithmic_axes()
+{
+    QFETCH(QString, expression);
+    QFETCH(bool, logX);
+    QFETCH(bool, logY);
+    QFETCH(double, xMin);
+    QFETCH(double, xMax);
+    QFETCH(double, yLow);
+    QFETCH(double, yHigh);
+    QFETCH(QList<double>, fittedX);
+    const PlotScales scales{logX ? PlotScale::Log10 : PlotScale::Linear, logY ? PlotScale::Log10 : PlotScale::Linear};
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    // Both layouts need to leave room for the chart and its controls.
+    const QSize size = logX ? QSize(330, 620) : QSize(740, 330);
+    plots.resize(size);
+    plots.restoreState(plotRows({expression}), plotView(xMin, xMax, logY ? 0.01 : -10, logY ? 100 : 10, scales));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(canvas && fit);
+    QVERIFY(plots.rect().contains(QRect(fit->mapTo(&plots, QPoint()), fit->size())));
+    QVERIFY(canvas->graphRect().height() > 30);
+    QCOMPARE(plots.size(), size);
+    QTRY_VERIFY(fit->isEnabled());
+    const PlotRange before = canvas->view();
+    QTest::mouseClick(fit, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    const PlotRange fitted = canvas->view();
+    const PlotRange original = canvas->range();
+    QVERIFY(canvas->scales() == scales);
+    QCOMPARE(PlotAxis::checkBounds(scales.x, original.xMin, original.xMax), PlotAxis::BoundsError::None);
+    QCOMPARE(PlotAxis::checkBounds(scales.y, original.yMin, original.yMax), PlotAxis::BoundsError::None);
+    if (fittedX.isEmpty()) {
+        QCOMPARE(fitted.xMin, before.xMin);
+        QCOMPARE(fitted.xMax, before.xMax);
+    } else {
+        QVERIFY(std::abs(fitted.xMin - fittedX.at(0)) < 0.03);
+        QVERIFY(std::abs(fitted.xMax - fittedX.at(1)) < 0.03);
+    }
+    const QByteArray bounds = QStringLiteral("Y bounds [%1, %2]").arg(fitted.yMin).arg(fitted.yMax).toLatin1();
+    QVERIFY2(std::abs(fitted.yMin - yLow) < 0.03, bounds.constData());
+    QVERIFY2(std::abs(fitted.yMax - yHigh) < 0.03, bounds.constData());
+}
+
+void TestPlotsUi::fit_curves_combines_only_enabled_valid_rows()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(620, 560);
+    const QJsonObject view = plotView(-8, 8, -8, 8);
+    QJsonArray rows = plotRows({QStringLiteral("otherName + x"), QStringLiteral("x * / 2"),
+                               QStringLiteral("sin(x;2)"), QStringLiteral("y = 40")});
+    QJsonObject disabled = rows.last().toObject();
+    disabled.insert(QStringLiteral("visible"), false);
+    rows.replace(3, disabled);
+    plots.restoreState(rows, view);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && fit && message);
+    const auto edits = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QCOMPARE(edits.size(), 4);
+    QTRY_VERIFY(!edits.at(2)->toolTip().isEmpty());
+    QVERIFY(!fit->isEnabled());
+
+    rows.append(QJsonObject{{QStringLiteral("expression"), QStringLiteral("y = 5")},
+                            {QStringLiteral("color"), QStringLiteral("#47b6d2")}});
+    rows.append(QJsonObject{{QStringLiteral("expression"), QStringLiteral("x^2/16 - 3")}});
+    QJsonObject withGrid = view;
+    withGrid.insert(QStringLiteral("grid"), QStringLiteral("cartesian"));
+    plots.restoreState(rows, withGrid);
+    const QJsonArray expressions = plots.expressions();
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    const PlotRange fitted{-8, 8, -3.4, 5.4};
+    QVERIFY(canvas->view() == fitted);
+    QCOMPARE(plots.expressions(), expressions);
+    QCOMPARE(plots.viewState().value(QStringLiteral("grid")), QStringLiteral("cartesian"));
+
+    // The result is the same when the renderer already has samples for the
+    // starting view, and Reset View still restores the default axes.
+    auto* reset = plots.findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    QVERIFY(reset);
+    QTest::mouseClick(reset, Qt::LeftButton);
+    QVERIFY(canvas->view() == PlotRange{});
+    plots.resize(360, 650);
+    canvas->setRange({-8, 8, -8, 8});
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0, 5), QColor("#47b6d2")));
+    QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 2, -2.75, 5));
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QVERIFY(canvas->view() == fitted);
+}
+
+void TestPlotsUi::fit_curves_can_be_cancelled()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(620, 560);
+    plots.restoreState(plotRows({QStringLiteral("sin(13*x)+sin(17*y)=1/3")}), plotView(-3, 4, -5, 6));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    auto* edit = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && fit && edit);
+    QTRY_VERIFY(fit->isEnabled());
+    QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
+    fit->click();
+    QVERIFY(!fit->isEnabled());
+    bool editedDuringFit = false;
+    QTimer::singleShot(0, &plots, [&]() {
+        editedDuringFit = !fit->isEnabled();
+        edit->setText(QStringLiteral("y = 2"));
+    });
+    QTRY_VERIFY(fit->isEnabled());
+    QVERIFY(editedDuringFit);
+    QCOMPARE(changes.size(), 0);
+
+    fit->click();
+    QVERIFY(!fit->isEnabled());
+    const PlotRange manual{1, 4, -2, 2};
+    canvas->setRange(manual);
+    QVERIFY(fit->isEnabled());
+    QTest::qWait(50);
+    QVERIFY(canvas->view() == manual);
+    QCOMPARE(changes.size(), 1);
+
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    const PlotRange fitted{1, 4, 1.5, 2.5};
+    QVERIFY(canvas->view() == fitted);
+    QCOMPARE(changes.size(), 2);
+
+    edit->setText(QStringLiteral("sin(10*x)"));
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    plots.setEvaluator(&evaluator, 'd');
+    QTRY_VERIFY(fit->isEnabled());
+    QVERIFY(canvas->view() == fitted);
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QCOMPARE(canvas->view().xMin, -39.6);
+    QCOMPARE(canvas->view().xMax, 39.6);
+    QCOMPARE(canvas->view().yMin, -1.1);
+    QCOMPARE(canvas->view().yMax, 1.1);
 }
 
 void TestPlotsUi::plots_draw_functions_on_logarithmic_axes()

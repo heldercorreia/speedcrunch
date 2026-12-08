@@ -96,6 +96,7 @@ set(speedcrunch_WIDGET_SOURCES
     gui/plotaxis.cpp
     gui/plotchain.cpp
     gui/plotequation.cpp
+    gui/plotfit.cpp
     gui/plotlogic.cpp
     gui/plotlogicsampler.cpp
     gui/plotsampler.cpp

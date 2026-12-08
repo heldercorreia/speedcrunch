@@ -76,6 +76,8 @@ public:
     // Shows the bounds with the scales, if they suit them. Returns whether
     // it did.
     bool setAxes(const PlotScales& scales, const PlotRange& range);
+    // Applies a navigation change in transformed coordinates.
+    void navigateTo(PlotRange view);
     // Shows the default bounds of the scales.
     void resetView();
     QJsonObject viewState() const;
@@ -123,7 +125,6 @@ private:
     QList<AxisLabel> axisLabels(const QRectF& graph, const QList<PlotTick>& xTicks, const QList<PlotTick>& yTicks,
                                 const QFontMetrics& metrics) const;
     void applyView(const PlotScales& scales, const PlotRange& view);
-    void navigateTo(PlotRange view);
     void pan(const PlotRange& view, const QPointF& offset);
     void zoom(double factor, Qt::KeyboardModifiers modifiers,
               std::optional<QPointF> anchor = std::nullopt);

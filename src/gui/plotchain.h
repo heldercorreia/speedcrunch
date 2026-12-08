@@ -61,6 +61,7 @@ public:
         QVector<double> sizes;
         // The first error of an operand, from its evaluator.
         QString error;
+        bool invalidExpression = false;
     };
 
     // An empty list allows all functions, as for Evaluator.

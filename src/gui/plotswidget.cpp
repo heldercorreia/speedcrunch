@@ -13,6 +13,7 @@
 #include "gui/oklchutils.h"
 #include "gui/plotaxis.h"
 #include "gui/plotequation.h"
+#include "gui/plotfit.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
 
@@ -551,7 +552,6 @@ constexpr int equationTimeLimitMs = 4000;
 // The rough pass of an equation plans its cells for this share of the time
 // limit, so that it shows the curve soon.
 constexpr int roughEquationTimeShare = 4;
-constexpr int samplePrecisionDigits = 32;
 // A new curve is first sampled on a grid this many times coarser, so it shows
 // sooner. The full pass reuses those values, which lie on its own grid.
 constexpr int roughStepFactor = 4;
@@ -600,6 +600,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_rowsLayout(new QVBoxLayout(m_rows))
     , m_dropIndicator(new PlotDropIndicator(m_rows))
     , m_add(new QPushButton(m_functions))
+    , m_fitCurves(new QPushButton(m_functions))
     , m_reset(new QPushButton(this))
     , m_axisRange(new QPushButton(this))
     , m_gridLabel(new QLabel(this))
@@ -612,8 +613,9 @@ PlotsWidget::PlotsWidget(QWidget* parent)
 
     layout->addWidget(m_canvas, 1);
     layout->addWidget(m_functions);
-    auto* functionsLayout = new QVBoxLayout(m_functions);
+    auto* functionsLayout = new QGridLayout(m_functions);
     functionsLayout->setSpacing(6);
+    functionsLayout->setColumnStretch(2, 1);
     QMargins groupMargins = functionsLayout->contentsMargins();
     groupMargins.setBottom(6);
     functionsLayout->setContentsMargins(groupMargins);
@@ -637,8 +639,9 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         bar->setValue(bar->value() + m_dragScrollStep);
         updateExpressionDrag();
     });
-    functionsLayout->addWidget(m_scroll);
-    functionsLayout->addWidget(m_add, 0, Qt::AlignLeading);
+    functionsLayout->addWidget(m_scroll, 0, 0, 1, 3);
+    functionsLayout->addWidget(m_add, 1, 0, Qt::AlignLeading);
+    functionsLayout->addWidget(m_fitCurves, 1, 1, Qt::AlignLeading);
     auto* messageArea = new QWidget(m_functions);
     auto* messageLayout = new QHBoxLayout(messageArea);
     messageLayout->setContentsMargins(0, 0, 0, 0);
@@ -649,7 +652,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_errorMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     // Keep the graph in place as messages appear and clear.
     messageArea->setFixedHeight(m_errorMessage->fontMetrics().lineSpacing());
-    functionsLayout->addWidget(messageArea);
+    functionsLayout->addWidget(messageArea, 2, 0, 1, 3);
 
     auto* tools = new QHBoxLayout;
     tools->addWidget(m_reset);
@@ -660,7 +663,11 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     layout->addLayout(tools);
     m_add->setText(tr("Add Expression"));
     m_add->setObjectName(QStringLiteral("plotAddExpression"));
+    m_fitCurves->setText(tr("Fit Curves"));
+    m_fitCurves->setToolTip(tr("Adjust the view to fit the enabled expressions."));
+    m_fitCurves->setObjectName(QStringLiteral("plotFitCurves"));
     m_reset->setText(tr("Reset View"));
+    m_reset->setObjectName(QStringLiteral("plotResetView"));
     m_axisRange->setText(tr("Axes…"));
     m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
 
@@ -675,15 +682,21 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         emit viewChanged();
     });
     connect(m_add, &QPushButton::clicked, this, [this]() { addExpression(true); });
+    connect(m_fitCurves, &QPushButton::clicked, this, &PlotsWidget::startFit);
     connect(qApp, &QApplication::focusChanged, this,
             [this](QWidget*, QWidget* focus) { selectCurve(focus); });
     connect(m_canvas, &PlotCanvas::colorsChanged, this, [this]() {
         for (Row& row : m_expressions)
             configureRow(row);
     });
-    connect(m_reset, &QPushButton::clicked, m_canvas, &PlotCanvas::resetView);
+    connect(m_reset, &QPushButton::clicked, this, [this]() {
+        invalidateFit();
+        m_canvas->resetView();
+    });
     connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxisRangeDialog);
     connect(m_canvas, &PlotCanvas::viewChanged, this, [this]() {
+        if (!m_applyingFit && (m_fit || m_viewFitted))
+            invalidateFit();
         // Curves lie in the transformed coordinates of their scales.
         const bool scalesChanged = m_canvas->scales() != m_samplingScales;
         if (scalesChanged)
@@ -695,10 +708,13 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         emit viewChanged();
     });
     m_canvas->installEventFilter(this);
+    m_fitTimer.setSingleShot(true);
+    connect(&m_fitTimer, &QTimer::timeout, this, &PlotsWidget::fitNextBatch);
     m_samplingTimer.setSingleShot(true);
     connect(&m_samplingTimer, &QTimer::timeout, this, &PlotsWidget::sampleNextBatch);
     addExpression(false);
-    setTabOrder(m_add, m_reset);
+    setTabOrder(m_add, m_fitCurves);
+    setTabOrder(m_fitCurves, m_reset);
     setTabOrder(m_reset, m_axisRange);
     setTabOrder(m_axisRange, m_grid);
 }
@@ -741,6 +757,7 @@ QJsonObject PlotsWidget::viewState() const
 void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view)
 {
     cancelExpressionDrag();
+    invalidateFit();
     const QSignalBlocker noSaveDuringRestore(m_canvas);
     // A save of the rows restored so far would lose the others.
     const QScopedValueRollback restoring(m_restoring, true);
@@ -799,6 +816,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     if (!evaluator) {
         m_evaluator.reset();
         m_evaluationState.reset();
+        invalidateFit();
         scheduleSampling();
         return;
     }
@@ -814,6 +832,9 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
 
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
+    for (Row& row : m_expressions)
+        row.fitEligible.reset();
+    invalidateFit();
     clearSampleCaches();
     // Plots are kept in app settings, so they must not depend on one session.
     m_evaluator->copyGlobalSymbolContextFrom(*evaluator);
@@ -892,6 +913,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
 
     m_rowsLayout->addWidget(widget);
     m_expressions.append({widget, handle, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
+    invalidateFit();
     setRowTabOrder(m_expressions.size() - 1);
     setTabOrder(remove, m_add);
     m_expressions.first().handle->setEnabled(m_expressions.size() > 1);
@@ -908,15 +930,18 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
                 row.polygons.clear();
                 row.cache.clear();
                 row.pointCache.clear();
+                row.fitEligible.reset();
                 break;
             }
         }
         updateCurves();
+        invalidateFit();
         scheduleSampling();
         emit expressionsChanged();
     });
     connect(visible, &QCheckBox::toggled, this, [this]() {
         updateCurves();
+        invalidateFit();
         scheduleSampling();
         emit expressionsChanged();
     });
@@ -963,6 +988,7 @@ void PlotsWidget::removeExpression(QWidget* widget)
     const auto row = std::find_if(m_expressions.begin(), m_expressions.end(),
                                   [widget](const Row& row) { return row.widget == widget; });
     m_expressions.erase(row);
+    invalidateFit();
     m_rowsLayout->removeWidget(widget);
     widget->hide();
     widget->deleteLater();
@@ -986,6 +1012,7 @@ void PlotsWidget::moveExpression(int from, int to)
 
     // Move the existing row so it keeps its controls, appearance and samples.
     m_expressions.move(from, to);
+    invalidateFit();
     m_rowsLayout->insertItem(to, m_rowsLayout->takeAt(from));
     setRowTabOrder(to);
     m_rowsLayout->activate();
@@ -1250,6 +1277,8 @@ void PlotsWidget::changeEvent(QEvent* event)
     if (event->type() == QEvent::LanguageChange) {
         m_functions->setTitle(tr("Functions"));
         m_add->setText(tr("Add Expression"));
+        m_fitCurves->setText(tr("Fit Curves"));
+        m_fitCurves->setToolTip(tr("Adjust the view to fit the enabled expressions."));
         m_reset->setText(tr("Reset View"));
         m_axisRange->setText(tr("Axes…"));
         m_gridLabel->setText(tr("Grid"));
@@ -1440,6 +1469,99 @@ void PlotsWidget::showAxisRangeDialog()
         m_canvas->setAxes(scales, range);
 }
 
+void PlotsWidget::updateFitAction()
+{
+    const bool eligible = std::any_of(m_expressions.cbegin(), m_expressions.cend(), [](const Row& row) {
+        return row.visible->isChecked() && row.fitEligible.value_or(false);
+    });
+    m_fitCurves->setEnabled(m_sourceEvaluator && !m_fit && eligible);
+}
+
+void PlotsWidget::invalidateFit()
+{
+    m_fitTimer.stop();
+    m_fit.reset();
+    m_viewFitted = false;
+    updateFitAction();
+}
+
+void PlotsWidget::startFit()
+{
+    if (!m_fitCurves->isEnabled() || m_viewFitted || !m_sourceEvaluator)
+        return;
+    m_fitRows.clear();
+    for (qsizetype i = 0; i < m_expressions.size(); ++i) {
+        const Row& row = m_expressions.at(i);
+        const QString text = row.expression->text().trimmed();
+        if (row.visible->isChecked() && row.fitEligible.value_or(true) && !text.isEmpty()
+            && !Evaluator::isCommentOnlyExpression(text)) {
+            m_fitRows.append(i);
+        }
+    }
+    m_fit = std::make_unique<PlotFit>(m_canvas->view(), m_canvas->scales(), m_evaluationState->context.angle,
+                                      *m_sourceEvaluator, allowedPlotFunctions(), m_fitRows.size());
+    m_fitRow = 0;
+    m_fitRowStarted = false;
+    updateFitAction();
+    m_fitTimer.start(0);
+}
+
+void PlotsWidget::fitNextBatch()
+{
+    if (!m_sourceEvaluator || !m_fit) {
+        invalidateFit();
+        return;
+    }
+
+    QElapsedTimer batch;
+    batch.start();
+    {
+        ScopedEvaluationContext scopedContext(*Settings::instance());
+        scopedContext.apply(m_evaluationState->context);
+        while (m_fitRow < m_fitRows.size() && batch.elapsed() < 5) {
+            const Row& row = m_expressions.at(m_fitRows.at(m_fitRow));
+            if (!m_fitRowStarted) {
+                m_fit->startRow(row.expression->text().trimmed());
+                m_fitRowStarted = true;
+            }
+            const PlotFit::Cache cache{
+                [&row](double x) -> std::optional<double> {
+                    const auto found = row.cache.constFind(x);
+                    if (found != row.cache.constEnd() && !found->invalidExpression)
+                        return found->y;
+                    return std::nullopt;
+                },
+                [&row](double x, double y, bool withSizes) -> std::optional<PlotChain::Sample> {
+                    const auto found = row.pointCache.constFind({x, y});
+                    if (found == row.pointCache.constEnd() || (withSizes && found->sizes.isEmpty()))
+                        return std::nullopt;
+                    QVector<ImplicitPlotSampler::WideValue> values = found->comparisons;
+                    if (values.isEmpty())
+                        values.append({found->y, found->exponent});
+                    return PlotChain::Sample{std::move(values), found->sizes, found->error, found->invalidExpression};
+                }
+            };
+            if (!m_fit->step(cache)) {
+                ++m_fitRow;
+                m_fitRowStarted = false;
+            }
+        }
+    }
+    if (m_fitRow < m_fitRows.size()) {
+        m_fitTimer.start(1);
+        return;
+    }
+
+    const std::optional<PlotRange> result = m_fit->fittedView();
+    m_fit.reset();
+    m_viewFitted = true;
+    if (result) {
+        const QScopedValueRollback applyingFit(m_applyingFit, true);
+        m_canvas->navigateTo(*result);
+    }
+    updateFitAction();
+}
+
 QSizeF PlotsWidget::graphSize() const
 {
     const QSizeF size = m_canvas->graphRect().size();
@@ -1484,6 +1606,10 @@ bool PlotsWidget::beginSampling(Row& row)
     // The rough pass only previews curves that show nothing yet. Errors and
     // the other curves wait for the full pass.
     const auto skip = [this, &row](const QString& error = QString()) {
+        if (!error.isEmpty() && row.fitEligible != false) {
+            row.fitEligible = false;
+            updateFitAction();
+        }
         if (m_roughPhase)
             ++m_rowIndex;
         else
@@ -1566,6 +1692,9 @@ bool PlotsWidget::beginSampling(Row& row)
         const QString expression = m_evaluator->autoFix(equation.function,
                                                         Evaluator::ImplicitFunctionArgument::Disabled);
         const Tokens tokens = m_evaluator->scan(expression.section(MathDsl::CommentSep, 0, 0));
+        m_functionUsesX = std::any_of(tokens.cbegin(), tokens.cend(), [](const Token& token) {
+            return (token.isIdentifier() || token.isExplicitVariable()) && token.text() == xName();
+        });
         if (tokens.size() == 1 && tokens.at(0).isIdentifier()) {
             const QString name = tokens.at(0).text();
             if (!m_evaluator->hasVariable(name)
@@ -1632,7 +1761,7 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
     sampleTime.start();
     if (m_implicitRow) {
         const std::optional<PlotChain::Sample> sample = [&]() {
-            const HMath::ScopedWorkingPrecision precision(samplePrecisionDigits);
+            const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
             return m_chain->evaluate(x, y.value_or(0), QDeadlineTimer(sampleTimeLimitMs), withSizes);
         }();
         m_sampleTimeNs += sampleTime.nsecsElapsed();
@@ -1650,16 +1779,18 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
         }
         if (!m_chainRow && !m_logicRow)
             first = sample->values.value(0, {std::numeric_limits<double>::quiet_NaN(), 0});
-        return CachedSample{first.mantissa, sample->error, m_samplingPass, first.exponent,
+        CachedSample result{first.mantissa, sample->error, m_samplingPass, first.exponent,
                             m_chainRow || m_logicRow ? sample->values : QVector<ImplicitPlotSampler::WideValue>(),
                             sample->sizes};
+        result.invalidExpression = sample->invalidExpression;
+        return result;
     }
     setPlotVariable(xName(), x);
     if (y)
         setPlotVariable(yName(), *y);
     m_evaluator->setTimeLimit(QDeadlineTimer(sampleTimeLimitMs));
     const Quantity result = [this]() {
-        const HMath::ScopedWorkingPrecision precision(samplePrecisionDigits);
+        const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
         return m_evaluator->evalNoAssign();
     }();
     m_sampleTimeNs += sampleTime.nsecsElapsed();
@@ -1675,11 +1806,20 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
             return sample;
         }
     }
-    return CachedSample{std::numeric_limits<double>::quiet_NaN(), error, m_samplingPass};
+    CachedSample sample{std::numeric_limits<double>::quiet_NaN(), error, m_samplingPass};
+    sample.invalidExpression = PlotEquation::invalidEvaluation(*m_evaluator, error) || result.isCollection()
+        || (!result.isNan() && !result.isDimensionless());
+    return sample;
 }
 
 void PlotsWidget::noteSample(const CachedSample& sample, bool inRange)
 {
+    Row& row = m_expressions[m_rowIndex];
+    const bool eligible = !sample.invalidExpression && (m_implicitRow || m_functionUsesX || std::isfinite(sample.y));
+    if (row.fitEligible != eligible) {
+        row.fitEligible = eligible;
+        updateFitAction();
+    }
     // A comparison without a value can leave joined conditions true or
     // false, but a name that does not exist is a mistake in the text.
     if (m_implicitRow && m_nameError.isEmpty() && Evaluator::isNameError(sample.error))

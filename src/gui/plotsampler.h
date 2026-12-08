@@ -47,6 +47,7 @@ public:
     // than twice as many. That gives more than one sample per pixel in most
     // views.
     static constexpr int minGridIntervals = 768;
+    static constexpr int workingPrecision = 32;
     // Largest power of two that fits the given number of steps in the span.
     static double gridStepFor(double span, int intervals = minGridIntervals);
     // Converts an evaluator result to the value the sampler expects.

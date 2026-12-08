@@ -438,3 +438,9 @@ QString PlotEquation::difference(const QString& left, const QString& right)
     return MathDsl::GroupStart + left + MathDsl::GroupEnd + MathDsl::SubOp
         + MathDsl::GroupStart + right + MathDsl::GroupEnd;
 }
+
+bool PlotEquation::invalidEvaluation(const Evaluator& evaluator, const QString& error)
+{
+    return !error.isEmpty() && (Evaluator::isNameError(error) || evaluator.interpretedExpression().isEmpty()
+                               || error.endsWith(Evaluator::tr("wrong number of arguments")));
+}
