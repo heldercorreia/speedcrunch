@@ -279,6 +279,9 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
     m_areaCells.clear();
     m_crossings.clear();
     m_splits.clear();
+    m_comparisonCells.clear();
+    m_comparisonEdges.clear();
+    m_comparisonVertices.clear();
     m_segments.clear();
     m_segmentSamples.clear();
     m_candidates.clear();
@@ -912,17 +915,25 @@ bool ImplicitPlotSampler::stepValues(const ValueFunction& function)
                 beginLevel();
             }
             break;
-        case Phase::Edges:
-            while (m_index < m_cells.size() && !m_request) {
+        case Phase::Edges: {
+            // A cached group can have many cells to clip without requesting
+            // a new sample. Give the plot's time slice a chance to end.
+            constexpr qsizetype comparisonCellsPerStep = 64;
+            const qsizetype end = m_chainStrict.size() > 1 ? qMin(m_index + comparisonCellsPerStep, m_cells.size())
+                                                          : m_cells.size();
+            while (m_index < end && !m_request) {
                 if (traceCell(m_cells.at(m_index)))
                     ++m_index;
             }
             if (!m_request) {
+                if (m_index < m_cells.size())
+                    return true;
                 collectTouchCandidates();
                 m_phase = Phase::Touches;
                 m_index = 0;
             }
             break;
+        }
         case Phase::Touches:
             while (m_index < m_candidates.size() && !m_request) {
                 if (followTouch(m_candidates.at(m_index)))
@@ -996,7 +1007,7 @@ void ImplicitPlotSampler::classifyBaseCells()
                                            bend(xDifference(i, j + 1), xDifference(i + 1, j + 1)));
             const double yCurvature = qMax(bend(yDifference(i, j), yDifference(i, j + 1)),
                                            bend(yDifference(i + 1, j), yDifference(i + 1, j + 1)));
-            const bool isActive = active(corners, xCurvature + yCurvature);
+            const bool isActive = active(corners, xCurvature + yCurvature) || hasComparisonCrossing(points);
             if (areaCandidate(corners, points, isActive))
                 m_areaCandidates.append({i, j});
             else if (isActive)
@@ -1082,7 +1093,7 @@ bool ImplicitPlotSampler::splitCell(const Cell& cell)
         for (int a = 0; a <= 1; ++a) {
             const double corners[4] = {grid[b][a], grid[b][a + 1], grid[b + 1][a], grid[b + 1][a + 1]};
             const Point points[4] = {places[b][a], places[b][a + 1], places[b + 1][a], places[b + 1][a + 1]};
-            const bool isActive = active(corners, xCurvature + yCurvature);
+            const bool isActive = active(corners, xCurvature + yCurvature) || hasComparisonCrossing(points);
             fates[b][a] = isActive ? Fate::Split : Fate::Drop;
             if (!areaCandidate(corners, points, isActive))
                 continue;
@@ -1114,8 +1125,12 @@ bool ImplicitPlotSampler::splitCell(const Cell& cell)
 ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double flo, Point hi, double fhi,
                                                               double widthPx, Point& result, Point& outside,
                                                               std::optional<Membership>& membership, bool exactLo,
-                                                              bool exactHi)
+                                                              bool exactHi, qsizetype comparison)
 {
+    const bool tracingZero = comparison >= 0 || m_region == Region::Zero;
+    const auto onNegativeSide = [&](const Point& point, double f) {
+        return comparison >= 0 ? negative(f) : inside(point, f);
+    };
     const Point firstLo = lo;
     const Point firstHi = hi;
     // Where a region changes at a pole or a jump, that place bounds it too.
@@ -1149,7 +1164,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
     };
     int growth = 0;
     while (true) {
-        outside = inside(lo, flo) ? hi : lo;
+        outside = onNegativeSide(lo, flo) ? hi : lo;
         const Point middle{lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2};
         if (middle == lo || middle == hi) {
             result = interpolate(lo, flo, hi, fhi);
@@ -1159,14 +1174,16 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
         // jump. Leave it out rather than draw a false line.
         if (!affordable(middle))
             return Status::None;
-        const std::optional<double> fm = value(middle);
+        std::optional<double> fm = value(middle);
         if (!fm)
             return Status::NeedValue;
+        if (comparison >= 0)
+            fm = comparisonsAt(middle).value(comparison, undefined);
         if (std::isnan(*fm)) {
             // The sign changes across a part without values, which bounds
             // nothing for a curve. A region ends at the edge of that part on
             // the side where it holds.
-            if (m_region == Region::Zero)
+            if (tracingZero)
                 return Status::None;
             const bool loInside = inside(lo, flo);
             DomainEdge edge = DomainEdge::None;
@@ -1186,14 +1203,14 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
         const bool flat = change == 0;
         const bool steep = infinite || beyond || flat || qAbs(*fm - flo) < change / 4
             || qAbs(fhi - *fm) < change / 4;
-        if (inside(middle, *fm) == inside(lo, flo)) {
+        if (onNegativeSide(middle, *fm) == onNegativeSide(lo, flo)) {
             lo = middle;
             flo = *fm;
         } else {
             hi = middle;
             fhi = *fm;
         }
-        outside = inside(lo, flo) ? hi : lo;
+        outside = onNegativeSide(lo, flo) ? hi : lo;
         if (!steep) {
             result = interpolate(lo, flo, hi, fhi);
             return Status::Found;
@@ -1201,7 +1218,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
         // A curve has no point at a pole, so its halving can stop early. A
         // region changes there, so its halving goes on to find the place.
         growth = beyond ? growth + 1 : 0;
-        if (growth >= poleSteps && m_region == Region::Zero) {
+        if (growth >= poleSteps && tracingZero) {
             result = interpolate(lo, flo, hi, fhi);
             return Status::Jump;
         }
@@ -1217,7 +1234,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::findCrossing(Point lo, double f
             if (fhi == flo)
                 return Status::Found;
             if (std::isinf(flo) || std::isinf(fhi) || !(qAbs(fhi - flo) < minJumpChangeKept * change))
-                return m_region == Region::Zero ? Status::Jump : abrupt();
+                return tracingZero ? Status::Jump : abrupt();
             return Status::Found;
         }
     }
@@ -1611,6 +1628,9 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
                              {i, j + 1, Vertex::HorizontalEdge}, {i, j, Vertex::VerticalEdge}};
     const double starts[4] = {f00, f10, f11, f01};
     const Point corners[4] = {at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)};
+    const Status composite = traceComparisonCell(cell, corners);
+    if (composite != Status::None)
+        return composite == Status::Found;
     Point splits[4];
     bool split[4] = {};
     for (int e = 0; e < 4; ++e) {
@@ -1902,6 +1922,8 @@ void ImplicitPlotSampler::collectTouchCandidates()
     // Samples where F is zero are checked in every cell.
     QSet<Cell> seen;
     for (const Cell& cell : std::as_const(m_cells)) {
+        if (m_comparisonCells.contains(cell))
+            continue;
         const Cell corners[4] = {{cell.i, cell.j}, {cell.i + 1, cell.j}, {cell.i, cell.j + 1},
                                  {cell.i + 1, cell.j + 1}};
         int negatives = 0;
@@ -2009,6 +2031,13 @@ bool ImplicitPlotSampler::followTouch(const Cell& candidate)
     // A value too large for a double gives no minimum to follow.
     if (!std::isfinite(f0))
         return true;
+    if (f0 != 0 && (m_comparisonCells.contains({i, j}) || m_comparisonCells.contains({i - 1, j})
+                    || m_comparisonCells.contains({i, j - 1}) || m_comparisonCells.contains({i - 1, j - 1}))) {
+        // A minimum of the combined expression next to traced comparisons
+        // can be the gap between two crossings, or one of the crossings
+        // themselves. The individual contours already describe it.
+        return true;
+    }
     const double sign = f0 < 0 ? -1 : 1;
     const Point neighbors[4] = {at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)};
     // Rule out most samples with the neighbors already known: next to a sign
@@ -2291,6 +2320,9 @@ void ImplicitPlotSampler::assemble()
     m_segments.clear();
     m_crossings.clear();
     m_splits.clear();
+    m_comparisonCells.clear();
+    m_comparisonEdges.clear();
+    m_comparisonVertices.clear();
 }
 
 void ImplicitPlotSampler::assembleSegments(const QVector<Segment>& segments, QVector<QPointF>& curve)

@@ -386,6 +386,61 @@ CurveGeometry contourGeometry(const QVector<QPointF>& samples, const PlotTransfo
     return geometry;
 }
 
+// Anchor each dash to a screen direction close to the line's tangent. Two
+// nearby contours then share their dash gaps even if they reach those
+// points by different routes.
+QPainterPath dashedContour(const QPointF* points, qsizetype count, double width)
+{
+    constexpr double diagonal = 0.7071067811865475244;
+    const QPointF directions[]{{1, 0}, {0, 1}, {diagonal, diagonal}, {diagonal, -diagonal}};
+    const double period = 5 * width;
+    QPainterPath path;
+    for (qsizetype k = 1; k < count; ++k) {
+        const QPointF& a = points[k - 1];
+        const QPointF& b = points[k];
+        double longest = 0;
+        QPointF axis;
+        for (const QPointF& direction : directions) {
+            const double projected = qAbs(QPointF::dotProduct(b - a, direction));
+            if (projected > longest) {
+                longest = projected;
+                axis = direction;
+            }
+        }
+        if (!(longest > 0))
+            continue;
+        const double first = QPointF::dotProduct(a, axis);
+        const double last = QPointF::dotProduct(b, axis);
+        const bool forward = first < last;
+        const double low = qMin(first, last);
+        const double high = qMax(first, last);
+        if (!(high > low))
+            continue;
+        const auto at = [&](double distance) {
+            if (distance == first)
+                return a;
+            if (distance == last)
+                return b;
+            return a + (b - a) * ((distance - first) / (last - first));
+        };
+        const int from = int(std::floor(first / period));
+        const int to = int(std::floor(last / period));
+        const int step = forward ? 1 : -1;
+        for (int band = from; band != to + step; band += step) {
+            const double start = qMax(low, band * period);
+            const double end = qMin(high, band * period + 3 * width);
+            if (!(start < end))
+                continue;
+            const QPointF p = at(forward ? start : end);
+            const QPointF q = at(forward ? end : start);
+            if (path.isEmpty() || path.currentPosition() != p)
+                path.moveTo(p);
+            path.lineTo(q);
+        }
+    }
+    return path;
+}
+
 }
 
 PlotCanvas::PlotCanvas(QWidget* parent)
@@ -811,19 +866,16 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         }
         QColor fill = curvePen(curve, palette()).color();
         fill.setAlphaF(qBound(0.0, curve.fillOpacity, 1.0));
-        // A region is made of many rectangles and polygons that share edges.
-        // Smoothed, each pixel on a shared edge gets its coverage from parts
-        // that do not quite add up, which shows as faint seams along the
-        // cells near the boundary. Without smoothing, each pixel is either
-        // in the region or not. The curve, which stays smooth, covers the
-        // stepped edge of the fill.
-        painter.setRenderHint(QPainter::Antialiasing, false);
+        // Fill once using pixel coverage, including where the actual region
+        // covers only part of a pixel.
+        painter.setRenderHint(QPainter::Antialiasing);
         painter.fillPath(path, fill);
     };
-    const auto drawLines = [&](const QVector<QPointF>& samples, bool contour, bool dashed, QPen pen) {
+    const auto drawLines = [&](const QVector<QPointF>& samples, bool contour, bool dashed, QPen pen,
+                               QPainterPath& stroke, QList<QPointF>& openPoints) {
         const double margin = pen.widthF() + 1;
-        const CurveGeometry geometry = contour ? contourGeometry(samples, transform, margin, tolerance)
-                                               : curveGeometry(samples, transform, margin, tolerance);
+        CurveGeometry geometry = contour ? contourGeometry(samples, transform, margin, tolerance)
+                                         : curveGeometry(samples, transform, margin, tolerance);
         // Use Qt's narrow raster line for dense curves instead of smoothing
         // every overlapping edge.
         painter.setRenderHint(QPainter::Antialiasing, !geometry.dense);
@@ -838,50 +890,77 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             pen.setCapStyle(Qt::FlatCap);
         }
         painter.setPen(pen);
+        const bool combine = contour && !geometry.dense;
+        QPainterPathStroker stroker(pen);
+        if (combine && dashed)
+            stroker.setDashPattern(Qt::SolidLine);
         // Stroke each run as a few short polylines. Stroking every segment
         // alone costs far more, while the time Qt needs to fill one stroke
         // grows quickly when a long path turns back over itself.
         constexpr qsizetype polylinePoints = 64;
-        for (const QPolygonF& run : geometry.runs) {
+        for (const QPolygonF& run : std::as_const(geometry.runs)) {
             double length = 0;
             for (qsizetype start = 0; start + 1 < run.size(); start += polylinePoints - 1) {
                 const qsizetype count = qMin(polylinePoints, run.size() - start);
-                if (dashed) {
-                    // Continue the dashes of the polyline before.
-                    pen.setDashOffset(length / dashUnit);
+                if (combine) {
+                    QPainterPath part;
+                    if (dashed) {
+                        part = dashedContour(run.constData() + start, count, dashUnit);
+                    } else {
+                        part.moveTo(run.at(start));
+                        for (qsizetype k = start + 1; k < start + count; ++k)
+                            part.lineTo(run.at(k));
+                    }
+                    stroke.addPath(stroker.createStroke(part));
+                } else {
+                    if (dashed) {
+                        pen.setDashOffset(length / dashUnit);
+                        for (qsizetype k = start + 1; k < start + count; ++k)
+                            length += QLineF(run.at(k - 1), run.at(k)).length();
+                    }
                     painter.setPen(pen);
-                    for (qsizetype k = start + 1; k < start + count; ++k)
-                        length += QLineF(run.at(k - 1), run.at(k)).length();
+                    painter.drawPolyline(run.constData() + start, int(count));
                 }
-                painter.drawPolyline(run.constData() + start, int(count));
             }
         }
         if (geometry.dots.isEmpty())
             return;
         if (dashed) {
-            // An open circle for a point left out of a region.
-            QPen ring = pen;
-            ring.setStyle(Qt::SolidLine);
-            ring.setWidthF(qMax(1.0, pen.widthF() * 0.75));
-            painter.setPen(ring);
-            painter.setBrush(palette().base());
-            const double radius = qMax(2.5, pen.widthF() * 1.5);
+            openPoints += geometry.dots;
+        } else if (combine) {
             for (const QPointF& dot : std::as_const(geometry.dots))
-                painter.drawEllipse(dot, radius, radius);
-            painter.setBrush(Qt::NoBrush);
-            return;
+                stroke.addEllipse(dot, pen.widthF() / 2, pen.widthF() / 2);
+        } else {
+            // The round cap of the pen gives each dot the width of the curve.
+            painter.drawPoints(geometry.dots.constData(), int(geometry.dots.size()));
         }
-        // The round cap of the pen gives each dot the width of the curve.
-        painter.drawPoints(geometry.dots.constData(), int(geometry.dots.size()));
     };
     const auto drawCurve = [&](const Curve& curve) {
         QPen pen = curvePen(curve, palette());
         if (m_curves.size() > 1 && curve.style == m_focusedStyle)
             pen.setWidthF(curve.lineWidth + 1.5);
+        QPainterPath stroke;
+        stroke.setFillRule(Qt::WindingFill);
+        QList<QPointF> openPoints;
         if (!curve.samples.isEmpty())
-            drawLines(curve.samples, curve.contour, false, pen);
+            drawLines(curve.samples, curve.contour, false, pen, stroke, openPoints);
         if (!curve.dashedSamples.isEmpty())
-            drawLines(curve.dashedSamples, true, true, pen);
+            drawLines(curve.dashedSamples, true, true, pen, stroke, openPoints);
+        // Paint overlapping contours once, including overlap between solid
+        // and dashed strokes of the same expression.
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.fillPath(stroke, pen.color());
+        if (!openPoints.isEmpty()) {
+            // Open circles mark points left out of a region.
+            QPen ring = pen;
+            ring.setWidthF(qMax(1.0, pen.widthF() * 0.75));
+            painter.setPen(ring);
+            painter.setBrush(palette().base());
+            const double radius = qMax(2.5, pen.widthF() * 1.5);
+            for (const QPointF& dot : std::as_const(openPoints))
+                painter.drawEllipse(dot, radius, radius);
+            painter.setBrush(Qt::NoBrush);
+        }
     };
     // Areas first, so that no fill covers the lines of another curve.
     const Curve* focused = nullptr;

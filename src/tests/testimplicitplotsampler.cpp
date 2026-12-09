@@ -832,6 +832,11 @@ private slots:
     void logic_values_match_the_truth_of_the_expression();
     void conditions_hold_where_the_expression_holds_data();
     void conditions_hold_where_the_expression_holds();
+    void narrow_chains_reach_the_viewport_edges_data();
+    void narrow_chains_reach_the_viewport_edges();
+    void narrow_closed_region_between_samples();
+    void narrow_boundaries_report_evaluation_limits();
+    void narrow_boolean_regions_keep_only_their_boundaries();
     void conditions_draw_like_their_equivalents();
     void conditions_draw_the_parts_of_equations_that_count();
     void conditions_stay_within_evaluation_limits();
@@ -2806,7 +2811,8 @@ const QVector<ChainRow>& logicRows()
          // Only the side x + y = 2, which the hole keeps, is dashed.
          [](double x, double y) {
              const double r = radius(x, y);
-             return qAbs(x + y - 2) / std::sqrt(2.0) < qMin(qMin(qAbs(r - 3), qAbs(r - 1)), qMin(qAbs(x), qAbs(y)));
+             return x > 0 && y > 0
+                 && qAbs(x + y - 2) / std::sqrt(2.0) < qMin(qMin(qAbs(r - 3), qAbs(r - 1)), qMin(qAbs(x), qAbs(y)));
          },
          {}, {{0, 1}, {1, 0}, {0, 2}, {2, 0}}},
         {"not (not (x^2 + y^2 < 4))", [](double x, double y) { return x * x + y * y < 4; }, all},
@@ -3272,6 +3278,226 @@ void TestImplicitPlotSampler::conditions_hold_where_the_expression_holds()
     QVERIFY(!result.overflow);
     const QString problem = verifyRegion(name, expected, range, result, result.curve, result.dashedCurve);
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
+}
+
+void TestImplicitPlotSampler::narrow_chains_reach_the_viewport_edges_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QString>("shape");
+    QTest::addColumn<double>("gap");
+    QTest::addColumn<bool>("lowerIncluded");
+    QTest::addColumn<bool>("upperIncluded");
+    QTest::addColumn<int>("viewIndex");
+    const auto add = [](const char* text, const char* shape, double gap, bool lower = false, bool upper = false) {
+        for (int view = 0; view < 3; ++view)
+            QTest::addRow("%s, view %d", text, view) << QString::fromLatin1(text) << QString::fromLatin1(shape)
+                                                    << gap << lower << upper << view;
+    };
+    add("x^2 < y^2 < x^2 + 1", "hyperbola", 1);
+    add("x^2 <= y^2 <= x^2 + 1", "hyperbola", 1, true, true);
+    add("x^2 < y^2 <= x^2 + 1", "hyperbola", 1, false, true);
+    add("x^2 <= y^2 < x^2 + 1", "hyperbola", 1, true);
+    add("x^2 < y^2 < x^2 + 0.01", "hyperbola", 0.01);
+    add("x^2 < y^2 < x^2 + 0.000001", "hyperbola", 0.000001);
+    add("0 < y - x < 0.01", "diagonal", 0.01);
+    add("0 < y - x^2 < 0.01", "parabola", 0.01);
+    add("x^2 < y and y - x^2 + (y - x^2)^2 < 0.000001", "parabola", 0.000001);
+    add("0 < y - sin(x) < 0.01", "sine", 0.01);
+    add("1 < x^2 + y^2 < 1.01", "ring", 0.01);
+    add("1 < x^2 + y^2 < 1.000001", "ring", 0.000001);
+    add("0 < x < 0.000001", "vertical", 0.000001);
+    add("0 < y < 0.000001", "horizontal", 0.000001);
+    add("(x^2 < y^2) and (y^2 < x^2 + 0.000001)", "hyperbola", 0.000001);
+    add("(y <= x) xor (y <= x + 0.000001)", "diagonal", 0.000001, false, true);
+}
+
+namespace {
+
+// Intersect a polyline with a horizontal or vertical slice. A half-open
+// test counts a crossing at a shared vertex just once.
+QVector<double> slice(const QVector<QPointF>& points, double at, bool vertical)
+{
+    QVector<double> hits;
+    const auto along = [vertical](const QPointF& point) { return vertical ? point.x() : point.y(); };
+    const auto across = [vertical](const QPointF& point) { return vertical ? point.y() : point.x(); };
+    for (qsizetype k = 1; k < points.size(); ++k) {
+        const QPointF& a = points.at(k - 1);
+        const QPointF& b = points.at(k);
+        if (std::isfinite(a.x()) && std::isfinite(b.x()) && (along(a) < at) != (along(b) < at)) {
+            const double t = (at - along(a)) / (along(b) - along(a));
+            hits.append(across(a) + t * (across(b) - across(a)));
+        }
+    }
+    return hits;
+}
+
+double filledWidth(const SampleResult& result, double at, bool vertical)
+{
+    double width = 0;
+    for (const QRectF& rect : result.areas) {
+        const double lo = vertical ? rect.left() : rect.top();
+        const double hi = vertical ? rect.right() : rect.bottom();
+        if (lo < at && at <= hi)
+            width += vertical ? rect.height() : rect.width();
+    }
+    for (QPolygonF polygon : result.polygons) {
+        polygon.append(polygon.first());
+        const QVector<double> hits = slice(polygon, at, vertical);
+        if (hits.size() < 2)
+            continue;
+        const auto [low, high] = std::minmax_element(hits.cbegin(), hits.cend());
+        width += *high - *low;
+    }
+    return width;
+}
+
+}
+
+void TestImplicitPlotSampler::narrow_chains_reach_the_viewport_edges()
+{
+    QFETCH(QString, expression);
+    QFETCH(QString, shape);
+    QFETCH(double, gap);
+    QFETCH(bool, lowerIncluded);
+    QFETCH(bool, upperIncluded);
+    QFETCH(int, viewIndex);
+
+    const Viewport wide[] = {{-90, 90, -100, 100, 520, 390}, {-51.25, 82.75, -100, 98, 315, 410},
+                            {-17.6, 25.1, -32, 29, 810, 490}};
+    const Viewport close[] = {{-2.29, 2.71, -2.41, 5.41, 270, 320}, {-1.6, 1.8, -1.9, 3.8, 620, 320},
+                             {-1.91, 1.73, -2.5, 6, 360, 710}};
+    const bool hyperbola = shape == QLatin1String("hyperbola");
+    const bool ring = shape == QLatin1String("ring");
+    const bool verticalLine = shape == QLatin1String("vertical");
+    const Viewport& view = (hyperbola || (ring && viewIndex == 1) ? wide : close)[viewIndex];
+    const bool vertical = !verticalLine;
+    const double tolerance = 0.85 * (vertical ? (view.yMax - view.yMin) / view.height
+                                              : (view.xMax - view.xMin) / view.width);
+    const Drawn drawn = drawLikeThePlots(expression, view);
+    QVERIFY(!drawn.result.incomplete);
+    QVERIFY(!drawn.result.overflow);
+    const auto sides = [=](double lower, double upper) {
+        return QVector<std::pair<double, bool>>{{lower, lowerIncluded}, {upper, upperIncluded}};
+    };
+    QVector<double> slices;
+    if (ring) {
+        slices = {-0.738, -0.417, -0.162, 0.112, 0.43, 0.716};
+        // Both thin rings must close, even in the zoomed-out view.
+        int loops = 0;
+        for (const QVector<QPointF>& line : polylines(drawn.dashed))
+            loops += line.size() > 2 && line.first() == line.last();
+        QCOMPARE(loops, 2);
+    } else if (hyperbola) {
+        slices = {view.xMin, view.xMin + 0.068, view.xMin * 0.829, -2.894, 4.369,
+                  view.xMax * 0.802, view.xMax - 0.135, view.xMax};
+    } else {
+        const double lo = vertical ? view.xMin : view.yMin;
+        const double hi = vertical ? view.xMax : view.yMax;
+        for (const double t : {0.037, 0.124, 0.237, 0.309, 0.466, 0.612, 0.738, 0.905, 0.955})
+            slices.append(lo + t * (hi - lo));
+    }
+    for (const double at : std::as_const(slices)) {
+        QVector<std::pair<double, bool>> expected;
+        double width = gap;
+        if (hyperbola || ring) {
+            const double inner = hyperbola ? qAbs(at) : std::sqrt(1 - at * at);
+            const double outer = std::sqrt(inner * inner + gap);
+            width = gap / (inner + outer);
+            expected = {{-outer, upperIncluded}, {-inner, lowerIncluded}, {inner, lowerIncluded},
+                        {outer, upperIncluded}};
+        } else if (shape == QLatin1String("diagonal")) {
+            expected = sides(at, at + gap);
+        } else if (shape == QLatin1String("parabola")) {
+            expected = sides(at * at, at * at + gap);
+        } else if (shape == QLatin1String("sine")) {
+            expected = sides(std::sin(at), std::sin(at) + gap);
+        } else {
+            expected = sides(0, gap);
+        }
+        const double visibleLo = vertical ? view.yMin : view.xMin;
+        const double visibleHi = vertical ? view.yMax : view.xMax;
+        if (expected.first().first <= visibleLo || expected.last().first >= visibleHi)
+            continue;
+        QVector<std::pair<double, bool>> found;
+        for (const double hit : slice(drawn.solid, at, vertical))
+            found.append({hit, true});
+        for (const double hit : slice(drawn.dashed, at, vertical))
+            found.append({hit, false});
+        std::sort(found.begin(), found.end());
+        const QString location = QStringLiteral("slice at %1").arg(at, 0, 'g', 12);
+        QVERIFY2(found.size() == expected.size(), qPrintable(QStringLiteral("%1 has %2 crossings, expected %3")
+                                                              .arg(location).arg(found.size()).arg(expected.size())));
+        for (qsizetype k = 0; k < expected.size(); ++k) {
+            QVERIFY2(qAbs(found.at(k).first - expected.at(k).first) < tolerance, qPrintable(location));
+            QCOMPARE(found.at(k).second, expected.at(k).second);
+        }
+        // The contour geometry and the independently filled area have a
+        // positive width on every slice. Both stay on the scale of the
+        // true width, even many orders of magnitude below one pixel.
+        for (qsizetype k = 0; k < found.size(); k += 2) {
+            const double ratio = (found.at(k + 1).first - found.at(k).first) / width;
+            QVERIFY2(ratio > 0.5 && ratio < 2.0, qPrintable(QStringLiteral("%1, outline ratio %2").arg(location).arg(ratio)));
+        }
+        const double ratio = filledWidth(drawn.result, at, vertical) / (width * expected.size() / 2);
+        QVERIFY2(ratio > 0.5 && ratio < 2.0, qPrintable(QStringLiteral("%1, fill ratio %2").arg(location).arg(ratio)));
+    }
+    QVERIFY(!drawn.result.limited);
+}
+
+void TestImplicitPlotSampler::narrow_closed_region_between_samples()
+{
+    // Both circles are within one pixel, around the center of a cell. All
+    // of the corners are outside both circles, as is the center of the ring.
+    const Viewport view{-2, 2, -2, 2, 256, 256};
+    const Drawn drawn = drawLikeThePlots(
+        QStringLiteral("0.000004 < (x - 0.0078125)^2 + (y - 0.0078125)^2 < 0.00000401"), view);
+    QVERIFY(!drawn.result.incomplete && !drawn.result.limited);
+    const auto lines = polylines(drawn.dashed);
+    QCOMPARE(lines.size(), 2);
+    for (const QVector<QPointF>& line : lines) {
+        QVERIFY(line.size() > 2);
+        QCOMPARE(line.first(), line.last());
+    }
+    QCOMPARE(slice(drawn.dashed, 0.008, true).size(), 4);
+    QVERIFY(filledWidth(drawn.result, 0.008, true) > 0);
+}
+
+void TestImplicitPlotSampler::narrow_boundaries_report_evaluation_limits()
+{
+    const Viewport view{-90, 90, -100, 100, 520, 390};
+    constexpr qsizetype limit = 2000;
+    ChainEvaluation evaluation(QStringLiteral("x^2 < y^2 < x^2 + 0.000001"));
+    const SampleResult result = evaluation.sample(view, limit);
+    QVERIFY(result.evaluations <= limit);
+    QVERIFY(result.limited || result.incomplete);
+}
+
+void TestImplicitPlotSampler::narrow_boolean_regions_keep_only_their_boundaries()
+{
+    const Viewport view{-3.1, 4.2, -2.3, 5.7, 250, 420};
+    const double y = 0.217;
+    for (const auto& test : {std::pair{"x > 0 or x > 1", 0.0}, std::pair{"x > 0 and x > 1", 1.0}}) {
+        const Drawn drawn = drawLikeThePlots(QString::fromLatin1(test.first), view);
+        QVERIFY(drawn.solid.isEmpty());
+        const QVector<double> lines = slice(drawn.dashed, y, false);
+        QCOMPARE(lines.size(), 1);
+        QVERIFY(qAbs(lines.first() - test.second) < 0.001);
+    }
+    const Drawn empty = drawLikeThePlots(QStringLiteral("x > 0 and x < 0"), view);
+    QVERIFY(empty.solid.isEmpty() && empty.dashed.isEmpty() && empty.result.polygons.isEmpty()
+            && empty.result.areas.isEmpty());
+    const Drawn full = drawLikeThePlots(QStringLiteral("x > 0 or x <= 0"), view);
+    QVERIFY(full.solid.isEmpty() && full.dashed.isEmpty());
+    QVERIFY(filledWidth(full.result, y, false) >= view.xMax - view.xMin);
+    const Drawn scaled = drawLikeThePlots(QStringLiteral("x > 0.3 or 3*x <= 0.9"), view);
+    QVERIFY(scaled.solid.isEmpty() && scaled.dashed.isEmpty());
+    QVERIFY(filledWidth(scaled.result, y, false) >= view.xMax - view.xMin);
+
+    const Drawn restricted = drawLikeThePlots(QStringLiteral("0 < y - x < 0.000001 and sqrt(x + 1) >= 0"), view);
+    QVERIFY(!restricted.result.incomplete);
+    QCOMPARE(slice(restricted.dashed, 0.335, true).size(), 2);
+    QCOMPARE(slice(restricted.dashed, -1.124, true).size(), 0);
+    QCOMPARE(filledWidth(restricted.result, -1.124, true), 0.0);
 }
 
 void TestImplicitPlotSampler::conditions_draw_like_their_equivalents()

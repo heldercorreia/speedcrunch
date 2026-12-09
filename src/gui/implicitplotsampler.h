@@ -132,6 +132,14 @@
 // apart from where it is zero in or next to the areas that the pass of its
 // curve found, or where it never changes and holds, as 0 = 0 does: its
 // curve takes a pass of its own (see PlotLogicSampler).
+//
+// Chains and joined conditions also refine cells with crossings of their
+// individual comparisons. In a smooth cell, those contours cut the cell
+// into parts. The solution on the contour and on each side gives its style,
+// while the signs in each part decide its fill. This finds regions that run
+// between the samples and keeps both contours when a region is far thinner
+// than a pixel. The combined values still guide the search for isolated
+// zeros and for boundaries next to jumps, poles and undefined values.
 class HNumber;
 class Quantity;
 
@@ -310,7 +318,7 @@ private:
         // A half edge has twice the index of its edge along the edge, plus
         // one for the half farther from the axes origin of the index.
         enum Kind : quint8 { LatticePoint, HorizontalEdge, VerticalEdge, HorizontalHalf, VerticalHalf, CellCenter,
-                             Touch };
+                             Touch, Comparison };
         qint64 i;
         qint64 j;
         Kind kind;
@@ -443,10 +451,15 @@ private:
     bool onArea(const Vertex& vertex) const;
 
     void classifyBaseCells();
+    bool hasComparisonCrossing(const Point points[4]) const;
+    bool comparisonsCanChangeRegion(const Point points[4], const QVector<double> values[4]) const;
     void beginLevel();
     bool splitFits() const;
     bool splitCell(const Cell& cell);
     bool traceCell(const Cell& cell);
+    Status traceComparisonCell(const Cell& cell, const Point corners[4]);
+    using ComparisonRoots = QVector<std::pair<qsizetype, Point>>;
+    Status comparisonEdge(Point a, Point b, bool perimeter, bool closedInside, ComparisonRoots& roots);
     bool pairCrossings(const Cell& cell, const Crossing crossings[], const bool found[], int count,
                        const double samples[], const Point points[], int sampleCount, const int after[],
                        int partner[], bool& star, Point& middle);
@@ -463,7 +476,7 @@ private:
     // that sample.
     Status findCrossing(Point lo, double flo, Point hi, double fhi, double widthPx, Point& result,
                         Point& outside, std::optional<Membership>& membership, bool exactLo = false,
-                        bool exactHi = false);
+                        bool exactHi = false, qsizetype comparison = -1);
     // Where the region reaches the edge of the domain, the edge is a crossing
     // too, without a sign change.
     Status findDomainCrossing(Point defined, double fd, Point undefinedEnd, double widthPx, Point& result,
@@ -556,6 +569,11 @@ private:
     // Where an edge with the same sign at both ends changes sign, or a NaN
     // point where it does not.
     QHash<Vertex, Point> m_splits;
+    // Cells already traced from individual comparisons need no second pass
+    // looking for zeros of the combined expression.
+    QSet<Cell> m_comparisonCells;
+    QHash<std::pair<Point, Point>, std::optional<ComparisonRoots>> m_comparisonEdges;
+    QHash<std::pair<Point, qsizetype>, qsizetype> m_comparisonVertices;
     QVector<Segment> m_segments;
     // Samples where F is zero that lines between crossings reach, which
     // need no touch.

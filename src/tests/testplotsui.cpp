@@ -337,6 +337,8 @@ private slots:
     void plots_fill_inequalities_only_where_defined();
     void plots_draw_several_inequalities();
     void plots_fill_inequality_chains();
+    void plots_keep_narrow_boundaries_during_navigation();
+    void plots_use_coverage_for_narrow_regions_and_overlapping_strokes();
     void plots_draw_several_inequality_chains();
     void plots_fill_joined_conditions();
     void plots_explain_wrong_joined_conditions();
@@ -1490,8 +1492,11 @@ void TestPlotsUi::plots_fill_inequality_chains()
     };
     // The boundary of the strict comparison is dashed, and the other solid.
     const auto styled = [&](const QImage& image) {
-        const double dashed = plotImageShareAlongX(canvas, image, -1, -3.3, 3.3, pen);
-        return dashed > 0.3 && dashed < 0.8 && plotImageShareAlongX(canvas, image, 1, -3.3, 3.3, pen) > 0.9;
+        const auto boundary = [&](double x) {
+            return plotImageShareAlong(canvas, image, plotLine(canvas, {x, -3.3}, {x, 3.3}), pen);
+        };
+        const double dashed = boundary(-1);
+        return dashed > 0.3 && dashed < 0.8 && boundary(1) > 0.9;
     };
     QTRY_VERIFY(strip(canvas->grab().toImage()));
     QTest::qWait(750);
@@ -1836,6 +1841,109 @@ void TestPlotsUi::plots_draw_solution_sets_of_any_kind()
             && dashed(image, 0);
     }));
     QVERIFY(message->text().isEmpty());
+}
+
+void TestPlotsUi::plots_keep_narrow_boundaries_during_navigation()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 580);
+    plots.restoreState(plotRows({QStringLiteral("x^2 < y^2 < x^2 + 1")}),
+                       independentPlotView(-90, 90, -100, 100));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const auto arm = [&](const QImage& image, double slope, double from, double to) {
+        const auto line = plotLine(canvas, {from, slope * from}, {to, slope * to});
+        const double share = plotImageShareAlong(canvas, image, line, pen);
+        return share > 0.25 && share < 0.9;
+    };
+    const auto allArms = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return arm(image, 1, -88, -67) && arm(image, -1, -88, -67)
+            && arm(image, 1, 67, 88) && arm(image, -1, 67, 88);
+    };
+    QTRY_VERIFY(allArms());
+    QVERIFY(message->text().isEmpty());
+
+    // Pan and resize to a part of the upper arm that was outside the view.
+    canvas->navigateTo({70, 100, 66, 104});
+    plots.resize(530, 720);
+    QTRY_VERIFY(arm(canvas->grab().toImage(), 1, 91, 99));
+    QVERIFY(message->text().isEmpty());
+
+    const PlotScales logLog{PlotScale::Log10, PlotScale::Log10};
+    QVERIFY(canvas->setAxes(logLog, {0.5, 100, 0.5, 100}));
+    QTRY_VERIFY(arm(canvas->grab().toImage(), 1, 20, 90));
+    const PlotRange before = canvas->range();
+    scrollPlot(canvas, plotPixel(canvas, 20, 20), 120);
+    QVERIFY(canvas->range().width() < before.width());
+    QTRY_VERIFY(arm(canvas->grab().toImage(), 1, 11, 30));
+    QVERIFY(message->text().isEmpty());
+}
+
+void TestPlotsUi::plots_use_coverage_for_narrow_regions_and_overlapping_strokes()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.setGrid(Settings::PlotsGridNone);
+    canvas.resize(540, 380);
+    canvas.setRange({1, 5, 1, 5});
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    const QRectF graph = canvas.graphRect();
+    const QImage empty = canvas.grab().toImage();
+    const double dpr = empty.devicePixelRatio();
+    const QPoint pixel(int(graph.center().x() * dpr), int(graph.center().y() * dpr));
+    const double unitsPerDevicePixel = canvas.range().width() / (graph.width() * dpr);
+    const double x = canvas.range().xMin + ((pixel.x() + 0.5) / dpr - graph.left()) * canvas.range().width()
+        / graph.width();
+    const QColor base = empty.pixelColor(pixel);
+
+    // Cover a quarter of a pixel with the fill and leave the neighboring
+    // pixels uncovered. There is no stroke to hide the fill.
+    PlotCanvas::Curve curve{0, {}, true};
+    curve.color = QColor(187, 39, 67);
+    curve.fillOpacity = 0.6;
+    const double halfWidth = unitsPerDevicePixel / 8;
+    curve.polygons = {QPolygonF(QRectF(x - halfWidth, 2, 2 * halfWidth, 2))};
+    canvas.setCurves({curve}, -1);
+    const QImage filled = canvas.grab().toImage();
+    const QColor coverage = filled.pixelColor(pixel);
+    QVERIFY(colorsMatch(coverage, blended(base, curve.color, 0.15), 20));
+    QVERIFY(!colorsMatch(coverage, base, 20));
+    QCOMPARE(filled.pixelColor(pixel + QPoint(1, 0)), empty.pixelColor(pixel + QPoint(1, 0)));
+
+    // Two close strokes of the same expression share coverage. A translucent
+    // color makes a second paint over their overlap easy to detect.
+    curve.polygons.clear();
+    curve.color.setAlpha(96);
+    curve.lineWidth = 3;
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    const auto stroke = [&](double at) {
+        return QVector<QPointF>{{at, 2}, {at, 4}, {missing, missing}};
+    };
+    curve.dashedSamples = stroke(x);
+    canvas.setCurves({curve}, -1);
+    const QImage single = canvas.grab().toImage();
+    curve.dashedSamples += stroke(x + unitsPerDevicePixel / 16);
+    canvas.setCurves({curve}, -1);
+    const QImage doubleStroke = canvas.grab().toImage();
+    int dashes = 0;
+    int gaps = 0;
+    for (int dy = -int(24 * dpr); dy <= int(24 * dpr); ++dy) {
+        const QPoint at = pixel + QPoint(0, dy);
+        const QColor before = single.pixelColor(at);
+        QVERIFY(colorsMatch(doubleStroke.pixelColor(at), before, 6));
+        dashes += colorsMatch(before, blended(base, curve.color, curve.color.alphaF()), 12);
+        gaps += colorsMatch(before, base, 12);
+    }
+    QVERIFY(dashes > 8 && gaps > 8);
 }
 
 void TestPlotsUi::plots_draw_several_inequality_chains()
