@@ -537,10 +537,10 @@ where a curve crosses itself, so its branches still meet there. Where the
 crossings lie closer together than the cells, some can still show as small
 loops, so zoom in to see them clearly. Equations that take long to calculate
 also get bigger cells, so that the chart is ready within a few seconds.
-Where the cells stay much bigger than a pixel, a note below the function
-rows says that the curve shows less detail. If an equation still runs out of
-time, Plots keeps the curve that it shows and says that the curve is not
-complete.
+Where the cells stay much bigger than a pixel, a note below the expression
+rows says that sampling reached its limit and that some details of the curve
+may be missing. If an equation still runs out of time, Plots keeps the curve
+that it shows and says that the curve is not complete.
 Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the expression rows.
@@ -597,9 +597,13 @@ pole, until the line is within half a pixel of the curve. Each sample of
 value of ``t`` without a point, such as ``t = 0`` for ``(t; 1/t)``, across a
 jump, as for ``(floor(t); t)``, or across a pole, as for ``(tan(t); t)``, and
 the last point never joins the first one. Very fast curves, such as
-``(cos(1000*t); sin(1000*t))``, can need more samples than one pass allows.
-Plots then draws them with less detail and says so below the expression rows.
-Like any sampling, it can miss a detail that lies between its samples.
+``(cos(1000*t); sin(1000*t))``, and curves that turn without end, such as
+``(sin(1/t); cos(1/t)); 0 < t <= 1`` as ``t`` gets close to 0, can need more
+samples than one pass allows. Plots then leaves out the parts that it could
+not follow, rather than join their points with lines that the curve may never
+take, and says below the expression rows that sampling reached its limit and
+that some details may be missing. Like any sampling, it can miss a detail that
+lies between its samples.
 
 :guilabel:`Show Direction Arrows` adds arrows that point the way ``t`` grows,
 spread evenly along the curve on the screen. :guilabel:`Show Start Point` and

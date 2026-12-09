@@ -1019,7 +1019,7 @@ void PlotFit::State::startCurveSample()
     curveSampler.start({x.low, x.high, y.low, y.high, 384, 384,
                         PlotAxis::sampleResolution(PlotAxis::limits(scales.x), x.low, x.high),
                         PlotAxis::sampleResolution(PlotAxis::limits(scales.y), y.low, y.high)},
-                       curveDomain, curvePilotIntervals, maxCurveSamples);
+                       curveDomain, {curvePilotIntervals, maxCurveSamples});
     phase = Phase::CurveSample;
 }
 
@@ -1039,7 +1039,10 @@ void PlotFit::State::startCurveExtrema()
         for (const ParametricPlotSampler::Sample& sample : samples) {
             const double value = axis == 0 ? sample.point.x() : sample.point.y();
             series.append({sample.t, value});
-            if (sample.breakAfter)
+            // Only a jump or a pole parts the series. Where the sampler
+            // could not follow the curve, its samples are still points of
+            // it.
+            if (sample.breakAfter && !sample.unresolved)
                 series.append({sample.t, undefined});
         }
         QVector<bool>& excluded = curveExcluded[axis];

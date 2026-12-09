@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -16,24 +17,22 @@ namespace {
 
 constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
 
-// All sizes are in pixels of the graph area. Lines closer than this to the
-// curve look the same as the curve.
-constexpr double tolerancePx = 0.5;
-// Longer lines on screen are always split, so that a detail between two
-// samples whose middle happens to lie on the line still gets a chance to
-// show.
+// All sizes are in pixels of the graph area.
+constexpr double tolerancePx = ParametricPlotSampler::tolerance;
+// A single inner sample that lies on a line this long or shorter vouches
+// for its halves. Longer lines are split until their halves pass tests of
+// their own, so that a detail between samples whose inner sample happens to
+// lie on the line, or a turn back past an end, still shows.
 constexpr double maxChordPx = 16;
 // Points this far past an edge can still touch the visible part of a stroke.
 constexpr double viewMarginPx = 4;
-// Keeps screen arithmetic finite for huge values and infinities.
-constexpr double screenLimitPx = 1e9;
+// Keeps screen arithmetic finite for huge values and infinities, while
+// doubles still resolve far less than a pixel for points that close.
+constexpr double screenLimitPx = 1e15;
 // Across a jump or a pole, the line of the half that holds it keeps nearly
 // all of its length on screen. A continuous curve keeps far less once the
 // interval is short enough, even where it is very steep.
 constexpr double minLengthKept = 0.99;
-// Levels of halving below the grid. Past this, no curve that the axes can
-// resolve still looks like a jump.
-constexpr int maxDepth = 48;
 // The edges of the domain are always followed this many levels below the
 // grid. Past that, only an end that still moves on screen gets closer.
 constexpr int edgeDepth = 8;
@@ -42,6 +41,12 @@ constexpr int edgeDepth = 8;
 constexpr double gridJitter = 0.3;
 // Places the grid offsets evenly, by the golden ratio.
 constexpr double goldenRatioFraction = 0.6180339887498948482;
+// Splits fall up to this share of an interval away from its middle.
+constexpr double splitJitter = 0.1;
+// After an interval looks rough, its parts count as rough for this many
+// more levels. Across many turns, three samples can still happen to lie
+// nearly on a line, but rarely this many times in a row.
+constexpr int roughLevels = 4;
 
 double length(const QPointF& a, const QPointF& b)
 {
@@ -66,22 +71,74 @@ double finiteCoordinate(double value)
     return qBound(-PlotAxis::linearCoordinateLimit, value, PlotAxis::linearCoordinateLimit);
 }
 
+quint64 bitsOf(double value)
+{
+    quint64 bits;
+    std::memcpy(&bits, &value, sizeof bits);
+    return bits;
 }
 
-void ParametricPlotSampler::start(const Viewport& view, const Domain& domain, int gridIntervals, qsizetype maxSamples)
+// A number from 0 to 1 that looks random, but depends only on a and b.
+double unitHash(double a, double b)
+{
+    quint64 x = bitsOf(a) * 0x9e3779b97f4a7c15ULL ^ bitsOf(b);
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    x ^= x >> 31;
+    return double(x >> 11) * 0x1.0p-53;
+}
+
+// Where the interval of t from a to b is split: near its middle, but not at
+// the same share of every interval, so that splitting again and again cannot
+// fall in step with a curve. The place depends only on the ends, so the
+// values of t stay the same for every view.
+double splitValue(double a, double b)
+{
+    const double fraction = 0.5 + splitJitter * (2 * unitHash(a, b) - 1);
+    const double span = b - a;
+    // Bounds near the ends of the double range can have a span past it.
+    const double t = std::isfinite(span) ? std::fma(span, fraction, a) : a * (1 - fraction) + b * fraction;
+    if (t > a && t < b)
+        return t;
+    // Only a few doubles lie between the ends.
+    return a / 2 + b / 2;
+}
+
+// Orders the heap of waiting intervals: the lowest priority, then the lowest
+// value of t, comes first, so the order is the same on every run.
+template<typename Entry>
+bool later(const Entry& a, const Entry& b)
+{
+    return a.priority > b.priority || (a.priority == b.priority && a.t > b.t);
+}
+
+}
+
+void ParametricPlotSampler::start(const Viewport& view, const Domain& domain)
+{
+    start(view, domain, Limits{});
+}
+
+void ParametricPlotSampler::start(const Viewport& view, const Domain& domain, const Limits& limits)
 {
     m_view = view;
     m_domain = domain;
+    m_limits = limits;
     // A single value of t has no intervals.
-    m_gridIntervals = domain.first() < domain.last() ? qMax(1, gridIntervals) : 0;
+    m_limits.gridIntervals = domain.first() < domain.last() ? qMax(1, limits.gridIntervals) : 0;
+    m_limits.maxSamples = qMax(qsizetype(m_limits.gridIntervals) + 1, limits.maxSamples);
+    m_limits.maxDepth = qMax(0, limits.maxDepth);
     m_gridIndex = 0;
-    m_maxSamples = qMax(qsizetype(m_gridIntervals) + 1, maxSamples);
     m_nodes.clear();
-    m_nodes.reserve(m_gridIntervals + 1);
-    m_next.clear();
-    m_index = 0;
-    m_nextActive = false;
+    m_nodes.reserve(2 * qsizetype(m_limits.gridIntervals) + 2);
+    m_last = -1;
+    m_low = QPointF(screenLimitPx, screenLimitPx);
+    m_high = QPointF(-screenLimitPx, -screenLimitPx);
+    m_pending.clear();
     m_evaluations = 0;
+    m_roughBefore = false;
     m_limited = false;
     m_precisionLimited = false;
     m_phase = Phase::Grid;
@@ -91,12 +148,13 @@ double ParametricPlotSampler::gridValue(int index) const
 {
     const double first = m_domain.first();
     const double last = m_domain.last();
+    const int intervals = m_limits.gridIntervals;
     if (index <= 0)
         return first;
-    if (index >= m_gridIntervals)
+    if (index >= intervals)
         return last;
     const double offset = gridJitter * (2 * std::fmod(index * goldenRatioFraction, 1.0) - 1);
-    const double fraction = (index + offset) / m_gridIntervals;
+    const double fraction = (index + offset) / intervals;
     const double span = last - first;
     // Bounds near the ends of the double range can have a span past it.
     const double t = std::isfinite(span) ? std::fma(span, fraction, first) : first * (1 - fraction) + last * fraction;
@@ -105,11 +163,12 @@ double ParametricPlotSampler::gridValue(int index) const
 
 ParametricPlotSampler::Node ParametricPlotSampler::node(double t, const QPointF& point) const
 {
-    Node result{t, point, {}, !std::isnan(point.x()) && !std::isnan(point.y()), {}};
+    Node result{t, point, {}, !std::isnan(point.x()) && !std::isnan(point.y())};
     if (result.defined) {
         // The Y axis grows upward, the screen downward. Lengths are the same.
         const double x = (point.x() - m_view.xMin) / (m_view.xMax - m_view.xMin) * m_view.width;
         const double y = (m_view.yMax - point.y()) / (m_view.yMax - m_view.yMin) * m_view.height;
+        result.far = !(std::abs(x) <= screenLimitPx && std::abs(y) <= screenLimitPx);
         result.pixel = {qBound(-screenLimitPx, x, screenLimitPx), qBound(-screenLimitPx, y, screenLimitPx)};
     }
     return result;
@@ -121,10 +180,11 @@ bool ParametricPlotSampler::visible(const QPointF& pixel) const
         && pixel.y() <= m_view.height + viewMarginPx;
 }
 
-bool ParametricPlotSampler::visible(const QPointF& a, const QPointF& b) const
+bool ParametricPlotSampler::visible(const QPointF& a, const QPointF& b, double margin) const
 {
-    return qMax(a.x(), b.x()) >= -viewMarginPx && qMin(a.x(), b.x()) <= m_view.width + viewMarginPx
-        && qMax(a.y(), b.y()) >= -viewMarginPx && qMin(a.y(), b.y()) <= m_view.height + viewMarginPx;
+    const double near = viewMarginPx + margin;
+    return qMax(a.x(), b.x()) >= -near && qMin(a.x(), b.x()) <= m_view.width + near && qMax(a.y(), b.y()) >= -near
+        && qMin(a.y(), b.y()) <= m_view.height + near;
 }
 
 double ParametricPlotSampler::clippedLength(QPointF a, QPointF b) const
@@ -162,16 +222,20 @@ ParametricPlotSampler::Gap ParametricPlotSampler::freshGap(const Node& left, con
     Gap gap;
     gap.depth = depth;
     if (left.defined && right.defined) {
+        // An interval gets its inner sample also where its ends lie close
+        // together or off the view, so that a turn between two samples at
+        // the same place still shows.
         gap.chord = clippedLength(left.pixel, right.pixel);
-        gap.active = gap.chord > tolerancePx;
+        gap.active = true;
     } else if (left.defined != right.defined) {
-        // Find where the curve stops having points, where that shows.
-        gap.active = visible(left.defined ? left.pixel : right.pixel);
+        // Find where the curve stops having points. Its last point so far
+        // may lie off the view while the curve on the way there does not.
+        gap.active = true;
     }
     return gap;
 }
 
-void ParametricPlotSampler::split(const Node& left, const Node& middle, const Node& right, Gap& leftGap,
+bool ParametricPlotSampler::split(const Node& left, const Node& middle, const Node& right, Gap& leftGap,
                                   Gap& rightGap) const
 {
     const Gap& gap = left.gap;
@@ -185,38 +249,76 @@ void ParametricPlotSampler::split(const Node& left, const Node& middle, const No
         const QPointF& a = left.pixel;
         const QPointF& m = middle.pixel;
         const QPointF& b = right.pixel;
-        // Nothing of this part shows, unless the curve leaves and comes back
-        // between the samples, which the grid is dense enough to see.
-        const QPointF low(qMin(qMin(a.x(), m.x()), b.x()), qMin(qMin(a.y(), m.y()), b.y()));
-        const QPointF high(qMax(qMax(a.x(), m.x()), b.x()), qMax(qMax(a.y(), m.y()), b.y()));
-        if (!visible(low, high))
-            return;
+        const double span = right.t - left.t;
+        const double fraction = std::isfinite(span) ? (middle.t - left.t) / span : 0.5;
+        const double deviation = distanceToSegment(m, a, b);
         const double whole = length(a, b);
         const double chord = clippedLength(a, b);
-        // Nearly all the change of a jump lies in one half, so the middle
-        // can lie on the line and still hide a gap.
-        const bool abrupt = whole > tolerancePx && (length(a, m) < whole / 4 || length(m, b) < whole / 4);
-        const bool needed = distanceToSegment(m, a, b) > tolerancePx || chord > maxChordPx || abrupt;
+        const double first = length(a, m);
+        const double second = length(m, b);
+        // Nearly all the change of a jump lies in one half, so the inner
+        // sample can lie on the line and still hide a gap.
+        const double evenShare = qMin(fraction, 1 - fraction) / 2;
+        const bool abrupt = whole > tolerancePx && (first < whole * evenShare || second < whole * evenShare);
+        // A curve that runs past an end and back, or around and back to
+        // where it started, travels much farther than the line between the
+        // ends, even when all three samples lie close together.
+        const bool detour = first + second - whole > tolerancePx;
+        const bool far = left.far || middle.far || right.far;
+        // Where the line has shrunk to a small share of the line across the
+        // interval before, its ends and inner sample can lie close together
+        // only by chance, as after whole turns, so a test that passes needs
+        // another level to confirm it. Even where the curve slows down to a
+        // stop, a line keeps a larger share.
+        const bool collapsed = gap.parentLength > tolerancePx && 8 * whole < gap.parentLength;
+        const bool failed = far || deviation > tolerancePx || abrupt || detour || collapsed;
+        // The curve between the samples strays from their lines about as far
+        // as the inner sample does from the line between the ends, as on an
+        // arc whose samples all lie past an edge of the view while its bulge
+        // crosses it. Where the inner sample strays far for the length of
+        // its lines, or the curve runs back nearly as far as it went, the
+        // samples are too far apart to tell, as across many turns: the curve
+        // may reach any place it reaches elsewhere.
+        const bool looksRough = failed && (8 * deviation >= qMax(first, second) || first + second >= 2 * whole);
+        const int rough = looksRough ? roughLevels : qMax(0, gap.rough - 1);
+        const bool reachable = failed && rough > 0 && curveVisible();
+        const QPointF low(qMin(qMin(a.x(), m.x()), b.x()), qMin(qMin(a.y(), m.y()), b.y()));
+        const QPointF high(qMax(qMax(a.x(), m.x()), b.x()), qMax(qMax(a.y(), m.y()), b.y()));
+        // Where none of that reaches the view, nothing of this part shows,
+        // and no line joins the samples, as none was tested.
+        if (!reachable && !visible(low, high, deviation))
+            return looksRough;
         // A half whose ends lie close together can still hide a turn, as
         // between two samples at the same height on either side of a peak,
-        // so each half of a part that needs samples gets one.
+        // so each half of a part that failed gets its own test. Where the
+        // interval looked rough lately, three samples across whole turns can
+        // still pass by chance, so the halves of a pass get tests of their
+        // own once more.
+        const bool confirm = !failed && gap.rough > 0;
+        const bool needed = failed || confirm || chord > maxChordPx;
         const auto half = [&](const QPointF& p, const QPointF& q, Gap& out) {
             out.chord = clippedLength(p, q);
+            out.reach = deviation;
+            out.rough = confirm ? 0 : rough;
+            out.parentLength = whole;
             out.stagnant = chord > tolerancePx && out.chord >= minLengthKept * chord ? gap.stagnant + 1 : 0;
-            out.active = needed && visible(p, q);
+            out.active = needed && (reachable || visible(p, q, deviation));
+            // A single inner sample vouches for a short line only: the
+            // halves of a long one need tests of their own.
+            out.validated = !needed;
         };
         half(a, m, leftGap);
         half(m, b, rightGap);
-        return;
+        return looksRough;
     }
     if (left.defined && right.defined) {
         // A gap in the domain between two points: two edges to find.
         leftGap.active = visible(left.pixel);
         rightGap.active = visible(right.pixel);
-        return;
+        return false;
     }
     if (!left.defined && !right.defined)
-        return;
+        return false;
 
     // An edge of the domain. Track how far the defined end moves as it gets
     // closer: a moving end means the curve still changes on the way there.
@@ -226,37 +328,83 @@ void ParametricPlotSampler::split(const Node& left, const Node& middle, const No
         Gap& inner = leftDefined ? leftGap : rightGap;
         Gap& edge = leftDefined ? rightGap : leftGap;
         inner = freshGap(defined, middle, depth);
+        // The curve on the way to the edge can stray about as far as its
+        // last step, or anywhere where its steps keep their length.
         const double movement = length(middle.pixel, defined.pixel);
+        const bool wild = movement > tolerancePx && 2 * movement >= gap.edgeMovement;
         edge.edgeMovement = movement;
-        edge.active = visible(middle.pixel) && (depth < edgeDepth || movement > tolerancePx / 4);
+        edge.active = (visible(middle.pixel, middle.pixel, movement) || (wild && curveVisible()))
+            && (depth < edgeDepth || movement > tolerancePx / 4);
     } else {
         Gap& edge = leftDefined ? leftGap : rightGap;
-        edge.edgeMovement = gap.edgeMovement;
-        edge.active = visible(defined.pixel)
-            && (depth < edgeDepth || std::isnan(gap.edgeMovement) || gap.edgeMovement > tolerancePx / 4);
+        const double movement = gap.edgeMovement;
+        edge.edgeMovement = movement;
+        edge.active = visible(defined.pixel, defined.pixel, std::isnan(movement) ? 0 : movement)
+            && (depth < edgeDepth || std::isnan(movement) || movement > tolerancePx / 4);
     }
+    return false;
 }
 
-void ParametricPlotSampler::settle(Gap& gap, bool bothDefined, bool precision)
+void ParametricPlotSampler::include(const Node& sample)
 {
+    if (!sample.defined)
+        return;
+    m_low = {qMin(m_low.x(), sample.pixel.x()), qMin(m_low.y(), sample.pixel.y())};
+    m_high = {qMax(m_high.x(), sample.pixel.x()), qMax(m_high.y(), sample.pixel.y())};
+}
+
+bool ParametricPlotSampler::curveVisible() const
+{
+    // The curve reaches past its samples, by more where they lie farther
+    // apart, so the box grows with its size.
+    const double margin = (m_high.x() - m_low.x() + m_high.y() - m_low.y()) / 8;
+    return m_low.x() <= m_high.x() && visible(m_low, m_high, margin);
+}
+
+void ParametricPlotSampler::schedule(qsizetype index)
+{
+    const Node& left = m_nodes.at(index);
+    const Gap& gap = left.gap;
+    if (!gap.active)
+        return;
+    // The intervals of the grid come first, so every part of the interval
+    // of t gets a look. After that, an interval that halves its length on
+    // screen with each level keeps about the same priority all the way down,
+    // and one that does not falls behind by a level each time.
+    double priority = -1;
+    if (gap.depth > 0) {
+        const double size = qMax(std::isnan(gap.chord) ? 0 : gap.chord, qMax(gap.reach, tolerancePx));
+        priority = gap.depth + std::log2(size / tolerancePx);
+    }
+    m_pending.push_back({priority, left.t, index});
+    std::push_heap(m_pending.begin(), m_pending.end(), later<Pending>);
+}
+
+void ParametricPlotSampler::settle(qsizetype index, Limit limit)
+{
+    Node& left = m_nodes[index];
+    const Node& right = m_nodes.at(left.next);
+    Gap& gap = left.gap;
     gap.active = false;
-    if (!bothDefined) {
-        // An edge found as closely as the doubles allow is found.
-        if (!precision)
+    if (!left.defined || !right.defined) {
+        // An edge found as closely as the pass allows is found.
+        if (limit == Limit::Samples)
             m_limited = true;
         return;
     }
-    // A line that kept its length while the interval shrank crosses a jump
-    // or a pole.
-    if (gap.stagnant >= 1 && gap.chord > tolerancePx) {
+    // A line that kept its length while the interval shrank as far as the
+    // pass allows crosses a jump or a pole. One that only ran out of samples
+    // may as well cross many turns.
+    if (gap.stagnant >= 1 && gap.chord > tolerancePx && limit != Limit::Samples) {
         gap.broken = true;
         return;
     }
-    // A part too short to see, such as the half beside a jump, shows all it
-    // can.
-    if (!(gap.chord > tolerancePx))
+    // The line stays out, and the note about the sampling limit shows
+    // unless neither the line nor the curve it stands for can stray far
+    // enough to see.
+    if (!(gap.chord > tolerancePx || gap.reach > tolerancePx))
         return;
-    if (precision)
+    if (limit == Limit::Precision)
         m_precisionLimited = true;
     else
         m_limited = true;
@@ -264,45 +412,24 @@ void ParametricPlotSampler::settle(Gap& gap, bool bothDefined, bool precision)
 
 void ParametricPlotSampler::finishGrid()
 {
-    bool active = false;
-    for (qsizetype i = 0; i + 1 < m_nodes.size(); ++i) {
-        Gap& gap = m_nodes[i].gap;
-        gap = freshGap(m_nodes.at(i), m_nodes.at(i + 1), 0);
-        // Every interval of the grid gets its middle, also where its ends
-        // lie close together or off the view, so that a turn between two
-        // samples at the same place still shows.
-        gap.active = gap.active || (m_nodes.at(i).defined && m_nodes.at(i + 1).defined);
-        active = active || gap.active;
+    for (qsizetype i = m_nodes.isEmpty() ? -1 : 0; i >= 0 && m_nodes.at(i).next >= 0; i = m_nodes.at(i).next) {
+        Node& left = m_nodes[i];
+        const Node& right = m_nodes.at(left.next);
+        left.gap = freshGap(left, right, 0);
+        schedule(i);
     }
-    if (!m_nodes.isEmpty())
-        m_nodes.last().gap = Gap{};
-    m_next.clear();
-    m_index = 0;
-    m_nextActive = false;
-    m_phase = active ? Phase::Refine : Phase::Done;
-}
-
-void ParametricPlotSampler::finishLevel()
-{
-    if (!m_nodes.isEmpty()) {
-        Node last = m_nodes.constLast();
-        last.gap = Gap{};
-        m_next.append(last);
-    }
-    m_nodes.swap(m_next);
-    m_next.clear();
-    m_index = 0;
-    if (!std::exchange(m_nextActive, false))
-        m_phase = Phase::Done;
+    if (m_last >= 0)
+        m_nodes[m_last].gap = Gap{};
+    m_phase = m_pending.empty() ? Phase::Done : Phase::Refine;
 }
 
 bool ParametricPlotSampler::step(const Function& function)
 {
     if (m_phase == Phase::Grid) {
-        while (m_gridIndex <= m_gridIntervals) {
+        while (m_gridIndex <= m_limits.gridIntervals) {
             const double t = gridValue(m_gridIndex);
             // Values that round to the same double count once.
-            if (!m_nodes.isEmpty() && !(t > m_nodes.constLast().t)) {
+            if (m_last >= 0 && !(t > m_nodes.at(m_last).t)) {
                 ++m_gridIndex;
                 continue;
             }
@@ -312,7 +439,12 @@ bool ParametricPlotSampler::step(const Function& function)
             ++m_evaluations;
             ++m_gridIndex;
             m_nodes.append(node(t, *point));
-            if (m_gridIndex > m_gridIntervals)
+            include(m_nodes.constLast());
+            const qsizetype index = m_nodes.size() - 1;
+            if (m_last >= 0)
+                m_nodes[m_last].next = index;
+            m_last = index;
+            if (m_gridIndex > m_limits.gridIntervals)
                 finishGrid();
             return true;
         }
@@ -321,94 +453,124 @@ bool ParametricPlotSampler::step(const Function& function)
     }
 
     while (m_phase == Phase::Refine) {
-        if (m_index + 1 >= m_nodes.size()) {
-            finishLevel();
+        if (m_pending.empty()) {
+            m_phase = Phase::Done;
+            break;
+        }
+        if (m_evaluations >= m_limits.maxSamples) {
+            for (const Pending& pending : m_pending)
+                settle(pending.node, Limit::Samples);
+            m_pending.clear();
+            m_phase = Phase::Done;
+            break;
+        }
+        const qsizetype index = m_pending.front().node;
+        const auto pop = [&]() {
+            std::pop_heap(m_pending.begin(), m_pending.end(), later<Pending>);
+            m_pending.pop_back();
+        };
+        Node left = m_nodes.at(index);
+        const Node& right = m_nodes.at(left.next);
+        // An interval of the grid next to one that looked rough may be
+        // rough too.
+        if (left.gap.depth == 0)
+            left.gap.rough = m_roughBefore ? roughLevels : 0;
+        const double middle = splitValue(left.t, right.t);
+        if (!(middle > left.t && middle < right.t) || right.t - left.t <= m_limits.minInterval) {
+            pop();
+            settle(index, Limit::Precision);
             continue;
         }
-        const Node& left = m_nodes.at(m_index);
-        const Node& right = m_nodes.at(m_index + 1);
-        if (!left.gap.active) {
-            m_next.append(left);
-            ++m_index;
-            continue;
-        }
-        const double middle = left.t / 2 + right.t / 2;
-        const bool outOfSamples = m_evaluations >= m_maxSamples;
-        if (!(middle > left.t && middle < right.t) || left.gap.depth >= maxDepth || outOfSamples) {
-            Node settled = left;
-            settle(settled.gap, left.defined && right.defined, !outOfSamples);
-            m_next.append(settled);
-            ++m_index;
+        if (left.gap.depth >= m_limits.maxDepth) {
+            pop();
+            settle(index, Limit::Depth);
             continue;
         }
         const std::optional<QPointF> point = function(middle);
         if (!point)
             return false;
+        pop();
         ++m_evaluations;
-        Node leftNode = left;
         Node middleNode = node(middle, *point);
-        split(left, middleNode, right, leftNode.gap, middleNode.gap);
-        m_nextActive = m_nextActive || leftNode.gap.active || middleNode.gap.active;
-        m_next.append(leftNode);
-        m_next.append(middleNode);
-        ++m_index;
+        include(middleNode);
+        Gap leftGap;
+        const bool rough = split(left, middleNode, right, leftGap, middleNode.gap);
+        if (left.gap.depth == 0)
+            m_roughBefore = rough;
+        middleNode.next = left.next;
+        m_nodes.append(middleNode);
+        const qsizetype middleIndex = m_nodes.size() - 1;
+        Node& leftNode = m_nodes[index];
+        leftNode.gap = leftGap;
+        leftNode.next = middleIndex;
+        schedule(index);
+        schedule(middleIndex);
         return true;
     }
     return true;
 }
 
-QVector<ParametricPlotSampler::Node> ParametricPlotSampler::nodes() const
+bool ParametricPlotSampler::joined(const Node& left) const
 {
-    if (m_phase != Phase::Refine)
-        return m_nodes;
-    QVector<Node> result = m_next;
-    result.append(m_nodes.mid(m_index));
-    return result;
+    // Only a line that a test vouches for, even where its ends lie close
+    // together: between them, the curve can go anywhere.
+    return left.next >= 0 && left.defined && m_nodes.at(left.next).defined && left.gap.validated
+        && !left.gap.broken;
+}
+
+bool ParametricPlotSampler::unresolved(const Node& left) const
+{
+    return left.next >= 0 && left.defined && m_nodes.at(left.next).defined && !left.gap.validated
+        && !left.gap.broken;
 }
 
 QVector<QPointF> ParametricPlotSampler::curve() const
 {
-    const QVector<Node> all = nodes();
     QVector<QPointF> result;
-    result.reserve(all.size() + all.size() / 8 + 1);
+    result.reserve(m_nodes.size() + m_nodes.size() / 8 + 1);
     const QPointF separator(undefined, undefined);
     bool open = false;
-    for (qsizetype i = 0; i < all.size(); ++i) {
-        const Node& sample = all.at(i);
+    // Whether the curve before the sample is unknown.
+    bool unknownBefore = false;
+    for (qsizetype i = m_nodes.isEmpty() ? -1 : 0; i >= 0; i = m_nodes.at(i).next) {
+        const Node& sample = m_nodes.at(i);
+        const bool unknownAfter = unresolved(sample);
         if (!sample.defined) {
             if (std::exchange(open, false))
                 result.append(separator);
-            continue;
+        } else if (open || (!unknownBefore && !unknownAfter) || joined(sample)) {
+            // A sample that no line reaches is a dot where the curve has
+            // a single point, but not where the curve around it is unknown,
+            // so that what could not be followed does not turn into dots.
+            result.append({finiteCoordinate(sample.point.x()), finiteCoordinate(sample.point.y())});
+            open = true;
+            if (!joined(sample)) {
+                result.append(separator);
+                open = false;
+            }
         }
-        result.append({finiteCoordinate(sample.point.x()), finiteCoordinate(sample.point.y())});
-        open = true;
-        if (sample.gap.broken && i + 1 < all.size()) {
-            result.append(separator);
-            open = false;
-        }
+        unknownBefore = unknownAfter;
     }
-    if (open)
-        result.append(separator);
     return result;
 }
 
 QVector<ParametricPlotSampler::Sample> ParametricPlotSampler::samples() const
 {
-    const QVector<Node> all = nodes();
     QVector<Sample> result;
-    result.reserve(all.size());
-    for (const Node& sample : all)
-        result.append({sample.t, sample.point, sample.gap.broken});
+    result.reserve(m_nodes.size());
+    for (qsizetype i = m_nodes.isEmpty() ? -1 : 0; i >= 0; i = m_nodes.at(i).next) {
+        const Node& sample = m_nodes.at(i);
+        const bool between = sample.next >= 0 && sample.defined && m_nodes.at(sample.next).defined;
+        result.append({sample.t, sample.point, between && !joined(sample), unresolved(sample)});
+    }
     return result;
 }
 
 std::optional<ParametricPlotSampler::Endpoint> ParametricPlotSampler::startPoint() const
 {
-    // The first sample is in m_next once a level has started.
-    const QVector<Node>& first = m_phase == Phase::Refine && !m_next.isEmpty() ? m_next : m_nodes;
-    if (first.isEmpty())
+    if (m_nodes.isEmpty())
         return std::nullopt;
-    const Node& node = first.constFirst();
+    const Node& node = m_nodes.constFirst();
     if (node.t != m_domain.first() || !node.defined || !std::isfinite(node.point.x())
         || !std::isfinite(node.point.y())) {
         return std::nullopt;
@@ -418,10 +580,10 @@ std::optional<ParametricPlotSampler::Endpoint> ParametricPlotSampler::startPoint
 
 std::optional<ParametricPlotSampler::Endpoint> ParametricPlotSampler::endPoint() const
 {
-    // The last sample stays in m_nodes until a level ends.
-    if (m_phase == Phase::Grid || m_nodes.isEmpty())
+    // The last value of the grid is evaluated last.
+    if (m_phase == Phase::Grid || m_last < 0)
         return std::nullopt;
-    const Node& node = m_nodes.constLast();
+    const Node& node = m_nodes.at(m_last);
     if (node.t != m_domain.last() || !node.defined || !std::isfinite(node.point.x())
         || !std::isfinite(node.point.y())) {
         return std::nullopt;

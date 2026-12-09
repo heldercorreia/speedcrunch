@@ -635,6 +635,14 @@ constexpr qsizetype maxCachedSamples = 1 << 16;
 static_assert(maxCachedSamples > PlotSampler::maxEvaluations(2 * PlotSampler::minGridIntervals + 2));
 // Above the samples of one pass of a parametric curve.
 constexpr qsizetype maxCachedParametricSamples = 2 * ParametricPlotSampler::defaultMaxSamples;
+// The lines of a curve passed their tests for the view of their pass. They
+// stay until the next pass ends while the view zooms in by up to this
+// factor, so they stray from the curve at most as many times as far as the
+// tests allowed.
+constexpr double maxCurveZoom = 1.5;
+// How often a curve without lines for the view shows the lines of its pass
+// so far.
+constexpr int curveProgressMs = 50;
 constexpr int visibleFunctionRows = 5;
 
 const QString& xName()
@@ -1812,6 +1820,22 @@ void PlotsWidget::scheduleSampling(int delayMs)
     m_samplingView = m_canvas->view();
     m_samplingScales = m_canvas->scales();
     m_samplingSize = graphSize();
+    // Closer than their tests allow, the lines of a curve could stray far
+    // from it, as a line across many turns of it, so they go until the
+    // curve has lines for this view.
+    const QSizeF scale = samplingScale();
+    bool dropped = false;
+    for (Row& row : m_expressions) {
+        if (!row.curveScale.isEmpty()
+            && (scale.width() > maxCurveZoom * row.curveScale.width()
+                || scale.height() > maxCurveZoom * row.curveScale.height())) {
+            row.samples.clear();
+            row.curveScale = {};
+            dropped = true;
+        }
+    }
+    if (dropped)
+        updateCurves();
     if (m_evaluator && !DockListStyle::shouldDeferPopulation(this))
         m_samplingTimer.start(delayMs);
     else
@@ -1929,6 +1953,8 @@ bool PlotsWidget::beginSampling(Row& row)
         m_parametricCurve->setUp(curve, *m_evaluator);
         m_parametricSampler.start(view, domain.domain);
         m_parametricRow = true;
+        m_curveProgress = row.curveScale.isEmpty();
+        m_curveProgressTime.invalidate();
     } else if (m_implicitRow) {
         // Both coordinates are plot variables, also where the global user
         // definitions have an x or a y.
@@ -2028,6 +2054,7 @@ void PlotsWidget::clearCurves()
         row.polygons.clear();
         row.start.reset();
         row.end.reset();
+        row.curveScale = {};
     }
     updateCurves();
 }
@@ -2383,7 +2410,7 @@ void PlotsWidget::sampleNextBatch()
             } else if (limited) {
                 const bool precision = m_logicRow ? m_logicSampler.precisionLimited() : m_implicitSampler.precisionLimited();
                 finishSampling(row, precision ? tr("Plotting precision limits the detail in this view.")
-                                              : tr("Drawn with less detail. Zoom in to see more."), Shown::Found);
+                                              : tr("Sampling limit reached. Some curve details may be missing."), Shown::Found);
             } else {
                 finishSampling(row);
             }
@@ -2404,8 +2431,37 @@ void PlotsWidget::sampleNextBatch()
         }
     }
 
+    // A slow curve without lines for this view fills in as its pass goes,
+    // with only lines that passed their tests.
+    if (m_curveProgress && m_samplingRow && m_parametricRow && m_rowIndex < m_expressions.size()
+        && (!m_curveProgressTime.isValid() || m_curveProgressTime.elapsed() >= curveProgressMs)) {
+        showParametricCurve(m_expressions[m_rowIndex]);
+        updateCurves();
+        m_curveProgressTime.start();
+    }
+
     if (samplingPending())
         m_samplingTimer.start(0);
+}
+
+QSizeF PlotsWidget::samplingScale() const
+{
+    return {m_samplingSize.width() / m_samplingView.width(), m_samplingSize.height() / m_samplingView.height()};
+}
+
+void PlotsWidget::showParametricCurve(Row& row)
+{
+    row.samples = m_parametricSampler.curve();
+    row.dashedSamples.clear();
+    row.areas.clear();
+    row.polygons.clear();
+    // A curve is drawn as a contour, which keeps the order of t.
+    row.contour = true;
+    const auto start = m_parametricSampler.startPoint();
+    const auto end = m_parametricSampler.endPoint();
+    row.start = start ? std::optional(canvasEndpoint(*start)) : std::nullopt;
+    row.end = end ? std::optional(canvasEndpoint(*end)) : std::nullopt;
+    row.curveScale = samplingScale();
 }
 
 void PlotsWidget::finishParametricSampling(Row& row)
@@ -2422,7 +2478,7 @@ void PlotsWidget::finishParametricSampling(Row& row)
     } else if (m_parametricSampler.precisionLimited()) {
         finishSampling(row, tr("Plotting precision limits the detail in this view."), Shown::Found);
     } else if (m_parametricSampler.limited()) {
-        finishSampling(row, tr("Drawn with less detail. Zoom in to see more."), Shown::Found);
+        finishSampling(row, tr("Sampling limit reached. Some curve details may be missing."), Shown::Found);
     } else {
         finishSampling(row);
     }
@@ -2495,20 +2551,22 @@ void PlotsWidget::finishSampling(Row& row, QString error)
 void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
 {
     ImplicitResult result = m_implicitRow ? takeImplicitResult()
-        : m_parametricRow                 ? ImplicitResult{m_parametricSampler.curve(), {}, {}, {}}
+        : m_parametricRow                 ? ImplicitResult{}
                                           : ImplicitResult{m_sampler.takeSamples(), {}, {}, {}};
     switch (shown) {
     case Shown::Found: {
+        if (m_parametricRow) {
+            showParametricCurve(row);
+            break;
+        }
         row.samples = std::move(result.curve);
         row.dashedSamples = std::move(result.dashedCurve);
         row.areas = std::move(result.areas);
         row.polygons = std::move(result.polygons);
-        // A curve is drawn as a contour, which keeps the order of t.
-        row.contour = m_implicitRow || m_parametricRow;
-        const auto start = m_parametricRow ? m_parametricSampler.startPoint() : std::nullopt;
-        const auto end = m_parametricRow ? m_parametricSampler.endPoint() : std::nullopt;
-        row.start = start ? std::optional(canvasEndpoint(*start)) : std::nullopt;
-        row.end = end ? std::optional(canvasEndpoint(*end)) : std::nullopt;
+        row.contour = m_implicitRow;
+        row.start.reset();
+        row.end.reset();
+        row.curveScale = {};
         break;
     }
     case Shown::Before:
@@ -2520,9 +2578,11 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         row.polygons.clear();
         row.start.reset();
         row.end.reset();
+        row.curveScale = {};
         break;
     }
     m_samplingRow = false;
+    m_curveProgress = false;
     ++m_rowIndex;
     if (shown == Shown::None)
         setRowMessage(row, std::move(message));
@@ -2623,6 +2683,7 @@ void PlotsWidget::finishRoughSampling(Row& row, bool completed)
         row.areas = std::move(result.areas);
         row.polygons = std::move(result.polygons);
         row.contour = m_implicitRow;
+        row.curveScale = {};
         setRowMessage(row, {});
         updateCurves();
     }

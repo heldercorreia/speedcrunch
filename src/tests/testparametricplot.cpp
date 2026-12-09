@@ -14,12 +14,15 @@
 
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QHash>
+#include <QLineF>
 #include <QTest>
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <utility>
 
 namespace {
 
@@ -138,10 +141,11 @@ PlotSampler::Viewport viewport(const PlotRange& range, double width = 640, doubl
 }
 
 Result sample(const PlotSampler::Viewport& view, const Domain& domain,
-              const std::function<QPointF(double)>& point)
+              const std::function<QPointF(double)>& point,
+              const ParametricPlotSampler::Limits& limits = ParametricPlotSampler::Limits())
 {
     ParametricPlotSampler sampler;
-    sampler.start(view, domain);
+    sampler.start(view, domain, limits);
     while (!sampler.atEnd()) {
         if (!sampler.step([&](double t) { return std::optional<QPointF>(point(t)); }))
             break;
@@ -157,7 +161,7 @@ struct Screen {
     {
         const double x = (point.x() - view.xMin) / (view.xMax - view.xMin) * view.width;
         const double y = (view.yMax - point.y()) / (view.yMax - view.yMin) * view.height;
-        constexpr double limit = 1e9;
+        constexpr double limit = 1e15;
         return {qBound(-limit, x, limit), qBound(-limit, y, limit)};
     }
     bool visible(const QPointF& pixel, double margin = 0) const
@@ -230,6 +234,10 @@ QString verify(const Curve& curve, const PlotSampler::Viewport& view, const Resu
             distance = distanceToSegment(pixel, screen(left.point), screen(right.point));
         else if (!defined(left.point) || !defined(right.point))
             continue;
+        // A pass that ran out of samples leaves out what it could not
+        // follow. One that did not leaves out nothing that shows.
+        else if (left.unresolved && (result.limited || result.precisionLimited))
+            continue;
         if (distance > tolerancePx) {
             return QStringLiteral("t = %1 at (%2, %3) lies %4 px from the curve")
                 .arg(t, 0, 'g', 17).arg(exact.x()).arg(exact.y()).arg(distance);
@@ -277,6 +285,601 @@ void addCurveRows(const QVector<Curve>& curves)
     }
 }
 
+// Whether the box around a line meets a rectangle. A line along an axis has
+// an empty box, which QRectF::intersects() never finds.
+bool boxMeets(const QRectF& bounds, const QPointF& a, const QPointF& b)
+{
+    return qMax(a.x(), b.x()) >= bounds.left() && qMin(a.x(), b.x()) <= bounds.right()
+        && qMax(a.y(), b.y()) >= bounds.top() && qMin(a.y(), b.y()) <= bounds.bottom();
+}
+
+// How far a pixel lies outside the view.
+double distanceToView(const PlotSampler::Viewport& view, const QPointF& pixel)
+{
+    const double dx = qMax(0.0, qMax(-pixel.x(), pixel.x() - view.width));
+    const double dy = qMax(0.0, qMax(-pixel.y(), pixel.y() - view.height));
+    return std::hypot(dx, dy);
+}
+
+// What a contour draws: its lines, and its polylines of a single point,
+// which draw dots.
+struct Drawn {
+    QVector<QLineF> lines;
+    QVector<QPointF> dots;
+};
+
+Drawn drawn(const QVector<QPointF>& contour)
+{
+    Drawn result;
+    qsizetype runStart = 0;
+    for (qsizetype i = 0; i < contour.size(); ++i) {
+        if (defined(contour.at(i))) {
+            if (i + 1 < contour.size() && defined(contour.at(i + 1)))
+                result.lines.append({contour.at(i), contour.at(i + 1)});
+            continue;
+        }
+        if (i - runStart == 1)
+            result.dots.append(contour.at(runStart));
+        runStart = i + 1;
+    }
+    return result;
+}
+
+// The polylines of a contour that have a point in the view.
+int visibleRuns(const PlotSampler::Viewport& view, const QVector<QPointF>& contour)
+{
+    const Screen screen{view};
+    int runs = 0;
+    bool seen = false;
+    for (const QPointF& point : contour) {
+        if (!defined(point)) {
+            runs += seen;
+            seen = false;
+        } else {
+            seen = seen || screen.visible(screen(point));
+        }
+    }
+    return runs;
+}
+
+// The distance from a point of the screen to the curve that a test expects,
+// in pixels, and where known, the farthest distance along a line.
+struct Reference {
+    std::function<double(const QPointF& pixel)> distance;
+    std::function<double(const QPointF& a, const QPointF& b)> line = {};
+
+    double operator()(const QPointF& pixel) const { return distance(pixel); }
+};
+
+// The distance from a point to the ellipse x²/a² + y²/b² = 1, after
+// D. Eberly, "Distance from a Point to an Ellipse, an Ellipsoid, or a
+// Hyperellipsoid".
+double ellipseDistance(QPointF point, double a, double b)
+{
+    double y0 = std::abs(point.x());
+    double y1 = std::abs(point.y());
+    double e0 = a;
+    double e1 = b;
+    if (e0 < e1) {
+        std::swap(e0, e1);
+        std::swap(y0, y1);
+    }
+    if (y1 > 0) {
+        if (y0 > 0) {
+            const double z0 = y0 / e0;
+            const double z1 = y1 / e1;
+            const double g = z0 * z0 + z1 * z1 - 1;
+            if (g == 0)
+                return 0;
+            const double r0 = (e0 / e1) * (e0 / e1);
+            double s0 = z1 - 1;
+            double s1 = g < 0 ? 0 : std::hypot(r0 * z0, z1) - 1;
+            double s = 0;
+            for (int i = 0; i < 200; ++i) {
+                s = s0 / 2 + s1 / 2;
+                if (s == s0 || s == s1)
+                    break;
+                const double n0 = r0 * z0 / (s + r0);
+                const double n1 = z1 / (s + 1);
+                const double value = n0 * n0 + n1 * n1 - 1;
+                if (value > 0)
+                    s0 = s;
+                else if (value < 0)
+                    s1 = s;
+                else
+                    break;
+            }
+            return std::hypot(r0 * y0 / (s + r0) - y0, y1 / (s + 1) - y1);
+        }
+        return std::abs(y1 - e1);
+    }
+    const double numerator = e0 * y0;
+    const double denominator = e0 * e0 - e1 * e1;
+    if (numerator < denominator) {
+        const double share = numerator / denominator;
+        return std::hypot(e0 * share - y0, e1 * std::sqrt(1 - share * share));
+    }
+    return std::abs(y0 - e0);
+}
+
+// The unit circle, which is an ellipse on axes with different scales.
+Reference unitCircle(const PlotSampler::Viewport& view)
+{
+    const Screen screen{view};
+    const QPointF center = screen({0, 0});
+    const double a = view.width / (view.xMax - view.xMin);
+    double b = view.height / (view.yMax - view.yMin);
+    // Spans of the same size can differ in their last bits.
+    const bool round = std::abs(a - b) <= 1e-9 * a;
+    if (round)
+        b = a;
+    Reference reference{[center, a, b](const QPointF& pixel) {
+        const QPointF offset = pixel - center;
+        if (a == b)
+            return std::abs(std::hypot(offset.x(), offset.y()) - a);
+        return ellipseDistance(offset, a, b);
+    }};
+    if (round) {
+        // The radial error: at the ends, and at the point of the line
+        // closest to the center, where a line across the circle strays
+        // farthest inside.
+        reference.line = [center, a](const QPointF& p, const QPointF& q) {
+            const double atEnds = qMax(std::abs(QLineF(center, p).length() - a), std::abs(QLineF(center, q).length() - a));
+            return qMax(atEnds, a - distanceToSegment(center, p, q));
+        };
+        return reference;
+    }
+    // Both ends of a drawn line lie on the ellipse, so the line lies inside
+    // it, where the distance to the ellipse along the line has a single
+    // maximum. Where the line is short, the ellipse bends at most as much as
+    // a circle with its tightest radius, which bounds that maximum.
+    const double tightest = qMin(a, b) * qMin(a, b) / qMax(a, b);
+    reference.line = [center, a, b, tightest](const QPointF& p, const QPointF& q) {
+        const double length = QLineF(p, q).length();
+        const double atEnds = qMax(ellipseDistance(p - center, a, b), ellipseDistance(q - center, a, b));
+        if (length <= 2 * tightest) {
+            const double bulge = tightest - std::sqrt(tightest * tightest - length * length / 4);
+            if (bulge <= ParametricPlotSampler::tolerance / 2)
+                return atEnds + bulge;
+        }
+        double low = 0;
+        double high = 1;
+        for (int i = 0; i < 80; ++i) {
+            const double m1 = low + (high - low) / 3;
+            const double m2 = high - (high - low) / 3;
+            if (ellipseDistance(p + (q - p) * m1 - center, a, b) < ellipseDistance(p + (q - p) * m2 - center, a, b))
+                low = m1;
+            else
+                high = m2;
+        }
+        return qMax(atEnds, ellipseDistance(p + (q - p) * (low / 2 + high / 2) - center, a, b));
+    };
+    return reference;
+}
+
+// The spiral (t cos(1/t); t sin(1/t)) for t from 0 to 1, on axes with the
+// same scale. Its turns are nearly circles, so the turn that crosses the
+// ray from the origin through a point closest to it is close to the nearest
+// point of the curve; a short search along t finds that point.
+Reference reciprocalSpiral(const PlotSampler::Viewport& view)
+{
+    const Screen screen{view};
+    const double scale = view.width / (view.xMax - view.xMin);
+    const QPointF origin = screen({0, 0});
+    const auto at = [screen](double t) { return screen({t * std::cos(1 / t), t * std::sin(1 / t)}); };
+    return Reference{[=](const QPointF& pixel) {
+        const QPointF offset = pixel - origin;
+        const double radius = std::hypot(offset.x(), offset.y()) / scale;
+        // The Y axis of the screen points down.
+        const double angle = std::atan2(-offset.y(), offset.x());
+        double best = std::hypot(pixel.x() - at(1).x(), pixel.y() - at(1).y());
+        if (radius * scale <= ParametricPlotSampler::tolerance)
+            return qMin(best, radius * scale);
+        const double turn = std::round((1 / radius - angle) / (2 * pi));
+        for (double k = turn - 1; k <= turn + 1; ++k) {
+            const double phase = angle + 2 * pi * k;
+            if (phase < 1)
+                continue;
+            const double t = 1 / phase;
+            // Within a quarter turn either way, the distance along t has a
+            // single minimum.
+            double low = 1 / (phase + pi / 2);
+            double high = phase - pi / 2 > 1 ? 1 / (phase - pi / 2) : 1.0;
+            for (int i = 0; i < 100; ++i) {
+                const double m1 = low + (high - low) / 3;
+                const double m2 = high - (high - low) / 3;
+                const QPointF p1 = at(m1);
+                const QPointF p2 = at(m2);
+                if (std::hypot(pixel.x() - p1.x(), pixel.y() - p1.y())
+                    < std::hypot(pixel.x() - p2.x(), pixel.y() - p2.y())) {
+                    high = m2;
+                } else {
+                    low = m1;
+                }
+            }
+            const QPointF nearest = at(low / 2 + high / 2);
+            best = qMin(best, std::hypot(pixel.x() - nearest.x(), pixel.y() - nearest.y()));
+            best = qMin(best, std::abs(radius - t) * scale);
+        }
+        return best;
+    }};
+}
+
+// The graph of sin(1/u) for u from 0 to 1, as (u; sin(1/u)), or as
+// (sin(1/u); u) when transposed. Beside a point, the graph reaches every
+// height from -1 to 1 within a period of sin(1/u), so the distance is at
+// most the length of a period across; where that is long, a search along u
+// finds the nearest point.
+Reference reciprocalSine(const PlotSampler::Viewport& view, bool transposed)
+{
+    const Screen screen{view};
+    const double scaleX = view.width / (view.xMax - view.xMin);
+    const double scaleY = view.height / (view.yMax - view.yMin);
+    const double across = transposed ? scaleY : scaleX;
+    const double along = transposed ? scaleX : scaleY;
+    const auto at = [=](double u) {
+        return transposed ? screen({std::sin(1 / u), u}) : screen({u, std::sin(1 / u)});
+    };
+    return Reference{[=](const QPointF& pixel) {
+        const QPointF point(view.xMin + pixel.x() / scaleX, view.yMax - pixel.y() / scaleY);
+        const double u = transposed ? point.y() : point.x();
+        const double v = transposed ? point.x() : point.y();
+        const double clamped = qBound(1e-300, u, 1.0);
+        double best = std::hypot((u - clamped) * across, (v - std::sin(1 / clamped)) * along);
+        // The next full period to the right reaches every height.
+        if (std::abs(v) <= 1 && 2 * pi * clamped < 0.5) {
+            const double period = 2 * pi * clamped * clamped / (1 - 2 * pi * clamped);
+            if (clamped + period <= 1)
+                best = qMin(best, std::abs(u - clamped) * across + period * across);
+        }
+        if (best <= ParametricPlotSampler::tolerance / 4)
+            return best;
+        const double reach = best / across;
+        const double low = qMax(1e-300, u - reach);
+        const double high = qMin(1.0, u + reach);
+        if (!(low < high))
+            return best;
+        constexpr int steps = 4096;
+        double nearestU = low;
+        for (int k = 0; k <= steps; ++k) {
+            const double w = low + (high - low) * k / steps;
+            const QPointF p = at(w);
+            const double distance = std::hypot(pixel.x() - p.x(), pixel.y() - p.y());
+            if (distance < best) {
+                best = distance;
+                nearestU = w;
+            }
+        }
+        // Closer between the samples next to the nearest one.
+        double a = qMax(low, nearestU - (high - low) / steps);
+        double b = qMin(high, nearestU + (high - low) / steps);
+        for (int i = 0; i < 60; ++i) {
+            const double m1 = a + (b - a) / 3;
+            const double m2 = b - (b - a) / 3;
+            const QPointF p1 = at(m1);
+            const QPointF p2 = at(m2);
+            if (std::hypot(pixel.x() - p1.x(), pixel.y() - p1.y()) < std::hypot(pixel.x() - p2.x(), pixel.y() - p2.y()))
+                b = m2;
+            else
+                a = m1;
+        }
+        const QPointF p = at(a / 2 + b / 2);
+        return qMin(best, std::hypot(pixel.x() - p.x(), pixel.y() - p.y()));
+    }};
+}
+
+// The farthest that any drawn line lies from the curve on screen, all along
+// each line, and where.
+struct Deviation {
+    double pixels = 0;
+    QPointF where;
+};
+
+// A drawn line, with the values of t of its ends.
+struct DrawnLine {
+    QLineF line;
+    double from;
+    double to;
+};
+
+// The lines that a pass draws, from its samples. Checks that they are the
+// lines of its contour.
+QVector<DrawnLine> drawnLines(const Result& result, QString* problem)
+{
+    QVector<DrawnLine> lines;
+    for (qsizetype i = 0; i + 1 < result.samples.size(); ++i) {
+        const auto& left = result.samples.at(i);
+        const auto& right = result.samples.at(i + 1);
+        if (defined(left.point) && defined(right.point) && !left.breakAfter)
+            lines.append({{left.point, right.point}, left.t, right.t});
+    }
+    const Drawn geometry = drawn(result.curve);
+    bool same = geometry.lines.size() == lines.size();
+    for (qsizetype i = 0; same && i < lines.size(); ++i)
+        same = geometry.lines.at(i) == lines.at(i).line;
+    if (!same && problem)
+        *problem = QStringLiteral("the contour has other lines than the samples");
+    return lines;
+}
+
+// Measures each line against the curve between its ends first, which is
+// cheap: every point of the line has a point of that part of the curve
+// close by. Only a line that strays from that part is measured against all
+// of the curve, all along.
+Deviation deviation(const PlotSampler::Viewport& view, const QVector<DrawnLine>& lines,
+                    const std::function<QPointF(double)>& point, const Reference& reference)
+{
+    const Screen screen{view};
+    Deviation worst;
+    const auto toView = [&](const QPointF& pixel) {
+        return QPointF(view.xMin + pixel.x() / view.width * (view.xMax - view.xMin),
+                       view.yMax - pixel.y() / view.height * (view.yMax - view.yMin));
+    };
+    for (const DrawnLine& drawnLine : lines) {
+        const QPointF a = screen(drawnLine.line.p1());
+        const QPointF b = screen(drawnLine.line.p2());
+        if (reference.line) {
+            const double distance = reference.line(a, b);
+            if (distance > worst.pixels)
+                worst = {distance, toView((a + b) / 2)};
+            continue;
+        }
+        const double length = std::hypot(b.x() - a.x(), b.y() - a.y());
+        // Both ends lie on the curve, so no point of a short line lies
+        // farther from it than half the line.
+        if (length <= 2 * ParametricPlotSampler::tolerance)
+            continue;
+        // Points of the curve between the ends, a quarter pixel apart. A
+        // part of the curve much longer than the line does not follow it.
+        QVector<QPointF> arc{a};
+        double t = drawnLine.from;
+        double step = (drawnLine.to - drawnLine.from) / 16;
+        const qsizetype most = qMin(qsizetype(16384), qsizetype(length * 16) + 64);
+        while (t < drawnLine.to && arc.size() < most) {
+            double next = qMin(drawnLine.to, t + step);
+            QPointF there = screen(point(next));
+            while (QLineF(arc.constLast(), there).length() > 0.25 && next - t > (drawnLine.to - drawnLine.from) * 1e-12) {
+                next = t + (next - t) / 2;
+                there = screen(point(next));
+            }
+            arc.append(there);
+            step = 2 * (next - t);
+            t = next;
+        }
+        // Every point of the line is as close to some point of the arc as
+        // the widest gap between their places along the line allows.
+        const QPointF direction = (b - a) / length;
+        QVector<double> along{0, length};
+        double off = 0;
+        for (const QPointF& p : arc) {
+            const double s = QPointF::dotProduct(p - a, direction);
+            if (s < 0 || s > length)
+                continue;
+            along.append(s);
+            off = qMax(off, std::abs(direction.x() * (p.y() - a.y()) - direction.y() * (p.x() - a.x())));
+        }
+        std::sort(along.begin(), along.end());
+        double gap = 0;
+        for (qsizetype i = 1; i < along.size(); ++i)
+            gap = qMax(gap, along.at(i) - along.at(i - 1));
+        const double bound = arc.size() < most ? std::hypot(gap / 2, off) : std::numeric_limits<double>::infinity();
+        if (bound <= ParametricPlotSampler::tolerance) {
+            if (bound > worst.pixels)
+                worst = {bound, toView((a + b) / 2)};
+            continue;
+        }
+        // All of the curve, a quarter pixel apart along the line.
+        const int steps = qBound(1, int(std::ceil(length * 4)), 1 << 16);
+        for (int k = 0; k <= steps; ++k) {
+            const QPointF pixel = a + (b - a) * (double(k) / steps);
+            const double distance = reference(pixel);
+            if (distance > worst.pixels)
+                worst = {distance, toView(pixel)};
+        }
+    }
+    return worst;
+}
+
+// The share of the visible points of the expected curve that a drawn line
+// or dot passes within a pixel and a half of.
+double coverage(const PlotSampler::Viewport& view, const Drawn& geometry, const QVector<QPointF>& expected)
+{
+    const Screen screen{view};
+    const int width = int(std::ceil(view.width)) + 1;
+    const int height = int(std::ceil(view.height)) + 1;
+    QVector<bool> covered(width * height, false);
+    const auto mark = [&](const QPointF& pixel) {
+        const int x = int(std::floor(pixel.x()));
+        const int y = int(std::floor(pixel.y()));
+        if (x >= 0 && x < width && y >= 0 && y < height)
+            covered[y * width + x] = true;
+    };
+    for (const QPointF& dot : geometry.dots)
+        mark(screen(dot));
+    for (const QLineF& line : geometry.lines) {
+        const QPointF a = screen(line.p1());
+        const QPointF b = screen(line.p2());
+        if (!boxMeets(QRectF(-2, -2, view.width + 4, view.height + 4), a, b))
+            continue;
+        const int steps = qBound(1, int(std::ceil(QLineF(a, b).length() * 4)), 1 << 20);
+        for (int k = 0; k <= steps; ++k)
+            mark(a + (b - a) * (double(k) / steps));
+    }
+    int counted = 0;
+    int found = 0;
+    for (const QPointF& point : expected) {
+        const QPointF pixel = screen(point);
+        if (!screen.visible(pixel, -2))
+            continue;
+        ++counted;
+        const int x = int(std::floor(pixel.x()));
+        const int y = int(std::floor(pixel.y()));
+        bool hit = false;
+        for (int dy = -1; dy <= 1 && !hit; ++dy) {
+            for (int dx = -1; dx <= 1 && !hit; ++dx) {
+                const int cx = x + dx;
+                const int cy = y + dy;
+                hit = cx >= 0 && cx < width && cy >= 0 && cy < height && covered.at(cy * width + cx);
+            }
+        }
+        found += hit;
+    }
+    return counted > 0 ? double(found) / counted : 1;
+}
+
+// Points of a curve no more than about half a pixel apart on screen, where
+// it shows. Away from the view, a step can be as long as the way back to it.
+QVector<QPointF> densePoints(const PlotSampler::Viewport& view, const std::function<QPointF(double)>& point,
+                             double from, double to)
+{
+    const Screen screen{view};
+    QVector<QPointF> result;
+    double t = from;
+    double step = (to - from) / 1024;
+    result.append(point(t));
+    while (t < to && result.size() < 4000000) {
+        const QPointF here = screen(result.constLast());
+        const double reach = qMax(0.5, distanceToView(view, here) / 2);
+        double next = qMin(to, t + step);
+        QPointF there = screen(point(next));
+        while (std::hypot(there.x() - here.x(), there.y() - here.y()) > reach && next - t > (to - from) * 1e-15) {
+            next = t + (next - t) / 2;
+            there = screen(point(next));
+        }
+        result.append(point(next));
+        step = 2 * (next - t);
+        t = next;
+    }
+    return result;
+}
+
+QVector<QPointF> circlePoints(const PlotSampler::Viewport& view)
+{
+    return densePoints(view, [](double angle) { return QPointF(std::cos(angle), std::sin(angle)); }, 0, 2 * pi);
+}
+
+// Whether every interval that shows and has no line between samples that
+// are far apart on screen made the sampler report its limit.
+bool limitsReported(const PlotSampler::Viewport& view, const Result& result)
+{
+    const Screen screen{view};
+    for (qsizetype i = 0; i + 1 < result.samples.size(); ++i) {
+        const auto& left = result.samples.at(i);
+        if (!left.unresolved)
+            continue;
+        const QPointF a = screen(left.point);
+        const QPointF b = screen(result.samples.at(i + 1).point);
+        const bool shows = QLineF(a, b).length() > ParametricPlotSampler::tolerance
+            && boxMeets(QRectF(-4, -4, view.width + 8, view.height + 8), a, b);
+        if (shows && !result.limited && !result.precisionLimited)
+            return false;
+    }
+    return true;
+}
+
+struct OscillatingCurve {
+    const char* name;
+    std::function<QPointF(double)> point;
+    // Gives the reference shape for a view.
+    std::function<Reference(const PlotSampler::Viewport&)> reference;
+    // Gives the points of the curve that a view can show apart, which all
+    // need lines close by.
+    std::function<QVector<QPointF>(const PlotSampler::Viewport&)> resolvable;
+};
+
+const QVector<OscillatingCurve>& oscillatingCurves()
+{
+    // The turns of these curves get closer without end as t gets to 0, so
+    // only those that a view can show apart need to show.
+    const auto spiralFrom = [](const PlotSampler::Viewport& view) {
+        // Turns at least four pixels apart.
+        const double scale = view.width / (view.xMax - view.xMin);
+        return std::sqrt(4 / (2 * pi * scale));
+    };
+    const auto sineFrom = [](double scale) {
+        // Periods at least four pixels across.
+        return std::sqrt(4 / (2 * pi * scale));
+    };
+    static const QVector<OscillatingCurve> curves{
+        {"sin(1/t); cos(1/t)", [](double t) { return QPointF(std::sin(1 / t), std::cos(1 / t)); }, unitCircle,
+         circlePoints},
+        {"cos(1/t); sin(1/t)", [](double t) { return QPointF(std::cos(1 / t), std::sin(1 / t)); }, unitCircle,
+         circlePoints},
+        {"cos(1/t^2); sin(1/t^2)", [](double t) { return QPointF(std::cos(1 / (t * t)), std::sin(1 / (t * t))); },
+         unitCircle, circlePoints},
+        {"t; sin(1/t)", [](double t) { return QPointF(t, std::sin(1 / t)); },
+         [](const PlotSampler::Viewport& view) { return reciprocalSine(view, false); },
+         [=](const PlotSampler::Viewport& view) {
+             const double from = sineFrom(view.width / (view.xMax - view.xMin));
+             return densePoints(view, [](double t) { return QPointF(t, std::sin(1 / t)); }, from, 1);
+         }},
+        {"sin(1/t); t", [](double t) { return QPointF(std::sin(1 / t), t); },
+         [](const PlotSampler::Viewport& view) { return reciprocalSine(view, true); },
+         [=](const PlotSampler::Viewport& view) {
+             const double from = sineFrom(view.height / (view.yMax - view.yMin));
+             return densePoints(view, [](double t) { return QPointF(std::sin(1 / t), t); }, from, 1);
+         }},
+        {"t*cos(1/t); t*sin(1/t)", [](double t) { return QPointF(t * std::cos(1 / t), t * std::sin(1 / t)); },
+         reciprocalSpiral,
+         [=](const PlotSampler::Viewport& view) {
+             return densePoints(view, [](double t) { return QPointF(t * std::cos(1 / t), t * std::sin(1 / t)); },
+                                spiralFrom(view), 1);
+         }},
+    };
+    return curves;
+}
+
+const Domain oscillatingDomain{0, 1, false, true};
+
+// Checks what a pass draws of an oscillating curve: every drawn line lies
+// within the tolerance of the curve on screen, all along, the parts of the
+// curve that the view can show apart have lines, and intervals left out
+// made the pass report its limit. Returns the first problem.
+QString checkOscillating(const OscillatingCurve& curve, const PlotSampler::Viewport& view, const Result& result,
+                         double minCoverage = 0.99)
+{
+    QString problem;
+    const QVector<DrawnLine> lines = drawnLines(result, &problem);
+    if (!problem.isEmpty())
+        return problem;
+    const Drawn geometry = drawn(result.curve);
+    const Deviation worst = deviation(view, lines, curve.point, curve.reference(view));
+    if (worst.pixels > ParametricPlotSampler::tolerance + 1e-9) {
+        return QStringLiteral("a line lies %1 px from the curve at (%2, %3)")
+            .arg(worst.pixels).arg(worst.where.x(), 0, 'g', 17).arg(worst.where.y(), 0, 'g', 17);
+    }
+    const double covered = coverage(view, geometry, curve.resolvable(view));
+    if (covered < minCoverage)
+        return QStringLiteral("lines cover only %1 of the curve").arg(covered);
+    if (!limitsReported(view, result))
+        return QStringLiteral("parts are left out without a sampling limit");
+    return {};
+}
+
+// A function that keeps its values by t, as the plots do, and counts the
+// values it had to evaluate.
+class CachedCurve {
+public:
+    explicit CachedCurve(std::function<QPointF(double)> point)
+        : m_point(std::move(point))
+    { }
+
+    QPointF operator()(double t)
+    {
+        const auto found = m_values.constFind(t);
+        if (found != m_values.constEnd())
+            return *found;
+        ++m_evaluated;
+        return *m_values.insert(t, m_point(t));
+    }
+    qsizetype takeEvaluated() { return std::exchange(m_evaluated, 0); }
+
+private:
+    std::function<QPointF(double)> m_point;
+    QHash<double, QPointF> m_values;
+    qsizetype m_evaluated = 0;
+};
+
 // Evaluates a curve as the plots do.
 class CurveEvaluation {
 public:
@@ -313,6 +916,7 @@ private:
 } // namespace
 
 Q_DECLARE_METATYPE(PlotRange)
+Q_DECLARE_METATYPE(QSize)
 Q_DECLARE_METATYPE(PlotParametric::Error)
 Q_DECLARE_METATYPE(PlotParametric::DomainError)
 
@@ -342,6 +946,15 @@ private slots:
     void discontinuous_curves();
     void high_frequency_curves_data();
     void high_frequency_curves();
+    void oscillating_curves_data();
+    void oscillating_curves();
+    void oscillating_curve_as_the_plots_evaluate_it();
+    void long_lines_and_crossings_stay_data();
+    void long_lines_and_crossings_stay();
+    void views_keep_the_curve();
+    void limits_leave_out_what_they_cannot_follow_data();
+    void limits_leave_out_what_they_cannot_follow();
+    void stopped_passes_draw_only_what_they_followed();
     void degenerate_curves();
     void endpoints_follow_the_interval_data();
     void endpoints_follow_the_interval();
@@ -716,6 +1329,34 @@ void TestParametricPlot::discontinuous_curves()
     }
 }
 
+namespace {
+
+struct FastCurve {
+    Curve curve;
+    // The curve goes around the unit circle.
+    bool circle = false;
+};
+
+const QVector<FastCurve>& fastCurves()
+{
+    const auto lissajous = [](double a, double b) {
+        return [a, b](double t) { return QPointF(std::cos(a * t), std::sin(b * t)); };
+    };
+    static const QVector<FastCurve> curves{
+        {{"lissajous 100:101", lissajous(100, 101), {0, 2 * pi}}},
+        {{"fast sine", [](double t) { return QPointF(t, std::sin(1000 * t)); }, {0, 1}}},
+        {{"fast circle", lissajous(1000, 1000), {0, 2 * pi}}, true},
+        {{"circle 1024", lissajous(1024, 1024), {0, 2 * pi}}, true},
+        {{"lissajous 1024:1025", lissajous(1024, 1025), {0, 2 * pi}}},
+        {{"circle 4096", lissajous(4096, 4096), {0, 2 * pi}}, true},
+        {{"lissajous 4096:4097", lissajous(4096, 4097), {0, 2 * pi}}},
+        {{"circle 8192", lissajous(8192, 8192), {0, 2 * pi}}, true},
+    };
+    return curves;
+}
+
+}
+
 void TestParametricPlot::high_frequency_curves_data()
 {
     QTest::addColumn<int>("curve");
@@ -724,25 +1365,40 @@ void TestParametricPlot::high_frequency_curves_data()
     QTest::newRow("fast sine") << 1 << PlotRange{-0.5, 1.5, -2, 2};
     QTest::newRow("fast circle") << 2 << PlotRange{-2, 2, -2, 2};
     QTest::newRow("fast circle in the default view") << 2 << PlotRange{};
+    for (int curve = 3; curve < fastCurves().size(); ++curve) {
+        QTest::addRow("%s", fastCurves().at(curve).curve.name) << curve << PlotRange{-2, 2, -2, 2};
+        QTest::addRow("%s in the default view", fastCurves().at(curve).curve.name) << curve << PlotRange{};
+    }
 }
 
 void TestParametricPlot::high_frequency_curves()
 {
     QFETCH(int, curve);
     QFETCH(PlotRange, range);
-    static const QVector<Curve> curves{
-        {"lissajous 100:101", [](double t) { return QPointF(std::cos(100 * t), std::sin(101 * t)); }, {0, 2 * pi}},
-        {"fast sine", [](double t) { return QPointF(t, std::sin(1000 * t)); }, {0, 1}},
-        {"fast circle", [](double t) { return QPointF(std::cos(1000 * t), std::sin(1000 * t)); }, {0, 2 * pi}},
-    };
-    const Curve& entry = curves.at(curve);
+    const FastCurve& fast = fastCurves().at(curve);
+    const Curve& entry = fast.curve;
     const PlotSampler::Viewport view = viewport(range);
     const Result result = sample(view, entry.domain, entry.point);
     QVERIFY(result.evaluations <= ParametricPlotSampler::defaultMaxSamples);
     // Repeated turns keep their shape: no point, no short line and no long
-    // line across the curve stands for them.
-    const QString problem = verify(entry, view, result, result.limited ? 3.0 : 1.5);
+    // line across the curve stands for them. A pass that runs out of
+    // samples leaves out turns, but draws no line it did not follow.
+    const QString problem = verify(entry, view, result);
     QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    QVERIFY(limitsReported(view, result));
+    const Drawn geometry = drawn(result.curve);
+    if (fast.circle) {
+        const Deviation worst = deviation(view, drawnLines(result, nullptr), entry.point, unitCircle(view));
+        QVERIFY2(worst.pixels <= ParametricPlotSampler::tolerance, qPrintable(QString::number(worst.pixels)));
+        QVERIFY(coverage(view, geometry, circlePoints(view)) >= 0.99);
+    }
+    // Lines, not dots, stand for the turns, and they show the curve where
+    // the turns that were left out pass again.
+    QVERIFY2(geometry.dots.size() < geometry.lines.size() / 20,
+             qPrintable(QStringLiteral("%1 dots, %2 lines").arg(geometry.dots.size()).arg(geometry.lines.size())));
+    const QVector<QPointF> exact = densePoints(view, entry.point, entry.domain.first(), entry.domain.last());
+    const double covered = coverage(view, geometry, exact);
+    QVERIFY2(covered >= (result.limited ? 0.9 : 0.99), qPrintable(QString::number(covered)));
     QRectF bounds;
     for (const QPointF& point : result.curve) {
         if (defined(point))
@@ -757,6 +1413,284 @@ void TestParametricPlot::high_frequency_curves()
                  && qAbs(bounds.top() - expected.top()) < 0.02 && qAbs(bounds.bottom() - expected.bottom()) < 0.02,
              qPrintable(QStringLiteral("bounds %1 %2 %3 %4").arg(bounds.left()).arg(bounds.right())
                             .arg(bounds.top()).arg(bounds.bottom())));
+}
+
+void TestParametricPlot::oscillating_curves_data()
+{
+    QTest::addColumn<int>("curve");
+    QTest::addColumn<PlotRange>("range");
+    QTest::addColumn<QSize>("size");
+    const QList<std::tuple<const char*, PlotRange, QSize>> views{
+        {"default view", {}, {640, 640}},
+        {"slightly closer", {-9.5, 9.5, -9.5, 9.5}, {640, 640}},
+        {"close", {-1.5, 1.5, -1.5, 1.5}, {640, 640}},
+        {"clipped", {0.4, 1.4, -0.5, 0.5}, {640, 640}},
+        {"unequal axes", {-3, 3, -1.25, 1.25}, {640, 480}},
+    };
+    for (int curve = 0; curve < oscillatingCurves().size(); ++curve) {
+        for (const auto& [name, range, size] : views) {
+            // The spiral is checked on axes with the same scale.
+            if (QByteArray(oscillatingCurves().at(curve).name).startsWith("t*cos") && QByteArray(name) == "unequal axes")
+                continue;
+            QTest::addRow("%s, %s", oscillatingCurves().at(curve).name, name) << curve << range << size;
+        }
+    }
+}
+
+void TestParametricPlot::oscillating_curves()
+{
+    QFETCH(int, curve);
+    QFETCH(PlotRange, range);
+    QFETCH(QSize, size);
+    const OscillatingCurve& entry = oscillatingCurves().at(curve);
+    const PlotSampler::Viewport view = viewport(range, size.width(), size.height());
+    QElapsedTimer timer;
+    timer.start();
+    const Result result = sample(view, oscillatingDomain, entry.point);
+    QVERIFY(result.evaluations <= ParametricPlotSampler::defaultMaxSamples);
+    QVERIFY(timer.elapsed() < 5000);
+    const QString problem = checkOscillating(entry, view, result);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    // Each of these but the spiral turns or swings without end near t = 0.
+    // Where that shows, the pass cannot follow all of it.
+    const bool endless = curve < 3 || (curve == 3 && range.xMin < 0 && range.xMax > 0)
+        || (curve == 4 && range.yMin < 0 && range.yMax > 0);
+    if (endless)
+        QVERIFY(result.limited || result.precisionLimited);
+    // Away from 0, t = 1/(2π + 1) to 1 already goes all around the unit
+    // circle, and nothing of it is left out.
+    if (curve == 0 && range.xMin < -1.5 && range.yMin < -1.5) {
+        for (const auto& sample : result.samples) {
+            if (sample.t >= 1 / (2 * pi + 1) && sample.t < 1)
+                QVERIFY2(!sample.breakAfter, qPrintable(QString::number(sample.t, 'g', 17)));
+        }
+    }
+}
+
+void TestParametricPlot::oscillating_curve_as_the_plots_evaluate_it()
+{
+    // The view where the plots showed a ring and lines across the circle,
+    // and a view a little closer, where they did not.
+    CurveEvaluation evaluation(QStringLiteral("(sin(1/t); cos(1/t)); 0 < t <= 1"));
+    QCOMPARE(evaluation.parametric().error, CurveError::None);
+    const PlotParametric::DomainResult domain = evaluation.parametric().domain(evaluation.evaluator(), 'r');
+    QCOMPARE(domain.error, DomainError::None);
+    QVERIFY(!domain.domain.lowerIncluded && domain.domain.upperIncluded);
+    const OscillatingCurve& entry = oscillatingCurves().at(0);
+    for (const PlotRange& range : {PlotRange{}, PlotRange{-9, 9, -9, 9}}) {
+        const PlotSampler::Viewport view = viewport(range, 690, 640);
+        const Result result = sample(view, domain.domain, [&](double t) { return evaluation.point(t); });
+        const QString problem = checkOscillating(entry, view, result);
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
+        QVERIFY(result.limited);
+    }
+}
+
+void TestParametricPlot::long_lines_and_crossings_stay_data()
+{
+    QTest::addColumn<int>("curve");
+    QTest::addColumn<PlotRange>("range");
+    const char* names[] = {"diagonal", "vertical", "figure eight", "lissajous 3:2"};
+    for (int curve = 0; curve < 4; ++curve) {
+        QTest::addRow("%s, default view", names[curve]) << curve << PlotRange{};
+        QTest::addRow("%s, close", names[curve]) << curve << PlotRange{-1.5, 2.5, -2, 2};
+        QTest::addRow("%s, unequal axes", names[curve]) << curve << PlotRange{-4, 4, -1.2, 1.2};
+    }
+}
+
+void TestParametricPlot::long_lines_and_crossings_stay()
+{
+    QFETCH(int, curve);
+    QFETCH(PlotRange, range);
+    static const QVector<Curve> curves{
+        {"diagonal", [](double t) { return QPointF(t, t); }, {-100, 100}},
+        {"vertical", [](double t) { return QPointF(2, t); }, {-100, 100}},
+        {"figure eight", [](double t) { return QPointF(std::sin(t), std::sin(2 * t)); }, {0, 2 * pi}},
+        {"lissajous 3:2", [](double t) { return QPointF(std::sin(3 * t), std::sin(2 * t)); }, {0, 2 * pi}},
+    };
+    const Curve& entry = curves.at(curve);
+    const PlotSampler::Viewport view = viewport(range);
+    const Result result = sample(view, entry.domain, entry.point);
+    QVERIFY(!result.limited);
+    QVERIFY(!result.precisionLimited);
+    const QString problem = verify(entry, view, result);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    // Each shows as one line without a break, through every crossing.
+    QCOMPARE(visibleRuns(view, result.curve), 1);
+    const Drawn geometry = drawn(result.curve);
+    const Screen screen{view};
+    QVERIFY(std::none_of(geometry.dots.cbegin(), geometry.dots.cend(),
+                         [&](const QPointF& dot) { return screen.visible(screen(dot), 4); }));
+    const QVector<QPointF> exact = densePoints(view, entry.point, entry.domain.first(), entry.domain.last());
+    QCOMPARE(coverage(view, geometry, exact), 1.0);
+    // A straight line whose grid is fine enough on screen needs no samples
+    // past the grid and its inner samples.
+    if (curve < 2 && range == PlotRange{})
+        QCOMPARE(result.evaluations, qsizetype(2 * ParametricPlotSampler::defaultGridIntervals + 1));
+}
+
+void TestParametricPlot::views_keep_the_curve()
+{
+    // One cache of values for all views, as the plots keep it, so later
+    // views reuse what earlier ones evaluated.
+    const OscillatingCurve& entry = oscillatingCurves().at(0);
+    CachedCurve cached(entry.point);
+    struct View {
+        QString name;
+        PlotRange range;
+        QSize size;
+    };
+    QVector<View> views;
+    const auto square = [](double cx, double cy, double half) {
+        return PlotRange{cx - half, cx + half, cy - half, cy + half};
+    };
+    // Zooming in and out by small steps.
+    for (double half = 16; half > 0.75; half *= 0.93)
+        views.append({QStringLiteral("zoom %1").arg(half), square(0, 0, half), {640, 640}});
+    for (double half = 0.8; half < 16; half *= 1.17)
+        views.append({QStringLiteral("zoom out %1").arg(half), square(0.05, -0.03, half), {640, 640}});
+    // Views that cut the circle.
+    views.append({QStringLiteral("right side"), square(1, 0, 0.5), {640, 640}});
+    views.append({QStringLiteral("upper right"), square(0.6, 0.8, 0.3), {640, 640}});
+    views.append({QStringLiteral("bottom"), square(0, -1, 0.1), {640, 640}});
+    // Extreme views: the circle as a line, and as a dot.
+    views.append({QStringLiteral("near (1, 0)"), square(1, 0, 1e-7), {640, 640}});
+    views.append({QStringLiteral("very near (0, 1)"), square(0, 1, 1e-12), {640, 640}});
+    views.append({QStringLiteral("far out"), square(0, 0, 1e5), {640, 640}});
+    // Panning in small steps.
+    for (int k = 0; k <= 12; ++k) {
+        const double s = k / 12.0;
+        views.append({QStringLiteral("pan %1").arg(k), square(-1.5 + 3 * s, 0.5 * s, 1.2), {640, 640}});
+    }
+    // Portrait and landscape, with the same scale on both axes or not.
+    views.append({QStringLiteral("portrait"), {-2, 2, -5, 5}, {360, 900}});
+    views.append({QStringLiteral("landscape"), {-5, 5, -2, 2}, {900, 360}});
+    views.append({QStringLiteral("tall units"), {-2, 2, -6, 6}, {640, 640}});
+    views.append({QStringLiteral("wide units"), {-6, 6, -1.5, 1.5}, {640, 640}});
+
+    QHash<QString, QVector<QPointF>> drawnBefore;
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        for (const View& view : views) {
+            const PlotSampler::Viewport viewport = ::viewport(view.range, view.size.width(), view.size.height());
+            const Result result = sample(viewport, oscillatingDomain, [&](double t) { return cached(t); });
+            const qsizetype evaluated = cached.takeEvaluated();
+            const QString problem = checkOscillating(entry, viewport, result);
+            QVERIFY2(problem.isEmpty(), qPrintable(view.name + QStringLiteral(": ") + problem));
+            if (cycle == 0) {
+                drawnBefore.insert(view.name, result.curve);
+                continue;
+            }
+            // The same view draws the same, from values kept since, and so
+            // does a pass that starts without any.
+            QVERIFY2(evaluated == 0, qPrintable(view.name));
+            QVERIFY2(result.curve.size() == drawnBefore.value(view.name).size()
+                         && std::equal(result.curve.cbegin(), result.curve.cend(), drawnBefore.value(view.name).cbegin(),
+                                       [](const QPointF& a, const QPointF& b) {
+                                           return (a == b) || (!defined(a) && !defined(b));
+                                       }),
+                     qPrintable(view.name));
+        }
+    }
+    const PlotSampler::Viewport first = viewport(views.first().range);
+    const Result cold = sample(first, oscillatingDomain, entry.point);
+    QCOMPARE(cold.curve.size(), drawnBefore.value(views.first().name).size());
+}
+
+void TestParametricPlot::limits_leave_out_what_they_cannot_follow_data()
+{
+    QTest::addColumn<int>("curve");
+    QTest::addColumn<int>("maxSamples");
+    QTest::addColumn<int>("maxDepth");
+    QTest::addColumn<double>("minInterval");
+    QTest::addColumn<double>("minCoverage");
+    using Limits = ParametricPlotSampler::Limits;
+    const int grid = ParametricPlotSampler::defaultGridIntervals;
+    const int samples = int(Limits().maxSamples);
+    const int depth = Limits().maxDepth;
+    const QList<std::tuple<const char*, int, int, double, double>> limits{
+        {"grid only", grid + 1, depth, 0.0, 0.0},
+        {"grid and middles", 2 * grid + 1, depth, 0.0, 0.0},
+        {"4096 samples", 4096, depth, 0.0, 0.99},
+        {"16384 samples", 16384, depth, 0.0, 0.99},
+        {"no splits", samples, 0, 0.0, 0.0},
+        {"1 level", samples, 1, 0.0, 0.0},
+        {"3 levels", samples, 3, 0.0, 0.9},
+        {"10 levels", samples, 10, 0.0, 0.99},
+        {"t to 1e-2", samples, depth, 1e-2, 0.0},
+        {"t to 1e-5", samples, depth, 1e-5, 0.99},
+    };
+    // The first curve of each kind: it goes around the circle, swings up
+    // and down, and turns in a spiral.
+    for (int curve : {0, 3, 5}) {
+        for (const auto& [name, maxSamples, maxDepth, minInterval, minCoverage] : limits) {
+            QTest::addRow("%s, %s", oscillatingCurves().at(curve).name, name)
+                << curve << maxSamples << maxDepth << minInterval << minCoverage;
+        }
+    }
+}
+
+void TestParametricPlot::limits_leave_out_what_they_cannot_follow()
+{
+    QFETCH(int, curve);
+    QFETCH(int, maxSamples);
+    QFETCH(int, maxDepth);
+    QFETCH(double, minInterval);
+    QFETCH(double, minCoverage);
+    const OscillatingCurve& entry = oscillatingCurves().at(curve);
+    const PlotSampler::Viewport view = viewport({-1.5, 1.5, -1.5, 1.5});
+    ParametricPlotSampler::Limits limits;
+    limits.maxSamples = maxSamples;
+    limits.maxDepth = maxDepth;
+    limits.minInterval = minInterval;
+    ParametricPlotSampler sampler;
+    sampler.start(view, oscillatingDomain, limits);
+    qsizetype steps = 0;
+    while (!sampler.atEnd()) {
+        QVERIFY(sampler.step([&](double t) { return std::optional<QPointF>(entry.point(t)); }));
+        // Each step evaluates once, or decides about an interval at once.
+        QVERIFY(++steps <= 4 * qsizetype(maxSamples));
+    }
+    QVERIFY(sampler.evaluations() <= maxSamples);
+    const Result result{sampler.samples(), sampler.curve(), sampler.startPoint(), sampler.endPoint(),
+                        sampler.evaluations(), sampler.limited(), sampler.precisionLimited()};
+    // What shows follows the curve, the parts that the limits allowed to
+    // follow show, and the sampling limit shows where they did not.
+    const QString problem = checkOscillating(entry, view, result, minCoverage);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    // The circle and the swings of the sine go on without end in the view,
+    // and the sampling limit shows, for the limit that the pass reached. The
+    // spiral can end in fewer samples than the pass may take.
+    if (curve != 5)
+        QVERIFY(minInterval > 0 ? result.precisionLimited : result.limited);
+}
+
+void TestParametricPlot::stopped_passes_draw_only_what_they_followed()
+{
+    // A pass stopped by its time limit shows what it has so far: lines it
+    // followed, and nothing it had yet to follow.
+    for (int curve : {0, 5}) {
+        const OscillatingCurve& entry = oscillatingCurves().at(curve);
+        const PlotSampler::Viewport view = viewport({-1.5, 1.5, -1.5, 1.5});
+        for (int calls : {700, 1500, 3000, 12000}) {
+            ParametricPlotSampler sampler;
+            sampler.start(view, oscillatingDomain);
+            int count = 0;
+            const auto stopping = [&](double t) -> std::optional<QPointF> {
+                if (++count > calls)
+                    return std::nullopt;
+                return entry.point(t);
+            };
+            while (!sampler.atEnd() && sampler.step(stopping)) { }
+            QCOMPARE(sampler.atEnd(), count <= calls);
+            const Result result{sampler.samples(), sampler.curve(), {}, {}, sampler.evaluations(), false, false};
+            QString problem;
+            const QVector<DrawnLine> lines = drawnLines(result, &problem);
+            QVERIFY2(problem.isEmpty(), qPrintable(problem));
+            const Deviation worst = deviation(view, lines, entry.point, entry.reference(view));
+            QVERIFY2(worst.pixels <= ParametricPlotSampler::tolerance,
+                     qPrintable(QStringLiteral("%1 after %2 values: %3 px").arg(entry.name).arg(calls).arg(worst.pixels)));
+        }
+    }
 }
 
 void TestParametricPlot::degenerate_curves()
@@ -901,13 +1835,14 @@ void TestParametricPlot::logarithmic_axes_leave_gaps()
         return QPointF(PlotAxis::forward(PlotScale::Log10, point.x()), PlotAxis::forward(PlotScale::Log10, point.y()));
     };
     const Result result = sample(view, {0, 2 * pi}, logPoint);
-    // Only the quarter in the first quadrant has points.
+    // Only the quarter in the first quadrant has points, and it shows as one
+    // line. Toward its ends, a coordinate runs off toward -∞ far from the
+    // view, where no lines were needed.
     for (const auto& sample : result.samples) {
         const bool inside = sample.t > 0 && sample.t < pi / 2;
         QVERIFY2(defined(sample.point) == inside, qPrintable(QString::number(sample.t, 'g', 17)));
     }
-    QCOMPARE(std::count_if(result.curve.cbegin(), result.curve.cend(), [](const QPointF& p) { return !defined(p); }),
-             qsizetype(1));
+    QCOMPARE(visibleRuns(view, result.curve), 1);
 }
 
 void TestParametricPlot::curves_evaluate_like_the_plots_data()
@@ -984,6 +1919,7 @@ void TestParametricPlot::full_turn_closes_the_circle_in_every_angle_unit()
     QCOMPARE(std::count_if(result.curve.cbegin(), result.curve.cend(), [](const QPointF& p) { return !defined(p); }),
              qsizetype(1));
 }
+
 
 int main(int argc, char** argv)
 {

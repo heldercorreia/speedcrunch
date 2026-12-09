@@ -15,6 +15,8 @@
 #include <QDoubleSpinBox>
 #include <QCompleter>
 #include <QElapsedTimer>
+#include <QLineF>
+#include <QTimer>
 #include <QGroupBox>
 #include <QInputMethodEvent>
 #include <QScopedValueRollback>
@@ -376,7 +378,7 @@ private slots:
     void plots_explain_equations_without_points();
     void plots_fill_areas_where_equations_always_hold();
     void plots_finish_slow_equations_with_bigger_cells();
-    void plots_note_when_equations_show_less_detail();
+    void plots_note_when_equations_reach_the_sampling_limit();
     void plots_fill_inequalities_with_dashed_or_solid_boundaries();
     void plots_fill_inequalities_only_where_defined();
     void plots_draw_several_inequalities();
@@ -455,6 +457,7 @@ private slots:
     void plots_follow_the_angle_unit_for_parametric_curves();
     void plots_keep_the_curve_parameter_local();
     void plots_navigate_parametric_curves();
+    void plots_draw_endless_turns_without_false_lines();
     void fit_curves_with_parametric_curves_data();
     void fit_curves_with_parametric_curves();
 
@@ -1444,10 +1447,10 @@ void TestPlotsUi::plots_finish_slow_equations_with_bigger_cells()
     // cells and a note instead of an error.
     QTest::qWait(5000);
     QVERIFY(drawn());
-    QCOMPARE(error->text(), QStringLiteral("Drawn with less detail. Zoom in to see more."));
+    QCOMPARE(error->text(), QStringLiteral("Sampling limit reached. Some curve details may be missing."));
 }
 
-void TestPlotsUi::plots_note_when_equations_show_less_detail()
+void TestPlotsUi::plots_note_when_equations_reach_the_sampling_limit()
 {
     MainWindowStateGuard guard;
     Evaluator evaluator;
@@ -1462,7 +1465,7 @@ void TestPlotsUi::plots_note_when_equations_show_less_detail()
     auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
     auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     QVERIFY(canvas && message && input);
-    const QString note = QStringLiteral("Drawn with less detail. Zoom in to see more.");
+    const QString note = QStringLiteral("Sampling limit reached. Some curve details may be missing.");
     // So many crossings that the cells cannot get as small as a pixel. The
     // curve shows, with a note.
     QTRY_COMPARE(message->text(), note);
@@ -6150,6 +6153,108 @@ void TestPlotsUi::plots_navigate_parametric_curves()
     // A curve without points above 0 explains why it shows nothing.
     input->setText(QStringLiteral("(-1 - cos(t); sin(t))"));
     QTRY_VERIFY(input->accessibleDescription().contains(QStringLiteral("logarithmic X axis")));
+}
+
+void TestPlotsUi::plots_draw_endless_turns_without_false_lines()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    // Each point lies on the unit circle, which the curve goes around
+    // without end as t gets to 0. Where it could not follow the turns, the
+    // plot showed a ring and lines across the circle in some views.
+    plots.restoreState(plotRows({QStringLiteral("(sin(1/t); cos(1/t)); 0 < t <= 1")}), plotView(-10, 10, -10, 10));
+    // The event loop keeps running while the curve samples.
+    QElapsedTimer clock;
+    qint64 last = 0;
+    qint64 longest = 0;
+    QTimer ticker;
+    ticker.setInterval(5);
+    QObject::connect(&ticker, &QTimer::timeout, &plots, [&]() {
+        const qint64 now = clock.elapsed();
+        longest = qMax(longest, now - last);
+        last = now;
+    });
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    QVERIFY(hasEqualAxes(*canvas));
+    const QString note = QStringLiteral("Sampling limit reached. Some curve details may be missing.");
+    clock.start();
+    ticker.start();
+    QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, 20000);
+    ticker.stop();
+    QVERIFY2(longest < 500, qPrintable(QStringLiteral("%1 ms without events").arg(longest)));
+
+    // No pixel of the curve lies off the circle, at any time: no ring and no
+    // line across it, also while a new view samples. And in the end, the
+    // circle shows all around, as far as the view shows it.
+    const double pi = std::acos(-1.0);
+    const auto offCircle = [&](const QImage& image) -> QString {
+        const QPen pen = PlotCanvas::curvePen(0, canvas->palette());
+        const QRectF graph = canvas->graphRect().adjusted(2, 2, -2, -2);
+        const double scale = image.devicePixelRatio();
+        const QPointF center = plotPixel(canvas, 0, 0);
+        const double radius = plotPixel(canvas, 1, 0).x() - center.x();
+        const double allowed = pen.widthF() / 2 + 1.5;
+        for (int y = qCeil(graph.top() * scale); y < qFloor(graph.bottom() * scale); ++y) {
+            for (int x = qCeil(graph.left() * scale); x < qFloor(graph.right() * scale); ++x) {
+                if (!colorsMatch(image.pixelColor(x, y), pen.color(), 60))
+                    continue;
+                const QPointF pixel((x + 0.5) / scale, (y + 0.5) / scale);
+                const double off = std::abs(QLineF(center, pixel).length() - radius);
+                if (off > allowed)
+                    return QStringLiteral("a pixel of the curve lies %1 px off the circle").arg(off);
+            }
+        }
+        return {};
+    };
+    const auto around = [&](const QImage& image) {
+        return plotImageCurveShare(canvas, image, [pi](double s) {
+            return QPointF(std::cos(2 * pi * s), std::sin(2 * pi * s));
+        }, 0, 720);
+    };
+    const auto check = [&]() -> QString {
+        QElapsedTimer waited;
+        waited.start();
+        for (;;) {
+            const QImage image = canvas->grab().toImage();
+            const QString problem = offCircle(image);
+            if (!problem.isEmpty())
+                return problem;
+            const double shown = around(image);
+            if (shown >= 0.95 && message->text() == note)
+                return {};
+            if (waited.elapsed() > 20000)
+                return QStringLiteral("the circle shows only %1 of the way around").arg(shown);
+            QTest::qWait(50);
+        }
+    };
+    QString problem = check();
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+
+    // The views around the one reported, closer and farther, by small steps
+    // and large ones, a view that cuts the circle, and one so close that the
+    // circle is a line.
+    const QList<PlotRange> views{{-9.5, 9.5, -9.5, 9.5}, {-9, 9, -9, 9}, {-10.5, 10.5, -10.5, 10.5},
+                                 {-12, 12, -12, 12}, {-3, 3, -3, 3}, {0.4, 1.4, -0.5, 0.5},
+                                 {1 - 1e-6, 1 + 1e-6, -1e-6, 1e-6}, {-10, 10, -10, 10}};
+    for (const PlotRange& range : views) {
+        canvas->setRange(range);
+        problem = check();
+        QVERIFY2(problem.isEmpty(), qPrintable(QStringLiteral("%1 to %2: ").arg(range.xMin).arg(range.xMax) + problem));
+    }
+    // After the last pass, too.
+    QTest::qWait(3000);
+    const QImage final = canvas->grab().toImage();
+    QVERIFY2(offCircle(final).isEmpty(), qPrintable(offCircle(final)));
+    QVERIFY(around(final) >= 0.95);
+    QCOMPARE(message->text(), note);
 }
 
 void TestPlotsUi::fit_curves_with_parametric_curves_data()

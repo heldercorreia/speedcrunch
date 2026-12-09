@@ -12,6 +12,7 @@
 #include "gui/plotlogicsampler.h"
 #include "gui/plotsampler.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QJsonArray>
 #include <QPointer>
@@ -103,7 +104,8 @@ private:
         // The parts of the boundary of an inequality that are not part of its
         // region, and its single points left out, as contour polylines.
         QVector<QPointF> dashedSamples;
-        // A note about the curve shown, such as that it shows less detail.
+        // A note about the curve shown, such as that sampling reached its
+        // limit.
         // An error, which shows no curve, comes first.
         QString note;
         // The color chosen for the curve, or none for the color of its style.
@@ -129,6 +131,9 @@ private:
         // curve shows them and arrows along it.
         std::optional<PlotCanvas::Endpoint> start;
         std::optional<PlotCanvas::Endpoint> end;
+        // Pixels per unit of the view whose tests vouch for the lines of a
+        // parametric curve, or empty while it shows none.
+        QSizeF curveScale;
         bool directionArrows = false;
         bool startPoint = false;
         bool endPoint = false;
@@ -218,6 +223,10 @@ private:
     bool roughSamplesMatchFinerGrid();
     void finishRoughSampling(Row& row, bool completed);
     void updateCurves();
+    // Pixels per unit of the view of the current pass.
+    QSizeF samplingScale() const;
+    // Shows the lines of the parametric curve sampled so far.
+    void showParametricCurve(Row& row);
     void updateErrorMessage();
     void selectCurve(QWidget* focus);
 
@@ -279,6 +288,10 @@ private:
     PlotLogicSampler m_logicSampler;
     // The row being sampled is a parametric curve.
     bool m_parametricRow = false;
+    // The curve being sampled had no lines for this view when its pass
+    // started, so it shows the lines of the pass so far, every so often.
+    bool m_curveProgress = false;
+    QElapsedTimer m_curveProgressTime;
     ParametricPlotSampler m_parametricSampler;
     std::unique_ptr<PlotParametricCurve> m_parametricCurve;
     // Divides the values of an equation in this pass by one power of ten.
