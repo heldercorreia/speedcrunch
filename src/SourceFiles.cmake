@@ -94,12 +94,14 @@ set(speedcrunch_WIDGET_SOURCES
     gui/menustyleutils.cpp
     gui/implicitplotcell.cpp
     gui/implicitplotsampler.cpp
+    gui/parametricplotsampler.cpp
     gui/plotaxis.cpp
     gui/plotchain.cpp
     gui/plotequation.cpp
     gui/plotfit.cpp
     gui/plotlogic.cpp
     gui/plotlogicsampler.cpp
+    gui/plotparametric.cpp
     gui/plotsampler.cpp
     gui/plotticks.cpp
     gui/resultdisplay.cpp

@@ -407,6 +407,11 @@ PlotEquation PlotEquation::parse(const QString& text, const Evaluator& evaluator
 {
     PlotEquation equation;
     const QString source = text.section(MathDsl::CommentSep, 0, 0);
+    if (std::optional<PlotParametric> curve = PlotParametric::parse(source, evaluator)) {
+        equation.kind = Kind::Parametric;
+        equation.parametric = std::move(*curve);
+        return equation;
+    }
     Parser parser(source, equation);
     if (!parser.hasRelations() && !parser.hasOperators()) {
         equation.function = text;

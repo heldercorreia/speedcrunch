@@ -67,7 +67,8 @@ const QStringList& allowedPlotFunctions()
 {
     static const QStringList functions = QStringLiteral(
         "abs cbrt ceil floor frac int sgn sqrt exp ln log10 log2 sin cos tan cot sec csc "
-        "arcsin arccos arctan erf erfc erfi gamma lngamma round roundeven trunc").split(QLatin1Char(' '));
+        "arcsin arccos arctan arctan2 erf erfc erfi gamma lngamma max min round roundeven trunc")
+                                             .split(QLatin1Char(' '));
     return functions;
 }
 
@@ -179,6 +180,11 @@ class PlotExpressionEdit : public ThemedLineEdit {
     static constexpr int FunctionColumn = 1;
 
 public:
+    // Tells whether the text at a cursor position belongs to a parametric
+    // curve, where t is a name to complete too.
+    using CurveContext = std::function<bool(const QString& text, int position)>;
+    void setCurveContext(CurveContext context) { m_curveContext = std::move(context); }
+
     explicit PlotExpressionEdit(QWidget* parent)
         : ThemedLineEdit(parent)
         , m_completer(new QCompleter(this))
@@ -360,6 +366,12 @@ private:
             if (match != Match::None)
                 ranked.append({match, name});
         }
+        if (m_curveContext && m_curveContext(source, position)) {
+            const QString& parameter = PlotParametric::parameterName();
+            const Match match = CompletionMatching::rank(parameter, fragment);
+            if (match != Match::None)
+                ranked.append({match, parameter});
+        }
         std::sort(ranked.begin(), ranked.end());
         if (ranked.isEmpty()) {
             m_completer->popup()->hide();
@@ -379,12 +391,16 @@ private:
         QFont markerFont = popup->font();
         markerFont.setItalic(true);
         for (const auto& entry : std::as_const(ranked)) {
-            auto* marker = new QStandardItem(QStringLiteral("f"));
+            const bool parameter = isParameter(entry.second);
+            // As the editor marks functions and variables.
+            auto* marker = new QStandardItem(parameter ? QStringLiteral("x") : QStringLiteral("f"));
             marker->setFont(markerFont);
             marker->setTextAlignment(Qt::AlignCenter);
             const Function* function = FunctionRepo::instance()->find(entry.second);
-            m_completionModel->appendRow({marker, new QStandardItem(entry.second),
-                                          new QStandardItem(function ? function->name() : QString())});
+            const QString description = parameter
+                ? QCoreApplication::translate("PlotsWidget", "Parameter of the curve")
+                : function ? function->name() : QString();
+            m_completionModel->appendRow({marker, new QStandardItem(entry.second), new QStandardItem(description)});
         }
         int width = 1;
         for (int column = 0; column < m_completionModel->columnCount(); ++column) {
@@ -399,11 +415,18 @@ private:
         popup->setUpdatesEnabled(true);
     }
 
+    static bool isParameter(const QString& name) { return name == PlotParametric::parameterName(); }
+
     void insertCompletion(const QString& name)
     {
         const QScopedValueRollback inserting(m_insertingCompletion, true);
         const QString source = text();
         const auto [start, end] = completionSpan(source);
+        if (isParameter(name)) {
+            setSelection(start, end - start);
+            insert(name);
+            return;
+        }
         int next = end;
         while (next < source.size() && source.at(next).isSpace())
             ++next;
@@ -504,6 +527,7 @@ private:
     QCompleter* m_completer;
     QStandardItemModel* m_completionModel;
     bool m_insertingCompletion = false;
+    CurveContext m_curveContext;
 };
 
 class PlotRowButton : public QToolButton {
@@ -596,6 +620,9 @@ constexpr int sampleTimeLimitMs = 20;
 constexpr int curveTimeLimitMs = 1000;
 // Equations sample the plane instead of a line, so they get more time.
 constexpr int equationTimeLimitMs = 4000;
+// Parametric curves evaluate two coordinates for each sample, and sample
+// their whole interval of t whatever the view.
+constexpr int parametricTimeLimitMs = 4000;
 // The rough pass of an equation plans its cells for this share of the time
 // limit, so that it shows the curve soon.
 constexpr int roughEquationTimeShare = 4;
@@ -606,6 +633,8 @@ constexpr int roughStepFactor = 4;
 // minimum number of intervals, plus one at each end.
 constexpr qsizetype maxCachedSamples = 1 << 16;
 static_assert(maxCachedSamples > PlotSampler::maxEvaluations(2 * PlotSampler::minGridIntervals + 2));
+// Above the samples of one pass of a parametric curve.
+constexpr qsizetype maxCachedParametricSamples = 2 * ParametricPlotSampler::defaultMaxSamples;
 constexpr int visibleFunctionRows = 5;
 
 const QString& xName()
@@ -618,6 +647,21 @@ const QString& yName()
 {
     static const QString name = QStringLiteral("y");
     return name;
+}
+
+// A coordinate of a parametric curve as the axis places it.
+double transformedCoordinate(PlotScale scale, double value, bool belowDoubleRange)
+{
+    // A value above zero too small for a double lies far below the view of
+    // a logarithmic axis.
+    if (belowDoubleRange && scale == PlotScale::Log10)
+        return -std::numeric_limits<double>::infinity();
+    return PlotAxis::forward(scale, value);
+}
+
+PlotCanvas::Endpoint canvasEndpoint(const ParametricPlotSampler::Endpoint& end)
+{
+    return {end.point, end.included};
 }
 
 }
@@ -641,7 +685,7 @@ struct PlotsWidget::EvaluationState {
 PlotsWidget::PlotsWidget(QWidget* parent)
     : QWidget(parent)
     , m_canvas(new PlotCanvas(this))
-    , m_functions(new QGroupBox(tr("Functions"), this))
+    , m_functions(new QGroupBox(tr("Expressions"), this))
     , m_scroll(new QScrollArea(m_functions))
     , m_rows(new QWidget(m_scroll))
     , m_rowsLayout(new QVBoxLayout(m_rows))
@@ -816,6 +860,12 @@ QJsonArray PlotsWidget::expressions() const
                 object.insert(QStringLiteral("fillOpacity"), row.fillOpacity);
             if (row.lineWidth != PlotCanvas::defaultLineWidth)
                 object.insert(QStringLiteral("lineWidth"), row.lineWidth);
+            if (row.directionArrows)
+                object.insert(QStringLiteral("directionArrows"), true);
+            if (row.startPoint)
+                object.insert(QStringLiteral("startPoint"), true);
+            if (row.endPoint)
+                object.insert(QStringLiteral("endPoint"), true);
             result.append(object);
         }
     }
@@ -871,6 +921,9 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
         setRowAppearance(m_expressions.last().widget, color,
                          std::isfinite(fillOpacity) ? qBound(0.0, fillOpacity, 1.0) : PlotCanvas::defaultFillOpacity,
                          std::isfinite(lineWidth) ? qBound(0.5, lineWidth, 12.0) : PlotCanvas::defaultLineWidth);
+        setRowCurveOptions(m_expressions.last().widget, row.value(QStringLiteral("directionArrows")).toBool(),
+                           row.value(QStringLiteral("startPoint")).toBool(),
+                           row.value(QStringLiteral("endPoint")).toBool());
     }
     if (m_expressions.isEmpty())
         addExpression(false);
@@ -889,8 +942,11 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
             row.samples.clear();
             row.areas.clear();
             row.polygons.clear();
+            row.start.reset();
+            row.end.reset();
             row.error.clear();
             row.note.clear();
+            row.domainHint.clear();
             row.expression->setAccessibleDescription({});
             row.expression->setToolTip({});
         }
@@ -983,6 +1039,17 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         action->setData(width);
         widths->addAction(action);
     }
+    // Only parametric curves show these.
+    auto* curveSeparator = menu->addSeparator();
+    curveSeparator->setObjectName(QStringLiteral("plotCurveOptionsSeparator"));
+    auto* arrows = menu->addAction(QString());
+    arrows->setObjectName(QStringLiteral("plotDirectionArrows"));
+    auto* startPoint = menu->addAction(QString());
+    startPoint->setObjectName(QStringLiteral("plotStartPoint"));
+    auto* endPoint = menu->addAction(QString());
+    endPoint->setObjectName(QStringLiteral("plotEndPoint"));
+    for (QAction* action : {arrows, startPoint, endPoint})
+        action->setCheckable(true);
     menu->addSeparator();
     auto* resetAppearance = menu->addAction(QString());
     resetAppearance->setObjectName(QStringLiteral("plotResetAppearance"));
@@ -990,6 +1057,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
     expression->setText(text);
+    expression->setCurveContext([this](const QString& source, int position) { return isParametric(source, position); });
     auto* remove = new PlotRowButton(widget);
     remove->setAutoRaise(true);
     remove->setText(QStringLiteral("×"));
@@ -1017,9 +1085,13 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
                 row.dashedSamples.clear();
                 row.areas.clear();
                 row.polygons.clear();
+                row.start.reset();
+                row.end.reset();
                 row.cache.clear();
                 row.pointCache.clear();
+                row.parametricCache.clear();
                 row.fitEligible.reset();
+                setRowDomainHint(row, {});
                 break;
             }
         }
@@ -1035,20 +1107,44 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         emit expressionsChanged();
     });
     connect(remove, &QToolButton::clicked, this, [this, widget]() { removeExpression(widget); });
-    connect(menu, &QMenu::aboutToShow, this, [this, widget, resetAppearance, opacities, widths]() {
+    connect(menu, &QMenu::aboutToShow, this,
+            [this, widget, resetAppearance, opacityMenu, opacities, widths, curveSeparator, arrows, startPoint,
+             endPoint]() {
         const Row* row = rowFor(widget);
         if (!row)
             return;
         resetAppearance->setEnabled(row->color.isValid() || row->fillOpacity != PlotCanvas::defaultFillOpacity
-                                    || row->lineWidth != PlotCanvas::defaultLineWidth);
+                                    || row->lineWidth != PlotCanvas::defaultLineWidth || row->directionArrows
+                                    || row->startPoint || row->endPoint);
         for (QAction* action : opacities->actions())
             action->setChecked(action->data().toInt() == qRound(row->fillOpacity * 100));
         for (QAction* action : widths->actions())
             action->setChecked(action->data().toDouble() == row->lineWidth);
+        // A curve fills no region, and only a curve has a direction and ends.
+        const bool curve = isParametric(row->expression->text());
+        opacityMenu->menuAction()->setVisible(!curve);
+        for (QAction* action : {curveSeparator, arrows, startPoint, endPoint})
+            action->setVisible(curve);
+        arrows->setChecked(row->directionArrows);
+        startPoint->setChecked(row->startPoint);
+        endPoint->setChecked(row->endPoint);
+    });
+    connect(arrows, &QAction::toggled, this, [this, widget](bool checked) {
+        if (const Row* row = rowFor(widget))
+            setRowCurveOptions(widget, checked, row->startPoint, row->endPoint);
+    });
+    connect(startPoint, &QAction::toggled, this, [this, widget](bool checked) {
+        if (const Row* row = rowFor(widget))
+            setRowCurveOptions(widget, row->directionArrows, checked, row->endPoint);
+    });
+    connect(endPoint, &QAction::toggled, this, [this, widget](bool checked) {
+        if (const Row* row = rowFor(widget))
+            setRowCurveOptions(widget, row->directionArrows, row->startPoint, checked);
     });
     connect(chooseColor, &QAction::triggered, this, [this, widget]() { this->chooseColor(widget); });
     connect(resetAppearance, &QAction::triggered, this, [this, widget]() {
         setRowAppearance(widget, {}, PlotCanvas::defaultFillOpacity, PlotCanvas::defaultLineWidth);
+        setRowCurveOptions(widget, false, false, false);
     });
     connect(opacities, &QActionGroup::triggered, this, [this, widget](QAction* action) {
         if (const Row* row = rowFor(widget))
@@ -1297,6 +1393,41 @@ void PlotsWidget::setRowAppearance(QWidget* widget, const QColor& color, double 
         emit expressionsChanged();
 }
 
+void PlotsWidget::setRowCurveOptions(QWidget* widget, bool directionArrows, bool startPoint, bool endPoint)
+{
+    Row* row = rowFor(widget);
+    if (!row || (row->directionArrows == directionArrows && row->startPoint == startPoint && row->endPoint == endPoint))
+        return;
+    row->directionArrows = directionArrows;
+    row->startPoint = startPoint;
+    row->endPoint = endPoint;
+    updateCurves();
+    if (!m_restoring)
+        emit expressionsChanged();
+}
+
+bool PlotsWidget::isParametric(const QString& text, int position) const
+{
+    if (!m_evaluator)
+        return false;
+    if (PlotEquation::parse(text, *m_evaluator).kind == PlotEquation::Kind::Parametric)
+        return true;
+    if (position < 0)
+        return false;
+    // While the first coordinate is typed, the pair has no ; yet.
+    const Tokens tokens = m_evaluator->scan(text.left(position));
+    if (tokens.isEmpty() || tokens.first().text() != QString(MathDsl::GroupStart))
+        return false;
+    int depth = 0;
+    for (const Token& token : tokens) {
+        if (token.type() == Token::stxOpenPar)
+            ++depth;
+        else if (token.type() == Token::stxClosePar && --depth == 0)
+            return false;
+    }
+    return depth > 0;
+}
+
 bool PlotsWidget::drawsSomething(const Row& row)
 {
     return !row.samples.isEmpty() || !row.dashedSamples.isEmpty() || !row.areas.isEmpty() || !row.polygons.isEmpty();
@@ -1312,9 +1443,10 @@ void PlotsWidget::configureRow(Row& row)
     row.visible->setAccessibleName(tr("Show expression %1").arg(number));
     row.visible->setToolTip(tr("Show or hide this curve"));
     row.swatch->setAccessibleName(tr("Color of expression %1").arg(number));
-    row.swatch->setToolTip(tr("Choose the color, fill opacity and line thickness of this curve"));
+    row.swatch->setToolTip(tr("Choose the appearance of this curve"));
     row.expression->setAccessibleName(tr("Expression %1").arg(number));
-    row.expression->setPlaceholderText(tr("Enter an expression in x, or an equation or inequality in x and y"));
+    row.expression->setPlaceholderText(
+        tr("Enter an expression in x, an equation or inequality in x and y, or a curve such as (cos(t); sin(t))"));
     row.remove->setAccessibleName(tr("Remove expression %1").arg(number));
     row.remove->setToolTip(tr("Remove expression"));
     if (QMenu* menu = row.swatch->menu()) {
@@ -1322,6 +1454,12 @@ void PlotsWidget::configureRow(Row& row)
             action->setText(tr("Color…"));
         if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotResetAppearance")))
             action->setText(tr("Reset to Defaults"));
+        if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotDirectionArrows")))
+            action->setText(tr("Show Direction Arrows"));
+        if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotStartPoint")))
+            action->setText(tr("Show Start Point"));
+        if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotEndPoint")))
+            action->setText(tr("Show End Point"));
         if (auto* opacities = menu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"))) {
             opacities->setTitle(tr("Fill Opacity"));
             const QLocale locale;
@@ -1364,7 +1502,7 @@ void PlotsWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::LanguageChange) {
-        m_functions->setTitle(tr("Functions"));
+        m_functions->setTitle(tr("Expressions"));
         m_add->setText(tr("Add Expression"));
         m_fitCurves->setText(tr("Fit Curves"));
         m_fitCurves->setToolTip(tr("Adjust the view to fit the enabled expressions."));
@@ -1625,6 +1763,12 @@ void PlotsWidget::fitNextBatch()
                     if (values.isEmpty())
                         values.append({found->y, found->exponent});
                     return PlotChain::Sample{std::move(values), found->sizes, found->error, found->invalidExpression};
+                },
+                [&row](double t) -> std::optional<QPointF> {
+                    const auto found = row.parametricCache.constFind(t);
+                    if (found != row.parametricCache.constEnd() && !found->value.invalidExpression)
+                        return QPointF(found->value.x, found->value.y);
+                    return std::nullopt;
                 }
             };
             if (!m_fit->step(cache)) {
@@ -1679,6 +1823,7 @@ void PlotsWidget::clearSampleCaches()
     for (Row& row : m_expressions) {
         row.cache.clear();
         row.pointCache.clear();
+        row.parametricCache.clear();
     }
 }
 
@@ -1691,6 +1836,7 @@ bool PlotsWidget::beginSampling(Row& row)
 {
     // The rough pass only previews curves that show nothing yet. Errors and
     // the other curves wait for the full pass.
+    m_parametricRow = false;
     const auto skip = [this, &row](const QString& error = QString()) {
         if (!error.isEmpty() && row.fitEligible != false) {
             row.fitEligible = false;
@@ -1709,6 +1855,9 @@ bool PlotsWidget::beginSampling(Row& row)
         return skip();
 
     const PlotEquation equation = PlotEquation::parse(text, *m_evaluator);
+    const bool parametric = equation.kind == PlotEquation::Kind::Parametric;
+    if (!parametric)
+        setRowDomainHint(row, {});
     switch (equation.error) {
     case PlotEquation::Error::ChainedEquation:
         return skip(tr("Enter = only once and without <, <=, > or >=. Only inequalities form chains."));
@@ -1742,7 +1891,45 @@ bool PlotsWidget::beginSampling(Row& row)
     // area as the region of an inequality would.
     m_logicRow = m_implicitRow && (equation.hasLogic() || (!equation.chain() && !equation.inequality()));
     m_chainRow = m_implicitRow && !m_logicRow && equation.chain();
-    if (m_implicitRow) {
+    // Outside a curve, t is no name of its own. Point to the curves where
+    // a name t would otherwise be unknown or read as tonnes.
+    const auto usesParameter = [this](const QString& part) {
+        const Tokens tokens = m_evaluator->scan(part.section(MathDsl::CommentSep, 0, 0));
+        return std::any_of(tokens.cbegin(), tokens.cend(), [](const Token& token) {
+            return (token.isIdentifier() || token.isBareUnitIdentifier())
+                && token.text() == PlotParametric::parameterName();
+        });
+    };
+    if (!parametric && !m_evaluator->hasVariable(PlotParametric::parameterName())) {
+        const QStringList parts = m_implicitRow ? equation.operands : QStringList{equation.function};
+        if (std::any_of(parts.cbegin(), parts.cend(), usesParameter))
+            return skip(tr("Use t only in a curve, such as (cos(t); sin(t)), or define a global variable t."));
+    }
+    if (parametric) {
+        // A curve gets its full pass at once. Its grid of t is the same in
+        // every view, so a rough grid would only add values to compute.
+        if (m_roughPhase)
+            return skip();
+        const PlotParametric& curve = equation.parametric;
+        if (curve.error != PlotParametric::Error::None) {
+            setRowDomainHint(row, {});
+            return skip(parametricError(curve));
+        }
+        restoreGlobalY();
+        const char angle = m_evaluationState->context.angle;
+        const PlotParametric::DomainResult domain = curve.domain(*m_evaluator, angle);
+        setRowDomainHint(row, curve.explicitDomain ? QString()
+                              //: %1 is an interval such as 0 ≤ t ≤ 2π.
+                              : tr("Without an interval of its own, t runs over %1, one full turn of the angle unit.")
+                                    .arg(PlotParametric::fullTurnText(angle)));
+        if (domain.error != PlotParametric::DomainError::None)
+            return skip(domainError(domain));
+        if (!m_parametricCurve)
+            m_parametricCurve = std::make_unique<PlotParametricCurve>(allowedPlotFunctions());
+        m_parametricCurve->setUp(curve, *m_evaluator);
+        m_parametricSampler.start(view, domain.domain);
+        m_parametricRow = true;
+    } else if (m_implicitRow) {
         // Both coordinates are plot variables, also where the global user
         // definitions have an x or a y.
         setPlotVariable(xName(), 0);
@@ -1839,6 +2026,8 @@ void PlotsWidget::clearCurves()
         row.dashedSamples.clear();
         row.areas.clear();
         row.polygons.clear();
+        row.start.reset();
+        row.end.reset();
     }
     updateCurves();
 }
@@ -1949,6 +2138,107 @@ std::optional<double> PlotsWidget::sampleAt(double position)
     return PlotAxis::forward(m_samplingScales.y, sample->y);
 }
 
+std::optional<QPointF> PlotsWidget::parametricSampleAt(double t)
+{
+    Row& row = m_expressions[m_rowIndex];
+    QHash<double, ParametricSample>& cache = row.parametricCache;
+    auto sample = cache.find(t);
+    if (sample == cache.end()) {
+        QElapsedTimer sampleTime;
+        sampleTime.start();
+        const std::optional<PlotParametricCurve::Sample> value = [&]() {
+            const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+            return m_parametricCurve->evaluate(t, QDeadlineTimer(sampleTimeLimitMs));
+        }();
+        m_sampleTimeNs += sampleTime.nsecsElapsed();
+        if (!value || m_sampleTimeNs / 1000000 >= parametricTimeLimitMs)
+            return std::nullopt;
+        ++m_passEvaluations;
+        // Passes that keep restarting never prune, so drop older values here.
+        if (cache.size() >= maxCachedParametricSamples) {
+            cache.removeIf([pass = m_samplingPass](QHash<double, ParametricSample>::iterator entry) {
+                return entry->pass != pass;
+            });
+        }
+        sample = cache.insert(t, {*value, m_samplingPass});
+    } else {
+        sample->pass = m_samplingPass;
+    }
+    const PlotParametricCurve::Sample& value = sample->value;
+    if (row.fitEligible != !value.invalidExpression) {
+        row.fitEligible = !value.invalidExpression;
+        updateFitAction();
+    }
+    // A name that does not exist, or a coordinate with a unit, is wrong for
+    // every t, so the pass stops at once.
+    if (value.invalidExpression && m_nameError.isEmpty()) {
+        m_nameError = value.error.isEmpty() ? tr("Enter coordinates that are numbers without units.")
+                                            : QTextDocumentFragment::fromHtml(value.error).toPlainText();
+    }
+    const double x = transformedCoordinate(m_samplingScales.x, value.x, value.xBelowDoubleRange);
+    const double y = transformedCoordinate(m_samplingScales.y, value.y, value.yBelowDoubleRange);
+    if (std::isfinite(value.x) && std::isfinite(value.y)) {
+        m_hasValue = true;
+        m_hasShownValue = m_hasShownValue || (!std::isnan(x) && !std::isnan(y));
+    } else if (m_sampleError.isEmpty() && !value.error.isEmpty()) {
+        m_sampleError = QTextDocumentFragment::fromHtml(value.error).toPlainText();
+    }
+    return QPointF(x, y);
+}
+
+QString PlotsWidget::parametricError(const PlotParametric& curve) const
+{
+    using Error = PlotParametric::Error;
+    switch (curve.error) {
+    case Error::UnclosedPair:
+        return tr("Close the pair of coordinates with ).");
+    case Error::RelationInPair:
+        return tr("A coordinate cannot compare values. Use <, ≤, > and ≥ only in the interval for t, after the pair "
+                  "of coordinates.");
+    case Error::CoordinateCount:
+        return tr("Enter exactly two coordinates in the pair, separated by ;, as in (cos(t); sin(t)).");
+    case Error::MissingCoordinate:
+        return tr("Enter an expression for each coordinate of the pair, as in (cos(t); sin(t)).");
+    case Error::TrailingText:
+        return tr("After the pair of coordinates, enter only ; and an interval for t, as in "
+                  "(cos(t); sin(t)); 0 ≤ t ≤ π.");
+    case Error::MissingDomain:
+        return tr("Enter an interval for t after the ;, such as 0 ≤ t ≤ π, or remove the ;.");
+    case Error::DomainFormat:
+        return tr("Enter the interval for t as a ≤ t ≤ b, with < or ≤ on each side, such as 0 ≤ t ≤ π.");
+    case Error::DomainDirection:
+        return tr("Point both signs of the interval for t the same way, as in 0 ≤ t < π or π > t ≥ 0.");
+    case Error::BoundUsesParameter:
+        return tr("The bounds of the interval for t cannot use t.");
+    case Error::UsesCoordinateName:
+        return tr("Use t, not x or y, in a curve. Its pair of coordinates gives x and y.");
+    case Error::None:
+        break;
+    }
+    return {};
+}
+
+QString PlotsWidget::domainError(const PlotParametric::DomainResult& domain) const
+{
+    using DomainError = PlotParametric::DomainError;
+    switch (domain.error) {
+    case DomainError::Calculation:
+        if (domain.message.isEmpty())
+            return tr("A bound of the interval for t takes too long to calculate.");
+        //: %1 is the error of the calculation.
+        return tr("A bound of the interval for t has no value: %1").arg(domain.message);
+    case DomainError::NotFinite:
+        return tr("The bounds of the interval for t must be finite real numbers without units.");
+    case DomainError::Reversed:
+        return tr("The lower bound of t must not be greater than the upper bound.");
+    case DomainError::Empty:
+        return tr("The interval for t is empty. Use ≤ on both sides to plot a single point.");
+    case DomainError::None:
+        break;
+    }
+    return {};
+}
+
 std::optional<ImplicitPlotSampler::Comparisons> PlotsWidget::comparisonSampleAt(double u, double v, bool withSizes)
 {
     // Every transformed point has an original one, also on logarithmic
@@ -2015,7 +2305,10 @@ void PlotsWidget::sampleNextBatch()
     const ImplicitPlotSampler::ComparisonFunction comparisons = [this](double x, double y, bool withSizes) {
         return comparisonSampleAt(x, y, withSizes);
     };
+    const ParametricPlotSampler::Function curve = [this](double t) { return parametricSampleAt(t); };
     const auto step = [&]() {
+        if (m_parametricRow)
+            return m_parametricSampler.step(curve);
         if (!m_implicitRow)
             return m_sampler.step(function);
         limitEquationEvaluations();
@@ -2037,13 +2330,16 @@ void PlotsWidget::sampleNextBatch()
         if (!m_nameError.isEmpty()) {
             row.cache.clear();
             row.pointCache.clear();
+            row.parametricCache.clear();
             if (m_roughPhase)
                 finishRoughSampling(row, false);
             else
                 finishSampling(row, m_nameError);
             continue;
         }
-        const bool sampled = m_implicitRow ? implicitAtEnd() : m_sampler.atEnd();
+        const bool sampled = m_parametricRow ? m_parametricSampler.atEnd()
+            : m_implicitRow                  ? implicitAtEnd()
+                                             : m_sampler.atEnd();
         if (m_roughPhase) {
             if (sampled || !step())
                 finishRoughSampling(row, sampled);
@@ -2052,6 +2348,11 @@ void PlotsWidget::sampleNextBatch()
             const auto older = [pass = m_samplingPass](auto entry) { return entry->pass != pass; };
             row.cache.removeIf(older);
             row.pointCache.removeIf(older);
+            row.parametricCache.removeIf(older);
+            if (m_parametricRow) {
+                finishParametricSampling(row);
+                continue;
+            }
             const bool found = implicitFound();
             const bool incomplete = m_logicRow ? m_logicSampler.incomplete() : m_implicitSampler.incomplete();
             const bool overflow = m_logicRow ? m_logicSampler.overflow() : m_implicitSampler.overflow();
@@ -2090,9 +2391,13 @@ void PlotsWidget::sampleNextBatch()
             // Start over next time, so the same view keeps the same result.
             row.cache.clear();
             row.pointCache.clear();
-            // An equation keeps what it shows, from its rough pass or from
-            // the view before.
-            if (m_implicitRow && drawsSomething(row))
+            row.parametricCache.clear();
+            // A curve shows the part of its interval sampled so far, and an
+            // equation keeps what it shows, from its rough pass or from the
+            // view before.
+            if (m_parametricRow && m_hasShownValue)
+                finishSampling(row, tr("This curve takes too long to plot in full."), Shown::Found);
+            else if (m_implicitRow && drawsSomething(row))
                 finishSampling(row, tr("This equation takes too long to plot in full."), Shown::Before);
             else
                 finishSampling(row, tr("This expression takes too long to plot."));
@@ -2101,6 +2406,26 @@ void PlotsWidget::sampleNextBatch()
 
     if (samplingPending())
         m_samplingTimer.start(0);
+}
+
+void PlotsWidget::finishParametricSampling(Row& row)
+{
+    if (!m_hasValue) {
+        finishSampling(row, m_sampleError.isEmpty() ? tr("This curve has no finite real points for t in its interval.")
+                                                    : m_sampleError);
+    } else if (!m_hasShownValue) {
+        const bool logX = m_samplingScales.x == PlotScale::Log10;
+        const bool logY = m_samplingScales.y == PlotScale::Log10;
+        finishSampling(row, logX && logY ? tr("The logarithmic axes show only values above 0.")
+                           : logX         ? tr("The logarithmic X axis shows only values above 0.")
+                                          : tr("The logarithmic Y axis shows only values above 0."));
+    } else if (m_parametricSampler.precisionLimited()) {
+        finishSampling(row, tr("Plotting precision limits the detail in this view."), Shown::Found);
+    } else if (m_parametricSampler.limited()) {
+        finishSampling(row, tr("Drawn with less detail. Zoom in to see more."), Shown::Found);
+    } else {
+        finishSampling(row);
+    }
 }
 
 void PlotsWidget::limitEquationEvaluations()
@@ -2169,15 +2494,23 @@ void PlotsWidget::finishSampling(Row& row, QString error)
 
 void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
 {
-    ImplicitResult result = m_implicitRow ? takeImplicitResult() : ImplicitResult{m_sampler.takeSamples(), {}, {}, {}};
+    ImplicitResult result = m_implicitRow ? takeImplicitResult()
+        : m_parametricRow                 ? ImplicitResult{m_parametricSampler.curve(), {}, {}, {}}
+                                          : ImplicitResult{m_sampler.takeSamples(), {}, {}, {}};
     switch (shown) {
-    case Shown::Found:
+    case Shown::Found: {
         row.samples = std::move(result.curve);
         row.dashedSamples = std::move(result.dashedCurve);
         row.areas = std::move(result.areas);
         row.polygons = std::move(result.polygons);
-        row.contour = m_implicitRow;
+        // A curve is drawn as a contour, which keeps the order of t.
+        row.contour = m_implicitRow || m_parametricRow;
+        const auto start = m_parametricRow ? m_parametricSampler.startPoint() : std::nullopt;
+        const auto end = m_parametricRow ? m_parametricSampler.endPoint() : std::nullopt;
+        row.start = start ? std::optional(canvasEndpoint(*start)) : std::nullopt;
+        row.end = end ? std::optional(canvasEndpoint(*end)) : std::nullopt;
         break;
+    }
     case Shown::Before:
         break;
     case Shown::None:
@@ -2185,6 +2518,8 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         row.dashedSamples.clear();
         row.areas.clear();
         row.polygons.clear();
+        row.start.reset();
+        row.end.reset();
         break;
     }
     m_samplingRow = false;
@@ -2204,9 +2539,29 @@ void PlotsWidget::setRowMessage(Row& row, QString error, QString note)
     row.note = std::move(note);
     const QString& message = row.error.isEmpty() ? row.note : row.error;
     row.expression->setAccessibleDescription(message);
-    row.expression->setToolTip(message.isEmpty() ? QString() :
-                               QStringLiteral("<qt>%1</qt>").arg(message.toHtmlEscaped()));
+    updateRowToolTip(row);
     updateErrorMessage();
+}
+
+void PlotsWidget::setRowDomainHint(Row& row, QString hint)
+{
+    if (row.domainHint == hint)
+        return;
+    row.domainHint = std::move(hint);
+    updateRowToolTip(row);
+}
+
+void PlotsWidget::updateRowToolTip(Row& row)
+{
+    // The message of the row, then the interval a curve uses by default.
+    QStringList lines;
+    const QString& message = row.error.isEmpty() ? row.note : row.error;
+    for (const QString* line : {&message, static_cast<const QString*>(&row.domainHint)}) {
+        if (!line->isEmpty())
+            lines.append(line->toHtmlEscaped());
+    }
+    row.expression->setToolTip(lines.isEmpty() ? QString()
+                                               : QStringLiteral("<qt>%1</qt>").arg(lines.join(QStringLiteral("<br>"))));
 }
 
 bool PlotsWidget::roughSamplesMatchFinerGrid()
@@ -2320,7 +2675,8 @@ void PlotsWidget::updateCurves()
     for (const Row& row : std::as_const(m_expressions)) {
         if (row.visible->isChecked() && drawsSomething(row)) {
             curves.append({row.style, row.samples, row.contour, row.areas, row.polygons, row.color, row.fillOpacity,
-                           row.lineWidth, row.dashedSamples});
+                           row.lineWidth, row.dashedSamples, row.directionArrows,
+                           row.startPoint ? row.start : std::nullopt, row.endPoint ? row.end : std::nullopt});
         }
     }
     m_canvas->setCurves(std::move(curves), m_selectedStyle);

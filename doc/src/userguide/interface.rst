@@ -39,8 +39,9 @@ column order between launches, including for panels that are hidden.
     formatted expression for a document or another program.
 
 * Plots
-    Open :menuselection:`View --> Plots` to draw one or more functions of
-    ``x``. See :ref:`plots` for the plot controls and limits.
+    Open :menuselection:`View --> Plots` to draw functions of ``x``,
+    equations and inequalities in ``x`` and ``y``, and parametric curves
+    in ``t``. See :ref:`plots` for the plot controls and limits.
 
 * Formula Book
     The formula book provides access to commonly used formulas and calculations. Simply insert
@@ -194,14 +195,19 @@ column order between launches, including for panels that are hidden.
 Plots
 -----
 
-Choose :menuselection:`View --> Plots` and enter an expression in ``x``, or
-an equation or inequality in ``x`` and ``y``, in the field. For example,
-enter ``sin(x)``, then use :guilabel:`Add Expression` to add
-``x^2 + y^2 = 1`` to the same chart. Each row has a color dot that matches
-its curve. Click the dot to choose :guilabel:`Color…` for the curve, set the
-:guilabel:`Fill Opacity` of its regions, 30% at first, or set its
-:guilabel:`Line Thickness`, 2 px at first. :guilabel:`Reset to Defaults` brings
-back the default color, fill opacity and line thickness.
+Choose :menuselection:`View --> Plots` and enter an expression in ``x``, an
+equation or inequality in ``x`` and ``y``, or a parametric curve in ``t``
+in the field. For example, enter ``sin(x)``, then use
+:guilabel:`Add Expression` to add ``x^2 + y^2 = 1`` and ``(cos(t); sin(t))``
+to the same chart. Plots recognizes the kind of each expression from what you
+type, so all kinds share one chart, its axes and its controls. Each row has a
+color dot that matches its curve. Click the dot to choose :guilabel:`Color…`
+for the curve, set the :guilabel:`Fill Opacity` of its regions, 30% at first,
+or set its :guilabel:`Line Thickness`, 2 px at first. For a parametric curve,
+the menu has :guilabel:`Show Direction Arrows`, :guilabel:`Show Start Point`
+and :guilabel:`Show End Point` instead of :guilabel:`Fill Opacity`, all off at
+first (see :ref:`plot-parametric-curves`). :guilabel:`Reset to Defaults` brings
+back the default appearance.
 At 0%, a region shows only its boundary. Clear the checkbox to hide a curve, or use the cross at the end of
 the row to remove the expression. Focusing a field highlights its curve
 when several curves are visible.
@@ -420,7 +426,7 @@ boundaries need more than that:
 In an equation or inequality, ``y`` is the vertical coordinate, like ``x``.
 It replaces a global user variable named ``y``, while expressions without a
 relation still use that variable. If the samples find no solution in the visible range, Plots
-shows a message below the function rows. A solution that lies between the
+shows a message below the expression rows. A solution that lies between the
 samples can still go unnoticed, so the message is not a proof that there is
 none.
 
@@ -454,13 +460,15 @@ Plots accept only the built-in functions listed below.
 
 * ``abs``, ``cbrt``, ``ceil``, ``floor``, ``frac``, ``int``, ``sgn``,
   ``sqrt``, ``round``, ``roundeven``, and ``trunc``
+* ``max`` and ``min``, as in ``max(x; 0)``
 * ``exp``, ``ln``, ``log10``, and ``log2``
 * ``sin``, ``cos``, ``tan``, ``cot``, ``sec``, ``csc``, ``arcsin``,
-  ``arccos``, and ``arctan``
+  ``arccos``, ``arctan``, and ``arctan2``
 * ``erf``, ``erfc``, ``erfi``, ``gamma``, and ``lngamma``
 
 Plots suggest these functions when autocomplete and :guilabel:`Built-in functions`
-are enabled under :menuselection:`Settings... --> Editing --> Autocomplete`.
+are enabled under :menuselection:`Settings... --> Editing --> Autocomplete`,
+and ``t`` in a parametric curve.
 Press :kbd:`Tab` or :kbd:`Enter` to accept a suggestion. The cursor moves
 inside the parentheses so you can enter the argument. Press :kbd:`Escape`
 to dismiss the list. With :guilabel:`Automatic input adjustments` enabled
@@ -535,7 +543,75 @@ time, Plots keeps the curve that it shows and says that the curve is not
 complete.
 Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
-long to sample, Plots shows a message below the function rows.
+long to sample, Plots shows a message below the expression rows.
+
+.. _plot-parametric-curves:
+
+Parametric Curves
+~~~~~~~~~~~~~~~~~
+
+A parametric curve gives both coordinates of its points as expressions in
+the parameter ``t``. Write the two coordinates in parentheses, ``x`` first,
+separated by ``;``, and add the interval of ``t`` after another ``;`` if you
+like:
+
+* ``(cos(t); sin(t))`` draws the unit circle.
+* ``(3*cos(t); 2*sin(t))`` draws an ellipse.
+* ``(t*cos(t); t*sin(t)); 0 <= t <= 6*pi`` draws a spiral of three turns.
+* ``(t; t^2); -5 <= t <= 5`` draws a part of a parabola.
+* ``(2; t); -5 <= t <= 5`` draws a vertical line, and ``(2; 3)`` draws a
+  single point.
+
+A coordinate can call functions with several arguments, as in
+``(max(t; 0); sin(t)); -pi <= t <= pi``. Only the ``;`` outside the
+parentheses of the coordinates separates them. Plots has no ``param()``
+function: the pair itself makes a curve. The pair must start the expression,
+so ``2 * (t; t)`` is not a curve.
+
+The interval has ``t`` alone between two bounds, with ``<`` or ``<=`` on each
+side, as in ``0 <= t < 2*pi``, or with both signs turned around, as in
+``5 >= t > -5``. ``≤`` and ``≥`` work as well, and so does ``π``, as in
+``0 ≤ t ≤ 2π``. The bounds can be any calculation with constants and global
+variables, such as ``-pi``, ``1e-12`` or ``2*a``, but not with ``t``. They
+must be finite real numbers without units, with the lower bound first. Equal
+bounds draw one point, when both signs are ``<=``. The interval belongs to the
+curve: zooming, panning and :guilabel:`Fit Curves` never change it.
+
+Without an interval, ``t`` runs over one full turn of the angle unit:
+``0 ≤ t ≤ 2π`` in radians, ``0 ≤ t ≤ 360`` in degrees, ``0 ≤ t ≤ 400`` in
+gradians, and ``0 ≤ t ≤ 1`` in turns. So ``(cos(t); sin(t))`` draws a full
+circle in every angle unit, and it follows a change of the angle unit. The
+tooltip of the field shows the interval. An interval you write stays as you
+wrote it: ``0 <= t <= 90`` is a quarter turn in degrees, but about 14 turns in
+radians.
+
+``t`` belongs to the curve. It hides a global variable named ``t`` and never
+changes it, and other global variables keep working. When one of them
+changes, the curve follows. ``x`` and ``y`` are the coordinates of the curve,
+so a curve cannot use them. Outside a curve, ``t`` is only a global variable.
+
+Plots samples a curve over its interval of ``t``, not over the visible range,
+and adds samples where the curve turns, loops, jumps or runs off toward a
+pole, until the line is within half a pixel of the curve. Each sample of
+``t`` gives one point, in the order of ``t``. No line joins points across a
+value of ``t`` without a point, such as ``t = 0`` for ``(t; 1/t)``, across a
+jump, as for ``(floor(t); t)``, or across a pole, as for ``(tan(t); t)``, and
+the last point never joins the first one. Very fast curves, such as
+``(cos(1000*t); sin(1000*t))``, can need more samples than one pass allows.
+Plots then draws them with less detail and says so below the expression rows.
+Like any sampling, it can miss a detail that lies between its samples.
+
+:guilabel:`Show Direction Arrows` adds arrows that point the way ``t`` grows,
+spread evenly along the curve on the screen. :guilabel:`Show Start Point` and
+:guilabel:`Show End Point` mark the ends of the curve: a filled dot where the
+interval includes the end, as for ``<=``, and an open circle where it does not,
+as for ``<``. An end without a point has no mark. An open circle only leaves
+out that value of ``t``: where the curve passes the same point at another
+``t``, the curve still shows inside the circle. Arrows and marks keep their
+size when you zoom.
+
+On a logarithmic axis, a curve shows only its points above zero on that
+axis, with no line across the points that it cannot show.
 
 .. _plot-fit-curves:
 
@@ -551,6 +627,10 @@ current scales and can expand the view to match :guilabel:`1:1`.
   functions such as ``sin(x)``, Plots tries to show one or two full periods
   near zero in the current angle unit. Near a pole, it may leave extreme
   values outside the view so the rest of the curve is easier to see.
+* For a parametric curve, Plots samples its whole interval of ``t`` and fits
+  both axes to the points it finds, including the turns of each coordinate
+  between samples. Near a pole, it leaves the extreme values outside the view,
+  as for a function.
 * For equations and inequalities, Plots checks several ranges, including
   beyond the current view. It fits the closed curves and regions it finds,
   including separate parts. If a curve keeps going, the view shows a
@@ -601,7 +681,7 @@ and never changes an expression to fit the scale. So:
   ``abs(x)`` and ``x^2`` show two separate branches, each running down past
   the bottom edge as the value gets close to zero, and ``-x`` or ``0`` show
   nothing. When a function has values in view but none of them is above
-  zero, a message below the function rows says that the axis shows only
+  zero, a message below the expression rows says that the axis shows only
   values above 0. Other problems keep their own messages: a function with no
   real values at all, a name that does not exist, or a function that takes
   too long. A value above zero that is too small for the chart, as for

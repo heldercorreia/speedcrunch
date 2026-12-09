@@ -33,6 +33,13 @@ public:
     // The width of a curve, in pixels. A focused curve is wider.
     static constexpr double defaultLineWidth = 2;
 
+    // An end of a parametric curve: filled where the interval of its
+    // parameter includes it, and open where it does not.
+    struct Endpoint {
+        QPointF point;
+        bool included = true;
+    };
+
     // All points, rectangles and polygons of a curve are in the transformed
     // coordinates of the scales of the view.
     struct Curve {
@@ -57,6 +64,12 @@ public:
         // open circles for its single points left out. The samples draw the
         // other parts.
         QVector<QPointF> dashedSamples;
+        // For a parametric curve, whose contour polylines follow its
+        // parameter: arrows along the curve that point the way the parameter
+        // grows, and markers at the ends of the curve.
+        bool directionArrows = false;
+        std::optional<Endpoint> startPoint;
+        std::optional<Endpoint> endPoint;
     };
 
     static QPen curvePen(int style, const QPalette& palette);

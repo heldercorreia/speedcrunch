@@ -441,6 +441,84 @@ QPainterPath dashedContour(const QPointF* points, qsizetype count, double width)
     return path;
 }
 
+// An arrow along a parametric curve, in pixels.
+struct Arrow {
+    QPointF center;
+    QPointF direction;
+};
+
+// Places arrows one spacing apart along the drawn runs of a curve, measured
+// on screen, so that they spread evenly however fast the parameter moves
+// the curve, and never more than a few on a very long curve.
+QVector<Arrow> arrowsAlong(const QList<QPolygonF>& runs, double spacing, int maxArrows)
+{
+    double total = 0;
+    for (const QPolygonF& run : runs) {
+        for (qsizetype k = 1; k < run.size(); ++k)
+            total += QLineF(run.at(k - 1), run.at(k)).length();
+    }
+    if (!(total > 0))
+        return {};
+    spacing = qMax(spacing, total / maxArrows);
+    QVector<Arrow> arrows;
+    double next = spacing / 2;
+    double travelled = 0;
+    for (const QPolygonF& run : runs) {
+        for (qsizetype k = 1; k < run.size(); ++k) {
+            const QPointF a = run.at(k - 1);
+            const QPointF b = run.at(k);
+            const double length = QLineF(a, b).length();
+            if (!(length > 0))
+                continue;
+            for (; next <= travelled + length; next += spacing)
+                arrows.append({a + (b - a) * ((next - travelled) / length), (b - a) / length});
+            travelled += length;
+        }
+    }
+    return arrows;
+}
+
+// A dart that points along the arrow, size pixels long.
+QPolygonF arrowHead(const Arrow& arrow, double size)
+{
+    const QPointF along = arrow.direction * (size / 2);
+    const QPointF across = QPointF(-arrow.direction.y(), arrow.direction.x()) * (size * 0.42);
+    return QPolygonF({arrow.center + along, arrow.center - along + across, arrow.center - along * 0.4,
+                      arrow.center - along - across});
+}
+
+// A run without its stretch from its first point, where that point is the
+// center of a circle, up to where it leaves the circle.
+QPolygonF withoutStretchFrom(const QPolygonF& run, const QPointF& center, double radius)
+{
+    if (run.isEmpty() || QLineF(run.first(), center).length() > 0.5)
+        return run;
+    for (qsizetype k = 1; k < run.size(); ++k) {
+        if (QLineF(run.at(k), center).length() <= radius)
+            continue;
+        // Where the segment that leaves the circle crosses it.
+        const QPointF a = run.at(k - 1);
+        const QPointF d = run.at(k) - a;
+        const QPointF f = a - center;
+        const double dd = QPointF::dotProduct(d, d);
+        const double fd = QPointF::dotProduct(f, d);
+        const double discriminant = fd * fd - dd * (QPointF::dotProduct(f, f) - radius * radius);
+        const double s = dd > 0 && discriminant >= 0 ? qBound(0.0, (-fd + std::sqrt(discriminant)) / dd, 1.0) : 1.0;
+        QPolygonF rest;
+        rest.reserve(run.size() - k + 1);
+        rest.append(a + s * d);
+        rest += run.mid(k);
+        return rest;
+    }
+    return {};
+}
+
+QPolygonF reversed(QPolygonF run)
+{
+    std::reverse(run.begin(), run.end());
+    return run;
+}
+
 }
 
 PlotCanvas::PlotCanvas(QWidget* parent)
@@ -876,7 +954,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         painter.fillPath(path, fill);
     };
     const auto drawLines = [&](const QVector<QPointF>& samples, bool contour, bool dashed, QPen pen,
-                               QPainterPath& stroke, QList<QPointF>& openPoints) {
+                               QPainterPath& stroke, QList<QPointF>& openPoints) -> CurveGeometry {
         const double margin = pen.widthF() + 1;
         CurveGeometry geometry = contour ? contourGeometry(samples, transform, margin, tolerance)
                                          : curveGeometry(samples, transform, margin, tolerance);
@@ -928,7 +1006,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             }
         }
         if (geometry.dots.isEmpty())
-            return;
+            return geometry;
         if (dashed) {
             openPoints += geometry.dots;
         } else if (combine) {
@@ -938,6 +1016,79 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             // The round cap of the pen gives each dot the width of the curve.
             painter.drawPoints(geometry.dots.constData(), int(geometry.dots.size()));
         }
+        return geometry;
+    };
+    // Arrows and end markers of a parametric curve keep their size on screen
+    // at every zoom.
+    const auto drawArrows = [&](const CurveGeometry& geometry, const QPen& pen) {
+        const double size = 3 * pen.widthF() + 5;
+        const QVector<Arrow> arrows = arrowsAlong(geometry.runs, qMax(110.0, 12 * size), 64);
+        if (arrows.isEmpty())
+            return;
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(pen.color());
+        for (const Arrow& arrow : arrows)
+            painter.drawPolygon(arrowHead(arrow, size));
+        painter.setBrush(Qt::NoBrush);
+    };
+    const auto drawEndpoints = [&](const Curve& curve, const CurveGeometry& geometry, QPen pen) {
+        const double radius = qMax(3.5, 1.5 * pen.widthF() + 1.5);
+        const auto center = [&](const std::optional<Endpoint>& end) -> std::optional<QPointF> {
+            if (!end)
+                return std::nullopt;
+            const QPointF point(transform.x(end->point.x()), transform.y(end->point.y()));
+            return graph.adjusted(-radius, -radius, radius, radius).contains(point) ? std::optional(point)
+                                                                                     : std::nullopt;
+        };
+        const std::optional<QPointF> start = center(curve.startPoint);
+        const std::optional<QPointF> end = center(curve.endPoint);
+        if (!start && !end)
+            return;
+        painter.setRenderHint(QPainter::Antialiasing);
+        // An excluded end can lie where the curve passes at another value of
+        // the parameter. The parts of the curve other than its own ends
+        // still show inside the open marker there.
+        QPainterPath others;
+        if ((curve.startPoint && !curve.startPoint->included) || (curve.endPoint && !curve.endPoint->included)) {
+            for (qsizetype k = 0; k < geometry.runs.size(); ++k) {
+                QPolygonF run = geometry.runs.at(k);
+                if (k == 0 && start)
+                    run = withoutStretchFrom(run, *start, radius);
+                if (k == geometry.runs.size() - 1 && end)
+                    run = reversed(withoutStretchFrom(reversed(run), *end, radius));
+                if (run.size() >= 2)
+                    others.addPolygon(run);
+            }
+        }
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        QPen ring = pen;
+        ring.setWidthF(qMax(1.0, pen.widthF() * 0.75));
+        for (const auto& [point, marker] : {std::pair(start, curve.startPoint), std::pair(end, curve.endPoint)}) {
+            if (!point)
+                continue;
+            if (marker->included) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(pen.color());
+                painter.drawEllipse(*point, radius, radius);
+                continue;
+            }
+            painter.setPen(ring);
+            painter.setBrush(palette().base());
+            painter.drawEllipse(*point, radius, radius);
+            if (!others.isEmpty()) {
+                painter.save();
+                QPainterPath inside;
+                inside.addEllipse(*point, radius - ring.widthF() / 2, radius - ring.widthF() / 2);
+                painter.setClipPath(inside, Qt::IntersectClip);
+                painter.setPen(pen);
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(others);
+                painter.restore();
+            }
+        }
+        painter.setBrush(Qt::NoBrush);
     };
     const auto drawCurve = [&](const Curve& curve) {
         QPen pen = curvePen(curve, palette());
@@ -946,14 +1097,19 @@ void PlotCanvas::paintEvent(QPaintEvent*)
         QPainterPath stroke;
         stroke.setFillRule(Qt::WindingFill);
         QList<QPointF> openPoints;
+        CurveGeometry geometry;
         if (!curve.samples.isEmpty())
-            drawLines(curve.samples, curve.contour, false, pen, stroke, openPoints);
+            geometry = drawLines(curve.samples, curve.contour, false, pen, stroke, openPoints);
         if (!curve.dashedSamples.isEmpty())
             drawLines(curve.dashedSamples, true, true, pen, stroke, openPoints);
         // Paint overlapping contours once, including overlap between solid
         // and dashed strokes of the same expression.
         painter.setRenderHint(QPainter::Antialiasing);
         painter.fillPath(stroke, pen.color());
+        // Arrows mean little on a curve so dense that it fills the graph.
+        if (curve.directionArrows && !geometry.dense)
+            drawArrows(geometry, pen);
+        drawEndpoints(curve, geometry, pen);
         if (!openPoints.isEmpty()) {
             // Open circles mark points left out of a region.
             QPen ring = pen;

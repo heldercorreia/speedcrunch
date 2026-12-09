@@ -5,6 +5,7 @@
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
+#include "gui/parametricplotsampler.h"
 #include "gui/plotequation.h"
 #include "gui/plotlogicsampler.h"
 #include "math/hmath.h"
@@ -12,6 +13,7 @@
 #include <QHash>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -26,6 +28,9 @@ constexpr double searchPixels = 128;
 constexpr double searchCell = 3;
 constexpr qsizetype maxComparisons = 12;
 constexpr qsizetype maxCurveSamples = 2600;
+// A parametric curve first samples its interval of t on this grid to find
+// the typical size of each coordinate.
+constexpr int curvePilotIntervals = 256;
 constexpr qsizetype maxPlaneSamples = 2200;
 constexpr qsizetype maxTurningPoints = 8;
 constexpr int turningPointSteps = 12;
@@ -276,6 +281,15 @@ struct TurningPoint {
     double change;
 };
 
+// A turning point of one coordinate of a parametric curve, 0 for x and 1
+// for y.
+struct CurveTurningPoint {
+    int axis;
+    qsizetype index;
+    double sign;
+    double change;
+};
+
 struct TurningPointSearch {
     double low;
     double high;
@@ -321,12 +335,13 @@ PlotRange searchRange(const PlotScales& scales, double linear, double logarithmi
 }
 
 struct PlotFit::State {
-    enum class Phase { Done, Constant, Domain, Pilot, Curve, Extrema, Plane };
+    enum class Phase { Done, Constant, Domain, Pilot, Curve, Extrema, Plane, CurvePilot, CurveSample, CurveExtrema };
 
     State(const PlotRange& view, const PlotScales& scales, char angle, const Evaluator& source,
           const QStringList& functions, qsizetype rowCount)
         : view(view), scales(scales), angle(angle), evaluator(functions), chain(functions),
-          rowBudget(std::min(maxRowEvaluations, maxEvaluations / std::max(qsizetype(1), rowCount)))
+          rowBudget(std::min(maxRowEvaluations, maxEvaluations / std::max(qsizetype(1), rowCount))),
+          parametricCurve(functions)
     {
         evaluator.copyGlobalSymbolContextFrom(source);
         evaluator.setVariable(QStringLiteral("x"), Quantity(0), Variable::BuiltIn);
@@ -345,6 +360,12 @@ struct PlotFit::State {
     void finishPlane();
     void combinePlane();
     std::optional<ImplicitPlotSampler::Comparisons> relationAt(double x, double y, bool sizes, const Cache& cache);
+    void startParametric();
+    std::optional<QPointF> curveAt(double t, const Cache& cache);
+    void startCurveSample();
+    void startCurveExtrema();
+    void refineCurveTurn(const Cache& cache);
+    void finishCurveFit();
 
     PlotRange view;
     PlotScales scales;
@@ -384,6 +405,20 @@ struct PlotFit::State {
     bool refinePlane = false;
     bool useLogic = false;
     bool invalid = false;
+
+    // A parametric curve: its points by t, transformed, NaN where it has
+    // none the axes can show, and each coordinate as a series in t, with a
+    // NaN between parts that the curve does not join.
+    PlotParametricCurve parametricCurve;
+    PlotParametric::Domain curveDomain;
+    ParametricPlotSampler curveSampler;
+    QHash<double, QPointF> curvePoints;
+    std::array<Extent, 2> curveTypical;
+    std::array<QVector<QPointF>, 2> curveSeries;
+    std::array<QVector<bool>, 2> curveExcluded;
+    std::array<QVector<double>, 2> curveRefined;
+    QVector<CurveTurningPoint> curveTurns;
+    double curveStep = 0;
 };
 
 void PlotFit::State::start(const QString& text)
@@ -396,6 +431,10 @@ void PlotFit::State::start(const QString& text)
         return;
     remaining = rowBudget;
     invalid = false;
+    if (equation.kind == PlotEquation::Kind::Parametric) {
+        startParametric();
+        return;
+    }
     if (equation.kind == PlotEquation::Kind::Implicit) {
         if (equation.comparisons.isEmpty() || equation.comparisons.size() > maxComparisons)
             return;
@@ -897,6 +936,239 @@ void PlotFit::State::combinePlane()
     }
 }
 
+void PlotFit::State::startParametric()
+{
+    const PlotParametric& curve = equation.parametric;
+    if (curve.error != PlotParametric::Error::None)
+        return;
+    // The interval belongs to the curve. The view never changes it.
+    const PlotParametric::DomainResult domain = curve.domain(evaluator, angle);
+    if (domain.error != PlotParametric::DomainError::None)
+        return;
+    curveDomain = domain.domain;
+    parametricCurve.setUp(curve, evaluator);
+    curvePoints.clear();
+    probes.clear();
+    const double first = curveDomain.first();
+    const double last = curveDomain.last();
+    const int intervals = first < last ? curvePilotIntervals : 0;
+    for (int i = 0; i <= intervals; ++i)
+        probes.append(i == intervals ? last : std::clamp(std::fma(last - first, double(i) / intervals, first), first, last));
+    probes.erase(std::unique(probes.begin(), probes.end()), probes.end());
+    curveStep = intervals > 0 ? (last - first) / intervals : 0;
+    probeIndex = 0;
+    phase = Phase::CurvePilot;
+}
+
+std::optional<QPointF> PlotFit::State::curveAt(double t, const Cache& cache)
+{
+    const auto stored = curvePoints.constFind(t);
+    if (stored != curvePoints.constEnd())
+        return *stored;
+    if (remaining <= 0)
+        return std::nullopt;
+    // Each sample evaluates both coordinates.
+    remaining -= 2;
+    QPointF original;
+    if (const auto cached = cache.parametric ? cache.parametric(t) : std::nullopt) {
+        original = *cached;
+    } else {
+        const auto sample = parametricCurve.evaluate(t, QDeadlineTimer(sampleDeadlineMs));
+        if (!sample)
+            return std::nullopt;
+        if (sample->invalidExpression) {
+            invalid = true;
+            return std::nullopt;
+        }
+        original = {sample->x, sample->y};
+    }
+    QPointF point(PlotAxis::forward(scales.x, original.x()), PlotAxis::forward(scales.y, original.y()));
+    // A point needs both coordinates.
+    if (std::isnan(point.x()) || std::isnan(point.y()))
+        point = {undefined, undefined};
+    curvePoints.insert(t, point);
+    return point;
+}
+
+void PlotFit::State::startCurveSample()
+{
+    std::array<QVector<double>, 2> values;
+    for (double t : std::as_const(probes)) {
+        const QPointF point = curvePoints.value(t, QPointF(undefined, undefined));
+        if (std::isfinite(point.x()) && std::isfinite(point.y())) {
+            values[0].append(point.x());
+            values[1].append(point.y());
+        }
+    }
+    if (values[0].isEmpty()) {
+        phase = Phase::Done;
+        return;
+    }
+    // Sample the curve for a view of its typical size, so that the sampler
+    // finds where it turns, jumps or runs off to a pole there.
+    const PlotScale axisScales[] = {scales.x, scales.y};
+    for (int axis = 0; axis < 2; ++axis) {
+        const auto& limits = PlotAxis::limits(axisScales[axis]);
+        for (double& value : values[axis])
+            value = std::clamp(value, limits.lowest, limits.highest);
+        curveTypical[axis] = typicalY(std::move(values[axis]), axisScales[axis]);
+        PlotAxis::constrain(limits, curveTypical[axis].low, curveTypical[axis].high);
+    }
+    const Extent& x = curveTypical[0];
+    const Extent& y = curveTypical[1];
+    curveSampler.start({x.low, x.high, y.low, y.high, 384, 384,
+                        PlotAxis::sampleResolution(PlotAxis::limits(scales.x), x.low, x.high),
+                        PlotAxis::sampleResolution(PlotAxis::limits(scales.y), y.low, y.high)},
+                       curveDomain, curvePilotIntervals, maxCurveSamples);
+    phase = Phase::CurveSample;
+}
+
+void PlotFit::State::startCurveExtrema()
+{
+    const QVector<ParametricPlotSampler::Sample> samples = curveSampler.samples();
+    const auto definedEnd = [&](qsizetype index) {
+        const QPointF point = samples.at(index).point;
+        return std::isfinite(point.x()) && std::isfinite(point.y());
+    };
+    curveTurns.clear();
+    extremum.reset();
+    for (int axis = 0; axis < 2; ++axis) {
+        QVector<QPointF>& series = curveSeries[axis];
+        series.clear();
+        series.reserve(samples.size() + 16);
+        for (const ParametricPlotSampler::Sample& sample : samples) {
+            const double value = axis == 0 ? sample.point.x() : sample.point.y();
+            series.append({sample.t, value});
+            if (sample.breakAfter)
+                series.append({sample.t, undefined});
+        }
+        QVector<bool>& excluded = curveExcluded[axis];
+        excluded = QVector<bool>(series.size(), false);
+        curveRefined[axis].clear();
+        const Extent& typical = curveTypical[axis];
+        // Leave out the tails that run off toward a pole, a jump or the
+        // edge of the domain, as for a function. The interval of t can be
+        // much shorter than a view, so once a tail looks like it diverges,
+        // all of it that keeps growing past the typical values goes.
+        const auto trimTail = [&](qsizetype start, int direction) {
+            markDivergingTail(series, start, direction, curveStep, typical, excluded);
+            if (start < 0 || start >= series.size() || !excluded.at(start))
+                return;
+            const double sign = series.at(start).y() > typical.high ? 1 : -1;
+            trimPole(series, start, direction, sign, sign > 0 ? typical.high : -typical.low, excluded);
+        };
+        for (qsizetype i = 0; i < series.size(); ++i) {
+            if (!std::isfinite(series.at(i).y())) {
+                trimTail(i - 1, -1);
+                trimTail(i + 1, 1);
+            }
+        }
+        if (!samples.isEmpty() && !definedEnd(0))
+            trimTail(0, 1);
+        if (!samples.isEmpty() && !definedEnd(samples.size() - 1))
+            trimTail(series.size() - 1, -1);
+        QVector<CurveTurningPoint> turns;
+        for (qsizetype i = 1; i + 1 < series.size(); ++i) {
+            const double a = series.at(i - 1).y();
+            const double b = series.at(i).y();
+            const double c = series.at(i + 1).y();
+            if (excluded.at(i) || !std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c))
+                continue;
+            if ((b > a && b > c) || (b < a && b < c))
+                turns.append({axis, i, b > a ? 1.0 : -1.0, std::min(std::abs(b - a), std::abs(b - c))});
+        }
+        std::stable_sort(turns.begin(), turns.end(), [](const CurveTurningPoint& a, const CurveTurningPoint& b) {
+            return a.change < b.change;
+        });
+        if (turns.size() > maxTurningPoints)
+            turns.remove(0, turns.size() - maxTurningPoints);
+        curveTurns += turns;
+    }
+    phase = Phase::CurveExtrema;
+}
+
+void PlotFit::State::refineCurveTurn(const Cache& cache)
+{
+    if (curveTurns.isEmpty() || remaining <= 0) {
+        finishCurveFit();
+        return;
+    }
+    // A turn of one coordinate can lie between two samples. Look for its
+    // extreme value there, as for a function.
+    const CurveTurningPoint target = curveTurns.last();
+    const QVector<QPointF>& series = curveSeries[target.axis];
+    if (!extremum) {
+        extremum = TurningPointSearch{series.at(target.index - 1).x(), series.at(target.index + 1).x(),
+                                      series.at(target.index).y()};
+    }
+    auto& search = *extremum;
+    const double third = (search.high - search.low) / 3;
+    const double t = search.leftValue ? search.high - third : search.low + third;
+    const auto point = curveAt(t, cache);
+    if (!point) {
+        finishCurveFit();
+        return;
+    }
+    const double value = target.axis == 0 ? point->x() : point->y();
+    const double signedValue = std::isfinite(value) ? target.sign * value : -infinity;
+    if (signedValue > target.sign * search.best)
+        search.best = value;
+    if (!search.leftValue) {
+        search.leftValue = signedValue;
+        return;
+    }
+    if (signedValue < *search.leftValue)
+        search.high = t;
+    else
+        search.low += third;
+    search.leftValue.reset();
+    const Extent& typical = curveTypical[target.axis];
+    const double center = typical.low + typical.span() / 2;
+    const double growth = target.sign * (search.best - center);
+    if (++search.step == turningPointSteps / 3)
+        search.earlyGrowth = growth;
+    if (search.step == 2 * turningPointSteps / 3)
+        search.laterGrowth = growth;
+    if (search.step < turningPointSteps)
+        return;
+    const double threshold = target.sign > 0 ? typical.high : -typical.low;
+    if (target.sign * search.best > threshold && search.earlyGrowth > 0
+        && search.laterGrowth > 1.6 * search.earlyGrowth && growth > 1.6 * search.laterGrowth) {
+        // A pole with the same sign on both sides, as in (t; 1/t^2).
+        trimPole(series, target.index, -1, target.sign, threshold, curveExcluded[target.axis]);
+        trimPole(series, target.index, 1, target.sign, threshold, curveExcluded[target.axis]);
+    } else {
+        curveRefined[target.axis].append(search.best);
+    }
+    curveTurns.removeLast();
+    extremum.reset();
+}
+
+void PlotFit::State::finishCurveFit()
+{
+    phase = Phase::Done;
+    if (invalid)
+        return;
+    std::array<Extent, 2> found;
+    const PlotScale axisScales[] = {scales.x, scales.y};
+    for (int axis = 0; axis < 2; ++axis) {
+        const auto& limits = PlotAxis::limits(axisScales[axis]);
+        const QVector<QPointF>& series = curveSeries[axis];
+        for (qsizetype i = 0; i < series.size(); ++i) {
+            if (!curveExcluded[axis].at(i) && std::isfinite(series.at(i).y()))
+                found[axis].add(std::clamp(series.at(i).y(), limits.lowest, limits.highest));
+        }
+        if (found[axis].found()) {
+            for (double value : std::as_const(curveRefined[axis]))
+                found[axis].add(std::clamp(value, limits.lowest, limits.highest));
+        }
+    }
+    if (found[0].found() && found[1].found()) {
+        combined.x.unite(found[0]);
+        combined.y.unite(found[1]);
+    }
+}
+
 bool PlotFit::State::step(const Cache& cache)
 {
     const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
@@ -948,6 +1220,23 @@ bool PlotFit::State::step(const Cache& cache)
         break;
     case Phase::Extrema:
         refineExtremum(cache);
+        break;
+    case Phase::CurvePilot:
+        if (!curveAt(probes.at(probeIndex++), cache))
+            phase = Phase::Done;
+        else if (probeIndex == probes.size())
+            startCurveSample();
+        break;
+    case Phase::CurveSample:
+        if (curveSampler.atEnd() || !curveSampler.step([&](double t) { return curveAt(t, cache); })) {
+            if (invalid)
+                phase = Phase::Done;
+            else
+                startCurveExtrema();
+        }
+        break;
+    case Phase::CurveExtrema:
+        refineCurveTurn(cache);
         break;
     case Phase::Plane: {
         const qsizetype cost = chain.operandCount();

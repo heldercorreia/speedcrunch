@@ -7,6 +7,8 @@
 #include "gui/plotaxis.h"
 #include "gui/plotchain.h"
 
+#include <QPointF>
+
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,6 +24,8 @@ public:
         // expression, symbols and working precision as the fit.
         std::function<std::optional<double>(double)> function;
         std::function<std::optional<PlotChain::Sample>(double, double, bool)> relation;
+        // The point of a parametric curve at t.
+        std::function<std::optional<QPointF>(double)> parametric;
     };
 
     PlotFit(const PlotRange& view, const PlotScales& scales, char angle, const Evaluator& source,

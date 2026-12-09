@@ -6,6 +6,7 @@
 
 #include "core/variable.h"
 #include "gui/implicitplotsampler.h"
+#include "gui/parametricplotsampler.h"
 #include "gui/plotcanvas.h"
 #include "gui/plotchain.h"
 #include "gui/plotlogicsampler.h"
@@ -75,6 +76,13 @@ private:
         bool invalidExpression = false;
     };
 
+    // The point of a parametric curve at a value of t, in original
+    // coordinates.
+    struct ParametricSample {
+        PlotParametricCurve::Sample value;
+        quint32 pass;
+    };
+
     struct Row {
         QWidget* widget;
         QToolButton* handle;
@@ -114,6 +122,19 @@ private:
         qint64 roughTimeNs = 0;
         // A missing value means the edited row has not been evaluated yet.
         std::optional<bool> fitEligible;
+        // Points of a parametric curve by t. Its grid of t is the same in
+        // every view, so a pan or zoom reuses them all.
+        QHash<double, ParametricSample> parametricCache;
+        // The ends of a parametric curve from its last pass, and whether the
+        // curve shows them and arrows along it.
+        std::optional<PlotCanvas::Endpoint> start;
+        std::optional<PlotCanvas::Endpoint> end;
+        bool directionArrows = false;
+        bool startPoint = false;
+        bool endPoint = false;
+        // The interval of t that a curve without one of its own uses, which
+        // its tooltip names.
+        QString domainHint;
     };
 
     void addExpression(bool focus, const QString& text = {}, bool enabled = true);
@@ -127,6 +148,11 @@ private:
     Row* rowFor(const QWidget* widget);
     void chooseColor(QWidget* widget);
     void setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity, double lineWidth);
+    // The arrows and end markers of a parametric curve.
+    void setRowCurveOptions(QWidget* widget, bool directionArrows, bool startPoint, bool endPoint);
+    // Whether the text is a parametric curve, or, before position, starts a
+    // pair of coordinates that is still open.
+    bool isParametric(const QString& text, int position = -1) const;
     // Whether the row has anything to draw.
     static bool drawsSomething(const Row& row);
     void configureRow(Row& row);
@@ -154,6 +180,12 @@ private:
     // or NaN where the Y axis cannot show it, and an equation its values
     // as they are.
     std::optional<double> sampleAt(double x);
+    // The point of a parametric curve at t, transformed, with NaN in a
+    // coordinate the axes cannot show.
+    std::optional<QPointF> parametricSampleAt(double t);
+    QString parametricError(const PlotParametric& curve) const;
+    QString domainError(const PlotParametric::DomainResult& domain) const;
+    void finishParametricSampling(Row& row);
 
     // The values of the comparisons of a chain.
     std::optional<ImplicitPlotSampler::Comparisons> comparisonSampleAt(double x, double y, bool withSizes);
@@ -181,6 +213,8 @@ private:
     // With a curve shown, the message is a note about it, else an error.
     void finishSampling(Row& row, QString message, Shown shown);
     void setRowMessage(Row& row, QString error, QString note = {});
+    void setRowDomainHint(Row& row, QString hint);
+    void updateRowToolTip(Row& row);
     bool roughSamplesMatchFinerGrid();
     void finishRoughSampling(Row& row, bool completed);
     void updateCurves();
@@ -243,6 +277,10 @@ private:
     // puts parentheses around them.
     bool m_logicRow = false;
     PlotLogicSampler m_logicSampler;
+    // The row being sampled is a parametric curve.
+    bool m_parametricRow = false;
+    ParametricPlotSampler m_parametricSampler;
+    std::unique_ptr<PlotParametricCurve> m_parametricCurve;
     // Divides the values of an equation in this pass by one power of ten.
     ImplicitPlotSampler::Scale m_scale;
     // The same for each comparison of a chain, so that one far larger than

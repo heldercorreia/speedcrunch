@@ -292,6 +292,48 @@ double imageShareAlongPixels(const QImage& image, const QPointF& a, const QPoint
     return double(matching) / points;
 }
 
+// The share of the visible points along a path, for t from 0 to 1, where a
+// pixel close by has the color of a curve style.
+double plotImageCurveShare(PlotCanvas* canvas, const QImage& image, const std::function<QPointF(double)>& path,
+                           int style = 0, int points = 240)
+{
+    const QColor pen = PlotCanvas::curvePen(style, canvas->palette()).color();
+    const QRectF graph = canvas->graphRect().adjusted(3, 3, -3, -3);
+    const double scale = image.devicePixelRatio();
+    int counted = 0;
+    int matching = 0;
+    for (int k = 0; k < points; ++k) {
+        const QPointF point = path(double(k) / (points - 1));
+        const QPointF pixel = plotPixel(canvas, point.x(), point.y());
+        if (!graph.contains(pixel))
+            continue;
+        ++counted;
+        bool found = false;
+        for (int dy = -1; dy <= 1 && !found; ++dy) {
+            for (int dx = -1; dx <= 1 && !found; ++dx) {
+                found = colorsMatch(image.pixelColor(qRound(pixel.x() * scale) + dx, qRound(pixel.y() * scale) + dy),
+                                    pen, 60);
+            }
+        }
+        matching += found;
+    }
+    return counted > 0 ? double(matching) / counted : 0;
+}
+
+// The number of pixels inside the graph with the color of a curve style.
+int plotImagePenPixels(PlotCanvas* canvas, const QImage& image, int style = 0)
+{
+    const QRectF graph = canvas->graphRect().adjusted(2, 2, -2, -2);
+    const double scale = image.devicePixelRatio();
+    const QColor pen = PlotCanvas::curvePen(style, canvas->palette()).color();
+    int count = 0;
+    for (int y = qCeil(graph.top() * scale); y < qFloor(graph.bottom() * scale); ++y) {
+        for (int x = qCeil(graph.left() * scale); x < qFloor(graph.right() * scale); ++x)
+            count += colorsMatch(image.pixelColor(x, y), pen, 50);
+    }
+    return count;
+}
+
 // Whether any pixel inside the graph has the color of a curve style.
 bool plotImageHasPenColor(PlotCanvas* canvas, const QImage& image, int style = 0)
 {
@@ -403,6 +445,18 @@ private slots:
     void fit_curves_on_logarithmic_axes();
     void fit_curves_combines_only_enabled_valid_rows();
     void fit_curves_can_be_cancelled();
+    void plots_draw_parametric_curves();
+    void plots_draw_parametric_curves_without_false_lines();
+    void plots_mix_parametric_curves_with_other_expressions();
+    void plots_explain_wrong_parametric_curves();
+    void plots_complete_the_curve_parameter();
+    void plots_show_parametric_endpoints_and_arrows();
+    void plots_keep_parametric_curves_after_relaunch();
+    void plots_follow_the_angle_unit_for_parametric_curves();
+    void plots_keep_the_curve_parameter_local();
+    void plots_navigate_parametric_curves();
+    void fit_curves_with_parametric_curves_data();
+    void fit_curves_with_parametric_curves();
 
 #ifdef Q_OS_MACOS
 private:
@@ -5490,6 +5544,673 @@ void TestPlotsUi::plots_share_a_power_of_ten_within_a_decade()
     QVERIFY(xMultiplier.isEmpty());
     QCOMPARE(yMultiplier, QStringLiteral("×10^98"));
     QVERIFY(labelsInPlace());
+}
+
+void TestPlotsUi::plots_draw_parametric_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("(cos(t); sin(t))"), QStringLiteral("(3*cos(t); 2*sin(t))"),
+                                 QStringLiteral("(t; t^2); -5 <= t <= 5"), QStringLiteral("(2; t); -5 <= t <= 5"),
+                                 QStringLiteral("(t; 3); -5 <= t <= 5"), QStringLiteral("(2*t; 3*t); 0 <= t <= 1")}),
+                       independentPlotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const double pi = std::acos(-1.0);
+    const QList<std::pair<int, std::function<QPointF(double)>>> paths{
+        {0, [&](double s) { return QPointF(std::cos(2 * pi * s), std::sin(2 * pi * s)); }},
+        {1, [&](double s) { return QPointF(3 * std::cos(2 * pi * s), 2 * std::sin(2 * pi * s)); }},
+        {2, [](double s) { return QPointF(4 * s - 2, (4 * s - 2) * (4 * s - 2)); }},
+        {3, [](double s) { return QPointF(2, 8 * s - 4); }},
+        {4, [](double s) { return QPointF(8 * s - 4, 3); }},
+        {5, [](double s) { return QPointF(2 * s, 3 * s); }},
+    };
+    const auto drawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return std::all_of(paths.cbegin(), paths.cend(), [&](const auto& path) {
+            return plotImageCurveShare(canvas, image, path.second, path.first) > 0.85;
+        });
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(), 10000);
+    for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
+        QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+    const QImage image = canvas->grab().toImage();
+    // Each curve covers only its interval of t: the segment stops at (2, 3)
+    // and the circle has no line to its starting point.
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 2.6, 3.9, 5));
+    QVERIFY(!plotImageHasCurveNear(canvas, image, 0.5, 0, 0));
+
+    // A constant pair is a single point.
+    plots.restoreState(plotRows({QStringLiteral("(2; 3)")}), independentPlotView(-4, 4, -4, 4));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 2, 3));
+    QVERIFY(!plotHasCurveNear(canvas, 2.4, 3));
+    QVERIFY(!plotHasCurveNear(canvas, 2, 2.6));
+    QVERIFY(plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->accessibleDescription().isEmpty());
+}
+
+void TestPlotsUi::plots_draw_parametric_curves_without_false_lines()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("(t; 1/t); -1 <= t <= 1")}), independentPlotView(-2, 2, -10, 10));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && input);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const auto hasCurveNear = [canvas](double x, double y) { return plotHasCurveNear(canvas, x, y); };
+    const auto shareAlong = [&](const QPointF& from, const QPointF& to) {
+        return plotImageShareAlong(canvas, canvas->grab().toImage(), plotLine(canvas, from, to), pen);
+    };
+
+    // A pole: both branches run to the edge, and no line joins them.
+    const auto branches = [&]() {
+        return hasCurveNear(0.5, 2) && hasCurveNear(-0.5, -2) && hasCurveNear(0.125, 8) && hasCurveNear(-0.125, -8);
+    };
+    QTRY_VERIFY(branches());
+    QTest::qWait(500);
+    QVERIFY(branches());
+    QVERIFY(shareAlong({0, -6}, {0, 6}) < 0.05);
+
+    const QList<std::pair<QString, PlotRange>> cases{
+        {QStringLiteral("(1/t; t); -1 <= t <= 1"), {-10, 10, -2, 2}},
+        {QStringLiteral("(tan(t); t); -pi <= t <= pi"), {-10, 10, -4, 4}},
+        {QStringLiteral("(floor(t); t); -3 <= t <= 3"), {-4, 4, -4, 4}},
+    };
+    for (const auto& [text, range] : cases) {
+        canvas->setRange(range);
+        input->setText(text);
+        QTest::qWait(100);
+        QTRY_VERIFY2(input->accessibleDescription().isEmpty() && plotImageHasPenColor(canvas, canvas->grab().toImage()),
+                     qPrintable(text + QStringLiteral(" → ") + input->accessibleDescription()));
+        QTest::qWait(500);
+    }
+    // The last case: steps without lines across the jumps.
+    QTRY_VERIFY(hasCurveNear(-2, -1.5) && hasCurveNear(0, 0.5) && hasCurveNear(2, 2.5));
+    for (int k = -2; k <= 2; ++k)
+        QVERIFY2(shareAlong({k - 0.8, double(k)}, {k - 0.2, double(k)}) < 0.05, qPrintable(QString::number(k)));
+
+    // Tangent: no lines along the asymptotes at ±π/2.
+    canvas->setRange({-10, 10, -4, 4});
+    input->setText(QStringLiteral("(tan(t); t); -pi <= t <= pi"));
+    const double pi = std::acos(-1.0);
+    QTRY_VERIFY(hasCurveNear(5, std::atan(5.0)) && hasCurveNear(-5, -std::atan(5.0)));
+    QTest::qWait(500);
+    QVERIFY(shareAlong({-8, pi / 2}, {8, pi / 2}) < 0.2);
+    QVERIFY(shareAlong({-8, -pi / 2}, {8, -pi / 2}) < 0.2);
+
+    // Domain edges: the curve stops where its points end.
+    canvas->setRange({-3, 3, -2, 3});
+    input->setText(QStringLiteral("(sqrt(t); t); -1 <= t <= 1"));
+    QTRY_VERIFY(hasCurveNear(std::sqrt(0.5), 0.5) && hasCurveNear(0.1, 0.01));
+    QVERIFY(!hasCurveNear(0, -0.5));
+    input->setText(QStringLiteral("(ln(t); t); -1 <= t <= 2"));
+    QTRY_VERIFY(hasCurveNear(0, 1) && hasCurveNear(std::log(2.0), 2) && hasCurveNear(-2, std::exp(-2.0)));
+    QVERIFY(!hasCurveNear(1, -0.5));
+    QVERIFY(input->accessibleDescription().isEmpty());
+}
+
+void TestPlotsUi::plots_mix_parametric_curves_with_other_expressions()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 700);
+    plots.restoreState(plotRows({QStringLiteral("y = x"), QStringLiteral("x^2 + y^2 = 1"),
+                                 QStringLiteral("x^2 + y^2 <= 4"), QStringLiteral("(cos(t); sin(t))"),
+                                 QStringLiteral("(t*cos(t); t*sin(t)); 0 <= t <= 6*pi")}),
+                       independentPlotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    QCOMPARE(plots.findChild<QGroupBox*>()->title(), QStringLiteral("Expressions"));
+    const double pi = std::acos(-1.0);
+    const auto circle = [&](double radius) {
+        return [radius, pi](double s) { return QPointF(radius * std::cos(2 * pi * s), radius * std::sin(2 * pi * s)); };
+    };
+    const auto drawn = [&](int circleStyle) {
+        const QImage image = canvas->grab().toImage();
+        return plotImageHasCurveNear(canvas, image, 3, 3, 0) && plotImageHasCurveNear(canvas, image, 0, -2, 2)
+            && plotImageHasCurveNear(canvas, image, -pi, 0, 4)
+            && plotImageHasCurveNear(canvas, image, 2.5 * std::cos(2.5), 2.5 * std::sin(2.5), 4)
+            && plotImageCurveShare(canvas, image, circle(1), circleStyle) > 0.85;
+    };
+    // The parametric circle comes after the equation, so it shows on top.
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(3), 10000);
+    for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
+        QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+
+    // Hiding the curve shows the equation below it.
+    const auto visible = plots.findChildren<QCheckBox*>(QStringLiteral("plotCurveVisible"));
+    QCOMPARE(visible.size(), 5);
+    visible.at(3)->setChecked(false);
+    QTRY_VERIFY(drawn(1));
+    visible.at(3)->setChecked(true);
+    QTRY_VERIFY(drawn(3));
+
+    // Moving the curve above the equation puts the equation on top, and the
+    // curve keeps its color.
+    const auto handles = plots.findChildren<QToolButton*>(QStringLiteral("plotMoveExpression"));
+    QToolButton* handle = handles.at(3);
+    handle->setFocus();
+    QTest::keyClick(handle, Qt::Key_Up);
+    QTest::keyClick(handle, Qt::Key_Up);
+    QTRY_VERIFY(drawn(1));
+    QCOMPARE(plots.expressions().at(1).toObject().value(QStringLiteral("expression")).toString(),
+             QStringLiteral("(cos(t); sin(t))"));
+
+    // Fit Curves takes in the spiral, which reaches farthest.
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(fit);
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    const PlotRange fitted = canvas->view();
+    const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
+        .arg(fitted.xMin).arg(fitted.xMax).arg(fitted.yMin).arg(fitted.yMax).toLatin1();
+    QVERIFY2(fitted.xMin < -15.7 && fitted.xMax > 18.8 && fitted.yMin < -17.2 && fitted.yMax > 14.1, bounds.constData());
+    QVERIFY2(fitted.width() < 1.25 * 34.6 && fitted.height() < 1.25 * 31.4, bounds.constData());
+}
+
+void TestPlotsUi::plots_explain_wrong_parametric_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && message);
+    QVERIFY(input->placeholderText().contains(QStringLiteral("(cos(t); sin(t))")));
+    const QImage empty = canvas->grab().toImage();
+    const QList<std::pair<QString, QString>> cases{
+        {QStringLiteral("(t)"), QStringLiteral("Use t only in a curve")},
+        {QStringLiteral("(t; t; t)"), QStringLiteral("exactly two coordinates")},
+        {QStringLiteral("(t;)"), QStringLiteral("for each coordinate")},
+        {QStringLiteral("(;t)"), QStringLiteral("for each coordinate")},
+        {QStringLiteral("(cos(t); sin(t)"), QStringLiteral("Close the pair")},
+        {QStringLiteral("(t; t < 1)"), QStringLiteral("only in the interval for t")},
+        {QStringLiteral("(t; t) + 1"), QStringLiteral("enter only ; and an interval")},
+        {QStringLiteral("(t; t);"), QStringLiteral("Enter an interval for t")},
+        {QStringLiteral("(t; t); t > 0"), QStringLiteral("as a ≤ t ≤ b")},
+        {QStringLiteral("(t; t); 0 < t > 1"), QStringLiteral("same way")},
+        {QStringLiteral("(t; t); 5 <= t <= 0"), QStringLiteral("lower bound")},
+        {QStringLiteral("(t; t); 0 < t < 0"), QStringLiteral("empty")},
+        {QStringLiteral("(t; t); 0 <= t <= t+1"), QStringLiteral("cannot use t")},
+        {QStringLiteral("(t; t); 0 <= t <= inf"), QStringLiteral("has no value")},
+        {QStringLiteral("(t; t); 0 <= t <= 1e400"), QStringLiteral("finite real numbers")},
+        {QStringLiteral("(x; t)"), QStringLiteral("not x or y")},
+        {QStringLiteral("(nothere(t); t)"), QStringLiteral("nothere")},
+        {QStringLiteral("(t [meter]; t)"), QStringLiteral("without units")},
+        {QStringLiteral("(sqrt(t - 9); t); 0 <= t <= 1"), QStringLiteral("no finite real points")},
+    };
+    for (const auto& [text, expected] : cases) {
+        input->setText(text);
+        QTRY_VERIFY2(input->accessibleDescription().contains(expected),
+                     qPrintable(text + QStringLiteral(" → ") + input->accessibleDescription()));
+        QCOMPARE(message->text(), input->accessibleDescription());
+        QCOMPARE(canvas->grab().toImage(), empty);
+    }
+    // Valid expressions that look like a pair keep working.
+    canvas->setRange({-4, 4, -4, 4});
+    for (const QString& text : {QStringLiteral("(x + 1)*(x - 1)"), QStringLiteral("max(x; 0)"),
+                                QStringLiteral("(x - 1)^2 + y^2 = 1")}) {
+        input->setText(text);
+        QTRY_VERIFY2(plotImageHasPenColor(canvas, canvas->grab().toImage()), qPrintable(text));
+        QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+    }
+}
+
+void TestPlotsUi::plots_complete_the_curve_parameter()
+{
+    MainWindowStateGuard guard;
+    guard.settings->autoCompletion = true;
+    guard.settings->autoCompletionBuiltInFunctions = true;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(input);
+    auto* completion = input->findChild<QCompleter*>();
+    QVERIFY(completion);
+    input->setFocus();
+    const auto choices = [&]() {
+        QStringList names;
+        const auto* model = completion->completionModel();
+        for (int row = 0; row < model->rowCount(); ++row)
+            names.append(model->index(row, completion->completionColumn()).data().toString());
+        return names;
+    };
+
+    // In a curve, t comes first, marked as a variable, and takes no
+    // parentheses.
+    QTest::keyClicks(input, QStringLiteral("(t"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QCOMPARE(choices().value(0), QStringLiteral("t"));
+    QVERIFY(choices().contains(QStringLiteral("tan")));
+    const auto* model = completion->completionModel();
+    QCOMPARE(model->index(0, 0).data().toString(), QStringLiteral("x"));
+    QCOMPARE(model->index(0, 2).data().toString(), QStringLiteral("Parameter of the curve"));
+    QTest::keyClick(completion->popup(), Qt::Key_Tab);
+    QCOMPARE(input->text(), QStringLiteral("(t"));
+    QTest::keyClicks(input, QStringLiteral("; s"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QTest::keyClick(completion->popup(), Qt::Key_Escape);
+    QTest::keyClicks(input, QStringLiteral("in(t"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QCOMPARE(choices().value(0), QStringLiteral("t"));
+    QTest::keyClick(completion->popup(), Qt::Key_Escape);
+
+    // Outside a curve, t is no name to complete.
+    input->clear();
+    QTest::keyClicks(input, QStringLiteral("x+t"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QVERIFY(!choices().contains(QStringLiteral("t")));
+    QVERIFY(choices().contains(QStringLiteral("tan")));
+    QTest::keyClick(completion->popup(), Qt::Key_Escape);
+}
+
+void TestPlotsUi::plots_show_parametric_endpoints_and_arrows()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("(t; t^2/4); -2 <= t < 2"), QStringLiteral("y < x - 3")}),
+                       independentPlotView(-3, 3, -3, 3));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const auto swatches = plots.findChildren<QToolButton*>(QStringLiteral("plotCurveColor"));
+    QCOMPARE(swatches.size(), 2);
+    QMenu* menu = swatches.at(0)->menu();
+    auto* arrows = menu->findChild<QAction*>(QStringLiteral("plotDirectionArrows"));
+    auto* start = menu->findChild<QAction*>(QStringLiteral("plotStartPoint"));
+    auto* end = menu->findChild<QAction*>(QStringLiteral("plotEndPoint"));
+    auto* opacity = menu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
+    auto* reset = menu->findChild<QAction*>(QStringLiteral("plotResetAppearance"));
+    QVERIFY(arrows && start && end && opacity && reset);
+    QCOMPARE(arrows->text(), QStringLiteral("Show Direction Arrows"));
+    QCOMPARE(start->text(), QStringLiteral("Show Start Point"));
+    QCOMPARE(end->text(), QStringLiteral("Show End Point"));
+
+    // A curve fills no region and has a direction and ends; an inequality
+    // has a fill and neither.
+    emit menu->aboutToShow();
+    QVERIFY(!opacity->menuAction()->isVisible());
+    QVERIFY(arrows->isVisible() && start->isVisible() && end->isVisible());
+    QVERIFY(!arrows->isChecked() && !start->isChecked() && !end->isChecked());
+    QMenu* otherMenu = swatches.at(1)->menu();
+    emit otherMenu->aboutToShow();
+    QVERIFY(otherMenu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"))->menuAction()->isVisible());
+    QVERIFY(!otherMenu->findChild<QAction*>(QStringLiteral("plotDirectionArrows"))->isVisible());
+
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor base = canvas->palette().color(QPalette::Base);
+    QTRY_VERIFY(plotHasCurveNear(canvas, 0, 0));
+    QTest::qWait(300);
+    const QImage plain = canvas->grab().toImage();
+    QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("startPoint")));
+
+    // Markers: filled where the interval includes the end, open where not.
+    QSignalSpy changed(&plots, &PlotsWidget::expressionsChanged);
+    start->trigger();
+    end->trigger();
+    QCOMPARE(changed.count(), 2);
+    const QJsonObject saved = plots.expressions().at(0).toObject();
+    QCOMPARE(saved.value(QStringLiteral("startPoint")), QJsonValue(true));
+    QCOMPARE(saved.value(QStringLiteral("endPoint")), QJsonValue(true));
+    QVERIFY(!saved.contains(QStringLiteral("directionArrows")));
+    const auto markers = [&](const QImage& image) {
+        return colorsMatch(plotImageColorAt(canvas, image, -2, 1), pen)
+            && colorsMatch(plotImageColorAt(canvas, image, 2, 1), base);
+    };
+    QTRY_VERIFY(markers(canvas->grab().toImage()));
+    // The same markers at twice the pixel density.
+    QImage dense(canvas->size() * 2, QImage::Format_ARGB32_Premultiplied);
+    dense.setDevicePixelRatio(2);
+    dense.fill(Qt::transparent);
+    canvas->render(&dense);
+    QVERIFY(markers(dense));
+
+    // Arrows point along the curve, at the same size on screen.
+    const int before = plotImagePenPixels(canvas, canvas->grab().toImage());
+    arrows->trigger();
+    QTRY_VERIFY(plotImagePenPixels(canvas, canvas->grab().toImage()) > before + 40);
+    QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("directionArrows")), QJsonValue(true));
+    const int arrowPixels = plotImagePenPixels(canvas, canvas->grab().toImage()) - plotImagePenPixels(canvas, plain);
+    canvas->setRange({-30, 30, -30, 30});
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2, 1), pen));
+    canvas->setRange({-3, 3, -3, 3});
+    QTRY_COMPARE(plotImagePenPixels(canvas, canvas->grab().toImage()) - plotImagePenPixels(canvas, plain), arrowPixels);
+
+    // An open end where the curve passes again at another t keeps that
+    // point of the curve.
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))
+        ->setText(QStringLiteral("(sin(t); 0.5*sin(2*t)); 0 < t < 2*pi"));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, -1, 0));
+    QTest::qWait(300);
+    QVERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0, 0), pen));
+
+    // Reset to Defaults turns all of them off.
+    emit menu->aboutToShow();
+    QVERIFY(reset->isEnabled());
+    reset->trigger();
+    const QJsonObject cleared = plots.expressions().at(0).toObject();
+    for (const char* key : {"directionArrows", "startPoint", "endPoint"})
+        QVERIFY(!cleared.contains(QLatin1String(key)));
+    emit menu->aboutToShow();
+    QVERIFY(!arrows->isChecked() && !start->isChecked() && !end->isChecked());
+}
+
+void TestPlotsUi::plots_keep_parametric_curves_after_relaunch()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const auto showPlots = [](MainWindow& window) {
+        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
+    };
+    QJsonArray rows = plotRows({QStringLiteral("y = x"), QStringLiteral("x^2 + y^2 <= 4"),
+                                QStringLiteral("(cos(t); sin(t))"),
+                                QStringLiteral("(t*cos(t); t*sin(t)); 0 <= t <= 6*pi")});
+    QJsonObject curve = rows.at(3).toObject();
+    curve.insert(QStringLiteral("color"), QStringLiteral("#2080c0"));
+    curve.insert(QStringLiteral("startPoint"), true);
+    curve.insert(QStringLiteral("visible"), false);
+    rows.replace(3, curve);
+    QJsonArray saved;
+    {
+        MainWindow window(false);
+        window.m_dockLayout->plotsState = {{QStringLiteral("expressions"), rows},
+                                           {QStringLiteral("view"), independentPlotView(-4, 4, -4, 4)}};
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(showPlots(window));
+        auto* plots = window.findChild<PlotsWidget*>();
+        QVERIFY(plots);
+        // A change of the options saves the rows from the plots.
+        QMenu* menu = plots->findChildren<QToolButton*>(QStringLiteral("plotCurveColor")).at(2)->menu();
+        emit menu->aboutToShow();
+        menu->findChild<QAction*>(QStringLiteral("plotDirectionArrows"))->trigger();
+        saved = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray();
+        QCOMPARE(saved.size(), 4);
+        window.persistSessionAndSettingsForShutdown();
+    }
+    // The text keeps whether the interval is the default one or its own.
+    QCOMPARE(saved.at(2).toObject().value(QStringLiteral("expression")).toString(), QStringLiteral("(cos(t); sin(t))"));
+    QCOMPARE(saved.at(2).toObject().value(QStringLiteral("directionArrows")), QJsonValue(true));
+    QCOMPARE(saved.at(3).toObject(), curve);
+
+    guard.settings->load();
+    MainWindow restored;
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(showPlots(restored));
+    auto* plots = restored.findChild<PlotsWidget*>();
+    auto* canvas = restored.findChild<PlotCanvas*>();
+    QVERIFY(plots && canvas);
+    QTRY_COMPARE(plots->expressions(), saved);
+    const double pi = std::acos(-1.0);
+    QTRY_VERIFY(plotImageCurveShare(canvas, canvas->grab().toImage(), [pi](double s) {
+        return QPointF(std::cos(2 * pi * s), std::sin(2 * pi * s));
+    }, 2) > 0.85);
+    QVERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage(), 3));
+}
+
+void TestPlotsUi::plots_follow_the_angle_unit_for_parametric_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("(cos(t); sin(t))"), QStringLiteral("(2*cos(t); 2*sin(t)); 0 <= t <= 90")}),
+                       independentPlotView(-3, 3, -3, 3));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    const auto inputs = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && inputs.size() == 2);
+    const double pi = std::acos(-1.0);
+    const auto fullCircle = [&]() {
+        return plotImageCurveShare(canvas, canvas->grab().toImage(), [pi](double s) {
+            return QPointF(std::cos(2 * pi * s), std::sin(2 * pi * s));
+        }) > 0.9;
+    };
+    const auto arcShare = [&](double from, double to) {
+        return plotImageCurveShare(canvas, canvas->grab().toImage(), [&](double s) {
+            const double angle = from + (to - from) * s;
+            return QPointF(2 * std::cos(angle), 2 * std::sin(angle));
+        }, 1);
+    };
+    const QList<std::pair<char, QString>> units{{'r', QStringLiteral("0 ≤ t ≤ 2π")}, {'d', QStringLiteral("0 ≤ t ≤ 360")},
+                                                {'g', QStringLiteral("0 ≤ t ≤ 400")}, {'t', QStringLiteral("0 ≤ t ≤ 1")}};
+    for (const auto& [angle, domain] : units) {
+        plots.setEvaluator(&evaluator, angle);
+        // The default interval is one full turn of each unit.
+        QTRY_VERIFY2(fullCircle() && inputs.at(0)->toolTip().contains(domain), qPrintable(QString(QChar(angle))));
+        QVERIFY(inputs.at(0)->accessibleDescription().isEmpty());
+        QVERIFY(!inputs.at(1)->toolTip().contains(QStringLiteral("full turn")));
+        if (angle == 'd') {
+            // Its own interval of 90 is a quarter turn in degrees.
+            QTRY_VERIFY(arcShare(0.1, pi / 2 - 0.1) > 0.9);
+            QTest::qWait(300);
+            QVERIFY(arcShare(pi / 2 + 0.2, 2 * pi - 0.2) < 0.1);
+        } else if (angle == 'r') {
+            // The same 90 is about 14 turns in radians, never converted.
+            QTRY_VERIFY(arcShare(0, 2 * pi) > 0.9);
+        }
+    }
+}
+
+void TestPlotsUi::plots_keep_the_curve_parameter_local()
+{
+    MainWindowStateGuard guard;
+    const auto restoreDefinitions = qScopeGuard([]() { GlobalSymbols::instance().clearUserDefinitionRegistry(); });
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    evaluator.registerGlobalUserVariable(QStringLiteral("t"));
+    evaluator.registerGlobalUserVariable(QStringLiteral("radius"));
+    evaluator.setVariable(QStringLiteral("t"), Quantity(3));
+    evaluator.setVariable(QStringLiteral("radius"), Quantity(1));
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("(radius*cos(t); radius*sin(t))"), QStringLiteral("x + t")}),
+                       independentPlotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const double pi = std::acos(-1.0);
+    const auto circle = [&](double radius) {
+        return plotImageCurveShare(canvas, canvas->grab().toImage(), [&](double s) {
+            return QPointF(radius * std::cos(2 * pi * s), radius * std::sin(2 * pi * s));
+        }) > 0.85;
+    };
+    // The curve has its own t, and a function of x uses the global one.
+    QTRY_VERIFY(circle(1) && plotImageHasCurveNear(canvas, canvas->grab().toImage(), -2, 1, 1));
+    QCOMPARE(evaluator.getVariable(QStringLiteral("t")).value(), Quantity(3));
+
+    // A new value of a variable the curve uses draws it again.
+    evaluator.setVariable(QStringLiteral("radius"), Quantity(2));
+    plots.setEvaluator(&evaluator, 'r');
+    QTRY_VERIFY(circle(2));
+    QTest::qWait(300);
+    QVERIFY(!circle(1));
+    QCOMPARE(evaluator.getVariable(QStringLiteral("t")).value(), Quantity(3));
+}
+
+void TestPlotsUi::plots_navigate_parametric_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("(cos(t); sin(t))")}), plotView(-3, 3, -3, 3));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && input);
+    const QJsonArray expressions = plots.expressions();
+    const double pi = std::acos(-1.0);
+    const auto arc = [&](double from, double to) {
+        return plotImageCurveShare(canvas, canvas->grab().toImage(), [&](double s) {
+            const double angle = from + (to - from) * s;
+            return QPointF(std::cos(angle), std::sin(angle));
+        }) > 0.85;
+    };
+    const auto circle = [&]() { return arc(0, 2 * pi); };
+    QTRY_VERIFY(circle());
+    QVERIFY(hasEqualAxes(*canvas));
+
+    // Zoom in around a point of the curve, which stays under the pointer.
+    const QPointF anchor = plotPixel(canvas, 1, 0);
+    scrollPlot(canvas, anchor, 480);
+    QVERIFY(std::hypot(plotPixel(canvas, 1, 0).x() - anchor.x(), plotPixel(canvas, 1, 0).y() - anchor.y()) < 1);
+    QTRY_VERIFY(arc(-0.3, 0.3));
+
+    // Extreme views: a line through (1, 0), and a dot at the origin.
+    canvas->setRange({1 - 1e-6, 1 + 1e-6, -1e-6, 1e-6});
+    QTRY_VERIFY(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, 1, 6e-7));
+    canvas->setRange({-1e6, 1e6, -1e6, 1e6});
+    QTRY_VERIFY(plotHasCurveNear(canvas, 0, 0));
+
+    // Pan by dragging.
+    canvas->setRange({-3, 3, -3, 3});
+    QTRY_VERIFY(circle());
+    const QPointF from = canvas->graphRect().center();
+    QTest::mousePress(canvas, Qt::LeftButton, {}, from.toPoint());
+    QTest::mouseMove(canvas, (from + QPointF(80, -40)).toPoint());
+    QTest::mouseRelease(canvas, Qt::LeftButton, {}, (from + QPointF(80, -40)).toPoint());
+    QTRY_VERIFY(circle());
+
+    // Portrait and landscape.
+    for (const QSize& size : {QSize(360, 760), QSize(980, 420), QSize(690, 640)}) {
+        plots.resize(size);
+        QTRY_VERIFY2(circle(), qPrintable(QStringLiteral("%1x%2").arg(size.width()).arg(size.height())));
+    }
+
+    // Reset View, 1:1 and the grid change neither the curve nor its text.
+    auto* reset = plots.findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(reset && equal && grid);
+    reset->click();
+    QTRY_VERIFY(circle());
+    equal->setChecked(false);
+    canvas->setRange({-2, 2, -5, 5});
+    QTRY_VERIFY(circle());
+    equal->setChecked(true);
+    QVERIFY(hasEqualAxes(*canvas));
+    QTRY_VERIFY(circle());
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+    QTRY_VERIFY(circle());
+    QCOMPARE(plots.expressions(), expressions);
+
+    // Logarithmic axes show only the quarter with both coordinates above 0,
+    // without lines to the other quarters.
+    QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Log10}, {0.01, 10, 0.01, 10}));
+    QTRY_VERIFY(arc(0.2, pi / 2 - 0.2));
+    QVERIFY(input->accessibleDescription().isEmpty());
+    QVERIFY(canvas->setAxes({PlotScale::Linear, PlotScale::Log10}, {-3, 3, 0.01, 10}));
+    QTRY_VERIFY(arc(0.1, pi - 0.1));
+    QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Linear}, {0.01, 10, -3, 3}));
+    QTRY_VERIFY(arc(-pi / 2 + 0.1, pi / 2 - 0.1));
+    // A curve without points above 0 explains why it shows nothing.
+    input->setText(QStringLiteral("(-1 - cos(t); sin(t))"));
+    QTRY_VERIFY(input->accessibleDescription().contains(QStringLiteral("logarithmic X axis")));
+}
+
+void TestPlotsUi::fit_curves_with_parametric_curves_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QList<double>>("expected");
+    QTest::addColumn<double>("tolerance");
+    const double pi = std::acos(-1.0);
+    const double pole = std::numeric_limits<double>::quiet_NaN();
+    const auto add = [](const char* name, const char* text, const QList<double>& target, double tolerance = 0.03) {
+        QTest::newRow(name) << QString::fromUtf8(text) << target << tolerance;
+    };
+    add("circle", "(cos(t); sin(t))", {-1.1, 1.1, -1.1, 1.1});
+    add("ellipse", "(3*cos(t); 2*sin(t))", {-3.3, 3.3, -2.2, 2.2});
+    add("parabola", "(t; t^2); -2 <= t <= 2", {-2.2, 2.2, -0.2, 4.2});
+    add("cycloid", "(t-sin(t); 1-cos(t)); 0 <= t <= 4*pi", {-0.2 * pi, 4.2 * pi, -0.1, 2.1});
+    add("astroid", "(cos(t)^3; sin(t)^3)", {-1.1, 1.1, -1.1, 1.1});
+    add("extrema between samples", "(sin(3*t); sin(2*t))", {-1.1, 1.1, -1.1, 1.1}, 0.01);
+    add("vertical segment", "(2; t); -5 <= t <= 5", {1.5, 2.5, -5.5, 5.5});
+    add("point", "(2; 3)", {1.5, 2.5, 2.5, 3.5});
+    add("open interval", "(t; t^2); -2 < t < 2", {-2.2, 2.2, -0.2, 4.2});
+    add("pole", "(t; 1/t); -1 <= t <= 1", {-1.1, 1.1, pole, pole});
+    add("horizontal pole", "(tan(t); t); -pi <= t <= pi", {pole, pole, -1.1 * pi, 1.1 * pi});
+    add("pole at an open end", "(t; 1/t); 0 < t <= 1", {-0.05, 1.05, pole, pole});
+}
+
+void TestPlotsUi::fit_curves_with_parametric_curves()
+{
+    QFETCH(QString, expression);
+    QFETCH(QList<double>, expected);
+    QFETCH(double, tolerance);
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 500);
+    plots.restoreState(plotRows({expression}), independentPlotView(20, 24, 25, 29));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(canvas && fit);
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    const PlotRange fitted = canvas->view();
+    const QList<double> actual{fitted.xMin, fitted.xMax, fitted.yMin, fitted.yMax};
+    const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
+        .arg(fitted.xMin).arg(fitted.xMax).arg(fitted.yMin).arg(fitted.yMax).toLatin1();
+    for (qsizetype i = 0; i < actual.size(); ++i) {
+        if (std::isfinite(expected.at(i)))
+            QVERIFY2(std::abs(actual.at(i) - expected.at(i)) <= tolerance, bounds.constData());
+    }
+    // Near a pole the view leaves out the extreme values.
+    if (std::isnan(expected.at(0)))
+        QVERIFY2(fitted.xMin >= -20 && fitted.xMax <= 20 && fitted.width() > 0.25, bounds.constData());
+    if (std::isnan(expected.at(2)))
+        QVERIFY2(fitted.yMin >= -20 && fitted.yMax <= 20 && fitted.height() > 0.25, bounds.constData());
+    // The interval of the curve stays as it is.
+    QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("expression")).toString(), expression);
 }
 
 int main(int argc, char** argv)

@@ -5,6 +5,7 @@
 #define GUI_PLOTEQUATION_H
 
 #include "gui/plotlogic.h"
+#include "gui/plotparametric.h"
 
 #include <QString>
 #include <QStringList>
@@ -41,8 +42,12 @@ class Evaluator;
 // always operators: the bitwise functions of the same names are not
 // available in plots. A condition cannot be part of a calculation, as in
 // sin(x > 0) or 2 * (x > 0).
+//
+// A pair of coordinates in t, as in (cos(t); sin(t)); 0 <= t <= pi, is a
+// parametric curve instead (see PlotParametric), which has no relations of
+// its own.
 struct PlotEquation {
-    enum class Kind { Function, Implicit };
+    enum class Kind { Function, Implicit, Parametric };
     enum class Relation { Equal, Less, LessOrEqual, Greater, GreaterOrEqual };
     // ChainedEquation is an = with another relation, as in x = y = 1.
     // MissingCondition is and, or, xor or not without a condition where it
@@ -91,6 +96,8 @@ struct PlotEquation {
     // or, xor or not, or puts parentheses around one. Empty for a single
     // relation or chain, which holds where all of its comparisons hold.
     PlotLogic logic;
+    // The coordinates and the interval of a parametric curve.
+    PlotParametric parametric;
 
     bool hasLogic() const { return !logic.isEmpty(); }
     bool inequality() const { return relation != Relation::Equal; }
@@ -110,8 +117,9 @@ struct PlotEquation {
     static PlotLogic::Relation logicRelation(Relation relation);
 
     // Splits the text at its relations, and at and, or, xor, not and the
-    // parentheses around conditions. A comment after the comment sign does
-    // not count. The evaluator finds the names in each side.
+    // parentheses around conditions, or reads a parametric curve. A comment
+    // after the comment sign does not count. The evaluator finds the names in
+    // each side.
     static PlotEquation parse(const QString& text, const Evaluator& evaluator);
     // Whether evaluation failed for a reason independent of x and y.
     static bool invalidEvaluation(const Evaluator& evaluator, const QString& error);
