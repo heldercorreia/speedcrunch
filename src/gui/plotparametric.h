@@ -31,7 +31,18 @@ class Evaluator;
 // followed by one is always a curve, so that mistakes in it get their own
 // messages. Other text, also (t) alone, is a function or a condition (see
 // PlotEquation).
+//
+// A polar curve, r = f(θ), is a parametric curve too (see PlotPolar): its
+// parameter is the angle θ, and its point at θ is (r cos θ; r sin θ). It has
+// the same interval, with θ in place of t, and the same samples.
 struct PlotParametric {
+    // How the text gives the points of the curve.
+    enum class Form {
+        // A pair of coordinates in t.
+        Pair,
+        // A radius in θ, as in r = f(θ).
+        Polar,
+    };
     enum class Error {
         None,
         // The pair has no ).
@@ -57,6 +68,14 @@ struct PlotParametric {
         // A coordinate or a bound uses x or y, which are not variables in a
         // curve.
         UsesCoordinateName,
+        // A polar curve has nothing after r =.
+        MissingRadius,
+        // The radius holds a relation, as in r = θ < 1, which belongs to the
+        // interval after the ;.
+        RelationInRadius,
+        // The radius or a bound of a polar curve uses r, the radius that the
+        // curve gives.
+        UsesRadius,
     };
 
     // An interval of t in numbers. The interval holds at least one number.
@@ -88,10 +107,14 @@ struct PlotParametric {
         QString message;
     };
 
+    Form form = Form::Pair;
     Error error = Error::None;
+    // The coordinates of a pair.
     QString x;
     QString y;
-    // Whether the text gives an interval for t.
+    // The radius of a polar curve, the text after r =.
+    QString radius;
+    // Whether the text gives an interval for its parameter.
     bool explicitDomain = false;
     // The bounds as written, the lower one first, also for > and >=.
     QString lower;
@@ -99,24 +122,40 @@ struct PlotParametric {
     bool lowerIncluded = true;
     bool upperIncluded = true;
 
+    // The parameter of a pair, t.
     static const QString& parameterName();
-    // Reads text without its comment. Returns nothing for text that is not a
+    // The parameter of this curve as messages name it: t, or θ for a polar
     // curve.
+    const QString& parameter() const;
+    // Whether a name is the parameter of this curve. A polar curve has two
+    // names for it, θ and theta.
+    bool isParameterName(const QString& name) const;
+    // The expressions of the curve in the parameter, without the bounds.
+    QStringList expressions() const;
+    // Reads text without its comment. Returns nothing for text that is not a
+    // pair of coordinates.
     static std::optional<PlotParametric> parse(const QString& source, const Evaluator& evaluator);
+    // Reads the interval after the ; into the bounds of the curve, with the
+    // parameter of its form, or sets an error.
+    static void parseDomain(const QString& text, const Evaluator& evaluator, PlotParametric& curve);
+    // Whether the expression uses the name, also written with @ or where a
+    // unit of the same name could be meant, as t for tonne.
+    static bool usesName(const QString& expression, const QString& name, const Evaluator& evaluator);
     // One full turn of the angle unit, from 0, with both ends included.
     static Domain fullTurn(char angleUnit);
     // The interval of fullTurn() as it is written, such as 0 ≤ t ≤ 2π.
-    static QString fullTurnText(char angleUnit);
-    // The interval for t: its bounds evaluated by the evaluator, in the
-    // context of the caller, or the full turn without an interval.
+    static QString fullTurnText(char angleUnit, const QString& parameter = parameterName());
+    // The interval for the parameter: its bounds evaluated by the evaluator,
+    // in the context of the caller, or the full turn without an interval.
     DomainResult domain(Evaluator& evaluator, char angleUnit) const;
 };
 
-// Evaluates both coordinates of a curve for a value of t. Each coordinate has
-// its own evaluator, which keeps its compiled expression. The evaluators copy
-// the symbols of the plot and set t there, so t hides a variable of the same
-// name and never changes the variables of a session or of the global user
-// definitions.
+// Evaluates a curve for a value of its parameter. Each expression has its own
+// evaluator, which keeps its compiled expression: both coordinates of a pair,
+// or the radius alone of a polar curve, which gives both coordinates from one
+// value. The evaluators copy the symbols of the plot and set the parameter
+// there, so it hides a variable of the same name and never changes the
+// variables of a session or of the global user definitions.
 class PlotParametricCurve {
 public:
     struct Sample {
@@ -138,15 +177,23 @@ public:
     explicit PlotParametricCurve(const QStringList& allowedFunctions = {});
     ~PlotParametricCurve();
 
-    // Takes the coordinates of a curve, with the symbols of the evaluator.
-    void setUp(const PlotParametric& curve, const Evaluator& evaluator);
+    // Takes the expressions of a curve, with the symbols of the evaluator. A
+    // polar curve turns its angles into points in the angle unit, which must
+    // be the one that the evaluator uses.
+    void setUp(const PlotParametric& curve, const Evaluator& evaluator, char angleUnit);
     // Evaluates both coordinates in the working precision of the caller.
     // Returns nothing if an evaluator stopped at the deadline.
     std::optional<Sample> evaluate(double t, QDeadlineTimer deadline);
+    // How many expressions each value of the parameter evaluates.
+    int expressionCount() const { return m_form == PlotParametric::Form::Polar ? 1 : 2; }
 
 private:
+    std::optional<Sample> evaluatePolar(double angle, QDeadlineTimer deadline);
+
     QStringList m_allowedFunctions;
     std::array<std::unique_ptr<Evaluator>, 2> m_evaluators;
+    PlotParametric::Form m_form = PlotParametric::Form::Pair;
+    char m_angleUnit = 0;
 };
 
 #endif

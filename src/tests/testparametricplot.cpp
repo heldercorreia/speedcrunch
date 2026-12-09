@@ -890,7 +890,7 @@ public:
     {
         m_evaluator.initializeBuiltInVariables();
         m_equation = PlotEquation::parse(text, m_evaluator);
-        m_curve.setUp(m_equation.parametric, m_evaluator);
+        m_curve.setUp(m_equation.parametric, m_evaluator, angle);
     }
 
     const PlotParametric& parametric() const { return m_equation.parametric; }
@@ -1216,7 +1216,7 @@ void TestParametricPlot::parameter_is_local_to_the_curve()
     const PlotEquation equation = PlotEquation::parse(QStringLiteral("(a*t; 2t)"), source);
     QCOMPARE(equation.parametric.error, CurveError::None);
     PlotParametricCurve curve(plotFunctions());
-    curve.setUp(equation.parametric, source);
+    curve.setUp(equation.parametric, source, 'r');
     const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
     const auto sample = curve.evaluate(1.5, QDeadlineTimer(QDeadlineTimer::Forever));
     QVERIFY(sample);

@@ -1,0 +1,233 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "gui/plotpolar.h"
+
+#include "core/anglemode.h"
+#include "core/evaluator.h"
+#include "core/mathdsl.h"
+#include "core/unicodechars.h"
+#include "gui/plotequation.h"
+
+#include <cmath>
+#include <limits>
+
+namespace {
+
+using CurveError = PlotParametric::Error;
+
+const QString& xName()
+{
+    static const QString name = QStringLiteral("x");
+    return name;
+}
+
+const QString& yName()
+{
+    static const QString name = QStringLiteral("y");
+    return name;
+}
+
+PlotParametric failed(CurveError error)
+{
+    PlotParametric curve;
+    curve.form = PlotParametric::Form::Polar;
+    curve.error = error;
+    return curve;
+}
+
+qsizetype firstNonSpace(QStringView text, qsizetype from = 0)
+{
+    while (from < text.size() && text.at(from).isSpace())
+        ++from;
+    return from;
+}
+
+// Where the ; after the radius lies in the text after r =, or -1. Only the
+// interval can have relations, and the scanner stops at the first one, so
+// the ; that ends the radius is always among the tokens.
+qsizetype domainSeparator(const QString& text, const Evaluator& evaluator)
+{
+    const Tokens tokens = evaluator.scan(text);
+    int depth = 0;
+    for (const Token& token : tokens) {
+        if (token.type() == Token::stxOpenPar) {
+            ++depth;
+        } else if (token.type() == Token::stxClosePar) {
+            depth = qMax(0, depth - 1);
+        } else if (token.type() == Token::stxSep && depth == 0) {
+            // A token starts with the spaces before it.
+            return qsizetype(token.pos()) + token.size() - 1;
+        }
+    }
+    return -1;
+}
+
+// Whether the radius compares values, which only the interval can do.
+bool hasRelation(const QString& radius, const Evaluator& evaluator)
+{
+    const PlotEquation part = PlotEquation::parse(radius, evaluator);
+    return part.kind == PlotEquation::Kind::Polar
+        || (part.kind == PlotEquation::Kind::Implicit
+            && (!part.relations.isEmpty() || part.error == PlotEquation::Error::RelationInExpression));
+}
+
+}
+
+namespace PlotPolar {
+
+const QString& radiusName()
+{
+    static const QString name = QStringLiteral("r");
+    return name;
+}
+
+const QString& parameterName()
+{
+    static const QString name(UnicodeChars::GreekSmallLetterTheta);
+    return name;
+}
+
+const QString& asciiParameterName()
+{
+    static const QString name = QStringLiteral("theta");
+    return name;
+}
+
+bool isParameterName(const QString& name)
+{
+    return name == parameterName() || name == asciiParameterName();
+}
+
+bool startsCurve(QStringView source)
+{
+    const qsizetype start = firstNonSpace(source);
+    const QString& radius = radiusName();
+    if (!source.sliced(start).startsWith(radius))
+        return false;
+    // r must be a whole name, so the next character is a space or the =.
+    const qsizetype equals = firstNonSpace(source, start + radius.size());
+    return equals < source.size() && source.at(equals) == MathDsl::Equals;
+}
+
+std::optional<PlotParametric> parse(const QString& source, const Evaluator& evaluator)
+{
+    if (!startsCurve(source))
+        return std::nullopt;
+    PlotParametric curve;
+    curve.form = PlotParametric::Form::Polar;
+    const QString rest = source.mid(source.indexOf(MathDsl::Equals) + 1);
+    const qsizetype separator = domainSeparator(rest, evaluator);
+    curve.radius = (separator < 0 ? rest : rest.left(separator)).trimmed();
+    if (curve.radius.isEmpty())
+        return failed(CurveError::MissingRadius);
+    if (hasRelation(curve.radius, evaluator))
+        return failed(CurveError::RelationInRadius);
+    if (separator >= 0) {
+        const QString domain = rest.mid(separator + 1).trimmed();
+        if (domain.isEmpty())
+            return failed(CurveError::MissingDomain);
+        curve.explicitDomain = true;
+        PlotParametric::parseDomain(domain, evaluator, curve);
+        if (curve.error != CurveError::None)
+            return curve;
+    }
+    // r is the radius that the curve gives, never a variable of its own.
+    for (const QString* part : {&curve.radius, &curve.lower, &curve.upper}) {
+        if (PlotParametric::usesName(*part, radiusName(), evaluator)) {
+            curve.error = CurveError::UsesRadius;
+            return curve;
+        }
+    }
+    // x and y are the coordinates that r and θ give.
+    if (PlotParametric::usesName(curve.radius, xName(), evaluator)
+        || PlotParametric::usesName(curve.radius, yName(), evaluator)) {
+        curve.error = CurveError::UsesCoordinateName;
+    }
+    return curve;
+}
+
+std::pair<double, double> cosSin(double angle, char angleUnit)
+{
+    if (!std::isfinite(angle)) {
+        constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
+        return {undefined, undefined};
+    }
+    double turn;
+    switch (angleUnit) {
+    case AngleMode::Degree:
+        turn = 360;
+        break;
+    case AngleMode::Gradian:
+        turn = 400;
+        break;
+    case AngleMode::Turn:
+    case AngleMode::Revolution:
+        turn = 1;
+        break;
+    default:
+        return {std::cos(angle), std::sin(angle)};
+    }
+    // Take away whole turns and quarter turns in the unit itself, where
+    // both are exact, so that the radians left lie within an eighth of a
+    // turn and whole quarter turns give exact zeros.
+    const double quarter = turn / 4;
+    const double reduced = std::fmod(angle, turn);
+    const double quarters = std::nearbyint(reduced / quarter);
+    const double rest = reduced - quarters * quarter;
+    static const double fullTurnRadians = 2 * std::acos(-1.0);
+    const double radians = rest * (fullTurnRadians / turn);
+    const double c = std::cos(radians);
+    const double s = std::sin(radians);
+    // Adding 0 turns -0 into 0.
+    switch ((int(quarters) % 4 + 4) % 4) {
+    case 1:
+        return {0.0 - s, c};
+    case 2:
+        return {0.0 - c, 0.0 - s};
+    case 3:
+        return {s, 0.0 - c};
+    default:
+        return {c, s};
+    }
+}
+
+QPointF point(double radius, double cosine, double sine)
+{
+    // Along an axis, the other coordinate is 0 for any radius, also an
+    // infinite one.
+    const auto coordinate = [radius](double factor) { return factor == 0 ? 0.0 : radius * factor; };
+    return {coordinate(cosine), coordinate(sine)};
+}
+
+QPointF pointAt(double radius, double angle, char angleUnit)
+{
+    const auto [cosine, sine] = cosSin(angle, angleUnit);
+    return point(radius, cosine, sine);
+}
+
+std::optional<EditorUtils::TextEdit> parameterNameEdit(const QString& text, int position)
+{
+    if (position < 0 || position > text.size())
+        return std::nullopt;
+    // The whole name before the position. A name cannot start with a digit,
+    // so 2theta is 2 times theta.
+    int start = position;
+    while (start > 0 && Evaluator::isIdentifierContinueChar(text.at(start - 1)))
+        --start;
+    while (start < position && text.at(start).isDigit())
+        ++start;
+    if (QStringView(text).sliced(start, position - start) != asciiParameterName())
+        return std::nullopt;
+    // An explicit variable, a unit and a comment keep their text.
+    if ((start > 0 && text.at(start - 1) == MathDsl::VariablePrefix)
+        || EditorUtils::isInsideUnmatchedSquareBracketContext(text, start)
+        || EditorUtils::isInsideCommentFromQuestionMark(text, start)) {
+        return std::nullopt;
+    }
+    if (!startsCurve(QStringView(text).left(start)))
+        return std::nullopt;
+    return EditorUtils::TextEdit{start, position, parameterName()};
+}
+
+}

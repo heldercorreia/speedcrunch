@@ -13,6 +13,7 @@
 #include "gui/themeappearance.h"
 
 #include <QDoubleSpinBox>
+#include <QClipboard>
 #include <QCompleter>
 #include <QElapsedTimer>
 #include <QLineF>
@@ -28,6 +29,7 @@
 #include <QMenu>
 #include <QSet>
 #include <QSignalSpy>
+#include <QTextLayout>
 #include <QToolButton>
 #include <QtMath>
 
@@ -460,6 +462,19 @@ private slots:
     void plots_draw_endless_turns_without_false_lines();
     void fit_curves_with_parametric_curves_data();
     void fit_curves_with_parametric_curves();
+    void plots_draw_polar_curves();
+    void plots_mix_polar_curves_with_other_expressions();
+    void plots_explain_wrong_polar_curves();
+    void plots_complete_polar_names();
+    void plots_turn_typed_theta_into_unicode();
+    void plots_show_polar_endpoints_and_arrows();
+    void plots_keep_polar_curves_after_relaunch();
+    void plots_follow_the_angle_unit_for_polar_curves();
+    void plots_keep_the_polar_angle_local();
+    void plots_navigate_polar_curves();
+    void plots_note_the_sampling_limit_of_polar_curves();
+    void fit_curves_with_polar_curves_data();
+    void fit_curves_with_polar_curves();
 
 #ifdef Q_OS_MACOS
 private:
@@ -6315,6 +6330,803 @@ void TestPlotsUi::fit_curves_with_parametric_curves()
     if (std::isnan(expected.at(2)))
         QVERIFY2(fitted.yMin >= -20 && fitted.yMax <= 20 && fitted.height() > 0.25, bounds.constData());
     // The interval of the curve stays as it is.
+    QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("expression")).toString(), expression);
+}
+
+void TestPlotsUi::plots_draw_polar_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("r = 1"), QStringLiteral("r = 2*cos(θ)"), QStringLiteral("r = 1 + cos(θ)"),
+                                 QStringLiteral("r = -3; 0 <= θ <= pi/2")}),
+                       independentPlotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const double pi = std::acos(-1.0);
+    const auto polar = [pi](std::function<double(double)> radius, double from = 0, double to = 2) {
+        return [=](double s) {
+            const double angle = pi * (from + (to - from) * s);
+            return QPointF(radius(angle) * std::cos(angle), radius(angle) * std::sin(angle));
+        };
+    };
+    const QList<std::pair<int, std::function<QPointF(double)>>> paths{
+        {0, polar([](double) { return 1.0; })},
+        {1, polar([](double t) { return 2 * std::cos(t); })},
+        {2, polar([](double t) { return 1 + std::cos(t); })},
+        // A negative radius lies on the other side of the origin.
+        {3, polar([](double) { return -3.0; }, 0, 0.5)},
+    };
+    const auto drawn = [&]() {
+        const QImage image = canvas->grab().toImage();
+        return std::all_of(paths.cbegin(), paths.cend(), [&](const auto& path) {
+            return plotImageCurveShare(canvas, image, path.second, path.first) > 0.85;
+        });
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(), 10000);
+    for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
+        QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+    // The arc of r = -3 covers only its interval, in the third quadrant.
+    const QImage image = canvas->grab().toImage();
+    QVERIFY(plotImageCurveShare(canvas, image, polar([](double) { return 3.0; }, 0.1, 0.9), 3) < 0.05);
+
+    // A rose of three petals, through the origin.
+    plots.restoreState(plotRows({QStringLiteral("r = cos(3*θ)")}), plotView(-1.5, 1.5, -1.5, 1.5));
+    QTRY_VERIFY(plotImageCurveShare(canvas, canvas->grab().toImage(), polar([](double t) { return std::cos(3 * t); }))
+                > 0.9);
+
+    // r = 0 is a single point.
+    plots.restoreState(plotRows({QStringLiteral("r = 0")}), independentPlotView(-4, 4, -4, 4));
+    QTRY_VERIFY(plotHasCurveNear(canvas, 0, 0));
+    QVERIFY(!plotHasCurveNear(canvas, 0.4, 0));
+    QVERIFY(!plotHasCurveNear(canvas, 0, -0.4));
+    QVERIFY(plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->accessibleDescription().isEmpty());
+}
+
+void TestPlotsUi::plots_mix_polar_curves_with_other_expressions()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 760);
+    const QStringList texts{QStringLiteral("y = x"), QStringLiteral("y = sin(x)"), QStringLiteral("x^2 + y^2 = 4"),
+                            QStringLiteral("x^2 + y^2 <= 1"), QStringLiteral("(cos(t); sin(t))"),
+                            QStringLiteral("r = 1 + cos(θ)"), QStringLiteral("r = θ; 0 <= θ <= 4*pi")};
+    plots.restoreState(plotRows(texts), independentPlotView(-6, 6, -6, 6));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const double pi = std::acos(-1.0);
+    const auto cardioid = [pi](double s) {
+        const double angle = 2 * pi * s;
+        return QPointF((1 + std::cos(angle)) * std::cos(angle), (1 + std::cos(angle)) * std::sin(angle));
+    };
+    // The part of the spiral in view.
+    const auto spiral = [pi](double s) {
+        const double angle = 1.8 * pi * s;
+        return QPointF(angle * std::cos(angle), angle * std::sin(angle));
+    };
+    const auto drawn = [&](int cardioidStyle) {
+        const QImage image = canvas->grab().toImage();
+        return plotImageHasCurveNear(canvas, image, 5, 5, 0) && plotImageHasCurveNear(canvas, image, -pi / 2, -1, 1)
+            && plotImageHasCurveNear(canvas, image, 0, -2, 2) && plotImageCurveShare(canvas, image, spiral, 6) > 0.85
+            && plotImageCurveShare(canvas, image, cardioid, cardioidStyle) > 0.85;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(5), 10000);
+    for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
+        QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+
+    // Each row keeps its own visibility, order, and appearance.
+    const auto visible = plots.findChildren<QCheckBox*>(QStringLiteral("plotCurveVisible"));
+    QCOMPARE(visible.size(), 7);
+    visible.at(5)->setChecked(false);
+    QTRY_VERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage(), 5));
+    QVERIFY(plotImageCurveShare(canvas, canvas->grab().toImage(), spiral, 6) > 0.85);
+    visible.at(5)->setChecked(true);
+    QTRY_VERIFY(drawn(5));
+    const auto handles = plots.findChildren<QToolButton*>(QStringLiteral("plotMoveExpression"));
+    handles.at(5)->setFocus();
+    QTest::keyClick(handles.at(5), Qt::Key_Up);
+    QCOMPARE(plots.expressions().at(4).toObject().value(QStringLiteral("expression")).toString(),
+             QStringLiteral("r = 1 + cos(θ)"));
+    QTRY_VERIFY(drawn(5));
+
+    // Fit Curves takes in every enabled row: the spiral reaches farthest.
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(fit);
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    double low = 0;
+    double high = 0;
+    double bottom = 0;
+    double top = 0;
+    for (int k = 0; k <= 4000; ++k) {
+        const double angle = 4 * pi * k / 4000;
+        low = qMin(low, angle * std::cos(angle));
+        high = qMax(high, angle * std::cos(angle));
+        bottom = qMin(bottom, angle * std::sin(angle));
+        top = qMax(top, angle * std::sin(angle));
+    }
+    const PlotRange fitted = canvas->view();
+    const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
+        .arg(fitted.xMin).arg(fitted.xMax).arg(fitted.yMin).arg(fitted.yMax).toLatin1();
+    QVERIFY2(fitted.xMin <= low && fitted.xMax >= high && fitted.yMin <= bottom && fitted.yMax >= top,
+             bounds.constData());
+
+    // Removing a row leaves the others, and restoring the rows restores
+    // every kind as it was.
+    const QJsonArray saved = plots.expressions();
+    QCOMPARE(saved.size(), 7);
+    QToolButton* removeCardioid = nullptr;
+    for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"))) {
+        if (input->text() != QStringLiteral("r = 1 + cos(θ)"))
+            continue;
+        for (QToolButton* button : input->parentWidget()->findChildren<QToolButton*>()) {
+            if (button->text() == QStringLiteral("×"))
+                removeCardioid = button;
+        }
+    }
+    QVERIFY(removeCardioid);
+    removeCardioid->click();
+    QTRY_COMPARE(plots.expressions().size(), qsizetype(6));
+    QTRY_VERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage(), 5));
+    QTRY_VERIFY(plotImageCurveShare(canvas, canvas->grab().toImage(), spiral, 6) > 0.85);
+    QVERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 0, -2, 2));
+    plots.restoreState(saved, independentPlotView(-6, 6, -6, 6));
+    QCOMPARE(plots.expressions(), saved);
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(4), 10000);
+}
+
+void TestPlotsUi::plots_explain_wrong_polar_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && input && message);
+    QVERIFY(input->placeholderText().contains(QStringLiteral("r = sin(3θ)")));
+    const QImage empty = canvas->grab().toImage();
+    const QList<std::pair<QString, QString>> cases{
+        {QStringLiteral("r ="), QStringLiteral("Enter an expression in θ after r =")},
+        {QStringLiteral("r = θ;"), QStringLiteral("Enter an interval for θ")},
+        {QStringLiteral("r = θ < 1"), QStringLiteral("The radius cannot compare values")},
+        {QStringLiteral("r = θ; θ > 0"), QStringLiteral("as a ≤ θ ≤ b")},
+        {QStringLiteral("r = θ; 0 < θ > 1"), QStringLiteral("interval for θ the same way")},
+        {QStringLiteral("r = θ; 5 <= θ <= 0"), QStringLiteral("lower bound of θ")},
+        {QStringLiteral("r = 2; pi/2 < θ <= pi/2"), QStringLiteral("interval for θ is empty")},
+        {QStringLiteral("r = θ; 0 <= θ <= θ+1"), QStringLiteral("cannot use θ")},
+        {QStringLiteral("r = θ; 0 <= θ <= inf"), QStringLiteral("interval for θ has no value")},
+        {QStringLiteral("r = θ; 0 <= θ <= 1e400"), QStringLiteral("interval for θ must be finite real numbers")},
+        {QStringLiteral("r = r + 1"), QStringLiteral("cannot use r after its =")},
+        {QStringLiteral("r = x"), QStringLiteral("not x or y, in a polar curve")},
+        {QStringLiteral("r = nothere(θ)"), QStringLiteral("nothere")},
+        {QStringLiteral("r = θ [meter]"), QStringLiteral("radius that is a number without a unit")},
+        {QStringLiteral("r = sqrt(cos(θ) - 2)"), QStringLiteral("no finite real points for θ")},
+        {QStringLiteral("r = t"), QStringLiteral("Use t only in a curve")},
+        // Forms that are no polar curve say what one is.
+        {QStringLiteral("r < 2"), QStringLiteral("Use r only alone before = in a polar curve")},
+        {QStringLiteral("r^2 = cos(2*θ)"), QStringLiteral("Use r only alone before =")},
+        {QStringLiteral("2 = r"), QStringLiteral("Use r only alone before =")},
+        {QStringLiteral("θ = pi/4"), QStringLiteral("Use θ only in a polar curve")},
+        {QStringLiteral("y = theta*x"), QStringLiteral("Use theta only in a polar curve")},
+        {QStringLiteral("(θ; 1)"), QStringLiteral("Use θ only in a polar curve")},
+    };
+    for (const auto& [text, expected] : cases) {
+        input->setText(text);
+        QTRY_VERIFY2(input->accessibleDescription().contains(expected),
+                     qPrintable(text + QStringLiteral(" → ") + input->accessibleDescription()));
+        QCOMPARE(message->text(), input->accessibleDescription());
+        QCOMPARE(canvas->grab().toImage(), empty);
+    }
+    // The tooltip names the interval that a polar curve takes by default.
+    canvas->setRange({-4, 4, -4, 4});
+    input->setText(QStringLiteral("r = 2"));
+    QTRY_VERIFY(plotImageHasPenColor(canvas, canvas->grab().toImage()));
+    QVERIFY(input->accessibleDescription().isEmpty());
+    QVERIFY2(input->toolTip().contains(QStringLiteral("θ runs over 0 ≤ θ ≤ 2π")), qPrintable(input->toolTip()));
+    input->setText(QStringLiteral("r = 2; 0 <= θ <= pi"));
+    QTRY_VERIFY(input->toolTip().isEmpty());
+}
+
+void TestPlotsUi::plots_complete_polar_names()
+{
+    MainWindowStateGuard guard;
+    guard.settings->autoCompletion = true;
+    guard.settings->autoCompletionBuiltInFunctions = true;
+    guard.settings->automaticInputAdjustments = true;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(input);
+    auto* completion = input->findChild<QCompleter*>();
+    QVERIFY(completion);
+    input->setFocus();
+    const auto choices = [&]() {
+        QStringList names;
+        const auto* model = completion->completionModel();
+        for (int row = 0; row < model->rowCount(); ++row)
+            names.append(model->index(row, completion->completionColumn()).data().toString());
+        return names;
+    };
+    const auto* model = completion->completionModel();
+
+    // r starts a polar curve, ahead of round and roundeven.
+    QTest::keyClicks(input, QStringLiteral("r"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QCOMPARE(choices().value(0), QStringLiteral("r"));
+    QVERIFY(choices().contains(QStringLiteral("round")));
+    QCOMPARE(model->index(0, 0).data().toString(), QStringLiteral("x"));
+    QCOMPARE(model->index(0, 2).data().toString(), QStringLiteral("Radius of a polar curve"));
+    QTest::keyClick(completion->popup(), Qt::Key_Tab);
+    QCOMPARE(input->text(), QStringLiteral("r"));
+
+    // In a polar curve, θ comes first for th, as θ, without parentheses.
+    QTest::keyClicks(input, QStringLiteral(" = sin(th"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QCOMPARE(choices().value(0), QStringLiteral("θ"));
+    QCOMPARE(model->index(0, 2).data().toString(), QStringLiteral("Angle of the polar curve"));
+    QTest::keyClick(completion->popup(), Qt::Key_Tab);
+    QCOMPARE(input->text(), QStringLiteral("r = sin(θ"));
+    // Only at the start: r is no name to complete elsewhere.
+    QTest::keyClicks(input, QStringLiteral(") + r"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QVERIFY(!choices().contains(QStringLiteral("r")));
+    QTest::keyClick(completion->popup(), Qt::Key_Escape);
+
+    // Without automatic input adjustments, the same choice is theta.
+    guard.settings->automaticInputAdjustments = false;
+    input->setText(QStringLiteral("r = "));
+    QTest::keyClicks(input, QStringLiteral("the"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QCOMPARE(choices().value(0), QStringLiteral("theta"));
+    QTest::keyClick(completion->popup(), Qt::Key_Tab);
+    QCOMPARE(input->text(), QStringLiteral("r = theta"));
+
+    // Outside a polar curve, θ is no name to complete, and neither is t.
+    guard.settings->automaticInputAdjustments = true;
+    input->clear();
+    QTest::keyClicks(input, QStringLiteral("x+th"));
+    QVERIFY(!completion->popup()->isVisible() || !choices().contains(QStringLiteral("θ")));
+    input->clear();
+    QTest::keyClicks(input, QStringLiteral("r = t"));
+    QTRY_VERIFY(completion->popup()->isVisible());
+    QVERIFY(!choices().contains(QStringLiteral("t")));
+    QVERIFY(choices().contains(QStringLiteral("θ")));
+    QTest::keyClick(completion->popup(), Qt::Key_Escape);
+}
+
+void TestPlotsUi::plots_turn_typed_theta_into_unicode()
+{
+    MainWindowStateGuard guard;
+    guard.settings->automaticInputAdjustments = true;
+    guard.settings->autoCompletion = false;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(input && canvas);
+    input->setFocus();
+    QTRY_VERIFY(input->hasFocus());
+    const auto typed = [&](const QString& keys) {
+        input->clear();
+        QTest::keyClicks(input, keys);
+        return input->text();
+    };
+
+    // The font of the field shows θ, with a fallback font where it has to.
+    QTextLayout layout(QStringLiteral("θ"), input->font());
+    layout.beginLayout();
+    layout.createLine();
+    layout.endLayout();
+    const QList<QGlyphRun> runs = layout.glyphRuns();
+    QVERIFY(!runs.isEmpty());
+    for (const QGlyphRun& run : runs) {
+        const QVector<quint32> glyphs = run.glyphIndexes();
+        QVERIFY(!glyphs.isEmpty() && !glyphs.contains(0));
+    }
+
+    // A whole theta becomes θ once typing goes on past it, wherever it is.
+    QCOMPARE(typed(QStringLiteral("r = sin(theta)")), QStringLiteral("r = sin(θ)"));
+    QCOMPARE(typed(QStringLiteral("r = theta + sin(theta)")), QStringLiteral("r = θ + sin(θ)"));
+    QCOMPARE(typed(QStringLiteral("r = max(sin(theta); 1)")), QStringLiteral("r = max(sin(θ); 1)"));
+    QCOMPARE(typed(QStringLiteral("r = theta; 0 < theta < 1")), QStringLiteral("r = θ; 0 < θ < 1"));
+    QCOMPARE(typed(QStringLiteral("r = 2theta ")), QStringLiteral("r = 2θ "));
+    // Until then, the name may still grow.
+    QCOMPARE(typed(QStringLiteral("r = theta")), QStringLiteral("r = theta"));
+    QTest::keyClick(input, Qt::Key_Space);
+    QCOMPARE(input->text(), QStringLiteral("r = θ "));
+    // Longer names keep their text, and so does theta outside a polar curve.
+    for (const QString& text : {QStringLiteral("r = theta1 + mytheta + thetaValue + theta_max "),
+                                QStringLiteral("y = theta + 1"), QStringLiteral("r = 1 ? theta + 1"),
+                                QStringLiteral("r = @theta + 1")}) {
+        QCOMPARE(typed(text), text);
+    }
+
+    // In the middle of the text, the cursor stays after what was typed.
+    input->setText(QStringLiteral("r = sin() + 1"));
+    input->setCursorPosition(8);
+    QTest::keyClicks(input, QStringLiteral("2theta-1"));
+    QCOMPARE(input->text(), QStringLiteral("r = sin(2θ") + MathDsl::SubOp + QStringLiteral("1) + 1"));
+    QCOMPARE(input->cursorPosition(), 12);
+    // Typing over a selection after theta.
+    input->setText(QStringLiteral("r = thetaabc"));
+    input->setSelection(9, 3);
+    QTest::keyClick(input, Qt::Key_ParenRight);
+    QCOMPARE(input->text(), QStringLiteral("r = θ)"));
+    QCOMPARE(input->cursorPosition(), 6);
+
+    // Undo takes back the change with the character that made it, and redo
+    // brings it back.
+    QCOMPARE(typed(QStringLiteral("r = sin(theta)")), QStringLiteral("r = sin(θ)"));
+    input->undo();
+    QCOMPARE(input->text(), QStringLiteral("r = sin(theta"));
+    input->redo();
+    QCOMPARE(input->text(), QStringLiteral("r = sin(θ)"));
+
+    // Input methods: nothing changes while composing, and a commit that goes
+    // on past theta finishes it.
+    input->setText(QStringLiteral("r = "));
+    QInputMethodEvent composing(QStringLiteral("theta"), {});
+    QApplication::sendEvent(input, &composing);
+    QCOMPARE(input->text(), QStringLiteral("r = "));
+    QInputMethodEvent commitName;
+    commitName.setCommitString(QStringLiteral("theta"));
+    QApplication::sendEvent(input, &commitName);
+    QCOMPARE(input->text(), QStringLiteral("r = theta"));
+    QInputMethodEvent commitEnd;
+    commitEnd.setCommitString(QStringLiteral(")"));
+    QApplication::sendEvent(input, &commitEnd);
+    QCOMPARE(input->text(), QStringLiteral("r = θ)"));
+
+    // Pasted text keeps its spelling, as for the other adjustments of the
+    // field, such as <=.
+    QApplication::clipboard()->setText(QStringLiteral("r = sin(theta); 0 <= theta <= pi"));
+    input->clear();
+    input->paste();
+    QCOMPARE(input->text(), QStringLiteral("r = sin(theta); 0 <= theta <= pi"));
+
+    // Only with automatic input adjustments, and both spellings draw the
+    // same curve.
+    guard.settings->automaticInputAdjustments = false;
+    QCOMPARE(typed(QStringLiteral("r = sin(theta); 0 <= theta <= 2*pi")),
+             QStringLiteral("r = sin(theta); 0 <= theta <= 2*pi"));
+    canvas->setRange({-1, 1, -0.5, 1.5});
+    const auto settled = [&]() {
+        QElapsedTimer waited;
+        waited.start();
+        while (!plotImageHasPenColor(canvas, canvas->grab().toImage()) && waited.elapsed() < 10000)
+            QTest::qWait(20);
+        QTest::qWait(400);
+        return canvas->grab().toImage();
+    };
+    const QImage ascii = settled();
+    QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+    input->setText(QStringLiteral("r = sin(θ); 0 <= θ <= 2*pi"));
+    QCOMPARE(settled(), ascii);
+
+    // Restored text keeps its spelling too.
+    guard.settings->automaticInputAdjustments = true;
+    plots.restoreState(plotRows({QStringLiteral("r = sin(theta)")}), independentPlotView(-1, 1, -0.5, 1.5));
+    auto* restored = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QTRY_VERIFY(plotImageHasPenColor(canvas, canvas->grab().toImage()));
+    QCOMPARE(restored->text(), QStringLiteral("r = sin(theta)"));
+    QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
+             QStringLiteral("r = sin(theta)"));
+}
+
+void TestPlotsUi::plots_show_polar_endpoints_and_arrows()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("r = 2; 0 <= θ < pi"), QStringLiteral("x^2 + y^2 <= 1")}),
+                       independentPlotView(-3, 3, -3, 3));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const auto swatches = plots.findChildren<QToolButton*>(QStringLiteral("plotCurveColor"));
+    QMenu* menu = swatches.at(0)->menu();
+    auto* arrows = menu->findChild<QAction*>(QStringLiteral("plotDirectionArrows"));
+    auto* start = menu->findChild<QAction*>(QStringLiteral("plotStartPoint"));
+    auto* end = menu->findChild<QAction*>(QStringLiteral("plotEndPoint"));
+    auto* opacity = menu->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
+    QVERIFY(arrows && start && end && opacity);
+    // A polar curve has the options of a parametric curve.
+    emit menu->aboutToShow();
+    QVERIFY(!opacity->menuAction()->isVisible());
+    QVERIFY(arrows->isVisible() && start->isVisible() && end->isVisible());
+    // Also while its text has a mistake.
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r ="));
+    emit menu->aboutToShow();
+    QVERIFY(arrows->isVisible());
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r = 2; 0 <= θ < pi"));
+
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor base = canvas->palette().color(QPalette::Base);
+    QTRY_VERIFY(plotHasCurveNear(canvas, 0, 2));
+    QTest::qWait(300);
+    const QImage plain = canvas->grab().toImage();
+    // A filled start at θ = 0, (2, 0), and an open end at θ = π, (-2, 0).
+    start->trigger();
+    end->trigger();
+    const auto markers = [&](const QImage& image) {
+        return colorsMatch(plotImageColorAt(canvas, image, 2, 0), pen)
+            && colorsMatch(plotImageColorAt(canvas, image, -2, 0), base);
+    };
+    QTRY_VERIFY(markers(canvas->grab().toImage()));
+    const QJsonObject saved = plots.expressions().at(0).toObject();
+    QCOMPARE(saved.value(QStringLiteral("startPoint")), QJsonValue(true));
+    QCOMPARE(saved.value(QStringLiteral("endPoint")), QJsonValue(true));
+    // Arrows along the curve.
+    const int before = plotImagePenPixels(canvas, canvas->grab().toImage());
+    arrows->trigger();
+    QTRY_VERIFY(plotImagePenPixels(canvas, canvas->grab().toImage()) > before + 40);
+    QVERIFY(plotImagePenPixels(canvas, plain) < before);
+    // A negative radius keeps the ends where θ puts them: r = -2 starts at
+    // (-2, 0) and ends at (2, 0).
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r = -2; 0 <= θ < pi"));
+    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2, 0), pen)
+                && colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 2, 0), base)
+                && plotHasCurveNear(canvas, 0, -2));
+}
+
+void TestPlotsUi::plots_keep_polar_curves_after_relaunch()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const auto showPlots = [](MainWindow& window) {
+        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
+    };
+    QJsonArray rows = plotRows({QStringLiteral("y = x"), QStringLiteral("x^2 + y^2 <= 4"), QStringLiteral("(cos(t); sin(t))"),
+                                QStringLiteral("r = 3"), QStringLiteral("r = theta; 0 <= theta <= 4*pi")});
+    QJsonObject curve = rows.at(4).toObject();
+    curve.insert(QStringLiteral("color"), QStringLiteral("#2080c0"));
+    curve.insert(QStringLiteral("startPoint"), true);
+    curve.insert(QStringLiteral("lineWidth"), 3.0);
+    curve.insert(QStringLiteral("visible"), false);
+    rows.replace(4, curve);
+    QJsonArray saved;
+    {
+        MainWindow window(false);
+        window.m_dockLayout->plotsState = {{QStringLiteral("expressions"), rows},
+                                           {QStringLiteral("view"), independentPlotView(-4, 4, -4, 4)}};
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(showPlots(window));
+        auto* plots = window.findChild<PlotsWidget*>();
+        QVERIFY(plots);
+        QMenu* menu = plots->findChildren<QToolButton*>(QStringLiteral("plotCurveColor")).at(3)->menu();
+        emit menu->aboutToShow();
+        menu->findChild<QAction*>(QStringLiteral("plotEndPoint"))->trigger();
+        saved = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray();
+        QCOMPARE(saved.size(), 5);
+        window.persistSessionAndSettingsForShutdown();
+    }
+    // The text stays as written, with theta, and the options stay.
+    QCOMPARE(saved.at(3).toObject().value(QStringLiteral("expression")).toString(), QStringLiteral("r = 3"));
+    QCOMPARE(saved.at(3).toObject().value(QStringLiteral("endPoint")), QJsonValue(true));
+    QCOMPARE(saved.at(4).toObject(), curve);
+
+    guard.settings->load();
+    MainWindow restored;
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(showPlots(restored));
+    auto* plots = restored.findChild<PlotsWidget*>();
+    auto* canvas = restored.findChild<PlotCanvas*>();
+    QVERIFY(plots && canvas);
+    QTRY_COMPARE(plots->expressions(), saved);
+    const double pi = std::acos(-1.0);
+    QTRY_VERIFY(plotImageCurveShare(canvas, canvas->grab().toImage(), [pi](double s) {
+        return QPointF(3 * std::cos(2 * pi * s), 3 * std::sin(2 * pi * s));
+    }, 3) > 0.85);
+    QVERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage(), 4));
+}
+
+void TestPlotsUi::plots_follow_the_angle_unit_for_polar_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("r = 1"), QStringLiteral("r = 2; 0 <= θ <= 90"),
+                                 QStringLiteral("r = 2.5*cos(3*θ)")}),
+                       independentPlotView(-3, 3, -3, 3));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    const auto inputs = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && inputs.size() == 3);
+    const double pi = std::acos(-1.0);
+    const auto share = [&](int style, std::function<double(double)> radius, double from, double to) {
+        return plotImageCurveShare(canvas, canvas->grab().toImage(), [&](double s) {
+            const double angle = from + (to - from) * s;
+            return QPointF(radius(angle) * std::cos(angle), radius(angle) * std::sin(angle));
+        }, style);
+    };
+    const auto circle = [&]() { return share(0, [](double) { return 1.0; }, 0, 2 * pi) > 0.9; };
+    // Away from the circle of radius 2, where the arc is.
+    const auto rose = [&]() {
+        return share(2, [](double t) { return 2.5 * std::cos(3 * t); }, 0.05, pi / 3 - 0.05) > 0.85;
+    };
+    const QList<std::pair<char, QString>> units{{'r', QStringLiteral("0 ≤ θ ≤ 2π")}, {'d', QStringLiteral("0 ≤ θ ≤ 360")},
+                                                {'g', QStringLiteral("0 ≤ θ ≤ 400")}, {'t', QStringLiteral("0 ≤ θ ≤ 1")}};
+    for (const auto& [angle, domain] : units) {
+        plots.setEvaluator(&evaluator, angle);
+        // One full turn of each unit, and the same rose in every unit.
+        QTRY_VERIFY2(circle() && rose() && inputs.at(0)->toolTip().contains(domain), qPrintable(QString(QChar(angle))));
+        QVERIFY(inputs.at(0)->accessibleDescription().isEmpty());
+        if (angle == 'd') {
+            // Its own interval of 90 is a quarter turn in degrees.
+            QTRY_VERIFY(share(1, [](double) { return 2.0; }, 0.1, pi / 2 - 0.1) > 0.9);
+            QTest::qWait(300);
+            QVERIFY(share(1, [](double) { return 2.0; }, pi / 2 + 0.2, 2 * pi - 0.2) < 0.1);
+        } else if (angle == 'r') {
+            // The same 90 is about 14 turns in radians, never converted.
+            QTRY_VERIFY(share(1, [](double) { return 2.0; }, 0, 2 * pi) > 0.9);
+        }
+    }
+    // A change of the unit while a pass runs draws the curve of the last
+    // unit.
+    plots.setEvaluator(&evaluator, 'd');
+    QCoreApplication::processEvents();
+    plots.setEvaluator(&evaluator, 'r');
+    QTRY_VERIFY(share(1, [](double) { return 2.0; }, 0, 2 * pi) > 0.9 && circle() && rose());
+    QTRY_VERIFY(inputs.at(0)->toolTip().contains(QStringLiteral("2π")));
+}
+
+void TestPlotsUi::plots_keep_the_polar_angle_local()
+{
+    MainWindowStateGuard guard;
+    const auto restoreDefinitions = qScopeGuard([]() { GlobalSymbols::instance().clearUserDefinitionRegistry(); });
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    for (const QString& name : {QStringLiteral("θ"), QStringLiteral("theta"), QStringLiteral("radius")})
+        evaluator.registerGlobalUserVariable(name);
+    evaluator.setVariable(QStringLiteral("θ"), Quantity(3));
+    evaluator.setVariable(QStringLiteral("theta"), Quantity(-2));
+    evaluator.setVariable(QStringLiteral("radius"), Quantity(1));
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("r = radius + 0*θ + 0*theta"), QStringLiteral("x + θ"),
+                                 QStringLiteral("(t; theta)")}),
+                       independentPlotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const double pi = std::acos(-1.0);
+    const auto circle = [&](double radius) {
+        return plotImageCurveShare(canvas, canvas->grab().toImage(), [&](double s) {
+            return QPointF(radius * std::cos(2 * pi * s), radius * std::sin(2 * pi * s));
+        }) > 0.85;
+    };
+    // The polar curve has its own angle; the others use the global θ and
+    // theta.
+    QTRY_VERIFY(circle(1) && plotImageHasCurveNear(canvas, canvas->grab().toImage(), -2, 1, 1)
+                && plotImageHasCurveNear(canvas, canvas->grab().toImage(), 3, -2, 2));
+    for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
+        QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
+    QCOMPARE(evaluator.getVariable(QStringLiteral("θ")).value(), Quantity(3));
+    QCOMPARE(evaluator.getVariable(QStringLiteral("theta")).value(), Quantity(-2));
+
+    // A new value of a variable the curve uses draws it again.
+    evaluator.setVariable(QStringLiteral("radius"), Quantity(2));
+    plots.setEvaluator(&evaluator, 'r');
+    QTRY_VERIFY(circle(2));
+    QTest::qWait(300);
+    QVERIFY(!circle(1));
+    QCOMPARE(evaluator.getVariable(QStringLiteral("θ")).value(), Quantity(3));
+}
+
+void TestPlotsUi::plots_navigate_polar_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    // A polar curve changes neither 1:1 nor the grid.
+    plots.restoreState(plotRows({QStringLiteral("r = 1 + cos(θ)")}), independentPlotView(-3, 3, -3, 3));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    auto* reset = plots.findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    QVERIFY(canvas && input && equal && grid && reset);
+    const QJsonArray expressions = plots.expressions();
+    const QJsonObject view = plots.viewState();
+    const double pi = std::acos(-1.0);
+    const auto cardioid = [](double angle) {
+        return QPointF((1 + std::cos(angle)) * std::cos(angle), (1 + std::cos(angle)) * std::sin(angle));
+    };
+    const auto arc = [&](double from, double to) {
+        return plotImageCurveShare(canvas, canvas->grab().toImage(),
+                                   [&](double s) { return cardioid(from + (to - from) * s); }) > 0.85;
+    };
+    const auto whole = [&]() { return arc(0, 2 * pi); };
+    QTRY_VERIFY(whole());
+    QVERIFY(!equal->isChecked());
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
+    QCOMPARE(plots.viewState(), view);
+
+    // Zoom in around a point of the curve, which stays under the pointer.
+    const QPointF anchor = plotPixel(canvas, 2, 0);
+    scrollPlot(canvas, anchor, 480);
+    QVERIFY(QLineF(plotPixel(canvas, 2, 0), anchor).length() < 1);
+    QTRY_VERIFY(arc(-0.3, 0.3));
+    // Extreme views: a line through (2, 0), and a dot at the origin.
+    canvas->setRange({2 - 1e-6, 2 + 1e-6, -1e-6, 1e-6});
+    QTRY_VERIFY(plotHasCurveNear(canvas, 2, 0) && plotHasCurveNear(canvas, 2, 6e-7));
+    canvas->setRange({-1e6, 1e6, -1e6, 1e6});
+    QTRY_VERIFY(plotHasCurveNear(canvas, 0, 0));
+    // Pan by dragging, and resize.
+    canvas->setRange({-3, 3, -3, 3});
+    QTRY_VERIFY(whole());
+    const QPointF from = canvas->graphRect().center();
+    QTest::mousePress(canvas, Qt::LeftButton, {}, from.toPoint());
+    QTest::mouseMove(canvas, (from + QPointF(60, -30)).toPoint());
+    QTest::mouseRelease(canvas, Qt::LeftButton, {}, (from + QPointF(60, -30)).toPoint());
+    QTRY_VERIFY(whole());
+    for (const QSize& size : {QSize(360, 760), QSize(980, 420), QSize(690, 640)}) {
+        plots.resize(size);
+        QTRY_VERIFY2(whole(), qPrintable(QStringLiteral("%1x%2").arg(size.width()).arg(size.height())));
+    }
+    // Unequal scales, 1:1, the grid and Reset View.
+    canvas->setRange({-1, 3, -6, 6});
+    QTRY_VERIFY(whole());
+    equal->setChecked(true);
+    QVERIFY(hasEqualAxes(*canvas));
+    QTRY_VERIFY(whole());
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+    QTRY_VERIFY(whole());
+    reset->click();
+    QTRY_VERIFY(whole());
+    QCOMPARE(plots.expressions(), expressions);
+
+    // Logarithmic axes show the points of the curve above 0 on each axis:
+    // they transform x and y, never r or θ.
+    QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Log10}, {0.01, 10, 0.01, 10}));
+    QTRY_VERIFY(arc(0.2, pi / 2 - 0.2));
+    QVERIFY(input->accessibleDescription().isEmpty());
+    QVERIFY(canvas->setAxes({PlotScale::Linear, PlotScale::Log10}, {-3, 3, 0.01, 10}));
+    QTRY_VERIFY(arc(0.1, pi - 0.1));
+    input->setText(QStringLiteral("r = -1 - cos(θ); 0 <= θ <= pi"));
+    QTRY_VERIFY(input->accessibleDescription().contains(QStringLiteral("logarithmic Y axis")));
+}
+
+void TestPlotsUi::plots_note_the_sampling_limit_of_polar_curves()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    // The radius runs between 1 and 3 without end as θ gets close to 0, so
+    // the points fill the segment from 1 to 3 on the X axis, and no line
+    // may cross the disk of radius 1 inside the curve.
+    plots.restoreState(plotRows({QStringLiteral("r = 2 + sin(1/θ); 0 < θ <= 1")}), plotView(-4, 4, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    const QString note = QStringLiteral("Sampling limit reached. Some curve details may be missing.");
+    QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, 20000);
+    const auto strayPixels = [&](const QImage& image) {
+        const QPen pen = PlotCanvas::curvePen(0, canvas->palette());
+        const QRectF graph = canvas->graphRect().adjusted(2, 2, -2, -2);
+        const double scale = image.devicePixelRatio();
+        const QPointF center = plotPixel(canvas, 0, 0);
+        const double unit = plotPixel(canvas, 1, 0).x() - center.x();
+        const double allowed = pen.widthF() / 2 + 1.5;
+        int count = 0;
+        for (int y = qCeil(graph.top() * scale); y < qFloor(graph.bottom() * scale); ++y) {
+            for (int x = qCeil(graph.left() * scale); x < qFloor(graph.right() * scale); ++x) {
+                if (!colorsMatch(image.pixelColor(x, y), pen.color(), 60))
+                    continue;
+                const double radius = QLineF(center, QPointF((x + 0.5) / scale, (y + 0.5) / scale)).length();
+                count += radius < unit - allowed || radius > 3 * unit + allowed;
+            }
+        }
+        return count;
+    };
+    for (const PlotRange& range : {PlotRange{-4, 4, -4, 4}, PlotRange{-3.5, 3.5, -3.5, 3.5}, PlotRange{0.5, 3.5, -1.5, 1.5}}) {
+        canvas->setRange(range);
+        QTest::qWait(200);
+        QCOMPARE(strayPixels(canvas->grab().toImage()), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, 20000);
+        QCOMPARE(strayPixels(canvas->grab().toImage()), 0);
+    }
+}
+
+void TestPlotsUi::fit_curves_with_polar_curves_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QList<double>>("expected");
+    QTest::addColumn<double>("tolerance");
+    const double pole = std::numeric_limits<double>::quiet_NaN();
+    const auto add = [](const char* name, const char* text, const QList<double>& target, double tolerance = 0.03) {
+        QTest::newRow(name) << QString::fromUtf8(text) << target << tolerance;
+    };
+    // The points of the curve, 5% wider on each side.
+    add("circle", "r = 2", {-2.2, 2.2, -2.2, 2.2});
+    add("negative circle", "r = -2", {-2.2, 2.2, -2.2, 2.2});
+    add("shifted circle", "r = 2*cos(θ)", {-0.1, 2.1, -1.1, 1.1});
+    add("cardioid", "r = 1 + cos(θ)", {-0.3625, 2.1125, -1.429, 1.429});
+    add("quarter arc", "r = 2; 0 <= θ <= pi/2", {-0.1, 2.1, -0.1, 2.1});
+    add("point", "r = 0", {-0.5, 0.5, -0.5, 0.5});
+    add("pole", "r = 1/θ; 0 < θ <= 2*pi", {pole, pole, pole, pole});
+}
+
+void TestPlotsUi::fit_curves_with_polar_curves()
+{
+    QFETCH(QString, expression);
+    QFETCH(QList<double>, expected);
+    QFETCH(double, tolerance);
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 500);
+    plots.restoreState(plotRows({expression}), independentPlotView(20, 24, 25, 29));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(canvas && fit);
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    const PlotRange fitted = canvas->view();
+    const QList<double> actual{fitted.xMin, fitted.xMax, fitted.yMin, fitted.yMax};
+    const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
+        .arg(fitted.xMin).arg(fitted.xMax).arg(fitted.yMin).arg(fitted.yMax).toLatin1();
+    for (qsizetype i = 0; i < actual.size(); ++i) {
+        if (std::isfinite(expected.at(i)))
+            QVERIFY2(std::abs(actual.at(i) - expected.at(i)) <= tolerance, bounds.constData());
+    }
+    if (std::isnan(expected.at(0)))
+        QVERIFY2(fitted.width() < 40 && fitted.height() < 40 && fitted.width() > 0.25, bounds.constData());
+    // The interval of θ stays as it is.
     QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("expression")).toString(), expression);
 }
 

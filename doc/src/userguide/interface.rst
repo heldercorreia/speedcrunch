@@ -40,8 +40,9 @@ column order between launches, including for panels that are hidden.
 
 * Plots
     Open :menuselection:`View --> Plots` to draw functions of ``x``,
-    equations and inequalities in ``x`` and ``y``, and parametric curves
-    in ``t``. See :ref:`plots` for the plot controls and limits.
+    equations and inequalities in ``x`` and ``y``, parametric curves in
+    ``t``, and polar curves in ``θ``. See :ref:`plots` for the plot controls
+    and limits.
 
 * Formula Book
     The formula book provides access to commonly used formulas and calculations. Simply insert
@@ -196,17 +197,18 @@ Plots
 -----
 
 Choose :menuselection:`View --> Plots` and enter an expression in ``x``, an
-equation or inequality in ``x`` and ``y``, or a parametric curve in ``t``
-in the field. For example, enter ``sin(x)``, then use
-:guilabel:`Add Expression` to add ``x^2 + y^2 = 1`` and ``(cos(t); sin(t))``
-to the same chart. Plots recognizes the kind of each expression from what you
+equation or inequality in ``x`` and ``y``, a parametric curve in ``t``, or a
+polar curve in ``θ`` in the field. For example, enter ``sin(x)``, then use
+:guilabel:`Add Expression` to add ``x^2 + y^2 = 1``, ``(cos(t); sin(t))``
+and ``r = 1 + cos(θ)`` to the same chart. Plots recognizes the kind of each expression from what you
 type, so all kinds share one chart, its axes and its controls. Each row has a
 color dot that matches its curve. Click the dot to choose :guilabel:`Color…`
 for the curve, set the :guilabel:`Fill Opacity` of its regions, 30% at first,
-or set its :guilabel:`Line Thickness`, 2 px at first. For a parametric curve,
-the menu has :guilabel:`Show Direction Arrows`, :guilabel:`Show Start Point`
-and :guilabel:`Show End Point` instead of :guilabel:`Fill Opacity`, all off at
-first (see :ref:`plot-parametric-curves`). :guilabel:`Reset to Defaults` brings
+or set its :guilabel:`Line Thickness`, 2 px at first. For a parametric or
+polar curve, the menu has :guilabel:`Show Direction Arrows`,
+:guilabel:`Show Start Point` and :guilabel:`Show End Point` instead of
+:guilabel:`Fill Opacity`, all off at first (see :ref:`plot-parametric-curves`
+and :ref:`plot-polar-curves`). :guilabel:`Reset to Defaults` brings
 back the default appearance.
 At 0%, a region shows only its boundary. Clear the checkbox to hide a curve, or use the cross at the end of
 the row to remove the expression. Focusing a field highlights its curve
@@ -468,13 +470,15 @@ Plots accept only the built-in functions listed below.
 
 Plots suggest these functions when autocomplete and :guilabel:`Built-in functions`
 are enabled under :menuselection:`Settings... --> Editing --> Autocomplete`,
-and ``t`` in a parametric curve.
+as well as ``t`` in a parametric curve, ``θ`` in a polar curve, and ``r`` at
+the start of an expression.
 Press :kbd:`Tab` or :kbd:`Enter` to accept a suggestion. The cursor moves
 inside the parentheses so you can enter the argument. Press :kbd:`Escape`
 to dismiss the list. With :guilabel:`Automatic input adjustments` enabled
 under :menuselection:`Settings... --> Editing --> Input`, typing ``x*2``
 changes it to ``x×2``, typing ``x**2`` gives ``x²``, and typing ``<=`` or
-``>=`` gives ``≤`` or ``≥``.
+``>=`` gives ``≤`` or ``≥``. In a polar curve, typing ``theta`` gives ``θ``
+as soon as you type the next character, such as ``)``, ``;`` or a space.
 
 To move around the chart:
 
@@ -617,6 +621,90 @@ size when you zoom.
 On a logarithmic axis, a curve shows only its points above zero on that
 axis, with no line across the points that it cannot show.
 
+.. _plot-polar-curves:
+
+Polar Curves
+~~~~~~~~~~~~
+
+A polar curve gives the distance ``r`` of its points from the origin as an
+expression in the angle ``θ``. Write ``r =`` and the expression, and add the
+interval of ``θ`` after a ``;`` if you like:
+
+* ``r = 2`` draws a circle of radius 2 around the origin.
+* ``r = 2*cos(θ)`` draws a circle of radius 1 through the origin, around
+  ``(1; 0)``.
+* ``r = sin(3*θ)`` draws a rose of three petals, and ``r = sin(2*θ)`` one of
+  four.
+* ``r = 1 + cos(θ)`` draws a cardioid, and ``r = 1 + 2*cos(θ)`` a limaçon
+  with an inner loop.
+* ``r = θ; 0 <= θ <= 6*pi`` draws a spiral of three turns, and
+  ``r = exp(0.1*θ); -4*pi <= θ <= 4*pi`` a logarithmic spiral.
+
+The point of the curve at ``θ`` is ``(r cos(θ); r sin(θ))``. An angle of 0
+points along the positive X axis, and larger angles turn counterclockwise.
+The angle follows the angle unit, both in the expression for ``r`` and in
+where the point lies. A negative ``r`` puts the point on the other side of
+the origin, so ``r = -2`` draws the same circle as ``r = 2``, and ``r = θ;
+-2*pi <= θ <= 2*pi`` draws a spiral on both sides. Where ``r`` is 0, the
+curve passes through the origin without a break, and ``r = 0`` draws a single
+point there.
+
+``θ`` and ``theta`` are the same angle, and both can appear in one curve. With
+automatic input adjustments on, a typed ``theta`` becomes ``θ`` when you type
+the next character. Pasted text and saved expressions keep their spelling.
+Names that only contain ``theta``, such as ``theta1`` or ``mytheta``, stay as
+they are. Any expression that starts with ``r`` and ``=`` is a polar curve,
+including ``r = 2``, which does not use ``θ``. A polar curve can only take the
+form ``r = f(θ)``: other expressions with ``r`` or ``θ``, such as ``r < 2``,
+``r^2 = cos(2*θ)`` or ``θ = pi/4``, are not polar curves, and Plots explains
+how to write one.
+
+The interval works as for a parametric curve, with ``θ`` in place of ``t``:
+``θ`` alone between two bounds, as in ``0 <= θ <= 4*pi``, ``0 ≤ θ ≤ 4π``,
+``0 < θ <= pi`` or ``4*pi >= θ >= 0``. The bounds can use constants and global
+variables, but not ``θ``, and must be finite real numbers without units, with
+the lower bound first. Equal bounds draw a single point when both signs are
+``<=``, and nothing when either sign is ``<``. Intervals can cover negative
+angles and many turns, as in ``0 <= θ <= 20*pi``. Without an interval, ``θ``
+runs over one full turn of the angle unit: ``0 ≤ θ ≤ 2π`` in radians,
+``0 ≤ θ ≤ 360`` in degrees, ``0 ≤ θ ≤ 400`` in gradians, and ``0 ≤ θ ≤ 1`` in
+turns. So ``r = cos(3*θ)`` draws the same rose in every angle unit, and it
+follows a change of the angle unit. The tooltip of the field shows the
+interval. Bounds you write keep their values in every angle unit, so
+``0 <= θ <= 90`` is a quarter turn in degrees but about 14 turns in radians.
+
+``θ`` belongs to the curve. It hides global variables named ``θ`` or
+``theta`` and never changes them, and other global variables keep working.
+When one of them changes, the curve follows. ``r`` is the radius that the
+curve gives, not a variable. A polar curve cannot use ``r`` after its ``=``,
+not even a global variable named ``r``, so give such a variable another name
+to use it in a polar curve. Other kinds of expressions can still use it.
+``x`` and ``y`` are the coordinates of the curve, so a polar curve cannot use
+them either.
+
+Polar curves share the Cartesian chart with the other expressions: its axes,
+grid, :guilabel:`1:1` setting and view. A polar curve never turns on
+:guilabel:`1:1` or changes the grid, so a circle looks round only when
+:guilabel:`1:1` is on. Plots samples a polar curve over its interval of
+``θ`` exactly as it samples a parametric curve, with the same limits and
+safeguards (see :ref:`plot-parametric-curves`). Each sample computes ``r``
+once. No line joins points across angles without a point, as for
+``r = sqrt(cos(θ))``, across a pole, as for ``r = 1/θ`` at ``θ = 0`` or
+``r = tan(θ)``, or across a jump, as for ``r = floor(θ)``. Very fast curves,
+such as ``r = sin(4096*θ)``, and curves that oscillate without end, such as
+``r = sin(1/θ); 0 < θ <= 1``, can need more samples than one pass allows.
+Plots then leaves out the parts it could not follow, and says below the
+expression rows that sampling reached its limit and that some details may be
+missing.
+
+:guilabel:`Show Direction Arrows` points the way ``θ`` grows, also where ``r``
+is negative. :guilabel:`Show Start Point` and :guilabel:`Show End Point` mark
+the ends of the interval, as for a parametric curve: a filled dot for ``<=``,
+an open circle for ``<``, and no mark where the curve has no point, as at
+the start of ``r = 1/θ; 0 < θ <= 8*pi``, which runs off past the edge of the
+chart. On a logarithmic axis, a polar curve shows only its points above zero
+on that axis. The scale applies to ``x`` and ``y``, never to ``r`` or ``θ``.
+
 .. _plot-fit-curves:
 
 Fit Curves
@@ -634,7 +722,10 @@ current scales and can expand the view to match :guilabel:`1:1`.
 * For a parametric curve, Plots samples its whole interval of ``t`` and fits
   both axes to the points it finds, including the turns of each coordinate
   between samples. Near a pole, it leaves the extreme values outside the view,
-  as for a function.
+  as for a function. A polar curve fits the same way, over its interval of
+  ``θ``. The view fits the points of the curve, not its radius or its angles,
+  so ``r = 2`` fits from −2 to 2 on both axes, and an interval of several
+  turns fits the points of all of them.
 * For equations and inequalities, Plots checks several ranges, including
   beyond the current view. It fits the closed curves and regions it finds,
   including separate parts. If a curve keeps going, the view shows a

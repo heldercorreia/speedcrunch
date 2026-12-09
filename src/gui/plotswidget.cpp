@@ -14,6 +14,7 @@
 #include "gui/plotaxis.h"
 #include "gui/plotequation.h"
 #include "gui/plotfit.h"
+#include "gui/plotpolar.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
 
@@ -180,9 +181,10 @@ class PlotExpressionEdit : public ThemedLineEdit {
     static constexpr int FunctionColumn = 1;
 
 public:
-    // Tells whether the text at a cursor position belongs to a parametric
-    // curve, where t is a name to complete too.
-    using CurveContext = std::function<bool(const QString& text, int position)>;
+    // What the text at a cursor position belongs to: a parametric curve,
+    // where t is a name to complete too, or a polar curve, where θ is.
+    enum class Curve { None, Parametric, Polar };
+    using CurveContext = std::function<Curve(const QString& text, int position)>;
     void setCurveContext(CurveContext context) { m_curveContext = std::move(context); }
 
     explicit PlotExpressionEdit(QWidget* parent)
@@ -266,6 +268,8 @@ protected:
         if (!(event->modifiers() & modifiers)) {
             const QString input = event->key() == Qt::Key_Dead_Circumflex
                 ? QString(MathDsl::PowOp) : event->text();
+            if (!input.isEmpty() && input.at(0).isPrint())
+                finishParameterName(input);
             if (!input.isEmpty() && handlePowerInput(input, std::exchange(m_deadCaret, false))) {
                 event->accept();
                 return;
@@ -287,6 +291,11 @@ protected:
 
     void inputMethodEvent(QInputMethodEvent* event) override
     {
+        // A finished commit that goes on past theta, never while composing.
+        if (event->preeditString().isEmpty() && event->replacementLength() == 0 && event->replacementStart() == 0
+            && !event->commitString().isEmpty()) {
+            finishParameterName(event->commitString());
+        }
         if (adjustInputAt(cursorPosition()) && !hasSelectedText() && event->replacementLength() == 0) {
             if (event->commitString().isEmpty()
                 && EditorUtils::textContainsOnlyCaretOperators(event->preeditString())) {
@@ -366,11 +375,28 @@ private:
             if (match != Match::None)
                 ranked.append({match, name});
         }
-        if (m_curveContext && m_curveContext(source, position)) {
+        const Curve curve = m_curveContext ? m_curveContext(source, position) : Curve::None;
+        if (curve == Curve::Parametric) {
             const QString& parameter = PlotParametric::parameterName();
             const Match match = CompletionMatching::rank(parameter, fragment);
             if (match != Match::None)
                 ranked.append({match, parameter});
+        } else if (curve == Curve::Polar) {
+            // θ matches the start of theta too, and shows as θ where typing
+            // turns theta into θ.
+            const Match ascii = CompletionMatching::rank(PlotPolar::asciiParameterName(), fragment);
+            const Match match = qMin(CompletionMatching::rank(PlotPolar::parameterName(), fragment),
+                                     ascii <= Match::PrefixIgnoringCase ? ascii : Match::None);
+            if (match != Match::None) {
+                ranked.append({match, adjustInputAt(position) ? PlotPolar::parameterName()
+                                                              : PlotPolar::asciiParameterName()});
+            }
+        }
+        // r starts a polar curve.
+        if (QStringView(source).left(start).trimmed().isEmpty()) {
+            const Match match = CompletionMatching::rank(PlotPolar::radiusName(), fragment);
+            if (match != Match::None)
+                ranked.append({match, PlotPolar::radiusName()});
         }
         std::sort(ranked.begin(), ranked.end());
         if (ranked.isEmpty()) {
@@ -397,9 +423,13 @@ private:
             marker->setFont(markerFont);
             marker->setTextAlignment(Qt::AlignCenter);
             const Function* function = FunctionRepo::instance()->find(entry.second);
-            const QString description = parameter
-                ? QCoreApplication::translate("PlotsWidget", "Parameter of the curve")
-                : function ? function->name() : QString();
+            const QString description = entry.second == PlotPolar::radiusName()
+                ? QCoreApplication::translate("PlotsWidget", "Radius of a polar curve")
+                : PlotPolar::isParameterName(entry.second)
+                ? QCoreApplication::translate("PlotsWidget", "Angle of the polar curve")
+                : parameter ? QCoreApplication::translate("PlotsWidget", "Parameter of the curve")
+                : function  ? function->name()
+                            : QString();
             m_completionModel->appendRow({marker, new QStandardItem(entry.second), new QStandardItem(description)});
         }
         int width = 1;
@@ -415,7 +445,38 @@ private:
         popup->setUpdatesEnabled(true);
     }
 
-    static bool isParameter(const QString& name) { return name == PlotParametric::parameterName(); }
+    // The names of curves, which take no parentheses.
+    static bool isParameter(const QString& name)
+    {
+        return name == PlotParametric::parameterName() || PlotPolar::isParameterName(name)
+            || name == PlotPolar::radiusName();
+    }
+
+    // Turns a whole theta just before the input into θ, as the input goes on
+    // past the name, in a polar curve. A selection that the input replaces
+    // keeps its place in the text.
+    void finishParameterName(const QString& input)
+    {
+        if (input.isEmpty() || Evaluator::isIdentifierContinueChar(input.at(0)))
+            return;
+        const bool selected = hasSelectedText();
+        const int selectionFrom = selected ? selectionStart() : cursorPosition();
+        if (!adjustInputAt(selectionFrom))
+            return;
+        const std::optional<EditorUtils::TextEdit> edit = PlotPolar::parameterNameEdit(text(), selectionFrom);
+        if (!edit)
+            return;
+        const int selectionLength = selected ? int(selectedText().size()) : 0;
+        const bool backward = selected && cursorPosition() == selectionFrom;
+        applyPowerEdit(*edit);
+        if (!selected)
+            return;
+        const int from = selectionFrom + int(edit->text.size()) - (edit->end - edit->start);
+        if (backward)
+            setSelection(from + selectionLength, -selectionLength);
+        else
+            setSelection(from, selectionLength);
+    }
 
     void insertCompletion(const QString& name)
     {
@@ -1047,7 +1108,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         action->setData(width);
         widths->addAction(action);
     }
-    // Only parametric curves show these.
+    // Only parametric and polar curves show these.
     auto* curveSeparator = menu->addSeparator();
     curveSeparator->setObjectName(QStringLiteral("plotCurveOptionsSeparator"));
     auto* arrows = menu->addAction(QString());
@@ -1065,7 +1126,12 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
     expression->setText(text);
-    expression->setCurveContext([this](const QString& source, int position) { return isParametric(source, position); });
+    expression->setCurveContext([this](const QString& source, int position) {
+        using Curve = PlotExpressionEdit::Curve;
+        return isParametric(source, position) ? Curve::Parametric
+            : isPolar(source, position)       ? Curve::Polar
+                                              : Curve::None;
+    });
     auto* remove = new PlotRowButton(widget);
     remove->setAutoRaise(true);
     remove->setText(QStringLiteral("×"));
@@ -1129,7 +1195,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         for (QAction* action : widths->actions())
             action->setChecked(action->data().toDouble() == row->lineWidth);
         // A curve fills no region, and only a curve has a direction and ends.
-        const bool curve = isParametric(row->expression->text());
+        const bool curve = isParametric(row->expression->text()) || isPolar(row->expression->text());
         opacityMenu->menuAction()->setVisible(!curve);
         for (QAction* action : {curveSeparator, arrows, startPoint, endPoint})
             action->setVisible(curve);
@@ -1436,6 +1502,13 @@ bool PlotsWidget::isParametric(const QString& text, int position) const
     return depth > 0;
 }
 
+bool PlotsWidget::isPolar(const QString& text, int position) const
+{
+    // Before position, the text is a polar curve once it has r =.
+    const QString source = position < 0 ? text : text.left(position);
+    return PlotPolar::startsCurve(source.section(MathDsl::CommentSep, 0, 0));
+}
+
 bool PlotsWidget::drawsSomething(const Row& row)
 {
     return !row.samples.isEmpty() || !row.dashedSamples.isEmpty() || !row.areas.isEmpty() || !row.polygons.isEmpty();
@@ -1454,7 +1527,8 @@ void PlotsWidget::configureRow(Row& row)
     row.swatch->setToolTip(tr("Choose the appearance of this curve"));
     row.expression->setAccessibleName(tr("Expression %1").arg(number));
     row.expression->setPlaceholderText(
-        tr("Enter an expression in x, an equation or inequality in x and y, or a curve such as (cos(t); sin(t))"));
+        tr("Enter an expression in x, an equation or inequality in x and y, or a curve such as (cos(t); sin(t)) "
+           "or r = sin(3θ)"));
     row.remove->setAccessibleName(tr("Remove expression %1").arg(number));
     row.remove->setToolTip(tr("Remove expression"));
     if (QMenu* menu = row.swatch->menu()) {
@@ -1861,6 +1935,7 @@ bool PlotsWidget::beginSampling(Row& row)
     // The rough pass only previews curves that show nothing yet. Errors and
     // the other curves wait for the full pass.
     m_parametricRow = false;
+    m_polarRow = false;
     const auto skip = [this, &row](const QString& error = QString()) {
         if (!error.isEmpty() && row.fitEligible != false) {
             row.fitEligible = false;
@@ -1879,8 +1954,9 @@ bool PlotsWidget::beginSampling(Row& row)
         return skip();
 
     const PlotEquation equation = PlotEquation::parse(text, *m_evaluator);
-    const bool parametric = equation.kind == PlotEquation::Kind::Parametric;
-    if (!parametric)
+    const bool curve = equation.curve();
+    const bool polar = equation.kind == PlotEquation::Kind::Polar;
+    if (!curve)
         setRowDomainHint(row, {});
     switch (equation.error) {
     case PlotEquation::Error::ChainedEquation:
@@ -1915,42 +1991,68 @@ bool PlotsWidget::beginSampling(Row& row)
     // area as the region of an inequality would.
     m_logicRow = m_implicitRow && (equation.hasLogic() || (!equation.chain() && !equation.inequality()));
     m_chainRow = m_implicitRow && !m_logicRow && equation.chain();
-    // Outside a curve, t is no name of its own. Point to the curves where
-    // a name t would otherwise be unknown or read as tonnes.
-    const auto usesParameter = [this](const QString& part) {
-        const Tokens tokens = m_evaluator->scan(part.section(MathDsl::CommentSep, 0, 0));
-        return std::any_of(tokens.cbegin(), tokens.cend(), [](const Token& token) {
-            return (token.isIdentifier() || token.isBareUnitIdentifier())
-                && token.text() == PlotParametric::parameterName();
+    // A curve gets its full pass at once. Its grid of its parameter is the
+    // same in every view, so a rough grid would only add values to compute.
+    if (curve && m_roughPhase)
+        return skip();
+    const PlotParametric& parametric = equation.parametric;
+    if (curve && parametric.error != PlotParametric::Error::None) {
+        setRowDomainHint(row, {});
+        return skip(parametricError(parametric));
+    }
+    // The texts that name variables.
+    const QStringList parts = curve ? parametric.expressions() + QStringList{parametric.lower, parametric.upper}
+        : m_implicitRow             ? equation.operands
+                                    : QStringList{equation.function};
+    const auto uses = [this, &parts](const QString& name) {
+        return std::any_of(parts.cbegin(), parts.cend(), [&](const QString& part) {
+            const Tokens tokens = m_evaluator->scan(part.section(MathDsl::CommentSep, 0, 0));
+            return std::any_of(tokens.cbegin(), tokens.cend(), [&](const Token& token) {
+                return (token.isIdentifier() || token.isBareUnitIdentifier()) && token.text() == name;
+            });
         });
     };
-    if (!parametric && !m_evaluator->hasVariable(PlotParametric::parameterName())) {
-        const QStringList parts = m_implicitRow ? equation.operands : QStringList{equation.function};
-        if (std::any_of(parts.cbegin(), parts.cend(), usesParameter))
-            return skip(tr("Use t only in a curve, such as (cos(t); sin(t)), or define a global variable t."));
-    }
-    if (parametric) {
-        // A curve gets its full pass at once. Its grid of t is the same in
-        // every view, so a rough grid would only add values to compute.
-        if (m_roughPhase)
-            return skip();
-        const PlotParametric& curve = equation.parametric;
-        if (curve.error != PlotParametric::Error::None) {
-            setRowDomainHint(row, {});
-            return skip(parametricError(curve));
+    const auto local = [this, &uses](const QString& name) { return !m_evaluator->hasVariable(name) && uses(name); };
+    // Outside a pair, t is no name of its own. Point to the curves where a
+    // name t would otherwise be unknown or read as tonnes.
+    if (equation.kind != PlotEquation::Kind::Parametric && local(PlotParametric::parameterName()))
+        return skip(tr("Use t only in a curve, such as (cos(t); sin(t)), or define a global variable t."));
+    // Outside a polar curve, neither are r, θ and theta, so that forms that
+    // are no polar curve, such as r < 2, r^2 = θ or θ = 1, say what is.
+    if (!polar) {
+        if (local(PlotPolar::radiusName())) {
+            return skip(tr("Use r only alone before = in a polar curve, such as r = 1 + cos(θ), or define a "
+                           "global variable r."));
         }
+        for (const QString* name : {&PlotPolar::parameterName(), &PlotPolar::asciiParameterName()}) {
+            if (local(*name)) {
+                //: %1 is θ or theta, which name the same angle.
+                return skip(tr("Use %1 only in a polar curve, such as r = sin(3θ), or define a global variable %1.")
+                                .arg(*name));
+            }
+        }
+    }
+    m_polarRow = polar;
+    if (curve) {
         restoreGlobalY();
         const char angle = m_evaluationState->context.angle;
-        const PlotParametric::DomainResult domain = curve.domain(*m_evaluator, angle);
-        setRowDomainHint(row, curve.explicitDomain ? QString()
-                              //: %1 is an interval such as 0 ≤ t ≤ 2π.
-                              : tr("Without an interval of its own, t runs over %1, one full turn of the angle unit.")
-                                    .arg(PlotParametric::fullTurnText(angle)));
+        const PlotParametric::DomainResult domain = parametric.domain(*m_evaluator, angle);
+        if (parametric.explicitDomain) {
+            setRowDomainHint(row, {});
+        } else if (polar) {
+            //: %1 is an interval such as 0 ≤ θ ≤ 2π.
+            setRowDomainHint(row, tr("Without an interval of its own, θ runs over %1, one full turn of the angle unit.")
+                                      .arg(PlotParametric::fullTurnText(angle, parametric.parameter())));
+        } else {
+            //: %1 is an interval such as 0 ≤ t ≤ 2π.
+            setRowDomainHint(row, tr("Without an interval of its own, t runs over %1, one full turn of the angle unit.")
+                                      .arg(PlotParametric::fullTurnText(angle)));
+        }
         if (domain.error != PlotParametric::DomainError::None)
-            return skip(domainError(domain));
+            return skip(domainError(domain, polar));
         if (!m_parametricCurve)
             m_parametricCurve = std::make_unique<PlotParametricCurve>(allowedPlotFunctions());
-        m_parametricCurve->setUp(curve, *m_evaluator);
+        m_parametricCurve->setUp(parametric, *m_evaluator, angle);
         m_parametricSampler.start(view, domain.domain);
         m_parametricRow = true;
         m_curveProgress = row.curveScale.isEmpty();
@@ -2199,8 +2301,9 @@ std::optional<QPointF> PlotsWidget::parametricSampleAt(double t)
     // A name that does not exist, or a coordinate with a unit, is wrong for
     // every t, so the pass stops at once.
     if (value.invalidExpression && m_nameError.isEmpty()) {
-        m_nameError = value.error.isEmpty() ? tr("Enter coordinates that are numbers without units.")
-                                            : QTextDocumentFragment::fromHtml(value.error).toPlainText();
+        m_nameError = !value.error.isEmpty() ? QTextDocumentFragment::fromHtml(value.error).toPlainText()
+            : m_polarRow                     ? tr("Enter a radius that is a number without a unit.")
+                                             : tr("Enter coordinates that are numbers without units.");
     }
     const double x = transformedCoordinate(m_samplingScales.x, value.x, value.xBelowDoubleRange);
     const double y = transformedCoordinate(m_samplingScales.y, value.y, value.yBelowDoubleRange);
@@ -2216,6 +2319,30 @@ std::optional<QPointF> PlotsWidget::parametricSampleAt(double t)
 QString PlotsWidget::parametricError(const PlotParametric& curve) const
 {
     using Error = PlotParametric::Error;
+    if (curve.form == PlotParametric::Form::Polar) {
+        switch (curve.error) {
+        case Error::MissingRadius:
+            return tr("Enter an expression in θ after r =, such as r = 1 + cos(θ).");
+        case Error::RelationInRadius:
+            return tr("The radius cannot compare values. Use <, ≤, > and ≥ only in the interval for θ, after a ;, "
+                      "as in r = θ; 0 ≤ θ ≤ 4π.");
+        case Error::UsesRadius:
+            return tr("A polar curve cannot use r after its =, as r is the radius that it gives. Give a variable "
+                      "another name to use it here.");
+        case Error::MissingDomain:
+            return tr("Enter an interval for θ after the ;, such as 0 ≤ θ ≤ π, or remove the ;.");
+        case Error::DomainFormat:
+            return tr("Enter the interval for θ as a ≤ θ ≤ b, with < or ≤ on each side, such as 0 ≤ θ ≤ π.");
+        case Error::DomainDirection:
+            return tr("Point both signs of the interval for θ the same way, as in 0 ≤ θ < π or π > θ ≥ 0.");
+        case Error::BoundUsesParameter:
+            return tr("The bounds of the interval for θ cannot use θ.");
+        case Error::UsesCoordinateName:
+            return tr("Use θ, not x or y, in a polar curve. Its radius and angle give x and y.");
+        default:
+            return {};
+        }
+    }
     switch (curve.error) {
     case Error::UnclosedPair:
         return tr("Close the pair of coordinates with ).");
@@ -2239,27 +2366,34 @@ QString PlotsWidget::parametricError(const PlotParametric& curve) const
         return tr("The bounds of the interval for t cannot use t.");
     case Error::UsesCoordinateName:
         return tr("Use t, not x or y, in a curve. Its pair of coordinates gives x and y.");
-    case Error::None:
-        break;
+    default:
+        return {};
     }
-    return {};
 }
 
-QString PlotsWidget::domainError(const PlotParametric::DomainResult& domain) const
+QString PlotsWidget::domainError(const PlotParametric::DomainResult& domain, bool polar) const
 {
     using DomainError = PlotParametric::DomainError;
     switch (domain.error) {
     case DomainError::Calculation:
-        if (domain.message.isEmpty())
-            return tr("A bound of the interval for t takes too long to calculate.");
+        if (domain.message.isEmpty()) {
+            return polar ? tr("A bound of the interval for θ takes too long to calculate.")
+                         : tr("A bound of the interval for t takes too long to calculate.");
+        }
         //: %1 is the error of the calculation.
-        return tr("A bound of the interval for t has no value: %1").arg(domain.message);
+        return (polar ? tr("A bound of the interval for θ has no value: %1")
+                      //: %1 is the error of the calculation.
+                      : tr("A bound of the interval for t has no value: %1"))
+            .arg(domain.message);
     case DomainError::NotFinite:
-        return tr("The bounds of the interval for t must be finite real numbers without units.");
+        return polar ? tr("The bounds of the interval for θ must be finite real numbers without units.")
+                     : tr("The bounds of the interval for t must be finite real numbers without units.");
     case DomainError::Reversed:
-        return tr("The lower bound of t must not be greater than the upper bound.");
+        return polar ? tr("The lower bound of θ must not be greater than the upper bound.")
+                     : tr("The lower bound of t must not be greater than the upper bound.");
     case DomainError::Empty:
-        return tr("The interval for t is empty. Use ≤ on both sides to plot a single point.");
+        return polar ? tr("The interval for θ is empty. Use ≤ on both sides to plot a single point.")
+                     : tr("The interval for t is empty. Use ≤ on both sides to plot a single point.");
     case DomainError::None:
         break;
     }
@@ -2467,8 +2601,9 @@ void PlotsWidget::showParametricCurve(Row& row)
 void PlotsWidget::finishParametricSampling(Row& row)
 {
     if (!m_hasValue) {
-        finishSampling(row, m_sampleError.isEmpty() ? tr("This curve has no finite real points for t in its interval.")
-                                                    : m_sampleError);
+        finishSampling(row, !m_sampleError.isEmpty() ? m_sampleError
+                           : m_polarRow ? tr("This curve has no finite real points for θ in its interval.")
+                                        : tr("This curve has no finite real points for t in its interval."));
     } else if (!m_hasShownValue) {
         const bool logX = m_samplingScales.x == PlotScale::Log10;
         const bool logY = m_samplingScales.y == PlotScale::Log10;

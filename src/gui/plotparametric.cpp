@@ -8,6 +8,7 @@
 #include "core/mathdsl.h"
 #include "core/unicodechars.h"
 #include "gui/plotequation.h"
+#include "gui/plotpolar.h"
 #include "gui/plotsampler.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
@@ -40,24 +41,24 @@ const QString& yName()
     return name;
 }
 
-// A name as the evaluator reads it, also written with @ or where a unit of
-// the same name could be meant, as t for tonne.
-bool isName(const Token& token, const QString& name)
+// A name as the evaluator reads it, without the @ of an explicit variable.
+QString nameOf(const Token& token)
 {
-    return (token.isIdentifier() || token.isExplicitVariable() || token.isBareUnitIdentifier())
-        && token.text() == name;
+    const QString text = token.text();
+    return token.isExplicitVariable() && text.startsWith(MathDsl::VariablePrefix) ? text.mid(1) : text;
 }
 
-bool usesName(const QString& expression, const QString& name, const Evaluator& evaluator)
+// Whether a token is a name, also written with @ or where a unit of the same
+// name could be meant, as t for tonne.
+bool isNameToken(const Token& token)
 {
-    const Tokens tokens = evaluator.scan(expression);
-    return std::any_of(tokens.cbegin(), tokens.cend(), [&](const Token& token) { return isName(token, name); });
+    return token.isIdentifier() || token.isExplicitVariable() || token.isBareUnitIdentifier();
 }
 
-bool isParameter(const QString& expression, const Evaluator& evaluator)
+bool isParameter(const QString& expression, const PlotParametric& curve, const Evaluator& evaluator)
 {
     const Tokens tokens = evaluator.scan(expression);
-    return tokens.size() == 1 && isName(tokens.first(), PlotParametric::parameterName());
+    return tokens.size() == 1 && isNameToken(tokens.first()) && curve.isParameterName(nameOf(tokens.first()));
 }
 
 // Where the character of a token of one character lies. A token starts with
@@ -74,19 +75,27 @@ Quantity parameterValue(double t)
     return Quantity(HNumber(QByteArray::number(t, 'g', 17).constData()));
 }
 
-// Writes each t as @t, the explicit variable, so that 2t is twice the
-// parameter, never two tonnes, and needs no choice between the two.
-QString withExplicitParameter(const QString& expression, const Evaluator& evaluator)
+// Writes each name of the parameter as @ and its main name, the explicit
+// variable, so that 2t is twice the parameter, never two tonnes, and needs no
+// choice between the two, and theta is θ, so that one variable holds the
+// angle of a polar curve.
+QString withExplicitParameter(const QString& expression, const PlotParametric& curve, const Evaluator& evaluator)
 {
-    const QString& name = PlotParametric::parameterName();
+    const QString& main = curve.parameter();
     QString result = expression;
     const Tokens tokens = evaluator.scan(expression);
     for (qsizetype k = tokens.size() - 1; k >= 0; --k) {
         const Token& token = tokens.at(k);
-        if (!(token.isIdentifier() || token.isBareUnitIdentifier()) || token.text() != name)
+        if (!isNameToken(token) || token.isUnitVariableFactor())
+            continue;
+        const QString name = nameOf(token);
+        if (!curve.isParameterName(name) || (token.isExplicitVariable() && name == main))
             continue;
         const qsizetype at = qsizetype(token.pos()) + token.size() - name.size();
-        if (at >= 0 && QStringView(result).sliced(at, name.size()) == name)
+        if (at < 0 || QStringView(result).sliced(at, name.size()) != name)
+            continue;
+        result.replace(at, name.size(), main);
+        if (!token.isExplicitVariable())
             result.insert(at, MathDsl::VariablePrefix);
     }
     return result;
@@ -99,15 +108,45 @@ PlotParametric failed(Error error)
     return curve;
 }
 
-// Reads the interval after the pair. PlotEquation finds its relations, as for
-// an inequality chain.
-void parseDomain(const QString& text, const Evaluator& evaluator, PlotParametric& curve)
+}
+
+const QString& PlotParametric::parameterName()
+{
+    static const QString name = QStringLiteral("t");
+    return name;
+}
+
+const QString& PlotParametric::parameter() const
+{
+    return form == Form::Polar ? PlotPolar::parameterName() : parameterName();
+}
+
+bool PlotParametric::isParameterName(const QString& name) const
+{
+    return form == Form::Polar ? PlotPolar::isParameterName(name) : name == parameterName();
+}
+
+QStringList PlotParametric::expressions() const
+{
+    return form == Form::Polar ? QStringList{radius} : QStringList{x, y};
+}
+
+bool PlotParametric::usesName(const QString& expression, const QString& name, const Evaluator& evaluator)
+{
+    const Tokens tokens = evaluator.scan(expression);
+    return std::any_of(tokens.cbegin(), tokens.cend(),
+                       [&](const Token& token) { return isNameToken(token) && nameOf(token) == name; });
+}
+
+// PlotEquation finds the relations of the interval, as for an inequality
+// chain.
+void PlotParametric::parseDomain(const QString& text, const Evaluator& evaluator, PlotParametric& curve)
 {
     using Relation = PlotEquation::Relation;
     const PlotEquation chain = PlotEquation::parse(text, evaluator);
     if (chain.kind != PlotEquation::Kind::Implicit || chain.error != PlotEquation::Error::None || chain.hasLogic()
         || chain.relations.size() != 2 || chain.operands.size() != 3
-        || chain.relations.contains(Relation::Equal) || !isParameter(chain.operands.at(1), evaluator)) {
+        || chain.relations.contains(Relation::Equal) || !isParameter(chain.operands.at(1), curve, evaluator)) {
         curve.error = Error::DomainFormat;
         return;
     }
@@ -124,10 +163,15 @@ void parseDomain(const QString& text, const Evaluator& evaluator, PlotParametric
     curve.upper = chain.operands.at(reversed ? 0 : 2);
     curve.lowerIncluded = !PlotEquation::strict(reversed ? second : first);
     curve.upperIncluded = !PlotEquation::strict(reversed ? first : second);
+    const QStringList parameterNames = curve.form == Form::Polar
+        ? QStringList{PlotPolar::parameterName(), PlotPolar::asciiParameterName()}
+        : QStringList{parameterName()};
     for (const QString* bound : {&curve.lower, &curve.upper}) {
-        if (usesName(*bound, PlotParametric::parameterName(), evaluator)) {
-            curve.error = Error::BoundUsesParameter;
-            return;
+        for (const QString& name : parameterNames) {
+            if (usesName(*bound, name, evaluator)) {
+                curve.error = Error::BoundUsesParameter;
+                return;
+            }
         }
     }
     for (const QString* bound : {&curve.lower, &curve.upper}) {
@@ -136,14 +180,6 @@ void parseDomain(const QString& text, const Evaluator& evaluator, PlotParametric
             return;
         }
     }
-}
-
-}
-
-const QString& PlotParametric::parameterName()
-{
-    static const QString name = QStringLiteral("t");
-    return name;
 }
 
 std::optional<PlotParametric> PlotParametric::parse(const QString& source, const Evaluator& evaluator)
@@ -266,7 +302,7 @@ PlotParametric::Domain PlotParametric::fullTurn(char angleUnit)
     }
 }
 
-QString PlotParametric::fullTurnText(char angleUnit)
+QString PlotParametric::fullTurnText(char angleUnit, const QString& parameter)
 {
     QString upper;
     switch (angleUnit) {
@@ -285,7 +321,7 @@ QString PlotParametric::fullTurnText(char angleUnit)
         break;
     }
     const QString lessOrEqual = QStringLiteral(" ") + MathDsl::LessOrEqualOp + QStringLiteral(" ");
-    return QStringLiteral("0") + lessOrEqual + parameterName() + lessOrEqual + upper;
+    return QStringLiteral("0") + lessOrEqual + parameter + lessOrEqual + upper;
 }
 
 PlotParametric::DomainResult PlotParametric::domain(Evaluator& evaluator, char angleUnit) const
@@ -330,26 +366,48 @@ PlotParametricCurve::PlotParametricCurve(const QStringList& allowedFunctions)
 
 PlotParametricCurve::~PlotParametricCurve() = default;
 
-void PlotParametricCurve::setUp(const PlotParametric& curve, const Evaluator& evaluator)
+void PlotParametricCurve::setUp(const PlotParametric& curve, const Evaluator& evaluator, char angleUnit)
 {
-    const QString* coordinates[] = {&curve.x, &curve.y};
-    for (size_t k = 0; k < m_evaluators.size(); ++k) {
+    m_form = curve.form;
+    m_angleUnit = angleUnit;
+    const QStringList expressions = curve.expressions();
+    for (qsizetype k = 0; k < expressions.size(); ++k) {
         if (!m_evaluators[k])
             m_evaluators[k] = std::make_unique<Evaluator>(m_allowedFunctions);
-        Evaluator& coordinate = *m_evaluators[k];
-        coordinate.copySymbolContextFrom(evaluator);
-        coordinate.setVariable(PlotParametric::parameterName(), Quantity(0), Variable::BuiltIn);
-        coordinate.setExpression(coordinate.autoFix(withExplicitParameter(*coordinates[k], coordinate),
+        Evaluator& expression = *m_evaluators[k];
+        expression.copySymbolContextFrom(evaluator);
+        expression.setVariable(curve.parameter(), Quantity(0), Variable::BuiltIn);
+        expression.setExpression(expression.autoFix(withExplicitParameter(expressions.at(k), curve, expression),
                                                     Evaluator::ImplicitFunctionArgument::Disabled));
     }
 }
 
+namespace {
+
+// Whether a value is a real number without a unit above zero, too small
+// for a double.
+bool belowDoubleRange(const Quantity& value, double number)
+{
+    return number == 0 && !std::signbit(number) && !value.isCollection() && value.isDimensionless() && value.isReal()
+        && value.numericValue().real.isPositive();
+}
+
+bool invalidValue(const Evaluator& evaluator, const QString& error, const Quantity& value)
+{
+    return PlotEquation::invalidEvaluation(evaluator, error) || value.isCollection()
+        || (error.isEmpty() && !value.isNan() && !value.isDimensionless());
+}
+
+}
+
 std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double t, QDeadlineTimer deadline)
 {
+    if (m_form == PlotParametric::Form::Polar)
+        return evaluatePolar(t, deadline);
     Sample sample{undefined, undefined};
     const Quantity parameter = parameterValue(t);
     double* values[] = {&sample.x, &sample.y};
-    bool* belowDoubleRange[] = {&sample.xBelowDoubleRange, &sample.yBelowDoubleRange};
+    bool* belowRange[] = {&sample.xBelowDoubleRange, &sample.yBelowDoubleRange};
     for (size_t k = 0; k < m_evaluators.size(); ++k) {
         Evaluator& evaluator = *m_evaluators[k];
         evaluator.setVariable(PlotParametric::parameterName(), parameter, Variable::BuiltIn);
@@ -360,13 +418,49 @@ std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double 
         const QString error = evaluator.error();
         if (error.isEmpty()) {
             *values[k] = PlotSampler::valueOf(value);
-            *belowDoubleRange[k] = *values[k] == 0 && !std::signbit(*values[k]) && !value.isCollection()
-                && value.isDimensionless() && value.isReal() && value.numericValue().real.isPositive();
+            *belowRange[k] = belowDoubleRange(value, *values[k]);
         } else if (sample.error.isEmpty()) {
             sample.error = error;
         }
-        sample.invalidExpression = sample.invalidExpression || PlotEquation::invalidEvaluation(evaluator, error)
-            || value.isCollection() || (error.isEmpty() && !value.isNan() && !value.isDimensionless());
+        sample.invalidExpression = sample.invalidExpression || invalidValue(evaluator, error, value);
     }
+    return sample;
+}
+
+std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(double angle, QDeadlineTimer deadline)
+{
+    Sample sample{undefined, undefined};
+    // One value of the radius gives both coordinates.
+    Evaluator& evaluator = *m_evaluators[0];
+    evaluator.setVariable(PlotPolar::parameterName(), parameterValue(angle), Variable::BuiltIn);
+    evaluator.setTimeLimit(deadline);
+    const Quantity value = evaluator.evalNoAssign();
+    if (evaluator.stoppedForTimeLimit())
+        return std::nullopt;
+    const QString error = evaluator.error();
+    sample.invalidExpression = invalidValue(evaluator, error, value);
+    if (!error.isEmpty()) {
+        sample.error = error;
+        return sample;
+    }
+    const double radius = PlotSampler::valueOf(value);
+    if (std::isnan(radius))
+        return sample;
+    const auto [cosine, sine] = PlotPolar::cosSin(angle, m_angleUnit);
+    const QPointF point = PlotPolar::point(radius, cosine, sine);
+    sample.x = point.x();
+    sample.y = point.y();
+    // A coordinate that is zero here can still lie on one side of the axis,
+    // where the radius, or its product with the cosine or sine, is too small
+    // for a double.
+    const HNumber& exact = value.numericValue().real;
+    const int radiusSign = radius != 0 ? (radius > 0 ? 1 : -1)
+        : !value.isReal() || !value.isDimensionless() ? 0
+        : exact.isPositive()                           ? 1
+        : exact.isNegative()                           ? -1
+                                                       : 0;
+    const auto sign = [](double number) { return number > 0 ? 1 : number < 0 ? -1 : 0; };
+    sample.xBelowDoubleRange = sample.x == 0 && radiusSign * sign(cosine) > 0;
+    sample.yBelowDoubleRange = sample.y == 0 && radiusSign * sign(sine) > 0;
     return sample;
 }

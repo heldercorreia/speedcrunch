@@ -153,11 +153,14 @@ private:
     Row* rowFor(const QWidget* widget);
     void chooseColor(QWidget* widget);
     void setRowAppearance(QWidget* widget, const QColor& color, double fillOpacity, double lineWidth);
-    // The arrows and end markers of a parametric curve.
+    // The arrows and end markers of a parametric or polar curve.
     void setRowCurveOptions(QWidget* widget, bool directionArrows, bool startPoint, bool endPoint);
     // Whether the text is a parametric curve, or, before position, starts a
     // pair of coordinates that is still open.
     bool isParametric(const QString& text, int position = -1) const;
+    // Whether the text is a polar curve, or, before position, starts with
+    // r =.
+    bool isPolar(const QString& text, int position = -1) const;
     // Whether the row has anything to draw.
     static bool drawsSomething(const Row& row);
     void configureRow(Row& row);
@@ -189,7 +192,7 @@ private:
     // coordinate the axes cannot show.
     std::optional<QPointF> parametricSampleAt(double t);
     QString parametricError(const PlotParametric& curve) const;
-    QString domainError(const PlotParametric::DomainResult& domain) const;
+    QString domainError(const PlotParametric::DomainResult& domain, bool polar) const;
     void finishParametricSampling(Row& row);
 
     // The values of the comparisons of a chain.
@@ -286,8 +289,10 @@ private:
     // puts parentheses around them.
     bool m_logicRow = false;
     PlotLogicSampler m_logicSampler;
-    // The row being sampled is a parametric curve.
+    // The row being sampled is a parametric curve, or a polar one, which
+    // takes the same passes.
     bool m_parametricRow = false;
+    bool m_polarRow = false;
     // The curve being sampled had no lines for this view when its pass
     // started, so it shows the lines of the pass so far, every so often.
     bool m_curveProgress = false;

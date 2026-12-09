@@ -5,6 +5,7 @@
 
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
+#include "gui/plotpolar.h"
 
 #include <QVector>
 
@@ -409,6 +410,11 @@ PlotEquation PlotEquation::parse(const QString& text, const Evaluator& evaluator
     const QString source = text.section(MathDsl::CommentSep, 0, 0);
     if (std::optional<PlotParametric> curve = PlotParametric::parse(source, evaluator)) {
         equation.kind = Kind::Parametric;
+        equation.parametric = std::move(*curve);
+        return equation;
+    }
+    if (std::optional<PlotParametric> curve = PlotPolar::parse(source, evaluator)) {
+        equation.kind = Kind::Polar;
         equation.parametric = std::move(*curve);
         return equation;
     }

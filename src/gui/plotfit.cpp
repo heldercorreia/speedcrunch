@@ -431,7 +431,7 @@ void PlotFit::State::start(const QString& text)
         return;
     remaining = rowBudget;
     invalid = false;
-    if (equation.kind == PlotEquation::Kind::Parametric) {
+    if (equation.curve()) {
         startParametric();
         return;
     }
@@ -946,7 +946,7 @@ void PlotFit::State::startParametric()
     if (domain.error != PlotParametric::DomainError::None)
         return;
     curveDomain = domain.domain;
-    parametricCurve.setUp(curve, evaluator);
+    parametricCurve.setUp(curve, evaluator, angle);
     curvePoints.clear();
     probes.clear();
     const double first = curveDomain.first();
@@ -967,8 +967,8 @@ std::optional<QPointF> PlotFit::State::curveAt(double t, const Cache& cache)
         return *stored;
     if (remaining <= 0)
         return std::nullopt;
-    // Each sample evaluates both coordinates.
-    remaining -= 2;
+    // Each sample evaluates both coordinates, or the radius alone.
+    remaining -= parametricCurve.expressionCount();
     QPointF original;
     if (const auto cached = cache.parametric ? cache.parametric(t) : std::nullopt) {
         original = *cached;

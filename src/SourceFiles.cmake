@@ -102,6 +102,7 @@ set(speedcrunch_WIDGET_SOURCES
     gui/plotlogic.cpp
     gui/plotlogicsampler.cpp
     gui/plotparametric.cpp
+    gui/plotpolar.cpp
     gui/plotsampler.cpp
     gui/plotticks.cpp
     gui/resultdisplay.cpp

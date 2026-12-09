@@ -45,9 +45,11 @@ class Evaluator;
 //
 // A pair of coordinates in t, as in (cos(t); sin(t)); 0 <= t <= pi, is a
 // parametric curve instead (see PlotParametric), which has no relations of
-// its own.
+// its own. So is text that starts with r alone and =, as in r = sin(3*θ),
+// a polar curve (see PlotPolar), also where the radius does not use θ, as in
+// r = 2, a circle.
 struct PlotEquation {
-    enum class Kind { Function, Implicit, Parametric };
+    enum class Kind { Function, Implicit, Parametric, Polar };
     enum class Relation { Equal, Less, LessOrEqual, Greater, GreaterOrEqual };
     // ChainedEquation is an = with another relation, as in x = y = 1.
     // MissingCondition is and, or, xor or not without a condition where it
@@ -96,10 +98,13 @@ struct PlotEquation {
     // or, xor or not, or puts parentheses around one. Empty for a single
     // relation or chain, which holds where all of its comparisons hold.
     PlotLogic logic;
-    // The coordinates and the interval of a parametric curve.
+    // The coordinates and the interval of a parametric curve, or the radius
+    // and the interval of a polar curve.
     PlotParametric parametric;
 
     bool hasLogic() const { return !logic.isEmpty(); }
+    // A parametric or a polar curve, sampled over its parameter.
+    bool curve() const { return kind == Kind::Parametric || kind == Kind::Polar; }
     bool inequality() const { return relation != Relation::Equal; }
     bool chain() const { return relations.size() > 1; }
     bool strict() const { return strict(relation); }
@@ -117,9 +122,9 @@ struct PlotEquation {
     static PlotLogic::Relation logicRelation(Relation relation);
 
     // Splits the text at its relations, and at and, or, xor, not and the
-    // parentheses around conditions, or reads a parametric curve. A comment
-    // after the comment sign does not count. The evaluator finds the names in
-    // each side.
+    // parentheses around conditions, or reads a parametric or polar curve. A
+    // comment after the comment sign does not count. The evaluator finds the
+    // names in each side.
     static PlotEquation parse(const QString& text, const Evaluator& evaluator);
     // Whether evaluation failed for a reason independent of x and y.
     static bool invalidEvaluation(const Evaluator& evaluator, const QString& error);
