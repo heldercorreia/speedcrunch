@@ -69,9 +69,20 @@ bool oppositeSigns(double a, double b)
 
 }
 
-double PlotSampler::gridStepFor(double span, int intervals)
+double PlotSampler::gridStepFor(double span, int intervals, double minimumStep)
 {
-    return std::exp2(std::floor(std::log2(span / intervals) + 1e-10));
+    const double target = span / intervals;
+    const double step = target > 0 ? std::scalbn(1.0, std::ilogb(target)) : std::numeric_limits<double>::denorm_min();
+    if (step >= minimumStep)
+        return step;
+    const double floor = std::scalbn(1.0, std::ilogb(minimumStep));
+    return floor < minimumStep ? 2 * floor : floor;
+}
+
+double PlotSampler::coordinateSpacing(double minimum, double maximum)
+{
+    const double magnitude = qMax(qAbs(minimum), qAbs(maximum));
+    return std::nextafter(magnitude, infinity) - magnitude;
 }
 
 double PlotSampler::valueOf(const Quantity& result)
@@ -105,11 +116,10 @@ double PlotSampler::valueOf(const Quantity& result)
 void PlotSampler::start(const Viewport& view, double gridStep, bool refineCurves)
 {
     m_view = view;
-    m_xScale = view.width / (view.xMax - view.xMin);
-    m_yScale = view.height / (view.yMax - view.yMin);
-    m_step = gridStep;
-    m_index = std::floor(view.xMin / gridStep);
-    m_lastIndex = std::ceil(view.xMax / gridStep);
+    const double minimumStep = 2 * qMax(view.xResolution, coordinateSpacing(view.xMin, view.xMax));
+    m_step = gridStep >= minimumStep ? gridStep : gridStepFor(gridStep, 1, minimumStep);
+    m_index = std::floor(view.xMin / m_step);
+    m_lastIndex = std::ceil(view.xMax / m_step);
     m_refineCurves = refineCurves;
     m_started = false;
     m_pending.clear();
@@ -133,12 +143,12 @@ QVector<QPointF> PlotSampler::takeSamples()
 
 double PlotSampler::screenX(double x) const
 {
-    return (x - m_view.xMin) * m_xScale;
+    return m_view.xPixels(x - m_view.xMin);
 }
 
 double PlotSampler::screenY(double y) const
 {
-    return qBound(-screenLimitPx, (y - m_view.yMin) * m_yScale, screenLimitPx);
+    return qBound(-screenLimitPx, m_view.yPixels(y - m_view.yMin), screenLimitPx);
 }
 
 bool PlotSampler::visible(double screenY) const
@@ -190,7 +200,7 @@ void PlotSampler::split(const Interval& interval, const QPointF& middle, double 
     // A line shows it.
     const auto settled = [&](const QPointF& a, const QPointF& b) {
         return settleDefinedSide && !std::isnan(a.y()) && !std::isnan(b.y())
-            && !oppositeSigns(a.y(), b.y()) && (b.x() - a.x()) * m_xScale < minSkipWidthPx;
+            && !oppositeSigns(a.y(), b.y()) && m_view.xPixels(b.x() - a.x()) < minSkipWidthPx;
     };
     m_pending.append({middle, interval.right, jumpChange, rightMovement, interval.depth + 1,
                       settled(middle, interval.right)});
@@ -213,7 +223,7 @@ bool PlotSampler::process(const Interval& interval, const Function& function)
     const bool rightDefined = !std::isnan(right.y());
     const double leftY = screenY(left.y());
     const double rightY = screenY(right.y());
-    const double width = (right.x() - left.x()) * m_xScale;
+    const double width = m_view.xPixels(right.x() - left.x());
     const auto hidden = [this](double y) {
         return y < -viewMarginPx ? -1 : y > m_view.height + viewMarginPx ? 1 : 0;
     };

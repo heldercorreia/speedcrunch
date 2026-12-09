@@ -3,16 +3,20 @@
 
 #include "gui/plotaxis.h"
 
+#include "gui/plotsampler.h"
+
 #include <QtGlobal>
 
 namespace {
 
-// Typed bounds reach a span limit only up to rounding, as six digits of
-// 10^-0.005 and 10^0.005 do for the narrowest view.
-constexpr double logTolerance = 1e-6;
-// A zoom step that would change the span by less than this share is at a
-// span limit already, where rounding leaves the span a little off.
-constexpr double spanRounding = 1e-9;
+constexpr double logOfTen = 2.302585092994046;
+constexpr double spanRounding = 32 * std::numeric_limits<double>::epsilon();
+
+double middle(double low, double high)
+{
+    const double span = high - low;
+    return std::isfinite(span) ? low + span / 2 : low / 2 + high / 2;
+}
 
 bool positiveFinite(double value)
 {
@@ -28,26 +32,26 @@ bool hasDrawableArea(const QRectF& room)
 
 bool validViewport(const PlotAxis::Limits& limits, const PlotRange& view)
 {
-    return view.xMin >= limits.lowest && view.xMax <= limits.highest
-        && view.yMin >= limits.lowest && view.yMax <= limits.highest
-        && view.width() > 0 && view.height() > 0;
+    using PlotAxis::BoundsError;
+    return PlotAxis::checkTransformedBounds(limits, view.xMin, view.xMax) == BoundsError::None
+        && PlotAxis::checkTransformedBounds(limits, view.yMin, view.yMax) == BoundsError::None;
 }
 
 PlotAxis::Bounds centeredBounds(const PlotAxis::Limits& limits, double minimum, double maximum, double span)
 {
-    const double center = minimum + (maximum - minimum) / 2;
+    const double center = middle(minimum, maximum);
     const double available = 2 * qMin(center - limits.lowest, limits.highest - center);
-    span = qBound(limits.minimumSpan, span, qMax(limits.minimumSpan, qMin(available, limits.maximumSpan)));
+    span = qMin(span, qMin(available, limits.maximumSpan));
     double low = center - span / 2;
     double high = center + span / 2;
     PlotAxis::constrain(limits, low, high);
     return {low, high};
 }
 
-PlotRange centeredView(const PlotAxis::Limits& limits, const PlotRange& view, const QSizeF& size, double unitsPerPixel)
+PlotRange centeredView(const PlotAxis::Limits& limits, const PlotRange& view, double width, double height)
 {
-    const auto x = centeredBounds(limits, view.xMin, view.xMax, size.width() * unitsPerPixel);
-    const auto y = centeredBounds(limits, view.yMin, view.yMax, size.height() * unitsPerPixel);
+    const auto x = centeredBounds(limits, view.xMin, view.xMax, width);
+    const auto y = centeredBounds(limits, view.yMin, view.yMax, height);
     return {x.minimum, x.maximum, y.minimum, y.maximum};
 }
 
@@ -60,31 +64,52 @@ bool PlotRange::validAxis(double minimum, double maximum)
 
 namespace PlotAxis {
 
+double sampleResolution(const Limits& limits, double minimum, double maximum)
+{
+    const double spacing = PlotSampler::coordinateSpacing(minimum, maximum);
+    // Near log10(1) the log coordinates have much finer spacing than their
+    // original values. Allow for one relative step of a positive double
+    // after transforming samples back for the evaluator.
+    return limits.scale == PlotScale::Linear ? spacing
+        : qMax(spacing, std::numeric_limits<double>::epsilon() / logOfTen);
+}
+
+double minimumSpan(const Limits& limits, double minimum, double maximum)
+{
+    return (2 * PlotSampler::minGridIntervals) * sampleResolution(limits, minimum, maximum);
+}
+
+BoundsError checkTransformedBounds(const Limits& limits, double minimum, double maximum)
+{
+    if (!std::isfinite(minimum) || !std::isfinite(maximum))
+        return BoundsError::NotFinite;
+    if (!(minimum < maximum))
+        return BoundsError::NotIncreasing;
+    if (minimum < limits.lowest || maximum > limits.highest)
+        return BoundsError::OutOfRange;
+    const double span = maximum - minimum;
+    const double tolerance = limits.scale == PlotScale::Log10 ? 4 * sampleResolution(limits, minimum, maximum) : 0;
+    if (!std::isfinite(span) || span - tolerance > limits.maximumSpan)
+        return BoundsError::TooWide;
+    if (span < minimumSpan(limits, minimum, maximum))
+        return BoundsError::TooNarrow;
+    return BoundsError::None;
+}
+
 BoundsError checkBounds(PlotScale scale, double minimum, double maximum)
 {
     if (!std::isfinite(minimum) || !std::isfinite(maximum))
         return BoundsError::NotFinite;
     const Limits& limits = PlotAxis::limits(scale);
-    if (scale == PlotScale::Linear) {
-        if (minimum < limits.lowest || maximum > limits.highest)
-            return BoundsError::OutOfRange;
-        if (!(maximum >= minimum + limits.minimumSpan))
-            return BoundsError::TooNarrow;
-        if (maximum - minimum > limits.maximumSpan)
-            return BoundsError::TooWide;
-        return BoundsError::None;
-    }
-    if (minimum <= 0 || maximum <= 0)
+    if (scale == PlotScale::Log10 && (minimum <= 0 || maximum <= 0))
         return BoundsError::NotPositive;
+    if (!(minimum < maximum))
+        return BoundsError::NotIncreasing;
     if (minimum < limits.lowestCoordinate || maximum > limits.highestCoordinate)
         return BoundsError::OutOfRange;
-    const double low = std::log10(minimum);
-    const double high = std::log10(maximum);
-    if (!(high - low >= limits.minimumSpan - logTolerance))
-        return BoundsError::TooNarrow;
-    if (high - low > limits.maximumSpan + logTolerance)
-        return BoundsError::TooWide;
-    return BoundsError::None;
+    const double low = forward(scale, minimum);
+    const double high = forward(scale, maximum);
+    return low < high ? checkTransformedBounds(limits, low, high) : BoundsError::TooNarrow;
 }
 
 Bounds defaultBounds(PlotScale scale)
@@ -94,55 +119,77 @@ Bounds defaultBounds(PlotScale scale)
 
 void constrain(const Limits& limits, double& minimum, double& maximum)
 {
+    const auto reset = [&]() {
+        const Bounds defaults = defaultBounds(limits.scale);
+        minimum = forward(limits.scale, defaults.minimum);
+        maximum = forward(limits.scale, defaults.maximum);
+    };
     if (!std::isfinite(minimum) || !std::isfinite(maximum)) {
-        minimum = qMax(limits.lowest, -limits.maximumSpan / 2);
-        maximum = qMin(limits.highest, minimum + limits.maximumSpan);
+        reset();
         return;
     }
-    if (maximum < minimum + limits.minimumSpan) {
-        const double center = minimum + (maximum - minimum) / 2;
-        minimum = center - limits.minimumSpan / 2;
-        maximum = minimum + limits.minimumSpan;
+    const auto place = [&](double low, double span) {
+        minimum = qBound(limits.lowest, low, limits.highest - span);
+        maximum = qMin(limits.highest, minimum + span);
+    };
+    const double span = maximum - minimum;
+    // Keep an already usable view exact, including subnormal bounds.
+    if (minimum < limits.lowest || maximum > limits.highest || span > limits.maximumSpan || span <= 0) {
+        const double size = qBound(0.0, span, limits.maximumSpan);
+        place(size == span ? minimum : middle(minimum, maximum) - size / 2, size);
     }
-    double span = maximum - minimum;
-    if (span >= limits.highest - limits.lowest) {
-        minimum = limits.lowest;
-        maximum = limits.highest;
-        return;
+    // Moving across a power of two can change the spacing between samples.
+    // Check again after expanding, using the new bounds and their rounding.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const double needed = minimumSpan(limits, minimum, maximum);
+        if (maximum - minimum >= needed)
+            return;
+        const double size = needed + sampleResolution(limits, minimum, maximum);
+        place(middle(minimum, maximum) - size / 2, size);
     }
-    if (span > limits.maximumSpan) {
-        const double center = minimum + span / 2;
-        minimum = center - limits.maximumSpan / 2;
-        maximum = minimum + limits.maximumSpan;
-        span = maximum - minimum;
-    }
-    if (minimum < limits.lowest) {
-        minimum = limits.lowest;
-        maximum = qMin(limits.highest, limits.lowest + span);
-    } else if (maximum > limits.highest) {
-        minimum = qMax(limits.lowest, limits.highest - span);
-        maximum = limits.highest;
-    }
+    if (checkTransformedBounds(limits, minimum, maximum) != BoundsError::None)
+        reset();
 }
 
 bool zoom(const Limits& limits, double& minimum, double& maximum, double fraction, double factor)
 {
-    const double span = maximum - minimum;
-    // Clamp the span rather than each bound, so that the point under the
-    // anchor stays in place up to the limit.
-    const double next = qBound(limits.minimumSpan, span * factor, limits.maximumSpan);
-    if (factor < 1 ? next >= span * (1 - spanRounding) : next <= span * (1 + spanRounding))
+    if (!(factor >= 0) || factor == 1)
         return false;
-    const double value = minimum + span * fraction;
-    minimum = value - next * fraction;
-    maximum = minimum + next;
+    const double span = maximum - minimum;
+    const double next = qMin(span * factor, limits.maximumSpan);
+    // Work about the anchor, with one rounding per bound. A large zoom
+    // near zero can make the new span smaller than a step of the old one.
+    const double anchor = std::fma(span, fraction, minimum);
+    double low = std::fma(-next, fraction, anchor);
+    double high = std::fma(next, 1 - fraction, anchor);
+    if (next == limits.maximumSpan && limits.scale == PlotScale::Linear) {
+        low = limits.lowest;
+        high = limits.highest;
+    }
+    constrain(limits, low, high);
+    const double actual = high - low;
+    if (factor < 1 ? span - actual <= spanRounding * span : actual - span <= spanRounding * span)
+        return false;
+    minimum = low;
+    maximum = high;
     return true;
 }
 
 void pan(const Limits& limits, double& minimum, double& maximum, double offset)
 {
-    minimum += offset;
-    maximum += offset;
+    if (offset == 0 || std::isnan(offset))
+        return;
+    const double span = maximum - minimum;
+    if (offset >= limits.highest - maximum) {
+        maximum = limits.highest;
+        minimum = maximum - span;
+    } else if (offset <= limits.lowest - minimum) {
+        minimum = limits.lowest;
+        maximum = minimum + span;
+    } else {
+        minimum += offset;
+        maximum += offset;
+    }
     constrain(limits, minimum, maximum);
 }
 
@@ -198,29 +245,30 @@ QRectF graphForEqualSpans(const PlotRange& view, const QRectF& room)
 {
     if (!hasDrawableArea(room) || !positiveFinite(view.width()) || !positiveFinite(view.height()))
         return {};
-    const double unitsPerPixel = qMax(view.width() / room.width(), view.height() / room.height());
-    if (!positiveFinite(unitsPerPixel))
-        return {};
-    QRectF graph(0, 0, qMin(room.width(), view.width() / unitsPerPixel),
-                 qMin(room.height(), view.height() / unitsPerPixel));
+    QRectF graph(0, 0, qMin(room.width(), (view.width() / view.height()) * room.height()),
+                 qMin(room.height(), (view.height() / view.width()) * room.width()));
     graph.moveCenter(room.center());
     return graph;
 }
 
 Viewport resizeEqualViewport(const Limits& limits, const PlotRange& reference, const QRectF& room,
-                             double unitsPerPixel)
+                             double referenceWidth)
 {
-    if (!hasDrawableArea(room) || !positiveFinite(unitsPerPixel) || !validViewport(limits, reference)) {
+    if (!hasDrawableArea(room) || !positiveFinite(referenceWidth) || !validViewport(limits, reference)) {
         return {reference, {}};
     }
     // At very small sizes the graph may need to show more units per pixel
     // to keep both spans above the minimum. At the maximum span, inset the
     // graph where the range cannot grow any further.
-    unitsPerPixel = qMax(unitsPerPixel, limits.minimumSpan / qMin(room.width(), room.height()));
-    const PlotRange view = centeredView(limits, reference, room.size(), unitsPerPixel);
-    const QRectF scaleRoom(0, 0, qMin(room.width(), view.width() / unitsPerPixel),
-                           qMin(room.height(), view.height() / unitsPerPixel));
-    QRectF graph = graphForEqualSpans(view, scaleRoom);
+    const double aspect = room.width() / room.height();
+    const double xMinimum = minimumSpan(limits, reference.xMin, reference.xMax);
+    const double yMinimum = minimumSpan(limits, reference.yMin, reference.yMax);
+    const double xSpan = qMax(reference.width() * (room.width() / referenceWidth), qMax(xMinimum, yMinimum * aspect));
+    const double ySpan = qMax(reference.width() * (room.height() / referenceWidth), qMax(yMinimum, xMinimum / aspect));
+    const PlotRange view = centeredView(limits, reference, xSpan, ySpan);
+    const QRectF scaleRoom(0, 0, room.width() * qMin(1.0, view.width() / xSpan),
+                           room.height() * qMin(1.0, view.height() / ySpan));
+    QRectF graph = graphForEqualSpans(view, scaleRoom.isEmpty() ? room : scaleRoom);
     graph.moveCenter(room.center());
     return {view, graph};
 }
@@ -231,13 +279,11 @@ Viewport equalViewport(const Limits& limits, const PlotRange& view, const QRectF
     if (!hasDrawableArea(room) || !validViewport(limits, view))
         return {view, {}};
 
-    const double xUnitsPerPixel = view.width() / room.width();
-    const double yUnitsPerPixel = view.height() / room.height();
-    const double unitsPerPixel = fixedAxis == Qt::Horizontal ? xUnitsPerPixel
-        : fixedAxis == Qt::Vertical ? yUnitsPerPixel : qMax(xUnitsPerPixel, yUnitsPerPixel);
-    if (!positiveFinite(unitsPerPixel))
-        return {view, {}};
-    PlotRange next = centeredView(limits, view, room.size(), unitsPerPixel);
+    const double aspect = room.width() / room.height();
+    const bool matchX = fixedAxis ? *fixedAxis == Qt::Horizontal : view.width() >= view.height() * aspect;
+    const double xSpan = matchX ? view.width() : view.height() * aspect;
+    const double ySpan = matchX ? view.width() / aspect : view.height();
+    PlotRange next = centeredView(limits, view, xSpan, ySpan);
     // Keep an unchanged axis exact, including its rounding at the limits.
     if (fixedAxis == Qt::Horizontal || (!fixedAxis && next.width() <= view.width() * (1 + 1e-12))) {
         next.xMin = view.xMin;
@@ -247,14 +293,19 @@ Viewport equalViewport(const Limits& limits, const PlotRange& view, const QRectF
         next.yMin = view.yMin;
         next.yMax = view.yMax;
     }
-    return {next, graphForEqualSpans(next, room)};
+    const QRectF graph = graphForEqualSpans(next, room);
+    if (fixedAxis && (graph.width() < 1 || graph.height() < 1))
+        return equalViewport(limits, next, room);
+    return {next, graph};
 }
 
 double equalZoomFactor(const Limits& limits, const PlotRange& view, double factor)
 {
     if (!positiveFinite(view.width()) || !positiveFinite(view.height()) || std::isnan(factor))
         return 1;
-    const double minimum = limits.minimumSpan / qMin(view.width(), view.height());
+    const double xMinimum = minimumSpan(limits, view.xMin, view.xMax) / view.width();
+    const double yMinimum = minimumSpan(limits, view.yMin, view.yMax) / view.height();
+    const double minimum = qMax(xMinimum, yMinimum);
     const double maximum = limits.maximumSpan / qMax(view.width(), view.height());
     const double next = qBound(qMin(minimum, maximum), factor, maximum);
     return std::abs(next - 1) <= spanRounding ? 1 : next;

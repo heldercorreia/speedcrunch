@@ -89,6 +89,7 @@ public:
     bool incomplete() const { return m_incomplete; }
     bool overflow() const { return m_overflow; }
     bool limited() const { return m_limited; }
+    bool precisionLimited() const { return m_precisionLimited; }
     // Solid lines and dots, as contour polylines.
     const QVector<QPointF>& curve() const { return m_curve; }
     QVector<QPointF> takeCurve();
@@ -168,6 +169,7 @@ private:
     bool m_incomplete = false;
     bool m_overflow = false;
     bool m_limited = false;
+    bool m_precisionLimited = false;
     QVector<QPointF> m_curve;
     QVector<QPointF> m_dashedCurve;
     // The boundary of the region from the first pass.

@@ -475,20 +475,24 @@ void PlotCanvas::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
     ToolTipStyleUtils::applyPopupTheme(m_toolTipPopup, m_toolTipLabel, this, m_toolTipTheme);
 }
 
+void PlotCanvas::showPlotToolTip(const QString& text, const QPoint& globalPosition, int durationMs)
+{
+    if (!m_toolTipPopup) {
+        m_toolTipPopup = ToolTipStyleUtils::createPopup(this, QStringLiteral("plotToolTip"),
+                                                      QStringLiteral("plotToolTipLabel"),
+                                                      Qt::PlainText, &m_toolTipLabel, true);
+        ToolTipStyleUtils::applyPopupTheme(m_toolTipPopup, m_toolTipLabel, this, m_toolTipTheme);
+    }
+    ToolTipStyleUtils::showPopup(m_toolTipPopup, m_toolTipLabel, text, this, globalPosition, m_toolTipTheme.cornerRadius);
+    m_toolTipTimer.start(durationMs);
+}
+
 bool PlotCanvas::event(QEvent* event)
 {
     switch (event->type()) {
     case QEvent::ToolTip: {
         const auto* help = static_cast<QHelpEvent*>(event);
-        if (!m_toolTipPopup) {
-            m_toolTipPopup = ToolTipStyleUtils::createPopup(this, QStringLiteral("plotToolTip"),
-                                                          QStringLiteral("plotToolTipLabel"),
-                                                          Qt::PlainText, &m_toolTipLabel, true);
-            ToolTipStyleUtils::applyPopupTheme(m_toolTipPopup, m_toolTipLabel, this, m_toolTipTheme);
-        }
-        ToolTipStyleUtils::showPopup(m_toolTipPopup, m_toolTipLabel, toolTip(),
-                                     this, help->globalPos(), m_toolTipTheme.cornerRadius);
-        m_toolTipTimer.start(10000);
+        showPlotToolTip(toolTip(), help->globalPos(), 10000);
         return true;
     }
     case QEvent::Hide:
@@ -729,7 +733,7 @@ void PlotCanvas::setViewport(const PlotScales& scales, const PlotRange& view, st
     m_view = view;
     m_equalGraph = graph;
     if (rememberScale) {
-        m_resizeReference = graph ? std::make_optional(ResizeReference{view, view.width() / graph->width()}) : std::nullopt;
+        m_resizeReference = graph ? std::make_optional(ResizeReference{view, graph->width()}) : std::nullopt;
     }
     if (equalAxesActive() != wasEqual)
         retranslate();
@@ -756,7 +760,7 @@ void PlotCanvas::refreshGraphLayout()
         const ResizeReference reference = *m_resizeReference;
         const auto& limits = PlotAxis::limits(m_scales.x);
         applyEqualView(m_scales, reference.view, [&](const QRectF& room) {
-            return PlotAxis::resizeEqualViewport(limits, reference.view, room, reference.unitsPerPixel);
+            return PlotAxis::resizeEqualViewport(limits, reference.view, room, reference.graphWidth);
         }, false);
     } else {
         applyView(m_scales, m_view);
@@ -1112,34 +1116,41 @@ void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
     if (!(modifiers & Qt::ShiftModifier))
         PlotAxis::zoom(PlotAxis::limits(m_scales.y), view.yMin, view.yMax, fraction.y(), factor);
     if (!(modifiers & Qt::AltModifier)) {
-        const double value = view.xMin + view.width() * fraction.x();
-        PlotAxis::zoom(PlotAxis::limits(m_scales.x), view.xMin, view.xMax, fraction.x(), factor);
-        if (anchor) {
+        const auto& limits = PlotAxis::limits(m_scales.x);
+        const bool changed = PlotAxis::zoom(limits, view.xMin, view.xMax, fraction.x(), factor);
+        if (anchor && changed) {
             // The Y labels can change the graph width, so place X with the new graph.
             const QRectF next = naturalGraphRect(m_scales, view);
             if (!next.isEmpty()) {
-                const double width = view.width();
-                view.xMin = value - width * fractionsAt(next, anchor).x();
-                view.xMax = view.xMin + width;
+                const double shift = view.width() * (fraction.x() - fractionsAt(next, anchor).x());
+                PlotAxis::pan(limits, view.xMin, view.xMax, shift);
             }
         }
     }
-    navigateTo(view);
+    if (factor < 1 && view == m_view) {
+        showPlotToolTip(tr("The axes have reached the plotting precision limit."),
+                        mapToGlobal(anchor.value_or(graph.center()).toPoint()), 2500);
+    } else {
+        navigateTo(view);
+    }
 }
 
 void PlotCanvas::zoomEqual(double factor, std::optional<QPointF> anchor, const QRectF& graph)
 {
     const auto& limits = PlotAxis::limits(m_scales.x);
+    const bool zoomingIn = factor < 1;
     factor = PlotAxis::equalZoomFactor(limits, m_view, factor);
-    if (factor == 1)
-        return;
     const QPointF fraction = fractionsAt(graph, anchor);
-    const QPointF value(m_view.xMin + m_view.width() * fraction.x(), m_view.yMin + m_view.height() * fraction.y());
     PlotRange zoomed = m_view;
     PlotAxis::zoom(limits, zoomed.xMin, zoomed.xMax, fraction.x(), factor);
     PlotAxis::zoom(limits, zoomed.yMin, zoomed.yMax, fraction.y(), factor);
-    PlotAxis::constrain(limits, zoomed.xMin, zoomed.xMax);
-    PlotAxis::constrain(limits, zoomed.yMin, zoomed.yMax);
+    if (zoomed == m_view) {
+        if (zoomingIn) {
+            showPlotToolTip(tr("The axes have reached the plotting precision limit."),
+                            mapToGlobal(anchor.value_or(graph.center()).toPoint()), 2500);
+        }
+        return;
+    }
     applyEqualView(m_scales, zoomed, [&](const QRectF& room) {
         const QRectF nextGraph = PlotAxis::graphForEqualSpans(zoomed, room);
         if (!anchor || nextGraph.isEmpty())
@@ -1148,9 +1159,9 @@ void PlotCanvas::zoomEqual(double factor, std::optional<QPointF> anchor, const Q
         // moved the graph. The coordinate limits still apply.
         const QPointF nextFraction = fractionsAt(nextGraph, anchor);
         PlotRange view = zoomed;
-        PlotAxis::pan(limits, view.xMin, view.xMax, value.x() - view.xMin - view.width() * nextFraction.x());
-        PlotAxis::pan(limits, view.yMin, view.yMax, value.y() - view.yMin - view.height() * nextFraction.y());
-        return PlotAxis::Viewport{view, nextGraph};
+        PlotAxis::pan(limits, view.xMin, view.xMax, view.width() * (fraction.x() - nextFraction.x()));
+        PlotAxis::pan(limits, view.yMin, view.yMax, view.height() * (fraction.y() - nextFraction.y()));
+        return PlotAxis::Viewport{view, PlotAxis::graphForEqualSpans(view, room)};
     });
 }
 

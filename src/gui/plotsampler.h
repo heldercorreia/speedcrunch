@@ -36,6 +36,13 @@ public:
         // Size of the graph area in pixels.
         double width;
         double height;
+        // A scale can require more space between samples than the spacing
+        // of the transformed double values alone.
+        double xResolution = 0;
+        double yResolution = 0;
+
+        double xPixels(double distance) const { return (distance / (xMax - xMin)) * width; }
+        double yPixels(double distance) const { return (distance / (yMax - yMin)) * height; }
     };
 
     // Gives a finite value, an infinity for a real value beyond the double
@@ -48,8 +55,10 @@ public:
     // views.
     static constexpr int minGridIntervals = 768;
     static constexpr int workingPrecision = 32;
-    // Largest power of two that fits the given number of steps in the span.
-    static double gridStepFor(double span, int intervals = minGridIntervals);
+    // Largest power of two that fits the given number of steps in the
+    // span, or the next power of two above the minimum step if needed.
+    static double gridStepFor(double span, int intervals = minGridIntervals, double minimumStep = 0);
+    static double coordinateSpacing(double minimum, double maximum);
     // Converts an evaluator result to the value the sampler expects.
     static double valueOf(const Quantity& result);
 
@@ -107,8 +116,6 @@ private:
     bool process(const Interval& interval, const Function& function);
 
     Viewport m_view{};
-    double m_xScale = 0;
-    double m_yScale = 0;
     double m_step = 0;
     double m_index = 0;
     double m_lastIndex = 0;

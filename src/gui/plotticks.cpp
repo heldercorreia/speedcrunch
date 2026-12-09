@@ -6,18 +6,27 @@
 #include "core/mathdsl.h"
 #include "core/settings.h"
 #include "core/unicodechars.h"
+#include "gui/plotsampler.h"
 
+#include <QLocale>
 #include <QVector>
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
+#include <utility>
 
 namespace {
 
 double tickStep(double span, int count)
 {
     const double target = span / count;
+    if (!(target > 0))
+        return std::numeric_limits<double>::denorm_min();
     const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
+    if (magnitude == 0)
+        return target;
     const double normalized = target / magnitude;
     const double step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
     return step * magnitude;
@@ -117,7 +126,10 @@ QString multiplierLabel(int exponent)
 
 QList<PlotTick> linear(double minimum, double maximum, int count)
 {
-    const double step = tickStep(maximum - minimum, count);
+    const double span = maximum - minimum;
+    if (!std::isfinite(span) || !(span > 0) || count < 1)
+        return {};
+    const double step = qMax(tickStep(span, count), PlotSampler::coordinateSpacing(minimum, maximum));
     if (!std::isfinite(step) || step <= 0)
         return {};
     const double farthest = qMax(qAbs(minimum), qAbs(maximum));
@@ -125,13 +137,21 @@ QList<PlotTick> linear(double minimum, double maximum, int count)
     const int magnitude = int(std::floor(std::log10(farthest)));
     const bool fixed = magnitude < 7 && stepExponent >= -6;
     const int precision = fixed ? qMax(0, -stepExponent)
-                                : qBound(1, magnitude - stepExponent + 1, 17);
+                                : qBound(1, magnitude - stepExponent + 1, std::numeric_limits<double>::max_digits10);
     const double first = std::ceil(minimum / step);
     QList<PlotTick> result;
-    for (int i = 0; i <= count + 1; ++i) {
+    for (qint64 i = 0; i <= qint64(count) + 1; ++i) {
         const double value = (first + i) * step;
-        if (value >= minimum && value <= maximum)
-            result.append({value, value, tickLabel(value, fixed ? 'f' : 'g', precision)});
+        if (value > maximum)
+            break;
+        if (value < minimum || (!result.isEmpty() && value <= result.constLast().position))
+            continue;
+        QString label = tickLabel(value, fixed ? 'f' : 'g', precision);
+        if (!result.isEmpty() && label == result.constLast().label) {
+            result.last().label = tickLabel(result.constLast().value, 'g', QLocale::FloatingPointShortest);
+            label = tickLabel(value, 'g', QLocale::FloatingPointShortest);
+        }
+        result.append({value, value, std::move(label)});
     }
     return result;
 }
@@ -157,6 +177,9 @@ QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, dou
             QList<PlotTick> ticks = linear(low, high, steps);
             for (PlotTick& tick : ticks)
                 tick.position = PlotAxis::forward(PlotScale::Log10, tick.value);
+            ticks.erase(std::unique(ticks.begin(), ticks.end(), [](const PlotTick& a, const PlotTick& b) {
+                return a.position == b.position;
+            }), ticks.end());
             const bool spread = ticks.size() >= 2
                 && (ticks.constLast().position - ticks.constFirst().position) * pxPerDecade >= neededPx;
             if (spread || result.size() < 2)

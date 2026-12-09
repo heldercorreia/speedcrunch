@@ -403,7 +403,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::comparisonEdge(Point a, Point b
 
     // The existing contour probes tell a sign change through a zero from
     // a jump, pole or gap in the domain.
-    const double width = std::hypot((b.x - a.x) * m_xScale, (b.y - a.y) * m_yScale);
+    const double width = std::hypot(m_view.xPixels(b.x - a.x), m_view.yPixels(b.y - a.y));
     for (const qsizetype k : std::as_const(cuts)) {
         if ((first.at(k) < 0) == (last.at(k) < 0))
             continue;

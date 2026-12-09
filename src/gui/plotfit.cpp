@@ -70,21 +70,21 @@ struct Bounds {
     bool found() const { return x.found() && y.found(); }
 };
 
-Extent padded(Extent extent, PlotScale scale, double fraction)
+Extent padded(Extent extent, PlotScale scale, double currentSpan)
 {
     const auto& limits = PlotAxis::limits(scale);
     extent = extent.within(limits.lowest, limits.highest);
     if (!extent.found())
         return {};
-    double margin = fraction * extent.span();
+    double margin = padding * extent.span();
     if (extent.span() == 0)
-        margin = scale == PlotScale::Linear ? 0.5 : 0.1;
+        margin = std::min(scale == PlotScale::Linear ? 0.5 : 0.1, currentSpan / 2);
     return {extent.low - margin, extent.high + margin};
 }
 
 void fitAxis(const Extent& extent, const Extent& kept, PlotScale scale, double& low, double& high)
 {
-    Extent result = padded(extent, scale, padding);
+    Extent result = padded(extent, scale, high - low);
     result.unite(kept);
     if (!result.found())
         return;
@@ -187,7 +187,7 @@ Extent periodicWindow(double period, PlotScale scale)
         const double first = scale == PlotScale::Linear ? -count * period / 2 : period;
         const double last = first + count * period;
         const Extent extent{PlotAxis::forward(scale, first), PlotAxis::forward(scale, last)};
-        if (extent.low >= limits.lowest && extent.high <= limits.highest && extent.span() >= limits.minimumSpan)
+        if (PlotAxis::checkTransformedBounds(limits, extent.low, extent.high) == PlotAxis::BoundsError::None)
             return extent;
         return {};
     };
@@ -198,7 +198,7 @@ Extent periodicWindow(double period, PlotScale scale)
 void appendGrid(QVector<double>& points, const Extent& extent, int intervals)
 {
     for (int i = 0; i < intervals; ++i)
-        points.append(extent.low + extent.span() * i / intervals);
+        points.append(std::fma(extent.span(), double(i) / intervals, extent.low));
     points.append(extent.high);
 }
 
@@ -213,8 +213,9 @@ Extent typicalY(QVector<double> values, PlotScale scale)
     const qsizetype last = values.size() - 1;
     const double low = values.at(last / 5);
     const double high = values.at(last * 4 / 5);
-    const double span = std::max(high - low, PlotAxis::limits(scale).minimumSpan);
-    return {low - 2 * span, high + 2 * span};
+    const auto& limits = PlotAxis::limits(scale);
+    const double span = std::max(high - low, PlotAxis::minimumSpan(limits, low, high));
+    return {low - std::min(low - limits.lowest, 2 * span), high + std::min(limits.highest - high, 2 * span)};
 }
 
 // Trim a tail only next to a break and only if it grows faster toward the
@@ -458,9 +459,9 @@ void PlotFit::State::start(const QString& text)
     if (fitX) {
         startPilot();
     } else {
-        const auto& limits = PlotAxis::limits(scales.x);
         probes.clear();
-        appendGrid(probes, {limits.lowest, limits.highest}, 128);
+        const PlotRange outer = searchRange(scales, 100, 100);
+        appendGrid(probes, {outer.xMin, outer.xMax}, 128);
         const PlotRange central = searchRange(scales, 4, 2);
         appendGrid(probes, {central.xMin, central.xMax}, 64);
         appendGrid(probes, xWindow, 32);
@@ -513,7 +514,7 @@ void PlotFit::State::startCurve()
 {
     // At spans below the zoom limit an anchored grid can also run out of
     // distinct doubles. Use the exact interval's probes in that case.
-    if (xWindow.span() < PlotAxis::limits(scales.x).minimumSpan) {
+    if (xWindow.span() < PlotAxis::minimumSpan(PlotAxis::limits(scales.x), xWindow.low, xWindow.high)) {
         Bounds found;
         for (double u : std::as_const(probes)) {
             const double v = PlotAxis::forward(scales.y, functionValues.value(u, undefined));
@@ -525,21 +526,22 @@ void PlotFit::State::startCurve()
         addFunctionBounds(found);
         return;
     }
+    const auto& limits = PlotAxis::limits(scales.y);
     QVector<double> values;
     for (double u : std::as_const(probes)) {
         const double v = PlotAxis::forward(scales.y, functionValues.value(u, undefined));
         if (std::isfinite(v))
-            values.append(std::clamp(v, -1e250, 1e250));
+            values.append(std::clamp(v, limits.lowest, limits.highest));
     }
     typical = typicalY(std::move(values), scales.y);
     Extent yView = typical;
-    const auto& limits = PlotAxis::limits(scales.y);
     if (const Extent shown = yView.within(limits.lowest, limits.highest); shown.found())
         yView = shown;
     else
         yView = {view.yMin, view.yMax};
     PlotAxis::constrain(limits, yView.low, yView.high);
-    curve.start({xWindow.low, xWindow.high, yView.low, yView.high, 384, 256},
+    curve.start({xWindow.low, xWindow.high, yView.low, yView.high, 384, 256,
+                 PlotAxis::sampleResolution(PlotAxis::limits(scales.x), xWindow.low, xWindow.high)},
                 PlotSampler::gridStepFor(xWindow.span(), functionIntervals), true);
     phase = Phase::Curve;
 }
@@ -699,7 +701,9 @@ void PlotFit::State::addFunctionBounds(const Bounds& bounds)
 void PlotFit::State::startPlane()
 {
     const PlotRange& search = searches.at(searchIndex);
-    const PlotSampler::Viewport box{search.xMin, search.xMax, search.yMin, search.yMax, searchPixels, searchPixels};
+    const PlotSampler::Viewport box{search.xMin, search.xMax, search.yMin, search.yMax, searchPixels, searchPixels,
+        PlotAxis::sampleResolution(PlotAxis::limits(scales.x), search.xMin, search.xMax),
+        PlotAxis::sampleResolution(PlotAxis::limits(scales.y), search.yMin, search.yMax)};
     comparisonScales = QVector<ImplicitPlotSampler::Scale>(equation.comparisons.size());
     const qsizetype passes = searches.size() - searchIndex;
     planeRemaining = remaining / (passes + (refinePlane ? 0 : 1));
@@ -768,7 +772,8 @@ void PlotFit::State::finishPlane()
             result.bounds.y.unite(inside.y);
             result.openX = result.openX || part.x.low < search.xMin || part.x.high > search.xMax;
             result.openY = result.openY || part.y.low < search.yMin || part.y.high > search.yMax;
-            if (end - first >= 4 && curve->at(first) == curve->at(end - 1) && encloses(search, part)) {
+            if (end - first >= 4 && curve->at(first).x() == curve->at(end - 1).x()
+                && curve->at(first).y() == curve->at(end - 1).y() && encloses(search, part)) {
                 result.closed.x.unite(part.x);
                 result.closed.y.unite(part.y);
             }

@@ -142,6 +142,7 @@ private:
     void zoom(double factor, Qt::KeyboardModifiers modifiers,
               std::optional<QPointF> anchor = std::nullopt);
     void zoomEqual(double factor, std::optional<QPointF> anchor, const QRectF& graph);
+    void showPlotToolTip(const QString& text, const QPoint& globalPosition, int durationMs);
     void retranslate();
 
     PlotScales m_scales;
@@ -153,7 +154,7 @@ private:
     std::optional<QRectF> m_equalGraph;
     struct ResizeReference {
         PlotRange view;
-        double unitsPerPixel;
+        double graphWidth;
     };
     // Reuse the same center and scale through a series of layout changes.
     std::optional<ResizeReference> m_resizeReference;

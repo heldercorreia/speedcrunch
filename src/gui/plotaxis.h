@@ -48,19 +48,20 @@ struct Limits {
     // The lowest and highest coordinates, transformed.
     double lowest;
     double highest;
-    double minimumSpan;
     double maximumSpan;
     // The same coordinates, original, as people type them.
     double lowestCoordinate;
     double highestCoordinate;
+    PlotScale scale;
 };
 
-// A linear axis shows coordinates from -100 to 100, at least 0.02 and at
-// most 200 units at a time.
-inline constexpr Limits linearLimits{-100, 100, 0.02, 200, -100, 100};
-// A logarithmic axis shows coordinates from 1e-100 to 1e100, at least 0.01
-// and at most 12 decades at a time.
-inline constexpr Limits logLimits{-100, 100, 0.01, 12, 1e-100, 1e100};
+// Leave room for subtraction, grid samples just outside the view and
+// intermediate bounds during navigation before reaching double overflow.
+inline constexpr double linearCoordinateLimit = std::numeric_limits<double>::max() / 4;
+inline constexpr Limits linearLimits{-linearCoordinateLimit, linearCoordinateLimit, 2 * linearCoordinateLimit,
+                                    -linearCoordinateLimit, linearCoordinateLimit, PlotScale::Linear};
+// A logarithmic axis shows up to 12 decades between 1e-100 and 1e100.
+inline constexpr Limits logLimits{-100, 100, 12, 1e-100, 1e100, PlotScale::Log10};
 
 constexpr const Limits& limits(PlotScale scale)
 {
@@ -83,10 +84,6 @@ struct PlotRange {
         return xMin == other.xMin && xMax == other.xMax && yMin == other.yMin && yMax == other.yMax;
     }
 
-    // The limits of a linear axis. PlotAxis::limits() gives those of any
-    // scale.
-    static constexpr double AxisLimit = PlotAxis::linearLimits.highest;
-    static constexpr double MinimumAxisSpan = PlotAxis::linearLimits.minimumSpan;
     // Whether bounds suit a linear axis.
     static bool validAxis(double minimum, double maximum);
 };
@@ -122,8 +119,14 @@ struct Bounds {
 };
 
 // Why bounds in original coordinates do not suit an axis.
-enum class BoundsError { None, NotFinite, NotPositive, OutOfRange, TooNarrow, TooWide };
+enum class BoundsError { None, NotFinite, NotPositive, NotIncreasing, OutOfRange, TooNarrow, TooWide };
 BoundsError checkBounds(PlotScale scale, double minimum, double maximum);
+BoundsError checkTransformedBounds(const Limits& limits, double minimum, double maximum);
+
+// The separation needed for distinct samples at these transformed bounds.
+double sampleResolution(const Limits& limits, double minimum, double maximum);
+// Minimum span that fits the sampler's grid and a midpoint per interval.
+double minimumSpan(const Limits& limits, double minimum, double maximum);
 
 // The bounds of a new view, in original coordinates: -10 to 10 on a linear
 // axis, and 0.01 to 100 on a logarithmic one.
@@ -176,7 +179,7 @@ Viewport equalViewport(const Limits& limits, const PlotRange& view, const QRectF
 
 // Keeps the reference center and scale as the drawable area changes.
 Viewport resizeEqualViewport(const Limits& limits, const PlotRange& reference, const QRectF& room,
-                             double unitsPerPixel);
+                             double referenceWidth);
 
 // Fits the existing spans at equal scale within the available area.
 QRectF graphForEqualSpans(const PlotRange& view, const QRectF& room);

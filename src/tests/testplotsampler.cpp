@@ -568,6 +568,7 @@ private slots:
     void dense_curves_stay_within_limits();
     void sampling_stops_with_the_function();
     void views_reuse_grid_points();
+    void closely_spaced_samples_remain_distinct();
     void logarithmic_axes_data();
     void logarithmic_axes();
     void logarithmic_axes_spread_samples_over_decades();
@@ -798,6 +799,24 @@ void TestPlotSampler::views_reuse_grid_points()
             QVERIFY2(panned.contains(x), qPrintable(QString::number(x)));
         if (x >= -5 && x <= 5)
             QVERIFY2(zoomed.contains(x), qPrintable(QString::number(x)));
+    }
+}
+
+void TestPlotSampler::closely_spaced_samples_remain_distinct()
+{
+    for (const auto& view : {PlotSampler::Viewport{0, 1e-320, 0, 1e-320, 720, 440},
+                             PlotSampler::Viewport{1e12, 1e12 + 1, 1e12, 1e12 + 1, 720, 440}}) {
+        const auto result = sample(view, exactly([](double x) { return x; }));
+        QVERIFY(result.samples.size() > PlotSampler::minGridIntervals);
+        QVERIFY(result.evaluations <= PlotSampler::maxEvaluations(result.gridIntervals));
+        QVERIFY(result.samples.first().x() <= view.xMin);
+        QVERIFY(result.samples.last().x() >= view.xMax);
+        double last = -infinity;
+        for (const QPointF& point : result.samples) {
+            QCOMPARE(point.x(), point.y());
+            QVERIFY(point.x() > last);
+            last = point.x();
+        }
     }
 }
 

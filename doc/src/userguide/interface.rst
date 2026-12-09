@@ -485,13 +485,14 @@ To move around the chart:
   to zoom.
 * Use :guilabel:`Axes…` to choose the :guilabel:`Scale` of each axis,
   :guilabel:`Linear` or :guilabel:`Logarithmic`, and to enter its minimum and
-  maximum. A linear axis stays within −100 and 100, and shows at least 0.02
-  and at most 200 units. The smallest span gives −0.01 to 0.01 when
-  centered at zero. See :ref:`plot-log-axes` for the limits of a logarithmic
-  axis. If the bounds do not suit the scale, the dialog says why and keeps
-  them for you to change. With :guilabel:`1:1` on, changing the range of one
-  axis adjusts the other. :guilabel:`Restore Defaults` sets the fields to
-  linear scales with bounds from −10 through 10.
+  maximum. Both fields accept scientific notation, such as ``1e-12``.
+  The smallest span depends on how closely the plot can sample at those
+  coordinates. For example, an axis can show a much smaller span near zero
+  than near ``1e12``. See :ref:`plot-log-axes` for the limits of a logarithmic
+  axis. The dialog explains invalid bounds so you can correct them. With
+  :guilabel:`1:1` on, changing the range of one axis adjusts the other.
+  :guilabel:`Restore Defaults` sets the fields to linear scales with bounds
+  from −10 through 10.
 * Use :guilabel:`Reset View` to restore the default view. It starts with
   −10 through 10 on a linear axis and 0.01 through 100 on a logarithmic one.
 * Use :guilabel:`Fit Curves` next to :guilabel:`Reset View` to fit the enabled
@@ -621,18 +622,15 @@ and never changes an expression to fit the scale. So:
   vertical axis at ``x = 0``. On log-log axes, neither shows. The labels at
   the left and bottom edges always show.
 
-A logarithmic axis has its own limits. It shows values from 1e-100 to 1e100,
-at least 0.01 and at most 12 decades at a time. A decade is the step from one
-power of ten to the next, so 0.01 through 100 is four decades. That range is
-its default. For example, 1e-6 through 1e6 is the widest view centered at 1,
-and about 0.988553 through 1.011579 the narrowest one. In :guilabel:`Axes…`,
-both bounds of a logarithmic axis must be above zero, from 1e-100 to 1e100,
-and the maximum must be at least 1.023293 (10^0.01) and at most 1e12 times
-the minimum. You can type bounds in scientific notation, such as ``1e-50``,
-and the arrows of a field change a logarithmic bound by a decade. The fields
-show every digit of the bounds, so :guilabel:`OK` without a change keeps the
-view exactly as it is. Bounds typed within rounding of a limit, such as six
-digits of the narrowest view, move to that limit.
+A logarithmic axis shows values from 1e-100 to 1e100 and up to 12 decades at
+a time. A decade is the step from one power of ten to the next. The default
+range of 0.01 through 100 spans four decades, and 1e-6 through 1e6 is the
+widest view centered at 1. In :guilabel:`Axes…`, both bounds must be
+positive and the maximum must be greater than the minimum. The smallest
+span depends on the precision of the logarithmic scale at those bounds.
+The arrows of a field change a logarithmic bound by a decade. The fields
+keep the precision of the bounds, so :guilabel:`OK` without a change keeps
+the view as it is.
 
 Zooming and panning work in decades on a logarithmic axis. Zooming keeps the
 value under the pointer in place and changes how many decades the axis shows.

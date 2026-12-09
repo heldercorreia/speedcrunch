@@ -63,7 +63,7 @@ bool hasEqualAxes(const PlotCanvas& canvas)
 {
     const QRectF graph = canvas.graphRect();
     const PlotRange view = canvas.view();
-    return !graph.isEmpty() && std::abs((graph.width() / view.width()) / (graph.height() / view.height()) - 1) < 1e-10;
+    return !graph.isEmpty() && std::abs((graph.width() / graph.height()) / (view.width() / view.height()) - 1) < 1e-10;
 }
 
 void scrollPlot(PlotCanvas* canvas, const QPointF& point, int amount, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
@@ -320,6 +320,8 @@ private slots:
     void plots_use_only_global_user_definitions();
     void plots_keep_curves_when_another_pane_gets_focus();
     void plots_apply_axis_range_only_when_valid();
+    void plots_accept_microscopic_axis_bounds();
+    void plots_show_both_boundaries_in_a_microscopic_view();
     void plots_keep_dense_curve_on_reactivation();
     void plots_keep_poles_stable_when_panning();
     void plots_draw_jumps_without_vertical_lines();
@@ -359,6 +361,7 @@ private slots:
     void plots_keyboard_zoom_keeps_center();
     void plots_toggle_equal_axes();
     void plots_navigate_equal_axes();
+    void plots_keep_equal_scaling_near_precision_limits();
     void plots_resize_equal_axes();
     void plots_edit_one_equal_axis();
     void plots_fit_and_reset_equal_axes();
@@ -636,21 +639,15 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
         auto* ok = buttons->button(QDialogButtonBox::Ok);
         QVERIFY(ok);
 
-        for (auto* field : {xMin, xMax, yMin, yMax}) {
-            QCOMPARE(field->minimum(), -100.0);
-            QCOMPARE(field->maximum(), 100.0);
-        }
         xMin->stepUp();
         QCOMPARE(xMin->value(), -9.0);
-        xMax->setValue(100);
+        const auto& limits = PlotAxis::linearLimits;
+        xMax->setValue(limits.highestCoordinate);
         xMax->stepUp();
-        QCOMPARE(xMax->value(), 100.0);
-        QString aboveMaximum = QStringLiteral("101");
-        int cursor = aboveMaximum.size();
-        QCOMPARE(xMax->validate(aboveMaximum, cursor), QValidator::Invalid);
-        yMin->setValue(-100);
+        QCOMPARE(xMax->value(), limits.highestCoordinate);
+        yMin->setValue(limits.lowestCoordinate);
         yMin->stepDown();
-        QCOMPARE(yMin->value(), -100.0);
+        QCOMPARE(yMin->value(), limits.lowestCoordinate);
 
         xMin->setValue(20);
         xMax->setValue(10);
@@ -733,7 +730,7 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     QCOMPARE(canvas->grab().toImage(), withoutGrid);
     QVERIFY(!savedView().contains(QStringLiteral("grid")));
 
-    const PlotRange narrow{-2.25e-20, PlotRange::MinimumAxisSpan, -0.01, 0.01};
+    const PlotRange narrow{-2.25e-20, 2e-20, -0.01, 0.01};
     canvas->setRange(narrow);
     QTimer::singleShot(0, &window, [&]() {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -748,6 +745,133 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     });
     rangeButton->click();
     QVERIFY(canvas->range() == narrow);
+}
+
+void TestPlotsUi::plots_accept_microscopic_axis_bounds()
+{
+    MainWindowStateGuard guard;
+    guard.settings->setRadixCharacter('.');
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState({}, independentPlotView(-10, 10, -10, 10));
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
+    QVERIFY(canvas && axes);
+    const auto edit = [&](const char* low, const char* high, const QString& expectedError = {}) {
+        QTimer::singleShot(0, &plots, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([dialog]() { if (dialog->isVisible()) dialog->reject(); });
+            for (const auto& bound : {std::pair{"plotXMin", low}, std::pair{"plotXMax", high}}) {
+                auto* field = dialog->findChild<QDoubleSpinBox*>(QLatin1String(bound.first));
+                QVERIFY(field);
+                auto* input = field->findChild<QLineEdit*>();
+                QVERIFY(input);
+                input->setFocus();
+                input->selectAll();
+                QTest::keyClicks(input, QLatin1String(bound.second));
+                QCOMPARE(input->text(), QLatin1String(bound.second));
+            }
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(dialog->result(), expectedError.isEmpty() ? int(QDialog::Accepted) : int(QDialog::Rejected));
+            if (!expectedError.isEmpty()) {
+                QVERIFY(dialog->isVisible());
+                QCOMPARE(dialog->findChild<QLabel*>(QStringLiteral("plotRangeError"))->text(), expectedError);
+            }
+        });
+        axes->click();
+    };
+    struct Range {
+        const char* low;
+        const char* high;
+        double minimum;
+        double maximum;
+    };
+    const Range ranges[]{{"0.999998", "1.000002", 0.999998, 1.000002}, {"-2e-6", "2e-6", -2e-6, 2e-6},
+                         {"0", "1e-12", 0, 1e-12}, {"-1e-12", "1e-12", -1e-12, 1e-12},
+                         {"1e-20", "2e-20", 1e-20, 2e-20}, {"1e12", "1.000000000001e12", 1e12, 1e12 + 1},
+                         {"5e-324", "1e-320", std::numeric_limits<double>::denorm_min(), 1e-320}};
+    for (const Range& range : ranges) {
+        edit(range.low, range.high);
+        QCOMPARE(canvas->range().xMin, range.minimum);
+        QCOMPARE(canvas->range().xMax, range.maximum);
+    }
+    const PlotRange tiny = canvas->range();
+    edit("1e12", "1000000000000.0001", QStringLiteral("The X bounds are too close to plot at this scale."));
+    edit("1e400", "2", QStringLiteral("Enter finite numbers for the X bounds."));
+    QVERIFY(canvas->range() == tiny);
+    // Applying the displayed subnormal bound a second time keeps its exact value.
+    QTimer::singleShot(0, &plots, [&]() {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        const auto close = qScopeGuard([dialog]() { if (dialog->isVisible()) dialog->reject(); });
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(dialog->result(), int(QDialog::Accepted));
+    });
+    axes->click();
+    QVERIFY(canvas->range() == tiny);
+}
+
+void TestPlotsUi::plots_show_both_boundaries_in_a_microscopic_view()
+{
+    MainWindowStateGuard guard;
+    guard.settings->setRadixCharacter('.');
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("1 < x^2 + y^2 < 1.000001")}), independentPlotView(-10, 10, -10, 10));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && axes && message);
+    QTimer::singleShot(0, &plots, [&]() {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        const auto close = qScopeGuard([dialog]() { if (dialog->isVisible()) dialog->reject(); });
+        for (const auto& bound : {std::pair{"plotXMin", "0.999998"}, std::pair{"plotXMax", "1.000002"},
+                                  std::pair{"plotYMin", "-2e-6"}, std::pair{"plotYMax", "2e-6"}}) {
+            auto* field = dialog->findChild<QDoubleSpinBox*>(QLatin1String(bound.first));
+            QVERIFY(field);
+            auto* input = field->findChild<QLineEdit*>();
+            QVERIFY(input);
+            input->setFocus();
+            input->selectAll();
+            QTest::keyClicks(input, QLatin1String(bound.second));
+        }
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(dialog->result(), int(QDialog::Accepted));
+    });
+    axes->click();
+    QVERIFY((canvas->range() == PlotRange{0.999998, 1.000002, -2e-6, 2e-6}));
+
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const auto rendered = [&]() {
+        const QImage image = canvas->grab().toImage();
+        for (const double x : {1.0, std::sqrt(1.000001)}) {
+            const auto line = plotLine(canvas, {x, -1.7e-6}, {x, 1.7e-6});
+            const double ink = plotImageShareAlong(canvas, image, line, pen);
+            if (!(ink > 0.3 && ink < 0.8))
+                return false;
+        }
+        const double inside = plotImageFillAt(canvas, image, 1.00000025, 0.9e-6);
+        const double outside = plotImageFillAt(canvas, image, 1.000001, 0.9e-6);
+        return inside > 0.85 && inside < 1.15 && outside < 0.1;
+    };
+    QTRY_VERIFY(rendered());
+    QVERIFY(message->text().isEmpty());
+    plots.resize(530, 720);
+    QTRY_VERIFY(rendered());
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(equal);
+    equal->click();
+    QVERIFY(hasEqualAxes(*canvas));
+    QTRY_VERIFY(rendered());
 }
 
 void TestPlotsUi::plots_keep_dense_curve_on_reactivation()
@@ -2680,44 +2804,47 @@ void TestPlotsUi::plots_limit_navigation()
         QApplication::sendEvent(&canvas, &event);
     };
 
-    scroll(-4800, Qt::ShiftModifier);
-    QCOMPARE(canvas.range().xMin, -100.0);
-    QCOMPARE(canvas.range().xMax, 100.0);
+    const auto& limits = PlotAxis::linearLimits;
+    scroll(-600000, Qt::ShiftModifier);
+    QCOMPARE(canvas.range().xMin, limits.lowest);
+    QCOMPARE(canvas.range().xMax, limits.highest);
     QCOMPARE(canvas.range().yMin, -10.0);
     QCOMPARE(canvas.range().yMax, 10.0);
-    scroll(-4800, Qt::AltModifier);
-    QCOMPARE(canvas.range().yMin, -100.0);
-    QCOMPARE(canvas.range().yMax, 100.0);
+    scroll(-600000, Qt::AltModifier);
+    QCOMPARE(canvas.range().yMin, limits.lowest);
+    QCOMPARE(canvas.range().yMax, limits.highest);
 
     canvas.setRange({});
     scroll(12000, Qt::ShiftModifier);
-    QCOMPARE(canvas.range().xMin, -0.01);
-    QCOMPARE(canvas.range().xMax, 0.01);
+    QVERIFY(canvas.range().width() < 1e-8);
+    QVERIFY(PlotRange::validAxis(canvas.range().xMin, canvas.range().xMax));
     QCOMPARE(canvas.range().height(), 20.0);
     scroll(12000, Qt::AltModifier);
-    QCOMPARE(canvas.range().yMin, -0.01);
-    QCOMPARE(canvas.range().yMax, 0.01);
+    QVERIFY(canvas.range().height() < 1e-8);
+    QVERIFY(PlotRange::validAxis(canvas.range().yMin, canvas.range().yMax));
+    scroll(600000, Qt::NoModifier);
     const PlotRange minimumRange = canvas.range();
     QTest::keyClick(&canvas, Qt::Key_Plus);
     QVERIFY(canvas.range() == minimumRange);
     QTest::keyClick(&canvas, Qt::Key_Minus);
     QVERIFY(canvas.range().width() > minimumRange.width());
 
-    canvas.setRange({90, 100, -100, -90});
+    const double extent = limits.highest / 2;
+    canvas.setRange({extent, limits.highest, limits.lowest, -extent});
     QTest::keyClick(&canvas, Qt::Key_Right);
     QTest::keyClick(&canvas, Qt::Key_Down);
-    QCOMPARE(canvas.range().xMin, 90.0);
-    QCOMPARE(canvas.range().xMax, 100.0);
-    QCOMPARE(canvas.range().yMin, -100.0);
-    QCOMPARE(canvas.range().yMax, -90.0);
+    QCOMPARE(canvas.range().xMin, extent);
+    QCOMPARE(canvas.range().xMax, limits.highest);
+    QCOMPARE(canvas.range().yMin, limits.lowest);
+    QCOMPARE(canvas.range().yMax, -extent);
 
     canvas.setRange({-10, 10, -20, 90});
     canvas.setRange({-10, 10, -20, 10000});
     QCOMPARE(canvas.range().yMin, -20.0);
-    QCOMPARE(canvas.range().yMax, 90.0);
-    scroll(-4800, Qt::AltModifier);
-    QCOMPARE(canvas.range().yMin, -100.0);
-    QCOMPARE(canvas.range().yMax, 100.0);
+    QCOMPARE(canvas.range().yMax, 10000.0);
+    scroll(-600000, Qt::AltModifier);
+    QCOMPARE(canvas.range().yMin, limits.lowest);
+    QCOMPARE(canvas.range().yMax, limits.highest);
     QCOMPARE(canvas.range().xMin, -10.0);
     QCOMPARE(canvas.range().xMax, 10.0);
 
@@ -2727,12 +2854,12 @@ void TestPlotsUi::plots_limit_navigation()
         {QStringLiteral("limits"), QJsonObject{{QStringLiteral("xMin"), -1000},
             {QStringLiteral("xMax"), 1000}, {QStringLiteral("yMin"), -1000}, {QStringLiteral("yMax"), 1000}}}
     });
-    QCOMPARE(canvas.range().xMin, -100.0);
-    QCOMPARE(canvas.range().xMax, 100.0);
+    QCOMPARE(canvas.range().xMin, -200.0);
+    QCOMPARE(canvas.range().xMax, 400.0);
 
     canvas.setRange({});
-    scroll(-4800, Qt::NoModifier);
-    QCOMPARE(canvas.range().yMax, 100.0);
+    scroll(-600000, Qt::NoModifier);
+    QCOMPARE(canvas.range().yMax, limits.highest);
 }
 
 void TestPlotsUi::plots_toggle_equal_axes()
@@ -2817,16 +2944,46 @@ void TestPlotsUi::plots_navigate_equal_axes()
 
     scrollPlot(&canvas, canvas.graphRect().center(), 120000);
     const auto minimum = canvas.view();
-    QVERIFY(std::abs(qMin(minimum.width(), minimum.height()) - PlotAxis::linearLimits.minimumSpan) < 1e-12);
+    QVERIFY(minimum.width() < 1e-9 && minimum.height() < 1e-9);
+    QVERIFY(PlotRange::validAxis(minimum.xMin, minimum.xMax));
+    QVERIFY(PlotRange::validAxis(minimum.yMin, minimum.yMax));
     QTest::keyClick(&canvas, Qt::Key_Plus);
     QVERIFY(canvas.view() == minimum);
     QVERIFY(hasEqualAxes(canvas));
-    scrollPlot(&canvas, canvas.graphRect().center(), -120000);
+    scrollPlot(&canvas, canvas.graphRect().center(), -600000);
     const auto maximum = canvas.view();
     QCOMPARE(qMax(maximum.width(), maximum.height()), PlotAxis::linearLimits.maximumSpan);
     QTest::keyClick(&canvas, Qt::Key_Minus);
     QVERIFY(canvas.view() == maximum);
     QVERIFY(hasEqualAxes(canvas));
+}
+
+void TestPlotsUi::plots_keep_equal_scaling_near_precision_limits()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(690, 540);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    for (const PlotRange& range : {PlotRange{0, 1e-319, 0, 1e-319}, PlotRange{1e12, 1e12 + 1, 1e12, 1e12 + 1}}) {
+        canvas.setEqualAxes(false);
+        QVERIFY(canvas.setAxes({}, range));
+        canvas.setEqualAxes(true);
+        QVERIFY(hasEqualAxes(canvas));
+        const auto initial = canvas.range();
+        scrollPlot(&canvas, canvas.graphRect().center() + QPointF(27, -30), 480);
+        QVERIFY(canvas.range().width() < initial.width());
+        QVERIFY(hasEqualAxes(canvas));
+        QTest::keyClick(&canvas, Qt::Key_Right);
+        QVERIFY(hasEqualAxes(canvas));
+        canvas.resize(430, 680);
+        QVERIFY(hasEqualAxes(canvas));
+        const auto view = canvas.view();
+        QVERIFY(PlotRange::validAxis(view.xMin, view.xMax));
+        QVERIFY(PlotRange::validAxis(view.yMin, view.yMax));
+        canvas.resetView();
+        QVERIFY(hasEqualAxes(canvas));
+        QVERIFY(canvas.range().width() >= 20);
+    }
 }
 
 void TestPlotsUi::plots_resize_equal_axes()
@@ -3692,8 +3849,13 @@ void TestPlotsUi::fit_curves_on_linear_axes_data()
     add("scaled sine", "y = sin(2*x+1)", distant, {-1.1 * pi, 1.1 * pi, -1.1, 1.1});
     add("square", "x^2", {-2, 3, 2, 5}, {-2, 3, -0.45, 9.45});
     add("exponential", "exp(x)", narrow, {-2, 2, -0.22735, 7.75174});
-    add("exponential beyond axis limit", "exp(x)", standard, {-10, 10, -5, 100});
-    add("jump outside axis limits", "200*sgn(x-0.31)", narrow, narrow);
+    const double exponentialSpan = std::exp(10.0) - std::exp(-10.0);
+    add("wide exponential", "exp(x)", standard, {-10, 10, std::exp(-10.0) - 0.05 * exponentialSpan,
+                                                   std::exp(10.0) + 0.05 * exponentialSpan});
+    add("wide jump", "200*sgn(x-0.31)", narrow, {-2, 2, -220, 220});
+    add("microscopic function", "2*x", {-2e-12, 3e-12, -1e-10, 1e-10},
+        {-2e-12, 3e-12, -4.5e-12, 6.5e-12}, 1e-25);
+    add("large offset", "x", {1e12, 1e12 + 1, -10, 10}, {1e12, 1e12 + 1, 1e12 - 0.05, 1e12 + 1.05}, 0.002);
     add("reciprocal", "1/x", standard, {-10, 10, pole, pole});
     add("shifted reciprocal", "1/(x-0.31)", standard, {-10, 10, pole, pole});
     add("same-sign pole", "1/(x-0.31)^2", standard, {-10, 10, pole, pole});
@@ -4288,14 +4450,15 @@ void TestPlotsUi::plots_navigate_logarithmic_axes()
     QVERIFY(qAbs(canvas.range().xMax / canvas.range().xMin / (start.xMax / start.xMin) - 1) < 1e-12);
     QCOMPARE(canvas.range().yMin, start.yMin);
 
-    // Zooming stops at 0.01 and 12 decades.
-    scroll(mouse, 12000, Qt::NoModifier);
-    QVERIFY(qAbs(decades().x() - 0.01) < 1e-12);
-    QVERIFY(qAbs(decades().y() - 0.01) < 1e-12);
+    // Zooming stops where the sampler runs out of distinct coordinates.
+    scroll(mouse, 120000, Qt::NoModifier);
+    QVERIFY(decades().x() < 1e-8 && decades().y() < 1e-8);
     const PlotRange narrowest = canvas.view();
-    scroll(mouse, 1200, Qt::NoModifier);
+    QCOMPARE(PlotAxis::checkTransformedBounds(PlotAxis::logLimits, narrowest.xMin, narrowest.xMax),
+             PlotAxis::BoundsError::None);
+    scroll(canvas.graphRect().center(), 1200, Qt::NoModifier);
     QVERIFY(canvas.view() == narrowest);
-    scroll(mouse, -12000, Qt::NoModifier);
+    scroll(canvas.graphRect().center(), -120000, Qt::NoModifier);
     QVERIFY(qAbs(decades().x() - 12) < 1e-12);
     QVERIFY(qAbs(decades().y() - 12) < 1e-12);
 
@@ -4326,12 +4489,11 @@ void TestPlotsUi::plots_navigate_logarithmic_axes()
     canvas.setScales({PlotScale::Linear, PlotScale::Log10});
     QVERIFY((canvas.range() == PlotRange{0.01, 100, 0.01, 100}));
     scroll(canvas.graphRect().center(), -12000, Qt::NoModifier);
-    QCOMPARE(canvas.range().xMin, -100.0);
-    QCOMPARE(canvas.range().xMax, 100.0);
+    QVERIFY(canvas.range().width() > 1e6);
     QVERIFY(qAbs(decades().y() - 12) < 1e-12);
     scroll(canvas.graphRect().center(), 12000, Qt::NoModifier);
-    QVERIFY(qAbs(canvas.range().width() - 0.02) < 1e-12);
-    QVERIFY(qAbs(decades().y() - 0.01) < 1e-12);
+    QVERIFY(qAbs(canvas.range().width() - 99.99) < 1e-9);
+    QVERIFY(decades().y() < 1e-8);
 
     // A new scale keeps the other axis as it is.
     canvas.setRange({-10, 10, 0.5, 20});
@@ -4405,8 +4567,6 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
         xScale->setCurrentIndex(xScale->findData(int(PlotScale::Log10)));
         QVERIFY(qAbs(xMin->value() - 0.001) < 1e-15);
         QCOMPARE(xMax->value(), 10.0);
-        QCOMPARE(xMin->minimum(), 1e-100);
-        QCOMPARE(xMax->maximum(), 1e100);
         // Bounds can be typed in scientific notation.
         QString partial = QStringLiteral("1e");
         int position = int(partial.size());
@@ -4416,17 +4576,16 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
         partial = QStringLiteral("1e-50");
         QCOMPARE(xMin->validate(partial, position), QValidator::Acceptable);
         partial = QStringLiteral("-1");
-        QCOMPARE(xMin->validate(partial, position), QValidator::Invalid);
+        QCOMPARE(xMin->validate(partial, position), QValidator::Acceptable);
         // A step changes a logarithmic bound by a decade.
         xMax->stepUp();
         QCOMPARE(xMax->value(), 100.0);
         // Bounds that do not suit the scale give a reason.
-        xMin->setValue(5);
-        xMax->setValue(5.05);
+        xMin->setValue(-1);
         buttons->button(QDialogButtonBox::Ok)->click();
         QVERIFY(dialog->isVisible());
         QCOMPARE(error->text(),
-                 QStringLiteral("On a logarithmic scale, the X maximum must be at least 1.023293 times the minimum."));
+                 QStringLiteral("On a logarithmic scale, the X bounds must be above 0."));
         xMin->setValue(1e-7);
         xMax->setValue(1e6);
         buttons->button(QDialogButtonBox::Ok)->click();
@@ -4437,7 +4596,6 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
         xScale->setCurrentIndex(xScale->findData(int(PlotScale::Linear)));
         QCOMPARE(xMin->value(), -10.0);
         QCOMPARE(xMax->value(), 10.0);
-        QCOMPARE(xMin->minimum(), -100.0);
         QVERIFY(error->isHidden());
         xScale->setCurrentIndex(xScale->findData(int(PlotScale::Log10)));
         xMin->setValue(0.01);
@@ -4464,12 +4622,10 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
         QVERIFY(xScale && yScale && yMin && buttons);
         QCOMPARE(xScale->currentData().toInt(), int(PlotScale::Log10));
         yScale->setCurrentIndex(yScale->findData(int(PlotScale::Log10)));
-        QCOMPARE(yMin->minimum(), 1e-100);
         buttons->button(QDialogButtonBox::RestoreDefaults)->click();
         QCOMPARE(xScale->currentData().toInt(), int(PlotScale::Linear));
         QCOMPARE(yScale->currentData().toInt(), int(PlotScale::Linear));
         QCOMPARE(yMin->value(), -10.0);
-        QCOMPARE(yMin->minimum(), -100.0);
         buttons->button(QDialogButtonBox::Ok)->click();
         QCOMPARE(dialog->result(), int(QDialog::Accepted));
     });
@@ -4680,7 +4836,7 @@ void TestPlotsUi::plots_keep_the_view_when_axes_are_accepted_unchanged()
         QVERIFY2(changes.isEmpty(), view.name);
     }
 
-    // Bounds typed close to a span limit come within it.
+    // A view formerly below the logarithmic minimum span keeps its bounds.
     canvas->setScales(logLog);
     acceptDialog([](QDialog* dialog) {
         dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMin"))->setValue(0.988553);
@@ -4688,9 +4844,8 @@ void TestPlotsUi::plots_keep_the_view_when_axes_are_accepted_unchanged()
         dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotYMin"))->setValue(1e-6);
         dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotYMax"))->setValue(1e6);
     });
-    QVERIFY(qAbs(canvas->view().width() - 0.01) < 1e-15);
-    QVERIFY(canvas->view().width() >= 0.01 * (1 - 1e-12));
-    QVERIFY(qAbs((canvas->view().xMin + canvas->view().xMax) / 2 - std::log10(std::sqrt(0.988553 * 1.011579))) < 1e-12);
+    QCOMPARE(canvas->view().xMin, std::log10(0.988553));
+    QCOMPARE(canvas->view().xMax, std::log10(1.011579));
     QCOMPARE(canvas->view().yMin, -6.0);
     QCOMPARE(canvas->view().yMax, 6.0);
     // The bounds shown then stay valid.

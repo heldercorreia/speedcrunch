@@ -68,6 +68,7 @@ void PlotLogicSampler::start(const Viewport& view, double cellPx, const PlotLogi
     m_incomplete = false;
     m_overflow = false;
     m_limited = false;
+    m_precisionLimited = false;
     m_curve.clear();
     m_dashedCurve.clear();
     m_regionCurve.clear();
@@ -108,6 +109,7 @@ void PlotLogicSampler::collectFlags()
     m_incomplete = m_incomplete || m_sampler.incomplete();
     m_overflow = m_overflow || m_sampler.overflow();
     m_limited = m_limited || m_sampler.limited();
+    m_precisionLimited = m_precisionLimited || m_sampler.precisionLimited();
 }
 
 void PlotLogicSampler::startNextCurve()
@@ -213,8 +215,8 @@ bool PlotLogicSampler::step(const Function& function)
             // The areas where the equation holds count in the pass of the
             // region, and its curve where the whole expression says.
             m_traces.append({m_equations.at(m_equation), m_sampler.takeCurve(), m_sampler.takeAreas(),
-                             QSizeF(m_sampler.cellSize().width() * (m_view.xMax - m_view.xMin) / m_view.width,
-                                    m_sampler.cellSize().height() * (m_view.yMax - m_view.yMin) / m_view.height)});
+                             QSizeF((m_sampler.cellSize().width() / m_view.width) * (m_view.xMax - m_view.xMin),
+                                    (m_sampler.cellSize().height() / m_view.height) * (m_view.yMax - m_view.yMin))});
             m_sampler.takeDashedCurve();
             m_sampler.takePolygons();
             ++m_equation;
@@ -438,10 +440,8 @@ void PlotLogicSampler::addRegionBoundary()
     // A boundary of the region along a part of the curve of an equation
     // that shows takes the style of that part, which counts the equation
     // too, as for x^2 + y^2 <= 4 and not x^2 + y^2 = 4.
-    const double xScale = m_view.width / (m_view.xMax - m_view.xMin);
-    const double yScale = m_view.height / (m_view.yMax - m_view.yMin);
     const auto pixel = [&](const QPointF& point) {
-        return QPointF((point.x() - m_view.xMin) * xScale, (m_view.yMax - point.y()) * yScale);
+        return QPointF(m_view.xPixels(point.x() - m_view.xMin), m_view.yPixels(m_view.yMax - point.y()));
     };
     const auto cellOf = [](const QPointF& point) {
         return std::make_pair(qint64(std::floor(point.x())), qint64(std::floor(point.y())));
@@ -522,14 +522,14 @@ void PlotLogicSampler::findCrossings()
     m_crossings.clear();
     if (m_traces.size() < 2)
         return;
-    const double cellX = crossingCellPx * (m_view.xMax - m_view.xMin) / m_view.width;
-    const double cellY = crossingCellPx * (m_view.yMax - m_view.yMin) / m_view.height;
-    const double sameX = sameCrossingPx * (m_view.xMax - m_view.xMin) / m_view.width;
-    const double sameY = sameCrossingPx * (m_view.yMax - m_view.yMin) / m_view.height;
-    if (!(cellX > 0) || !(cellY > 0))
-        return;
-    const auto cellOf = [&](const QPointF& point) {
-        return std::make_pair(qint64(std::floor(point.x() / cellX)), qint64(std::floor(point.y() / cellY)));
+    // Intersect in pixels. Cross products in plot coordinates can
+    // underflow on tiny views or overflow on very large ones.
+    const auto pixel = [&](const QPointF& point) {
+        return QPointF(m_view.xPixels(point.x() - m_view.xMin), m_view.yPixels(point.y() - m_view.yMin));
+    };
+    const auto cellOf = [](const QPointF& point) {
+        return std::make_pair(qint64(std::floor(point.x() / crossingCellPx)),
+                              qint64(std::floor(point.y() / crossingCellPx)));
     };
     for (qsizetype a = 0; a < m_traces.size(); ++a) {
         for (qsizetype b = a + 1; b < m_traces.size(); ++b) {
@@ -543,10 +543,10 @@ void PlotLogicSampler::findCrossings()
             for (qsizetype k = 0; k + 1 < second.size(); ++k) {
                 if (missing(second.at(k)) || missing(second.at(k + 1)))
                     continue;
-                const auto lo = cellOf({qMin(second.at(k).x(), second.at(k + 1).x()),
-                                        qMin(second.at(k).y(), second.at(k + 1).y())});
-                const auto hi = cellOf({qMax(second.at(k).x(), second.at(k + 1).x()),
-                                        qMax(second.at(k).y(), second.at(k + 1).y())});
+                const QPointF firstPixel = pixel(second.at(k));
+                const QPointF lastPixel = pixel(second.at(k + 1));
+                const auto lo = cellOf({qMin(firstPixel.x(), lastPixel.x()), qMin(firstPixel.y(), lastPixel.y())});
+                const auto hi = cellOf({qMax(firstPixel.x(), lastPixel.x()), qMax(firstPixel.y(), lastPixel.y())});
                 for (qint64 i = lo.first; i <= hi.first; ++i) {
                     for (qint64 j = lo.second; j <= hi.second; ++j)
                         cells[{i, j}].append(k);
@@ -557,7 +557,7 @@ void PlotLogicSampler::findCrossings()
             for (qsizetype k = 0; k + 1 < first.size(); ++k) {
                 if (missing(first.at(k)) || missing(first.at(k + 1)))
                     continue;
-                const QLineF line(first.at(k), first.at(k + 1));
+                const QLineF line(pixel(first.at(k)), pixel(first.at(k + 1)));
                 const auto lo = cellOf({qMin(line.x1(), line.x2()), qMin(line.y1(), line.y2())});
                 const auto hi = cellOf({qMax(line.x1(), line.x2()), qMax(line.y1(), line.y2())});
                 checked.clear();
@@ -571,16 +571,20 @@ void PlotLogicSampler::findCrossings()
                                 continue;
                             checked.insert(s);
                             QPointF point;
-                            if (line.intersects(QLineF(second.at(s), second.at(s + 1)), &point)
+                            if (line.intersects(QLineF(pixel(second.at(s)), pixel(second.at(s + 1))), &point)
                                 != QLineF::BoundedIntersection) {
                                 continue;
                             }
-                            const std::pair<qint64, qint64> place{qint64(std::floor(point.x() / sameX)),
-                                                                  qint64(std::floor(point.y() / sameY))};
+                            const std::pair<qint64, qint64> place{qint64(std::floor(point.x() / sameCrossingPx)),
+                                                                qint64(std::floor(point.y() / sameCrossingPx))};
                             if (found.contains(place) || m_crossings.size() >= maxCrossings)
                                 continue;
                             found.insert(place);
-                            m_crossings.append({m_traces.at(a).comparison, m_traces.at(b).comparison, point});
+                            const QPointF coordinate(std::fma(point.x() / m_view.width, m_view.xMax - m_view.xMin,
+                                                               m_view.xMin),
+                                                     std::fma(point.y() / m_view.height, m_view.yMax - m_view.yMin,
+                                                               m_view.yMin));
+                            m_crossings.append({m_traces.at(a).comparison, m_traces.at(b).comparison, coordinate});
                         }
                     }
                 }

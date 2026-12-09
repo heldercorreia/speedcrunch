@@ -220,12 +220,12 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
     m_view = view;
     m_region = region;
     m_cellPx = cellPx;
-    m_xScale = view.width / (view.xMax - view.xMin);
-    m_yScale = view.height / (view.yMax - view.yMin);
-    m_xStep = PlotSampler::gridStepFor(view.xMax - view.xMin,
-                                       qMax(1, int(std::ceil(view.width / baseCellPx))));
-    m_yStep = PlotSampler::gridStepFor(view.yMax - view.yMin,
-                                       qMax(1, int(std::ceil(view.height / baseCellPx))));
+    const double xResolution = 2 * qMax(view.xResolution, PlotSampler::coordinateSpacing(view.xMin, view.xMax));
+    const double yResolution = 2 * qMax(view.yResolution, PlotSampler::coordinateSpacing(view.yMin, view.yMax));
+    m_xStep = PlotSampler::gridStepFor(view.xMax - view.xMin, qMax(1, int(std::ceil(view.width / baseCellPx))),
+                                      xResolution);
+    m_yStep = PlotSampler::gridStepFor(view.yMax - view.yMin, qMax(1, int(std::ceil(view.height / baseCellPx))),
+                                      yResolution);
     // The grid reaches past the view. For a region, it does so also where
     // the view ends on one of its lines, so that a boundary along that line
     // has samples outside the region next to it.
@@ -245,7 +245,14 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
     const auto levelsFor = [cellPx](double cell) {
         return cell > cellPx ? int(std::ceil(std::log2(cell / cellPx) - 1e-9)) : 0;
     };
-    m_lastLevel = qMax(levelsFor(m_xStep * m_xScale), levelsFor(m_yStep * m_yScale));
+    const int requestedLevel = qMax(levelsFor(view.xPixels(m_xStep)), levelsFor(view.yPixels(m_yStep)));
+    // At the last level, edge probes still need a sample between grid
+    // points. Stop splitting before neighboring coordinates round together.
+    m_lastLevel = 0;
+    while (m_lastLevel < requestedLevel && std::scalbn(m_xStep, -m_lastLevel - 1) >= xResolution
+           && std::scalbn(m_yStep, -m_lastLevel - 1) >= yResolution) {
+        ++m_lastLevel;
+    }
     m_level = 0;
     m_phase = Phase::Base;
     m_index = 0;
@@ -275,6 +282,7 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
     m_incomplete = false;
     m_overflow = false;
     m_limited = false;
+    m_precisionLimited = m_lastLevel < requestedLevel;
     m_areaCandidates.clear();
     m_areaCells.clear();
     m_crossings.clear();
@@ -588,7 +596,7 @@ bool ImplicitPlotSampler::showsTouch(bool minimum, bool strict) const
 
 QSizeF ImplicitPlotSampler::cellSize() const
 {
-    return {m_xStep * m_xScale, m_yStep * m_yScale};
+    return {m_view.xPixels(m_xStep), m_view.yPixels(m_yStep)};
 }
 
 std::optional<double> ImplicitPlotSampler::value(const Point& point)
@@ -613,7 +621,7 @@ bool ImplicitPlotSampler::budgetSpent() const
 void ImplicitPlotSampler::stayAtLevel()
 {
     // One level short of the size asked for shows nearly the same detail.
-    m_limited = m_limited || qMax(m_xStep * m_xScale, m_yStep * m_yScale) > 2 * m_cellPx;
+    m_limited = m_limited || qMax(m_view.xPixels(m_xStep), m_view.yPixels(m_yStep)) > 2 * m_cellPx;
 }
 
 bool ImplicitPlotSampler::affordable(const Point& point)
@@ -802,7 +810,7 @@ void ImplicitPlotSampler::scaleChain()
                 continue;
             const auto middle = changes.begin() + changes.size() / 2;
             std::nth_element(changes.begin(), middle, changes.end());
-            steepest = qMax(steepest, *middle / (alongX ? m_xStep * m_xScale : m_yStep * m_yScale));
+            steepest = qMax(steepest, *middle / (alongX ? m_view.xPixels(m_xStep) : m_view.yPixels(m_yStep)));
         }
         if (std::isfinite(steepest) && steepest > 0) {
             scales[k] = steepest;
@@ -1479,7 +1487,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::edgeCrossing(const Vertex& edge
     Point outside{undefined, undefined};
     DomainEdge domain = DomainEdge::None;
     std::optional<Membership> decided;
-    const double widthPx = vertical ? m_yStep * m_yScale : m_xStep * m_xScale;
+    const double widthPx = vertical ? m_view.yPixels(m_yStep) : m_view.xPixels(m_xStep);
     // Both ends are samples of the grid.
     const Status status = std::isnan(fa)
         ? findDomainCrossing(b, fb, a, widthPx, point, outside, domain, decided, true, true)
@@ -1579,7 +1587,7 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::halfEdgeCrossing(const Vertex& 
     const Point lo = half == 0 ? a : split;
     const Point hi = half == 0 ? split : b;
     const double share = vertical ? (hi.y - lo.y) / m_yStep : (hi.x - lo.x) / m_xStep;
-    const double widthPx = share * (vertical ? m_yStep * m_yScale : m_xStep * m_xScale);
+    const double widthPx = share * (vertical ? m_view.yPixels(m_yStep) : m_view.xPixels(m_xStep));
     Point point{};
     Point outside{undefined, undefined};
     std::optional<Membership> decided;

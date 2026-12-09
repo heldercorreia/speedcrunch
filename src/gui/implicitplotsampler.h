@@ -282,7 +282,8 @@ public:
     bool overflow() const { return m_overflow; }
     // Whether the evaluations a pass can make kept its cells more than twice
     // as big as asked for, so that the curve shows less detail.
-    bool limited() const { return m_limited; }
+    bool limited() const { return m_limited || m_precisionLimited; }
+    bool precisionLimited() const { return m_precisionLimited; }
     // The curve as polylines in plot coordinates, each one followed by a
     // point with NaN coordinates. A polyline with a single point is a point
     // of the curve with no other points near it, such as the only point of
@@ -506,8 +507,6 @@ private:
     void collectAreas();
 
     Viewport m_view{};
-    double m_xScale = 0;
-    double m_yScale = 0;
     double m_xStep = 0;
     double m_yStep = 0;
     double m_xBaseStep = 0;
@@ -559,6 +558,7 @@ private:
     bool m_incomplete = false;
     bool m_overflow = false;
     bool m_limited = false;
+    bool m_precisionLimited = false;
     Region m_region = Region::Zero;
     // Cells where the relation holds at all corners, before their centers
     // are checked.

@@ -27,6 +27,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QDoubleValidator>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QFormLayout>
@@ -80,45 +81,88 @@ QLocale plotLocale()
 
 class PlotBoundSpinBox : public QDoubleSpinBox {
 public:
-    using QDoubleSpinBox::QDoubleSpinBox;
+    PlotBoundSpinBox(const QLocale& locale, QWidget* parent)
+        : QDoubleSpinBox(parent)
+    {
+        setLocale(locale);
+        m_validator.setLocale(locale);
+        m_validator.setNotation(QDoubleValidator::ScientificNotation);
+        setDecimals(std::numeric_limits<double>::max_exponent10 + std::numeric_limits<double>::digits10);
+        setRange(-std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
+        setKeyboardTracking(false);
+        connect(lineEdit(), &QLineEdit::textEdited, this, [this]() { m_rejected = false; });
+    }
 
-    // A bound of a logarithmic axis steps by a decade.
-    void setLogarithmic(bool logarithmic) { m_logarithmic = logarithmic; }
+    void setPlotScale(PlotScale scale) { m_scale = scale; }
+
+    void setBoundValue(double value)
+    {
+        // QDoubleSpinBox::setValue rounds in fixed-point notation. Let the
+        // spin box read the shortest round-trip text instead, even for
+        // subnormal values near the smallest span.
+        m_rejected = false;
+        lineEdit()->setText(textFromValue(value));
+        interpretText();
+    }
+
+    std::optional<double> boundValue() const
+    {
+        bool ok = false;
+        const double parsed = locale().toDouble(text(), &ok);
+        if (m_rejected || !ok || !std::isfinite(parsed))
+            return std::nullopt;
+        return parsed;
+    }
 
     void stepBy(int steps) override
     {
-        if (!m_logarithmic) {
-            QDoubleSpinBox::stepBy(steps);
+        if (steps == 0)
             return;
-        }
-        setValue(qBound(minimum(), value() * std::pow(10.0, steps), maximum()));
+        const auto& limits = PlotAxis::limits(m_scale);
+        const double current = boundValue().value_or(value());
+        // A logarithmic bound steps by a decade.
+        double next = m_scale == PlotScale::Log10 ? current * std::pow(10.0, steps)
+                                                 : std::fma(singleStep(), steps, current);
+        if (m_scale == PlotScale::Linear && next == current)
+            next = std::nextafter(current, steps > 0 ? limits.highestCoordinate : limits.lowestCoordinate);
+        setBoundValue(qBound(limits.lowestCoordinate, next, limits.highestCoordinate));
         selectAll();
     }
 
     QValidator::State validate(QString& input, int& position) const override
     {
-        const QValidator::State state = QDoubleSpinBox::validate(input, position);
-        if (state != QValidator::Invalid)
-            return state;
-        // A number with the start of an exponent, such as 1e or 1e-, can
-        // still become one such as 1e-50.
-        const QLocale numbers = locale();
-        QString mantissa = input.trimmed();
-        for (const QString& sign : {numbers.negativeSign(), numbers.positiveSign()}) {
-            if (mantissa.endsWith(sign)) {
-                mantissa.chop(sign.size());
-                break;
-            }
-        }
-        if (!mantissa.endsWith(numbers.exponential(), Qt::CaseInsensitive))
-            return state;
-        mantissa.chop(numbers.exponential().size());
-        int mantissaPosition = int(mantissa.size());
-        return !mantissa.isEmpty() && QDoubleSpinBox::validate(mantissa, mantissaPosition) != QValidator::Invalid
-            ? QValidator::Intermediate : state;
+        // Parse complete values directly so decimals are not limited by
+        // their position relative to the radix point. The dialog checks
+        // the scale and the relationship between the two bounds.
+        bool ok = false;
+        const double value = locale().toDouble(input, &ok);
+        return ok && std::isfinite(value) ? QValidator::Acceptable : m_validator.validate(input, position);
     }
 
 protected:
+    double valueFromText(const QString& text) const override { return locale().toDouble(text); }
+
+    void fixup(QString&) const override
+    {
+        // Qt restores the previous value on focus loss. Keep the error so
+        // that clicking OK cannot silently apply a different range.
+        m_rejected = true;
+    }
+
+    StepEnabled stepEnabled() const override
+    {
+        if (isReadOnly())
+            return StepNone;
+        const auto& limits = PlotAxis::limits(m_scale);
+        const double current = boundValue().value_or(value());
+        StepEnabled enabled;
+        if (current < limits.highestCoordinate)
+            enabled |= StepUpEnabled;
+        if (current > limits.lowestCoordinate)
+            enabled |= StepDownEnabled;
+        return enabled;
+    }
+
     QString textFromValue(double value) const override
     {
         const char format = value != 0 && (qAbs(value) < 1e-9 || qAbs(value) >= 1e9) ? 'g' : 'f';
@@ -126,7 +170,9 @@ protected:
     }
 
 private:
-    bool m_logarithmic = false;
+    QDoubleValidator m_validator;
+    PlotScale m_scale = PlotScale::Linear;
+    mutable bool m_rejected = false;
 };
 
 class PlotExpressionEdit : public ThemedLineEdit {
@@ -1380,11 +1426,7 @@ void PlotsWidget::showAxisRangeDialog()
         return field;
     };
     const auto addBound = [&](const QString& name, const QString& objectName, int row, int column) {
-        auto* field = new PlotBoundSpinBox(&dialog);
-        field->setLocale(locale);
-        // Keep the precision of small ranges reached by zooming.
-        field->setDecimals(std::numeric_limits<double>::max_exponent10 + std::numeric_limits<double>::digits10);
-        field->setKeyboardTracking(false);
+        auto* field = new PlotBoundSpinBox(locale, &dialog);
         field->setAccessibleName(name);
         field->setObjectName(objectName);
         field->setMinimumWidth(field->sizeHint().width()
@@ -1395,15 +1437,13 @@ void PlotsWidget::showAxisRangeDialog()
     // Fits the bounds of an axis to its scale.
     const auto setBounds = [](PlotBoundSpinBox* low, PlotBoundSpinBox* high, PlotScale scale, double minimum,
                               double maximum) {
-        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
         const double step = std::pow(10.0, std::floor(std::log10((maximum - minimum) / 10)));
         for (PlotBoundSpinBox* field : {low, high}) {
-            field->setLogarithmic(scale == PlotScale::Log10);
-            field->setRange(limits.lowestCoordinate, limits.highestCoordinate);
-            field->setSingleStep(std::isfinite(step) && step > 0 ? step : 1);
+            field->setPlotScale(scale);
+            field->setSingleStep(step > 0 ? step : std::numeric_limits<double>::denorm_min());
         }
-        low->setValue(minimum);
-        high->setValue(maximum);
+        low->setBoundValue(minimum);
+        high->setBoundValue(maximum);
     };
     auto* xScale = addScale(tr("X scale"), QStringLiteral("plotXScale"), currentScales.x, 1);
     auto* yScale = addScale(tr("Y scale"), QStringLiteral("plotYScale"), currentScales.y, 2);
@@ -1427,11 +1467,10 @@ void PlotsWidget::showAxisRangeDialog()
     // view, the axis shows the bounds of the view again.
     const auto changeScale = [&](QComboBox* field, PlotBoundSpinBox* low, PlotBoundSpinBox* high,
                                  PlotScale viewScale, double viewMinimum, double viewMaximum) {
-        low->interpretText();
-        high->interpretText();
         const PlotScale scale = scaleOf(field);
         const PlotAxis::Bounds bounds = scale == viewScale ? PlotAxis::Bounds{viewMinimum, viewMaximum}
-                                                           : PlotAxis::boundsFor(scale, low->value(), high->value());
+            : PlotAxis::boundsFor(scale, low->boundValue().value_or(low->value()),
+                                 high->boundValue().value_or(high->value()));
         setBounds(low, high, scale, bounds.minimum, bounds.maximum);
         error->hide();
     };
@@ -1455,50 +1494,54 @@ void PlotsWidget::showAxisRangeDialog()
     // Why the bounds of an axis do not suit its scale.
     const auto boundsError = [&](const QString& axis, PlotScale scale, PlotAxis::BoundsError reason) {
         using PlotAxis::BoundsError;
-        if (scale == PlotScale::Linear) {
-            return axis == QLatin1String("X")
-                ? tr("The X maximum must be at least %1 above the minimum.").arg(locale.toString(PlotRange::MinimumAxisSpan))
-                : tr("The Y maximum must be at least %1 above the minimum.").arg(locale.toString(PlotRange::MinimumAxisSpan));
-        }
-        const PlotAxis::Limits& limits = PlotAxis::logLimits;
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
         switch (reason) {
+        case BoundsError::NotIncreasing:
+            //: %1 is the name of the axis, X or Y.
+            return tr("The %1 maximum must be greater than the minimum.").arg(axis);
         case BoundsError::NotPositive:
             //: %1 is the name of the axis, X or Y.
-            return tr("On a logarithmic scale, the %1 minimum must be above 0.").arg(axis);
+            return tr("On a logarithmic scale, the %1 bounds must be above 0.").arg(axis);
         case BoundsError::OutOfRange:
             //: %1 is the name of the axis, X or Y.
-            return tr("On a logarithmic scale, the %1 bounds must be from %2 to %3.")
-                .arg(axis, locale.toString(limits.lowestCoordinate, 'g'), locale.toString(limits.highestCoordinate, 'g'));
+            return tr("The %1 bounds are outside the supported range of %2 to %3.")
+                .arg(axis, locale.toString(limits.lowestCoordinate, 'g', QLocale::FloatingPointShortest),
+                     locale.toString(limits.highestCoordinate, 'g', QLocale::FloatingPointShortest));
         case BoundsError::TooWide:
+            if (scale == PlotScale::Log10) {
+                //: %1 is the name of the axis, X or Y.
+                return tr("On a logarithmic scale, the %1 maximum can be at most %2 times the minimum.")
+                    .arg(axis, locale.toString(std::pow(10.0, limits.maximumSpan), 'g'));
+            }
             //: %1 is the name of the axis, X or Y.
-            return tr("On a logarithmic scale, the %1 maximum can be at most %2 times the minimum.")
-                .arg(axis, locale.toString(std::pow(10.0, limits.maximumSpan), 'g'));
-        case BoundsError::None:
+            return tr("The %1 span is too large to plot.").arg(axis);
         case BoundsError::NotFinite:
+            //: %1 is the name of the axis, X or Y.
+            return tr("Enter finite numbers for the %1 bounds.").arg(axis);
         case BoundsError::TooNarrow:
-            break;
+            //: %1 is the name of the axis, X or Y.
+            return tr("The %1 bounds are too close to plot at this scale.").arg(axis);
+        case BoundsError::None:
+            return QString();
         }
-        //: %1 is the name of the axis, X or Y.
-        return tr("On a logarithmic scale, the %1 maximum must be at least %2 times the minimum.")
-            .arg(axis, locale.toString(std::pow(10.0, limits.minimumSpan), 'g', 7));
+        return QString();
     };
     PlotScales scales;
     PlotRange range;
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
-        const auto readAxis = [&](const QString& axis, QComboBox* scaleField, QDoubleSpinBox* low,
-                                  QDoubleSpinBox* high, PlotScale& scale, double& min, double& max) {
-            low->interpretText();
-            high->interpretText();
+        const auto readAxis = [&](const QString& axis, QComboBox* scaleField, PlotBoundSpinBox* low,
+                                  PlotBoundSpinBox* high, PlotScale& scale, double& min, double& max) {
             scale = scaleOf(scaleField);
-            min = low->value();
-            max = high->value();
+            const double invalid = std::numeric_limits<double>::quiet_NaN();
+            min = low->boundValue().value_or(invalid);
+            max = high->boundValue().value_or(invalid);
             const PlotAxis::BoundsError reason = PlotAxis::checkBounds(scale, min, max);
             if (reason == PlotAxis::BoundsError::None)
                 return true;
             error->setText(boundsError(axis, scale, reason));
             error->show();
-            low->setFocus();
+            (std::isfinite(min) && !std::isfinite(max) ? high : low)->setFocus();
             return false;
         };
         if (readAxis(QStringLiteral("X"), xScale, xMin, xMax, scales.x, range.xMin, range.xMax)
@@ -1690,7 +1733,9 @@ bool PlotsWidget::beginSampling(Row& row)
     // The samplers work in transformed coordinates.
     const PlotRange& range = m_samplingView;
     const PlotSampler::Viewport view{range.xMin, range.xMax, range.yMin, range.yMax,
-                                     m_samplingSize.width(), m_samplingSize.height()};
+        m_samplingSize.width(), m_samplingSize.height(),
+        PlotAxis::sampleResolution(PlotAxis::limits(m_samplingScales.x), range.xMin, range.xMax),
+        PlotAxis::sampleResolution(PlotAxis::limits(m_samplingScales.y), range.yMin, range.yMax)};
     m_implicitRow = equation.kind == PlotEquation::Kind::Implicit;
     // An equation alone takes the passes of joined conditions too, so that
     // it fills where it holds all over an area and draws the edges of that
@@ -2035,7 +2080,9 @@ void PlotsWidget::sampleNextBatch()
                 // not claim that there are none.
                 finishSampling(row, tr("No solution detected in the visible range."));
             } else if (limited) {
-                finishSampling(row, tr("Drawn with less detail. Zoom in to see more."), Shown::Found);
+                const bool precision = m_logicRow ? m_logicSampler.precisionLimited() : m_implicitSampler.precisionLimited();
+                finishSampling(row, precision ? tr("Plotting precision limits the detail in this view.")
+                                              : tr("Drawn with less detail. Zoom in to see more."), Shown::Found);
             } else {
                 finishSampling(row);
             }

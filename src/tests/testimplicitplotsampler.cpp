@@ -839,6 +839,7 @@ private slots:
     void narrow_boolean_regions_keep_only_their_boundaries();
     void conditions_draw_like_their_equivalents();
     void conditions_draw_the_parts_of_equations_that_count();
+    void equations_intersect_in_a_microscopic_view();
     void conditions_stay_within_evaluation_limits();
     void solution_sets_draw_across_views_data();
     void solution_sets_draw_across_views();
@@ -3752,6 +3753,17 @@ void TestImplicitPlotSampler::conditions_draw_the_parts_of_equations_that_count(
         QVERIFY(covers(result.curve, circlePoint(2, 89)) && covers(result.curve, circlePoint(2, -89)));
         QVERIFY(!covers(result.curve, circlePoint(2, 95)) && !covers(result.curve, circlePoint(2, 180)));
     }
+}
+
+void TestImplicitPlotSampler::equations_intersect_in_a_microscopic_view()
+{
+    // The lines intersect even when a cross product in plot coordinates
+    // would underflow. There is one solution and no area to fill.
+    const Viewport view{-1e-200, 1e-200, -2e-200, 2e-200, 390, 320};
+    const Drawn drawn = drawLikeThePlots(QStringLiteral("x = y and x = -y"), view);
+    QVERIFY(!drawn.result.incomplete);
+    QCOMPARE(polylines(drawn.solid), QVector<QVector<QPointF>>{{QPointF(0, 0)}});
+    QVERIFY(drawn.dashed.isEmpty() && drawn.result.areas.isEmpty() && drawn.result.polygons.isEmpty());
 }
 
 void TestImplicitPlotSampler::conditions_stay_within_evaluation_limits()
