@@ -13,10 +13,10 @@
 #include "math/hmath.h"
 #include "math/quantity.h"
 
-#include <QByteArray>
 #include <QTextDocumentFragment>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <limits>
 
@@ -68,11 +68,19 @@ qsizetype characterOf(const Token& token)
     return qsizetype(token.pos()) + token.size() - 1;
 }
 
-// As the plots set x and y, so that the same value of t gives the same
-// coordinates everywhere.
+// The value of t with more digits than the working precision, so that the
+// expressions see the very value that the sampler and the polar conversion
+// use. The shortest digits that only round to t can lie farther from a pole
+// than t by a large share, as 1.5707963267948968 does for the double next to
+// π/2, where they gave tan(θ) an eighth off and moved points of r = tan(θ)
+// sideways, far past the view.
 Quantity parameterValue(double t)
 {
-    return Quantity(HNumber(QByteArray::number(t, 'g', 17).constData()));
+    static_assert(PlotSampler::workingPrecision < 36);
+    char digits[64];
+    char* const end = std::to_chars(digits, digits + sizeof digits - 1, t, std::chars_format::general, 36).ptr;
+    *end = '\0';
+    return Quantity(HNumber(digits));
 }
 
 // Writes each name of the parameter as @ and its main name, the explicit

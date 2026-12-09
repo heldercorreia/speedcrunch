@@ -727,6 +727,36 @@ std::optional<PlotRange> fitted(const QString& text, const PlotRange& view = {20
     return fit.fittedView();
 }
 
+// The views of the visual validation of r = tan(θ), 20a to 20c, with the
+// sizes of their graphs.
+struct CapturedView {
+    const char* name;
+    PlotRange range;
+    QSizeF size;
+};
+
+const QVector<CapturedView>& tangentViews()
+{
+    static const QVector<CapturedView> views{
+        {"20a", {-4.341269841269841, 4.341269841269841, -4, 4}, {547, 504}},
+        {"20b", {-43.650793650793645, 43.650793650793645, -40, 40}, {550, 504}},
+        {"20c", {-0.2673611111111111, 0.2673611111111111, -0.25, 0.25}, {539, 504}},
+    };
+    return views;
+}
+
+const QString& tangentPolar()
+{
+    static const QString text = QStringLiteral("r = tan(θ)");
+    return text;
+}
+
+const QString& tangentPair()
+{
+    static const QString text = QStringLiteral("(sin(t); sin(t)*tan(t))");
+    return text;
+}
+
 QString rangeText(const PlotRange& range)
 {
     return QStringLiteral("[%1, %2] x [%3, %4]").arg(range.xMin).arg(range.xMax).arg(range.yMin).arg(range.yMax);
@@ -791,6 +821,14 @@ private slots:
     void theta_becomes_unicode_as_typing_goes_on();
     void performance_of_polar_and_parametric_curves_data();
     void performance_of_polar_and_parametric_curves();
+    void tangent_views_match_the_parametric_curve_data();
+    void tangent_views_match_the_parametric_curve();
+    void angles_next_to_poles_give_one_point_data();
+    void angles_next_to_poles_give_one_point();
+    void tangent_has_no_false_notes_while_zooming_and_panning();
+    void genuine_precision_limits_are_still_reported();
+    void sampling_budget_exhaustion_is_still_reported();
+    void undefined_and_infinite_radii_keep_their_diagnostics();
 };
 
 void TestPolarPlot::parse_polar_curves_data()
@@ -2072,6 +2110,266 @@ void TestPolarPlot::performance_of_polar_and_parametric_curves()
     // Within a tenth of the samples of the same curve as a pair.
     QVERIFY2(qAbs(polarSamples - pairSamples) <= qMax<qsizetype>(64, pairSamples / 10),
              qPrintable(QStringLiteral("%1 and %2").arg(polarSamples).arg(pairSamples)));
+}
+
+void TestPolarPlot::tangent_views_match_the_parametric_curve_data()
+{
+    QTest::addColumn<int>("view");
+    QTest::addColumn<char>("angle");
+    for (int v = 0; v < tangentViews().size(); ++v) {
+        for (const char angle : {'r', 'd', 'g', 't'})
+            QTest::addRow("%s, %c", tangentViews().at(v).name, angle) << v << angle;
+    }
+}
+
+void TestPolarPlot::tangent_views_match_the_parametric_curve()
+{
+    QFETCH(int, view);
+    QFETCH(char, angle);
+    const CapturedView& captured = tangentViews().at(view);
+    const PlotSampler::Viewport port = viewport(captured.range, captured.size.width(), captured.size.height());
+    const PointFunction exact = inUnit(polarPoint([](double t) { return std::tan(t); }), angle);
+    CurveEvaluation polarCurve(tangentPolar(), angle);
+    CurveEvaluation pairCurve(tangentPair(), angle);
+    const Domain domain = polarCurve.domain().domain;
+    QCOMPARE(domain.upper, fullTurn(angle));
+    const Result polar = sample(port, domain, [&](double t) { return polarCurve.point(t); });
+    const Result pair = sample(port, domain, [&](double t) { return pairCurve.point(t); });
+    // Nothing in view is unresolved, so neither form has a note, and the
+    // polar curve has the same diagnostics as the pair.
+    QVERIFY2(!polar.precisionLimited && !polar.limited, captured.name);
+    QCOMPARE(polar.precisionLimited, pair.precisionLimited);
+    QCOMPARE(polar.limited, pair.limited);
+    // The same geometry: each line follows the curve between its ends, so no
+    // line crosses a pole, and both show the same branches.
+    QVERIFY(contourMatchesSamples(polar));
+    for (const Result* result : {&polar, &pair}) {
+        const Stray worst = stray(port, *result, exact);
+        QVERIFY2(worst.pixels <= 0.75, qPrintable(QStringLiteral("%1 px, ").arg(worst.pixels) + worst.where));
+    }
+    QCOMPARE(visibleRuns(port, polar.curve), visibleRuns(port, pair.curve));
+    const double covered = coverage(port, polar, densePoints(port, exact, 0, fullTurn(angle)));
+    QVERIFY2(covered >= 0.99, qPrintable(QString::number(covered)));
+}
+
+void TestPolarPlot::angles_next_to_poles_give_one_point_data()
+{
+    QTest::addColumn<char>("angle");
+    QTest::newRow("radians") << 'r';
+    QTest::newRow("degrees") << 'd';
+    QTest::newRow("gradians") << 'g';
+    QTest::newRow("turns") << 't';
+}
+
+void TestPolarPlot::angles_next_to_poles_give_one_point()
+{
+    // The radius and the direction come from the same angle, the double that
+    // the sampler asked for, even where the radius changes by a large share
+    // from one double to the next: the polar points match those of the pair,
+    // whose coordinates use one angle too. The shortest digits of the double
+    // next to π/2 used to give tan(θ) for another angle, and x = 0.89
+    // instead of 1.
+    QFETCH(char, angle);
+    const double turn = fullTurn(angle);
+    CurveEvaluation polarCurve(tangentPolar(), angle);
+    CurveEvaluation pairCurve(tangentPair(), angle);
+    for (const double pole : {turn / 4, 3 * turn / 4}) {
+        double t = std::nextafter(std::nextafter(std::nextafter(pole, 0.0), 0.0), 0.0);
+        for (int k = 0; k < 7; ++k, t = std::nextafter(t, turn)) {
+            const QPointF a = polarCurve.point(t);
+            const QPointF b = pairCurve.point(t);
+            const QString label = QStringLiteral("t = %1: (%2, %3) and (%4, %5)")
+                                      .arg(t, 0, 'g', 17).arg(a.x(), 0, 'g', 17).arg(a.y(), 0, 'g', 17)
+                                      .arg(b.x(), 0, 'g', 17).arg(b.y(), 0, 'g', 17);
+            // An exact quarter turn has no tangent.
+            QVERIFY2(defined(a) == defined(b), qPrintable(label));
+            if (!defined(b))
+                continue;
+            QVERIFY2(std::abs(a.x() - b.x()) <= 1e-12 && std::abs(a.y() - b.y()) <= 1e-12 * std::abs(b.y()),
+                     qPrintable(label));
+            QVERIFY2(std::abs(std::abs(a.x()) - 1) <= 1e-12, qPrintable(label));
+        }
+    }
+}
+
+void TestPolarPlot::tangent_has_no_false_notes_while_zooming_and_panning()
+{
+    // Zooming through the views of 20a to 20c and past them, on equal and
+    // unequal scales, and panning up a branch toward its pole and back, with
+    // the values of earlier views reused as the plots do.
+    CurveEvaluation polarCurve(tangentPolar());
+    CurveEvaluation pairCurve(tangentPair());
+    const Domain domain = polarCurve.domain().domain;
+    const PointFunction exact = polarPoint([](double t) { return std::tan(t); });
+    CachedCurve polarCache([&](double t) { return polarCurve.point(t); });
+    CachedCurve pairCache([&](double t) { return pairCurve.point(t); });
+    const QSizeF size(539, 504);
+    const double aspect = size.width() / size.height();
+    QList<PlotRange> views;
+    for (int k = 0; k <= 18; ++k) {
+        const double half = 0.2 * std::pow(1.3, k);
+        views.append({-half * aspect, half * aspect, -half, half});
+    }
+    for (int k = 0; k <= 18; k += 3) {
+        const double half = 0.2 * std::pow(1.3, k);
+        views.append({-half, half, -4 * half, 4 * half});
+        views.append({-4 * half, 4 * half, -half, half});
+    }
+    QVector<double> heights{0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
+    for (double height : heights)
+        views.append({0.9 - aspect, 0.9 + aspect, height - 1, height + 1});
+    std::reverse(heights.begin(), heights.end());
+    for (double height : heights)
+        views.append({0.9 - aspect, 0.9 + aspect, height - 1, height + 1});
+    for (const PlotRange& range : views) {
+        const PlotSampler::Viewport port = viewport(range, size.width(), size.height());
+        const Result polar = sample(port, domain, [&](double t) { return polarCache(t); });
+        const Result pair = sample(port, domain, [&](double t) { return pairCache(t); });
+        const QString label = rangeText(range);
+        QVERIFY2(!polar.precisionLimited && !polar.limited, qPrintable(label));
+        QCOMPARE(polar.precisionLimited, pair.precisionLimited);
+        QCOMPARE(polar.limited, pair.limited);
+        const Stray worst = stray(port, polar, exact);
+        QVERIFY2(worst.pixels <= 0.75, qPrintable(label + QStringLiteral(": %1 px, ").arg(worst.pixels) + worst.where));
+    }
+    // A cold and a warm cache give the same pass and the same diagnostics.
+    const CapturedView& captured = tangentViews().at(2);
+    const PlotSampler::Viewport port = viewport(captured.range, captured.size.width(), captured.size.height());
+    CachedCurve cold([&](double t) { return polarCurve.point(t); });
+    const Result first = sample(port, domain, [&](double t) { return cold(t); });
+    QVERIFY(cold.takeEvaluated() > 0);
+    const Result again = sample(port, domain, [&](double t) { return cold(t); });
+    QCOMPARE(cold.takeEvaluated(), qsizetype(0));
+    const Result warm = sample(port, domain, [&](double t) { return polarCache(t); });
+    QVERIFY(sameContour(first.curve, again.curve));
+    QVERIFY(sameContour(first.curve, warm.curve));
+    for (const Result* result : {&first, &again, &warm})
+        QVERIFY(!result->precisionLimited && !result->limited);
+}
+
+void TestPolarPlot::genuine_precision_limits_are_still_reported()
+{
+    // So close that neighbouring doubles of θ lie many pixels apart, the
+    // curve cannot be followed in view, and both forms say so. A narrow
+    // interval leaves the pass its samples, which a full turn would spend on
+    // the rest of the curve, far past this view.
+    CurveEvaluation polarCurve(QStringLiteral("r = 1 + θ; 1 - 1e-13 <= θ <= 1 + 1e-13"));
+    CurveEvaluation pairCurve(QStringLiteral("((1 + t)*cos(t); (1 + t)*sin(t)); 1 - 1e-13 <= t <= 1 + 1e-13"));
+    const Domain domain = polarCurve.domain().domain;
+    const QPointF at(2 * std::cos(1.0), 2 * std::sin(1.0));
+    const double half = 1e-15;
+    const PlotSampler::Viewport port = viewport({at.x() - half, at.x() + half, at.y() - half, at.y() + half});
+    const Result polar = sample(port, domain, [&](double t) { return polarCurve.point(t); });
+    const Result pair = sample(port, domain, [&](double t) { return pairCurve.point(t); });
+    QVERIFY(polar.precisionLimited && !polar.limited);
+    QVERIFY(pair.precisionLimited && !pair.limited);
+    QVERIFY(contourMatchesSamples(polar));
+    // So does a pass whose intervals cannot get shorter, in a view that
+    // shows the turns apart.
+    CurveEvaluation reciprocal(QStringLiteral("r = sin(1/θ); 0 < θ <= 1"));
+    const PlotSampler::Viewport rose = viewport({-1.25, 1.25, -1.25, 1.25});
+    const Result shortest = sample(rose, reciprocal.domain().domain, [&](double t) { return reciprocal.point(t); },
+                                   {1024, 1 << 16, 64, 1e-4});
+    QVERIFY(shortest.precisionLimited);
+    QVERIFY(limitsReported(rose, shortest));
+    const Stray worst = stray(rose, shortest, polarPoint([](double t) { return std::sin(1 / t); }));
+    QVERIFY2(worst.offCurve <= 0.75, qPrintable(QStringLiteral("%1 px, ").arg(worst.offCurve) + worst.offCurveWhere));
+}
+
+void TestPolarPlot::sampling_budget_exhaustion_is_still_reported()
+{
+    // r = sin(1/θ) turns without end as θ gets close to 0: in the views of
+    // the validation captures 19 and 23a to 23c, the pass runs out of samples
+    // and says so, as the parametric form does.
+    const QList<std::pair<PlotRange, QSizeF>> views{
+        {{-1.0999967943506568, 1.0999868943837463, -0.7822475988605488, 1.2748800061898022}, {539, 504}},
+        {{-0.65119047619047621, 0.65119047619047621, -0.6, 0.6}, {539, 504}},
+        {{-0.052678571428571429, 0.052678571428571429, -0.05, 0.05}, {539, 504}},
+    };
+    CurveEvaluation polarCurve(QStringLiteral("r = sin(1/θ); 0 < θ <= 1"));
+    CurveEvaluation pairCurve(QStringLiteral("(sin(1/t)*cos(t); sin(1/t)*sin(t)); 0 < t <= 1"));
+    const Domain domain = polarCurve.domain().domain;
+    CachedCurve polarCache([&](double t) { return polarCurve.point(t); });
+    CachedCurve pairCache([&](double t) { return pairCurve.point(t); });
+    for (const auto& [range, size] : views) {
+        const PlotSampler::Viewport port = viewport(range, size.width(), size.height());
+        const Result polar = sample(port, domain, [&](double t) { return polarCache(t); });
+        const Result pair = sample(port, domain, [&](double t) { return pairCache(t); });
+        QVERIFY2(polar.limited, qPrintable(rangeText(range)));
+        QCOMPARE(polar.limited, pair.limited);
+        QVERIFY(limitsReported(port, polar));
+        QCOMPARE(polar.evaluations, ParametricPlotSampler::defaultMaxSamples);
+    }
+    // A small budget runs out on a fast rose too, and a large one does not.
+    CurveEvaluation rose(QStringLiteral("r = cos(1024*θ)"));
+    const PlotSampler::Viewport port = viewport({-1.25, 1.25, -1.25, 1.25});
+    const Result small = sample(port, rose.domain().domain, [&](double t) { return rose.point(t); }, {256, 4096, 64, 0});
+    QVERIFY(small.limited);
+    QVERIFY(limitsReported(port, small));
+    CurveEvaluation slow(QStringLiteral("r = cos(3*θ)"));
+    const Result enough = sample(port, slow.domain().domain, [&](double t) { return slow.point(t); });
+    QVERIFY(!enough.limited && !enough.precisionLimited);
+}
+
+void TestPolarPlot::undefined_and_infinite_radii_keep_their_diagnostics()
+{
+    // Angles without a radius leave gaps without lines across them, with
+    // the diagnostics of the parametric form: none where the curve shows in
+    // full, and the sampling limit for r = 1/θ, whose asymptote y = 1 runs
+    // through the view on both sides of its pole, as it does for the pair.
+    struct Undefined {
+        QString polar;
+        QString pair;
+        char angle;
+        PlotRange range;
+        std::function<double(double)> radius;
+        bool limited;
+    };
+    const QList<Undefined> cases{
+        {QStringLiteral("r = 1/θ; -pi <= θ <= pi"), QStringLiteral("(cos(t)/t; sin(t)/t); -pi <= t <= pi"), 'r',
+         {-5, 5, -3, 3}, [](double t) { return t == 0 ? undefined : 1 / t; }, true},
+        {QStringLiteral("r = 1/θ; 0 < θ <= pi"), QStringLiteral("(cos(t)/t; sin(t)/t); 0 < t <= pi"), 'r',
+         {-1, 5, -1, 2}, [](double t) { return 1 / t; }, false},
+        {QStringLiteral("r = sqrt(cos(θ))"), QStringLiteral("(sqrt(cos(t))*cos(t); sqrt(cos(t))*sin(t))"), 'r',
+         {-1.5, 1.5, -1.5, 1.5}, [](double t) { return std::cos(t) < 0 ? undefined : std::sqrt(std::cos(t)); }, false},
+        {tangentPolar(), tangentPair(), 'd', {-4, 4, -4, 4}, [](double t) { return std::tan(t); }, false},
+    };
+    for (const Undefined& item : cases) {
+        CurveEvaluation polarCurve(item.polar, item.angle);
+        CurveEvaluation pairCurve(item.pair, item.angle);
+        const PlotSampler::Viewport port = viewport(item.range);
+        const Domain domain = polarCurve.domain().domain;
+        const Result polar = sample(port, domain, [&](double t) { return polarCurve.point(t); });
+        const Result pair = sample(port, domain, [&](double t) { return pairCurve.point(t); });
+        QVERIFY2(!polar.precisionLimited && polar.limited == item.limited, qPrintable(item.polar));
+        QCOMPARE(polar.precisionLimited, pair.precisionLimited);
+        QCOMPARE(polar.limited, pair.limited);
+        QVERIFY(limitsReported(port, polar));
+        const Stray worst = stray(port, polar, inUnit(polarPoint(item.radius), item.angle));
+        QVERIFY2(worst.pixels <= 0.75,
+                 qPrintable(item.polar + QStringLiteral(": %1 px, ").arg(worst.pixels) + worst.where));
+    }
+    // An exact quarter turn has no tangent, in degrees, gradians and turns.
+    for (const char angle : {'d', 'g', 't'}) {
+        CurveEvaluation curve(tangentPolar(), angle);
+        const double turn = fullTurn(angle);
+        for (const double pole : {turn / 4, 3 * turn / 4}) {
+            const auto sample = curve(pole);
+            QVERIFY(sample);
+            QVERIFY(std::isnan(sample->x) && std::isnan(sample->y));
+            QVERIFY(!sample->invalidExpression);
+        }
+    }
+    // A radius past the doubles lies past every view: nothing shows, and the
+    // pass reports nothing that could show.
+    CurveEvaluation far(QStringLiteral("r = exp(1000)"));
+    const PlotSampler::Viewport port = viewport({-10, 10, -10, 10});
+    const Result result = sample(port, far.domain().domain, [&](double t) { return far.point(t); });
+    for (const QVector<QPointF>& line : polylines(result.curve)) {
+        for (const QPointF& point : line)
+            QVERIFY(!Screen{port}.visible(Screen{port}(point), 4));
+    }
+    QVERIFY(!result.precisionLimited && !result.limited);
 }
 
 int main(int argc, char** argv)

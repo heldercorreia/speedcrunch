@@ -473,6 +473,7 @@ private slots:
     void plots_keep_the_polar_angle_local();
     void plots_navigate_polar_curves();
     void plots_note_the_sampling_limit_of_polar_curves();
+    void plots_draw_tangent_polar_curves_without_false_notes();
     void fit_curves_with_polar_curves_data();
     void fit_curves_with_polar_curves();
 
@@ -7074,6 +7075,61 @@ void TestPlotsUi::plots_note_the_sampling_limit_of_polar_curves()
         QCOMPARE(strayPixels(canvas->grab().toImage()), 0);
         QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, 20000);
         QCOMPARE(strayPixels(canvas->grab().toImage()), 0);
+    }
+}
+
+void TestPlotsUi::plots_draw_tangent_polar_curves_without_false_notes()
+{
+    // The views of the visual validation of r = tan(θ): the branches show
+    // without lines across the poles and without a note, in every angle
+    // unit, as for the same curve as a pair. The polar curve used to say
+    // that plotting precision limits the detail, where nothing in view was
+    // missing.
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 700);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && message);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    struct View {
+        PlotRange range;
+        // An angle in radians whose point shows in the view.
+        double angle;
+    };
+    const QList<View> views{{{-4.341269841269841, 4.341269841269841, -4, 4}, 0.5236},
+                            {{-43.650793650793645, 43.650793650793645, -40, 40}, 1.5375},
+                            {{-0.2673611111111111, 0.2673611111111111, -0.25, 0.25}, 0.2}};
+    for (const char angle : {'r', 'd'}) {
+        plots.setEvaluator(&evaluator, angle);
+        for (const View& view : views) {
+            for (const QString& text : {QStringLiteral("r = tan(θ)"), QStringLiteral("(sin(t); sin(t)*tan(t))")}) {
+                plots.restoreState(plotRows({text}), plotView(view.range.xMin, view.range.xMax, view.range.yMin,
+                                                              view.range.yMax));
+                auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+                const QString label = QStringLiteral("%1 in %2 on [%3, %4]").arg(text, QString(QChar(angle)))
+                                          .arg(view.range.xMin).arg(view.range.xMax);
+                const double x = std::sin(view.angle);
+                const double y = std::sin(view.angle) * std::tan(view.angle);
+                QTRY_VERIFY2(plotHasCurveNear(canvas, x, y) && plotHasCurveNear(canvas, -x, y), qPrintable(label));
+                // Wait past the end of the pass, where its note would show.
+                QTest::qWait(400);
+                QVERIFY2(message->text().isEmpty(), qPrintable(label + QStringLiteral(": ") + message->text()));
+                QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(label));
+                // No line along the top or the bottom edge across a pole.
+                const PlotRange shown = canvas->view();
+                for (const double edge : {shown.yMax - shown.height() / 50, shown.yMin + shown.height() / 50}) {
+                    const double share = plotImageShareAlong(canvas, canvas->grab().toImage(),
+                                                             plotLine(canvas, {-0.9 * x, edge}, {0.9 * x, edge}), pen);
+                    QVERIFY2(share < 0.05, qPrintable(label + QStringLiteral(": %1 at y = %2").arg(share).arg(edge)));
+                }
+            }
+        }
     }
 }
 
