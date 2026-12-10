@@ -5,7 +5,10 @@
 
 #include "core/settings.h"
 #include "gui/oklchutils.h"
+#include "gui/plotpolargrid.h"
+#include "gui/plotpolarlabels.h"
 #include "gui/plotticks.h"
+#include "gui/plottransform.h"
 #include "gui/scriptedtext.h"
 
 #include <QFocusEvent>
@@ -76,6 +79,11 @@ PlotRange rangeFromJson(const QJsonObject& object, const PlotRange& fallback)
     return std::isfinite(range.width()) && range.width() > 0
         && std::isfinite(range.height()) && range.height() > 0 ? range : fallback;
 }
+
+// How much of the text color grid lines have, from 0 to 255.
+constexpr int gridOpacity = 38;
+// How much of it the labels of a polar grid have, from 0 to 1.
+constexpr double polarLabelOpacity = 0.7;
 
 // Labels are at least this many pixels apart along the X axis, and grid
 // lines at least this many along both axes.
@@ -151,59 +159,6 @@ QPointF fractionsAt(const QRectF& graph, const std::optional<QPointF>& anchor)
         return {0.5, 0.5};
     return {qBound(0.0, (anchor->x() - graph.left()) / graph.width(), 1.0),
             qBound(0.0, (graph.bottom() - anchor->y()) / graph.height(), 1.0)};
-}
-
-// Places transformed coordinates on the graph, linearly on every scale.
-struct PlotTransform {
-    const PlotRange& view;
-    const QRectF& graph;
-    // Keeps pixel arithmetic finite. Curves are clipped long before this, so
-    // a line keeps its direction up to the edge of the graph.
-    static constexpr double limit = 1e6;
-
-    double x(double value) const
-    {
-        return graph.left() + graph.width() * qBound(-limit, (value - view.xMin) / view.width(), limit);
-    }
-    double y(double value) const
-    {
-        return graph.bottom() - graph.height() * qBound(-limit, (value - view.yMin) / view.height(), limit);
-    }
-};
-
-// Shortens the line from a to b to the part inside the area. Returns false
-// if no part of it is inside.
-bool clipLine(QPointF& a, QPointF& b, const QRectF& area)
-{
-    const QPointF start = a;
-    const QPointF delta = b - a;
-    double first = 0;
-    double last = 1;
-    // Keeps the part of the line where p * t <= q.
-    const auto keep = [&](double p, double q) {
-        if (p == 0)
-            return q >= 0;
-        const double t = q / p;
-        if (p < 0) {
-            if (t > last)
-                return false;
-            first = qMax(first, t);
-        } else {
-            if (t < first)
-                return false;
-            last = qMin(last, t);
-        }
-        return true;
-    };
-    if (!keep(-delta.x(), start.x() - area.left()) || !keep(delta.x(), area.right() - start.x())
-        || !keep(-delta.y(), start.y() - area.top()) || !keep(delta.y(), area.bottom() - start.y())) {
-        return false;
-    }
-    if (last < 1)
-        b = start + last * delta;
-    if (first > 0)
-        a = start + first * delta;
-    return true;
 }
 
 // Drops points that stay within a vertical distance of the line between the
@@ -310,7 +265,7 @@ CurveGeometry curveGeometry(const QVector<QPointF>& samples, const PlotTransform
         QPointF a(transform.x(from.x()), transform.y(from.y()));
         QPointF b(transform.x(to.x()), transform.y(to.y()));
         const QPointF end = b;
-        if (!clipLine(a, b, area)) {
+        if (!clipPlotLine(a, b, area)) {
             flush();
             continue;
         }
@@ -364,7 +319,7 @@ CurveGeometry contourGeometry(const QVector<QPointF>& samples, const PlotTransfo
             QPointF a = toPixels(samples.at(i - 1));
             QPointF b = toPixels(samples.at(i));
             const QPointF last = b;
-            if (!clipLine(a, b, area)) {
+            if (!clipPlotLine(a, b, area)) {
                 flush();
                 continue;
             }
@@ -511,6 +466,14 @@ QPolygonF withoutStretchFrom(const QPolygonF& run, const QPointF& center, double
         return rest;
     }
     return {};
+}
+
+// A color over an opaque background at an opacity, as an opaque color.
+QColor blended(const QColor& background, const QColor& color, double opacity)
+{
+    const auto mix = [opacity](float from, float to) { return float(from + (to - from) * opacity); };
+    return QColor::fromRgbF(mix(background.redF(), color.redF()), mix(background.greenF(), color.greenF()),
+                            mix(background.blueF(), color.blueF()));
 }
 
 QPolygonF reversed(QPolygonF run)
@@ -869,6 +832,52 @@ void PlotCanvas::setGrid(Settings::PlotsGrid grid)
     update();
 }
 
+void PlotCanvas::setPolarGridSettings(const PlotPolarGridSettings& settings)
+{
+    if (m_polarGridSettings == settings)
+        return;
+    m_polarGridSettings = settings;
+    update();
+}
+
+void PlotCanvas::setAngleUnit(char angleUnit)
+{
+    if (m_angleUnit == angleUnit)
+        return;
+    m_angleUnit = angleUnit;
+    update();
+}
+
+void PlotCanvas::drawPolarGrid(QPainter& painter, const PlotPolarGrid& grid) const
+{
+    painter.save();
+    painter.setClipRect(grid.graph());
+    // Opaque, so that lines get no darker where many of them meet at the
+    // origin.
+    painter.setPen(blended(palette().color(QPalette::Base), palette().color(QPalette::Text), gridOpacity / 255.0));
+    if (m_polarGridSettings.rays) {
+        // The axes through zero show in their own color instead.
+        const bool xAxis = m_view.yMin < 0 && m_view.yMax > 0;
+        const bool yAxis = m_view.xMin < 0 && m_view.xMax > 0;
+        for (const PlotPolarGrid::Ray& ray : grid.rays()) {
+            if ((ray.horizontal() && xAxis) || (ray.vertical() && yAxis))
+                continue;
+            painter.setRenderHint(QPainter::Antialiasing, !ray.horizontal() && !ray.vertical());
+            painter.drawLine(ray.line);
+        }
+    }
+    if (m_polarGridSettings.circles) {
+        painter.setRenderHint(QPainter::Antialiasing);
+        for (const PlotPolarGrid::Circle& circle : grid.circles()) {
+            if (!circle.whole.isEmpty())
+                painter.drawEllipse(circle.whole);
+            for (const QPolygonF& arc : circle.arcs)
+                painter.drawPolyline(arc);
+        }
+    }
+    painter.restore();
+}
+
 void PlotCanvas::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
@@ -885,7 +894,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     const auto yPixel = [&](double y) { return transform.y(y); };
     const QColor text = palette().color(QPalette::Text);
     QColor grid = text;
-    grid.setAlpha(38);
+    grid.setAlpha(gridOpacity);
     QColor minorGrid = text;
     minorGrid.setAlpha(18);
     const QList<PlotTick> xTicks = horizontalTicks(m_view, m_scales.x, graph.width());
@@ -901,12 +910,29 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             painter.drawLine(QPointF(graph.left(), y), QPointF(graph.right(), y));
         }
     }
+    std::optional<PlotPolarGrid> polarGrid;
+    if (m_grid == Settings::PlotsGridPolar && !polarGridSuspended()) {
+        polarGrid.emplace(m_polarGridSettings, m_view, graph);
+        drawPolarGrid(painter, *polarGrid);
+    }
     painter.setPen(text);
+    QList<QRectF> labelRects;
     for (const AxisLabel& label : axisLabels(graph, xTicks, yTicks, metrics)) {
+        labelRects.append(label.rect);
         if (label.scripted)
             ScriptedText::drawAt(&painter, label.origin, label.text, font());
         else
             painter.drawText(label.origin, label.text);
+    }
+    if (polarGrid) {
+        // Behind the curves, and less prominent than the labels of the axes.
+        const QColor base = palette().color(QPalette::Base);
+        painter.setPen(legibleForegroundForBackground(base, blended(base, text, polarLabelOpacity), 4.5));
+        const QFontMetricsF exactMetrics(font(), this);
+        for (const PlotPolarLabels::Label& label :
+             PlotPolarLabels::place(*polarGrid, m_polarGridSettings, m_angleUnit, exactMetrics, labelRects)) {
+            painter.drawText(label.origin, label.text);
+        }
     }
 
     painter.setPen(legibleForegroundForBackground(palette().color(QPalette::Base),

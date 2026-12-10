@@ -504,16 +504,18 @@ To move around the chart:
   axis. The dialog explains invalid bounds so you can correct them. With
   :guilabel:`1:1` on, changing the range of one axis adjusts the other.
   :guilabel:`Restore Defaults` sets the fields to linear scales with bounds
-  from −10 through 10.
+  from −10 through 10, and the polar grid to its defaults.
 * Use :guilabel:`Reset View` to restore the default view. It starts with
   −10 through 10 on a linear axis and 0.01 through 100 on a logarithmic one.
 * Use :guilabel:`Fit Curves` next to :guilabel:`Reset View` to fit the enabled
   expressions. The view adds 5% space on each side where the axis limits
   allow it. See :ref:`plot-fit-curves`.
 * Use :guilabel:`Grid` to choose the grid behind the curves:
-  :guilabel:`None` (the default) or :guilabel:`Cartesian`, which draws lines
-  at the axis labels. On a logarithmic axis, it also draws a line at each
-  decade and, where there is room, fainter lines between them.
+  :guilabel:`None` (the default), :guilabel:`Cartesian`, which draws lines
+  at the axis labels, or :guilabel:`Polar`, which draws circles around the
+  origin and rays from it (see :ref:`plot-polar-grid`). On a logarithmic axis,
+  a Cartesian grid also has a line at each decade and, where there is room,
+  fainter lines between them.
 
 Plots draws real numbers without units. Values that are undefined or
 complex leave gaps. Values too large for the chart lie past its edge, and
@@ -682,20 +684,20 @@ to use it in a polar curve. Other kinds of expressions can still use it.
 ``x`` and ``y`` are the coordinates of the curve, so a polar curve cannot use
 them either.
 
-Polar curves share the Cartesian chart with the other expressions: its axes,
-grid, :guilabel:`1:1` setting and view. A polar curve never turns on
-:guilabel:`1:1` or changes the grid, so a circle looks round only when
-:guilabel:`1:1` is on. Plots samples a polar curve over its interval of
-``θ`` exactly as it samples a parametric curve, with the same limits and
-safeguards (see :ref:`plot-parametric-curves`). Each sample computes ``r``
-once. No line joins points across angles without a point, as for
-``r = sqrt(cos(θ))``, across a pole, as for ``r = 1/θ`` at ``θ = 0`` or
-``r = tan(θ)``, or across a jump, as for ``r = floor(θ)``. Very fast curves,
-such as ``r = sin(4096*θ)``, and curves that oscillate without end, such as
-``r = sin(1/θ); 0 < θ <= 1``, can need more samples than one pass allows.
-Plots then leaves out the parts it could not follow, and says below the
-expression rows that sampling reached its limit and that some details may be
-missing.
+Polar curves share the chart with the other expressions: its axes, grid,
+:guilabel:`1:1` setting and view. A polar curve never turns on :guilabel:`1:1`
+or changes the grid, so a circle looks round only when :guilabel:`1:1` is on.
+To see distances and angles behind any curves, choose the :ref:`polar grid
+<plot-polar-grid>`. Plots samples a polar curve over its interval of ``θ``
+exactly as it samples a parametric curve, with the same limits and safeguards
+(see :ref:`plot-parametric-curves`). Each sample computes ``r`` once. No line
+joins points across angles without a point, as for ``r = sqrt(cos(θ))``, across
+a pole, as for ``r = 1/θ`` at ``θ = 0`` or ``r = tan(θ)``, or across a jump, as
+for ``r = floor(θ)``. Very fast curves, such as ``r = sin(4096*θ)``, and curves
+that oscillate without end, such as ``r = sin(1/θ); 0 < θ <= 1``, can need more
+samples than one pass allows. Plots then leaves out the parts it could not
+follow, and says below the expression rows that sampling reached its limit and
+that some details may be missing.
 
 :guilabel:`Show Direction Arrows` points the way ``θ`` grows, also where ``r``
 is negative. :guilabel:`Show Start Point` and :guilabel:`Show End Point` mark
@@ -704,6 +706,69 @@ an open circle for ``<``, and no mark where the curve has no point, as at
 the start of ``r = 1/θ; 0 < θ <= 8*pi``, which runs off past the edge of the
 chart. On a logarithmic axis, a polar curve shows only its points above zero
 on that axis. The scale applies to ``x`` and ``y``, never to ``r`` or ``θ``.
+
+.. _plot-polar-grid:
+
+Polar Grid
+~~~~~~~~~~
+
+Choose :guilabel:`Polar` in :guilabel:`Grid` to draw circles around the origin
+of the plot, at whole multiples of one distance, and rays from the origin, at
+whole multiples of one angle. The ray at 0 points along the positive X axis,
+and angles grow counterclockwise. The labels show the distances in the units
+of the axes and the angles in the angle unit.
+
+The grid works with every kind of expression: functions, equations,
+inequalities, parametric curves and polar curves. Choosing a grid never changes
+the expressions, their curves or the view, and entering a polar curve never
+chooses a grid.
+
+With :guilabel:`1:1` on, the circles look round and the rays have their true
+angles on the screen. With it off, the axes can have different scales. The
+grid then stays true to the numbers on the axes: the circles look like
+ellipses, and each ray still passes through the points at its angle. Turn
+:guilabel:`1:1` on yourself if you want round circles. The polar grid does not
+change it.
+
+The grid belongs to the origin, not to the middle of the chart. When you move
+the view away from the origin, you see the parts of the circles and rays that
+cross it.
+
+The :guilabel:`Polar Grid` section of :guilabel:`Axes…` has its settings:
+
+* :guilabel:`Radial spacing` sets the distance between circles.
+  :guilabel:`Automatic` chooses 1, 2 or 5 times a power of ten that suits the
+  zoom and the size of the chart. :guilabel:`Custom` keeps the distance in
+  :guilabel:`Value` at every zoom. It can be a calculation, such as ``0.5``,
+  ``π``, ``1/3`` or ``1e-12``, and must be above 0.
+* :guilabel:`Angular spacing` sets the angle between rays.
+  :guilabel:`Automatic` uses 30 degrees around the origin, or more in a small
+  chart, and smaller angles in views away from it. :guilabel:`Custom` keeps
+  the angle in :guilabel:`Value`. It is in the current angle unit, such as
+  ``π/8`` in radians, ``22.5`` in degrees, ``25`` in gradians or ``1/16`` in
+  turns, and must be above 0 and at most one full turn. An angle that does not
+  divide a full turn keeps its own multiples: 100 degrees gives rays at 0,
+  100, 200 and 300 degrees.
+* :guilabel:`Radial circles`, :guilabel:`Angular rays`,
+  :guilabel:`Radial labels` and :guilabel:`Angular labels` show or hide each
+  part on its own.
+
+When you change the angle unit, the rays stay where they are. Their labels, and
+the custom angle in :guilabel:`Axes…`, show the same angles in the new unit:
+30 in degrees becomes π/6 in radians. Angles in radians show as parts of π
+where they are simple ones, and angles in turns as fractions.
+
+Distances are labeled along the positive X axis where the view shows it, and
+along another line from the origin where it does not. Labels that would cover
+each other are left out. Where a ray lies on the X or Y axis of the chart, you
+see the axis instead of the ray.
+
+When custom spacing would draw lines too close together, the chart shows only
+some of them, such as every tenth, and more of them as you zoom in. Your
+setting stays as it is. A line always lies at a multiple of it.
+
+The polar grid needs linear axes. With a logarithmic axis, the chart shows no
+grid and says why, and the polar grid returns when both axes are linear again.
 
 .. _plot-fit-curves:
 
@@ -823,13 +888,14 @@ above zero, the axis shows 0.01 through 100. When you change an axis back to
 a linear scale, it keeps its bounds if they suit a linear axis, and otherwise
 takes the nearest view that does.
 
-Both grid choices, :guilabel:`None` and :guilabel:`Cartesian`, work with every
-combination of scales. The grid of a logarithmic axis has a line at each
-power of ten. Where there is room, fainter lines mark 2 to 9 times each power
-of ten. Labels show powers of ten, skipping some decades where they would be
-too close, or also 2 and 5, or 2 to 9, times each power of ten where there is
-room. When the axis shows less than a decade, the labels go at even steps, as
-on a linear axis, with at least two labels.
+The grid choices :guilabel:`None` and :guilabel:`Cartesian` work with every
+combination of scales. The :ref:`polar grid <plot-polar-grid>` needs two linear
+axes. The Cartesian grid of a logarithmic axis has a line at each power of ten.
+Where there is room, fainter lines mark 2 to 9 times each power of ten. Labels
+show powers of ten, skipping some decades where they would be too close, or
+also 2 and 5, or 2 to 9, times each power of ten where there is room. When the
+axis shows less than a decade, the labels go at even steps, as on a linear
+axis, with at least two labels.
 
 The labels of a logarithmic axis write every value as a power of ten, with a
 raised exponent: 10\ :sup:`−3`, 10\ :sup:`−2`, 10\ :sup:`−1`, 1,
@@ -876,8 +942,8 @@ sides as they are, not their logarithms, so their limits on large and small
 values stay the same as on a linear axis.
 
 SpeedCrunch saves the expressions, their visibility, colors, fill
-opacities, and line thicknesses, the axis scales and ranges, and the grid
-choice in app settings between launches.
+opacities, and line thicknesses, the axis scales and ranges, the grid
+choice, and the polar grid settings in app settings between launches.
 The chart, controls, and autocomplete follow
 :menuselection:`Settings... --> Appearance --> Style --> Docks`. The chart's
 help popup follows :guilabel:`Tooltips` on the same tab.

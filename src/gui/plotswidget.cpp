@@ -3,6 +3,7 @@
 
 #include "gui/plotswidget.h"
 
+#include "core/anglemode.h"
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
 #include "core/settings.h"
@@ -393,7 +394,7 @@ private:
             }
         }
         // r starts a polar curve.
-        if (QStringView(source).left(start).trimmed().isEmpty()) {
+        if (m_curveContext && QStringView(source).left(start).trimmed().isEmpty()) {
             const Match match = CompletionMatching::rank(PlotPolar::radiusName(), fragment);
             if (match != Match::None)
                 ranked.append({match, PlotPolar::radiusName()});
@@ -679,6 +680,8 @@ constexpr int lineWidths[] = {1, 2, 3, 4, 6};
 
 constexpr int sampleTimeLimitMs = 20;
 constexpr int curveTimeLimitMs = 1000;
+// A setting is a short calculation, as the bounds of a curve are.
+constexpr int settingTimeLimitMs = 200;
 // Equations sample the plane instead of a line, so they get more time.
 constexpr int equationTimeLimitMs = 4000;
 // Parametric curves evaluate two coordinates for each sample, and sample
@@ -705,6 +708,26 @@ constexpr double maxCurveZoom = 1.5;
 // so far.
 constexpr int curveProgressMs = 50;
 constexpr int visibleFunctionRows = 5;
+
+// The grids by the names they are saved with. None has no name.
+const QString& gridName(Settings::PlotsGrid grid)
+{
+    static const QString none;
+    static const QString cartesian = QStringLiteral("cartesian");
+    static const QString polar = QStringLiteral("polar");
+    return grid == Settings::PlotsGridCartesian ? cartesian : grid == Settings::PlotsGridPolar ? polar : none;
+}
+
+// Saved views without a grid, or with one this version does not know, show
+// none.
+Settings::PlotsGrid gridNamed(const QString& name)
+{
+    for (const Settings::PlotsGrid grid : {Settings::PlotsGridCartesian, Settings::PlotsGridPolar}) {
+        if (gridName(grid) == name)
+            return grid;
+    }
+    return Settings::PlotsGridNone;
+}
 
 const QString& xName()
 {
@@ -854,9 +877,11 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_grid->setObjectName(QStringLiteral("plotGrid"));
     m_grid->addItem(tr("None"), int(Settings::PlotsGridNone));
     m_grid->addItem(tr("Cartesian"), int(Settings::PlotsGridCartesian));
+    m_grid->addItem(tr("Polar"), int(Settings::PlotsGridPolar));
     m_grid->setCurrentIndex(m_grid->findData(int(Settings::PlotsGridNone)));
     connect(m_grid, &QComboBox::currentIndexChanged, this, [this]() {
         m_canvas->setGrid(static_cast<Settings::PlotsGrid>(m_grid->currentData().toInt()));
+        updateGridNote();
         emit viewChanged();
     });
     connect(m_add, &QPushButton::clicked, this, [this]() { addExpression(true); });
@@ -884,8 +909,10 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         const bool boundsChanged = !(m_canvas->view() == m_samplingView);
         if (!m_applyingFit && (m_fit || m_viewFitted) && (scalesChanged || boundsChanged))
             invalidateFit();
-        if (scalesChanged)
+        if (scalesChanged) {
             clearCurves();
+            updateGridNote();
+        }
         // Most samples of a new view are cached, so curves can follow a drag.
         // The Y range decides where the curves need more samples.
         if (scalesChanged || boundsChanged)
@@ -944,8 +971,12 @@ QJsonArray PlotsWidget::expressions() const
 QJsonObject PlotsWidget::viewState() const
 {
     QJsonObject view = m_canvas->viewState();
-    if (m_grid->currentData().toInt() == int(Settings::PlotsGridCartesian))
-        view.insert(QStringLiteral("grid"), QStringLiteral("cartesian"));
+    const QString& grid = gridName(static_cast<Settings::PlotsGrid>(m_grid->currentData().toInt()));
+    if (!grid.isEmpty())
+        view.insert(QStringLiteral("grid"), grid);
+    const QJsonObject polarGrid = m_canvas->polarGridSettings().toJson();
+    if (!polarGrid.isEmpty())
+        view.insert(QStringLiteral("polarGrid"), polarGrid);
     if (!m_equalAxes->isChecked())
         view.insert(QStringLiteral("equalAxes"), false);
     return view;
@@ -965,13 +996,14 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
         m_equalAxes->setChecked(equalAxes);
         m_equalAxes->setEnabled(m_canvas->scales().canHaveEqualAxes());
     }
-    const auto grid = view.value(QStringLiteral("grid")).toString() == QLatin1String("cartesian")
-        ? Settings::PlotsGridCartesian : Settings::PlotsGridNone;
+    const Settings::PlotsGrid grid = gridNamed(view.value(QStringLiteral("grid")).toString());
     {
         const QSignalBlocker noSaveOfGrid(m_grid);
         m_grid->setCurrentIndex(m_grid->findData(int(grid)));
     }
     m_canvas->setGrid(grid);
+    m_canvas->setPolarGridSettings(
+        PlotPolarGridSettings::fromJson(view.value(QStringLiteral("polarGrid")).toObject()));
     QList<Row> previousRows;
     previousRows.swap(m_expressions);
     for (const Row& row : previousRows)
@@ -997,7 +1029,7 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     if (m_expressions.isEmpty())
         addExpression(false);
     updateCurves();
-    updateErrorMessage();
+    updateGridNote();
     scheduleSampling();
 }
 
@@ -1006,6 +1038,8 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     const bool sessionChanged = m_sourceEvaluator != evaluator || (m_evaluator && !evaluator);
     m_sourceEvaluator = evaluator;
     setEnabled(evaluator != nullptr);
+    if (evaluator)
+        m_canvas->setAngleUnit(angleUnit);
     if (sessionChanged) {
         for (Row& row : m_expressions) {
             row.samples.clear();
@@ -1596,6 +1630,8 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_gridLabel->setText(tr("Grid"));
         m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridNone)), tr("None"));
         m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridCartesian)), tr("Cartesian"));
+        m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridPolar)), tr("Polar"));
+        updateGridNote();
         // Cached evaluator errors are in the previous language.
         clearSampleCaches();
         scheduleSampling();
@@ -1677,10 +1713,15 @@ void PlotsWidget::showAxisRangeDialog()
     error->setObjectName(QStringLiteral("plotRangeError"));
     error->setWordWrap(true);
     error->hide();
-    layout->addWidget(error, 3, 0, 1, 4);
+    auto* polarGrid = new PlotPolarGridFields(
+        m_canvas->polarGridSettings(), m_evaluationState ? m_evaluationState->context.angle : char(AngleMode::Default),
+        [this](const QString& text) { return calculate(text); },
+        [](QWidget* parent) { return new PlotExpressionEdit(parent); }, &dialog);
+    layout->addWidget(polarGrid, 3, 0, 1, 4);
+    layout->addWidget(error, 4, 0, 1, 4);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel
                                              | QDialogButtonBox::RestoreDefaults, &dialog);
-    layout->addWidget(buttons, 4, 0, 1, 4);
+    layout->addWidget(buttons, 5, 0, 1, 4);
 
     const auto scaleOf = [](const QComboBox* field) { return static_cast<PlotScale>(field->currentData().toInt()); };
     // A new scale keeps the bounds that suit it. Back at the scale of the
@@ -1708,6 +1749,7 @@ void PlotsWidget::showAxisRangeDialog()
         }
         setBounds(xMin, xMax, PlotScale::Linear, defaults.xMin, defaults.xMax);
         setBounds(yMin, yMax, PlotScale::Linear, defaults.yMin, defaults.yMax);
+        polarGrid->setSettings({});
         error->hide();
     });
 
@@ -1748,6 +1790,7 @@ void PlotsWidget::showAxisRangeDialog()
     };
     PlotScales scales;
     PlotRange range;
+    PlotPolarGridSettings polarGridSettings;
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
         const auto readAxis = [&](const QString& axis, QComboBox* scaleField, PlotBoundSpinBox* low,
@@ -1766,13 +1809,50 @@ void PlotsWidget::showAxisRangeDialog()
         };
         if (readAxis(QStringLiteral("X"), xScale, xMin, xMax, scales.x, range.xMin, range.xMax)
             && readAxis(QStringLiteral("Y"), yScale, yMin, yMax, scales.y, range.yMin, range.yMax)) {
-            dialog.accept();
+            QString message;
+            if (const std::optional<PlotPolarGridSettings> settings = polarGrid->settings(message)) {
+                polarGridSettings = *settings;
+                dialog.accept();
+            } else {
+                error->setText(message);
+                error->show();
+            }
         }
     });
     xMin->setFocus();
     xMin->selectAll();
-    if (dialog.exec() == QDialog::Accepted)
-        m_canvas->setAxes(scales, range);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_canvas->setAxes(scales, range);
+    if (m_canvas->polarGridSettings() != polarGridSettings) {
+        m_canvas->setPolarGridSettings(polarGridSettings);
+        emit viewChanged();
+    }
+}
+
+PlotPolarGridFields::Calculation PlotsWidget::calculate(const QString& text) const
+{
+    if (!m_sourceEvaluator || !m_evaluationState)
+        return {};
+    // An evaluator of its own, since curves can be halfway through their
+    // samples.
+    Evaluator evaluator(allowedPlotFunctions());
+    evaluator.copyGlobalSymbolContextFrom(*m_sourceEvaluator);
+    ScopedEvaluationContext scopedContext(*Settings::instance());
+    scopedContext.apply(m_evaluationState->context);
+    evaluator.setExpression(evaluator.autoFix(text, Evaluator::ImplicitFunctionArgument::Disabled));
+    evaluator.setTimeLimit(QDeadlineTimer(settingTimeLimitMs));
+    const Quantity value = evaluator.evalNoAssign();
+    if (evaluator.stoppedForTimeLimit())
+        return {std::nullopt, tr("The calculation takes too long.")};
+    // No text, and definitions such as a = 2, are no numbers.
+    if (text.trimmed().isEmpty() || evaluator.isUserVariableAssign() || evaluator.isUserFunctionAssign()
+        || evaluator.isUserUnitAssign() || evaluator.isUserDefinitionDelete()) {
+        return {Quantity(HMath::nan()), {}};
+    }
+    const QString error = QTextDocumentFragment::fromHtml(evaluator.error()).toPlainText();
+    return error.isEmpty() ? PlotPolarGridFields::Calculation{value, {}}
+                           : PlotPolarGridFields::Calculation{std::nullopt, error};
 }
 
 void PlotsWidget::updateFitAction()
@@ -2858,11 +2938,26 @@ void PlotsWidget::updateErrorMessage()
             break;
         }
     }
+    if (message.isEmpty())
+        message = gridNote();
     if (m_errorMessage->text() != message) {
         m_errorMessage->setText(message);
         m_errorMessage->setToolTip(message.isEmpty() ? QString() :
                                  QStringLiteral("<qt>%1</qt>").arg(message.toHtmlEscaped()));
     }
+}
+
+QString PlotsWidget::gridNote() const
+{
+    return m_canvas->polarGridSuspended() ? tr("Polar grid requires linear axes.") : QString();
+}
+
+void PlotsWidget::updateGridNote()
+{
+    const QString note = gridNote();
+    m_grid->setToolTip(note);
+    m_grid->setAccessibleDescription(note);
+    updateErrorMessage();
 }
 
 void PlotsWidget::updateCurves()

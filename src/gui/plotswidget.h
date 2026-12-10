@@ -10,6 +10,7 @@
 #include "gui/plotcanvas.h"
 #include "gui/plotchain.h"
 #include "gui/plotlogicsampler.h"
+#include "gui/plotpolargridfields.h"
 #include "gui/plotsampler.h"
 
 #include <QElapsedTimer>
@@ -166,6 +167,9 @@ private:
     void configureRow(Row& row);
     void fitExpressionList();
     void showAxisRangeDialog();
+    // Calculates a setting of the plots, which can use the same names as
+    // their expressions.
+    PlotPolarGridFields::Calculation calculate(const QString& text) const;
     void startFit();
     void fitNextBatch();
     void invalidateFit();
@@ -231,6 +235,9 @@ private:
     // Shows the lines of the parametric curve sampled so far.
     void showParametricCurve(Row& row);
     void updateErrorMessage();
+    // Why the polar grid does not show, where it is chosen, or nothing.
+    QString gridNote() const;
+    void updateGridNote();
     void selectCurve(QWidget* focus);
 
     QPointer<Evaluator> m_sourceEvaluator;

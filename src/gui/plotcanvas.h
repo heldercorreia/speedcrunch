@@ -4,8 +4,10 @@
 #ifndef GUI_PLOTCANVAS_H
 #define GUI_PLOTCANVAS_H
 
+#include "core/anglemode.h"
 #include "core/settings.h"
 #include "gui/plotaxis.h"
+#include "gui/plotpolargridsettings.h"
 #include "gui/plotticks.h"
 #include "gui/tooltipstyleutils.h"
 
@@ -20,6 +22,7 @@
 #include <functional>
 #include <optional>
 
+class PlotPolarGrid;
 class QJsonObject;
 
 class PlotCanvas : public QWidget {
@@ -100,6 +103,13 @@ public:
     void refreshGraphLayout();
     void setCurves(QVector<Curve> curves, int focusedStyle);
     void setGrid(Settings::PlotsGrid grid);
+    const PlotPolarGridSettings& polarGridSettings() const { return m_polarGridSettings; }
+    void setPolarGridSettings(const PlotPolarGridSettings& settings);
+    // The angle unit of the labels of the polar grid.
+    void setAngleUnit(char angleUnit);
+    // Whether the polar grid is chosen, but not shown, since circles around
+    // the origin need linear axes.
+    bool polarGridSuspended() const { return m_grid == Settings::PlotsGridPolar && !m_scales.linear(); }
     void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
 
 signals:
@@ -143,6 +153,7 @@ private:
     QList<AxisLabel> axisLabels() const;
     QList<AxisLabel> axisLabels(const QRectF& graph, const QList<PlotTick>& xTicks, const QList<PlotTick>& yTicks,
                                 const QFontMetrics& metrics) const;
+    void drawPolarGrid(QPainter& painter, const PlotPolarGrid& grid) const;
     bool equalAxesActive() const { return m_equalAxes && m_scales.canHaveEqualAxes(); }
     QRectF naturalGraphRect(const PlotScales& scales, const PlotRange& view) const;
     void applyView(const PlotScales& scales, const PlotRange& view,
@@ -177,6 +188,8 @@ private:
     bool m_dragging = false;
     bool m_keyboardFocus = false;
     Settings::PlotsGrid m_grid = Settings::PlotsGridNone;
+    PlotPolarGridSettings m_polarGridSettings;
+    char m_angleUnit = AngleMode::Default;
     int m_focusedStyle = -1;
     ToolTipStyleUtils::PopupTheme m_toolTipTheme;
     QFrame* m_toolTipPopup = nullptr;

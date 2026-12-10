@@ -19,24 +19,41 @@
 
 namespace {
 
-double tickStep(double span, int count)
+QString withRadixCharacter(QString number)
 {
-    const double target = span / count;
-    if (!(target > 0))
-        return std::numeric_limits<double>::denorm_min();
-    const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
-    if (magnitude == 0)
-        return target;
-    const double normalized = target / magnitude;
-    const double step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
-    return step * magnitude;
+    if (Settings::instance()->radixCharacter() == ',')
+        number.replace(MathDsl::DotSep, MathDsl::CommaSep);
+    return number;
 }
 
 QString tickLabel(double value, char format, int precision)
 {
-    return QString::number(value == 0 ? 0 : value, format, precision)
-        .replace(MathDsl::DotSep, Settings::instance()->radixCharacter() == ','
-            ? MathDsl::CommaSep : MathDsl::DotSep);
+    return withRadixCharacter(QString::number(value == 0 ? 0 : value, format, precision));
+}
+
+// Removes the zeros at the end of the decimals of a number, with a . as its
+// radix character.
+void removeTrailingZeros(QString& number)
+{
+    if (!number.contains(MathDsl::DotSep))
+        return;
+    while (number.endsWith(MathDsl::Dig0))
+        number.chop(1);
+    if (number.endsWith(MathDsl::DotSep))
+        number.chop(1);
+}
+
+// Whether a linear axis writes values in plain notation: values of up to
+// seven digits at steps that are not tiny.
+bool plainNotation(int magnitude, int stepExponent)
+{
+    return magnitude < 7 && stepExponent >= -6;
+}
+
+// The exponent of the first digit of a number.
+int decimalExponent(double value)
+{
+    return int(std::floor(std::log10(value)));
 }
 
 // Bounds that lie on a tick up to rounding still show it.
@@ -76,15 +93,8 @@ QString coefficientLabel(double value, int sharedExponent, int stepExponent)
 {
     const int decimals = qBound(0, sharedExponent - stepExponent, 17);
     QString coefficient = QString::number(value / std::pow(10.0, sharedExponent), 'f', decimals);
-    if (coefficient.contains(MathDsl::DotSep)) {
-        while (coefficient.endsWith(MathDsl::Dig0))
-            coefficient.chop(1);
-        if (coefficient.endsWith(MathDsl::DotSep))
-            coefficient.chop(1);
-    }
-    if (Settings::instance()->radixCharacter() == ',')
-        coefficient.replace(MathDsl::DotSep, MathDsl::CommaSep);
-    return coefficient;
+    removeTrailingZeros(coefficient);
+    return withRadixCharacter(coefficient);
 }
 
 // Multiples of each power of ten that get labels, from the sparsest set
@@ -111,6 +121,42 @@ constexpr int decadeSteps[] = {1, 2, 3, 5, 10, 20, 25, 50, 100};
 
 namespace PlotTicks {
 
+double niceStep(double target)
+{
+    if (!(target > 0))
+        return std::numeric_limits<double>::denorm_min();
+    const double magnitude = std::pow(10.0, std::floor(std::log10(target)));
+    if (magnitude == 0)
+        return target;
+    const double normalized = target / magnitude;
+    const double step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+    return step * magnitude;
+}
+
+QString decimalLabel(double value, int decimals)
+{
+    QString label = QString::number(value, 'f', decimals);
+    removeTrailingZeros(label);
+    // Rounding can leave the sign of a small number.
+    if (label == QLatin1String("-0"))
+        label.remove(0, 1);
+    return withRadixCharacter(label);
+}
+
+QString valueLabel(double value, double step)
+{
+    if (value == 0 || !std::isfinite(value) || !(step > 0))
+        return tickLabel(value, 'g', QLocale::FloatingPointShortest);
+    // A step such as π needs more digits than its size asks for.
+    constexpr int usualDigits = 6;
+    const int stepExponent = decimalExponent(step);
+    const int magnitude = decimalExponent(qAbs(value));
+    const int digits = qBound(usualDigits, magnitude - stepExponent + 2, std::numeric_limits<double>::max_digits10);
+    if (!plainNotation(magnitude, stepExponent))
+        return tickLabel(value, 'g', digits);
+    return decimalLabel(value, qMax(0, digits - 1 - magnitude));
+}
+
 int sharedExponent(double minimum, double maximum)
 {
     const double span = maximum - minimum;
@@ -129,13 +175,13 @@ QList<PlotTick> linear(double minimum, double maximum, int count)
     const double span = maximum - minimum;
     if (!std::isfinite(span) || !(span > 0) || count < 1)
         return {};
-    const double step = qMax(tickStep(span, count), PlotSampler::coordinateSpacing(minimum, maximum));
+    const double step = qMax(niceStep(span / count), PlotSampler::coordinateSpacing(minimum, maximum));
     if (!std::isfinite(step) || step <= 0)
         return {};
     const double farthest = qMax(qAbs(minimum), qAbs(maximum));
-    const int stepExponent = int(std::floor(std::log10(step)));
-    const int magnitude = int(std::floor(std::log10(farthest)));
-    const bool fixed = magnitude < 7 && stepExponent >= -6;
+    const int stepExponent = decimalExponent(step);
+    const int magnitude = decimalExponent(farthest);
+    const bool fixed = plainNotation(magnitude, stepExponent);
     const int precision = fixed ? qMax(0, -stepExponent)
                                 : qBound(1, magnitude - stepExponent + 1, std::numeric_limits<double>::max_digits10);
     const double first = std::ceil(minimum / step);

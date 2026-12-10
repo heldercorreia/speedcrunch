@@ -28,6 +28,18 @@ struct PlotTick {
 // a plot need not have matching steps, or the same scale.
 namespace PlotTicks {
 
+// The smallest step of 1, 2 or 5 times a power of ten that is at least the
+// target.
+double niceStep(double target);
+
+// A number with at most this many decimals and no needless zeros, with the
+// radix character of the axes.
+QString decimalLabel(double value, int decimals);
+
+// The label of a value at a multiple of a step, in the notation of a linear
+// axis, with enough digits to tell neighbors apart and no needless zeros.
+QString valueLabel(double value, double step);
+
 // Ticks of a linear axis, all labeled: steps of 1, 2 or 5 times a power of
 // ten, at least the span divided by count apart.
 QList<PlotTick> linear(double minimum, double maximum, int count);

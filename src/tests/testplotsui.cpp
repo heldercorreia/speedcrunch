@@ -8,6 +8,8 @@
 #include "gui/mainwindowdocklayout.h"
 #include "gui/oklchutils.h"
 #include "gui/plotcanvas.h"
+#include "gui/plotpolargrid.h"
+#include "gui/plotpolarlabels.h"
 #include "gui/plotswidget.h"
 #include "gui/scriptedtext.h"
 #include "gui/themeappearance.h"
@@ -353,6 +355,66 @@ bool plotImageHasPenColor(PlotCanvas* canvas, const QImage& image, int style = 0
     return false;
 }
 
+// The share of the visible points along a path, for t from 0 to 1, where a
+// pixel close by is at least nearly half as far from the background as the
+// lines of a grid. Below zero where the graph shows none of the path.
+double plotImageGridShare(PlotCanvas* canvas, const QImage& image, const std::function<QPointF(double)>& path)
+{
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const QColor grid = blended(base, canvas->palette().color(QPalette::Text), 38 / 255.0);
+    const int needed = (qAbs(grid.red() - base.red()) + qAbs(grid.green() - base.green())
+                        + qAbs(grid.blue() - base.blue())) * 2 / 5;
+    const QRectF graph = canvas->graphRect().adjusted(3, 3, -3, -3);
+    const double scale = image.devicePixelRatio();
+    int counted = 0;
+    int matching = 0;
+    constexpr int points = 600;
+    for (int k = 0; k < points; ++k) {
+        const QPointF point = path(double(k) / (points - 1));
+        const QPointF pixel = plotPixel(canvas, point.x(), point.y());
+        if (!graph.contains(pixel))
+            continue;
+        ++counted;
+        bool found = false;
+        for (int dy = -1; dy <= 1 && !found; ++dy) {
+            for (int dx = -1; dx <= 1 && !found; ++dx) {
+                // The pixel that covers the point is the one to its upper
+                // left.
+                const QColor color = image.pixelColor(qFloor(pixel.x() * scale) + dx, qFloor(pixel.y() * scale) + dy);
+                found = qAbs(color.red() - base.red()) + qAbs(color.green() - base.green())
+                        + qAbs(color.blue() - base.blue()) >= needed;
+            }
+        }
+        matching += found;
+    }
+    return counted > 0 ? double(matching) / counted : -1;
+}
+
+// An expression of each kind.
+QStringList gridExpressions()
+{
+    return {QStringLiteral("y = sin(x)"), QStringLiteral("x^2 + y^2 = 4"), QStringLiteral("x^2 + y^2 <= 4"),
+            QStringLiteral("(cos(t); sin(2*t))"), QStringLiteral("r = 1 + cos(θ)")};
+}
+
+// Opens the Axes dialog of the plots for the actions, and closes it again if
+// they did not.
+void withAxesDialog(PlotsWidget& plots, const std::function<void(QDialog*)>& actions)
+{
+    auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
+    QVERIFY(axes);
+    QTimer::singleShot(0, &plots, [&]() {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        const auto close = qScopeGuard([dialog]() {
+            if (dialog->isVisible())
+                dialog->reject();
+        });
+        actions(dialog);
+    });
+    axes->click();
+}
+
 } // namespace
 
 class TestPlotsUi : public QObject {
@@ -476,6 +538,17 @@ private slots:
     void plots_draw_tangent_polar_curves_without_false_notes();
     void fit_curves_with_polar_curves_data();
     void fit_curves_with_polar_curves();
+    void plots_choose_polar_grids();
+    void plots_keep_curves_on_every_grid_data();
+    void plots_keep_curves_on_every_grid();
+    void plots_draw_polar_grids_data();
+    void plots_draw_polar_grids();
+    void plots_suspend_polar_grids_on_logarithmic_axes();
+    void plots_keep_polar_grids_after_relaunch();
+    void plots_restore_polar_grids_safely();
+    void plots_edit_polar_grids_in_the_axes_dialog();
+    void plots_follow_the_angle_unit_in_polar_grids();
+    void plots_navigate_polar_grids();
 
 #ifdef Q_OS_MACOS
 private:
@@ -790,7 +863,7 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
 
     auto* grid = window.findChild<QComboBox*>(QStringLiteral("plotGrid"));
     QVERIFY(grid);
-    QCOMPARE(grid->count(), 2);
+    QCOMPARE(grid->count(), 3);
     QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
     const QImage withoutGrid = canvas->grab().toImage();
     grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
@@ -5326,8 +5399,7 @@ void TestPlotsUi::plots_draw_cartesian_grids_on_every_scale()
     auto* canvas = plots.findChild<PlotCanvas*>();
     auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
     QVERIFY(canvas && grid);
-    // The grid choices are None and Cartesian. Both suit every scale.
-    QCOMPARE(grid->count(), 2);
+    // None and Cartesian suit every scale.
     for (const PlotScales& scales : {PlotScales{}, PlotScales{PlotScale::Log10, PlotScale::Linear},
                                      PlotScales{PlotScale::Linear, PlotScale::Log10},
                                      PlotScales{PlotScale::Log10, PlotScale::Log10}}) {
@@ -5345,7 +5417,7 @@ void TestPlotsUi::plots_draw_cartesian_grids_on_every_scale()
     // A saved grid this version does not have shows none, whatever the
     // scales.
     QJsonObject view = plotView(0.01, 100, 0.01, 100, {PlotScale::Log10, PlotScale::Log10});
-    view.insert(QStringLiteral("grid"), QStringLiteral("polar"));
+    view.insert(QStringLiteral("grid"), QStringLiteral("hexagonal"));
     plots.restoreState({}, view);
     QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
     QVERIFY(!plots.viewState().contains(QStringLiteral("grid")));
@@ -7184,6 +7256,798 @@ void TestPlotsUi::fit_curves_with_polar_curves()
         QVERIFY2(fitted.width() < 40 && fitted.height() < 40 && fitted.width() > 0.25, bounds.constData());
     // The interval of θ stays as it is.
     QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("expression")).toString(), expression);
+}
+
+void TestPlotsUi::plots_choose_polar_grids()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows(gridExpressions()), independentPlotView(-5, 5, -4, 4));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    QCOMPARE(grid->count(), 3);
+    QCOMPARE(grid->itemText(2), QStringLiteral("Polar"));
+    // A polar curve does not choose a grid.
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridNone));
+    QTRY_COMPARE_WITH_TIMEOUT(canvas->m_curves.size(), 5, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"))->isEnabled(), 10000);
+    // Until every pass is over.
+    QTest::qWait(500);
+
+    const PlotRange view = canvas->view();
+    const QJsonArray expressions = plots.expressions();
+    QList<const QPointF*> samples;
+    for (const PlotCanvas::Curve& curve : std::as_const(canvas->m_curves))
+        samples.append(curve.samples.constData());
+    QSignalSpy changes(&plots, &PlotsWidget::viewChanged);
+    const QList<std::pair<Settings::PlotsGrid, QJsonValue>> grids{
+        {Settings::PlotsGridPolar, QStringLiteral("polar")}, {Settings::PlotsGridCartesian, QStringLiteral("cartesian")},
+        {Settings::PlotsGridPolar, QStringLiteral("polar")}, {Settings::PlotsGridNone, QJsonValue::Undefined},
+        {Settings::PlotsGridPolar, QStringLiteral("polar")}};
+    QImage previous = canvas->grab().toImage();
+    for (int round = 0; round < 4; ++round) {
+        for (const auto& [choice, name] : grids) {
+            if (choice == grid->currentData().toInt())
+                continue;
+            changes.clear();
+            grid->setCurrentIndex(grid->findData(int(choice)));
+            QCOMPARE(changes.size(), 1);
+            QCOMPARE(plots.viewState().value(QStringLiteral("grid")), name);
+            QVERIFY(canvas->view() == view);
+            QCOMPARE(plots.expressions(), expressions);
+            const QImage image = canvas->grab().toImage();
+            QVERIFY(image != previous);
+            previous = image;
+        }
+    }
+    // The curves are the very same samples, so nothing sampled them again.
+    QTest::qWait(300);
+    QCOMPARE(canvas->m_curves.size(), samples.size());
+    for (qsizetype k = 0; k < samples.size(); ++k)
+        QVERIFY(canvas->m_curves.at(k).samples.constData() == samples.at(k));
+
+    // Expressions come and go without changing the grid.
+    plots.findChild<QPushButton*>(QStringLiteral("plotAddExpression"))->click();
+    auto inputs = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    inputs.last()->setText(QStringLiteral("r = 3"));
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridPolar));
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+    inputs.last()->setText(QStringLiteral("r = θ"));
+    QTest::qWait(100);
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridCartesian));
+}
+
+void TestPlotsUi::plots_keep_curves_on_every_grid_data()
+{
+    QTest::addColumn<QStringList>("expressions");
+    for (const QString& expression : gridExpressions())
+        QTest::newRow(qPrintable(expression)) << QStringList{expression};
+    QTest::newRow("all of them") << gridExpressions();
+}
+
+void TestPlotsUi::plots_keep_curves_on_every_grid()
+{
+    QFETCH(QStringList, expressions);
+    MainWindowStateGuard guard;
+    struct Geometry {
+        QVector<QPointF> samples;
+        QVector<QPointF> dashed;
+        QVector<QRectF> areas;
+        QVector<QPolygonF> polygons;
+    };
+    const auto geometry = [&](const QString& grid) {
+        QList<Geometry> result;
+        Evaluator evaluator;
+        evaluator.initializeBuiltInVariables();
+        PlotsWidget plots(nullptr);
+        plots.resize(690, 640);
+        QJsonObject view = plotView(-5, 5, -4, 4);
+        if (!grid.isEmpty())
+            view.insert(QStringLiteral("grid"), grid);
+        plots.restoreState(plotRows(expressions), view);
+        plots.setEvaluator(&evaluator, 'r');
+        plots.show();
+        auto* canvas = plots.findChild<PlotCanvas*>();
+        auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+        const bool ready = QTest::qWaitFor([&]() { return canvas->m_curves.size() == expressions.size() && fit->isEnabled(); },
+                                           15000);
+        // Until every pass is over.
+        QTest::qWait(300);
+        if (ready) {
+            for (const PlotCanvas::Curve& curve : std::as_const(canvas->m_curves))
+                result.append({curve.samples, curve.dashedSamples, curve.areas, curve.polygons});
+        }
+        return result;
+    };
+    const auto identical = [](const QVector<QPointF>& a, const QVector<QPointF>& b) {
+        return std::equal(a.cbegin(), a.cend(), b.cbegin(), b.cend(), [](const QPointF& p, const QPointF& q) {
+            const auto same = [](double x, double y) { return x == y || (std::isnan(x) && std::isnan(y)); };
+            return same(p.x(), q.x()) && same(p.y(), q.y());
+        });
+    };
+    const QList<Geometry> plain = geometry({});
+    QCOMPARE(plain.size(), expressions.size());
+    for (const QString& grid : {QStringLiteral("cartesian"), QStringLiteral("polar")}) {
+        const QList<Geometry> withGrid = geometry(grid);
+        QCOMPARE(withGrid.size(), plain.size());
+        for (qsizetype k = 0; k < plain.size(); ++k) {
+            QVERIFY(!plain.at(k).samples.isEmpty());
+            QVERIFY(identical(withGrid.at(k).samples, plain.at(k).samples));
+            QVERIFY(identical(withGrid.at(k).dashed, plain.at(k).dashed));
+            QCOMPARE(withGrid.at(k).areas, plain.at(k).areas);
+            QCOMPARE(withGrid.at(k).polygons, plain.at(k).polygons);
+        }
+    }
+}
+
+void TestPlotsUi::plots_draw_polar_grids_data()
+{
+    QTest::addColumn<QJsonObject>("view");
+    QTest::addColumn<QColor>("base");
+    QTest::addColumn<QColor>("text");
+    const QColor white(Qt::white);
+    const QColor black(Qt::black);
+    const auto row = [&](const char* name, const QJsonObject& view, const QColor& base, const QColor& text) {
+        QTest::newRow(name) << view << base << text;
+    };
+    row("equal scales", plotView(-10, 10, -10, 10), white, black);
+    row("unequal scales", independentPlotView(-10, 10, -4, 4), white, black);
+    row("origin outside", plotView(6, 26, -10, 10), white, black);
+    row("first quadrant", plotView(4, 14, 3, 13), white, black);
+    row("dark colors", plotView(-10, 10, -10, 10), QColor(30, 32, 34), QColor(225, 225, 220));
+}
+
+void TestPlotsUi::plots_draw_polar_grids()
+{
+    QFETCH(QJsonObject, view);
+    QFETCH(QColor, base);
+    QFETCH(QColor, text);
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    QPalette palette = plots.palette();
+    palette.setColor(QPalette::Base, base);
+    palette.setColor(QPalette::Text, text);
+    plots.setPalette(palette);
+    plots.setEvaluator(&evaluator, 'r');
+    view.insert(QStringLiteral("grid"), QStringLiteral("polar"));
+    const auto show = [&](QJsonObject polarGrid) {
+        polarGrid.insert(QStringLiteral("radialSpacing"), QStringLiteral("custom"));
+        polarGrid.insert(QStringLiteral("radialStep"), 2.5);
+        polarGrid.insert(QStringLiteral("angularSpacing"), QStringLiteral("custom"));
+        polarGrid.insert(QStringLiteral("angularStepNumerator"), 1);
+        polarGrid.insert(QStringLiteral("angularStepDenominator"), 16);
+        view.insert(QStringLiteral("polarGrid"), polarGrid);
+        plots.restoreState({}, view);
+    };
+    show({});
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const double pi = std::acos(-1.0);
+    // The shares of circles and rays that the image shows, and of the lines
+    // halfway between them.
+    const auto shares = [&](const QImage& image, double radiusOffset, double angleOffset) {
+        double circles = 0;
+        double rays = 0;
+        int circleCount = 0;
+        int rayCount = 0;
+        for (int k = 1; k <= 12; ++k) {
+            const double radius = 2.5 * (k + radiusOffset);
+            const double share = plotImageGridShare(canvas, image, [&](double t) {
+                return QPointF(radius * std::cos(2 * pi * t), radius * std::sin(2 * pi * t));
+            });
+            circles += qMax(0.0, share);
+            circleCount += share >= 0;
+        }
+        for (int k = 0; k < 16; ++k) {
+            const double angle = 2 * pi * (k + angleOffset) / 16;
+            const double share = plotImageGridShare(canvas, image, [&](double t) {
+                return QPointF(30 * t * std::cos(angle), 30 * t * std::sin(angle));
+            });
+            rays += qMax(0.0, share);
+            rayCount += share >= 0;
+        }
+        return std::pair(circles / qMax(1, circleCount), rays / qMax(1, rayCount));
+    };
+    const QJsonObject noLabels{{QStringLiteral("radialLabels"), false}, {QStringLiteral("angularLabels"), false}};
+    const auto with = [&](std::initializer_list<const char*> hidden) {
+        QJsonObject object = noLabels;
+        for (const char* key : hidden)
+            object.insert(QLatin1String(key), false);
+        return object;
+    };
+    // At the size of the screen, and with twice as many pixels.
+    for (const double scale : {1.0, 2.0}) {
+        const auto image = [&]() {
+            QImage result(canvas->size() * scale, QImage::Format_ARGB32_Premultiplied);
+            result.setDevicePixelRatio(scale);
+            canvas->render(&result);
+            return result;
+        };
+        show(with({}));
+        auto on = shares(image(), 0, 0);
+        QVERIFY2(on.first > 0.97 && on.second > 0.97, qPrintable(QStringLiteral("%1 %2").arg(on.first).arg(on.second)));
+        const auto between = shares(image(), 0.5, 0.5);
+        QVERIFY2(between.first < 0.45 && between.second < 0.45,
+                 qPrintable(QStringLiteral("%1 %2").arg(between.first).arg(between.second)));
+        // Circles and rays hide on their own. The axes stay.
+        show(with({"circles"}));
+        on = shares(image(), 0, 0);
+        QVERIFY(on.first < 0.45 && on.second > 0.97);
+        show(with({"rays"}));
+        on = shares(image(), 0, 0);
+        QVERIFY(on.first > 0.97 && on.second < 0.5);
+    }
+    // The lines have the color of a Cartesian grid.
+    show(with({}));
+    const QImage lines = canvas->grab().toImage();
+    const QColor gridColor = blended(base, text, 38 / 255.0);
+    bool found = false;
+    for (int y = 0; y < lines.height() && !found; ++y) {
+        for (int x = 0; x < lines.width() && !found; ++x)
+            found = colorsMatch(lines.pixelColor(x, y), gridColor, 6);
+    }
+    QVERIFY(found);
+    // Labels show and hide on their own too.
+    const auto labelTexts = [&](bool angular) {
+        QStringList result;
+        const PlotPolarGrid grid(canvas->polarGridSettings(), canvas->view(), canvas->graphRect());
+        for (const PlotPolarLabels::Label& label :
+             PlotPolarLabels::place(grid, canvas->polarGridSettings(), 'r', QFontMetricsF(canvas->font()))) {
+            if (label.angular == angular)
+                result.append(label.text);
+        }
+        return result;
+    };
+    show({});
+    const QImage all = canvas->grab().toImage();
+    QVERIFY(all != lines);
+    QVERIFY(!labelTexts(true).isEmpty() && !labelTexts(false).isEmpty());
+    show({{QStringLiteral("radialLabels"), false}});
+    const QImage angles = canvas->grab().toImage();
+    QVERIFY(angles != all && angles != lines);
+    QVERIFY(!labelTexts(true).isEmpty() && labelTexts(false).isEmpty());
+    show({{QStringLiteral("angularLabels"), false}});
+    const QImage distances = canvas->grab().toImage();
+    QVERIFY(distances != all && distances != lines && distances != angles);
+    // Nothing else of the chart changes outside of the graph.
+    const QRect graph = canvas->graphRect().adjusted(-1, -1, 1, 1).toAlignedRect();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    const auto withoutGraph = [&](QImage image) {
+        QPainter painter(&image);
+        painter.fillRect(graph, Qt::black);
+        return image;
+    };
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridNone)));
+    QCOMPARE(withoutGraph(canvas->grab().toImage()), withoutGraph(all));
+}
+
+void TestPlotsUi::plots_suspend_polar_grids_on_logarithmic_axes()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    QJsonObject view = independentPlotView(0.5, 20, 0.5, 20);
+    const QJsonObject polarGrid{{QStringLiteral("radialSpacing"), QStringLiteral("custom")},
+                                {QStringLiteral("radialStep"), 3.0}};
+    view.insert(QStringLiteral("grid"), QStringLiteral("polar"));
+    view.insert(QStringLiteral("polarGrid"), polarGrid);
+    plots.restoreState(plotRows({QStringLiteral("r = 5")}), view);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(canvas && grid && message && input);
+    const QString reason = QStringLiteral("Polar grid requires linear axes.");
+    QVERIFY(message->text().isEmpty() && grid->toolTip().isEmpty());
+    for (const PlotScales& scales : {PlotScales{PlotScale::Log10, PlotScale::Linear},
+                                     PlotScales{PlotScale::Linear, PlotScale::Log10},
+                                     PlotScales{PlotScale::Log10, PlotScale::Log10}}) {
+        canvas->setScales(scales);
+        QVERIFY(canvas->polarGridSuspended());
+        QCOMPARE(message->text(), reason);
+        QCOMPARE(grid->toolTip(), reason);
+        QCOMPARE(grid->accessibleDescription(), reason);
+        // The choice and its settings stay, and no other grid shows.
+        QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridPolar));
+        QCOMPARE(plots.viewState().value(QStringLiteral("grid")).toString(), QStringLiteral("polar"));
+        QCOMPARE(plots.viewState().value(QStringLiteral("polarGrid")).toObject(), polarGrid);
+        QVERIFY(canvas->scales() == scales);
+        // Polar curves still draw where the scales show them.
+        QTRY_VERIFY(plotHasCurveNear(canvas, 3, 4));
+        QTest::qWait(200);
+        const QImage suspended = canvas->grab().toImage();
+        canvas->setGrid(Settings::PlotsGridNone);
+        QCOMPARE(canvas->grab().toImage(), suspended);
+        canvas->setGrid(Settings::PlotsGridPolar);
+        // With another grid, there is nothing to explain.
+        grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+        QVERIFY(message->text().isEmpty() && grid->toolTip().isEmpty());
+        grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridPolar)));
+        QCOMPARE(message->text(), reason);
+        // The grid comes back with linear axes.
+        canvas->setScales({});
+        QVERIFY(!canvas->polarGridSuspended());
+        QVERIFY(message->text().isEmpty() && grid->toolTip().isEmpty());
+        QTRY_VERIFY(plotHasCurveNear(canvas, 3, 4));
+        QCOMPARE(canvas->polarGridSettings().radialStep, 3.0);
+        QVERIFY(plotImageGridShare(canvas, canvas->grab().toImage(), [](double t) {
+            return QPointF(9 * std::cos(t), 9 * std::sin(t));
+        }) > 0.9);
+    }
+    // The message of an expression comes first.
+    canvas->setScales({PlotScale::Log10, PlotScale::Linear});
+    input->setText(QStringLiteral("sin("));
+    QTRY_VERIFY(!message->text().isEmpty() && message->text() != reason);
+    input->setText(QStringLiteral("r = 5"));
+    QTRY_COMPARE(message->text(), reason);
+    // A saved view is suspended from the start.
+    plots.restoreState({}, plots.viewState());
+    QCOMPARE(message->text(), reason);
+    QCOMPARE(canvas->polarGridSettings().radialStep, 3.0);
+}
+
+void TestPlotsUi::plots_keep_polar_grids_after_relaunch()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const auto showPlots = [](MainWindow& window) {
+        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
+    };
+    PlotPolarGridSettings settings;
+    settings.radialSpacing = PlotPolarGridSettings::Spacing::Custom;
+    settings.radialStep = 1.0 / 3;
+    settings.radialStepText = QStringLiteral("1/3");
+    settings.angularSpacing = PlotPolarGridSettings::Spacing::Custom;
+    settings.angularStep = PlotTurn::fraction(5, 18);
+    settings.rays = false;
+    settings.angularLabels = false;
+    {
+        MainWindow window(false);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(showPlots(window));
+        auto* plots = window.findChild<PlotsWidget*>();
+        auto* grid = window.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+        QVERIFY(plots && grid);
+        // The default is no grid, and nothing about one is saved.
+        QVERIFY(!plots->viewState().contains(QStringLiteral("grid")));
+        QVERIFY(!plots->viewState().contains(QStringLiteral("polarGrid")));
+        grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridPolar)));
+        QCOMPARE(window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject(), plots->viewState());
+        QJsonObject view = plots->viewState();
+        view.insert(QStringLiteral("polarGrid"), settings.toJson());
+        plots->restoreState({}, view);
+        emit plots->viewChanged();
+        window.persistSessionAndSettingsForShutdown();
+    }
+    guard.settings->load();
+    MainWindow restored;
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QVERIFY(showPlots(restored));
+    auto* canvas = restored.findChild<PlotCanvas*>();
+    auto* grid = restored.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    QTRY_COMPARE(grid->currentData().toInt(), int(Settings::PlotsGridPolar));
+    QVERIFY(canvas->polarGridSettings() == settings);
+    // The settings stay while another grid shows, and when the dock closes.
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+    auto* dock = restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    dock->close();
+    QTRY_VERIFY(!restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock")) || dock->isHidden());
+    QVERIFY(showPlots(restored));
+    dock = restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    canvas = dock->findChild<PlotCanvas*>();
+    grid = dock->findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridCartesian));
+    QVERIFY(canvas->polarGridSettings() == settings);
+}
+
+void TestPlotsUi::plots_restore_polar_grids_safely()
+{
+    MainWindowStateGuard guard;
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    const PlotPolarGridSettings defaults;
+    const auto restore = [&](const QByteArray& json) {
+        plots.restoreState({}, QJsonDocument::fromJson(json).object());
+        return grid->currentData().toInt();
+    };
+    // Views saved before there was a polar grid.
+    QCOMPARE(restore("{}"), int(Settings::PlotsGridNone));
+    QCOMPARE(restore(R"({"grid": "cartesian"})"), int(Settings::PlotsGridCartesian));
+    QVERIFY(canvas->polarGridSettings() == defaults);
+    QCOMPARE(plots.viewState(), QJsonObject({{QStringLiteral("grid"), QStringLiteral("cartesian")}}));
+    // Names are no translations, numbers or other text.
+    for (const char* name : {"\"Polar\"", "\"Polaire\"", "2", "true", "[\"polar\"]", "\"hexagonal\""})
+        QCOMPARE(restore(QByteArray("{\"grid\": ") + name + "}"), int(Settings::PlotsGridNone));
+    QCOMPARE(restore(R"({"grid": "polar"})"), int(Settings::PlotsGridPolar));
+    // Wrong settings of the grid become the defaults, and the grid stays.
+    for (const char* settings : {"1", "\"custom\"", "[]", "null", "{\"radialSpacing\": \"custom\", \"radialStep\": -1}",
+                                 "{\"angularSpacing\": \"custom\", \"angularStep\": 7}"}) {
+        QCOMPARE(restore(QByteArray("{\"grid\": \"polar\", \"polarGrid\": ") + settings + "}"),
+                 int(Settings::PlotsGridPolar));
+        QVERIFY(canvas->polarGridSettings() == defaults);
+    }
+    // Settings also restore without the grid, and the next view replaces
+    // them all.
+    QCOMPARE(restore(R"({"polarGrid": {"radialStep": 4, "circles": false}})"), int(Settings::PlotsGridNone));
+    QCOMPARE(canvas->polarGridSettings().radialStep, 4.0);
+    QVERIFY(!canvas->polarGridSettings().circles);
+    QCOMPARE(restore(R"({"grid": "polar"})"), int(Settings::PlotsGridPolar));
+    QVERIFY(canvas->polarGridSettings() == defaults);
+}
+
+void TestPlotsUi::plots_edit_polar_grids_in_the_axes_dialog()
+{
+    MainWindowStateGuard guard;
+    guard.settings->setRadixCharacter('.');
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    QJsonObject saved = plotView(-7, 9, -6, 8);
+    saved.insert(QStringLiteral("grid"), QStringLiteral("polar"));
+    plots.restoreState(plotRows({QStringLiteral("x^2")}), saved);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    using Spacing = PlotPolarGridSettings::Spacing;
+    struct Fields {
+        explicit Fields(QDialog* dialog)
+            : radialSpacing(dialog->findChild<QComboBox*>(QStringLiteral("plotRadialSpacing")))
+            , radialStep(dialog->findChild<QLineEdit*>(QStringLiteral("plotRadialStep")))
+            , angularSpacing(dialog->findChild<QComboBox*>(QStringLiteral("plotAngularSpacing")))
+            , angularStep(dialog->findChild<QLineEdit*>(QStringLiteral("plotAngularStep")))
+            , error(dialog->findChild<QLabel*>(QStringLiteral("plotRangeError")))
+            , buttons(dialog->findChild<QDialogButtonBox*>())
+        {
+            for (const char* name : {"plotRadialCircles", "plotAngularRays", "plotRadialLabels", "plotAngularLabels"})
+                flags.append(dialog->findChild<QCheckBox*>(QLatin1String(name)));
+        }
+        bool complete() const
+        {
+            return radialSpacing && radialStep && angularSpacing && angularStep && error && buttons
+                && !flags.contains(nullptr);
+        }
+        void click(QDialogButtonBox::StandardButton button) const { buttons->button(button)->click(); }
+        static void choose(QComboBox* field, Spacing spacing) { field->setCurrentIndex(field->findData(int(spacing))); }
+
+        QComboBox* radialSpacing;
+        QLineEdit* radialStep;
+        QComboBox* angularSpacing;
+        QLineEdit* angularStep;
+        QList<QCheckBox*> flags;
+        QLabel* error;
+        QDialogButtonBox* buttons;
+    };
+    const PlotRange view = canvas->view();
+    const PlotPolarGridSettings defaults;
+
+    // The fields start with the defaults, and each step needs its own custom
+    // spacing.
+    bool checked = false;
+    withAxesDialog(plots, [&](QDialog* dialog) {
+        const Fields fields(dialog);
+        QVERIFY(fields.complete());
+        QVERIFY(dialog->findChild<QGroupBox*>(QStringLiteral("plotPolarGridFields"))->title()
+                == QLatin1String("Polar Grid"));
+        QCOMPARE(fields.radialSpacing->currentText(), QStringLiteral("Automatic"));
+        QCOMPARE(fields.radialSpacing->itemText(1), QStringLiteral("Custom"));
+        QCOMPARE(fields.angularSpacing->currentText(), QStringLiteral("Automatic"));
+        QVERIFY(!fields.radialStep->isEnabled() && !fields.angularStep->isEnabled());
+        QCOMPARE(fields.radialStep->text(), QStringLiteral("1"));
+        QCOMPARE(fields.angularStep->text(), QStringLiteral("π/6"));
+        QStringList names;
+        for (const QCheckBox* flag : fields.flags) {
+            QVERIFY(flag->isChecked());
+            names.append(flag->text());
+        }
+        QCOMPARE(names, QStringList({QStringLiteral("Radial circles"), QStringLiteral("Angular rays"),
+                                     QStringLiteral("Radial labels"), QStringLiteral("Angular labels")}));
+        Fields::choose(fields.radialSpacing, Spacing::Custom);
+        QVERIFY(fields.radialStep->isEnabled() && !fields.angularStep->isEnabled());
+        Fields::choose(fields.angularSpacing, Spacing::Custom);
+        QVERIFY(fields.angularStep->isEnabled());
+        Fields::choose(fields.radialSpacing, Spacing::Automatic);
+        QVERIFY(!fields.radialStep->isEnabled());
+        // Every field has a name for screen readers, and Tab visits them in
+        // order.
+        for (const QWidget* field : QList<QWidget*>{fields.radialSpacing, fields.radialStep, fields.angularSpacing,
+                                                    fields.angularStep}) {
+            QVERIFY(!field->accessibleName().isEmpty());
+        }
+        QVERIFY(!fields.radialStep->toolTip().isEmpty() && !fields.angularStep->toolTip().isEmpty());
+        QStringList order;
+        const QWidget* const start = dialog->findChild<QWidget*>(QStringLiteral("plotYMax"));
+        for (const QWidget* next = start->nextInFocusChain(); next != start; next = next->nextInFocusChain()) {
+            if (next->objectName().startsWith(QLatin1String("plot")) && next->focusPolicy() != Qt::NoFocus
+                && next->window() == dialog)
+                order.append(next->objectName());
+        }
+        QCOMPARE(order.mid(0, 8), QStringList({QStringLiteral("plotRadialSpacing"), QStringLiteral("plotRadialStep"),
+                                               QStringLiteral("plotAngularSpacing"), QStringLiteral("plotAngularStep"),
+                                               QStringLiteral("plotRadialCircles"), QStringLiteral("plotAngularRays"),
+                                               QStringLiteral("plotRadialLabels"), QStringLiteral("plotAngularLabels")}));
+        fields.flags.at(0)->setChecked(false);
+        checked = true;
+        fields.click(QDialogButtonBox::Cancel);
+    });
+    QVERIFY(checked);
+    QVERIFY(canvas->polarGridSettings() == defaults);
+
+    // OK applies the fields, and leaves the view as it is.
+    QSignalSpy changes(&plots, &PlotsWidget::viewChanged);
+    const PlotCanvas::Curve* curves = canvas->m_curves.constData();
+    withAxesDialog(plots, [&](QDialog* dialog) {
+        const Fields fields(dialog);
+        Fields::choose(fields.radialSpacing, Spacing::Custom);
+        fields.radialStep->setText(QStringLiteral("1/3"));
+        Fields::choose(fields.angularSpacing, Spacing::Custom);
+        fields.angularStep->setText(QStringLiteral("π/8"));
+        fields.flags.at(1)->setChecked(false);
+        fields.flags.at(2)->setChecked(false);
+        fields.click(QDialogButtonBox::Ok);
+        QCOMPARE(dialog->result(), int(QDialog::Accepted));
+    });
+    QCOMPARE(changes.size(), 1);
+    QVERIFY(canvas->view() == view);
+    QVERIFY(canvas->m_curves.constData() == curves);
+    PlotPolarGridSettings settings = canvas->polarGridSettings();
+    QVERIFY(settings.radialSpacing == Spacing::Custom && settings.angularSpacing == Spacing::Custom);
+    QCOMPARE(settings.radialStep, 1.0 / 3);
+    QVERIFY(settings.angularStep == PlotTurn::fraction(1, 16));
+    QVERIFY(settings.circles && !settings.rays && !settings.radialLabels && settings.angularLabels);
+    QVERIFY(PlotPolarGridSettings::fromJson(plots.viewState().value(QStringLiteral("polarGrid")).toObject()) == settings);
+
+    // The dialog shows what it applied. Accepting it again changes nothing.
+    changes.clear();
+    withAxesDialog(plots, [&](QDialog* dialog) {
+        const Fields fields(dialog);
+        QCOMPARE(fields.radialStep->text(), QStringLiteral("1/3"));
+        QCOMPARE(fields.angularStep->text(), QStringLiteral("π/8"));
+        QVERIFY(!fields.flags.at(1)->isChecked());
+        fields.click(QDialogButtonBox::Ok);
+    });
+    QCOMPARE(changes.size(), 0);
+    QVERIFY(canvas->polarGridSettings() == settings);
+
+    // Switching grids keeps the settings.
+    for (const auto choice : {Settings::PlotsGridCartesian, Settings::PlotsGridNone, Settings::PlotsGridPolar}) {
+        grid->setCurrentIndex(grid->findData(int(choice)));
+        QVERIFY(canvas->polarGridSettings() == settings);
+    }
+
+    // Steps that cannot be used give an error and keep the dialog open.
+    const QStringList wrong{QStringLiteral("0"), QStringLiteral("-2"), QStringLiteral("1/0"), QStringLiteral("i"),
+                            QStringLiteral("1e400"), QStringLiteral("1e-400"), QString(), QStringLiteral("sin("),
+                            QStringLiteral("x"), QStringLiteral("a = 2"), QStringLiteral("1 < 2"), QStringLiteral("2[m]"),
+                            QStringLiteral("(1; 2)")};
+    for (const QString& text : wrong) {
+        for (const bool radial : {true, false}) {
+            bool refused = false;
+            withAxesDialog(plots, [&](QDialog* dialog) {
+                const Fields fields(dialog);
+                QLineEdit* field = radial ? fields.radialStep : fields.angularStep;
+                field->setText(text);
+                fields.click(QDialogButtonBox::Ok);
+                QVERIFY(dialog->isVisible() && fields.error->isVisible());
+                QVERIFY2(fields.error->text().startsWith(radial ? QStringLiteral("The radial step")
+                                                                : QStringLiteral("The angular step")),
+                         qPrintable(fields.error->text()));
+                QVERIFY(dialog->focusWidget() == field);
+                refused = true;
+            });
+            QVERIFY2(refused, qPrintable(text));
+            QVERIFY(canvas->polarGridSettings() == settings);
+        }
+    }
+    // An angle past a full turn is too large, and a full turn is not.
+    withAxesDialog(plots, [&](QDialog* dialog) {
+        const Fields fields(dialog);
+        fields.angularStep->setText(QStringLiteral("2π + 0.001"));
+        fields.click(QDialogButtonBox::Ok);
+        QVERIFY(dialog->isVisible());
+        QVERIFY(fields.error->text().contains(QStringLiteral("2π")));
+        fields.angularStep->setText(QStringLiteral("2π"));
+        fields.click(QDialogButtonBox::Ok);
+    });
+    QVERIFY(canvas->polarGridSettings().angularStep == PlotTurn::fraction(1, 1));
+    // Very large and small steps are fine.
+    for (const auto& [text, value] : {std::pair("1e12", 1e12), std::pair("1e-12", 1e-12), std::pair("π", std::acos(-1.0)),
+                                      std::pair("1e300", 1e300), std::pair("sqrt(2)", std::sqrt(2.0))}) {
+        withAxesDialog(plots, [&, text = text](QDialog* dialog) {
+            const Fields fields(dialog);
+            fields.radialStep->setText(QString::fromUtf8(text));
+            fields.click(QDialogButtonBox::Ok);
+        });
+        QCOMPARE(canvas->polarGridSettings().radialStep, value);
+    }
+    // With automatic spacing, a wrong step does not matter, and the last
+    // good one stays.
+    settings = canvas->polarGridSettings();
+    withAxesDialog(plots, [&](QDialog* dialog) {
+        const Fields fields(dialog);
+        fields.radialStep->setText(QStringLiteral("-1"));
+        Fields::choose(fields.radialSpacing, Spacing::Automatic);
+        fields.click(QDialogButtonBox::Ok);
+        QCOMPARE(dialog->result(), int(QDialog::Accepted));
+    });
+    QVERIFY(canvas->polarGridSettings().radialSpacing == Spacing::Automatic);
+    QCOMPARE(canvas->polarGridSettings().radialStep, settings.radialStep);
+
+    // The defaults return only with OK.
+    settings = canvas->polarGridSettings();
+    for (const auto button : {QDialogButtonBox::Cancel, QDialogButtonBox::Ok}) {
+        withAxesDialog(plots, [&](QDialog* dialog) {
+            const Fields fields(dialog);
+            fields.click(QDialogButtonBox::RestoreDefaults);
+            QCOMPARE(fields.angularStep->text(), QStringLiteral("π/6"));
+            QVERIFY(!fields.angularStep->isEnabled());
+            fields.click(button);
+        });
+        QVERIFY(canvas->polarGridSettings() == (button == QDialogButtonBox::Ok ? defaults : settings));
+    }
+    QCOMPARE(grid->currentData().toInt(), int(Settings::PlotsGridPolar));
+}
+
+void TestPlotsUi::plots_follow_the_angle_unit_in_polar_grids()
+{
+    MainWindowStateGuard guard;
+    guard.settings->setRadixCharacter('.');
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'd');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridPolar)));
+    const auto angularStep = [](QDialog* dialog) { return dialog->findChild<QLineEdit*>(QStringLiteral("plotAngularStep")); };
+    // An eighth of a right angle, typed in degrees.
+    withAxesDialog(plots, [&](QDialog* dialog) {
+        auto* spacing = dialog->findChild<QComboBox*>(QStringLiteral("plotAngularSpacing"));
+        spacing->setCurrentIndex(1);
+        QVERIFY(angularStep(dialog)->toolTip().contains(QStringLiteral("degrees")));
+        angularStep(dialog)->setText(QStringLiteral("11.25"));
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
+    const PlotTurn step = canvas->polarGridSettings().angularStep;
+    QVERIFY(step == PlotTurn::fraction(1, 32));
+    const QList<std::pair<char, QString>> units{{'r', QStringLiteral("π/16")}, {'d', QStringLiteral("11.25")},
+                                                {'g', QStringLiteral("12.5")}, {'t', QStringLiteral("1/32")},
+                                                {'v', QStringLiteral("1/32")}};
+    QImage lines;
+    QHash<char, QImage> labels;
+    for (int round = 0; round < 3; ++round) {
+        for (const auto& [unit, text] : units) {
+            plots.setEvaluator(&evaluator, unit);
+            // The same angle in another unit. Accepting it changes nothing.
+            withAxesDialog(plots, [&, text = text](QDialog* dialog) {
+                QCOMPARE(angularStep(dialog)->text(), text);
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+            QVERIFY(canvas->polarGridSettings().angularStep == step);
+            // The labels change, and the lines do not.
+            const QImage withLabels = canvas->grab().toImage();
+            if (labels.contains(unit))
+                QCOMPARE(withLabels, labels.value(unit));
+            labels.insert(unit, withLabels);
+            PlotPolarGridSettings settings = canvas->polarGridSettings();
+            const PlotPolarGridSettings before = settings;
+            settings.angularLabels = false;
+            canvas->setPolarGridSettings(settings);
+            const QImage image = canvas->grab().toImage();
+            if (lines.isNull())
+                lines = image;
+            QCOMPARE(image, lines);
+            canvas->setPolarGridSettings(before);
+        }
+    }
+    QVERIFY(labels.value('r') != labels.value('d') && labels.value('d') != labels.value('g')
+            && labels.value('g') != labels.value('t') && labels.value('r') != labels.value('t'));
+    QCOMPARE(labels.value('t'), labels.value('v'));
+}
+
+void TestPlotsUi::plots_navigate_polar_grids()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState(plotRows({QStringLiteral("r = 2")}), plotView(-10, 10, -10, 10));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    auto* reset = plots.findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    QVERIFY(canvas && grid && fit && reset);
+    PlotPolarGridSettings settings;
+    settings.radialSpacing = PlotPolarGridSettings::Spacing::Custom;
+    settings.radialStep = 1.5;
+    canvas->setPolarGridSettings(settings);
+
+    // Fit Curves and Reset View lead to the same views with every grid.
+    QList<PlotRange> fitted;
+    QList<PlotRange> defaults;
+    for (const auto choice : {Settings::PlotsGridNone, Settings::PlotsGridCartesian, Settings::PlotsGridPolar}) {
+        grid->setCurrentIndex(grid->findData(int(choice)));
+        QTRY_VERIFY(fit->isEnabled());
+        fit->click();
+        QTRY_VERIFY(canvas->view().height() < 6);
+        QTRY_VERIFY(fit->isEnabled());
+        fitted.append(canvas->view());
+        reset->click();
+        defaults.append(canvas->view());
+        QCOMPARE(grid->currentData().toInt(), int(choice));
+        QVERIFY(canvas->polarGridSettings() == settings);
+    }
+    for (int k = 1; k < 3; ++k)
+        QVERIFY(fitted.at(k) == fitted.first() && defaults.at(k) == defaults.first());
+
+    // The grid stays around the origin while the view moves.
+    const auto circleShows = [&](double radius) {
+        return plotImageGridShare(canvas, canvas->grab().toImage(), [radius](double t) {
+            return QPointF(radius * std::cos(6.2831853 * t), radius * std::sin(6.2831853 * t));
+        }) > 0.9;
+    };
+    QVERIFY(circleShows(4.5) && circleShows(9));
+    for (const int key : {Qt::Key_Left, Qt::Key_Down, Qt::Key_Left, Qt::Key_Plus, Qt::Key_Up, Qt::Key_Minus, Qt::Key_Minus}) {
+        QTest::keyClick(canvas, static_cast<Qt::Key>(key));
+        QVERIFY(circleShows(4.5) && circleShows(9));
+    }
+    const QPointF pointer = plotPixel(canvas, 3, 2);
+    scrollPlot(canvas, pointer, 240);
+    const QPointF after = plotPixel(canvas, 3, 2);
+    QVERIFY(QLineF(after, pointer).length() < 1);
+    QVERIFY(circleShows(4.5));
+    plots.resize(500, 760);
+    QCoreApplication::processEvents();
+    QVERIFY(circleShows(4.5));
+    QVERIFY(hasEqualAxes(*canvas));
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(equal->isChecked());
+    // Choosing the grid leaves 1:1 as it is, on or off.
+    for (const bool enabled : {false, true}) {
+        equal->setChecked(enabled);
+        for (const auto choice : {Settings::PlotsGridNone, Settings::PlotsGridPolar}) {
+            grid->setCurrentIndex(grid->findData(int(choice)));
+            QCOMPARE(equal->isChecked(), enabled);
+        }
+    }
+    QVERIFY(canvas->polarGridSettings() == settings);
 }
 
 int main(int argc, char** argv)

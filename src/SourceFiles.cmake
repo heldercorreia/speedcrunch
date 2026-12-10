@@ -103,6 +103,9 @@ set(speedcrunch_WIDGET_SOURCES
     gui/plotlogicsampler.cpp
     gui/plotparametric.cpp
     gui/plotpolar.cpp
+    gui/plotpolargrid.cpp
+    gui/plotpolargridsettings.cpp
+    gui/plotpolarlabels.cpp
     gui/plotsampler.cpp
     gui/plotticks.cpp
     gui/resultdisplay.cpp
@@ -125,6 +128,7 @@ set(speedcrunch_WINDOW_SOURCES
     gui/dockwidget.h
     gui/expressionpreviewdock.cpp
     gui/plotcanvas.cpp
+    gui/plotpolargridfields.cpp
     gui/plotswidget.cpp
     gui/fontdialogstyles.cpp
     gui/functionswidget.cpp

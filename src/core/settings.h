@@ -62,7 +62,8 @@ public:
 
     enum PlotsGrid {
         PlotsGridNone = 0,
-        PlotsGridCartesian = 1
+        PlotsGridCartesian = 1,
+        PlotsGridPolar = 2
     };
 
     enum StatusBarAppearance {
