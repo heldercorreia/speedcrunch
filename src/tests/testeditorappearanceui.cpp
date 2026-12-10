@@ -38,6 +38,8 @@ private slots:
     void typing_long_expressions_keeps_editor_height_stable();
     void editor_popups_follow_style_padding_data();
     void editor_popups_follow_style_padding();
+    void clicking_editor_dismisses_selection_result_data();
+    void clicking_editor_dismisses_selection_result();
     void live_result_follows_editor_height_on_history_recall_data();
     void live_result_follows_editor_height_on_history_recall();
 };
@@ -1086,6 +1088,48 @@ void TestEditorAppearanceUi::editor_popups_follow_style_padding()
             QVERIFY(popup->isVisible());
         }
     }
+}
+
+void TestEditorAppearanceUi::clicking_editor_dismisses_selection_result_data()
+{
+    QTest::addColumn<int>("selectionStart");
+    QTest::addColumn<int>("clickPosition");
+    QTest::newRow("whole-expression") << 0 << 2;
+    QTest::newRow("inside-partial-selection") << 2 << 3;
+    QTest::newRow("outside-partial-selection") << 2 << 1;
+}
+
+void TestEditorAppearanceUi::clicking_editor_dismisses_selection_result()
+{
+    QFETCH(int, selectionStart);
+    QFETCH(int, clickPosition);
+
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    auto* popup = window.findChild<QLabel*>(QStringLiteral("EditorStatePopup"));
+    QVERIFY(popup);
+    editor->setText(QStringLiteral("1+24"));
+
+    QTextCursor cursor = editor->textCursor();
+    cursor.setPosition(selectionStart);
+    cursor.setPosition(editor->text().size(), QTextCursor::KeepAnchor);
+    editor->setTextCursor(cursor);
+    QTRY_VERIFY(popup->isVisible());
+    QVERIFY(popup->text().startsWith(QStringLiteral("Selection result:")));
+
+    cursor.setPosition(clickPosition);
+    QTest::mouseClick(editor->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      editor->cursorRect(cursor).center());
+    QVERIFY(!editor->textCursor().hasSelection());
+    QTRY_VERIFY(!popup->isVisible());
+
+    editor->setCursorPosition(editor->text().size());
+    QTest::keyClick(editor, Qt::Key_Backspace);
+    QTRY_VERIFY(popup->isVisible());
+    QCOMPARE(popup->text(), QStringLiteral("Current result:<br/>3"));
 }
 
 void TestEditorAppearanceUi::live_result_follows_editor_height_on_history_recall_data()

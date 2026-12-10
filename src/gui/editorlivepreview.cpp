@@ -180,7 +180,8 @@ void Editor::checkAutoCalc()
 
 void Editor::checkSelectionAutoCalc()
 {
-    if (m_livePreview->mouseSelectionInProgress)
+    // Let an empty selection dismiss the preview during a mouse gesture.
+    if (m_livePreview->mouseSelectionInProgress && textCursor().hasSelection())
         return;
 
     if (m_livePreview->enabled)
