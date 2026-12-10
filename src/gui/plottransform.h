@@ -25,6 +25,14 @@ struct PlotTransform {
     {
         return graph.bottom() - graph.height() * qBound(-limit, (value - view.yMin) / view.height(), limit);
     }
+
+    QPointF toScreen(const QPointF& point) const { return {x(point.x()), y(point.y())}; }
+
+    QPointF fromScreen(const QPointF& point) const
+    {
+        return {std::fma((point.x() - graph.left()) / graph.width(), view.width(), view.xMin),
+                std::fma((graph.bottom() - point.y()) / graph.height(), view.height(), view.yMin)};
+    }
 };
 
 // Shortens the line from a to b to the part inside the area. Returns false

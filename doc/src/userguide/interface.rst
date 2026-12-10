@@ -551,6 +551,45 @@ Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the expression rows.
 
+.. _plot-tracing:
+
+Trace a Curve
+~~~~~~~~~~~~~
+
+Turn on :guilabel:`Trace`, then move the pointer near a curve. A ring shows
+where you can click to select it. Move the pointer along the curve to read
+its coordinates. Click another curve to switch, or click empty space to
+clear the selection. If curves overlap, open the color menu on the expression
+row and choose :guilabel:`Trace Curve`.
+
+With the chart focused, press :kbd:`Left` or :kbd:`Right` to move along the
+curve. Hold :kbd:`Shift` for a larger step. A function moves along ``x``,
+and a parametric or polar curve moves along its original parameter. An
+implicit curve follows the current contour and stops at breaks or junctions
+where the chart cannot tell which way to continue. Press :kbd:`Escape` in
+the chart or turn off :guilabel:`Trace` to leave this mode.
+
+The readout shows ``x`` and ``y`` in Cartesian coordinates with any grid.
+It also shows ``t`` for parametric curves and ``θ`` and ``r`` for polar
+curves. The angle uses the current angle unit, and the radius keeps its
+sign. The dashed guides point toward zero on each linear axis.
+
+Right-click the marker or readout to copy a value, or choose
+:guilabel:`Copy Coordinates` to copy the pair ``(x; y)``. You can also
+press :kbd:`Shift+F10` while the chart has focus. Values in the
+readout are rounded. Copied values keep more digits, and the traced position
+is still a numerical result.
+
+For inequalities, trace the outline of the region. A dashed boundary has
+points that the inequality excludes. The readout marks these as excluded.
+Trace checks where the sides of a comparison are equal. A domain edge where
+they differ can have no trace point. The filled interior has no trace point.
+
+Drag to pan or scroll to zoom while tracing. If the point goes off the
+chart, its marker hides until the point comes back into view. Trace uses
+the parts of the curve that Plots was able to sample. It stops at gaps,
+open endpoints, and parts where it cannot find a valid mathematical point.
+
 .. _plot-parametric-curves:
 
 Parametric Curves

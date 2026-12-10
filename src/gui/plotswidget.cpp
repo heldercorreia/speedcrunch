@@ -786,6 +786,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_fitCurves(new QPushButton(this))
     , m_reset(new QPushButton(this))
     , m_equalAxes(new QPushButton(this))
+    , m_trace(new QPushButton(this))
     , m_axisRange(new QPushButton(this))
     , m_gridLabel(new QLabel(this))
     , m_grid(new QComboBox(this))
@@ -843,6 +844,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     viewTools->addWidget(m_reset);
     viewTools->addWidget(m_equalAxes);
     auto* axisTools = new QHBoxLayout;
+    axisTools->addWidget(m_trace);
     axisTools->addWidget(m_axisRange);
     axisTools->addStretch();
     axisTools->addWidget(m_gridLabel);
@@ -869,6 +871,11 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_equalAxes->setCheckable(true);
     m_equalAxes->setChecked(true);
     m_canvas->setEqualAxes(true);
+    m_trace->setText(tr("Trace"));
+    m_trace->setToolTip(tr("Trace a curve to inspect its coordinates."));
+    m_trace->setObjectName(QStringLiteral("plotTrace"));
+    m_trace->setCheckable(true);
+    m_trace->setEnabled(false);
     m_axisRange->setText(tr("Axes…"));
     m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
 
@@ -891,6 +898,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     connect(m_canvas, &PlotCanvas::colorsChanged, this, [this]() {
         for (Row& row : m_expressions)
             configureRow(row);
+        syncTrace();
     });
     connect(m_reset, &QPushButton::clicked, this, [this]() {
         invalidateFit();
@@ -902,6 +910,20 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         m_canvas->setEqualAxes(enabled);
     });
     connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxisRangeDialog);
+    connect(m_trace, &QPushButton::toggled, this, [this](bool enabled) {
+        m_canvas->setTracing(enabled);
+        if (!enabled)
+            clearTraceSelection();
+        syncTrace();
+    });
+    connect(m_canvas, &PlotCanvas::traceMoved, this, [this](const QPointF& point) { tracePointer(point, false); });
+    connect(m_canvas, &PlotCanvas::traceClicked, this, [this](const QPointF& point) { tracePointer(point, true); });
+    connect(m_canvas, &PlotCanvas::traceLeft, this, [this]() {
+        if (m_tracedStyle < 0)
+            m_canvas->setTracePoint({});
+    });
+    connect(m_canvas, &PlotCanvas::traceStep, this, &PlotsWidget::stepTrace);
+    connect(m_canvas, &PlotCanvas::traceExited, this, [this]() { m_trace->setChecked(false); });
     connect(m_canvas, &PlotCanvas::viewChanged, this, [this]() {
         m_equalAxes->setEnabled(m_canvas->scales().canHaveEqualAxes());
         // Curves lie in the transformed coordinates of their scales.
@@ -931,7 +953,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     setTabOrder(m_add, m_fitCurves);
     setTabOrder(m_fitCurves, m_reset);
     setTabOrder(m_reset, m_equalAxes);
-    setTabOrder(m_equalAxes, m_axisRange);
+    setTabOrder(m_equalAxes, m_trace);
+    setTabOrder(m_trace, m_axisRange);
     setTabOrder(m_axisRange, m_grid);
 }
 
@@ -984,6 +1007,7 @@ QJsonObject PlotsWidget::viewState() const
 
 void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view)
 {
+    m_trace->setChecked(false);
     cancelExpressionDrag();
     invalidateFit();
     const QSignalBlocker noSaveDuringRestore(m_canvas);
@@ -1041,7 +1065,9 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     if (evaluator)
         m_canvas->setAngleUnit(angleUnit);
     if (sessionChanged) {
+        m_trace->setChecked(false);
         for (Row& row : m_expressions) {
+            row.traceRevision = 0;
             row.samples.clear();
             row.areas.clear();
             row.polygons.clear();
@@ -1069,6 +1095,8 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     context.angle = angleUnit;
     if (!sessionChanged && m_evaluationState
         && m_evaluationState->matches(*evaluator, context, settings)) {
+        if (m_traceDisplayed)
+            syncTrace();
         resumeSampling();
         return;
     }
@@ -1076,8 +1104,12 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     const bool radixChanged = m_evaluationState && m_evaluationState->radix != settings.radixCharacter();
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
-    for (Row& row : m_expressions)
+    invalidateTrace();
+    for (Row& row : m_expressions) {
+        row.traceRevision = 0;
         row.fitEligible.reset();
+    }
+    syncTrace();
     invalidateFit();
     clearSampleCaches();
     // Plots are kept in app settings, so they must not depend on one session.
@@ -1156,6 +1188,9 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     menu->addSeparator();
     auto* resetAppearance = menu->addAction(QString());
     resetAppearance->setObjectName(QStringLiteral("plotResetAppearance"));
+    auto* traceAction = menu->addAction(QString());
+    traceAction->setObjectName(QStringLiteral("plotTraceExpression"));
+    connect(traceAction, &QAction::triggered, this, [this, widget]() { traceRow(widget); });
     swatch->setMenu(menu);
     auto* expression = new PlotExpressionEdit(widget);
     expression->setObjectName(QStringLiteral("plotExpression"));
@@ -1189,6 +1224,9 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     connect(expression, &QLineEdit::textChanged, this, [this, widget]() {
         for (Row& row : m_expressions) {
             if (row.widget == widget) {
+                invalidateTrace(&row);
+                row.traceRevision = 0;
+                row.traceParameters.clear();
                 row.samples.clear();
                 row.dashedSamples.clear();
                 row.areas.clear();
@@ -1216,11 +1254,12 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     });
     connect(remove, &QToolButton::clicked, this, [this, widget]() { removeExpression(widget); });
     connect(menu, &QMenu::aboutToShow, this,
-            [this, widget, resetAppearance, opacityMenu, opacities, widths, curveSeparator, arrows, startPoint,
+            [this, widget, resetAppearance, traceAction, opacityMenu, opacities, widths, curveSeparator, arrows, startPoint,
              endPoint]() {
         const Row* row = rowFor(widget);
         if (!row)
             return;
+        traceAction->setVisible(m_trace->isChecked() && canTrace(*row));
         resetAppearance->setEnabled(row->color.isValid() || row->fillOpacity != PlotCanvas::defaultFillOpacity
                                     || row->lineWidth != PlotCanvas::defaultLineWidth || row->directionArrows
                                     || row->startPoint || row->endPoint);
@@ -1280,6 +1319,8 @@ void PlotsWidget::removeExpression(QWidget* widget)
     cancelExpressionDrag();
     const auto row = std::find_if(m_expressions.begin(), m_expressions.end(),
                                   [widget](const Row& row) { return row.widget == widget; });
+    if (row->style == m_tracedStyle)
+        clearTraceSelection();
     m_expressions.erase(row);
     invalidateFit();
     m_rowsLayout->removeWidget(widget);
@@ -1570,6 +1611,8 @@ void PlotsWidget::configureRow(Row& row)
             action->setText(tr("Color…"));
         if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotResetAppearance")))
             action->setText(tr("Reset to Defaults"));
+        if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotTraceExpression")))
+            action->setText(tr("Trace Curve"));
         if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotDirectionArrows")))
             action->setText(tr("Show Direction Arrows"));
         if (auto* action = menu->findChild<QAction*>(QStringLiteral("plotStartPoint")))
@@ -1626,6 +1669,8 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_equalAxes->setText(tr("1:1"));
         m_equalAxes->setToolTip(tr("Equal axis scaling"));
         m_equalAxes->setAccessibleName(m_equalAxes->toolTip());
+        m_trace->setText(tr("Trace"));
+        m_trace->setToolTip(tr("Trace a curve to inspect its coordinates."));
         m_axisRange->setText(tr("Axes…"));
         m_gridLabel->setText(tr("Grid"));
         m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridNone)), tr("None"));
@@ -1984,6 +2029,8 @@ void PlotsWidget::scheduleSampling(int delayMs)
             && (scale.width() > maxCurveZoom * row.curveScale.width()
                 || scale.height() > maxCurveZoom * row.curveScale.height())) {
             row.samples.clear();
+            row.traceRevision = 0;
+            row.traceParameters.clear();
             row.curveScale = {};
             dropped = true;
         }
@@ -2231,6 +2278,8 @@ void PlotsWidget::clearCurves()
 {
     for (Row& row : m_expressions) {
         row.samples.clear();
+        row.traceRevision = 0;
+        row.traceParameters.clear();
         row.dashedSamples.clear();
         row.areas.clear();
         row.polygons.clear();
@@ -2665,7 +2714,9 @@ QSizeF PlotsWidget::samplingScale() const
 
 void PlotsWidget::showParametricCurve(Row& row)
 {
-    row.samples = m_parametricSampler.curve();
+    row.samples = m_parametricSampler.curve(&row.traceParameters);
+    row.traceKind = m_polarRow ? PlotEquation::Kind::Polar : PlotEquation::Kind::Parametric;
+    row.traceRevision = ++m_traceRevision;
     row.dashedSamples.clear();
     row.areas.clear();
     row.polygons.clear();
@@ -2779,6 +2830,9 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         row.areas = std::move(result.areas);
         row.polygons = std::move(result.polygons);
         row.contour = m_implicitRow;
+        row.traceKind = m_implicitRow ? PlotEquation::Kind::Implicit : PlotEquation::Kind::Function;
+        row.traceRevision = ++m_traceRevision;
+        row.traceParameters.clear();
         row.start.reset();
         row.end.reset();
         row.curveScale = {};
@@ -2788,6 +2842,8 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         break;
     case Shown::None:
         row.samples.clear();
+        row.traceRevision = 0;
+        row.traceParameters.clear();
         row.dashedSamples.clear();
         row.areas.clear();
         row.polygons.clear();
@@ -2898,6 +2954,9 @@ void PlotsWidget::finishRoughSampling(Row& row, bool completed)
         row.areas = std::move(result.areas);
         row.polygons = std::move(result.polygons);
         row.contour = m_implicitRow;
+        row.traceKind = m_implicitRow ? PlotEquation::Kind::Implicit : PlotEquation::Kind::Function;
+        row.traceRevision = ++m_traceRevision;
+        row.traceParameters.clear();
         row.curveScale = {};
         setRowMessage(row, {});
         updateCurves();
@@ -2971,4 +3030,21 @@ void PlotsWidget::updateCurves()
         }
     }
     m_canvas->setCurves(std::move(curves), m_selectedStyle);
+    syncTrace();
+}
+
+std::optional<PlotTrace::Result> PlotsWidget::evaluateTrace(const Row& row, const PlotTrace::View& view,
+    const PlotTrace::Hit& hit, QDeadlineTimer deadline, std::optional<QPointF> pointer)
+{
+    if (!m_sourceEvaluator || !m_evaluationState || !canTrace(row) || deadline.hasExpired())
+        return std::nullopt;
+    ScopedEvaluationContext scopedContext(*Settings::instance());
+    scopedContext.apply(m_evaluationState->context);
+    if (!m_traceEvaluator || row.style != m_traceEvaluatorStyle) {
+        const PlotEquation equation = PlotEquation::parse(row.expression->text().trimmed(), *m_evaluator);
+        m_traceEvaluator = std::make_unique<PlotTrace::Expression>(equation, *m_sourceEvaluator,
+                                                                  allowedPlotFunctions(), m_evaluationState->context.angle);
+        m_traceEvaluatorStyle = row.style;
+    }
+    return m_traceEvaluator->refine(traceGeometry(row), view, hit, deadline, pointer);
 }

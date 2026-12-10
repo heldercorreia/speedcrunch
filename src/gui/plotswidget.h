@@ -55,6 +55,7 @@ signals:
 protected:
     void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
 
 private:
     struct EvaluationState;
@@ -141,6 +142,10 @@ private:
         // The interval of t that a curve without one of its own uses, which
         // its tooltip names.
         QString domainHint;
+        // A zero revision means the row has no current trace geometry.
+        quint64 traceRevision = 0;
+        PlotEquation::Kind traceKind = PlotEquation::Kind::Function;
+        QVector<double> traceParameters;
     };
 
     void addExpression(bool focus, const QString& text = {}, bool enabled = true);
@@ -240,6 +245,20 @@ private:
     void updateGridNote();
     void selectCurve(QWidget* focus);
 
+    PlotTrace::View traceView() const;
+    PlotTrace::Geometry traceGeometry(const Row& row) const;
+    static bool canTrace(const Row& row);
+    const Row* tracedRow(int style) const;
+    void syncTrace();
+    void clearTraceSelection();
+    void invalidateTrace(const Row* changedRow = nullptr);
+    void tracePointer(const QPointF& point, bool click);
+    void traceRow(const QWidget* widget);
+    void stepTrace(int pixels);
+    void showTrace(const Row& row, std::optional<PlotTrace::Result> result, bool candidate = false);
+    std::optional<PlotTrace::Result> evaluateTrace(const Row& row, const PlotTrace::View& view,
+        const PlotTrace::Hit& hit, QDeadlineTimer deadline, std::optional<QPointF> pointer = std::nullopt);
+
     QPointer<Evaluator> m_sourceEvaluator;
     std::unique_ptr<Evaluator> m_evaluator;
     std::unique_ptr<EvaluationState> m_evaluationState;
@@ -253,6 +272,7 @@ private:
     QPushButton* m_fitCurves;
     QPushButton* m_reset;
     QPushButton* m_equalAxes;
+    QPushButton* m_trace;
     QPushButton* m_axisRange;
     QLabel* m_gridLabel;
     QComboBox* m_grid;
@@ -266,6 +286,13 @@ private:
     QTimer m_dragScrollTimer;
     int m_nextStyle = 0;
     int m_selectedStyle = -1;
+    int m_tracedStyle = -1;
+    int m_traceEvaluatorStyle = -1;
+    quint64 m_traceRevision = 0;
+    std::optional<PlotTrace::Result> m_tracePosition;
+    std::unique_ptr<PlotTrace::Expression> m_traceEvaluator;
+    bool m_traceDisplayed = false;
+    bool m_traceNeedsRefresh = false;
     std::unique_ptr<PlotFit> m_fit;
     QTimer m_fitTimer;
     QVector<qsizetype> m_fitRows;

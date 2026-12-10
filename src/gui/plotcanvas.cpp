@@ -11,6 +11,8 @@
 #include "gui/plottransform.h"
 #include "gui/scriptedtext.h"
 
+#include <QApplication>
+#include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QFrame>
 #include <QHelpEvent>
@@ -538,7 +540,7 @@ void PlotCanvas::retranslate()
              "Click the plot, then use arrows to pan or + and − to zoom.\n"
              "Scroll over the bottom labels for X or the left labels for Y.\n"
              "Over the plot, hold Shift for X or Alt for Y while scrolling."));
-    setAccessibleDescription(toolTip());
+    refreshTraceText();
 }
 
 void PlotCanvas::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
@@ -562,7 +564,18 @@ void PlotCanvas::showPlotToolTip(const QString& text, const QPoint& globalPositi
 bool PlotCanvas::event(QEvent* event)
 {
     switch (event->type()) {
+    case QEvent::ShortcutOverride: {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if ((m_tracing && key->key() == Qt::Key_Escape)
+            || (m_traceSelected && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right))) {
+            event->accept();
+            return true;
+        }
+        break;
+    }
     case QEvent::ToolTip: {
+        if (m_tracing)
+            return true;
         const auto* help = static_cast<QHelpEvent*>(event);
         showPlotToolTip(toolTip(), help->globalPos(), 10000);
         return true;
@@ -575,6 +588,8 @@ bool PlotCanvas::event(QEvent* event)
     case QEvent::Resize:
     case QEvent::Wheel:
     case QEvent::WindowDeactivate:
+        if (event->type() == QEvent::Leave && m_tracing)
+            emit traceLeft();
         if (m_toolTipPopup) {
             m_toolTipPopup->hide();
             m_toolTipTimer.stop();
@@ -595,6 +610,10 @@ void PlotCanvas::changeEvent(QEvent* event)
         refreshGraphLayout();
     else if (event->type() == QEvent::PaletteChange)
         emit colorsChanged();
+    if (event->type() == QEvent::FontChange || event->type() == QEvent::PaletteChange
+        || event->type() == QEvent::StyleChange || event->type() == QEvent::LanguageChange) {
+        updatePlot();
+    }
 }
 
 QPen PlotCanvas::curvePen(int style, const QPalette& palette)
@@ -809,8 +828,11 @@ void PlotCanvas::setViewport(const PlotScales& scales, const PlotRange& view, st
     }
     if (equalAxesActive() != wasEqual)
         retranslate();
-    if (boundsChanged || graphChanged)
-        update();
+    if (boundsChanged || graphChanged) {
+        if (m_tracePoint)
+            refreshTraceText();
+        updatePlot();
+    }
     if (boundsChanged)
         emit viewChanged();
     else if (graphChanged)
@@ -819,6 +841,7 @@ void PlotCanvas::setViewport(const PlotScales& scales, const PlotRange& view, st
 
 void PlotCanvas::refreshGraphLayout()
 {
+    m_traceBackground = {};
     if (!isVisible()) {
         m_equalGraph.reset();
         return;
@@ -826,7 +849,7 @@ void PlotCanvas::refreshGraphLayout()
     if (!equalAxesActive()) {
         m_equalGraph.reset();
         m_resizeReference.reset();
-        update();
+        updatePlot();
         emit graphSizeChanged();
     } else if (m_resizeReference) {
         const ResizeReference reference = *m_resizeReference;
@@ -854,13 +877,13 @@ void PlotCanvas::setCurves(QVector<Curve> curves, int focusedStyle)
 {
     m_curves = std::move(curves);
     m_focusedStyle = focusedStyle;
-    update();
+    updatePlot();
 }
 
 void PlotCanvas::setGrid(Settings::PlotsGrid grid)
 {
     m_grid = grid;
-    update();
+    updatePlot();
 }
 
 void PlotCanvas::setPolarGridSettings(const PlotPolarGridSettings& settings)
@@ -868,7 +891,7 @@ void PlotCanvas::setPolarGridSettings(const PlotPolarGridSettings& settings)
     if (m_polarGridSettings == settings)
         return;
     m_polarGridSettings = settings;
-    update();
+    updatePlot();
 }
 
 void PlotCanvas::setAngleUnit(char angleUnit)
@@ -876,7 +899,7 @@ void PlotCanvas::setAngleUnit(char angleUnit)
     if (m_angleUnit == angleUnit)
         return;
     m_angleUnit = angleUnit;
-    update();
+    updatePlot();
 }
 
 const PlotCanvas::PolarGridLayout& PlotCanvas::polarGridLayout(const QRectF& graph, double devicePixelRatio,
@@ -971,9 +994,40 @@ void PlotCanvas::drawPolarGridLabels(QPainter& painter, const PolarGridLayout& l
     }
 }
 
+void PlotCanvas::updatePlot()
+{
+    m_traceBackground = {};
+    update();
+}
+
 void PlotCanvas::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
+    const double dpr = std::abs(painter.deviceTransform().m11());
+    // Limit the backing store to 64 MiB, and paint pans directly since every
+    // step changes the viewport and would immediately invalidate the image.
+    if (m_tracing && !m_dragging && dpr > 0 && width() * double(height()) * dpr * dpr <= 16 * 1024 * 1024) {
+        const QSize pixels = size() * dpr;
+        if (m_traceBackground.size() != pixels || m_traceBackground.devicePixelRatio() != dpr) {
+            m_traceBackground = QPixmap(pixels);
+            m_traceBackground.setDevicePixelRatio(dpr);
+            QPainter background(&m_traceBackground);
+            paintPlot(background);
+        }
+        painter.drawPixmap(0, 0, m_traceBackground);
+    } else {
+        paintPlot(painter);
+    }
+    if (m_tracePoint)
+        paintTrace(painter, graphRect());
+    if (hasFocus() && m_keyboardFocus) {
+        painter.setPen(palette().color(QPalette::Highlight));
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+    }
+}
+
+void PlotCanvas::paintPlot(QPainter& painter)
+{
     painter.fillRect(rect(), palette().base());
     const QFontMetrics metrics = fontMetrics();
     const QList<PlotTick> yTicks = verticalTicks(m_view, m_scales.y, height(), metrics);
@@ -1258,11 +1312,6 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     if (focused)
         drawCurve(*focused);
     painter.restore();
-
-    if (hasFocus() && m_keyboardFocus) {
-        painter.setPen(palette().color(QPalette::Highlight));
-        painter.drawRect(rect().adjusted(0, 0, -1, -1));
-    }
 }
 
 QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels() const
@@ -1496,26 +1545,65 @@ void PlotCanvas::mousePressEvent(QMouseEvent* event)
     }
     m_dragView = m_view;
     m_dragOrigin = event->position();
-    m_dragging = true;
-    setCursor(Qt::ClosedHandCursor);
+    m_tracePressed = m_tracing;
+    m_dragging = !m_tracePressed;
+    if (m_dragging)
+        setCursor(Qt::ClosedHandCursor);
 }
 
 void PlotCanvas::mouseMoveEvent(QMouseEvent* event)
 {
+    const QPointF offset = event->position() - m_dragOrigin;
+    if (m_tracePressed && offset.manhattanLength() >= QApplication::startDragDistance()) {
+        m_tracePressed = false;
+        m_dragging = true;
+        setCursor(Qt::ClosedHandCursor);
+    }
     if (m_dragging)
-        pan(m_dragView, event->position() - m_dragOrigin);
+        pan(m_dragView, offset);
+    else if (m_tracing && event->buttons() == Qt::NoButton) {
+        const auto marker = m_traceCandidate ? std::nullopt : traceMarker();
+        if (!marker || !traceReadoutRect(*marker).contains(event->position()))
+            emit traceMoved(event->position());
+    }
 }
 
 void PlotCanvas::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton && m_dragging) {
+    if (event->button() != Qt::LeftButton)
+        return;
+    if (m_tracePressed) {
+        m_tracePressed = false;
+        const QPointF offset = event->position() - m_dragOrigin;
+        if (offset.manhattanLength() >= QApplication::startDragDistance())
+            pan(m_dragView, offset);
+        else if (graphRect().contains(event->position()))
+            emit traceClicked(event->position());
+    }
+    if (m_dragging) {
         m_dragging = false;
-        setCursor(Qt::OpenHandCursor);
+        setCursor(m_tracing ? Qt::CrossCursor : Qt::OpenHandCursor);
     }
 }
 
 void PlotCanvas::keyPressEvent(QKeyEvent* event)
 {
+    if (m_tracing && event->key() == Qt::Key_Escape) {
+        emit traceExited();
+        return;
+    }
+    if (m_traceSelected && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right)) {
+        const int distance = event->modifiers().testFlag(Qt::ShiftModifier) ? 25 : 5;
+        emit traceStep(event->key() == Qt::Key_Left ? -distance : distance);
+        return;
+    }
+    if (m_traceSelected && (event->key() == Qt::Key_Menu
+                           || (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier))) {
+        QContextMenuEvent context(QContextMenuEvent::Keyboard, {}, {});
+        contextMenuEvent(&context);
+        if (context.isAccepted())
+            return;
+    }
     const QRectF graph = graphRect();
     const double dx = graph.width() / 10;
     const double dy = graph.height() / 10;

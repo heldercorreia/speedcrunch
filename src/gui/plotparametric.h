@@ -4,6 +4,8 @@
 #ifndef GUI_PLOTPARAMETRIC_H
 #define GUI_PLOTPARAMETRIC_H
 
+#include "math/hmath.h"
+
 #include <QDeadlineTimer>
 #include <QString>
 #include <QStringList>
@@ -158,6 +160,13 @@ struct PlotParametric {
 // variables of a session or of the global user definitions.
 class PlotParametricCurve {
 public:
+    // Evaluated numbers for tracing. The sampler only needs the plot doubles.
+    struct Numbers {
+        HNumber x;
+        HNumber y;
+        std::optional<HNumber> radius;
+    };
+
     struct Sample {
         // The coordinates in original units, as PlotSampler::valueOf() gives
         // them: NaN where a coordinate has no real value.
@@ -183,12 +192,12 @@ public:
     void setUp(const PlotParametric& curve, const Evaluator& evaluator, char angleUnit);
     // Evaluates both coordinates in the working precision of the caller.
     // Returns nothing if an evaluator stopped at the deadline.
-    std::optional<Sample> evaluate(double t, QDeadlineTimer deadline);
+    std::optional<Sample> evaluate(double t, QDeadlineTimer deadline, Numbers* numbers = nullptr);
     // How many expressions each value of the parameter evaluates.
     int expressionCount() const { return m_form == PlotParametric::Form::Polar ? 1 : 2; }
 
 private:
-    std::optional<Sample> evaluatePolar(double angle, QDeadlineTimer deadline);
+    std::optional<Sample> evaluatePolar(double angle, QDeadlineTimer deadline, Numbers* numbers);
 
     QStringList m_allowedFunctions;
     std::array<std::unique_ptr<Evaluator>, 2> m_evaluators;

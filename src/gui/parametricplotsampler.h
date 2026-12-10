@@ -115,7 +115,8 @@ public:
     // The curve as polylines in the order of t, each followed by a point with
     // NaN coordinates, as PlotCanvas draws a contour. A polyline with a
     // single point draws a dot. Before the end, the part sampled so far.
-    QVector<QPointF> curve() const;
+    // parameters, when supplied, gets the t of each point and NaN at breaks.
+    QVector<QPointF> curve(QVector<double>* parameters = nullptr) const;
     // The values of t sampled so far, in order, with their points.
     QVector<Sample> samples() const;
     // The points at the ends of the interval, where the curve has them.

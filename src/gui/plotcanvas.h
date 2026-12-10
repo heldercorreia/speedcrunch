@@ -9,9 +9,11 @@
 #include "gui/plotaxis.h"
 #include "gui/plotpolargridsettings.h"
 #include "gui/plotticks.h"
+#include "gui/plottrace.h"
 #include "gui/tooltipstyleutils.h"
 
 #include <QPen>
+#include <QPixmap>
 #include <QPointF>
 #include <QPolygonF>
 #include <QRectF>
@@ -112,11 +114,19 @@ public:
     // the origin need linear axes.
     bool polarGridSuspended() const { return m_grid == Settings::PlotsGridPolar && !m_scales.linear(); }
     void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
+    void setTracing(bool enabled);
+    void setTraceSelected(bool selected) { m_traceSelected = selected; }
+    void setTracePoint(std::optional<PlotTrace::Result> point, QColor color = {}, bool candidate = false);
 
 signals:
     void viewChanged();
     void graphSizeChanged();
     void colorsChanged();
+    void traceMoved(const QPointF& point);
+    void traceClicked(const QPointF& point);
+    void traceLeft();
+    void traceStep(int pixels);
+    void traceExited();
 
 protected:
     bool event(QEvent* event) override;
@@ -127,6 +137,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void changeEvent(QEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
@@ -174,6 +185,12 @@ private:
     void zoomEqual(double factor, std::optional<QPointF> anchor, const QRectF& graph);
     void showPlotToolTip(const QString& text, const QPoint& globalPosition, int durationMs);
     void retranslate();
+    void updatePlot();
+    void paintPlot(QPainter& painter);
+    std::optional<QPointF> traceMarker() const;
+    QRectF traceReadoutRect(const QPointF& marker) const;
+    void refreshTraceText();
+    void paintTrace(QPainter& painter, const QRectF& graph) const;
 
     PlotScales m_scales;
     // In transformed coordinates, so that navigation keeps steps of the
@@ -192,6 +209,15 @@ private:
     PlotRange m_dragView;
     QPointF m_dragOrigin;
     bool m_dragging = false;
+    bool m_tracePressed = false;
+    bool m_tracing = false;
+    bool m_traceSelected = false;
+    bool m_traceCandidate = false;
+    std::optional<PlotTrace::Result> m_tracePoint;
+    QColor m_traceColor;
+    QString m_traceText;
+    // Trace updates repaint the overlay more often than the chart changes.
+    QPixmap m_traceBackground;
     bool m_keyboardFocus = false;
     Settings::PlotsGrid m_grid = Settings::PlotsGridNone;
     PlotPolarGridSettings m_polarGridSettings;

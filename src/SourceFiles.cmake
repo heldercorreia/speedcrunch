@@ -108,6 +108,8 @@ set(speedcrunch_WIDGET_SOURCES
     gui/plotpolarlabels.cpp
     gui/plotsampler.cpp
     gui/plotticks.cpp
+    gui/plottrace.cpp
+    gui/plottracegeometry.cpp
     gui/resultdisplay.cpp
     gui/splittertreeutils.cpp
     gui/syntaxhighlighter.cpp
@@ -129,7 +131,9 @@ set(speedcrunch_WINDOW_SOURCES
     gui/expressionpreviewdock.cpp
     gui/plotcanvas.cpp
     gui/plotpolargridfields.cpp
+    gui/plottraceoverlay.cpp
     gui/plotswidget.cpp
+    gui/plotswidgettrace.cpp
     gui/fontdialogstyles.cpp
     gui/functionswidget.cpp
     gui/genericdock.h

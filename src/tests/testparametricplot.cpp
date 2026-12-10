@@ -185,6 +185,30 @@ bool defined(const QPointF& point)
     return !std::isnan(point.x()) && !std::isnan(point.y());
 }
 
+bool tracedIntervalsMatch(const Result& result, const QVector<double>& parameters)
+{
+    if (parameters.size() != result.curve.size())
+        return false;
+    auto sample = result.samples.cbegin();
+    for (qsizetype i = 0; i < parameters.size(); ++i) {
+        const double t = parameters.at(i);
+        if (std::isnan(t)) {
+            if (defined(result.curve.at(i)))
+                return false;
+            continue;
+        }
+        sample = std::lower_bound(sample, result.samples.cend(), t,
+                                  [](const ParametricPlotSampler::Sample& point, double value) { return point.t < value; });
+        if (sample == result.samples.cend() || sample->t != t || sample->point != result.curve.at(i))
+            return false;
+        if (i > 0 && !std::isnan(parameters.at(i - 1))
+            && (sample == result.samples.cbegin() || (sample - 1)->t != parameters.at(i - 1) || (sample - 1)->breakAfter)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool nearBreak(const Curve& curve, double a, double b)
 {
     return std::any_of(curve.breaks.cbegin(), curve.breaks.cend(), [&](double t) { return t >= a && t <= b; });
@@ -1651,8 +1675,10 @@ void TestParametricPlot::limits_leave_out_what_they_cannot_follow()
         QVERIFY(++steps <= 4 * qsizetype(maxSamples));
     }
     QVERIFY(sampler.evaluations() <= maxSamples);
-    const Result result{sampler.samples(), sampler.curve(), sampler.startPoint(), sampler.endPoint(),
+    QVector<double> parameters;
+    const Result result{sampler.samples(), sampler.curve(&parameters), sampler.startPoint(), sampler.endPoint(),
                         sampler.evaluations(), sampler.limited(), sampler.precisionLimited()};
+    QVERIFY(tracedIntervalsMatch(result, parameters));
     // What shows follows the curve, the parts that the limits allowed to
     // follow show, and the sampling limit shows where they did not.
     const QString problem = checkOscillating(entry, view, result, minCoverage);
@@ -1682,7 +1708,9 @@ void TestParametricPlot::stopped_passes_draw_only_what_they_followed()
             };
             while (!sampler.atEnd() && sampler.step(stopping)) { }
             QCOMPARE(sampler.atEnd(), count <= calls);
-            const Result result{sampler.samples(), sampler.curve(), {}, {}, sampler.evaluations(), false, false};
+            QVector<double> parameters;
+            const Result result{sampler.samples(), sampler.curve(&parameters), {}, {}, sampler.evaluations(), false, false};
+            QVERIFY(tracedIntervalsMatch(result, parameters));
             QString problem;
             const QVector<DrawnLine> lines = drawnLines(result, &problem);
             QVERIFY2(problem.isEmpty(), qPrintable(problem));

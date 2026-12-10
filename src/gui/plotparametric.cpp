@@ -408,10 +408,11 @@ bool invalidValue(const Evaluator& evaluator, const QString& error, const Quanti
 
 }
 
-std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double t, QDeadlineTimer deadline)
+std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double t, QDeadlineTimer deadline,
+                                                                      Numbers* numbers)
 {
     if (m_form == PlotParametric::Form::Polar)
-        return evaluatePolar(t, deadline);
+        return evaluatePolar(t, deadline, numbers);
     Sample sample{undefined, undefined};
     const Quantity parameter = parameterValue(t);
     double* values[] = {&sample.x, &sample.y};
@@ -427,6 +428,8 @@ std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double 
         if (error.isEmpty()) {
             *values[k] = PlotSampler::valueOf(value);
             *belowRange[k] = belowDoubleRange(value, *values[k]);
+            if (numbers && std::isfinite(*values[k]))
+                (k == 0 ? numbers->x : numbers->y) = value.numericValue().real;
         } else if (sample.error.isEmpty()) {
             sample.error = error;
         }
@@ -435,7 +438,8 @@ std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double 
     return sample;
 }
 
-std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(double angle, QDeadlineTimer deadline)
+std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(double angle, QDeadlineTimer deadline,
+                                                                           Numbers* numbers)
 {
     Sample sample{undefined, undefined};
     // One value of the radius gives both coordinates.
@@ -462,6 +466,15 @@ std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(do
     // where the radius, or its product with the cosine or sine, is too small
     // for a double.
     const HNumber& exact = value.numericValue().real;
+    if (numbers && std::isfinite(radius)) {
+        numbers->radius = exact;
+        // Use the conversion's precision for Cartesian values. Retain a
+        // nonzero product that rounded to zero in the plot's doubles.
+        numbers->x = sample.x == 0 ? exact * parameterValue(cosine).numericValue().real
+                                  : parameterValue(sample.x).numericValue().real;
+        numbers->y = sample.y == 0 ? exact * parameterValue(sine).numericValue().real
+                                  : parameterValue(sample.y).numericValue().real;
+    }
     const int radiusSign = radius != 0 ? (radius > 0 ? 1 : -1)
         : !value.isReal() || !value.isDimensionless() ? 0
         : exact.isPositive()                           ? 1

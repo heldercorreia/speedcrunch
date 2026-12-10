@@ -524,11 +524,20 @@ bool ParametricPlotSampler::unresolved(const Node& left) const
         && !left.gap.broken;
 }
 
-QVector<QPointF> ParametricPlotSampler::curve() const
+QVector<QPointF> ParametricPlotSampler::curve(QVector<double>* parameters) const
 {
     QVector<QPointF> result;
     result.reserve(m_nodes.size() + m_nodes.size() / 8 + 1);
     const QPointF separator(undefined, undefined);
+    if (parameters) {
+        parameters->clear();
+        parameters->reserve(result.capacity());
+    }
+    const auto append = [&](const QPointF& point, double t) {
+        result.append(point);
+        if (parameters)
+            parameters->append(t);
+    };
     bool open = false;
     // Whether the curve before the sample is unknown.
     bool unknownBefore = false;
@@ -537,15 +546,15 @@ QVector<QPointF> ParametricPlotSampler::curve() const
         const bool unknownAfter = unresolved(sample);
         if (!sample.defined) {
             if (std::exchange(open, false))
-                result.append(separator);
+                append(separator, undefined);
         } else if (open || (!unknownBefore && !unknownAfter) || joined(sample)) {
             // A sample that no line reaches is a dot where the curve has
             // a single point, but not where the curve around it is unknown,
             // so that what could not be followed does not turn into dots.
-            result.append({finiteCoordinate(sample.point.x()), finiteCoordinate(sample.point.y())});
+            append({finiteCoordinate(sample.point.x()), finiteCoordinate(sample.point.y())}, sample.t);
             open = true;
             if (!joined(sample)) {
-                result.append(separator);
+                append(separator, undefined);
                 open = false;
             }
         }

@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/anglemode.h"
 #include "core/evaluator.h"
 #include "core/sessionhistory.h"
 #include "core/settings.h"
 #include "gui/plotaxis.h"
 #include "gui/plotsampler.h"
+#include "gui/plottrace.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
 
@@ -576,7 +578,51 @@ private slots:
     void logarithmic_axes_break_at_discontinuities();
     void logarithmic_axes_reach_the_coordinate_limits_data();
     void logarithmic_axes_reach_the_coordinate_limits();
+    void trace_refines_in_screen_space();
+    void trace_rejects_jumps_and_unrelated_inequality_edges();
 };
+
+void TestPlotSampler::trace_refines_in_screen_space()
+{
+    Evaluator evaluator;
+    const PlotTrace::View view{{-2, 2, -2, 2}, QRectF(0, 0, 900, 200), {}};
+    const QVector<QPointF> absent;
+    const QVector<double> parameters;
+    // The sample chord misses the circle. The trace must project the point
+    // onto the equation, including when it has a repeated factor.
+    const QVector<QPointF> points{{0.68, 0.73}, {0.73, 0.68}};
+    for (const QString& text : {QStringLiteral("x^2 + y^2 = 1"),
+                               QStringLiteral("1e400 * (x^2 + y^2 - 1)^2 = 0")}) {
+        const PlotEquation equation = PlotEquation::parse(text, evaluator);
+        PlotTrace::Expression trace(equation, evaluator, {}, AngleMode::Radian);
+        const PlotTrace::Geometry curve{12, 42, equation.kind, points, absent, parameters};
+        const auto hit = PlotTrace::nearest(curve, view, view.screen({0.705, 0.705}), PlotTrace::hitRadius);
+        QVERIFY(hit);
+        const auto result = trace.refine(curve, view, *hit, QDeadlineTimer(100));
+        QVERIFY(result);
+        QCOMPARE(result->id, 12);
+        QCOMPARE(result->revision, 42);
+        const QPointF point = result->coordinates;
+        QVERIFY(std::abs(std::hypot(point.x(), point.y()) - 1) < 1e-7);
+    }
+}
+
+void TestPlotSampler::trace_rejects_jumps_and_unrelated_inequality_edges()
+{
+    Evaluator evaluator;
+    const PlotTrace::View view{{-2, 2, -2, 2}, QRectF(0, 0, 400, 400), {}};
+    const QVector<QPointF> absent;
+    const QVector<double> parameters;
+    const QVector<QPointF> apparentEdge{{0, -0.02}, {0, 0.02}};
+    for (const QString& text : {QStringLiteral("floor(x) = -0.5"), QStringLiteral("sqrt(x) <= 1")}) {
+        const PlotEquation equation = PlotEquation::parse(text, evaluator);
+        PlotTrace::Expression trace(equation, evaluator, {}, AngleMode::Radian);
+        const PlotTrace::Geometry curve{1, 1, PlotEquation::Kind::Implicit, apparentEdge, absent, parameters};
+        const auto hit = PlotTrace::nearest(curve, view, view.screen({0, 0}), PlotTrace::hitRadius);
+        QVERIFY(hit);
+        QVERIFY(!trace.refine(curve, view, *hit, QDeadlineTimer(100)));
+    }
+}
 
 void TestPlotSampler::listed_curves()
 {

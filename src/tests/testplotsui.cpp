@@ -17,6 +17,7 @@
 #include <QDoubleSpinBox>
 #include <QClipboard>
 #include <QCompleter>
+#include <QContextMenuEvent>
 #include <QElapsedTimer>
 #include <QLineF>
 #include <QTimer>
@@ -29,6 +30,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTextLayout>
@@ -553,6 +555,14 @@ private slots:
     void plots_edit_polar_grids_in_the_axes_dialog();
     void plots_follow_the_angle_unit_in_polar_grids();
     void plots_navigate_polar_grids();
+    void plots_trace_values_data();
+    void plots_trace_values();
+    void plots_trace_selection_and_navigation();
+    void plots_trace_copy_and_expression_changes();
+    void plots_trace_copies_parameters();
+    void plots_trace_preserves_parameter_branches();
+    void plots_trace_skips_gaps_and_filled_regions();
+    void plots_trace_scales_and_formats();
 
 #ifdef Q_OS_MACOS
 private:
@@ -8257,6 +8267,440 @@ void TestPlotsUi::plots_navigate_polar_grids()
         }
     }
     QVERIFY(canvas->polarGridSettings() == settings);
+}
+
+namespace {
+
+struct TracePlot : PlotsWidget {
+    TracePlot(const QStringList& expressions, char angle = AngleMode::Radian,
+              const PlotRange& range = {-4, 4, -4, 4}, const PlotScales& scales = {})
+        : PlotsWidget(nullptr)
+        , canvas(findChild<PlotCanvas*>())
+        , toggle(findChild<QPushButton*>(QStringLiteral("plotTrace")))
+    {
+        calculator.initializeBuiltInVariables();
+        QJsonArray rows;
+        for (const QString& expression : expressions)
+            rows.append(QJsonObject{{QStringLiteral("expression"), expression}});
+        restoreState(rows, QJsonObject{{QStringLiteral("equalAxes"), false}});
+        setEvaluator(&calculator, angle);
+        resize(820, 630);
+        show();
+        canvas->setAxes(scales, range);
+    }
+
+    void mouse(QEvent::Type type, QPointF point, Qt::MouseButton button, Qt::MouseButtons held)
+    {
+        QMouseEvent event(type, point, canvas->mapToGlobal(point), button, held, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    }
+
+    void click(double x, double y)
+    {
+        const QPointF point = plotPixel(canvas, x, y);
+        mouse(QEvent::MouseButtonPress, point, Qt::LeftButton, Qt::LeftButton);
+        mouse(QEvent::MouseButtonRelease, point, Qt::LeftButton, Qt::NoButton);
+    }
+
+    void hover(double x, double y)
+    {
+        mouse(QEvent::MouseMove, plotPixel(canvas, x, y), Qt::NoButton, Qt::NoButton);
+    }
+
+    Evaluator calculator;
+    PlotCanvas* canvas;
+    QPushButton* toggle;
+};
+
+} // namespace
+
+void TestPlotsUi::plots_trace_values_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QPointF>("target");
+    QTest::addColumn<double>("parameter");
+    QTest::addColumn<double>("radius");
+    QTest::addColumn<int>("boundary");
+    QTest::addColumn<char>("angle");
+    const double none = std::numeric_limits<double>::quiet_NaN();
+
+    const auto at = [&](const char* name, const char* text, double x, double y, int boundary = -1) {
+        QTest::newRow(name) << QString::fromUtf8(text) << QPointF(x, y) << none << none << boundary << AngleMode::Radian;
+    };
+    at("identity", "y = x", 0.53, 0.53);
+    at("square", "y = x^2", -1.32, 1.32 * 1.32);
+    at("sine", "y = sin(x)", 0.73, std::sin(0.73));
+    at("absolute", "y = abs(x)", -1.24, 1.24);
+    at("square-root", "y = sqrt(x)", 0.9, std::sqrt(0.9));
+    at("reciprocal", "y = 1/x", 0.71, 1 / 0.71);
+    at("tangent", "y = tan(x)", 0.32, std::tan(0.32));
+    at("floor", "y = floor(x)", 0.93, 0);
+    at("exponential", "y = exp(x)", 0.2, std::exp(0.2));
+    at("logarithm", "y = ln(x)", 1.5, std::log(1.5));
+    at("reciprocal-sine", "y = sin(1/x)", 0.87, std::sin(1 / 0.87));
+    at("unit-circle", "x^2 + y^2 = 1", 0.6, 0.8);
+    at("circle", "x^2 + y^2 = 4", 1.2, 1.6);
+    at("vertical-line", "x = 2", 2, 0.61);
+    at("horizontal-line", "y = -3", 1.01, -3);
+    at("crossing", "x^2 - y^2 = 0", 0.02, 0.02);
+    at("hyperbola", "x*y = 1", -1, -1);
+    at("cusp", "y^2 = x^3", 0.36, 0.216);
+    at("isolated-zero", "x^2 + y^2 = 0", 0, 0);
+    at("repeated-factor", "(x^2 + y^2 - 1)^2 = 0", 0.6, 0.8);
+    at("disconnected-inner", "(x^2 + y^2 - 1)*(x^2 + y^2 - 4) = 0", 0.6, 0.8);
+    at("disconnected-outer", "(x^2 + y^2 - 1)*(x^2 + y^2 - 4) = 0", 1.2, 1.6);
+    at("included-circle", "x^2 + y^2 <= 4", 1.2, 1.6, 1);
+    at("excluded-circle", "x^2 + y^2 < 4", 1.2, 1.6, 0);
+    at("annulus-inner", "1 < x^2 + y^2 < 4", 0.6, 0.8, 0);
+    at("annulus-outer", "1 < x^2 + y^2 < 4", 1.2, 1.6, 0);
+    at("strip-lower", "x^2 < y^2 < x^2 + 1", 0.61, 0.61, 0);
+    at("strip-upper", "x^2 < y^2 < x^2 + 1", 0.61, std::hypot(0.61, 1), 0);
+    at("half-circle", "x^2 + y^2 <= 4 and x >= 0", 1.2, 1.6, 1);
+    at("half-circle-edge", "x^2 + y^2 <= 4 and x >= 0", 0, 0.8, 1);
+
+    const double pi = std::acos(-1.0);
+    const auto pair = [&](const char* name, const char* text, double t, double x, double y) {
+        QTest::newRow(name) << QString::fromUtf8(text) << QPointF(x, y) << t << none << -1 << AngleMode::Radian;
+    };
+    pair("parametric-circle", "(cos(t); sin(t)); 0 <= t <= 2*pi", 0.78, std::cos(0.78), std::sin(0.78));
+    pair("parametric-crossing", "(cos(t); sin(2*t)); 0 <= t <= 2*pi", 2.45, std::cos(2.45), std::sin(4.9));
+    pair("parametric-negative", "(t; t^2); -2 <= t <= 2", -0.7, -0.7, 0.49);
+    pair("parametric-descending", "(t; t^2); 2 >= t > -2", -0.7, -0.7, 0.49);
+    pair("parametric-pole", "(t; 1/t); -2 <= t <= 2", -0.8, -0.8, -1.25);
+    pair("parametric-jump", "(floor(t); t); -3 <= t <= 3", 0.56, 0, 0.56);
+    pair("parametric-oscillation", "(sin(1/t); cos(1/t)); 0 < t <= 1",
+         none, std::sin(1 / 0.74), std::cos(1 / 0.74));
+    pair("parametric-repeated", "(cos(1000*t); sin(1000*t)); 0 <= t <= 2*pi",
+         none, std::cos(0.52), std::sin(0.52));
+    pair("parametric-point", "(2; 3); 0 <= t <= 1", 0, 2, 3);
+
+    const auto polar = [&](const char* name, const char* text, double t, double r,
+                           char angle = AngleMode::Radian, double radians = 0, bool ambiguous = false) {
+        if (angle == AngleMode::Radian)
+            radians = t;
+        QTest::newRow(name) << QString::fromUtf8(text) << QPointF(r * std::cos(radians), r * std::sin(radians))
+                            << (ambiguous ? none : t) << (ambiguous ? none : r) << -1 << angle;
+    };
+    polar("polar-point", "r = 0", 0, 0);
+    polar("polar-circle", "r = 2", 0.8, 2);
+    polar("polar-negative", "r = -2", 0.8, -2);
+    polar("polar-offset-circle", "r = 2*cos(θ)", 0.57, 2*std::cos(0.57), AngleMode::Radian, 0, true);
+    polar("polar-three-petals", "r = cos(3*θ)", 0.32, std::cos(0.96), AngleMode::Radian, 0, true);
+    polar("polar-eight-petals", "r = sin(4*θ)", 0.33, std::sin(1.32));
+    polar("polar-cardioid", "r = 1 + cos(θ)", 0.62, 1 + std::cos(0.62));
+    polar("polar-loop", "r = 1 + 2*cos(θ)", 0.6, 1 + 2*std::cos(0.6));
+    polar("polar-spiral", "r = θ; 0 <= θ <= 6*pi", 3.2, 3.2);
+    polar("polar-negative-domain", "r = -2; 0 <= θ <= pi/2", 0.41, -2);
+    polar("polar-restricted", "r = sqrt(cos(θ))", 0.68, std::sqrt(std::cos(0.68)));
+    polar("polar-pole", "r = tan(θ)", 0.42, std::tan(0.42));
+    polar("polar-infinite-radius", "r = 1/(1 - cos(θ))", 1.4, 1 / (1 - std::cos(1.4)));
+    polar("polar-oscillation", "r = sin(1/θ); 0 < θ <= 1", 0.72, std::sin(1 / 0.72));
+    polar("degrees", "r = -2", 45, -2, AngleMode::Degree, pi/4);
+    polar("gradians", "r = -2", 50, -2, AngleMode::Gradian, pi/4);
+    polar("turns", "r = -2", 0.125, -2, AngleMode::Turn, pi/4);
+    polar("revolutions", "r = -2", 0.125, -2, AngleMode::Revolution, pi/4);
+}
+
+void TestPlotsUi::plots_trace_values()
+{
+    QFETCH(QString, expression);
+    QFETCH(QPointF, target);
+    QFETCH(double, parameter);
+    QFETCH(double, radius);
+    QFETCH(int, boundary);
+    QFETCH(char, angle);
+    TracePlot plots({expression}, angle);
+    QTRY_VERIFY_WITH_TIMEOUT(plots.toggle->isEnabled(), 9000);
+    plots.toggle->setChecked(true);
+    QTRY_VERIFY_WITH_TIMEOUT(([&]() {
+        plots.click(target.x(), target.y());
+        return plots.canvas->m_tracePoint.has_value();
+    })(), 9000);
+    const auto& result = *plots.canvas->m_tracePoint;
+    QVERIFY2(QLineF(target, result.coordinates).length() < 3e-5,
+             qPrintable(QStringLiteral("Trace reached (%1; %2)").arg(result.coordinates.x(), 0, 'g', 15)
+                                                             .arg(result.coordinates.y(), 0, 'g', 15)));
+    if (std::isfinite(parameter)) {
+        QVERIFY(result.parameter);
+        QVERIFY(std::abs(*result.parameter - parameter) < 3e-5);
+    }
+    if (std::isfinite(radius)) {
+        QVERIFY(result.radius);
+        QVERIFY(std::abs(PlotTrace::copyNumber(*result.radius).toDouble() - radius) < 3e-5);
+    }
+    if (boundary >= 0)
+        QCOMPARE(result.boundaryIncluded, std::optional(boundary != 0));
+    const auto marker = plots.canvas->traceMarker();
+    QVERIFY(marker);
+    const QRectF readout = plots.canvas->traceReadoutRect(*marker);
+    QVERIFY(!readout.isEmpty() && plots.canvas->graphRect().contains(readout));
+    QVERIFY(!readout.contains(*marker));
+}
+
+void TestPlotsUi::plots_trace_selection_and_navigation()
+{
+    TracePlot plots({QStringLiteral("y = 0"), QStringLiteral("y = x"), QStringLiteral("y = x")});
+    auto* canvas = plots.canvas;
+    QTRY_COMPARE(canvas->m_curves.size(), 3);
+    QVERIFY(!plots.toggle->isChecked());
+    const PlotRange original = canvas->view();
+    QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
+    plots.toggle->setChecked(true);
+    QCOMPARE(changes.count(), 0);
+    QVERIFY(canvas->view() == original);
+
+    plots.hover(-1, -1);
+    QVERIFY(canvas->m_traceCandidate);
+    plots.click(-1, -1);
+    QVERIFY(canvas->m_tracePoint && !canvas->m_traceCandidate);
+    QCOMPARE(canvas->m_tracePoint->id, 1);
+    plots.hover(0, 0);
+    QCOMPARE(canvas->m_tracePoint->id, 1);
+
+    auto* swatchMenu = plots.findChildren<QToolButton*>(QStringLiteral("plotCurveColor")).last()->menu();
+    QMetaObject::invokeMethod(swatchMenu, "aboutToShow");
+    auto* traceRow = swatchMenu->findChild<QAction*>(QStringLiteral("plotTraceExpression"));
+    QVERIFY(traceRow && traceRow->isVisible());
+    traceRow->trigger();
+    QCOMPARE(canvas->m_tracePoint->id, 2);
+
+    const double start = canvas->m_tracePoint->coordinates.x();
+    QTest::keyClick(canvas, Qt::Key_Right);
+    const double step = canvas->m_tracePoint->coordinates.x() - start;
+    QVERIFY(step > 0);
+    QTest::keyClick(canvas, Qt::Key_Left, Qt::ShiftModifier);
+    QVERIFY(canvas->m_tracePoint->coordinates.x() < start - 2 * step);
+    QVERIFY(canvas->view() == original);
+
+    const QPointF from = canvas->graphRect().center();
+    plots.mouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    plots.mouse(QEvent::MouseMove, from + QPointF(80, 60), Qt::NoButton, Qt::LeftButton);
+    plots.mouse(QEvent::MouseButtonRelease, from + QPointF(80, 60), Qt::LeftButton, Qt::NoButton);
+    QVERIFY(!(canvas->view() == original));
+    QCOMPARE(canvas->m_tracePoint->id, 2);
+
+    const QPointF saved = canvas->m_tracePoint->coordinates;
+    scrollPlot(canvas, plotPixel(canvas, saved.x(), saved.y()), 120);
+    const PlotRange zoomed = canvas->range();
+    canvas->setRange({10, 15, 10, 15});
+    QVERIFY(!canvas->traceMarker() && canvas->m_traceSelected);
+    canvas->setRange(zoomed);
+    QCOMPARE(canvas->m_tracePoint->coordinates, saved);
+    QVERIFY(canvas->traceMarker());
+    plots.resize(510, 700);
+    QCoreApplication::processEvents();
+    QCOMPARE(canvas->m_tracePoint->coordinates, saved);
+    QVERIFY(canvas->traceMarker());
+
+    QTRY_VERIFY(([&]() { plots.click(-0.9, 0); return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; })());
+    plots.click(-0.9, 1.2);
+    QVERIFY(!canvas->m_traceSelected && plots.toggle->isChecked());
+    QTest::keyClick(canvas, Qt::Key_Escape);
+    QVERIFY(!plots.toggle->isChecked());
+    QVERIFY(!canvas->m_tracePoint);
+}
+
+void TestPlotsUi::plots_trace_copy_and_expression_changes()
+{
+    TracePlot plots({QStringLiteral("y = sin(x)"), QStringLiteral("y = 0")});
+    auto* canvas = plots.canvas;
+    QTRY_COMPARE(canvas->m_curves.size(), 2);
+    plots.toggle->setChecked(true);
+    plots.click(1.2, std::sin(1.2));
+    QVERIFY(canvas->m_tracePoint);
+    auto marker = canvas->traceMarker();
+    QVERIFY(marker);
+    const QPointF readout = canvas->traceReadoutRect(*marker).center();
+    QContextMenuEvent context(QContextMenuEvent::Mouse, readout.toPoint(), canvas->mapToGlobal(readout.toPoint()));
+    QApplication::sendEvent(canvas, &context);
+    QMenu* menu = canvas->findChild<QMenu*>(QStringLiteral("plotTraceMenu"));
+    QVERIFY(menu);
+    QAction* coordinates = directMenuActionWithText(menu, QStringLiteral("Copy Coordinates"));
+    QVERIFY(coordinates);
+    plots.calculator.setVariable(QStringLiteral("ans"), Quantity(123), Variable::BuiltIn);
+    for (const auto& entry : {std::pair{QStringLiteral("Copy x"), 1.2},
+                              std::pair{QStringLiteral("Copy y"), std::sin(1.2)}}) {
+        QAction* action = directMenuActionWithText(menu, entry.first);
+        QVERIFY(action);
+        action->trigger();
+        QVERIFY(std::abs(QApplication::clipboard()->text().toDouble() - entry.second) < 1e-14);
+    }
+    coordinates->trigger();
+    const QString text = QApplication::clipboard()->text();
+    QVERIFY(text.startsWith(MathDsl::GroupStart) && text.endsWith(MathDsl::GroupEnd));
+    const QStringList pair = text.mid(1, text.size() - 2).split(MathDsl::FunArgSep);
+    QCOMPARE(pair.size(), 2);
+    QVERIFY(std::abs(pair.at(0).toDouble() - 1.2) < 1e-14);
+    QVERIFY(std::abs(pair.at(1).toDouble() - std::sin(1.2)) < 1e-14);
+    QCOMPARE(plots.calculator.getVariable(QStringLiteral("ans")).value(), Quantity(123));
+    menu->hide();
+
+    const auto handles = plots.findChildren<QToolButton*>(QStringLiteral("plotMoveExpression"));
+    QTest::keyClick(handles.last(), Qt::Key_Up);
+    QCOMPARE(canvas->m_tracePoint->id, 0);
+    plots.setEvaluator(&plots.calculator, AngleMode::Degree);
+    QTRY_VERIFY(canvas->m_tracePoint && std::abs(canvas->m_tracePoint->coordinates.y() - std::sin(1.2 * std::acos(-1.0)/180)) < 1e-13);
+
+    auto* expression = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).first();
+    expression->setText(QStringLiteral("y = 2*x"));
+    QTRY_VERIFY(canvas->m_tracePoint && std::abs(canvas->m_tracePoint->coordinates.y() - 2.4) < 1e-13);
+    expression->setText(QStringLiteral("some_undefined_plot_name"));
+    QTRY_VERIFY(!expression->accessibleDescription().isEmpty());
+    QVERIFY(!canvas->m_tracePoint);
+    expression->setText(QStringLiteral("y = x"));
+    QTRY_VERIFY(([&]() { plots.click(0.8, 0.8); return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; })());
+    expression->parentWidget()->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"))->setChecked(false);
+    QVERIFY(!canvas->m_tracePoint && !canvas->m_traceSelected);
+    expression->parentWidget()->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"))->setChecked(true);
+    QTRY_VERIFY(([&]() { plots.click(0.8, 0.8); return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; })());
+    const auto buttons = expression->parentWidget()->findChildren<QToolButton*>();
+    const auto remove = std::find_if(buttons.begin(), buttons.end(),
+                                     [](const QToolButton* button) { return button->toolTip() == QStringLiteral("Remove expression"); });
+    QVERIFY(remove != buttons.end());
+    (*remove)->click();
+    QVERIFY(!canvas->m_traceSelected);
+}
+
+void TestPlotsUi::plots_trace_copies_parameters()
+{
+    for (bool polar : {false, true}) {
+        TracePlot plots({polar ? QStringLiteral("r = -2") : QStringLiteral("(t; t^2); -2 <= t < 2")},
+                        polar ? AngleMode::Degree : AngleMode::Radian);
+        const double parameter = polar ? 45 : 0.625;
+        const QPointF point = polar ? QPointF(-std::sqrt(2.0), -std::sqrt(2.0))
+                                    : QPointF(parameter, parameter * parameter);
+        QTRY_VERIFY(plots.toggle->isEnabled());
+        plots.toggle->setChecked(true);
+        QTRY_VERIFY(([&]() { plots.click(point.x(), point.y()); return plots.canvas->m_tracePoint.has_value(); })());
+        QTest::keyClick(plots.canvas, Qt::Key_F10, Qt::ShiftModifier);
+        QMenu* menu = plots.canvas->findChild<QMenu*>(QStringLiteral("plotTraceMenu"));
+        QVERIFY(menu);
+        QAction* action = directMenuActionWithText(menu, polar ? QStringLiteral("Copy Angle") : QStringLiteral("Copy Parameter"));
+        QVERIFY(action);
+        action->trigger();
+        QVERIFY(std::abs(QApplication::clipboard()->text().toDouble() - parameter) < 1e-5);
+        if (polar) {
+            QAction* radius = directMenuActionWithText(menu, QStringLiteral("Copy Radius"));
+            QVERIFY(radius);
+            radius->trigger();
+            QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("-2"));
+        }
+        menu->hide();
+    }
+}
+
+void TestPlotsUi::plots_trace_preserves_parameter_branches()
+{
+    const double pi = std::acos(-1.0);
+    TracePlot plots({QStringLiteral("(cos(t); sin(2*t)); 0 <= t <= 2*pi")});
+    auto* canvas = plots.canvas;
+    QTRY_VERIFY(plots.toggle->isEnabled());
+    plots.toggle->setChecked(true);
+    const double t = 5;
+    QTRY_VERIFY(([&]() {
+        plots.click(std::cos(t), std::sin(2*t));
+        return canvas->m_tracePoint && canvas->m_tracePoint->parameter
+            && std::abs(*canvas->m_tracePoint->parameter - t) < 2e-5;
+    })());
+    QCOMPARE_GT(*canvas->m_tracePoint->parameter, pi);
+    plots.hover(0, 0);
+    QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->parameter);
+    QVERIFY(std::abs(*canvas->m_tracePoint->parameter - 1.5 * pi) < 2e-5);
+    QTest::keyClick(canvas, Qt::Key_Right);
+    QVERIFY(*canvas->m_tracePoint->parameter > 1.5 * pi);
+
+    const PlotRange view = canvas->view();
+    plots.toggle->setChecked(false);
+    QVERIFY(canvas->view() == view);
+    QVERIFY(!canvas->m_tracePoint);
+}
+
+void TestPlotsUi::plots_trace_skips_gaps_and_filled_regions()
+{
+    for (const QString& expression : {QStringLiteral("y = 1/x"), QStringLiteral("(t; 1/t); -2 <= t <= 2"),
+                                       QStringLiteral("y = floor(x)"), QStringLiteral("(floor(t); t); -3 <= t <= 3")}) {
+        TracePlot plots({expression}, AngleMode::Radian, {-4, 4, -2, 2});
+        QTRY_VERIFY(plots.toggle->isEnabled());
+        plots.toggle->setChecked(true);
+        const bool parametric = expression.startsWith(MathDsl::GroupStart);
+        const bool floor = expression.contains(QStringLiteral("floor"));
+        QTRY_VERIFY(([&]() {
+            if (floor && parametric)
+                plots.click(0, 0.1);
+            else if (floor)
+                plots.click(0.7, 0);
+            else
+                plots.click(0.8, 1.25);
+            return plots.canvas->m_tracePoint.has_value();
+        })());
+        if (floor && parametric)
+            plots.hover(-0.5, 0);
+        else if (floor)
+            plots.hover(0, -0.5);
+        else
+            plots.hover(0, 0);
+        QVERIFY2(!plots.canvas->m_tracePoint, qPrintable(expression));
+        QVERIFY(plots.canvas->m_traceSelected);
+    }
+
+    TracePlot filled({QStringLiteral("x - x = 0"), QStringLiteral("-(y - x)^2 <= 0")});
+    QTRY_COMPARE(filled.canvas->m_curves.size(), 2);
+    QVERIFY(!filled.toggle->isEnabled());
+
+    TracePlot annulus({QStringLiteral("1 < x^2 + y^2 < 4")});
+    QTRY_VERIFY(annulus.toggle->isEnabled());
+    annulus.toggle->setChecked(true);
+    annulus.click(0, 1.5);
+    QVERIFY(!annulus.canvas->m_tracePoint);
+    annulus.click(0, 2);
+    QVERIFY(annulus.canvas->m_tracePoint);
+    QCOMPARE(annulus.canvas->m_tracePoint->boundaryIncluded, std::optional(false));
+    annulus.canvas->setRange({-0.8, 0.8, 1.25, 1.75});
+    QTRY_VERIFY(!annulus.canvas->traceMarker());
+    annulus.click(0, 1.7);
+    QVERIFY(!annulus.canvas->m_tracePoint);
+}
+
+void TestPlotsUi::plots_trace_scales_and_formats()
+{
+    Settings* settings = Settings::instance();
+    settings->numberFormatStyle = Settings::NumberFormatNoGroupingComma;
+    settings->applyNumberFormatStyle();
+    settings->resultPrecision = 3;
+    TracePlot plots({QStringLiteral("y = x^2")}, AngleMode::Radian, {0.1, 10, 0.01, 100},
+                    {PlotScale::Log10, PlotScale::Log10});
+    auto* canvas = plots.canvas;
+    QTRY_VERIFY(plots.toggle->isEnabled());
+    plots.toggle->setChecked(true);
+    const double x = 3.1254;
+    plots.click(x, x*x);
+    QVERIFY(canvas->m_tracePoint && canvas->traceMarker());
+    const QPointF point = canvas->m_tracePoint->coordinates;
+    QVERIFY(QLineF(point, QPointF(x, x*x)).length() < 1e-12);
+    QVERIFY(canvas->m_traceText.contains(QStringLiteral("3,125")));
+    const QString copy = PlotTrace::copyNumber(canvas->m_tracePoint->x);
+    QVERIFY(copy.contains(MathDsl::CommaSep));
+    plots.calculator.setExpression(plots.calculator.autoFix(copy));
+    QVERIFY(std::abs(PlotSampler::valueOf(plots.calculator.evalNoAssign()) - x) < 1e-14);
+
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    for (Settings::PlotsGrid type : {Settings::PlotsGridCartesian, Settings::PlotsGridPolar, Settings::PlotsGridNone}) {
+        grid->setCurrentIndex(grid->findData(int(type)));
+        QCOMPARE(canvas->m_tracePoint->coordinates, point);
+    }
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QTRY_VERIFY(fit->isEnabled());
+    QCOMPARE(canvas->m_tracePoint->coordinates, point);
+    plots.findChild<QPushButton*>(QStringLiteral("plotResetView"))->click();
+    QCOMPARE(canvas->m_tracePoint->coordinates, point);
+    QVERIFY(canvas->traceMarker());
+
+    QVERIFY(canvas->setAxes({}, {1e-14, 2e-14, 1e-28, 4e-28}));
+    QTRY_VERIFY(([&]() { plots.click(1.25e-14, 1.5625e-28); return canvas->m_tracePoint.has_value(); })());
+    QVERIFY(std::abs(canvas->m_tracePoint->coordinates.y() / 1.5625e-28 - 1) < 1e-14);
+    QVERIFY(canvas->m_traceText.contains(QStringLiteral("1,563e") + UnicodeChars::MinusSign + QStringLiteral("28")));
 }
 
 int main(int argc, char** argv)
