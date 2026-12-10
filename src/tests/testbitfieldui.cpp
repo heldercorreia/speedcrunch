@@ -32,6 +32,10 @@ private slots:
     void opened_bitfield_uses_minimum_height();
     void side_bitfield_narrows_to_one_byte();
     void bottom_bitfield_moves_buttons_below_for_fewer_rows();
+    void bits_follow_result_after_evaluation_data();
+    void bits_follow_result_after_evaluation();
+    void bit_changes_replace_expression_or_selection();
+    void shifting_zero_keeps_editor();
 };
 
 void TestBitfieldUi::initTestCase()
@@ -885,6 +889,136 @@ void TestBitfieldUi::bottom_bitfield_moves_buttons_below_for_fewer_rows()
         QVERIFY2(rect.top() > bitsRect.bottom(), "Button is not below the bits");
         QCOMPARE(rect.top(), buttonsTop);
     }
+}
+
+namespace {
+
+// A window with the bitfield open and an empty editor.
+struct BitfieldWindow {
+    MainWindow window{false};
+    BitFieldWidget* field = nullptr;
+    Editor* editor = nullptr;
+
+    explicit BitfieldWindow(Settings* settings, bool leaveLastExpression = false)
+    {
+        settings->autoCalc = true;
+        settings->leaveLastExpression = leaveLastExpression;
+        window.show();
+        if (!QTest::qWaitForWindowExposed(&window))
+            return;
+        QDockWidget* dock = window.findChild<QDockWidget*>(QStringLiteral("BitfieldDock"));
+        field = window.findChild<BitFieldWidget*>();
+        editor = window.findChild<Editor*>();
+        if (dock)
+            dock->show();
+    }
+
+    bool isReady() const { return field && editor; }
+
+    void click(const QString& text)
+    {
+        for (QPushButton* button : field->findChildren<QPushButton*>()) {
+            if (button->text() == text)
+                button->click();
+        }
+    }
+
+    quint64 bits() const
+    {
+        quint64 value = 0;
+        for (const BitWidget* bit : field->findChildren<BitWidget*>())
+            value |= quint64(bit->state()) << bit->text().toInt();
+        return value;
+    }
+};
+
+void prepareBitfieldSettings(Settings* settings)
+{
+    settings->bitfieldVisible = true;
+    settings->windowState.clear();
+    settings->sessionLayoutJson.clear();
+}
+
+} // namespace
+
+void TestBitfieldUi::bits_follow_result_after_evaluation_data()
+{
+    QTest::addColumn<bool>("leaveLastExpression");
+    QTest::newRow("clear-expression") << false;
+    QTest::newRow("leave-expression") << true;
+}
+
+void TestBitfieldUi::bits_follow_result_after_evaluation()
+{
+    QFETCH(bool, leaveLastExpression);
+    MainWindowStateGuard guard;
+    prepareBitfieldSettings(guard.settings);
+    BitfieldWindow w(guard.settings, leaveLastExpression);
+    QVERIFY(w.isReady());
+
+    w.editor->setText(QStringLiteral("0xcafedeca"));
+    QTest::keyClick(w.editor, Qt::Key_Return);
+    QCOMPARE(w.editor->text().isEmpty(), !leaveLastExpression);
+    QTRY_COMPARE(w.bits(), Q_UINT64_C(0xcafedeca));
+
+    w.click(QStringLiteral(">>"));
+    QCOMPARE(w.editor->text(), QStringLiteral("0x657F6F65"));
+    w.click(QStringLiteral(">>"));
+    QCOMPARE(w.editor->text(), QStringLiteral("0x32BFB7B2"));
+    QTRY_COMPARE(w.bits(), Q_UINT64_C(0x32bfb7b2));
+
+    // Emptying the editor by hand still resets the bits.
+    w.editor->clear();
+    QTRY_COMPARE(w.bits(), Q_UINT64_C(0));
+
+    // A result that is not an integer has no bits.
+    w.editor->setText(QStringLiteral("1/3"));
+    QTest::keyClick(w.editor, Qt::Key_Return);
+    QCOMPARE(w.bits(), Q_UINT64_C(0));
+}
+
+void TestBitfieldUi::bit_changes_replace_expression_or_selection()
+{
+    MainWindowStateGuard guard;
+    prepareBitfieldSettings(guard.settings);
+    BitfieldWindow w(guard.settings);
+    QVERIFY(w.isReady());
+
+    // Without a selection, the whole expression is replaced.
+    w.editor->setText(QStringLiteral("8+4"));
+    QTRY_COMPARE(w.bits(), Q_UINT64_C(12));
+    w.click(QStringLiteral("<<"));
+    QCOMPARE(w.editor->text(), QStringLiteral("0x18"));
+    QCOMPARE(w.editor->textCursor().selectedText(), QStringLiteral("0x18"));
+    w.editor->undo();
+    QCOMPARE(w.editor->text(), QStringLiteral("8+4"));
+
+    // A selection is the only part that changes.
+    QTextCursor cursor = w.editor->textCursor();
+    cursor.setPosition(2);
+    cursor.setPosition(3, QTextCursor::KeepAnchor);
+    w.editor->setTextCursor(cursor);
+    QTRY_COMPARE(w.bits(), Q_UINT64_C(4));
+    w.click(QStringLiteral("<<"));
+    QCOMPARE(w.editor->text(), QStringLiteral("8+0x8"));
+    QCOMPARE(w.editor->textCursor().selectedText(), QStringLiteral("0x8"));
+}
+
+void TestBitfieldUi::shifting_zero_keeps_editor()
+{
+    MainWindowStateGuard guard;
+    prepareBitfieldSettings(guard.settings);
+    BitfieldWindow w(guard.settings);
+    QVERIFY(w.isReady());
+
+    w.click(QStringLiteral("<<"));
+    w.click(QStringLiteral(">>"));
+    QCOMPARE(w.editor->text(), QString());
+
+    w.editor->setText(QStringLiteral("1.5"));
+    QTRY_COMPARE(w.bits(), Q_UINT64_C(0));
+    w.click(QStringLiteral("<<"));
+    QCOMPARE(w.editor->text(), QStringLiteral("1.5"));
 }
 
 int main(int argc, char** argv)

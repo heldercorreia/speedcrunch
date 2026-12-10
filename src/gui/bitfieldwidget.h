@@ -130,6 +130,7 @@ private slots:
     void resetBits();
 
 private:
+    bool hasSetBits() const;
     void applyButtonSummaryPopupTheme();
     QString buttonSummaryText(const QObject* watched) const;
     void ensureButtonSummaryPopup();

@@ -6699,9 +6699,6 @@ void MainWindow::evaluateEditorExpression()
             emit unitsChanged();
     }
 
-    if (m_widgets.bitField && m_dockLayout->docks.bitField && !m_dockLayout->docks.bitField->isHidden())
-        m_widgets.bitField->updateBits(result);
-
     if (m_settings->autoResultToClipboard)
         copyResultToClipboard();
 
@@ -6709,6 +6706,10 @@ void MainWindow::evaluateEditorExpression()
         m_workspace->activeEditor->selectAll();
     else
         m_workspace->activeEditor->clear();
+
+    // Emptying the editor resets the bits, so show the result afterwards.
+    if (m_widgets.bitField && m_dockLayout->docks.bitField && !m_dockLayout->docks.bitField->isHidden())
+        m_widgets.bitField->updateBits(result);
 
     m_workspace->activeEditor->stopAutoCalc();
     m_workspace->activeEditor->stopAutoComplete();
@@ -6953,6 +6954,12 @@ void MainWindow::handleBitsChanged(const QString& str)
 {
     Quantity num(CNumber(str.toLatin1().data()));
     auto result = DMath::format(num, Quantity::Format::Fixed() + Quantity::Format::Hexadecimal());
+    // Without a selection, the bits show the value of the whole expression.
+    if (!m_workspace->activeEditor->textCursor().hasSelection()) {
+        // Do not evaluate the text that is about to be replaced.
+        const QSignalBlocker blocker(m_workspace->activeEditor);
+        m_workspace->activeEditor->selectAll();
+    }
     insertTextIntoEditor(result);
     showStateLabel(QString("Current value: %1").arg(NumberFormatter::format(num)));
 

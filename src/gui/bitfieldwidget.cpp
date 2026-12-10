@@ -12,6 +12,7 @@
 #include "gui/uiconfig.h"
 #include "math/quantity.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QEnterEvent>
@@ -846,8 +847,17 @@ void BitFieldWidget::resetBits()
     onBitChanged();
 }
 
+bool BitFieldWidget::hasSetBits() const
+{
+    return std::any_of(m_bitWidgets.constBegin(), m_bitWidgets.constEnd(),
+                       [](const BitWidget* bit) { return bit->state(); });
+}
+
 void BitFieldWidget::shiftBitsLeft()
 {
+    if (!hasSetBits())
+        return;
+
     auto it = m_bitWidgets.constEnd();
     auto itBegin = m_bitWidgets.constBegin();
 
@@ -863,6 +873,9 @@ void BitFieldWidget::shiftBitsLeft()
 
 void BitFieldWidget::shiftBitsRight()
 {
+    if (!hasSetBits())
+        return;
+
     auto it = m_bitWidgets.constBegin();
     auto itEnd = m_bitWidgets.constEnd();
 
