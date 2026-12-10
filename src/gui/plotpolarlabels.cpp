@@ -10,7 +10,9 @@
 #include "gui/plotparametric.h"
 #include "gui/plotticks.h"
 #include "gui/plottransform.h"
+#include "gui/scriptedtext.h"
 
+#include <QFontMetricsF>
 #include <QLocale>
 #include <QSet>
 
@@ -42,17 +44,16 @@ constexpr qint64 largestPiDenominator = 180;
 constexpr qint64 largestTurnDenominator = 360;
 constexpr qint64 simpleDenominator = 12;
 
-// A number with at least this many decimals where the steps need them, and
-// more where small steps do.
+// An angle with at least this many decimals where the steps have many, and
+// more where small steps need them.
 QString decimalAngle(double value, double step, int decimals)
 {
     if (value == 0)
         return QStringLiteral("0");
-    if (!(step >= 1e-6))
-        return PlotTicks::valueLabel(value, step);
-    const int magnitude = qMax(0, int(std::floor(std::log10(qAbs(value)))));
-    const int needed = 1 - int(std::floor(std::log10(step)));
-    return PlotTicks::decimalLabel(value, qMin(qMax(decimals, needed), std::numeric_limits<double>::digits10 - magnitude));
+    // Angles only tell rays apart, so they need fewer digits than distances.
+    const PlotTicks::StepLabels labels(step, qMax(value, step), 0.1);
+    return !labels.exact() && labels.decimals() < decimals ? PlotTicks::decimalLabel(value, decimals)
+                                                           : labels.label(value);
 }
 
 // A fraction in lowest terms, such as 2/3 or 5, or with π as 2π/3 or 5π.
@@ -96,10 +97,12 @@ bool terminates(qint64 denominator)
 
 class Placer {
 public:
-    Placer(const PlotPolarGrid& grid, char angleUnit, const QFontMetricsF& metrics, QList<QRectF> occupied)
+    Placer(const PlotPolarGrid& grid, char angleUnit, const QFont& font, const QPaintDevice* device,
+           QList<QRectF> occupied)
         : m_grid(grid)
         , m_angleUnit(angleUnit)
-        , m_metrics(metrics)
+        , m_font(font)
+        , m_metrics(device ? QFontMetricsF(font, device) : QFontMetricsF(font))
         , m_area(grid.graph().adjusted(edgePx, edgePx, -edgePx, -edgePx))
         , m_origin(grid.pixelAt(0, 1, 0))
         , m_occupied(std::move(occupied))
@@ -109,14 +112,16 @@ public:
     {
         struct RayLabel {
             const PlotPolarGrid::Ray* ray;
-            QString text;
             int importance;
         };
         QList<RayLabel> rays;
+        QList<qint64> hidden = m_grid.hiddenRays();
         for (const PlotPolarGrid::Ray& ray : m_grid.rays()) {
-            if (ray.line.length() >= shortestRayPx) {
-                rays.append({&ray, PlotPolarLabels::angleLabel(ray.angle, m_grid.angularStep(), m_angleUnit),
-                             importance(ray.angle)});
+            // Where it has at least half of its color.
+            if (ray.line.length() - qMax(0.0, (ray.fadeStart + ray.fadeEnd) / 2) >= shortestRayPx) {
+                rays.append({&ray, importance(ray.angle)});
+            } else if (ray.line.length() >= shortestRayPx) {
+                hidden.append(ray.index);
             }
         }
         // Where labels collide, quarter turns stay before other angles.
@@ -124,8 +129,19 @@ public:
                          [](const RayLabel& a, const RayLabel& b) { return a.importance < b.importance; });
 
         QList<Label> labels;
-        for (const qint64 stride : angularStrides()) {
+        const QList<qint64> strides = angularStrides();
+        for (const qint64 stride : strides) {
+            // Only most of a kind, such as every ten degrees. Where many of
+            // the kind do not show, the labels of the others look random.
+            const auto hiddenCount = std::count_if(hidden.cbegin(), hidden.cend(),
+                                                   [&](qint64 index) { return index % stride == 0; });
+            const auto shownCount = std::count_if(rays.cbegin(), rays.cend(), [&](const RayLabel& entry) {
+                return entry.ray->index % stride == 0;
+            });
+            if (stride != strides.constLast() && 3 * hiddenCount > shownCount)
+                continue;
             labels.clear();
+            const PlotTurn step = m_grid.angularStep().multipliedBy(stride);
             QList<QRectF> taken = m_occupied;
             int wanted = 0;
             int unclear = 0;
@@ -137,8 +153,9 @@ public:
                 // belongs to. With a label at every few rays, the label is
                 // next to its own.
                 bool crossed = false;
-                if (const auto rect = besideRay(*entry.ray, sizeOf(entry.text), taken, stride == 1, crossed))
-                    append(labels, taken, true, entry.text, *rect);
+                const QString text = PlotPolarLabels::angleLabel(entry.ray->angle, step, m_angleUnit);
+                if (const auto rect = besideRay(*entry.ray, sizeOf(text), taken, stride == 1, crossed))
+                    append(labels, taken, true, text, *rect);
                 else
                     unclear += crossed;
             }
@@ -151,13 +168,14 @@ public:
         return labels;
     }
 
-    QList<Label> radial()
+    // Takes the labels of the circles, in order.
+    QList<Label> radial(const QStringList& texts)
     {
         QList<Label> labels;
         const QList<std::pair<double, double>> directions = radialDirections();
         for (const double stride : {1., 2., 5., 10., 20., 50., 100., 200., 500.}) {
             bool crowded = false;
-            QList<Label> found = distances(directions, stride, crowded);
+            QList<Label> found = distances(texts, directions, stride, crowded);
             // A few labels that skip some circles say more than one or two.
             if (stride > 1 && found.size() < 3)
                 break;
@@ -193,38 +211,56 @@ private:
         return strides;
     }
 
-    // Where the distances go, the best direction first, so that they line up:
-    // the positive X axis where it crosses a good part of the circles in
-    // view, or else another axis that does, or the direction that crosses
-    // most of them. The others can label the circles left over.
+    // Where the distances go, so that they line up: along the positive X axis
+    // where it crosses a good part of the circles in view, or else along
+    // another axis that does, or the direction that crosses most of them.
+    // Circles that it does not cross get theirs along a second direction.
     QList<std::pair<double, double>> radialDirections() const
     {
-        QList<std::pair<double, double>> directions{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        using Direction = std::pair<double, double>;
+        QList<Direction> directions{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         directions += m_grid.viewDirections();
-        const auto crossedBy = [this](const std::pair<double, double>& direction) {
-            return int(std::count_if(m_grid.circles().cbegin(), m_grid.circles().cend(),
-                                     [&](const PlotPolarGrid::Circle& circle) {
-                return m_grid.graph().contains(m_grid.pixelAt(circle.radius, direction.first, direction.second));
-            }));
+        const auto crosses = [this](const Direction& direction, const PlotPolarGrid::Circle& circle) {
+            return m_grid.graph().contains(m_grid.pixelAt(circle.radius, direction.first, direction.second));
         };
-        QList<int> crossed;
-        for (const auto& direction : std::as_const(directions))
-            crossed.append(crossedBy(direction));
+        // How many circles each direction crosses, of those that another one
+        // does not.
+        const auto crossed = [&](const Direction* other) {
+            QList<int> counts;
+            for (const Direction& direction : std::as_const(directions)) {
+                counts.append(int(std::count_if(m_grid.circles().cbegin(), m_grid.circles().cend(),
+                                                [&](const PlotPolarGrid::Circle& circle) {
+                    return crosses(direction, circle) && !(other && crosses(*other, circle));
+                })));
+            }
+            return counts;
+        };
+        const auto largest = [](const QList<int>& counts) {
+            return std::max_element(counts.cbegin(), counts.cend()) - counts.cbegin();
+        };
         const qsizetype total = m_grid.circles().size();
-        if (3 * crossed.first() >= total)
-            return directions;
-        qsizetype best = 1;
-        while (best < 4 && 2 * crossed.at(best) < total)
-            ++best;
-        if (best == 4) {
-            best = std::max_element(crossed.cbegin(), crossed.cend()) - crossed.cbegin();
-            // Midway between two rays, the labels are clear of both.
-            const auto between = betweenRays(directions.at(best));
-            if (4 * crossedBy(between) >= 3 * crossed.at(best))
-                directions[best] = between;
+        const QList<int> counts = crossed(nullptr);
+        Direction first = directions.constFirst();
+        if (3 * counts.constFirst() < total) {
+            qsizetype best = 1;
+            while (best < 4 && 2 * counts.at(best) < total)
+                ++best;
+            if (best == 4)
+                best = largest(counts);
+            first = directions.at(best);
+            if (best >= 4) {
+                // Midway between two rays, the labels are clear of both.
+                const Direction between = betweenRays(first);
+                const auto count = std::count_if(
+                    m_grid.circles().cbegin(), m_grid.circles().cend(),
+                    [&](const PlotPolarGrid::Circle& circle) { return crosses(between, circle); });
+                if (4 * count >= 3 * counts.at(best))
+                    first = between;
+            }
         }
-        directions.move(best, 0);
-        return directions;
+        const QList<int> others = crossed(&first);
+        const qsizetype second = largest(others);
+        return others.at(second) > 0 ? QList<Direction>{first, directions.at(second)} : QList<Direction>{first};
     }
 
     std::pair<double, double> betweenRays(const std::pair<double, double>& direction) const
@@ -235,9 +271,12 @@ private:
         return step.value > 0 ? PlotTurn::approximate(middle * step.value).cosSin() : direction;
     }
 
+    static bool isScripted(const QString& text) { return ScriptedText::needsLayout(text); }
+
     QSizeF sizeOf(const QString& text) const
     {
-        return {m_metrics.horizontalAdvance(text), m_metrics.ascent() + m_metrics.descent()};
+        return {isScripted(text) ? ScriptedText::width(text, m_font) : m_metrics.horizontalAdvance(text),
+                m_metrics.ascent() + m_metrics.descent()};
     }
 
     // Whether the X or the Y axis would run through a label.
@@ -255,7 +294,7 @@ private:
 
     void append(QList<Label>& labels, QList<QRectF>& taken, bool angular, const QString& text, const QRectF& rect) const
     {
-        labels.append({angular, text, QPointF(rect.left(), rect.top() + m_metrics.ascent()), rect});
+        labels.append({angular, text, QPointF(rect.left(), rect.top() + m_metrics.ascent()), rect, isScripted(text)});
         taken.append(rect);
     }
 
@@ -299,67 +338,65 @@ private:
         });
     }
 
-    QList<Label> distances(const QList<std::pair<double, double>>& directions, double stride, bool& crowded) const
+    QList<Label> distances(const QStringList& texts, const QList<std::pair<double, double>>& directions, double stride,
+                           bool& crowded) const
     {
         QList<Label> labels;
         QList<QRectF> taken;
-        QSet<QString> texts;
-        for (const PlotPolarGrid::Circle& circle : m_grid.circles()) {
-            if (std::fmod(circle.index, stride) != 0)
+        QSet<QString> seen;
+        for (qsizetype k = 0; k < m_grid.circles().size(); ++k) {
+            const PlotPolarGrid::Circle& circle = m_grid.circles().at(k);
+            const QString& text = texts.at(k);
+            if (std::fmod(circle.index, stride) != 0 || seen.contains(text))
                 continue;
-            const QString text = PlotTicks::valueLabel(circle.radius, m_grid.radialStep());
-            if (texts.contains(text))
-                continue;
-            const QSizeF size = sizeOf(text);
             for (const auto& [cosine, sine] : directions) {
                 const QPointF point = m_grid.pixelAt(circle.radius, cosine, sine);
                 if (!m_grid.graph().contains(point))
                     continue;
-                std::optional<QRectF> rect;
-                bool blocked = false;
-                // Below and to the right of a point on an axis. Elsewhere,
-                // in the corners that the circle does not run through.
-                struct Corner {
-                    bool right;
-                    bool below;
-                };
-                const std::array<Corner, 4> corners = cosine * sine == 0
-                    ? std::array<Corner, 4>{{{true, true}, {false, true}, {true, false}, {false, false}}}
-                    : cosine * sine > 0
-                    ? std::array<Corner, 4>{{{true, false}, {false, true}, {true, true}, {false, false}}}
-                    : std::array<Corner, 4>{{{true, true}, {false, false}, {true, false}, {false, true}}};
-                for (const Corner& corner : corners) {
-                    const bool usual = corner.right == corners.front().right && corner.below == corners.front().below;
-                    const QRectF candidate(QPointF(point.x() + (corner.right ? rayPx : -rayPx - size.width()),
-                                                   point.y() + (corner.below ? rayPx : -rayPx - size.height())), size);
-                    if (!m_area.contains(candidate) || crossesAxis(candidate) || collides(candidate, m_occupied))
-                        continue;
-                    if (collides(candidate, taken)) {
-                        // Elsewhere, it would not line up with the others.
-                        blocked = usual;
-                        if (blocked)
-                            break;
-                        continue;
-                    }
-                    rect = candidate;
-                    break;
-                }
-                if (blocked) {
-                    crowded = true;
-                    break;
-                }
-                if (rect) {
+                if (const auto rect = besidePoint(point, cosine * sine, sizeOf(text), taken, crowded)) {
                     append(labels, taken, false, text, *rect);
-                    texts.insert(text);
-                    break;
+                    seen.insert(text);
                 }
+                // Elsewhere, it would not line up with the others.
+                break;
             }
         }
         return labels;
     }
 
+    // Beside a point of a circle, in a corner: below and to the right on an
+    // axis, and elsewhere one that the circle does not run through, which
+    // depends on the sign of its slope. Says whether another label has taken
+    // that corner.
+    std::optional<QRectF> besidePoint(const QPointF& point, double slope, const QSizeF& size,
+                                      const QList<QRectF>& taken, bool& crowded) const
+    {
+        struct Corner {
+            bool right;
+            bool below;
+        };
+        using Corners = std::array<Corner, 4>;
+        const Corners corners = slope == 0 ? Corners{{{true, true}, {false, true}, {true, false}, {false, false}}}
+            : slope > 0                    ? Corners{{{true, false}, {false, true}, {true, true}, {false, false}}}
+                                           : Corners{{{true, true}, {false, false}, {true, false}, {false, true}}};
+        for (std::size_t k = 0; k < corners.size(); ++k) {
+            const Corner& corner = corners[k];
+            const QRectF rect(QPointF(point.x() + (corner.right ? rayPx : -rayPx - size.width()),
+                                      point.y() + (corner.below ? rayPx : -rayPx - size.height())), size);
+            if (!m_area.contains(rect) || crossesAxis(rect) || collides(rect, m_occupied))
+                continue;
+            if (!collides(rect, taken))
+                return rect;
+            // In yet another corner, it would not line up with the others.
+            crowded = crowded || k == 0;
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
     const PlotPolarGrid& m_grid;
     const char m_angleUnit;
+    const QFont m_font;
     const QFontMetricsF m_metrics;
     const QRectF m_area;
     const QPointF m_origin;
@@ -425,15 +462,42 @@ QString angleText(const PlotTurn& angle, char angleUnit)
     return distanceText(QString::number(angle.inUnit(angleUnit), 'g', std::numeric_limits<double>::digits10).toDouble());
 }
 
-QList<Label> place(const PlotPolarGrid& grid, const PlotPolarGridSettings& settings, char angleUnit,
-                   const QFontMetricsF& metrics, QList<QRectF> occupied)
+QStringList distanceLabels(const PlotPolarGrid& grid, const PlotPolarGridSettings& settings)
 {
-    Placer placer(grid, angleUnit, metrics, std::move(occupied));
+    QStringList labels;
+    if (grid.circles().isEmpty())
+        return labels;
+    labels.reserve(grid.circles().size());
+    const PlotPolarGrid::Circle& farthest = grid.circles().constLast();
+    // Parts of π, unless their numbers get long.
+    const auto [numerator, denominator] = settings.radialStepInPi();
+    constexpr double longestNumerator = 99'999;
+    constexpr qint64 longestDenominator = 60;
+    const double drawn = double(numerator) * grid.radialStride();
+    if (numerator > 0 && drawn * farthest.index <= longestNumerator * double(denominator)
+        && denominator / std::gcd(qint64(drawn), denominator) <= longestDenominator) {
+        for (const PlotPolarGrid::Circle& circle : grid.circles()) {
+            const qint64 multiple = qint64(drawn * circle.index);
+            const qint64 common = std::gcd(multiple, denominator);
+            labels.append(fractionText(multiple / common, denominator / common, UnicodeChars::Pi));
+        }
+        return labels;
+    }
+    const PlotTicks::StepLabels numbers(grid.radialStep(), farthest.radius);
+    for (const PlotPolarGrid::Circle& circle : grid.circles())
+        labels.append(numbers.label(circle.radius));
+    return labels;
+}
+
+QList<Label> place(const PlotPolarGrid& grid, const PlotPolarGridSettings& settings, char angleUnit,
+                   const QFont& font, const QPaintDevice* device, QList<QRectF> occupied)
+{
+    Placer placer(grid, angleUnit, font, device, std::move(occupied));
     QList<Label> labels;
     if (settings.angularLabels)
         labels += placer.angular();
     if (settings.radialLabels)
-        labels += placer.radial();
+        labels += placer.radial(distanceLabels(grid, settings));
     return labels;
 }
 

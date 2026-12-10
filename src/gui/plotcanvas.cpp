@@ -23,6 +23,7 @@
 #include <QtMath>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -82,8 +83,17 @@ PlotRange rangeFromJson(const QJsonObject& object, const PlotRange& fallback)
 
 // How much of the text color grid lines have, from 0 to 255.
 constexpr int gridOpacity = 38;
-// How much of it the labels of a polar grid have, from 0 to 1.
-constexpr double polarLabelOpacity = 0.7;
+// The contrast of the lines of a polar grid to the background. They stay
+// below the axes, which have a contrast of at least 3. Thin lines need more
+// contrast where they are brighter than the background.
+constexpr double polarLineContrast = 1.6;
+constexpr double polarLineContrastInDark = 1.9;
+// How much of the text color the labels of a polar grid have, from 0 to 1,
+// below those of the axes, unless that leaves them with too little contrast.
+constexpr double polarLabelOpacity = 0.8;
+constexpr double polarLabelContrast = 4.5;
+// The steps in which a ray of a polar grid fades in.
+constexpr int polarFadeSteps = 8;
 
 // Labels are at least this many pixels apart along the X axis, and grid
 // lines at least this many along both axes.
@@ -484,6 +494,27 @@ QPolygonF reversed(QPolygonF run)
 
 }
 
+struct PlotCanvas::PolarGridLayout {
+    // What it depends on.
+    PlotRange view;
+    QRectF graph;
+    double devicePixelRatio;
+    PlotPolarGridSettings settings;
+    char angleUnit;
+    char radix;
+    QFont font;
+    QList<QRectF> axisLabels;
+
+    // Lines along the axes, drawn as sharp as those of a Cartesian grid,
+    // parts of rays that fade in, the faintest first, and other lines.
+    QList<QLineF> straightLines;
+    std::array<QList<QLineF>, polarFadeSteps> fadingLines;
+    QList<QLineF> lines;
+    QList<PlotPolarLabels::Label> labels;
+};
+
+PlotCanvas::~PlotCanvas() = default;
+
 PlotCanvas::PlotCanvas(QWidget* parent)
     : QWidget(parent)
 {
@@ -848,34 +879,96 @@ void PlotCanvas::setAngleUnit(char angleUnit)
     update();
 }
 
-void PlotCanvas::drawPolarGrid(QPainter& painter, const PlotPolarGrid& grid) const
+const PlotCanvas::PolarGridLayout& PlotCanvas::polarGridLayout(const QRectF& graph, double devicePixelRatio,
+                                                               const QList<QRectF>& axisLabels)
 {
-    painter.save();
-    painter.setClipRect(grid.graph());
-    // Opaque, so that lines get no darker where many of them meet at the
-    // origin.
-    painter.setPen(blended(palette().color(QPalette::Base), palette().color(QPalette::Text), gridOpacity / 255.0));
+    // Colors are no part of it, since they only matter while drawing.
+    const char radix = Settings::instance()->radixCharacter();
+    if (m_polarGridLayout && m_polarGridLayout->view == m_view && m_polarGridLayout->graph == graph
+        && m_polarGridLayout->devicePixelRatio == devicePixelRatio
+        && m_polarGridLayout->settings == m_polarGridSettings && m_polarGridLayout->angleUnit == m_angleUnit
+        && m_polarGridLayout->radix == radix && m_polarGridLayout->font == font()
+        && m_polarGridLayout->axisLabels == axisLabels) {
+        return *m_polarGridLayout;
+    }
+    auto layout = std::make_unique<PolarGridLayout>(PolarGridLayout{
+        m_view, graph, devicePixelRatio, m_polarGridSettings, m_angleUnit, radix, font(), axisLabels, {}, {}, {}, {}});
+    const PlotPolarGrid grid(m_polarGridSettings, m_view, graph, devicePixelRatio);
     if (m_polarGridSettings.rays) {
         // The axes through zero show in their own color instead.
         const bool xAxis = m_view.yMin < 0 && m_view.yMax > 0;
         const bool yAxis = m_view.xMin < 0 && m_view.xMax > 0;
         for (const PlotPolarGrid::Ray& ray : grid.rays()) {
-            if ((ray.horizontal() && xAxis) || (ray.vertical() && yAxis))
+            if (ray.horizontal() || ray.vertical()) {
+                if (!(ray.horizontal() ? xAxis : yAxis))
+                    layout->straightLines.append(ray.line);
                 continue;
-            painter.setRenderHint(QPainter::Antialiasing, !ray.horizontal() && !ray.vertical());
-            painter.drawLine(ray.line);
+            }
+            const double length = ray.line.length();
+            const auto part = [&](QList<QLineF>& lines, double from, double to) {
+                from = qMax(0.0, from);
+                to = qMin(length, to);
+                if (from < to)
+                    lines.append(QLineF(ray.line.pointAt(from / length), ray.line.pointAt(to / length)));
+            };
+            const double step = (ray.fadeEnd - ray.fadeStart) / polarFadeSteps;
+            for (int k = 0; k < polarFadeSteps && step > 0; ++k)
+                part(layout->fadingLines[k], ray.fadeStart + k * step, ray.fadeStart + (k + 1) * step);
+            part(layout->lines, ray.fadeEnd, length);
         }
     }
     if (m_polarGridSettings.circles) {
-        painter.setRenderHint(QPainter::Antialiasing);
+        // Each line on its own. With more than one device pixel per pixel,
+        // Qt takes many times longer to stroke them as one path.
         for (const PlotPolarGrid::Circle& circle : grid.circles()) {
-            if (!circle.whole.isEmpty())
-                painter.drawEllipse(circle.whole);
-            for (const QPolygonF& arc : circle.arcs)
-                painter.drawPolyline(arc);
+            for (const QPolygonF& arc : circle.arcs) {
+                for (qsizetype k = 1; k < arc.size(); ++k)
+                    layout->lines.append(QLineF(arc.at(k - 1), arc.at(k)));
+            }
         }
     }
+    layout->labels = PlotPolarLabels::place(grid, m_polarGridSettings, m_angleUnit, font(), this, axisLabels);
+    m_polarGridLayout = std::move(layout);
+    return *m_polarGridLayout;
+}
+
+void PlotCanvas::drawPolarGridLines(QPainter& painter, const QRectF& graph, const PolarGridLayout& layout) const
+{
+    painter.save();
+    painter.setClipRect(graph);
+    const QColor base = palette().color(QPalette::Base);
+    const bool dark = themePolarityForBackground(base) == ThemePolarity::Dark;
+    // Opaque, so that lines get no darker where they cross.
+    const QColor color = blendForContrast(base, palette().color(QPalette::Text),
+                                          dark ? polarLineContrastInDark : polarLineContrast);
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (int k = 0; k < polarFadeSteps; ++k) {
+        if (layout.fadingLines[k].isEmpty())
+            continue;
+        PlotPolarGrid::Ray ray;
+        ray.fadeEnd = polarFadeSteps;
+        painter.setPen(blended(base, color, ray.strengthAt(k + 0.5)));
+        painter.drawLines(layout.fadingLines[k]);
+    }
+    painter.setPen(color);
+    painter.drawLines(layout.lines);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.drawLines(layout.straightLines);
     painter.restore();
+}
+
+void PlotCanvas::drawPolarGridLabels(QPainter& painter, const PolarGridLayout& layout) const
+{
+    const QColor base = palette().color(QPalette::Base);
+    const QColor text = palette().color(QPalette::Text);
+    const QColor color = blended(base, text, polarLabelOpacity);
+    painter.setPen(colorContrast(base, color) >= polarLabelContrast ? color : text);
+    for (const PlotPolarLabels::Label& label : layout.labels) {
+        if (label.scripted)
+            ScriptedText::drawAt(&painter, label.origin, label.text, font());
+        else
+            painter.drawText(label.origin, label.text);
+    }
 }
 
 void PlotCanvas::paintEvent(QPaintEvent*)
@@ -910,30 +1003,30 @@ void PlotCanvas::paintEvent(QPaintEvent*)
             painter.drawLine(QPointF(graph.left(), y), QPointF(graph.right(), y));
         }
     }
-    std::optional<PlotPolarGrid> polarGrid;
+    const QList<AxisLabel> tickLabels = axisLabels(graph, xTicks, yTicks, metrics);
+    const PolarGridLayout* polarGrid = nullptr;
     if (m_grid == Settings::PlotsGridPolar && !polarGridSuspended()) {
-        polarGrid.emplace(m_polarGridSettings, m_view, graph);
-        drawPolarGrid(painter, *polarGrid);
+        QList<QRectF> occupied;
+        occupied.reserve(tickLabels.size());
+        for (const AxisLabel& label : tickLabels)
+            occupied.append(label.rect);
+        // The painter knows its device pixels also where it draws elsewhere
+        // than on the screen of this widget.
+        polarGrid = &polarGridLayout(graph, std::abs(painter.deviceTransform().m11()), occupied);
+        drawPolarGridLines(painter, graph, *polarGrid);
+    } else {
+        m_polarGridLayout.reset();
     }
     painter.setPen(text);
-    QList<QRectF> labelRects;
-    for (const AxisLabel& label : axisLabels(graph, xTicks, yTicks, metrics)) {
-        labelRects.append(label.rect);
+    for (const AxisLabel& label : tickLabels) {
         if (label.scripted)
             ScriptedText::drawAt(&painter, label.origin, label.text, font());
         else
             painter.drawText(label.origin, label.text);
     }
-    if (polarGrid) {
-        // Behind the curves, and less prominent than the labels of the axes.
-        const QColor base = palette().color(QPalette::Base);
-        painter.setPen(legibleForegroundForBackground(base, blended(base, text, polarLabelOpacity), 4.5));
-        const QFontMetricsF exactMetrics(font(), this);
-        for (const PlotPolarLabels::Label& label :
-             PlotPolarLabels::place(*polarGrid, m_polarGridSettings, m_angleUnit, exactMetrics, labelRects)) {
-            painter.drawText(label.origin, label.text);
-        }
-    }
+    // Behind the curves.
+    if (polarGrid)
+        drawPolarGridLabels(painter, *polarGrid);
 
     painter.setPen(legibleForegroundForBackground(palette().color(QPalette::Base),
                                                   palette().color(QPalette::Mid), 3.0));

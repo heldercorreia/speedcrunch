@@ -119,6 +119,16 @@ inline const QRegularExpression& piAliasWord()
     return pattern;
 }
 
+// Matches ASCII "pi" aliases for the π built-in constant, also right after
+// the digits of a factor.
+// Example input/output: "2pi/3" -> match "pi"; "pixel" -> no match.
+inline const QRegularExpression& piAliasFactor()
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"((?<![\p{L}_])pi(?![\p{L}\p{N}_]))"));
+    return pattern;
+}
+
 // Matches standalone ASCII "e" aliases for the ℯ built-in constant.
 // Example input/output: "2*e" -> match "e"; "exp" -> no match.
 inline const QRegularExpression& eAliasWord()

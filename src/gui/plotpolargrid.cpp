@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -17,9 +19,20 @@ namespace {
 constexpr double pi = 3.14159265358979323846;
 constexpr double infinity = std::numeric_limits<double>::infinity();
 // Automatic spacing leaves at least this much room between circles where
-// they are closest, and between rays.
+// they are closest, and between rays. In graphs where lines keep a larger
+// distance, circles get that many times as much.
 constexpr double comfortableCirclePx = 40;
+constexpr double comfortableCircleDistances = 1.5;
 constexpr double comfortableRayPx = 32;
+// How many device pixels the circles, or the rays, of a dense grid may cover.
+// Painting takes time in proportion to it, about the same per device pixel
+// for every device pixel ratio.
+constexpr double maxInk = 500'000;
+// Rays at least this far apart, in turns, all start at the origin. Between
+// them, more rays start to show where they have the distance from their
+// neighbors that lines keep, and show in full this many times as far out.
+constexpr double wholeRayTurns = 1.0 / 24;
+constexpr double fullyShown = 2;
 // How many rays automatic spacing aims for over the angles in view, at least.
 constexpr int raysInView = 9;
 // Views more than this many of their sizes away from the origin place the
@@ -138,6 +151,24 @@ double originDepth(const PlotRange& view, const QRectF& graph)
     return qMin(graph.width() / 2 - std::abs(center.x()), graph.height() / 2 - std::abs(center.y()));
 }
 
+// The order in which a number of evenly spaced places, with 0 among them, fill
+// up so that each one is as far as possible from those before it, also from
+// the first one after the last.
+QVector<int> evenOrder(int count)
+{
+    QVector<int> order(count, 0);
+    QVector<int> room(count);
+    for (int place = 0; place < count; ++place)
+        room[place] = qMin(place, count - place);
+    for (int next = 1; next < count; ++next) {
+        const int farthest = int(std::max_element(room.cbegin(), room.cend()) - room.cbegin());
+        order[farthest] = next;
+        for (int place = 0; place < count; ++place)
+            room[place] = qMin(room.at(place), qAbs(place - farthest));
+    }
+    return order;
+}
+
 // How far apart two rays are on the screen for each radian between them: in
 // a view around the origin, at its sides, in the direction where they are
 // closest or farthest apart, and in other views in the middle.
@@ -219,12 +250,14 @@ struct ArcFrame {
 class ArcTracer {
 public:
     // The offset is how much farther from the origin the circle is than the
-    // point of the frame.
-    ArcTracer(const ArcFrame& frame, double radius, double offset, int& stepsLeft)
+    // point of the frame. Lines stray from the circle by the tolerance, in
+    // pixels, at most.
+    ArcTracer(const ArcFrame& frame, double radius, double offset, double tolerance, int& stepsLeft)
         : m_frame(frame)
         , m_area(frame.graph.adjusted(-1, -1, 1, 1))
         , m_radius(radius)
         , m_offset(offset)
+        , m_tolerance(tolerance)
         , m_stepsLeft(stepsLeft)
     { }
 
@@ -298,7 +331,7 @@ private:
         }
         // Cutting a far longer line to the graph would round its ends.
         constexpr double longestPx = 1e5;
-        if (lengthOf(pixels(unit.x(), unit.y()) * height) <= PlotPolarGrid::tolerancePx
+        if (lengthOf(pixels(unit.x(), unit.y()) * height) <= m_tolerance
             && lengthOf(end - start) <= longestPx) {
             addLine(start, end);
         } else if (middle > from && middle < to) {
@@ -320,6 +353,7 @@ private:
     const QRectF m_area;
     const double m_radius;
     const double m_offset;
+    const double m_tolerance;
     int& m_stepsLeft;
     QList<QPolygonF> m_lines;
 };
@@ -338,6 +372,68 @@ const QVector<qint64>& angularDivisions()
     return divisions;
 }
 
+// Which rays of a step are whole numbers of 30 degrees, then of 10, 5, 1, 0.5
+// and 0.1 degrees, and so on, as full turns divided by the numbers here. Each
+// one divides the next.
+const QVector<qint64>& nestedDivisions()
+{
+    static const QVector<qint64> divisions = []() {
+        QVector<qint64> result{12, 36, 72};
+        for (qint64 power = 360; power <= PlotTurn::maxDenominator / 2; power *= 10)
+            result += {power, 2 * power};
+        return result;
+    }();
+    return divisions;
+}
+
+// The order in which the rays of a step appear as there is more room for
+// them, as the numbers of steps between them, the largest first, down to 1.
+// It depends on nothing but the step, so that rays stay where they are when
+// others appear between them.
+QVector<qint64> rayLevels(const PlotTurn& step)
+{
+    QVector<qint64> levels;
+    if (step.exact() && step.numerator == 1) {
+        // The step divides a full turn. Each level has several times as many
+        // rays as the one before, with all of those among them.
+        const qint64 rays = step.denominator;
+        qint64 reached = 1;
+        for (const qint64 division : nestedDivisions()) {
+            if (division <= rays && rays % division == 0) {
+                levels.append(rays / division);
+                reached = division;
+            }
+        }
+        constexpr qint64 largestFactor = 100;
+        qint64 rest = rays / reached;
+        for (qint64 factor = 2; factor <= largestFactor && rest > 1; ++factor) {
+            for (; rest % factor == 0; rest /= factor) {
+                reached *= factor;
+                levels.append(rays / reached);
+            }
+        }
+        if (rest == 1) {
+            if (levels.isEmpty())
+                levels.append(1);
+            return levels;
+        }
+        levels.clear();
+    }
+    // Other steps leave out every second ray, again and again.
+    const double rays = qMin(1 / step.value, 4e15);
+    for (qint64 stride = qint64(1) << qMax(0, std::ilogb(qMax(1.0, rays))); stride >= 1; stride /= 2)
+        levels.append(stride);
+    return levels;
+}
+
+// The smallest angle between rays, in turns, that leaves a distance between
+// them where they are farthest apart on the screen.
+double neededAngle(const PlotRange& view, const QRectF& graph, double distance)
+{
+    const double spread = raySpread(view, graph, true);
+    return qBound(sectorOf(view).extent / PlotPolarGrid::maxRays, spread > 0 ? distance / spread / (2 * pi) : 0.25, 0.25);
+}
+
 // How many rays after the one at 0 a step has within one turn. A last one
 // that only rounding keeps from a full turn does not count.
 double lastRay(const PlotTurn& step)
@@ -347,9 +443,31 @@ double lastRay(const PlotTurn& step)
 
 }
 
-double PlotPolarGrid::automaticRadialStep(const PlotRange& view, const QRectF& graph)
+double PlotPolarGrid::Ray::strengthAt(double distance) const
 {
-    return usable(view, graph) ? PlotTicks::niceStep(comfortableCirclePx * unitsPerPixel(view, graph)) : 1;
+    if (distance >= fadeEnd)
+        return 1;
+    const double share = qMax(0.0, (distance - fadeStart) / (fadeEnd - fadeStart));
+    return share * share * (3 - 2 * share);
+}
+
+double PlotPolarGrid::lineDistance(const QRectF& graph, double devicePixelRatio)
+{
+    // Lines this far apart cover the graph's area divided by the distance.
+    const double needed = graph.width() * graph.height() * devicePixelRatio * devicePixelRatio / maxInk;
+    if (!(needed > minimumLinePx) || !std::isfinite(needed))
+        return minimumLinePx;
+    // In steps, so that the lines of a graph that changes its size a little
+    // stay as they are.
+    return minimumLinePx * std::exp2(std::ceil(2 * std::log2(needed / minimumLinePx)) / 2);
+}
+
+double PlotPolarGrid::automaticRadialStep(const PlotRange& view, const QRectF& graph, double devicePixelRatio)
+{
+    if (!usable(view, graph))
+        return 1;
+    const double distance = qMax(comfortableCirclePx, comfortableCircleDistances * lineDistance(graph, devicePixelRatio));
+    return PlotTicks::niceStep(distance * unitsPerPixel(view, graph));
 }
 
 PlotTurn PlotPolarGrid::automaticAngularStep(const PlotRange& view, const QRectF& graph)
@@ -374,46 +492,38 @@ PlotTurn PlotPolarGrid::automaticAngularStep(const PlotRange& view, const QRectF
     return PlotTurn::fraction(1, divisions.at(k));
 }
 
-double PlotPolarGrid::radialStride(double step, const PlotRange& view, const QRectF& graph)
+double PlotPolarGrid::radialStride(double step, const PlotRange& view, const QRectF& graph, double devicePixelRatio)
 {
     if (!usable(view, graph) || !(step > 0))
         return 1;
     const double range = lengthOf(farthestPoint(view)) - lengthOf(nearestPoint(view));
-    const double needed = qMax(minimumLinePx * unitsPerPixel(view, graph), range / maxCircles) / step;
+    const double needed
+        = qMax(lineDistance(graph, devicePixelRatio) * unitsPerPixel(view, graph), range / maxCircles) / step;
     return needed > 1 ? PlotTicks::niceStep(needed) : 1;
 }
 
-qint64 PlotPolarGrid::angularStride(const PlotTurn& step, const PlotRange& view, const QRectF& graph)
+qint64 PlotPolarGrid::angularStride(const PlotTurn& step, const PlotRange& view, const QRectF& graph,
+                                    double devicePixelRatio)
 {
     if (!usable(view, graph) || !(step.value > 0))
         return 1;
-    const double spread = raySpread(view, graph, true);
-    const double neededAngle = qBound(sectorOf(view).extent / maxRays,
-                                      spread > 0 ? minimumLinePx / spread / (2 * pi) : 0.25, 0.25);
-    const double needed = neededAngle / step.value;
-    // Also keeps the numbers of the rays exact.
-    constexpr double largest = 9e15;
-    if (!(needed > 1))
-        return 1;
-    // A step that divides a turn evenly, if one is close.
-    if (step.exact()) {
-        const QVector<qint64>& divisions = angularDivisions();
-        for (auto division = divisions.crbegin(); division != divisions.crend(); ++division) {
-            const double angle = 1 / double(*division);
-            if (angle < neededAngle)
-                continue;
-            if (angle > 2.5 * neededAngle)
-                break;
-            const double multiplied = double(*division) * double(step.numerator);
-            if (multiplied < largest && step.denominator % (*division * step.numerator) == 0)
-                return step.denominator / (*division * step.numerator);
-        }
+    const double needed = neededAngle(view, graph, lineDistance(graph, devicePixelRatio));
+    const QVector<qint64> levels = rayLevels(step);
+    // The widest steps stay where even they are close.
+    for (qsizetype k = levels.size() - 1; k > 0; --k) {
+        // Some rays of a level can have more room than the level as a whole,
+        // such as the second of four rays between two others.
+        const double room = levels.at(k - 1) >= 3 * levels.at(k) ? 2 : 1;
+        if (room * double(levels.at(k)) * step.value >= needed)
+            return levels.at(k);
     }
-    return qint64(qMin(PlotTicks::niceStep(needed), largest));
+    return levels.constFirst();
 }
 
-PlotPolarGrid::PlotPolarGrid(const PlotPolarGridSettings& settings, const PlotRange& view, const QRectF& graph)
+PlotPolarGrid::PlotPolarGrid(const PlotPolarGridSettings& settings, const PlotRange& view, const QRectF& graph,
+                             double devicePixelRatio)
     : m_graph(graph)
+    , m_devicePixelRatio(qBound(0.25, devicePixelRatio, 16.0))
 {
     const double largest = largestCoordinate(view);
     if (!usable(view, graph) || !(largest > 0))
@@ -433,17 +543,19 @@ PlotPolarGrid::PlotPolarGrid(const PlotPolarGridSettings& settings, const PlotRa
     m_referencePixel = {transform.x(m_reference.x()), transform.y(m_reference.y())};
 
     using Spacing = PlotPolarGridSettings::Spacing;
-    const double radialStep = settings.radialSpacing == Spacing::Custom ? settings.radialStep
-                                                                        : automaticRadialStep(view, graph);
-    const double radialStride = PlotPolarGrid::radialStride(radialStep, view, graph);
-    m_radialStep = radialStride * radialStep;
+    const double radialStep = settings.radialSpacing == Spacing::Custom
+        ? settings.radialStep : automaticRadialStep(view, graph, m_devicePixelRatio);
+    m_radialStride = radialStride(radialStep, view, graph, m_devicePixelRatio);
+    m_radialStep = m_radialStride * radialStep;
+    if (settings.circles || settings.radialLabels)
+        addCircles(radialStep, settings.circles);
+
     const PlotTurn angularStep = settings.angularSpacing == Spacing::Custom ? settings.angularStep
                                                                             : automaticAngularStep(view, graph);
-    m_angularStep = angularStep.multipliedBy(angularStride(angularStep, view, graph));
-    if (settings.circles || settings.radialLabels)
-        addCircles(radialStep, radialStride, settings.circles);
+    const qint64 stride = angularStride(angularStep, view, graph, m_devicePixelRatio);
+    m_angularStep = angularStep.multipliedBy(stride);
     if (settings.rays || settings.angularLabels)
-        addRays();
+        addRays(angularStep, stride);
 }
 
 QPointF PlotPolarGrid::pixelNear(double x, double y) const
@@ -478,9 +590,9 @@ QList<std::pair<double, double>> PlotPolarGrid::viewDirections() const
     return directions;
 }
 
-void PlotPolarGrid::addCircles(double step, double stride, bool withArcs)
+void PlotPolarGrid::addCircles(double step, bool withArcs)
 {
-    const Wide base = product(stride, std::scalbn(step, m_exponent));
+    const Wide base = product(m_radialStride, std::scalbn(step, m_exponent));
     // Steps too small for the numbers of this view have no exact multiples.
     if (!(base.high > 1e-290) || !std::isfinite(base.high))
         return;
@@ -514,24 +626,18 @@ void PlotPolarGrid::addCircles(double step, double stride, bool withArcs)
         circle.radius = index * m_radialStep;
         circle.index = index;
         if (withArcs) {
-            const QSizeF size(2 * radius.high * m_xScale, 2 * radius.high * m_yScale);
-            QRectF bounds(QPointF(), size);
-            bounds.moveCenter(m_referencePixel);
-            if (reference.high == 0 && m_graph.contains(bounds))
-                circle.whole = bounds;
-            else
-                circle.arcs = ArcTracer(frame, radius.high, offset, stepsLeft).trace();
-            if (circle.whole.isEmpty() && circle.arcs.isEmpty())
+            circle.arcs = ArcTracer(frame, radius.high, offset, tolerancePx / m_devicePixelRatio, stepsLeft).trace();
+            if (circle.arcs.isEmpty())
                 continue;
         }
         m_circles.append(std::move(circle));
     }
 }
 
-void PlotPolarGrid::addRays()
+void PlotPolarGrid::addRays(const PlotTurn& step, qint64 stride)
 {
-    const double step = m_angularStep.value;
-    if (!std::isfinite(step) || !(step > 0))
+    const double drawnStep = m_angularStep.value;
+    if (!std::isfinite(drawnStep) || !(drawnStep > 0))
         return;
     // Past this, the numbers of the rays are not exact.
     double last = lastRay(m_angularStep);
@@ -541,7 +647,8 @@ void PlotPolarGrid::addRays()
     const auto addIndices = [&](double from, double to) {
         from = qMax(0.0, from);
         to = qMin(last, to);
-        if (to - from > maxRays + 8)
+        // Some levels have rays that are left out below.
+        if (to - from > 4 * maxRays)
             return;
         for (double index = from; index <= to; ++index)
             indices.append(qint64(index));
@@ -552,27 +659,90 @@ void PlotPolarGrid::addRays()
     } else {
         // The angles in view can reach across the one at 0.
         for (const double turn : {-1, 0, 1}) {
-            addIndices(std::floor((sector.start + turn) / step) - 1,
-                       std::ceil((sector.start + turn + sector.extent) / step) + 1);
+            addIndices(std::floor((sector.start + turn) / drawnStep) - 1,
+                       std::ceil((sector.start + turn + sector.extent) / drawnStep) + 1);
         }
         std::sort(indices.begin(), indices.end());
         indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
     }
 
+    // Rays that matter more come first: those of wider levels, and within a
+    // level, those that divide the space between wider ones most evenly.
+    struct Candidate {
+        qint64 index;
+        qsizetype level;
+        int order;
+    };
+    struct Level {
+        qint64 stride;
+        // The order of the rays from one of the level before to the next.
+        QVector<int> order;
+    };
+    QList<Level> levels;
+    const auto addLevel = [&](qint64 levelStride) {
+        const double before = levels.isEmpty() ? std::ceil(1 / drawnStep) : double(levels.constLast().stride);
+        levels.append({levelStride, evenOrder(int(qBound(1.0, before / double(levelStride), 100.0)))});
+    };
+    for (const qint64 levelStride : rayLevels(step)) {
+        if (levelStride % stride == 0)
+            addLevel(levelStride / stride);
+    }
+    if (levels.isEmpty() || levels.constLast().stride != 1)
+        addLevel(1);
+    QList<Candidate> candidates;
+    candidates.reserve(indices.size());
+    for (const qint64 index : std::as_const(indices)) {
+        qsizetype level = 0;
+        while (index % levels.at(level).stride != 0)
+            ++level;
+        const QVector<int>& order = levels.at(level).order;
+        candidates.append({index, level, order.at((index / levels.at(level).stride) % order.size())});
+    }
+    std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        return a.level != b.level ? a.level < b.level : a.order < b.order;
+    });
+
+    const double distance = lineDistance(m_graph, m_devicePixelRatio);
+    const double needed = neededAngle(m_view, m_graph, distance);
     const double left = m_view.xMin - m_reference.x();
     const double right = m_view.xMax - m_reference.x();
     const double bottom = m_view.yMin - m_reference.y();
     const double top = m_view.yMax - m_reference.y();
-    for (const qint64 index : std::as_const(indices)) {
+    // The angles of the rays so far, in turns.
+    std::set<double> taken;
+    for (const Candidate& candidate : std::as_const(candidates)) {
         Ray ray;
-        ray.index = index;
-        ray.angle = m_angularStep.multipliedBy(index);
+        ray.index = candidate.index;
+        ray.angle = m_angularStep.multipliedBy(candidate.index);
+        const double turns = ray.angle.value;
+        double room = 1;
+        if (!taken.empty()) {
+            const auto next = taken.lower_bound(turns);
+            const double after = next != taken.end() ? *next : *taken.begin() + 1;
+            const double before = next != taken.begin() ? *std::prev(next) : *taken.rbegin() - 1;
+            room = qMin(after - turns, turns - before);
+        }
+        // Up to rounding.
+        const bool whole = room > wholeRayTurns * (1 - 1e-9);
+        const bool tooClose = !whole && room < needed * (1 - 1e-9);
+        if (!tooClose)
+            taken.insert(turns);
+
         std::tie(ray.cosine, ray.sine) = ray.angle.cosSin();
         // Points of the ray, by their distance along it from the point that
         // is closest to the reference point.
         const double aside = differenceOfProducts(m_reference.y(), ray.cosine, m_reference.x(), ray.sine);
         const double origin = -(m_reference.x() * ray.cosine + m_reference.y() * ray.sine);
         const QPointF foot(aside * ray.sine, -aside * ray.cosine);
+        double start = origin;
+        double full = origin;
+        if (!whole) {
+            // Where the ray is far enough from its neighbors on the screen.
+            const double length
+                = distance / (2 * pi * room) * std::hypot(ray.cosine / m_yScale, ray.sine / m_xScale);
+            start += length;
+            full += fullyShown * length;
+        }
         double from = origin;
         double to = infinity;
         const auto keep = [&](double rate, double start, double low, double high) {
@@ -586,9 +756,21 @@ void PlotPolarGrid::addRays()
         };
         if (!keep(ray.cosine, foot.x(), left, right) || !keep(ray.sine, foot.y(), bottom, top))
             continue;
+        from = qMax(from, start);
+        if (tooClose || !(from < to)) {
+            m_hiddenRays.append(ray.index);
+            continue;
+        }
         ray.line = QLineF(pixelNear(foot.x() + from * ray.cosine, foot.y() + from * ray.sine),
                           pixelNear(foot.x() + to * ray.cosine, foot.y() + to * ray.sine));
-        if (std::isfinite(ray.line.length()))
-            m_rays.append(std::move(ray));
+        if (!std::isfinite(ray.line.length()))
+            continue;
+        if (full > from) {
+            const double pixels = std::hypot(m_xScale * ray.cosine, m_yScale * ray.sine);
+            ray.fadeStart = (start - from) * pixels;
+            ray.fadeEnd = (full - from) * pixels;
+        }
+        m_rays.append(std::move(ray));
     }
+    std::sort(m_rays.begin(), m_rays.end(), [](const Ray& a, const Ray& b) { return a.index < b.index; });
 }

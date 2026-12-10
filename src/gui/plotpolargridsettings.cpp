@@ -4,6 +4,9 @@
 #include "gui/plotpolargridsettings.h"
 
 #include "core/anglemode.h"
+#include "core/mathdsl.h"
+#include "core/regexpatterns.h"
+#include "core/unicodechars.h"
 #include "gui/plotparametric.h"
 #include "gui/plotpolar.h"
 #include "gui/plotsampler.h"
@@ -131,6 +134,29 @@ std::pair<double, double> PlotTurn::cosSin() const
     default:
         return {cosine, sine};
     }
+}
+
+std::pair<qint64, qint64> PlotPolarGridSettings::radialStepInPi() const
+{
+    // The text says that π is meant, and the number which part of it. A
+    // decimal that is only close to it, as 3.14159, is no part of π.
+    const QString text = UnicodeChars::normalizePiAliasesToPi(radialStepText.section(MathDsl::CommentSep, 0, 0));
+    if (radialSpacing != Spacing::Custom
+        || (!text.contains(UnicodeChars::Pi) && !text.contains(RegExpPatterns::piAliasFactor()))) {
+        return {0, 1};
+    }
+    constexpr qint64 largestDenominator = 1000;
+    constexpr double largestNumerator = 1000;
+    static const double pi = std::acos(-1.0);
+    for (qint64 denominator = 1; denominator <= largestDenominator; ++denominator) {
+        const double numerator = std::round(radialStep / pi * double(denominator));
+        if (numerator >= 1 && numerator <= largestNumerator
+            && std::abs(numerator * pi / double(denominator) - radialStep)
+                <= 4 * std::numeric_limits<double>::epsilon() * radialStep) {
+            return {qint64(numerator), denominator};
+        }
+    }
+    return {0, 1};
 }
 
 bool PlotPolarGridSettings::validRadialStep(double step)

@@ -543,6 +543,10 @@ private slots:
     void plots_keep_curves_on_every_grid();
     void plots_draw_polar_grids_data();
     void plots_draw_polar_grids();
+    void plots_draw_polar_grids_in_contrast_data();
+    void plots_draw_polar_grids_in_contrast();
+    void plots_lay_out_polar_grids_only_after_changes();
+    void plots_label_polar_grids_in_pi();
     void plots_suspend_polar_grids_on_logarithmic_axes();
     void plots_keep_polar_grids_after_relaunch();
     void plots_restore_polar_grids_safely();
@@ -7489,22 +7493,14 @@ void TestPlotsUi::plots_draw_polar_grids()
         on = shares(image(), 0, 0);
         QVERIFY(on.first > 0.97 && on.second < 0.5);
     }
-    // The lines have the color of a Cartesian grid.
     show(with({}));
     const QImage lines = canvas->grab().toImage();
-    const QColor gridColor = blended(base, text, 38 / 255.0);
-    bool found = false;
-    for (int y = 0; y < lines.height() && !found; ++y) {
-        for (int x = 0; x < lines.width() && !found; ++x)
-            found = colorsMatch(lines.pixelColor(x, y), gridColor, 6);
-    }
-    QVERIFY(found);
     // Labels show and hide on their own too.
     const auto labelTexts = [&](bool angular) {
         QStringList result;
         const PlotPolarGrid grid(canvas->polarGridSettings(), canvas->view(), canvas->graphRect());
         for (const PlotPolarLabels::Label& label :
-             PlotPolarLabels::place(grid, canvas->polarGridSettings(), 'r', QFontMetricsF(canvas->font()))) {
+             PlotPolarLabels::place(grid, canvas->polarGridSettings(), 'r', canvas->font(), canvas)) {
             if (label.angular == angular)
                 result.append(label.text);
         }
@@ -7531,6 +7527,219 @@ void TestPlotsUi::plots_draw_polar_grids()
     };
     grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridNone)));
     QCOMPARE(withoutGraph(canvas->grab().toImage()), withoutGraph(all));
+}
+
+void TestPlotsUi::plots_draw_polar_grids_in_contrast_data()
+{
+    QTest::addColumn<QColor>("base");
+    QTest::addColumn<QColor>("text");
+    const auto row = [](const char* name, const char* base, const char* text) {
+        QTest::newRow(name) << QColor(QLatin1String(base)) << QColor(QLatin1String(text));
+    };
+    row("white", "#ffffff", "#000000");
+    row("light", "#dcdddc", "#1f2328");
+    row("light with little contrast", "#fdf6e3", "#586e75");
+    row("dark", "#383b44", "#abb2bf");
+    row("darker", "#16181c", "#e6e6e6");
+    row("black", "#000000", "#ffffff");
+    row("in color", "#002b36", "#93a1a1");
+}
+
+void TestPlotsUi::plots_draw_polar_grids_in_contrast()
+{
+    QFETCH(QColor, base);
+    QFETCH(QColor, text);
+    MainWindowStateGuard guard;
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    QPalette palette = plots.palette();
+    palette.setColor(QPalette::Base, base);
+    palette.setColor(QPalette::Text, text);
+    plots.setPalette(palette);
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    // The colors in the graph away from the axes, and how many pixels have
+    // each one.
+    const auto colors = [&](const char* polarGrid) {
+        QJsonObject view = plotView(-10, 10, -10, 10);
+        view.insert(QStringLiteral("grid"), QStringLiteral("polar"));
+        view.insert(QStringLiteral("polarGrid"), QJsonDocument::fromJson(polarGrid).object());
+        plots.restoreState({}, view);
+        QImage image(canvas->size() * 2, QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(2);
+        canvas->render(&image);
+        const QRectF graph = canvas->graphRect().adjusted(3, 3, -3, -3);
+        const QPointF origin = plotPixel(canvas, 0, 0);
+        QHash<QRgb, int> counts;
+        for (double y = graph.top(); y < graph.bottom(); y += 0.5) {
+            for (double x = graph.left(); x < graph.right(); x += 0.5) {
+                if (qAbs(x - origin.x()) > 3 && qAbs(y - origin.y()) > 3)
+                    ++counts[image.pixel(qFloor(2 * x), qFloor(2 * y))];
+            }
+        }
+        counts.remove(base.rgb());
+        return counts;
+    };
+    // The lines have one color in most of their pixels, the same for
+    // circles and rays.
+    const auto lineContrast = [&](const char* polarGrid) {
+        const QHash<QRgb, int> counts = colors(polarGrid);
+        const auto most = std::max_element(counts.cbegin(), counts.cend());
+        return colorContrast(QColor(most.key()), base);
+    };
+    const double circles = lineContrast(R"({"rays": false, "radialLabels": false, "angularLabels": false})");
+    const double rays = lineContrast(R"({"circles": false, "radialLabels": false, "angularLabels": false,
+                                         "angularSpacing": "custom", "angularStep": 0.15})");
+    QVERIFY2(circles > 1.5 && circles < 2.2, qPrintable(QString::number(circles)));
+    QVERIFY2(qAbs(rays - circles) < 0.05, qPrintable(QString::number(rays)));
+    // The labels stand out from them, and less than those of the axes.
+    double labels = 1;
+    const QHash<QRgb, int> labelColors = colors(R"({"circles": false, "rays": false})");
+    for (auto it = labelColors.cbegin(); it != labelColors.cend(); ++it)
+        labels = qMax(labels, colorContrast(QColor(it.key()), base));
+    const double ticks = colorContrast(text, base);
+    QVERIFY2(labels >= qMin(4.0, ticks - 0.2) && labels > 1.8 * circles, qPrintable(QString::number(labels)));
+    QVERIFY(labels <= ticks + 0.01);
+    if (ticks > 6)
+        QVERIFY(labels < ticks);
+    // Curves and the axes stand out more than the lines.
+    for (int style = 0; style < 4; ++style)
+        QVERIFY(colorContrast(PlotCanvas::curvePen(style, canvas->palette()).color(), base) > 1.4 * circles);
+    const QImage image = canvas->grab().toImage();
+    const QPointF axis = plotPixel(canvas, 0, 5.3);
+    QVERIFY(colorContrast(image.pixelColor(qFloor(axis.x() * image.devicePixelRatio()),
+                                           qFloor(axis.y() * image.devicePixelRatio())), base) > 1.3 * circles);
+}
+
+void TestPlotsUi::plots_lay_out_polar_grids_only_after_changes()
+{
+    MainWindowStateGuard guard;
+    guard.settings->setRadixCharacter('.');
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.restoreState({}, independentPlotView(-10, 10, -10, 10));
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* grid = plots.findChild<QComboBox*>(QStringLiteral("plotGrid"));
+    QVERIFY(canvas && grid);
+    const auto layout = [&](double ratio = 1) -> const void* {
+        QImage image(canvas->size() * ratio, QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(ratio);
+        canvas->render(&image);
+        return canvas->m_polarGridLayout.get();
+    };
+    QVERIFY(!layout());
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridPolar)));
+    const void* current = layout();
+    QVERIFY(current);
+    // Painting again, also with other curves or colors, reuses it.
+    const auto kept = [&]() { return layout() == current; };
+    QVERIFY(kept());
+    canvas->setCurves({{0, {{-5, 0}, {5, 5}}}}, -1);
+    QVERIFY(kept());
+    QPalette palette = plots.palette();
+    palette.setColor(QPalette::Base, Qt::black);
+    palette.setColor(QPalette::Text, Qt::white);
+    plots.setPalette(palette);
+    QVERIFY(kept());
+    // The new colors show, so nothing old is drawn.
+    QImage dark(canvas->size(), QImage::Format_ARGB32_Premultiplied);
+    canvas->render(&dark);
+    QCOMPARE(dark.pixelColor(canvas->graphRect().center().toPoint() + QPoint(17, 9)).lightness() < 100, true);
+    // Whatever it depends on makes a new one.
+    const auto renewed = [&](double ratio = 1) {
+        const void* next = layout(ratio);
+        const bool changed = next && next != current;
+        current = next;
+        return changed && layout(ratio) == current;
+    };
+    canvas->setRange({-9, 11, -10, 10});
+    QVERIFY(renewed());
+    canvas->setAngleUnit('d');
+    QVERIFY(renewed());
+    PlotPolarGridSettings settings = canvas->polarGridSettings();
+    settings.rays = false;
+    canvas->setPolarGridSettings(settings);
+    QVERIFY(renewed());
+    // Without handling events, since painting on the screen would make more
+    // of them.
+    canvas->resize(canvas->size() + QSize(10, 20));
+    QVERIFY(renewed());
+    QVERIFY(renewed(2));
+    QVERIFY(renewed(1));
+    QFont font = canvas->font();
+    font.setPointSizeF(font.pointSizeF() + 3);
+    canvas->setFont(font);
+    QVERIFY(renewed());
+    guard.settings->setRadixCharacter(',');
+    QVERIFY(renewed());
+    // There is only one, and none without a polar grid.
+    canvas->setScales({PlotScale::Log10, PlotScale::Linear});
+    QVERIFY(!layout());
+    canvas->setScales({});
+    QVERIFY(layout());
+    grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridCartesian)));
+    QVERIFY(!layout());
+}
+
+void TestPlotsUi::plots_label_polar_grids_in_pi()
+{
+    MainWindowStateGuard guard;
+    guard.settings->setRadixCharacter('.');
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    QJsonObject view = plotView(-10, 10, -10, 10);
+    view.insert(QStringLiteral("grid"), QStringLiteral("polar"));
+    plots.restoreState({}, view);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QVERIFY(canvas);
+    const auto type = [&](const QString& text) {
+        withAxesDialog(plots, [&](QDialog* dialog) {
+            dialog->findChild<QComboBox*>(QStringLiteral("plotRadialSpacing"))->setCurrentIndex(1);
+            dialog->findChild<QLineEdit*>(QStringLiteral("plotRadialStep"))->setText(text);
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+    };
+    const auto labels = [](const PlotCanvas* shown) {
+        const PlotPolarGridSettings& settings = shown->polarGridSettings();
+        return PlotPolarLabels::distanceLabels(PlotPolarGrid(settings, shown->view(), shown->graphRect()), settings).mid(0, 3);
+    };
+    const QStringList expected{QStringLiteral("2π/3"), QStringLiteral("4π/3"), QStringLiteral("2π")};
+    type(QStringLiteral("2π/3"));
+    QCOMPARE(labels(canvas), expected);
+    // In every angle unit, since distances are no angles.
+    for (const char unit : {'d', 'g', 't', 'v', 'r'}) {
+        plots.setEvaluator(&evaluator, unit);
+        QCOMPARE(labels(canvas), expected);
+    }
+    // The calculation comes back with a saved view.
+    PlotsWidget restored(nullptr);
+    restored.resize(690, 640);
+    restored.restoreState({}, QJsonDocument::fromJson(QJsonDocument(plots.viewState()).toJson()).object());
+    restored.setEvaluator(&evaluator, 'r');
+    restored.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QCOMPARE(labels(restored.findChild<PlotCanvas*>()), expected);
+    // A decimal stays one, however close it is.
+    type(QStringLiteral("2.0943951023931953"));
+    QCOMPARE(labels(canvas).constFirst(), QStringLiteral("2.09"));
+    // Views saved without the calculation show its number.
+    QJsonObject old = plots.viewState();
+    old.insert(QStringLiteral("polarGrid"), QJsonObject{{QStringLiteral("radialSpacing"), QStringLiteral("custom")},
+                                                        {QStringLiteral("radialStep"), std::acos(-1.0)}});
+    plots.restoreState({}, old);
+    QCOMPARE(labels(canvas), QStringList({QStringLiteral("3.14"), QStringLiteral("6.28"), QStringLiteral("9.42")}));
 }
 
 void TestPlotsUi::plots_suspend_polar_grids_on_logarithmic_axes()

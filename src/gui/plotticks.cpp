@@ -143,18 +143,44 @@ QString decimalLabel(double value, int decimals)
     return withRadixCharacter(label);
 }
 
-QString valueLabel(double value, double step)
+StepLabels::StepLabels(double step, double largest, double accuracy)
 {
-    if (value == 0 || !std::isfinite(value) || !(step > 0))
-        return tickLabel(value, 'g', QLocale::FloatingPointShortest);
-    // A step such as π needs more digits than its size asks for.
-    constexpr int usualDigits = 6;
+    if (!(step > 0) || !std::isfinite(step) || !(largest > 0) || !std::isfinite(largest))
+        return;
     const int stepExponent = decimalExponent(step);
-    const int magnitude = decimalExponent(qAbs(value));
-    const int digits = qBound(usualDigits, magnitude - stepExponent + 2, std::numeric_limits<double>::max_digits10);
-    if (!plainNotation(magnitude, stepExponent))
-        return tickLabel(value, 'g', digits);
-    return decimalLabel(value, qMax(0, digits - 1 - magnitude));
+    const int magnitude = decimalExponent(qMax(step, largest));
+    // All digits, if the step has only a few.
+    constexpr int fewDigits = 6;
+    int digits = 1;
+    while (digits <= fewDigits && qAbs(QString::number(step, 'e', digits - 1).toDouble() - step) > 1e-12 * step)
+        ++digits;
+    m_exact = digits <= fewDigits;
+    m_decimals = m_exact ? digits - 1 - stepExponent : int(std::ceil(-std::log10(2 * accuracy * step)));
+    // A number has no more digits than these.
+    m_decimals = qMin(m_decimals, std::numeric_limits<double>::max_digits10 - 1 - magnitude);
+    if (plainNotation(magnitude, stepExponent))
+        return;
+    // The lengths of the largest label. A power of ten is about as wide as
+    // four digits.
+    constexpr int powerLength = 4;
+    const auto withDecimals = [](int whole, int decimals) { return whole + (decimals > 0 ? decimals + 1 : 0); };
+    m_scientific = withDecimals(1, magnitude + m_decimals) + powerLength
+        < withDecimals(qMax(0, magnitude) + 1, m_decimals);
+}
+
+QString StepLabels::label(double value) const
+{
+    if (value == 0 || !std::isfinite(value))
+        return decimalLabel(0, 0);
+    if (!m_scientific)
+        return decimalLabel(value, qMax(0, m_decimals));
+    // The same number of decimals for all values, and at least one digit.
+    const QString text
+        = QString::number(value, 'e', qBound(0, decimalExponent(qAbs(value)) + m_decimals, 17));
+    const qsizetype exponentAt = text.indexOf(QLatin1Char('e'));
+    QString coefficient = text.left(exponentAt);
+    removeTrailingZeros(coefficient);
+    return powerLabel(withRadixCharacter(coefficient), text.mid(exponentAt + 1).toInt());
 }
 
 int sharedExponent(double minimum, double maximum)

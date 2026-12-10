@@ -6,14 +6,17 @@
 
 #include "gui/plotpolargrid.h"
 
-#include <QFontMetricsF>
+#include <QFont>
 #include <QList>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 
 // The labels of a polar grid: distances from the origin at its circles, and
 // angles in the angle unit at its rays.
+class QPaintDevice;
+
 namespace PlotPolarLabels {
 
 struct Label {
@@ -22,6 +25,8 @@ struct Label {
     // Where its baseline starts, and the rectangle the text covers.
     QPointF origin;
     QRectF rect;
+    // With exponents drawn as raised digits, as in 1.2 × 10⁻⁶.
+    bool scripted = false;
 };
 
 // The label of an angle at a multiple of a step: π/6, 30°, 100 gon or 1/12.
@@ -34,13 +39,17 @@ QString angleLabel(const PlotTurn& angle, const PlotTurn& step, char angleUnit);
 QString angleText(const PlotTurn& angle, char angleUnit);
 QString distanceText(double distance);
 
+// The labels of the circles of a grid, in order: distances, or parts of π
+// where the spacing was typed that way.
+QStringList distanceLabels(const PlotPolarGrid& grid, const PlotPolarGridSettings& settings);
+
 // Places the labels inside the graph, clear of each other and of the
 // rectangles already in use. Distances go along the positive X axis where the
-// view shows it, and angles beside their rays, near the edge of the graph.
-// A label without room is left out. Where there are too many, regular ones
-// remain.
+// view shows it, those of circles that do not cross it along one other line,
+// and angles beside their rays, near the edge of the graph. A label without
+// room is left out. Where there are too many, regular ones remain.
 QList<Label> place(const PlotPolarGrid& grid, const PlotPolarGridSettings& settings, char angleUnit,
-                   const QFontMetricsF& metrics, QList<QRectF> occupied = {});
+                   const QFont& font, const QPaintDevice* device = nullptr, QList<QRectF> occupied = {});
 
 }
 

@@ -36,9 +36,25 @@ double niceStep(double target);
 // radix character of the axes.
 QString decimalLabel(double value, int decimals);
 
-// The label of a value at a multiple of a step, in the notation of a linear
-// axis, with enough digits to tell neighbors apart and no needless zeros.
-QString valueLabel(double value, double step);
+// Labels of values above zero at whole multiples of a step, all in the same
+// notation: plain, or as on a logarithmic axis, as in 1.2 × 10⁻⁶, where that
+// is shorter. They show all digits of a step with few of them, such as
+// 0.125. With other steps, such as 1/3, they have just enough decimals for
+// values within the given share of a step.
+class StepLabels {
+public:
+    StepLabels(double step, double largest, double accuracy = 0.01);
+
+    QString label(double value) const;
+    int decimals() const { return m_decimals; }
+    // Whether the labels show all digits of the step.
+    bool exact() const { return m_exact; }
+
+private:
+    int m_decimals = 0;
+    bool m_exact = false;
+    bool m_scientific = false;
+};
 
 // Ticks of a linear axis, all labeled: steps of 1, 2 or 5 times a power of
 // ten, at least the span divided by count apart.

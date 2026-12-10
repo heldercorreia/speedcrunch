@@ -759,13 +759,20 @@ the custom angle in :guilabel:`Axes…`, show the same angles in the new unit:
 where they are simple ones, and angles in turns as fractions.
 
 Distances are labeled along the positive X axis where the view shows it, and
-along another line from the origin where it does not. Labels that would cover
-each other are left out. Where a ray lies on the X or Y axis of the chart, you
-see the axis instead of the ray.
+along another line from the origin where it does not. Very large and very small
+distances show as powers of ten, such as 2 × 10⁻¹². When you type
+:guilabel:`Radial spacing` as a part of π, such as ``π/2``, the labels show
+parts of π too, in every angle unit: π/2, π, 3π/2. A decimal number, such as
+``3.14159``, keeps decimal labels. Labels that would cover each other, or the
+numbers on the axes, are left out. Where a ray lies on the X or Y axis of the
+chart, you see the axis instead of the ray.
 
 When custom spacing would draw lines too close together, the chart shows only
-some of them, such as every tenth, and more of them as you zoom in. Your
-setting stays as it is. A line always lies at a multiple of it.
+some of them, such as every tenth. Zooming in shows more circles. Rays always
+meet at the origin, so only some of them start there: the others fade in
+farther out, where there is room between them. Very large charts leave more
+room between lines, so that they stay fast. Your setting stays as it is, and a
+line always lies at a multiple of it.
 
 The polar grid needs linear axes. With a logarithmic axis, the chart shows no
 grid and says why, and the polar grid returns when both axes are linear again.

@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/mathdsl.h"
 #include "core/settings.h"
 #include "gui/plotpolargrid.h"
 #include "gui/plotpolargridsettings.h"
 #include "gui/plotpolarlabels.h"
 #include "gui/plotticks.h"
+#include "gui/scriptedtext.h"
 #include "math/hmath.h"
 
 #include <QApplication>
@@ -79,15 +81,6 @@ double distanceToCircle(const Circle& circle, const QPointF& point)
     for (const QPolygonF& arc : circle.arcs) {
         for (qsizetype k = 1; k < arc.size(); ++k)
             nearest = qMin(nearest, distanceToLine(point, arc.at(k - 1), arc.at(k)));
-    }
-    if (!circle.whole.isEmpty()) {
-        const QPointF d = point - circle.whole.center();
-        const double a = circle.whole.width() / 2;
-        const double b = circle.whole.height() / 2;
-        // To first order, which is enough this close to it.
-        const double value = std::hypot(d.x() / a, d.y() / b);
-        const double slope = std::hypot(d.x() / (a * a), d.y() / (b * b)) / value;
-        nearest = qMin(nearest, std::abs(value - 1) / slope);
     }
     return nearest;
 }
@@ -175,9 +168,53 @@ QFontMetricsF metrics()
     return QFontMetricsF(QApplication::font());
 }
 
+double textWidth(const QString& text)
+{
+    return ScriptedText::needsLayout(text) ? ScriptedText::width(text, QApplication::font())
+                                           : metrics().horizontalAdvance(text);
+}
+
+QList<Label> placed(const PlotPolarGrid& grid, const PlotPolarGridSettings& settings = {}, char unit = 'r',
+                    const QList<QRectF>& occupied = {})
+{
+    return PlotPolarLabels::place(grid, settings, unit, QApplication::font(), nullptr, occupied);
+}
+
 QList<Label> labelsOf(const PlotPolarGridSettings& settings, const PlotRange& view, const QRectF& graph, char unit = 'r')
 {
-    return PlotPolarLabels::place(PlotPolarGrid(settings, view, graph), settings, unit, metrics());
+    return placed(PlotPolarGrid(settings, view, graph), settings, unit);
+}
+
+// A distance as the settings hold it after it was typed.
+PlotPolarGridSettings typedRadial(double step, const QString& text)
+{
+    PlotPolarGridSettings settings = customRadial(step);
+    settings.radialStepText = text;
+    return settings;
+}
+
+// How much of its color a ray has at a point on it, and nothing outside of
+// its line.
+double strengthAt(const Ray& ray, const QPointF& point)
+{
+    const QPointF direction = (ray.line.p2() - ray.line.p1()) / ray.line.length();
+    const double along = QPointF::dotProduct(point - ray.line.p1(), direction);
+    return along < -1e-6 || along > ray.line.length() + 1e-6 ? 0 : ray.strengthAt(along);
+}
+
+// How many device pixels the lines of a grid cover.
+double inkOf(const PlotPolarGrid& grid, double devicePixelRatio)
+{
+    double length = 0;
+    for (const Circle& circle : grid.circles()) {
+        for (const QPolygonF& arc : circle.arcs) {
+            for (qsizetype k = 1; k < arc.size(); ++k)
+                length += QLineF(arc.at(k - 1), arc.at(k)).length();
+        }
+    }
+    for (const Ray& ray : grid.rays())
+        length += ray.line.length();
+    return length * devicePixelRatio * devicePixelRatio;
 }
 
 QStringList texts(const QList<Label>& labels, bool angular)
@@ -223,11 +260,22 @@ private slots:
     void automatic_rays_follow_the_view();
     void automatic_rays_stay_the_same_during_small_changes();
     void dense_steps_show_a_part_of_their_lines();
+    void dense_circles_stay_limited_data();
+    void dense_circles_stay_limited();
+    void dense_rays_leave_room_around_the_origin_data();
+    void dense_rays_leave_room_around_the_origin();
+    void dense_rays_stay_where_they_are();
+    void large_charts_stay_fast_to_paint_data();
+    void large_charts_stay_fast_to_paint();
     void dense_steps_show_again_closer_up();
     void custom_steps_stay_the_same_during_navigation();
     void extreme_views_keep_the_grid_limited();
     void invalid_views_show_no_grid();
+    void numbers_have_no_needless_digits_data();
     void numbers_have_no_needless_digits();
+    void numbers_tell_neighbors_apart();
+    void distances_follow_a_step_in_pi_data();
+    void distances_follow_a_step_in_pi();
     void angles_get_labels_of_their_unit_data();
     void angles_get_labels_of_their_unit();
     void small_steps_leave_only_simple_fractions();
@@ -236,6 +284,9 @@ private slots:
     void labels_stay_inside_and_apart();
     void labels_lie_at_their_lines_data() { addViewRows(); }
     void labels_lie_at_their_lines();
+    void labels_have_room_in_any_chart_data();
+    void labels_have_room_in_any_chart();
+    void labels_of_distances_line_up();
     void labels_keep_clear_of_other_text();
     void labels_prefer_the_positive_x_axis();
     void labels_do_not_need_the_lines();
@@ -442,15 +493,7 @@ void TestPlotPolarGrid::circles_follow_their_radius()
             previous = circle.radius;
             QVERIFY(isMultiple(circle.radius, grid.radialStep()));
             QCOMPARE(std::round(circle.radius / grid.radialStep()), circle.index);
-            // Around the origin, with its radius in each direction.
-            if (!circle.whole.isEmpty()) {
-                QVERIFY(graph.contains(circle.whole));
-                const QPointF center = pixel(view, graph, 0, 0);
-                QVERIFY(QLineF(circle.whole.center(), center).length() < 1e-6);
-                QVERIFY(qAbs(circle.whole.right() - pixel(view, graph, circle.radius, 0).x()) < 1e-6);
-                QVERIFY(qAbs(circle.whole.top() - pixel(view, graph, 0, circle.radius).y()) < 1e-6);
-            }
-            QVERIFY(circle.whole.isEmpty() != circle.arcs.isEmpty());
+            QVERIFY(!circle.arcs.isEmpty());
             for (const QPolygonF& arc : circle.arcs) {
                 QVERIFY(arc.size() >= 2);
                 for (qsizetype k = 0; k < arc.size(); ++k) {
@@ -534,7 +577,6 @@ void TestPlotPolarGrid::circles_stay_exact_far_from_the_origin()
         for (const Circle& circle : grid.circles()) {
             // 5e14 is a whole multiple of all these steps.
             const double offset = std::fma(circle.index, grid.radialStep(), -5e14);
-            QVERIFY(circle.whole.isEmpty());
             QCOMPARE(circle.arcs.size(), 1);
             for (const QPointF& point : circle.arcs.first()) {
                 const QPointF units((point.x() - squareGraph.center().x()) / 2, -(point.y() - squareGraph.center().y()) / 2);
@@ -572,8 +614,9 @@ void TestPlotPolarGrid::rays_start_at_the_origin()
             QCOMPARE(std::make_pair(ray.cosine, ray.sine), ray.angle.cosSin());
             QVERIFY2(area.contains(ray.line.p1()) && area.contains(ray.line.p2()), name);
             QVERIFY(ray.line.length() > 0);
-            // Away from the origin, where both ends lie on the half-line.
-            if (originShown)
+            // Away from the origin, where both ends lie on the half-line. Rays
+            // that fade in start farther out.
+            if (originShown && ray.fadeEnd == 0)
                 QVERIFY(QLineF(ray.line.p1(), pixel(view, graph, 0, 0)).length() < 1e-6);
             double previousDistance = -infinity;
             for (const QPointF& end : {ray.line.p1(), ray.line.p2()}) {
@@ -626,7 +669,7 @@ void TestPlotPolarGrid::rays_show_exactly_where_they_cross_the_view()
                 return from < to;
             };
             if (crosses(0.001))
-                QVERIFY2(shown.contains(k), name);
+                QVERIFY2(shown.contains(k) || grid.hiddenRays().contains(k), name);
             else if (!crosses(-0.001))
                 QVERIFY2(!shown.contains(k), name);
         }
@@ -672,7 +715,7 @@ void TestPlotPolarGrid::rays_take_steps_within_one_turn_data()
     QTest::newRow("100 degrees") << HNumber(100) << 'd' << QList<double>{0, 100, 200, 300};
     QTest::newRow("a full turn") << HNumber(360) << 'd' << QList<double>{0};
     QTest::newRow("a full turn in radians") << HNumber(2) * HMath::pi() << 'r' << QList<double>{0};
-    QTest::newRow("just under a turn") << HNumber(359) << 'd' << QList<double>{0, 359};
+    QTest::newRow("just under a turn") << HNumber(350) << 'd' << QList<double>{0, 350};
     QTest::newRow("half a turn") << HNumber(1) / HNumber(2) << 't' << QList<double>{0, 180};
     QTest::newRow("50 gradians") << HNumber(50) << 'g' << QList<double>{0, 45, 90, 135, 180, 225, 270, 315};
     QTest::newRow("a third of a turn") << HNumber(1) / HNumber(3) << 'v' << QList<double>{0, 120, 240};
@@ -820,6 +863,7 @@ void TestPlotPolarGrid::dense_steps_show_a_part_of_their_lines()
         const double stride = grid.radialStep() / step;
         QVERIFY(qAbs(stride - std::round(stride)) <= 1e-12 * stride);
         QVERIFY(grid.radialStep() * 20 >= PlotPolarGrid::minimumLinePx * 0.999);
+        QCOMPARE(grid.radialStep(), grid.radialStride() * step);
         for (const Circle& circle : grid.circles())
             QVERIFY(isMultiple(circle.radius, step));
     }
@@ -828,16 +872,255 @@ void TestPlotPolarGrid::dense_steps_show_a_part_of_their_lines()
         const PlotPolarGrid grid(customAngular(step), view, squareGraph);
         QVERIFY(grid.rays().size() >= 40 && grid.rays().size() <= PlotPolarGrid::maxRays);
         const double stride = grid.angularStep().value / step.value;
-        QVERIFY(stride > 1 && qAbs(stride - std::round(stride)) <= 1e-9 * stride);
+        QVERIFY(qAbs(stride - std::round(stride)) <= 1e-9 * stride);
         QCOMPARE(grid.rays().first().angle.value, 0.0);
     }
-    // Rays that divide a turn evenly still do with some of them left out.
-    QCOMPARE(PlotPolarGrid(customAngular(PlotTurn::fraction(1, 36000)), view, squareGraph).angularStep().denominator, 72);
     // Others keep their own angles instead of even ones.
     const PlotTurn odd = PlotTurn::fraction(7, 3600);
     const PlotPolarGrid grid(customAngular(odd), view, squareGraph);
     for (const Ray& ray : grid.rays())
         QCOMPARE(3600 * ray.angle.numerator % (7 * ray.angle.denominator), 0);
+}
+
+void TestPlotPolarGrid::dense_circles_stay_limited_data()
+{
+    QTest::addColumn<double>("step");
+    for (const double step : {1.0, 0.1, 0.001, 1e-10, 1e-20})
+        QTest::addRow("%g", step) << step;
+}
+
+void TestPlotPolarGrid::dense_circles_stay_limited()
+{
+    QFETCH(double, step);
+    const PlotPolarGridSettings settings = customRadial(step);
+    for (const auto& [name, view, graph] : views()) {
+        if (view.width() > 1000 || view.width() < 0.1)
+            continue;
+        for (const double ratio : {1.0, 2.0}) {
+            const PlotPolarGrid grid(settings, view, graph, ratio);
+            QVERIFY2(grid.circles().size() <= 160, name);
+            qsizetype points = 0;
+            for (const Circle& circle : grid.circles()) {
+                QVERIFY(isMultiple(circle.radius, step));
+                for (const QPolygonF& arc : circle.arcs)
+                    points += arc.size();
+            }
+            QVERIFY2(points < 20'000, name);
+            // Regular ones, with none missing between two that show.
+            for (qsizetype k = 1; k < grid.circles().size(); ++k)
+                QCOMPARE(grid.circles().at(k).index, grid.circles().at(k - 1).index + 1);
+        }
+    }
+    QCOMPARE(settings.radialStep, step);
+}
+
+void TestPlotPolarGrid::dense_rays_leave_room_around_the_origin_data()
+{
+    QTest::addColumn<HNumber>("degrees");
+    QTest::addColumn<int>("view");
+    const QVector<std::pair<const char*, HNumber>> steps{
+        {"90", HNumber(90)}, {"45", HNumber(45)}, {"30", HNumber(30)}, {"15", HNumber(15)}, {"5", HNumber(5)},
+        {"1", HNumber(1)}, {"0.1", HNumber("0.1")}, {"1e-10", HNumber("1e-10")}, {"7", HNumber(7)}, {"0.9", HNumber("0.9")}};
+    const QVector<const char*> names{"centered", "off-center", "outside", "stretched"};
+    for (const auto& [name, degrees] : steps) {
+        for (int k = 0; k < names.size(); ++k)
+            QTest::addRow("%s degrees, %s", name, names.at(k)) << degrees << k;
+    }
+}
+
+void TestPlotPolarGrid::dense_rays_leave_room_around_the_origin()
+{
+    QFETCH(HNumber, degrees);
+    QFETCH(int, view);
+    const PlotTurn step = PlotTurn::fromAngle(degrees, 'd');
+    const PlotPolarGridSettings settings = customAngular(step);
+    const QRectF graph(50, 10, 700, 560);
+    const QVector<PlotRange> ranges{{-12.5, 12.5, -10, 10}, {-3, 22, -4, 16}, {6, 31, -4, 16}, {-10, 10, -2, 2}};
+    const PlotRange& range = ranges.at(view);
+    const PlotPolarGrid grid(settings, range, graph);
+    QVERIFY(!grid.rays().isEmpty());
+    QVERIFY(settings.angularStep == step);
+    const QPointF origin = pixel(range, graph, 0, 0);
+    const bool originShown = graph.contains(origin);
+
+    for (const Ray& ray : grid.rays()) {
+        // At a multiple of the step, in its exact direction.
+        const double multiple = ray.angle.value / step.value;
+        QVERIFY(qAbs(multiple - std::round(multiple)) <= 1e-9 * qMax(1.0, multiple));
+        const QPointF end = pointAt(range, graph, ray.line.p2());
+        const double distance = std::hypot(end.x(), end.y());
+        QVERIFY(qAbs(end.x() / distance - std::cos(2 * pi * ray.angle.value)) < 1e-9);
+        QVERIFY(qAbs(end.y() / distance - std::sin(2 * pi * ray.angle.value)) < 1e-9);
+        // It starts at the origin, or with no color where it fades in.
+        if (ray.fadeEnd > 0) {
+            QVERIFY(ray.fadeStart <= 1e-9 && ray.fadeEnd > ray.fadeStart);
+            QCOMPARE(ray.strengthAt(ray.fadeStart), 0.0);
+            QCOMPARE(ray.strengthAt(ray.fadeEnd), 1.0);
+        } else if (originShown) {
+            QVERIFY(QLineF(ray.line.p1(), origin).length() < 1e-6);
+        }
+    }
+    // Wide steps are all there, whole.
+    const bool wide = step.value >= 1.0 / 24 - 1e-12;
+    if (wide) {
+        QCOMPARE(grid.angularStep().value, step.value);
+        for (const Ray& ray : grid.rays())
+            QCOMPARE(ray.fadeEnd, 0.0);
+        QVERIFY(grid.hiddenRays().isEmpty());
+    }
+    // So are some of the others, so that there is no hole at the origin.
+    if (originShown) {
+        const auto whole = std::count_if(grid.rays().cbegin(), grid.rays().cend(),
+                                         [](const Ray& ray) { return ray.fadeEnd == 0; });
+        QVERIFY(whole >= qMin<qsizetype>(qsizetype(1 / step.value), 8) && whole <= 24);
+    }
+
+    // Along curves around the origin that are circles in the plot: rays that
+    // fade in keep their distance from others, and more of them show little
+    // by little.
+    const double xScale = graph.width() / range.width();
+    const double yScale = graph.height() / range.height();
+    double previous = -1;
+    for (double radius = 0.2; radius < 40; radius *= 1.02) {
+        const auto onRay = [&](const Ray& ray) {
+            return origin + QPointF(radius * ray.cosine * xScale, -radius * ray.sine * yScale);
+        };
+        double total = 0;
+        const Ray* last = nullptr;
+        for (const Ray& ray : grid.rays()) {
+            const QPointF point = onRay(ray);
+            const double strength = graph.contains(point) ? strengthAt(ray, point) : 0;
+            if (strength <= 0)
+                continue;
+            total += strength;
+            if (last && (ray.fadeEnd > 0 || last->fadeEnd > 0) && ray.angle.value - last->angle.value < 0.1) {
+                // Across the rays.
+                const QPointF direction = (ray.line.p2() - ray.line.p1()) / ray.line.length();
+                const QPointF between = point - onRay(*last);
+                const double across = qAbs(direction.x() * between.y() - direction.y() * between.x());
+                QVERIFY2(across > 0.6 * PlotPolarGrid::minimumLinePx, qPrintable(QString::number(across)));
+            }
+            last = &ray;
+        }
+        const QPointF xReach(radius * xScale, 0);
+        const QPointF yReach(0, radius * yScale);
+        // Past the sides of the view, rays leave it for another reason.
+        if (!graph.contains(origin + xReach) || !graph.contains(origin - xReach) || !graph.contains(origin + yReach)
+            || !graph.contains(origin - yReach)) {
+            continue;
+        }
+        // No ring where many rays start at once.
+        if (previous > 0)
+            QVERIFY2(total < 1.2 * previous && total >= previous - 1e-9,
+                     qPrintable(QStringLiteral("%1: %2 after %3").arg(radius).arg(total).arg(previous)));
+        previous = total;
+        // Lines one pixel wide cover little of it, so there is no disc.
+        const double around = 2 * pi * radius * qMin(xScale, yScale);
+        if (around > 150)
+            QVERIFY(total / around < 0.25);
+    }
+}
+
+void TestPlotPolarGrid::dense_rays_stay_where_they_are()
+{
+    const PlotPolarGridSettings settings = customAngular(PlotTurn::fraction(1, 3'600'000'000'000));
+    // Where each ray starts to show, by its angle, from the origin.
+    const auto starts = [&](const PlotRange& view, const QRectF& graph) {
+        QHash<double, double> result;
+        const QPointF origin = pixel(view, graph, 0, 0);
+        const PlotPolarGrid grid(settings, view, graph);
+        for (const Ray& ray : grid.rays())
+            result.insert(ray.angle.value, QLineF(origin, ray.line.p1()).length() + ray.fadeStart);
+        return result;
+    };
+    const QRectF graph(50, 10, 700, 560);
+    const auto before = starts({-12.5, 12.5, -10, 10}, graph);
+    QVERIFY(before.size() > 60);
+    // How many rays are the same as before, or -1 if one moved.
+    const auto same = [&](const QHash<double, double>& after) {
+        int common = 0;
+        for (auto it = after.cbegin(); it != after.cend(); ++it) {
+            if (!before.contains(it.key()))
+                continue;
+            ++common;
+            if (qAbs(before.value(it.key()) - it.value()) > 1e-6)
+                return -1;
+        }
+        return common;
+    };
+    // Zooming around the origin changes nothing, at any scale.
+    for (const double zoom : {1e-9, 0.5, 0.99, 1.01, 3.0, 1e6}) {
+        const auto after = starts({-12.5 * zoom, 12.5 * zoom, -10 * zoom, 10 * zoom}, graph);
+        QCOMPARE(after.size(), before.size());
+        QCOMPARE(same(after), int(before.size()));
+    }
+    // Panning only brings rays into view or out of it.
+    for (const double shift : {0.01, 0.1, 1.0, 3.0})
+        QVERIFY(same(starts({-12.5 + shift, 12.5 + shift, -10 + shift, 10 + shift}, graph)) > 40);
+    // A larger chart has more room, and keeps all rays it had.
+    const auto larger = starts({-17.86, 17.86, -14.29, 14.29}, QRectF(50, 10, 1000, 800));
+    QVERIFY(larger.size() > before.size());
+    for (auto it = before.cbegin(); it != before.cend(); ++it)
+        QVERIFY(larger.contains(it.key()));
+    // The distance between lines changes in steps, so that a few pixels more
+    // or less change nothing most of the time.
+    int changes = 0;
+    double previous = 0;
+    for (double width = 300; width < 4000; width += 5) {
+        const double distance = PlotPolarGrid::lineDistance(QRectF(0, 0, width, width * 0.6), 2);
+        QVERIFY(distance >= previous && distance >= PlotPolarGrid::minimumLinePx);
+        changes += previous > 0 && distance != previous;
+        previous = distance;
+    }
+    QVERIFY(changes > 2 && changes < 10);
+    // Panning keeps circles too, and zooming changes them once or twice.
+    const auto radialChanges = [](const std::function<PlotRange(double)>& path) {
+        int count = 0;
+        double step = 0;
+        for (int k = 0; k <= 400; ++k) {
+            const double next = PlotPolarGrid(customRadial(1e-6), path(k / 400.0), squareGraph).radialStep();
+            count += step > 0 && next != step;
+            step = next;
+        }
+        return count;
+    };
+    QCOMPARE(radialChanges([](double t) { return PlotRange{-10 + t, 10 + t, -10 + t, 10 + t}; }), 0);
+    QVERIFY(radialChanges([](double t) { return PlotRange{-10 - 10 * t, 10 + 10 * t, -10 - 10 * t, 10 + 10 * t}; }) <= 2);
+}
+
+void TestPlotPolarGrid::large_charts_stay_fast_to_paint_data()
+{
+    QTest::addColumn<QSizeF>("size");
+    QTest::addColumn<double>("devicePixelRatio");
+    for (const QSizeF& size : {QSizeF(600, 700), QSizeF(1200, 900), QSizeF(1920, 1080), QSizeF(3800, 2100)}) {
+        for (const double ratio : {1.0, 2.0})
+            QTest::addRow("%gx%g@%g", size.width(), size.height(), ratio) << size << ratio;
+    }
+}
+
+void TestPlotPolarGrid::large_charts_stay_fast_to_paint()
+{
+    QFETCH(QSizeF, size);
+    QFETCH(double, devicePixelRatio);
+    // The time to paint grows with the device pixels that lines cover, and
+    // that has a limit that does not depend on the size of the chart.
+    const QRectF graph(QPointF(40, 5), size);
+    const double aspect = size.width() / size.height();
+    PlotPolarGridSettings dense = customRadial(1e-20);
+    dense.angularSpacing = Spacing::Custom;
+    dense.angularStep = PlotTurn::fraction(1, 3'600'000'000'000);
+    for (const PlotRange& view : {PlotRange{-10 * aspect, 10 * aspect, -10, 10}, PlotRange{-1, 20 * aspect - 1, -1, 19},
+                                  PlotRange{30, 30 + 20 * aspect, 5, 25}, PlotRange{1e6, 1e6 + 20 * aspect, 7e5, 7e5 + 20},
+                                  PlotRange{-10, 10, -0.1, 0.1}}) {
+        const PlotPolarGrid grid(dense, view, graph, devicePixelRatio);
+        const double ink = inkOf(grid, devicePixelRatio);
+        QVERIFY2(ink < 1'100'000, qPrintable(QString::number(ink)));
+        QVERIFY(grid.circles().size() <= PlotPolarGrid::maxCircles && grid.rays().size() <= PlotPolarGrid::maxRays);
+        QVERIFY(grid.circles().size() + grid.rays().size() >= 10);
+        // Automatic spacing takes less.
+        const double automatic = inkOf(PlotPolarGrid({}, view, graph, devicePixelRatio), devicePixelRatio);
+        QVERIFY2(automatic < 700'000, qPrintable(QString::number(automatic)));
+    }
 }
 
 void TestPlotPolarGrid::dense_steps_show_again_closer_up()
@@ -847,7 +1130,9 @@ void TestPlotPolarGrid::dense_steps_show_again_closer_up()
     QCOMPARE(PlotPolarGrid(settings, {-0.01, 0.01, -0.01, 0.01}, squareGraph).radialStep(), 0.001);
     const PlotPolarGridSettings rays = customAngular(PlotTurn::fraction(1, 3600));
     QVERIFY(PlotPolarGrid(rays, {-10, 10, -10, 10}, squareGraph).angularStep().value > 1.0 / 3600);
-    QVERIFY(PlotPolarGrid(rays, {1000, 1010, 1000, 1010}, squareGraph).angularStep() == PlotTurn::fraction(1, 3600));
+    const PlotPolarGrid closeUp(rays, {1000, 1010, 1000, 1010}, squareGraph);
+    QVERIFY(closeUp.angularStep() == PlotTurn::fraction(1, 3600));
+    QVERIFY(closeUp.hiddenRays().isEmpty());
 }
 
 void TestPlotPolarGrid::custom_steps_stay_the_same_during_navigation()
@@ -915,7 +1200,6 @@ void TestPlotPolarGrid::extreme_views_keep_the_grid_limited()
         qsizetype points = 0;
         for (const Circle& circle : grid.circles()) {
             QVERIFY(std::isfinite(circle.radius) && circle.radius > 0);
-            QVERIFY(circle.whole.isEmpty() || graph.contains(circle.whole));
             for (const QPolygonF& arc : circle.arcs) {
                 points += arc.size();
                 for (const QPointF& point : arc)
@@ -925,7 +1209,7 @@ void TestPlotPolarGrid::extreme_views_keep_the_grid_limited()
         QVERIFY(points < 200'000);
         for (const Ray& ray : grid.rays())
             QVERIFY(area.contains(ray.line.p1()) && area.contains(ray.line.p2()));
-        const QList<Label> labels = PlotPolarLabels::place(grid, settings, "rdgtv"[random.bounded(5)], metrics());
+        const QList<Label> labels = placed(grid, settings, "rdgtv"[random.bounded(5)]);
         QVERIFY(labels.size() <= PlotPolarGrid::maxCircles + PlotPolarGrid::maxRays + 16);
         for (const Label& label : labels)
             QVERIFY(graph.contains(label.rect));
@@ -938,7 +1222,7 @@ void TestPlotPolarGrid::invalid_views_show_no_grid()
     for (const QRectF& graph : {QRectF(), QRectF(0, 0, -5, 10), QRectF(0, 0, 10, 0)}) {
         const PlotPolarGrid grid({}, view, graph);
         QVERIFY(grid.circles().isEmpty() && grid.rays().isEmpty());
-        QVERIFY(PlotPolarLabels::place(grid, {}, 'r', metrics()).isEmpty());
+        QVERIFY(placed(grid).isEmpty());
     }
     for (const PlotRange& bad : {PlotRange{0, 0, 0, 0}, PlotRange{10, -10, -10, 10}, PlotRange{undefined, 1, 0, 1},
                                  PlotRange{-infinity, infinity, 0, 1}}) {
@@ -953,33 +1237,151 @@ void TestPlotPolarGrid::invalid_views_show_no_grid()
     }
 }
 
+void TestPlotPolarGrid::numbers_have_no_needless_digits_data()
+{
+    QTest::addColumn<double>("step");
+    QTest::addColumn<QList<double>>("values");
+    QTest::addColumn<QStringList>("expected");
+    // Narrow spaces lie around the sign of the power.
+    const auto row = [](const char* name, double step, const QList<double>& values, const char* expected) {
+        QTest::newRow(name) << step << values
+                            << QString::fromUtf8(expected).replace(QStringLiteral(" × "), QStringLiteral("\u202f×\u202f"))
+                                   .split(QLatin1Char('|'));
+    };
+    row("whole numbers", 20, {20, 40, 100}, "20|40|100");
+    row("halves", 0.5, {0.5, 1, 1.5}, "0.5|1|1.5");
+    row("not exact as a double", 0.1, {0.1, 3 * 0.1, 7 * 0.1}, "0.1|0.3|0.7");
+    row("all digits of a step with few", 0.125, {0.125, 0.25, 1.125}, "0.125|0.25|1.125");
+    row("six digits", 123.456, {123.456, 246.912, 1234.56}, "123.456|246.912|1234.56");
+    row("no more than needed", 1.0 / 3, {1.0 / 3, 2.0 / 3, 1, 4.0 / 3}, "0.333|0.667|1|1.333");
+    row("an irrational step", std::sqrt(2.0), {std::sqrt(2.0), 2 * std::sqrt(2.0)}, "1.41|2.83");
+    row("pi as a number", pi, {pi, 2 * pi, 10 * pi}, "3.14|6.28|31.42");
+    // Far from the origin, with small steps, neighbors need all digits.
+    row("far from the origin", 1, {1220, 1221, 1235}, "1220|1221|1235");
+    row("very far from the origin", 5, {1118033988750.0, 1118033988755.0}, "1118033988750|1118033988755");
+    row("small steps", 1e-7, {2.7730849, 2.773085, 2.7730851}, "2.7730849|2.773085|2.7730851");
+    row("large with decimals", 0.5, {123456789.5, 123456790}, "123456789.5|123456790");
+    // Powers of ten where they are shorter, as on a logarithmic axis.
+    row("tiny", 2e-12, {2e-12, 4e-12, 1e-11, 1.2e-11}, "2 × 10⁻¹²|4 × 10⁻¹²|10⁻¹¹|1.2 × 10⁻¹¹");
+    row("millionths", 2e-7, {1.2e-6, 1.4e-6}, "1.2 × 10⁻⁶|1.4 × 10⁻⁶");
+    row("huge", 2e11, {2e11, 1e12, 1.2e12}, "2 × 10¹¹|10¹²|1.2 × 10¹²");
+    row("largest", 5e306, {5e306, 1e307}, "5 × 10³⁰⁶|10³⁰⁷");
+    row("ten million", 5e6, {5e6, 1e7, 1.5e7}, "5 × 10⁶|10⁷|1.5 × 10⁷");
+    // As on a linear axis, plain up to there.
+    row("a million", 2e5, {2e5, 1.2e6}, "200000|1200000");
+    row("a millionth", 1e-6, {1e-6, 3e-6}, "0.000001|0.000003");
+}
+
 void TestPlotPolarGrid::numbers_have_no_needless_digits()
 {
-    QCOMPARE(PlotTicks::valueLabel(1, 0.5), QStringLiteral("1"));
-    QCOMPARE(PlotTicks::valueLabel(1.5, 0.5), QStringLiteral("1.5"));
-    QCOMPARE(PlotTicks::valueLabel(3 * 0.1, 0.1), QStringLiteral("0.3"));
-    QCOMPARE(PlotTicks::valueLabel(100, 20), QStringLiteral("100"));
-    QCOMPARE(PlotTicks::valueLabel(pi, pi), QStringLiteral("3.14159"));
-    QCOMPARE(PlotTicks::valueLabel(1.0 / 3, 1.0 / 3), QStringLiteral("0.333333"));
-    QCOMPARE(PlotTicks::valueLabel(1118033988750.0, 5), QStringLiteral("1118033988750"));
-    QCOMPARE(PlotTicks::valueLabel(1234.5675, 0.0025), QStringLiteral("1234.5675"));
-    // Small and large numbers in scientific notation, as on the axes.
-    QCOMPARE(PlotTicks::valueLabel(2e-12, 1e-12), QStringLiteral("2e-12"));
-    QCOMPARE(PlotTicks::valueLabel(5e11, 5e11), QStringLiteral("5e+11"));
-    QCOMPARE(PlotTicks::valueLabel(1.5e-300, 5e-301), QStringLiteral("1.5e-300"));
-    // No zero has a sign.
-    QCOMPARE(PlotTicks::valueLabel(-0.0, 1), QStringLiteral("0"));
+    QFETCH(double, step);
+    QFETCH(QList<double>, values);
+    QFETCH(QStringList, expected);
+    const PlotTicks::StepLabels labels(step, values.constLast());
+    QStringList result;
+    for (const double value : std::as_const(values))
+        result.append(labels.label(value));
+    QCOMPARE(result, expected);
+    QCOMPARE(labels.label(0), QStringLiteral("0"));
+    QCOMPARE(labels.label(-0.0), QStringLiteral("0"));
+}
+
+void TestPlotPolarGrid::numbers_tell_neighbors_apart()
+{
     QCOMPARE(PlotTicks::decimalLabel(-0.001, 2), QStringLiteral("0"));
-    // Neighbors stay apart.
-    for (const double step : {1e-9, 0.00002, 0.5, pi, 2000.0, 1e15}) {
-        QString previous;
-        for (int k = 1; k < 200; ++k) {
-            const QString label = PlotTicks::valueLabel((1000 + k) * step, step);
-            QVERIFY2(label != previous, qPrintable(label));
-            QVERIFY(qAbs(label.toDouble() - (1000 + k) * step) < 0.1 * step);
-            previous = label;
+    // The value that a label shows, with its power of ten after an e.
+    const auto valueOf = [](const QString& label) {
+        const qsizetype power = label.indexOf(QStringLiteral("10"));
+        qsizetype exponent = 0;
+        while (exponent < label.size() && !MathDsl::isSuperscriptPowerChar(label.at(exponent)))
+            ++exponent;
+        if (exponent == label.size())
+            return label.toDouble();
+        QString digits;
+        for (const QChar c : label.mid(exponent))
+            digits += c == MathDsl::PowNeg ? QLatin1Char('-') : MathDsl::superscriptDigitToAscii(c);
+        QString coefficient = label.left(qMax<qsizetype>(power, exponent - 2));
+        coefficient.remove(QChar(0x202F)).remove(QChar(0x00D7));
+        return (coefficient.isEmpty() ? 1 : coefficient.toDouble()) * std::pow(10.0, digits.toInt());
+    };
+    for (const double step : {1e-280, 1e-20, 1e-9, 0.00002, 0.07, 1.0 / 3, 0.5, pi, 246.912, 2000.0, 1e15, 1e290}) {
+        for (const double first : {1.0, 1000.0, 1e6, 1e9}) {
+            const PlotTicks::StepLabels labels(step, (first + 60) * step);
+            QSet<QString> seen;
+            for (int k = 0; k <= 60; ++k) {
+                const double value = (first + k) * step;
+                const QString label = labels.label(value);
+                // Each one once, close to its value, without needless zeros.
+                QVERIFY2(!seen.contains(label), qPrintable(label));
+                seen.insert(label);
+                QVERIFY2(qAbs(valueOf(label) - value) <= 0.011 * step + 1e-14 * value, qPrintable(label));
+                QVERIFY(!label.startsWith(QLatin1Char('-')) && label != QLatin1String("0"));
+                QVERIFY(!label.contains(QLatin1Char('.')) || !label.endsWith(QLatin1Char('0')));
+                QVERIFY2(label.size() <= 24, qPrintable(label));
+            }
         }
     }
+}
+
+void TestPlotPolarGrid::distances_follow_a_step_in_pi_data()
+{
+    QTest::addColumn<double>("step");
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<double>("size");
+    QTest::addColumn<QStringList>("expected");
+    const auto row = [](const char* name, double step, const char* text, double size, const char* expected) {
+        QTest::newRow(name) << step << QString::fromUtf8(text) << size
+                            << QString::fromUtf8(expected).split(QLatin1Char(' '));
+    };
+    row("pi", pi, "π", 17, "π 2π 3π 4π 5π");
+    row("pi/2", pi / 2, "π/2", 8, "π/2 π 3π/2 2π 5π/2");
+    row("2 pi/3", 2 * pi / 3, "2π/3", 10, "2π/3 4π/3 2π 8π/3 10π/3");
+    row("written as pi", pi, "pi", 17, "π 2π 3π 4π 5π");
+    row("with a factor", 2 * pi, "2pi", 30, "2π 4π 6π 8π 10π");
+    row("a calculation", pi / 4, "π*(1/2)^2", 4, "π/4 π/2 3π/4 π 5π/4");
+    row("with a comment", pi, "π ? one half turn", 17, "π 2π 3π 4π 5π");
+    // Some of the circles of a dense step, still multiples of it.
+    row("pi/100", pi / 100, "π/100", 10, "π/5 2π/5 3π/5 4π/5 π");
+    row("pi/1000", pi / 1000, "π/1000", 1, "π/50 π/25 3π/50 2π/25 π/10");
+    // No part of π, or none that reads well.
+    row("a decimal close to pi", 3.14159265358979, "3.14159265358979", 17, "3.14 6.28 9.42 12.57 15.71");
+    row("as close as a double", pi, "3.141592653589793", 17, "3.14 6.28 9.42 12.57 15.71");
+    row("pi in a comment", pi, "3.141592653589793 ? about π", 17, "3.14 6.28 9.42 12.57 15.71");
+    row("close, with pi in it", pi + 1e-9, "π + 0.000000001", 17, "3.14 6.28 9.42 12.57 15.71");
+    row("not a part of pi", std::sqrt(pi), "sqrt(π)", 9, "1.77 3.54 5.32 7.09 8.86");
+    row("a name with pi in it", 2, "pitch", 10, "2 4 6 8 10");
+    row("a long fraction", pi / 997, "π/997", 0.02, "0.00315 0.0063 0.00945 0.0126 0.01576");
+}
+
+void TestPlotPolarGrid::distances_follow_a_step_in_pi()
+{
+    QFETCH(double, step);
+    QFETCH(QString, text);
+    QFETCH(double, size);
+    QFETCH(QStringList, expected);
+    const PlotPolarGridSettings typed = typedRadial(step, text);
+    // Also after a restart.
+    const PlotPolarGridSettings saved
+        = PlotPolarGridSettings::fromJson(QJsonDocument::fromJson(QJsonDocument(typed.toJson()).toJson()).object());
+    for (const PlotPolarGridSettings& settings : {typed, saved}) {
+        const PlotPolarGrid grid(settings, {-size, size, -size, size}, squareGraph);
+        const QStringList labels = PlotPolarLabels::distanceLabels(grid, settings);
+        QCOMPARE(labels.mid(0, 5), expected);
+        // Distances are no angles, so the angle unit does not matter.
+        for (const char unit : {'r', 'd', 'g', 't', 'v'}) {
+            const QStringList inUnit = texts(placed(grid, settings, unit), false);
+            QVERIFY(!inUnit.isEmpty());
+            for (const QString& label : inUnit)
+                QVERIFY(labels.contains(label));
+        }
+    }
+    // Automatic spacing has nothing to do with the text.
+    PlotPolarGridSettings automatic = typed;
+    automatic.radialSpacing = Spacing::Automatic;
+    QCOMPARE(automatic.radialStepInPi(), (std::pair<qint64, qint64>(0, 1)));
+    const PlotPolarGrid grid(automatic, {-10, 10, -10, 10}, squareGraph);
+    QCOMPARE(PlotPolarLabels::distanceLabels(grid, automatic).mid(0, 3),
+             QStringList({QStringLiteral("2"), QStringLiteral("4"), QStringLiteral("6")}));
 }
 
 void TestPlotPolarGrid::angles_get_labels_of_their_unit_data()
@@ -1043,8 +1445,8 @@ void TestPlotPolarGrid::small_steps_leave_only_simple_fractions()
     };
     QCOMPARE(label(600, 'r'), QStringLiteral("π/6"));
     QCOMPARE(label(1800, 'r'), QStringLiteral("π/2"));
-    QCOMPARE(label(700, 'r'), QStringLiteral("0.61087"));
-    QCOMPARE(label(701, 'r'), QStringLiteral("0.61174"));
+    QCOMPARE(label(700, 'r'), QStringLiteral("0.6109"));
+    QCOMPARE(label(701, 'r'), QStringLiteral("0.6117"));
     QCOMPARE(label(600, 't'), QStringLiteral("1/12"));
     QCOMPARE(label(700, 't'), QStringLiteral("0.09722"));
     QCOMPARE(label(701, 'd'), QStringLiteral("35.05°"));
@@ -1105,7 +1507,7 @@ void TestPlotPolarGrid::labels_stay_inside_and_apart()
                              && !(label.rect.top() < origin.y() - 0.01 && label.rect.bottom() > origin.y() + 0.01),
                          qPrintable(QLatin1String(name) + QLatin1Char(' ') + label.text));
                 // The rectangle holds the text.
-                QVERIFY(qAbs(label.rect.width() - metrics().horizontalAdvance(label.text)) < 0.01);
+                QVERIFY(qAbs(label.rect.width() - textWidth(label.text)) < 0.01);
             }
         }
     }
@@ -1115,35 +1517,131 @@ void TestPlotPolarGrid::labels_lie_at_their_lines()
 {
     QFETCH(int, index);
     const auto& [name, view, graph] = views().at(index);
-    const PlotPolarGrid grid({}, view, graph);
-    const QList<Label> labels = PlotPolarLabels::place(grid, {}, 'd', metrics());
-    for (const Label& label : labels) {
-        if (label.angular) {
-            const auto ray = std::find_if(grid.rays().cbegin(), grid.rays().cend(), [&](const Ray& candidate) {
-                return PlotPolarLabels::angleLabel(candidate.angle, grid.angularStep(), 'd') == label.text;
-            });
-            QVERIFY(ray != grid.rays().cend());
-            // Beside its ray.
-            const double reach = std::hypot(label.rect.width(), label.rect.height()) / 2 + 12;
-            QVERIFY2(distanceToLine(label.rect.center(), ray->line.p1(), ray->line.p2()) < reach, name);
-        } else {
-            const auto circle = std::find_if(grid.circles().cbegin(), grid.circles().cend(), [&](const Circle& candidate) {
-                return PlotTicks::valueLabel(candidate.radius, grid.radialStep()) == label.text;
-            });
-            QVERIFY(circle != grid.circles().cend());
-            // A corner of the label points at its circle.
-            const QRectF near = label.rect.adjusted(-5, -5, 5, 5);
-            double nearest = infinity;
-            for (const QPointF& corner : {near.topLeft(), near.topRight(), near.bottomLeft(), near.bottomRight()})
-                nearest = qMin(nearest, distanceToCircle(*circle, corner));
-            QVERIFY2(nearest < 4, qPrintable(QStringLiteral("%1: %2 is %3 away").arg(QLatin1String(name), label.text)
-                                                 .arg(nearest)));
+    for (const PlotPolarGridSettings& settings : someSettings(view)) {
+        const PlotPolarGrid grid(settings, view, graph);
+        const QList<Label> labels = placed(grid, settings, 'd');
+        const QStringList distances = PlotPolarLabels::distanceLabels(grid, settings);
+        for (const Label& label : labels) {
+            if (label.angular) {
+                // Beside a ray that shows, at the angle that the label says.
+                bool ok = false;
+                const QString number = label.text.chopped(1);
+                const double degrees = number.toDouble(&ok);
+                if (!ok)
+                    continue;
+                const qsizetype point = number.indexOf(QLatin1Char('.'));
+                const double rounding
+                    = degrees == 0 ? 0 : 0.51 * std::pow(10.0, point < 0 ? 0.0 : -double(number.size() - point - 1));
+                const double reach = std::hypot(label.rect.width(), label.rect.height()) / 2 + 12;
+                bool found = false;
+                for (const Ray& ray : grid.rays()) {
+                    found = found
+                        || (qAbs(ray.angle.inUnit('d') - degrees) <= rounding
+                            && distanceToLine(label.rect.center(), ray.line.p1(), ray.line.p2()) < reach);
+                }
+                QVERIFY2(found, qPrintable(QLatin1String(name) + QLatin1Char(' ') + label.text));
+            } else {
+                const qsizetype circle = distances.indexOf(label.text);
+                QVERIFY(circle >= 0);
+                // A corner of the label points at its circle.
+                const QRectF near = label.rect.adjusted(-5, -5, 5, 5);
+                double nearest = infinity;
+                for (const QPointF& corner : {near.topLeft(), near.topRight(), near.bottomLeft(), near.bottomRight()})
+                    nearest = qMin(nearest, distanceToCircle(grid.circles().at(circle), corner));
+                QVERIFY2(nearest < 4, qPrintable(QStringLiteral("%1: %2 is %3 away").arg(QLatin1String(name), label.text)
+                                                     .arg(nearest)));
+            }
         }
     }
     // Views with room for a grid have labels, also without the origin.
     if (graph.width() > 200) {
+        const QList<Label> labels = labelsOf({}, view, graph);
         QVERIFY2(texts(labels, true).size() >= 2, name);
         QVERIFY2(texts(labels, false).size() >= 2, name);
+    }
+}
+
+void TestPlotPolarGrid::labels_have_room_in_any_chart_data()
+{
+    QTest::addColumn<QRectF>("graph");
+    QTest::addColumn<double>("devicePixelRatio");
+    QTest::newRow("tiny") << QRectF(20, 5, 60, 40) << 1.0;
+    QTest::newRow("small") << QRectF(30, 5, 160, 140) << 2.0;
+    QTest::newRow("portrait") << QRectF(40, 5, 260, 800) << 1.0;
+    QTest::newRow("landscape") << QRectF(40, 5, 1100, 220) << 2.0;
+    QTest::newRow("large") << QRectF(60, 5, 3740, 2000) << 1.0;
+    QTest::newRow("large, HiDPI") << QRectF(60, 5, 3740, 2000) << 2.0;
+}
+
+void TestPlotPolarGrid::labels_have_room_in_any_chart()
+{
+    QFETCH(QRectF, graph);
+    QFETCH(double, devicePixelRatio);
+    // Text of Cartesian axes, around the graph and also inside of it.
+    const double line = metrics().height();
+    QList<QRectF> occupied;
+    for (double x = graph.left(); x < graph.right(); x += 75) {
+        occupied.append(QRectF(x - 15, graph.bottom() + 4, 30, line));
+        occupied.append(QRectF(x - 15, graph.bottom() - 40, 30, line));
+    }
+    for (double y = graph.top(); y < graph.bottom(); y += line + 6)
+        occupied.append(QRectF(graph.left() - 30, y - line / 2, 25, line));
+    for (const PlotRange& view : {PlotRange{-10, 10, -10, 10}, PlotRange{-1, 19, -1, 19}, PlotRange{5, 25, -10, 10},
+                                  PlotRange{1e6, 1e6 + 20, 7e5, 7e5 + 20}, PlotRange{-1e-8, 1e-8, -1e-9, 1e-9},
+                                  PlotRange{-1000, 1000, -1, 1}}) {
+        for (const PlotPolarGridSettings& settings : someSettings(view)) {
+            const PlotPolarGrid grid(settings, view, graph, devicePixelRatio);
+            for (const char unit : {'r', 'd', 'g', 't'}) {
+                const QList<Label> labels = placed(grid, settings, unit, occupied);
+                for (qsizetype k = 0; k < labels.size(); ++k) {
+                    const QRectF& rect = labels.at(k).rect;
+                    QVERIFY(graph.contains(rect));
+                    for (const QRectF& other : std::as_const(occupied))
+                        QVERIFY(!other.intersects(rect));
+                    for (qsizetype other = 0; other < k; ++other)
+                        QVERIFY(!rect.intersects(labels.at(other).rect));
+                }
+            }
+        }
+    }
+}
+
+void TestPlotPolarGrid::labels_of_distances_line_up()
+{
+    // Along one line from the origin, or two where one does not cross all
+    // circles, and next to it in the same corner.
+    for (const auto& [name, view, graph] : views()) {
+        if (qMax(qAbs(view.xMin), qAbs(view.yMin)) > 100 * qMax(view.width(), view.height()))
+            continue;
+        for (const PlotPolarGridSettings& settings : someSettings(view)) {
+            const PlotPolarGrid grid(settings, view, graph);
+            const QStringList distances = PlotPolarLabels::distanceLabels(grid, settings);
+            QList<double> angles;
+            for (const Label& label : placed(grid, settings)) {
+                if (label.angular)
+                    continue;
+                // The angle of the point that it belongs to, as the one that
+                // lies closest to its circle.
+                const double radius = grid.circles().at(distances.indexOf(label.text)).radius;
+                const QRectF near = label.rect.adjusted(-4, -4, 4, 4);
+                double best = infinity;
+                double angle = 0;
+                for (const QPointF& corner : {near.topLeft(), near.topRight(), near.bottomLeft(), near.bottomRight()}) {
+                    const QPointF point = pointAt(view, graph, corner);
+                    const double off = qAbs(std::hypot(point.x(), point.y()) - radius);
+                    if (off < best) {
+                        best = off;
+                        angle = std::atan2(point.y(), point.x());
+                    }
+                }
+                bool known = false;
+                for (const double other : std::as_const(angles))
+                    known = known || qAbs(std::remainder(angle - other, 2 * pi)) < 0.02;
+                if (!known)
+                    angles.append(angle);
+            }
+            QVERIFY2(angles.size() <= 2, name);
+        }
     }
 }
 
@@ -1151,19 +1649,19 @@ void TestPlotPolarGrid::labels_keep_clear_of_other_text()
 {
     const PlotRange view{-10, 10, -10, 10};
     const PlotPolarGrid grid({}, view, squareGraph);
-    const QList<Label> before = PlotPolarLabels::place(grid, {}, 'r', metrics());
+    const QList<Label> before = placed(grid);
     QCOMPARE(texts(before, false).mid(0, 4), QStringList({QStringLiteral("2"), QStringLiteral("4"), QStringLiteral("6"),
                                                           QStringLiteral("8")}));
     // Text where the label of 4 would go moves it, and no label is on it.
     const auto four = std::find_if(before.cbegin(), before.cend(),
                                    [](const Label& label) { return label.text == QLatin1String("4"); });
     QVERIFY(four != before.cend());
-    const QList<Label> after = PlotPolarLabels::place(grid, {}, 'r', metrics(), {four->rect});
+    const QList<Label> after = placed(grid, {}, 'r', {four->rect});
     for (const Label& label : after)
         QVERIFY(!label.rect.intersects(four->rect));
     QVERIFY(texts(after, false).contains(QStringLiteral("4")));
     // With no room at all, there are no labels.
-    QVERIFY(PlotPolarLabels::place(grid, {}, 'r', metrics(), {squareGraph}).isEmpty());
+    QVERIFY(placed(grid, {}, 'r', {squareGraph}).isEmpty());
 }
 
 void TestPlotPolarGrid::labels_prefer_the_positive_x_axis()

@@ -768,6 +768,29 @@ QColor legibleForegroundForBackground(const QColor& background,
     return aaForegroundForBackground(background, preferred, minimumContrast);
 }
 
+double colorContrast(const QColor& first, const QColor& second)
+{
+    return contrastRatio(first, second);
+}
+
+QColor blendForContrast(const QColor& background, const QColor& foreground, double contrast)
+{
+    if (contrastRatio(background, foreground) <= contrast)
+        return foreground;
+    const auto blend = [&](double share) {
+        const auto mix = [share](float from, float to) { return float(from + (to - from) * share); };
+        return QColor::fromRgbF(mix(background.redF(), foreground.redF()), mix(background.greenF(), foreground.greenF()),
+                                mix(background.blueF(), foreground.blueF()));
+    };
+    double tooLittle = 0;
+    double enough = 1;
+    for (int i = 0; i < kBinarySearchIterations; ++i) {
+        const double share = (tooLittle + enough) / 2;
+        (contrastRatio(background, blend(share)) >= contrast ? enough : tooLittle) = share;
+    }
+    return blend(enough);
+}
+
 QVector<QColor> aaForegroundsForBackgrounds(const QVector<QColor>& backgrounds,
                                             double minimumContrast)
 {

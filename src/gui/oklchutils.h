@@ -58,6 +58,12 @@ QColor legibleForegroundForBackground(const QColor& background,
                                       const QColor& preferred,
                                       double minimumContrast);
 
+// The contrast of two colors, from 1 to 21, as WCAG defines it.
+double colorContrast(const QColor& first, const QColor& second);
+// The background with just enough of the foreground over it to have the
+// contrast, or the foreground where that has less.
+QColor blendForContrast(const QColor& background, const QColor& foreground, double contrast);
+
 QVector<QColor> aaForegroundsForBackgrounds(
     const QVector<QColor>& backgrounds,
     double minimumContrast = UiConfig::GeneratedTextMinimumContrast);

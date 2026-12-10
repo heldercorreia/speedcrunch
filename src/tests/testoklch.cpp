@@ -76,6 +76,7 @@ class TestOklchUtils : public QObject
     Q_OBJECT
 
 private slots:
+    void blendHasJustEnoughContrast();
     void colors_round_trip_through_oklch();
     void gamut_fitting_handles_excessive_chroma_and_preserves_alpha();
     void shades_handle_empty_and_single_counts();
@@ -584,6 +585,36 @@ void TestOklchUtils::html_report_contains_generation_inputs_and_outputs()
     QVERIFY(html.contains(QStringLiteral("Foreground:")));
     QVERIFY(html.contains(QStringLiteral("WCAG: <code>")));
     QVERIFY(html.contains(QStringLiteral("AA: <code>PASS</code>")));
+}
+
+void TestOklchUtils::blendHasJustEnoughContrast()
+{
+    const QList<QPair<QColor, QColor>> pairs{{Qt::white, Qt::black}, {Qt::black, Qt::white},
+                                            {QColor(0x38, 0x3b, 0x44), QColor(0xab, 0xb2, 0xbf)},
+                                            {QColor(0xfd, 0xf6, 0xe3), QColor(0x58, 0x6e, 0x75)},
+                                            {QColor(0x20, 0x00, 0x60), QColor(0xff, 0xe0, 0x40)}};
+    for (const auto& [background, foreground] : pairs) {
+        QCOMPARE(colorContrast(background, foreground), colorContrast(foreground, background));
+        QVERIFY(std::abs(colorContrast(background, foreground) - contrastRatio(background, foreground)) < 1e-6);
+        const double most = contrastRatio(background, foreground);
+        double previous = 1;
+        for (const double contrast : {1.0, 1.2, 1.6, 2.0, 3.0, 4.5, 7.0, 12.0, 21.0}) {
+            const QColor blend = blendForContrast(background, foreground, contrast);
+            QCOMPARE(blend.alpha(), 255);
+            const double actual = contrastRatio(background, blend);
+            QVERIFY(std::abs(actual - std::min(contrast, most)) < 0.01);
+            QVERIFY(actual >= previous - 1e-6);
+            previous = actual;
+            // Between the two colors.
+            for (const auto channel : {&QColor::redF, &QColor::greenF, &QColor::blueF}) {
+                const float low = std::min((background.*channel)(), (foreground.*channel)());
+                const float high = std::max((background.*channel)(), (foreground.*channel)());
+                QVERIFY((blend.*channel)() >= low - 1e-4f && (blend.*channel)() <= high + 1e-4f);
+            }
+        }
+        QVERIFY(colorsAreClose(blendForContrast(background, foreground, 1), background));
+        QVERIFY(colorsAreClose(blendForContrast(background, foreground, 21), foreground));
+    }
 }
 
 int main(int argc, char** argv)

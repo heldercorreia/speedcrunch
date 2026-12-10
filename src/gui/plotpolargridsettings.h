@@ -66,6 +66,10 @@ struct PlotPolarGridSettings {
     bool radialLabels = true;
     bool angularLabels = true;
 
+    // Custom radial spacing that was typed with π, such as 2π/3, as its whole
+    // number of π over the second number here, or 0 and 1 for other spacing.
+    std::pair<qint64, qint64> radialStepInPi() const;
+
     static bool validRadialStep(double step);
     // Above zero and at most one full turn.
     static bool validAngularStep(const PlotTurn& step);

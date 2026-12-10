@@ -20,9 +20,9 @@
 #include <QWidget>
 
 #include <functional>
+#include <memory>
 #include <optional>
 
-class PlotPolarGrid;
 class QJsonObject;
 
 class PlotCanvas : public QWidget {
@@ -30,6 +30,7 @@ class PlotCanvas : public QWidget {
 
 public:
     explicit PlotCanvas(QWidget* parent);
+    ~PlotCanvas() override;
 
     // Areas show the curves and the grid through them.
     static constexpr double defaultFillOpacity = 0.3;
@@ -153,7 +154,12 @@ private:
     QList<AxisLabel> axisLabels() const;
     QList<AxisLabel> axisLabels(const QRectF& graph, const QList<PlotTick>& xTicks, const QList<PlotTick>& yTicks,
                                 const QFontMetrics& metrics) const;
-    void drawPolarGrid(QPainter& painter, const PlotPolarGrid& grid) const;
+    // The lines and labels of the polar grid, ready to draw.
+    struct PolarGridLayout;
+    const PolarGridLayout& polarGridLayout(const QRectF& graph, double devicePixelRatio,
+                                           const QList<QRectF>& axisLabels);
+    void drawPolarGridLines(QPainter& painter, const QRectF& graph, const PolarGridLayout& layout) const;
+    void drawPolarGridLabels(QPainter& painter, const PolarGridLayout& layout) const;
     bool equalAxesActive() const { return m_equalAxes && m_scales.canHaveEqualAxes(); }
     QRectF naturalGraphRect(const PlotScales& scales, const PlotRange& view) const;
     void applyView(const PlotScales& scales, const PlotRange& view,
@@ -190,6 +196,8 @@ private:
     Settings::PlotsGrid m_grid = Settings::PlotsGridNone;
     PlotPolarGridSettings m_polarGridSettings;
     char m_angleUnit = AngleMode::Default;
+    // Kept until something it depends on changes, while a polar grid shows.
+    std::unique_ptr<PolarGridLayout> m_polarGridLayout;
     int m_focusedStyle = -1;
     ToolTipStyleUtils::PopupTheme m_toolTipTheme;
     QFrame* m_toolTipPopup = nullptr;
