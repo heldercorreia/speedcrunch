@@ -268,8 +268,13 @@ void PlotsWidget::stepTrace(int pixels)
 
 void PlotsWidget::keyPressEvent(QKeyEvent* event)
 {
-    if (m_trace->isChecked() && event->key() == Qt::Key_Escape) {
-        m_trace->setChecked(false);
+    if (event->key() == Qt::Key_Escape && m_canvas->dismissIntersection()) {
+        event->accept();
+    } else if (m_trace->isChecked() && event->key() == Qt::Key_Escape) {
+        if (m_intersectionButton->isChecked() && m_tracePosition)
+            clearTraceSelection();
+        else
+            m_trace->setChecked(false);
         event->accept();
     } else {
         QWidget::keyPressEvent(event);

@@ -153,21 +153,9 @@ std::pair<double, double> cosSin(double angle, char angleUnit)
         constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
         return {undefined, undefined};
     }
-    double turn;
-    switch (angleUnit) {
-    case AngleMode::Degree:
-        turn = 360;
-        break;
-    case AngleMode::Gradian:
-        turn = 400;
-        break;
-    case AngleMode::Turn:
-    case AngleMode::Revolution:
-        turn = 1;
-        break;
-    default:
+    if (angleUnit == AngleMode::Radian)
         return {std::cos(angle), std::sin(angle)};
-    }
+    const double turn = PlotParametric::fullTurn(angleUnit).upper;
     // Take away whole turns and quarter turns in the unit itself, where
     // both are exact, so that the radians left lie within an eighth of a
     // turn and whole quarter turns give exact zeros.
@@ -190,6 +178,26 @@ std::pair<double, double> cosSin(double angle, char angleUnit)
     default:
         return {c, s};
     }
+}
+
+std::pair<HNumber, HNumber> cosSin(const HNumber& angle, char angleUnit)
+{
+    const HNumber tau = HMath::pi() * HNumber(2);
+    const HNumber turn = angleUnit == AngleMode::Radian ? tau
+                                                       : HNumber(int(PlotParametric::fullTurn(angleUnit).upper));
+    const HNumber quarter = turn / HNumber(4);
+    const HNumber count = HMath::round(angle / quarter);
+    // Keep exact axis points at quarter turns, including the endpoints
+    // of a full turn. Compare before converting the quotient to radians.
+    if (count * quarter == angle) {
+        const int quadrant = (count - HMath::floor(count / HNumber(4)) * HNumber(4)).toInt();
+        constexpr int cosines[] = {1, 0, -1, 0};
+        constexpr int sines[] = {0, 1, 0, -1};
+        if (quadrant >= 0 && quadrant < 4)
+            return {HNumber(cosines[quadrant]), HNumber(sines[quadrant])};
+    }
+    const HNumber radians = angleUnit == AngleMode::Radian ? angle : angle / turn * tau;
+    return {HMath::cos(radians), HMath::sin(radians)};
 }
 
 QPointF point(double radius, double cosine, double sine)

@@ -333,6 +333,10 @@ if(BUILD_TESTING)
     target_link_libraries(testplotsampler PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
+    qt_add_executable(testplotintersections tests/testplotintersections.cpp)
+    target_link_libraries(testplotintersections PRIVATE speedcrunch_widgets Qt6::Test
+        speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
+
     add_executable(testplotaxis tests/testplotaxis.cpp)
     target_link_libraries(testplotaxis PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
@@ -373,7 +377,7 @@ if(BUILD_TESTING)
 
     foreach(test IN ITEMS testhmath testevaluator testfloatnum testcmath testdmath testserial testoklch
             testplotsampler testimplicitplotsampler testplotaxis testparametricplot testpolarplot
-            testplotpolargrid)
+            testplotpolargrid testplotintersections)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
 

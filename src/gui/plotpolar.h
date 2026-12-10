@@ -56,6 +56,7 @@ std::optional<PlotParametric> parse(const QString& source, const Evaluator& eval
 // The cosine and the sine of an angle in the angle unit. Whole quarter turns
 // in degrees, gradians and turns give exact values.
 std::pair<double, double> cosSin(double angle, char angleUnit);
+std::pair<HNumber, HNumber> cosSin(const HNumber& angle, char angleUnit);
 // The point at a radius in the direction with this cosine and sine. An
 // infinite radius gives a point far past the view, also along an axis.
 QPointF point(double radius, double cosine, double sine);

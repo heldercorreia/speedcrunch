@@ -590,6 +590,51 @@ chart, its marker hides until the point comes back into view. Trace uses
 the parts of the curve that Plots was able to sample. It stops at gaps,
 open endpoints, and parts where it cannot find a valid mathematical point.
 
+Find Intersections
+~~~~~~~~~~~~~~~~~~
+
+Turn on :guilabel:`Intersections` to mark where enabled curves meet in
+the visible chart. You can use Cartesian functions, equations, inequality
+boundaries, parametric curves, and polar curves together. The chart can
+show points where curves cross or just touch. It also checks included
+endpoints and curves that reduce to a single point. Plots saves your
+choice and lets you use :guilabel:`Trace` at the same time. In a narrow
+dock, the Intersections button shows ∩.
+
+Hover over a marker to read its coordinates. Click it to keep the readout
+open. The readout shows the row number and color of each curve. For
+parametric and polar curves, it also shows the original parameter when
+available. Polar angles use the current angle unit, and the radius keeps
+its sign. If two markers cover each other, click again to cycle through
+them. With the chart focused, use :kbd:`Space` or :kbd:`Shift+Space` to
+move between markers. Press :kbd:`Escape` or click empty space to clear
+the readout.
+
+Right-click a marker or its readout, or press :kbd:`Shift+F10` in the
+chart. Choose :guilabel:`Copy Coordinates` for ``(x; y)``, or copy one
+coordinate, a parameter, or all values. Copied numbers may keep more
+digits than the readout. The coordinates are numerical estimates.
+
+For an inequality, the markers show where its outline meets another
+curve. The outline can follow an equation, a jump, or the edge of a
+function's domain. The readout shows whether the complete expression
+includes or excludes the point, or has no value there. For example,
+the boundary of ``floor(x) > 0`` includes ``x = 1``. An equation that
+fills an area, such as ``floor(x) = 0``, does not give isolated
+intersection markers for that area.
+
+When curves follow the same path for part of the view, Plots can report
+an overlap and still mark isolated intersections elsewhere.
+
+Plots updates intersections as you edit expressions or change the view.
+A selected point hides when it leaves the chart and returns when it is
+visible again. Plots uses the parts of curves it can sample and checks
+possible intersections against the original expressions. Sampling limits
+and numerical precision can hide points, especially close to a gap or
+where curves nearly touch. A jump or domain edge may have no marker if
+Plots cannot tell which side contains the point. If Plots cannot verify a point, it leaves out
+the marker. A limit message means that some intersections may be missing.
+
 .. _plot-parametric-curves:
 
 Parametric Curves

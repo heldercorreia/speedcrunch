@@ -124,6 +124,7 @@ void PlotSampler::start(const Viewport& view, double gridStep, bool refineCurves
     m_started = false;
     m_pending.clear();
     m_samples.clear();
+    m_unresolved.clear();
     m_samples.reserve(qsizetype(2 * (m_lastIndex - m_index) + 1));
     m_evaluations = 0;
     const qsizetype gridIntervals = qsizetype(m_lastIndex - m_index);
@@ -139,6 +140,11 @@ bool PlotSampler::atEnd() const
 QVector<QPointF> PlotSampler::takeSamples()
 {
     return std::exchange(m_samples, {});
+}
+
+PlotSampler::UnresolvedIntervals PlotSampler::takeUnresolvedIntervals()
+{
+    return std::exchange(m_unresolved, {});
 }
 
 double PlotSampler::screenX(double x) const
@@ -320,15 +326,20 @@ bool PlotSampler::process(const Interval& interval, const Function& function)
                 appendWithBreak(left, middle, right, qAbs(middleY - leftY) < qAbs(rightY - middleY));
                 return true;
             }
-        } else if (m_refineCurves && refinable && width > minCurveWidthPx
+            if (m_refineCurves && !refinable && width > minJumpWidthPx)
+                m_unresolved.append({left.x(), right.x()});
+        } else if (m_refineCurves
                    && !(hidden(leftY) != 0 && hidden(leftY) == hidden(middleY)
                         && hidden(middleY) == hidden(rightY))) {
             const QPointF a(screenX(left.x()), leftY);
             const QPointF m(screenX(middleX), middleY);
             const QPointF b(screenX(right.x()), rightY);
             if (distanceToSegment(m, a, b) > tolerancePx) {
-                split(interval, middle, undefined);
-                return true;
+                if (refinable && width > minCurveWidthPx) {
+                    split(interval, middle, undefined);
+                    return true;
+                }
+                m_unresolved.append({left.x(), right.x()});
             }
         }
         append(middle);

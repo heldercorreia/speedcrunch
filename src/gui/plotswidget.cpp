@@ -592,6 +592,35 @@ private:
     CurveContext m_curveContext;
 };
 
+class PlotIntersectionsButton : public QPushButton {
+public:
+    explicit PlotIntersectionsButton(QWidget* parent) : QPushButton(parent)
+    {
+        setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        option.text = QString(UnicodeChars::Intersection);
+        const int border = style()->pixelMetric(QStyle::PM_ButtonMargin, &option, this)
+            + 2 * style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &option, this);
+        return {qMax(24, fontMetrics().horizontalAdvance(option.text) + border), sizeHint().height()};
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        if (width() < sizeHint().width())
+            option.text = QString(UnicodeChars::Intersection);
+        QStylePainter painter(this);
+        painter.drawControl(QStyle::CE_PushButton, option);
+    }
+};
+
 class PlotRowButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
@@ -787,10 +816,12 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_reset(new QPushButton(this))
     , m_equalAxes(new QPushButton(this))
     , m_trace(new QPushButton(this))
+    , m_intersectionButton(new PlotIntersectionsButton(this))
     , m_axisRange(new QPushButton(this))
     , m_gridLabel(new QLabel(this))
     , m_grid(new QComboBox(this))
     , m_errorMessage(new QLabel(m_functions))
+    , m_intersectionMessage(new QLabel(m_functions))
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
@@ -828,9 +859,16 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     auto* messageArea = new QWidget(m_functions);
     auto* messageLayout = new QHBoxLayout(messageArea);
     messageLayout->setContentsMargins(0, 0, 0, 0);
-    messageLayout->addWidget(m_errorMessage);
+    messageLayout->addWidget(m_errorMessage, 1);
+    messageLayout->addWidget(m_intersectionMessage, 1);
+    m_intersectionMessage->setObjectName(QStringLiteral("plotIntersectionMessage"));
+    m_intersectionMessage->setTextFormat(Qt::PlainText);
+    m_intersectionMessage->setAlignment(Qt::AlignTrailing | Qt::AlignTop);
+    m_intersectionMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    m_intersectionMessage->hide();
     m_errorMessage->setObjectName(QStringLiteral("plotExpressionError"));
     m_errorMessage->setTextFormat(Qt::PlainText);
+    m_errorMessage->hide();
     m_errorMessage->setAlignment(Qt::AlignLeading | Qt::AlignTop);
     m_errorMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     // Keep the graph in place as messages appear and clear.
@@ -844,7 +882,10 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     viewTools->addWidget(m_reset);
     viewTools->addWidget(m_equalAxes);
     auto* axisTools = new QHBoxLayout;
+    // Keep the inspection tools and grid usable in a narrow dock.
+    axisTools->setSpacing(3);
     axisTools->addWidget(m_trace);
+    axisTools->addWidget(m_intersectionButton);
     axisTools->addWidget(m_axisRange);
     axisTools->addStretch();
     axisTools->addWidget(m_gridLabel);
@@ -876,6 +917,10 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_trace->setObjectName(QStringLiteral("plotTrace"));
     m_trace->setCheckable(true);
     m_trace->setEnabled(false);
+    m_intersectionButton->setText(tr("Intersections"));
+    m_intersectionButton->setToolTip(tr("Show intersections between visible curves."));
+    m_intersectionButton->setObjectName(QStringLiteral("plotIntersections"));
+    m_intersectionButton->setCheckable(true);
     m_axisRange->setText(tr("Axes…"));
     m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
 
@@ -923,7 +968,16 @@ PlotsWidget::PlotsWidget(QWidget* parent)
             m_canvas->setTracePoint({});
     });
     connect(m_canvas, &PlotCanvas::traceStep, this, &PlotsWidget::stepTrace);
-    connect(m_canvas, &PlotCanvas::traceExited, this, [this]() { m_trace->setChecked(false); });
+    connect(m_canvas, &PlotCanvas::traceExited, this, [this]() {
+        if (m_intersectionButton->isChecked() && m_tracePosition)
+            clearTraceSelection();
+        else
+            m_trace->setChecked(false);
+    });
+    connect(m_canvas, &PlotCanvas::intersectionSelected, this, &PlotsWidget::clearTraceSelection);
+    connect(m_intersectionButton, &QPushButton::toggled, this, &PlotsWidget::setIntersectionMode);
+    m_intersectionTimer.setSingleShot(true);
+    connect(&m_intersectionTimer, &QTimer::timeout, this, &PlotsWidget::advanceIntersections);
     connect(m_canvas, &PlotCanvas::viewChanged, this, [this]() {
         m_equalAxes->setEnabled(m_canvas->scales().canHaveEqualAxes());
         // Curves lie in the transformed coordinates of their scales.
@@ -954,7 +1008,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     setTabOrder(m_fitCurves, m_reset);
     setTabOrder(m_reset, m_equalAxes);
     setTabOrder(m_equalAxes, m_trace);
-    setTabOrder(m_trace, m_axisRange);
+    setTabOrder(m_trace, m_intersectionButton);
+    setTabOrder(m_intersectionButton, m_axisRange);
     setTabOrder(m_axisRange, m_grid);
 }
 
@@ -1002,17 +1057,20 @@ QJsonObject PlotsWidget::viewState() const
         view.insert(QStringLiteral("polarGrid"), polarGrid);
     if (!m_equalAxes->isChecked())
         view.insert(QStringLiteral("equalAxes"), false);
+    if (m_intersectionButton->isChecked())
+        view.insert(QStringLiteral("intersections"), true);
     return view;
 }
 
 void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view)
 {
+    // A save of the rows restored so far would lose the others.
+    const QScopedValueRollback restoring(m_restoring, true);
     m_trace->setChecked(false);
+    m_intersectionButton->setChecked(false);
     cancelExpressionDrag();
     invalidateFit();
     const QSignalBlocker noSaveDuringRestore(m_canvas);
-    // A save of the rows restored so far would lose the others.
-    const QScopedValueRollback restoring(m_restoring, true);
     const bool equalAxes = view.value(QStringLiteral("equalAxes")).toBool(true);
     m_canvas->restoreViewState(view, equalAxes);
     {
@@ -1055,6 +1113,7 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     updateCurves();
     updateGridNote();
     scheduleSampling();
+    m_intersectionButton->setChecked(view.value(QStringLiteral("intersections")).toBool(false));
 }
 
 void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
@@ -1065,6 +1124,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     if (evaluator)
         m_canvas->setAngleUnit(angleUnit);
     if (sessionChanged) {
+        invalidateIntersections();
         m_trace->setChecked(false);
         for (Row& row : m_expressions) {
             row.traceRevision = 0;
@@ -1105,6 +1165,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
     invalidateTrace();
+    invalidateIntersections();
     for (Row& row : m_expressions) {
         row.traceRevision = 0;
         row.fitEligible.reset();
@@ -1132,6 +1193,10 @@ void PlotsWidget::resumeSampling()
         && !DockListStyle::shouldDeferPopulation(this)) {
         m_samplingTimer.start(0);
     }
+    if (m_restartIntersections)
+        startIntersections();
+    if (m_intersectionSearch && !m_intersectionTimer.isActive() && !DockListStyle::shouldDeferPopulation(this))
+        m_intersectionTimer.start(0);
 }
 
 void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
@@ -1225,6 +1290,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         for (Row& row : m_expressions) {
             if (row.widget == widget) {
                 invalidateTrace(&row);
+                invalidateIntersections(row.style);
                 row.traceRevision = 0;
                 row.traceParameters.clear();
                 row.samples.clear();
@@ -1246,7 +1312,9 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         scheduleSampling();
         emit expressionsChanged();
     });
-    connect(visible, &QCheckBox::toggled, this, [this]() {
+    connect(visible, &QCheckBox::toggled, this, [this, widget]() {
+        if (const Row* row = rowFor(widget))
+            invalidateIntersections(row->style);
         updateCurves();
         invalidateFit();
         scheduleSampling();
@@ -1321,6 +1389,7 @@ void PlotsWidget::removeExpression(QWidget* widget)
                                   [widget](const Row& row) { return row.widget == widget; });
     if (row->style == m_tracedStyle)
         clearTraceSelection();
+    invalidateIntersections(row->style);
     m_expressions.erase(row);
     invalidateFit();
     m_rowsLayout->removeWidget(widget);
@@ -1671,6 +1740,9 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_equalAxes->setAccessibleName(m_equalAxes->toolTip());
         m_trace->setText(tr("Trace"));
         m_trace->setToolTip(tr("Trace a curve to inspect its coordinates."));
+        m_intersectionButton->setText(tr("Intersections"));
+        m_intersectionButton->setToolTip(tr("Show intersections between visible curves."));
+        updateIntersectionMessage();
         m_axisRange->setText(tr("Axes…"));
         m_gridLabel->setText(tr("Grid"));
         m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridNone)), tr("None"));
@@ -2019,6 +2091,8 @@ void PlotsWidget::scheduleSampling(int delayMs)
     m_samplingView = m_canvas->view();
     m_samplingScales = m_canvas->scales();
     m_samplingSize = graphSize();
+    if (m_intersectionButton->isChecked())
+        cancelIntersections();
     // Closer than their tests allow, the lines of a curve could stray far
     // from it, as a line across many turns of it, so they go until the
     // curve has lines for this view.
@@ -2705,6 +2779,8 @@ void PlotsWidget::sampleNextBatch()
 
     if (samplingPending())
         m_samplingTimer.start(0);
+    else if (m_intersectionButton->isChecked())
+        startIntersections();
 }
 
 QSizeF PlotsWidget::samplingScale() const
@@ -2816,6 +2892,8 @@ void PlotsWidget::finishSampling(Row& row, QString error)
 
 void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
 {
+    row.unresolved = !m_implicitRow && !m_parametricRow && shown == Shown::Found
+        ? m_sampler.takeUnresolvedIntervals() : PlotSampler::UnresolvedIntervals{};
     ImplicitResult result = m_implicitRow ? takeImplicitResult()
         : m_parametricRow                 ? ImplicitResult{}
                                           : ImplicitResult{m_sampler.takeSamples(), {}, {}, {}};
@@ -2852,6 +2930,7 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         row.curveScale = {};
         break;
     }
+    row.fullSamplePass = shown == Shown::Found ? m_samplingPass : 0;
     m_samplingRow = false;
     m_curveProgress = false;
     ++m_rowIndex;
@@ -3001,6 +3080,7 @@ void PlotsWidget::updateErrorMessage()
         message = gridNote();
     if (m_errorMessage->text() != message) {
         m_errorMessage->setText(message);
+        m_errorMessage->setVisible(!message.isEmpty());
         m_errorMessage->setToolTip(message.isEmpty() ? QString() :
                                  QStringLiteral("<qt>%1</qt>").arg(message.toHtmlEscaped()));
     }
@@ -3031,6 +3111,8 @@ void PlotsWidget::updateCurves()
     }
     m_canvas->setCurves(std::move(curves), m_selectedStyle);
     syncTrace();
+    if (m_intersectionButton->isChecked())
+        syncIntersectionLabels();
 }
 
 std::optional<PlotTrace::Result> PlotsWidget::evaluateTrace(const Row& row, const PlotTrace::View& view,
@@ -3047,4 +3129,59 @@ std::optional<PlotTrace::Result> PlotsWidget::evaluateTrace(const Row& row, cons
         m_traceEvaluatorStyle = row.style;
     }
     return m_traceEvaluator->refine(traceGeometry(row), view, hit, deadline, pointer);
+}
+
+void PlotsWidget::startIntersections()
+{
+    if (!m_intersectionButton->isChecked() || !m_sourceEvaluator || !m_evaluationState
+        || samplingPending() || m_intersectionSearch) {
+        return;
+    }
+    m_restartIntersections = !isVisible() || DockListStyle::shouldDeferPopulation(this);
+    if (m_restartIntersections)
+        return;
+
+    QVector<PlotIntersections::Curve> curves;
+    for (const Row& row : std::as_const(m_expressions)) {
+        if (!canTrace(row) || row.fullSamplePass != m_samplingPass)
+            continue;
+        const auto equation = PlotEquation::parse(row.expression->text().trimmed(), *m_evaluator);
+        const bool equalityRegion = equation.kind == PlotEquation::Kind::Implicit
+            && !equation.inequality() && !equation.hasLogic() && (!row.areas.isEmpty() || !row.polygons.isEmpty());
+        curves.append({row.style, equation, row.samples, row.dashedSamples, row.traceParameters,
+                       row.unresolved, equalityRegion});
+    }
+    if (curves.size() < 2)
+        return;
+
+    m_intersectionSearch = std::make_unique<PlotIntersections::Search>(
+        traceView(), std::move(curves), *m_sourceEvaluator, allowedPlotFunctions(),
+        m_evaluationState->context.angle, PlotIntersections::Limits{}, m_intersections);
+    m_intersectionTimer.start(0);
+}
+
+void PlotsWidget::advanceIntersections()
+{
+    if (!m_intersectionSearch || !m_sourceEvaluator || !m_evaluationState)
+        return;
+    if (DockListStyle::shouldDeferPopulation(this)) {
+        cancelIntersections();
+        m_restartIntersections = true;
+        return;
+    }
+
+    bool done;
+    {
+        ScopedEvaluationContext scopedContext(*Settings::instance());
+        scopedContext.apply(m_evaluationState->context);
+        done = m_intersectionSearch->advance(QDeadlineTimer(3, Qt::PreciseTimer));
+    }
+    m_intersections = m_intersectionSearch->points();
+    m_intersectionNotices = m_intersectionSearch->notices();
+    m_canvas->setIntersections(m_intersections);
+    updateIntersectionMessage();
+    if (done)
+        m_intersectionSearch.reset();
+    else
+        m_intersectionTimer.start(0);
 }

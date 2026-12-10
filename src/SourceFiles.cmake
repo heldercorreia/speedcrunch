@@ -108,6 +108,9 @@ set(speedcrunch_WIDGET_SOURCES
     gui/plotpolarlabels.cpp
     gui/plotsampler.cpp
     gui/plotticks.cpp
+    gui/plotintersections.cpp
+    gui/plotintersectiongeometry.cpp
+    gui/plotintersectionrefinement.cpp
     gui/plottrace.cpp
     gui/plottracegeometry.cpp
     gui/resultdisplay.cpp
@@ -131,9 +134,11 @@ set(speedcrunch_WINDOW_SOURCES
     gui/expressionpreviewdock.cpp
     gui/plotcanvas.cpp
     gui/plotpolargridfields.cpp
+    gui/plotintersectionoverlay.cpp
     gui/plottraceoverlay.cpp
     gui/plotswidget.cpp
     gui/plotswidgettrace.cpp
+    gui/plotswidgetintersections.cpp
     gui/fontdialogstyles.cpp
     gui/functionswidget.cpp
     gui/genericdock.h

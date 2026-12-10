@@ -7,6 +7,7 @@
 #include "core/anglemode.h"
 #include "core/settings.h"
 #include "gui/plotaxis.h"
+#include "gui/plotintersections.h"
 #include "gui/plotpolargridsettings.h"
 #include "gui/plotticks.h"
 #include "gui/plottrace.h"
@@ -26,6 +27,7 @@
 #include <optional>
 
 class QJsonObject;
+class QMenu;
 
 class PlotCanvas : public QWidget {
     Q_OBJECT
@@ -115,6 +117,17 @@ public:
     bool polarGridSuspended() const { return m_grid == Settings::PlotsGridPolar && !m_scales.linear(); }
     void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
     void setTracing(bool enabled);
+    struct IntersectionLabel {
+        int id;
+        int row;
+        QColor color;
+    };
+    void setIntersectionMode(bool enabled);
+    void setIntersections(QVector<PlotIntersections::Point> points);
+    void setIntersectionLabels(QVector<IntersectionLabel> labels);
+    void invalidateIntersectionSelection(std::optional<int> style);
+    bool dismissIntersection();
+
     void setTraceSelected(bool selected) { m_traceSelected = selected; }
     void setTracePoint(std::optional<PlotTrace::Result> point, QColor color = {}, bool candidate = false);
 
@@ -127,6 +140,7 @@ signals:
     void traceLeft();
     void traceStep(int pixels);
     void traceExited();
+    void intersectionSelected();
 
 protected:
     bool event(QEvent* event) override;
@@ -189,6 +203,20 @@ private:
     void paintPlot(QPainter& painter);
     std::optional<QPointF> traceMarker() const;
     QRectF traceReadoutRect(const QPointF& marker) const;
+    QRectF readoutRect(const QPointF& marker, const QString& text, bool allowOverlay = false) const;
+    void paintReadout(QPainter& painter, const QRectF& rect, const QString& text) const;
+    QString polarParameter(QString value) const;
+    static QString approximate(const QString& name, const QString& value);
+    static void addCopyAction(QMenu* menu, const QString& label, const QString& value);
+    static QString coordinatePair(const QString& x, const QString& y);
+    const PlotIntersections::Point* inspectedIntersection() const;
+    QVector<int> intersectionsAt(const QPointF& position) const;
+    bool inspectIntersection(const QPointF& position, bool select);
+    bool inspectionKey(QKeyEvent* event);
+    bool intersectionMenu(QContextMenuEvent* event);
+    QString intersectionReadout(const PlotIntersections::Point& point, QVector<QColor>* colors = nullptr) const;
+    void paintIntersections(QPainter& painter, const QRectF& graph) const;
+    void clearIntersectionHover();
     void refreshTraceText();
     void paintTrace(QPainter& painter, const QRectF& graph) const;
 
@@ -218,6 +246,13 @@ private:
     QString m_traceText;
     // Trace updates repaint the overlay more often than the chart changes.
     QPixmap m_traceBackground;
+    bool m_intersectionsEnabled = false;
+    mutable QPixmap m_intersectionRing;
+    mutable qint64 m_intersectionRingPalette = 0;
+    QVector<PlotIntersections::Point> m_intersections;
+    QVector<IntersectionLabel> m_intersectionLabels;
+    std::optional<PlotIntersections::Point> m_intersectionSelection;
+    std::optional<PlotIntersections::Point> m_intersectionHover;
     bool m_keyboardFocus = false;
     Settings::PlotsGrid m_grid = Settings::PlotsGridNone;
     PlotPolarGridSettings m_polarGridSettings;

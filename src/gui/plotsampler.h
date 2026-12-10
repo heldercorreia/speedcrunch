@@ -10,6 +10,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <utility>
 
 class Quantity;
 
@@ -72,6 +73,10 @@ public:
     double gridStep() const { return m_step; }
     const QVector<QPointF>& samples() const { return m_samples; }
     QVector<QPointF> takeSamples();
+    // Intervals drawn with the best samples found when a refinement could
+    // not finish. Consumers that need validated chords skip these ranges.
+    using UnresolvedIntervals = QVector<std::pair<double, double>>;
+    UnresolvedIntervals takeUnresolvedIntervals();
     qsizetype evaluations() const { return m_evaluations; }
 
     // Extra evaluations a pass can make for each grid interval, on average.
@@ -124,6 +129,7 @@ private:
     QPointF m_gridLeft;
     QVector<Interval> m_pending;
     QVector<QPointF> m_samples;
+    UnresolvedIntervals m_unresolved;
     qsizetype m_evaluations = 0;
     qsizetype m_refinementBudget = 0;
     int m_intervalEvaluations = 0;

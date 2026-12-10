@@ -5,6 +5,7 @@
 #define GUI_PLOTCHAIN_H
 
 #include "gui/implicitplotsampler.h"
+#include "math/hmath.h"
 
 #include <QDeadlineTimer>
 #include <QString>
@@ -90,6 +91,8 @@ public:
     // caller, with the sizes of the operands if asked for. Returns nothing
     // if an evaluator stopped at the deadline.
     std::optional<Sample> evaluate(double x, double y, QDeadlineTimer deadline, bool withSizes = false);
+    std::optional<Sample> evaluate(const HNumber& x, const HNumber& y, QDeadlineTimer deadline,
+                                   bool withSizes = false);
     // The value of each comparison from the value of each operand.
     QVector<ImplicitPlotSampler::WideValue> values(const QVector<Quantity>& operands) const;
     // The size of the larger operand of each comparison.

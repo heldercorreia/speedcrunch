@@ -566,7 +566,8 @@ bool PlotCanvas::event(QEvent* event)
     switch (event->type()) {
     case QEvent::ShortcutOverride: {
         const auto* key = static_cast<QKeyEvent*>(event);
-        if ((m_tracing && key->key() == Qt::Key_Escape)
+        if (((m_tracing || m_intersectionSelection || m_intersectionHover) && key->key() == Qt::Key_Escape)
+            || (m_intersectionsEnabled && key->key() == Qt::Key_Space && !m_intersections.isEmpty())
             || (m_traceSelected && (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right))) {
             event->accept();
             return true;
@@ -574,7 +575,7 @@ bool PlotCanvas::event(QEvent* event)
         break;
     }
     case QEvent::ToolTip: {
-        if (m_tracing)
+        if (m_tracing || inspectedIntersection())
             return true;
         const auto* help = static_cast<QHelpEvent*>(event);
         showPlotToolTip(toolTip(), help->globalPos(), 10000);
@@ -588,8 +589,12 @@ bool PlotCanvas::event(QEvent* event)
     case QEvent::Resize:
     case QEvent::Wheel:
     case QEvent::WindowDeactivate:
-        if (event->type() == QEvent::Leave && m_tracing)
-            emit traceLeft();
+        if (event->type() == QEvent::Leave) {
+            if (m_intersectionsEnabled)
+                clearIntersectionHover();
+            if (m_tracing)
+                emit traceLeft();
+        }
         if (m_toolTipPopup) {
             m_toolTipPopup->hide();
             m_toolTipTimer.stop();
@@ -1006,7 +1011,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     const double dpr = std::abs(painter.deviceTransform().m11());
     // Limit the backing store to 64 MiB, and paint pans directly since every
     // step changes the viewport and would immediately invalidate the image.
-    if (m_tracing && !m_dragging && dpr > 0 && width() * double(height()) * dpr * dpr <= 16 * 1024 * 1024) {
+    if ((m_tracing || m_intersectionsEnabled) && !m_dragging && dpr > 0 && width() * double(height()) * dpr * dpr <= 16 * 1024 * 1024) {
         const QSize pixels = size() * dpr;
         if (m_traceBackground.size() != pixels || m_traceBackground.devicePixelRatio() != dpr) {
             m_traceBackground = QPixmap(pixels);
@@ -1018,8 +1023,10 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     } else {
         paintPlot(painter);
     }
-    if (m_tracePoint)
+    if (m_tracePoint && !inspectedIntersection())
         paintTrace(painter, graphRect());
+    if (m_intersectionsEnabled)
+        paintIntersections(painter, graphRect());
     if (hasFocus() && m_keyboardFocus) {
         painter.setPen(palette().color(QPalette::Highlight));
         painter.drawRect(rect().adjusted(0, 0, -1, -1));
@@ -1545,7 +1552,7 @@ void PlotCanvas::mousePressEvent(QMouseEvent* event)
     }
     m_dragView = m_view;
     m_dragOrigin = event->position();
-    m_tracePressed = m_tracing;
+    m_tracePressed = m_tracing || m_intersectionsEnabled;
     m_dragging = !m_tracePressed;
     if (m_dragging)
         setCursor(Qt::ClosedHandCursor);
@@ -1561,7 +1568,11 @@ void PlotCanvas::mouseMoveEvent(QMouseEvent* event)
     }
     if (m_dragging)
         pan(m_dragView, offset);
-    else if (m_tracing && event->buttons() == Qt::NoButton) {
+    else if (event->buttons() == Qt::NoButton) {
+        if (m_intersectionsEnabled && inspectIntersection(event->position(), false))
+            return;
+        if (!m_tracing)
+            return;
         const auto marker = m_traceCandidate ? std::nullopt : traceMarker();
         if (!marker || !traceReadoutRect(*marker).contains(event->position()))
             emit traceMoved(event->position());
@@ -1577,8 +1588,10 @@ void PlotCanvas::mouseReleaseEvent(QMouseEvent* event)
         const QPointF offset = event->position() - m_dragOrigin;
         if (offset.manhattanLength() >= QApplication::startDragDistance())
             pan(m_dragView, offset);
-        else if (graphRect().contains(event->position()))
-            emit traceClicked(event->position());
+        else if (graphRect().contains(event->position())) {
+            if ((!m_intersectionsEnabled || !inspectIntersection(event->position(), true)) && m_tracing)
+                emit traceClicked(event->position());
+        }
     }
     if (m_dragging) {
         m_dragging = false;
@@ -1588,6 +1601,8 @@ void PlotCanvas::mouseReleaseEvent(QMouseEvent* event)
 
 void PlotCanvas::keyPressEvent(QKeyEvent* event)
 {
+    if (m_intersectionsEnabled && inspectionKey(event))
+        return;
     if (m_tracing && event->key() == Qt::Key_Escape) {
         emit traceExited();
         return;
@@ -1597,7 +1612,7 @@ void PlotCanvas::keyPressEvent(QKeyEvent* event)
         emit traceStep(event->key() == Qt::Key_Left ? -distance : distance);
         return;
     }
-    if (m_traceSelected && (event->key() == Qt::Key_Menu
+    if ((m_traceSelected || inspectedIntersection()) && (event->key() == Qt::Key_Menu
                            || (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier))) {
         QContextMenuEvent context(QContextMenuEvent::Keyboard, {}, {});
         contextMenuEvent(&context);

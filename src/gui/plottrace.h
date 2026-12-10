@@ -4,6 +4,7 @@
 #ifndef GUI_PLOTTRACE_H
 #define GUI_PLOTTRACE_H
 
+#include "gui/implicitplotsampler.h"
 #include "gui/plotequation.h"
 #include "gui/plottransform.h"
 #include "math/hmath.h"
@@ -93,6 +94,21 @@ public:
     // Without one, evaluate at the location supplied by navigation.
     std::optional<Result> refine(const Geometry& curve, const View& view, Hit hit,
                                  QDeadlineTimer deadline, std::optional<QPointF> pointer = std::nullopt);
+
+    struct Point {
+        QPointF coordinates;
+        PlotParametricCurve::Numbers numbers;
+    };
+    using Field = QVector<ImplicitPlotSampler::WideValue>;
+    std::optional<Point> evaluateFunction(const HNumber& x, QDeadlineTimer deadline);
+    std::optional<Point> evaluateParametric(const HNumber& parameter, QDeadlineTimer deadline);
+    std::optional<Field> evaluateImplicit(const HNumber& x, const HNumber& y, QDeadlineTimer deadline);
+    bool constantComparison(qsizetype index) const { return m_constant.at(index); }
+    bool hasBoundary() const { return m_boundary; }
+    // Returns inclusion only when putting the active comparison on the
+    // boundary can change the truth of the whole condition.
+    PlotLogic::Truth regionAt(const Field& values) const;
+    std::optional<bool> boundaryAt(const Field& values, qsizetype comparison) const;
 
 private:
     std::optional<Result> function(const Geometry& curve, const View& view, Hit hit, QDeadlineTimer deadline,

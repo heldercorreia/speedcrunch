@@ -15,6 +15,7 @@
 #include <optional>
 
 class Evaluator;
+class Quantity;
 
 // A parametric curve: a pair of coordinates in the parameter t, with an
 // optional interval for t after a semicolon.
@@ -149,7 +150,8 @@ struct PlotParametric {
     static QString fullTurnText(char angleUnit, const QString& parameter = parameterName());
     // The interval for the parameter: its bounds evaluated by the evaluator,
     // in the context of the caller, or the full turn without an interval.
-    DomainResult domain(Evaluator& evaluator, char angleUnit) const;
+    DomainResult domain(Evaluator& evaluator, char angleUnit, std::array<HNumber, 2>* bounds = nullptr,
+                        QDeadlineTimer deadline = QDeadlineTimer::Forever) const;
 };
 
 // Evaluates a curve for a value of its parameter. Each expression has its own
@@ -193,11 +195,14 @@ public:
     // Evaluates both coordinates in the working precision of the caller.
     // Returns nothing if an evaluator stopped at the deadline.
     std::optional<Sample> evaluate(double t, QDeadlineTimer deadline, Numbers* numbers = nullptr);
+    std::optional<Sample> evaluate(const HNumber& t, QDeadlineTimer deadline, Numbers& numbers);
     // How many expressions each value of the parameter evaluates.
     int expressionCount() const { return m_form == PlotParametric::Form::Polar ? 1 : 2; }
 
 private:
-    std::optional<Sample> evaluatePolar(double angle, QDeadlineTimer deadline, Numbers* numbers);
+    std::optional<Sample> evaluatePair(const Quantity& parameter, QDeadlineTimer deadline, Numbers* numbers);
+    std::optional<Sample> evaluatePolar(const Quantity& parameter, std::optional<double> plotAngle,
+                                       QDeadlineTimer deadline, Numbers* numbers);
 
     QStringList m_allowedFunctions;
     std::array<std::unique_ptr<Evaluator>, 2> m_evaluators;

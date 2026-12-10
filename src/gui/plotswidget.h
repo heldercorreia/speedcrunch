@@ -53,11 +53,15 @@ signals:
     void viewChanged();
 
 protected:
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void changeEvent(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    friend class TestPlotsUi;
+
     struct EvaluationState;
 
     struct CachedSample {
@@ -110,6 +114,8 @@ private:
         // limit.
         // An error, which shows no curve, comes first.
         QString note;
+        quint32 fullSamplePass = 0;
+        PlotSampler::UnresolvedIntervals unresolved;
         // The color chosen for the curve, or none for the color of its style.
         QColor color;
         double fillOpacity = PlotCanvas::defaultFillOpacity;
@@ -245,6 +251,14 @@ private:
     void updateGridNote();
     void selectCurve(QWidget* focus);
 
+    void setIntersectionMode(bool enabled);
+    void cancelIntersections();
+    void invalidateIntersections(std::optional<int> row = {});
+    void startIntersections();
+    void advanceIntersections();
+    void updateIntersectionMessage();
+    void syncIntersectionLabels();
+
     PlotTrace::View traceView() const;
     PlotTrace::Geometry traceGeometry(const Row& row) const;
     static bool canTrace(const Row& row);
@@ -273,10 +287,17 @@ private:
     QPushButton* m_reset;
     QPushButton* m_equalAxes;
     QPushButton* m_trace;
+    QPushButton* m_intersectionButton;
     QPushButton* m_axisRange;
     QLabel* m_gridLabel;
     QComboBox* m_grid;
     QLabel* m_errorMessage;
+    QLabel* m_intersectionMessage;
+    QTimer m_intersectionTimer;
+    bool m_restartIntersections = false;
+    std::unique_ptr<PlotIntersections::Search> m_intersectionSearch;
+    QVector<PlotIntersections::Point> m_intersections;
+    PlotIntersections::Notices m_intersectionNotices;
     QList<Row> m_expressions;
     QPointer<QToolButton> m_pressedHandle;
     QPoint m_dragStart;

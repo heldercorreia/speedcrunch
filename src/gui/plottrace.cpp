@@ -186,21 +186,6 @@ PlotLogic::State comparisonState(WideValue value)
     return value.mantissa < 0 ? PlotLogic::State::Below : PlotLogic::State::Above;
 }
 
-bool isBoundary(const PlotLogic& logic, const Probe& point, qsizetype comparison, bool excluded)
-{
-    QVector<PlotLogic::State> states;
-    states.reserve(point.values.size());
-    for (WideValue value : point.values)
-        states.append(comparisonState(value));
-    states[comparison] = PlotLogic::State::On;
-    const bool included = logic.holds(states);
-    if (included == excluded)
-        return false;
-    states[comparison] = PlotLogic::State::Below;
-    const bool below = logic.holds(states);
-    states[comparison] = PlotLogic::State::Above;
-    return included != below || included != logic.holds(states);
-}
 
 } // namespace
 
@@ -283,6 +268,63 @@ std::optional<Result> Expression::refine(const Geometry& curve, const View& view
     return implicit(curve, view, hit, deadline);
 }
 
+std::optional<Expression::Point> Expression::evaluateFunction(const HNumber& x, QDeadlineTimer deadline)
+{
+    m_function->setVariable(QStringLiteral("x"), Quantity(x), Variable::BuiltIn);
+    m_function->setTimeLimit(deadline);
+    const Quantity value = m_function->evalNoAssign();
+    if (m_function->stoppedForTimeLimit() || !m_function->error().isEmpty())
+        return std::nullopt;
+    const QPointF point{PlotSampler::valueOf(Quantity(x)), PlotSampler::valueOf(value)};
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y()))
+        return std::nullopt;
+    return Point{point, {x, value.numericValue().real, {}}};
+}
+
+std::optional<Expression::Point> Expression::evaluateParametric(const HNumber& parameter, QDeadlineTimer deadline)
+{
+    Point point;
+    const auto sample = m_parametric->evaluate(parameter, deadline, point.numbers);
+    if (!sample || !std::isfinite(sample->x) || !std::isfinite(sample->y))
+        return std::nullopt;
+    point.coordinates = {sample->x, sample->y};
+    return point;
+}
+
+std::optional<Expression::Field> Expression::evaluateImplicit(const HNumber& x, const HNumber& y,
+                                                              QDeadlineTimer deadline)
+{
+    auto sample = m_implicit->evaluate(x, y, deadline);
+    if (!sample || sample->invalidExpression)
+        return std::nullopt;
+    return std::move(sample->values);
+}
+
+PlotLogic::Truth Expression::regionAt(const Field& values) const
+{
+    QVector<PlotLogic::State> states;
+    states.reserve(values.size());
+    for (WideValue value : values)
+        states.append(comparisonState(value));
+    return m_logic.truth(states);
+}
+
+std::optional<bool> Expression::boundaryAt(const Field& values, qsizetype comparison) const
+{
+    QVector<PlotLogic::State> states;
+    states.reserve(values.size());
+    for (WideValue value : values)
+        states.append(comparisonState(value));
+    states[comparison] = PlotLogic::State::On;
+    const bool included = m_logic.holds(states);
+    states[comparison] = PlotLogic::State::Below;
+    const bool below = m_logic.holds(states);
+    states[comparison] = PlotLogic::State::Above;
+    if (included != below || included != m_logic.holds(states))
+        return included;
+    return std::nullopt;
+}
+
 std::optional<Result> Expression::function(const Geometry& curve, const View& view, Hit hit,
                                            QDeadlineTimer deadline, std::optional<QPointF> pointer)
 {
@@ -294,18 +336,12 @@ std::optional<Result> Expression::function(const Geometry& curve, const View& vi
     const double x = PlotAxis::inverse(view.scales.x, at);
     if (!PlotAxis::representable(view.scales.x, x))
         return std::nullopt;
-    HNumber input = number(x);
-    m_function->setVariable(QStringLiteral("x"), Quantity(input), Variable::BuiltIn);
-    m_function->setTimeLimit(deadline);
-    const Quantity value = m_function->evalNoAssign();
-    if (m_function->stoppedForTimeLimit() || !m_function->error().isEmpty())
-        return std::nullopt;
-    const QPointF point{x, PlotSampler::valueOf(value)};
-    if (!visible(view, point))
+    auto point = evaluateFunction(number(x), deadline);
+    if (!point || !visible(view, point->coordinates))
         return std::nullopt;
     if (right > left)
         hit.fraction = (at - left) / (right - left);
-    return resultAt(curve, hit, point, std::move(input), value.numericValue().real);
+    return resultAt(curve, hit, point->coordinates, std::move(point->numbers.x), std::move(point->numbers.y));
 }
 
 std::optional<Result> Expression::parametric(const Geometry& curve, const View& view, Hit hit,
@@ -430,13 +466,13 @@ std::optional<Result> Expression::implicit(const Geometry& curve, const View& vi
             if (!finite(b))
                 continue;
             if (b.mantissa == 0 && ((finite(a) && a.mantissa != 0) || (finite(c) && c.mantissa != 0))
-                && isBoundary(m_logic, *center, i, hit.excluded)) {
+                && boundaryAt(center->values, i) == !hit.excluded) {
                 return Root{*center, 0};
             }
             const auto accept = [&](std::optional<Root> root) {
                 if (root && visible(view, root->probe.coordinates)
                     && (!closest || std::abs(root->probe.offset) < std::abs(closest->probe.offset))
-                    && isBoundary(m_logic, root->probe, i, hit.excluded)) {
+                    && boundaryAt(root->probe.values, i) == !hit.excluded) {
                     closest = std::move(root);
                 }
             };

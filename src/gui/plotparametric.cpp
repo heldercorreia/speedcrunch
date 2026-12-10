@@ -332,19 +332,25 @@ QString PlotParametric::fullTurnText(char angleUnit, const QString& parameter)
     return QStringLiteral("0") + lessOrEqual + parameter + lessOrEqual + upper;
 }
 
-PlotParametric::DomainResult PlotParametric::domain(Evaluator& evaluator, char angleUnit) const
+PlotParametric::DomainResult PlotParametric::domain(Evaluator& evaluator, char angleUnit,
+                                                    std::array<HNumber, 2>* bounds, QDeadlineTimer deadline) const
 {
     DomainResult result;
     if (!explicitDomain) {
         result.domain = fullTurn(angleUnit);
+        if (bounds)
+            *bounds = {HNumber(0), angleUnit == AngleMode::Radian ? HMath::pi() * HNumber(2)
+                                                                 : HNumber(int(result.domain.upper))};
         return result;
     }
     double values[2];
-    const QString* bounds[] = {&lower, &upper};
+    const QString* expressions[] = {&lower, &upper};
     for (int k = 0; k < 2; ++k) {
-        evaluator.setExpression(evaluator.autoFix(*bounds[k], Evaluator::ImplicitFunctionArgument::Disabled));
-        evaluator.setTimeLimit(QDeadlineTimer(boundTimeLimitMs));
-        const Quantity value = [&evaluator]() {
+        evaluator.setExpression(evaluator.autoFix(*expressions[k], Evaluator::ImplicitFunctionArgument::Disabled));
+        evaluator.setTimeLimit(qMin(deadline, QDeadlineTimer(boundTimeLimitMs)));
+        const Quantity value = [&evaluator, bounds]() {
+            if (bounds)
+                return evaluator.evalNoAssign();
             const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
             return evaluator.evalNoAssign();
         }();
@@ -355,6 +361,8 @@ PlotParametric::DomainResult PlotParametric::domain(Evaluator& evaluator, char a
             return result;
         }
         values[k] = PlotSampler::valueOf(value);
+        if (bounds && std::isfinite(values[k]))
+            (*bounds)[k] = value.numericValue().real;
         if (!std::isfinite(values[k])) {
             result.error = DomainError::NotFinite;
             return result;
@@ -411,10 +419,23 @@ bool invalidValue(const Evaluator& evaluator, const QString& error, const Quanti
 std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double t, QDeadlineTimer deadline,
                                                                       Numbers* numbers)
 {
-    if (m_form == PlotParametric::Form::Polar)
-        return evaluatePolar(t, deadline, numbers);
-    Sample sample{undefined, undefined};
     const Quantity parameter = parameterValue(t);
+    return m_form == PlotParametric::Form::Polar ? evaluatePolar(parameter, t, deadline, numbers)
+                                                 : evaluatePair(parameter, deadline, numbers);
+}
+
+std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(const HNumber& t, QDeadlineTimer deadline,
+                                                                       Numbers& numbers)
+{
+    const Quantity parameter(t);
+    return m_form == PlotParametric::Form::Polar ? evaluatePolar(parameter, {}, deadline, &numbers)
+                                                 : evaluatePair(parameter, deadline, &numbers);
+}
+
+std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePair(const Quantity& parameter,
+                                                                          QDeadlineTimer deadline, Numbers* numbers)
+{
+    Sample sample{undefined, undefined};
     double* values[] = {&sample.x, &sample.y};
     bool* belowRange[] = {&sample.xBelowDoubleRange, &sample.yBelowDoubleRange};
     for (size_t k = 0; k < m_evaluators.size(); ++k) {
@@ -438,13 +459,13 @@ std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double 
     return sample;
 }
 
-std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(double angle, QDeadlineTimer deadline,
-                                                                           Numbers* numbers)
+std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(const Quantity& parameter,
+    std::optional<double> plotAngle, QDeadlineTimer deadline, Numbers* numbers)
 {
     Sample sample{undefined, undefined};
     // One value of the radius gives both coordinates.
     Evaluator& evaluator = *m_evaluators[0];
-    evaluator.setVariable(PlotPolar::parameterName(), parameterValue(angle), Variable::BuiltIn);
+    evaluator.setVariable(PlotPolar::parameterName(), parameter, Variable::BuiltIn);
     evaluator.setTimeLimit(deadline);
     const Quantity value = evaluator.evalNoAssign();
     if (evaluator.stoppedForTimeLimit())
@@ -458,14 +479,23 @@ std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(do
     const double radius = PlotSampler::valueOf(value);
     if (std::isnan(radius))
         return sample;
-    const auto [cosine, sine] = PlotPolar::cosSin(angle, m_angleUnit);
+    const HNumber& exact = value.numericValue().real;
+    if (!plotAngle) {
+        const auto [cosine, sine] = PlotPolar::cosSin(parameter.numericValue().real, m_angleUnit);
+        numbers->radius = exact;
+        numbers->x = exact * cosine;
+        numbers->y = exact * sine;
+        sample.x = PlotSampler::valueOf(Quantity(numbers->x));
+        sample.y = PlotSampler::valueOf(Quantity(numbers->y));
+        return sample;
+    }
+    const auto [cosine, sine] = PlotPolar::cosSin(*plotAngle, m_angleUnit);
     const QPointF point = PlotPolar::point(radius, cosine, sine);
     sample.x = point.x();
     sample.y = point.y();
     // A coordinate that is zero here can still lie on one side of the axis,
     // where the radius, or its product with the cosine or sine, is too small
     // for a double.
-    const HNumber& exact = value.numericValue().real;
     if (numbers && std::isfinite(radius)) {
         numbers->radius = exact;
         // Use the conversion's precision for Cartesian values. Retain a

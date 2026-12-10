@@ -32,9 +32,9 @@ const QString& yName()
 }
 
 // As the plots set x and y, so that the same point gives the same values.
-Quantity coordinate(double value)
+HNumber coordinate(double value)
 {
-    return Quantity(HNumber(QByteArray::number(value, 'g', 17).constData()));
+    return HNumber(QByteArray::number(value, 'g', 17).constData());
 }
 
 // Whether an operand has the same value at every point.
@@ -132,8 +132,14 @@ QVector<bool> PlotChain::constant() const
 
 std::optional<PlotChain::Sample> PlotChain::evaluate(double x, double y, QDeadlineTimer deadline, bool withSizes)
 {
-    const Quantity xValue = coordinate(x);
-    const Quantity yValue = coordinate(y);
+    return evaluate(coordinate(x), coordinate(y), deadline, withSizes);
+}
+
+std::optional<PlotChain::Sample> PlotChain::evaluate(const HNumber& x, const HNumber& y, QDeadlineTimer deadline,
+                                                     bool withSizes)
+{
+    const Quantity xValue(x);
+    const Quantity yValue(y);
     QVector<Quantity> values;
     values.reserve(m_operands.size());
     QString error;
