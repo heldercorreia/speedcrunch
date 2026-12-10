@@ -34,6 +34,13 @@ inline QVector<PlotIntersectionCase> plotIntersectionCases()
     QVector<QPointF> reciprocals;
     for (int k = 3; k <= 12; ++k)
         reciprocals.append({1 / (k * pi), 0});
+    // Two lines, two circles and a parabola.
+    const double parabolaUnit = (std::sqrt(5.) - 1) / 2;
+    const double parabolaWide = (std::sqrt(17.) - 1) / 2;
+    const QVector<QPointF> mixed{{0, 0}, {1, 1}, {-1, 1}, {q, q}, {-q, -q}, {-q, q}, {q, -q},
+        {2*q, 2*q}, {-2*q, -2*q}, {-2*q, 2*q}, {2*q, -2*q},
+        {std::sqrt(parabolaUnit), parabolaUnit}, {-std::sqrt(parabolaUnit), parabolaUnit},
+        {std::sqrt(parabolaWide), parabolaWide}, {-std::sqrt(parabolaWide), parabolaWide}};
 
     return {
         {"01", {"y = x", "y = -x"}, {{0, 0}}},
@@ -147,6 +154,32 @@ inline QVector<PlotIntersectionCase> plotIntersectionCases()
         {"110", {"floor(x) >= 0 or x >= -1", "y = 0"}, {{-1, 0}}},
         {"111", {"floor(x) = 0", "y = x"}, {}},
         {"114", {"ln(x - 0.1234567890123456789012) <= y", "y = 0"}, {{1.1234567890123457, 0}}},
+        // The same curve twice.
+        {"115", {"y = x", "y = x"}, {}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
+        {"116", {"x^2 + y^2 = 1", "x^2 + y^2 = 1"}, {}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
+        {"117", {"(cos(t); sin(t))", "(cos(-t); sin(-t))"}, {}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
+        // Two curves closer than the chart can show.
+        {"118", {"x^2 + y^2 = 1", "x^2 + y^2 = (1 + 1e-12)^2"}, {}, {-2, 2, -2, 2}},
+        {"119", {"(cos(t); sin(t))", "((1 + 1e-12)*cos(t); (1 + 1e-12)*sin(t))"}, {}, {-2, 2, -2, 2}},
+        // The same, but they do meet.
+        {"120", {"y = 0", "y = 1e-12*x"}, {{0, 0}}, {-2, 2, -2, 2}},
+        {"121", {"y = x", "y = x + 1e-12*(x^2 - 1)"}, {{-1, -1}, {1, 1}}, {-2, 2, -2, 2}},
+        {"122", {"r = 1", "r = 1 + 1e-12*cos(theta)"}, {{0, -1}, {0, 1}}, {-2, 2, -2, 2}},
+        {"123", {"x^2 + y^2 = 1", "x^2 + y^2 = 1 + 1e-12*x"}, {{0, -1}, {0, 1}}, {-2, 2, -2, 2}},
+        {"124", {"r = 1", "r = 1 + 1e-12*cos(theta)^2"}, {{0, -1}, {0, 1}}, {-2, 2, -2, 2}},
+        // Curves that share a part of their paths.
+        {"125", {"(t; 0); 0 <= t <= 2", "(t; 0); 1 <= t <= 3"}, {}, {-1, 4, -2, 2}, {1e-8, 1e-8}, true},
+        {"126", {"r = 1; 0 <= theta <= pi", "r = 1; pi/2 <= theta <= 3*pi/2"}, {}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
+        {"127", {"(t; 0); 0 <= t <= 2", "(4 - t; 0); 1 <= t <= 3"}, {}, {-1, 4, -2, 2}, {1e-8, 1e-8}, true},
+        {"128", {"(t; 0); 0 <= t < 2", "(t; 0); 1 < t <= 3"}, {}, {-1, 4, -2, 2}, {1e-8, 1e-8}, true},
+        {"129", {"(t; t^2); -1 <= t <= 1", "(t^3; t^6); -1 <= t <= 1"}, {}, {-2, 2, -1, 2}, {1e-8, 1e-8}, true},
+        // And that also meet elsewhere, up to a pixel away.
+        {"130", {"(t; 0); -2 <= t <= 2", "(t; max(0; t)*(t - 1)); -2 <= t <= 2"}, {{1, 0}},
+            {-3, 3, -2, 2}, {1e-8, 1e-8}, true},
+        {"131", {"(t; 0); -2 <= t <= 2", "(t; max(0; t)*(t - 0.01)); -2 <= t <= 2"}, {{0.01, 0}},
+            {-3, 3, -2, 2}, {1e-8, 1e-8}, true},
+        {"132", {"(x - 1)*y = 0", "(x - 1)*(y - x) = 0"}, {{0, 0}}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
+        {"133", {"y = x", "y = -x", "x^2 + y^2 = 4", "(t; t^2); -2 <= t <= 2", "r = 1"}, mixed, {-10, 10, -10, 10}},
     };
 }
 

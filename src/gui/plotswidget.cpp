@@ -3176,9 +3176,12 @@ void PlotsWidget::advanceIntersections()
         scopedContext.apply(m_evaluationState->context);
         done = m_intersectionSearch->advance(QDeadlineTimer(3, Qt::PreciseTimer));
     }
-    m_intersections = m_intersectionSearch->points();
+    // Most slices find nothing new, and painting takes time from the search.
+    if (m_intersectionSearch->takeChanges()) {
+        m_intersections = m_intersectionSearch->points();
+        m_canvas->setIntersections(m_intersections);
+    }
     m_intersectionNotices = m_intersectionSearch->notices();
-    m_canvas->setIntersections(m_intersections);
     updateIntersectionMessage();
     if (done)
         m_intersectionSearch.reset();

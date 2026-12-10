@@ -8,6 +8,7 @@
 #include "core/settings.h"
 #include "gui/parametricplotsampler.h"
 #include "gui/plotchain.h"
+#include "gui/plotintersectionoverlap.h"
 #include "gui/plotintersections.h"
 #include "gui/plotlogicsampler.h"
 #include "math/quantity.h"
@@ -117,6 +118,44 @@ QVector<Curve> sampleCurves(Evaluator& source, const PlotIntersectionCase& item,
     return curves;
 }
 
+// Searches with an angle unit and in the given slices.
+struct Outcome {
+    QVector<Point> points;
+    Notices notices;
+};
+
+Outcome search(const PlotIntersectionCase& item, Limits limits = {}, int sliceUs = 3000)
+{
+    ScopedEvaluationContext scoped(*Settings::instance());
+    EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
+    context.angle = item.angle;
+    scoped.apply(context);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const auto view = viewOf(item);
+    Search search(view, sampleCurves(evaluator, item, view), evaluator, {}, item.angle, limits);
+    const auto slice = [&] {
+        QDeadlineTimer deadline(Qt::PreciseTimer);
+        deadline.setPreciseRemainingTime(0, sliceUs * 1000LL, Qt::PreciseTimer);
+        return sliceUs > 0 ? deadline : unlimited;
+    };
+    while (!search.advance(slice())) {}
+    return {search.points(), search.notices()};
+}
+
+bool hasPoint(const Outcome& outcome, const QPointF& expected, double tolerance = 1e-8)
+{
+    return std::any_of(outcome.points.cbegin(), outcome.points.cend(),
+        [&](const Point& point) { return QLineF(point.coordinates, expected).length() <= tolerance; });
+}
+
+bool sameOutcome(const Outcome& a, const Outcome& b)
+{
+    return a.points.size() == b.points.size() && a.notices.overlap == b.notices.overlap
+        && a.notices.reasons == b.notices.reasons && a.notices.precision == b.notices.precision
+        && std::all_of(a.points.cbegin(), a.points.cend(), [&](const Point& p) { return hasPoint(b, p.coordinates); });
+}
+
 QString show(const QVector<Point>& points)
 {
     QStringList text;
@@ -141,6 +180,20 @@ private slots:
     void difficultSearch_data();
     void difficultSearch();
     void skipsUnresolvedGeometry();
+    void nearbyCurves_data();
+    void nearbyCurves();
+    void nearbyCrossings_data();
+    void nearbyCrossings();
+    void overlapWork_data();
+    void overlapWork();
+    void sharedArcs_data();
+    void sharedArcs();
+    void interruptedSearch_data();
+    void interruptedSearch();
+    void rowOrder_data();
+    void rowOrder();
+    void separatePairs();
+    void overlapEvidence();
 };
 
 void TestPlotIntersections::intersections_data()
@@ -189,7 +242,9 @@ void TestPlotIntersections::intersections()
         }
     }
     const QLatin1StringView id(item.id);
-    for (const char* uncomplicated : {"13", "14", "18", "24", "39", "40", "84", "85", "86", "87", "88", "89", "90", "95", "96", "97", "99", "100"})
+    if (QString(id).toInt() >= 115)
+        QVERIFY2(!notices.limited && !notices.precision, qPrintable(detail));
+    for (const char* uncomplicated : {"13", "14", "18", "24", "28a", "39", "40", "84", "85", "86", "87", "88", "89", "90", "95", "96", "97", "98", "99", "100"})
         if (id == QLatin1StringView(uncomplicated))
             QVERIFY2(!notices.limited && !notices.precision, qPrintable(detail));
     if (id.size() == 3 && id >= QLatin1StringView("101") && id <= QLatin1StringView("110")) {
@@ -319,6 +374,268 @@ void TestPlotIntersections::difficultSearch()
             QVERIFY(std::abs(n - std::round(n)) < 1e-6);
         }
     }
+}
+
+namespace {
+
+struct NearbyPair {
+    const char* name;
+    QString first;
+    // With %1 for the separation.
+    QString second;
+};
+
+const char* const separations[] = {"1e-6", "1e-9", "1e-12", "1e-24"};
+
+} // namespace
+
+void TestPlotIntersections::nearbyCurves_data()
+{
+    QTest::addColumn<QStringList>("expressions");
+    const NearbyPair pairs[] = {
+        {"explicit", "y = x", "y = x + %1"},
+        {"explicit-curved", "y = sin(2*x)", "y = sin(2*x) - %1"},
+        {"polar", "r = 1", "r = 1 + %1"},
+        {"polar-signed", "r = 1", "r = -1 - %1"},
+        {"parametric", "(cos(t); sin(t))", "((1 + %1)*cos(t); (1 + %1)*sin(t))"},
+        {"parametric-reversed", "(cos(t); sin(t))", "((1 + %1)*cos(-t); (1 + %1)*sin(-t))"},
+        {"polar-parametric", "r = 1", "((1 + %1)*cos(t); (1 + %1)*sin(t))"},
+        {"implicit", "x^2 + y^2 = 1", "x^2 + y^2 = (1 + %1)^2"},
+        {"implicit-scaled", "x^2 + y^2 = 1", "3*x^2 + 3*y^2 = 3*(1 + %1)^2"},
+        {"polar-implicit", "r = 1", "x^2 + y^2 = (1 + %1)^2"},
+        {"explicit-implicit", "y = x/2", "x - 2*y = %1"},
+        {"explicit-parametric", "y = x^2", "(t; t^2 + %1); -1.5 <= t <= 1.5"},
+    };
+    for (const NearbyPair& pair : pairs) {
+        for (const char* separation : separations) {
+            QTest::addRow("%s %s", pair.name, separation)
+                << QStringList{pair.first, QString(pair.second).replace(QStringLiteral("%1"), QLatin1StringView(separation))};
+        }
+    }
+}
+
+void TestPlotIntersections::nearbyCurves()
+{
+    QFETCH(QStringList, expressions);
+    const Outcome found = search({"", expressions, {}, {-2, 2, -2, 2}});
+    QVERIFY2(found.points.isEmpty(), qPrintable(show(found.points)));
+    // They are distinct, however close they are on the chart.
+    QVERIFY(!found.notices.overlap);
+    QVERIFY(!found.notices.limited && !found.notices.precision);
+}
+
+void TestPlotIntersections::nearbyCrossings_data()
+{
+    QTest::addColumn<QStringList>("expressions");
+    QTest::addColumn<QVector<QPointF>>("expected");
+    const double h = std::sqrt(3.) / 2;
+    const QVector<QPointF> poles{{0, -1}, {0, 1}};
+    const struct {
+        NearbyPair pair;
+        QVector<QPointF> expected;
+    } items[] = {
+        {{"line", "y = 0", "y = %1*x"}, {{0, 0}}},
+        {{"parabola", "y = x", "y = x + %1*(x^2 - 1)"}, {{-1, -1}, {1, 1}}},
+        {{"close-roots", "y = x", "y = x + %1*(x - 0.5)*(x - 0.501)"}, {{0.5, 0.5}, {0.501, 0.501}}},
+        {{"polar", "r = 1", "r = 1 + %1*cos(theta)"}, poles},
+        {{"polar-more", "r = 1", "r = 1 + %1*cos(3*theta)"},
+            {{0, 1}, {0, -1}, {h, 0.5}, {h, -0.5}, {-h, 0.5}, {-h, -0.5}}},
+        {{"polar-signed", "r = 1", "r = -1 + %1*cos(theta)"}, poles},
+        {{"polar-touching", "r = 1", "r = 1 + %1*cos(theta)^2"}, poles},
+        {{"parametric", "(cos(t); sin(t))", "((1 + %1*cos(t))*cos(t); (1 + %1*cos(t))*sin(t))"}, poles},
+        {{"implicit", "x^2 + y^2 = 1", "x^2 + y^2 = 1 + %1*x"}, poles},
+        {{"polar-implicit", "r = 1", "x^2 + y^2 = 1 + %1*x"}, poles},
+    };
+    for (const auto& item : items) {
+        for (const char* separation : separations) {
+            QTest::addRow("%s %s", item.pair.name, separation)
+                << QStringList{item.pair.first, QString(item.pair.second).replace(QStringLiteral("%1"), QLatin1StringView(separation))}
+                << item.expected;
+        }
+    }
+}
+
+void TestPlotIntersections::nearbyCrossings()
+{
+    QFETCH(QStringList, expressions);
+    QFETCH(QVector<QPointF>, expected);
+    const Outcome found = search({"", expressions, {}, {-2, 2, -2, 2}});
+    QVERIFY2(found.points.size() == expected.size(), qPrintable(show(found.points)));
+    // The exact place of a contact this slight takes more digits.
+    for (const QPointF& point : std::as_const(expected))
+        QVERIFY2(hasPoint(found, point, 1e-7), qPrintable(show(found.points)));
+    QVERIFY(!found.notices.overlap);
+    QVERIFY(!found.notices.limited && !found.notices.precision);
+}
+
+void TestPlotIntersections::overlapWork_data()
+{
+    QTest::addColumn<QStringList>("expressions");
+    QTest::addColumn<bool>("overlap");
+    const auto same = [](const char* name, const QStringList& expressions) {
+        QTest::newRow(name) << expressions << true;
+    };
+    same("explicit", {"y = x", "y = 2*x/2"});
+    same("implicit", {"x^2 + y^2 = 1", "x^2 + y^2 = 1"});
+    same("implicit-scaled", {"x^2 + y^2 = 1", "2*x^2 + 2*y^2 = 2"});
+    same("polar-implicit", {"r = 1", "x^2 + y^2 = 1"});
+    same("polar-parametric", {"r = 1", "(cos(t); sin(t))"});
+    same("polar-signed", {"r = 1", "r = -1"});
+    same("parametric-reversed", {"(cos(t); sin(t))", "(cos(-t); sin(-t))"});
+    same("parametric-shifted", {"(cos(t); sin(t))", "(cos(t + 2); sin(t + 2))"});
+    same("parametric-twice", {"(cos(2*t); sin(2*t))", "(cos(t); sin(t))"});
+    same("crossing-itself", {"r = cos(2*theta)", "r = cos(2*theta)"});
+    QTest::newRow("near-polar") << QStringList{"r = 1", "r = 1 + 1e-12"} << false;
+    QTest::newRow("near-implicit") << QStringList{"x^2 + y^2 = 1", "x^2 + y^2 = 1 + 1e-12"} << false;
+}
+
+void TestPlotIntersections::overlapWork()
+{
+    QFETCH(QStringList, expressions);
+    QFETCH(bool, overlap);
+    // Windows next to each other used to repeat their work until none of
+    // the regular allowance was left. Less than half of it is enough.
+    Limits limits;
+    limits.evaluationsPerPair = 5500;
+    const Outcome found = search({"", expressions, {}, {-2, 2, -2, 2}}, limits);
+    QVERIFY2(found.points.isEmpty(), qPrintable(show(found.points)));
+    QCOMPARE(found.notices.overlap, overlap);
+    QVERIFY(!found.notices.limited && !found.notices.precision);
+}
+
+void TestPlotIntersections::sharedArcs_data()
+{
+    QTest::addColumn<PlotIntersectionCase>("item");
+    const PlotRange wide{-1, 4, -2, 2};
+    const PlotIntersectionCase items[] = {
+        {"one-line-reversed", {"(2 - t; 0); 0 <= t <= 2", "(t; 0); 1 <= t <= 3"}, {}, wide, {1e-8, 1e-8}, true},
+        {"faster", {"(t; 0); 0 <= t <= 2", "(t^2; 0); 1 <= t <= sqrt(3)"}, {}, wide, {1e-8, 1e-8}, true},
+        {"inside", {"(t; 0); 0 <= t <= 3", "(t; 0); 1 < t < 1.01"}, {}, wide, {1e-8, 1e-8}, true},
+        {"open-ends-apart", {"(t; 0); 0 <= t < 1", "(t; 0); 1 < t <= 2"}, {}, wide},
+        {"ends-meet", {"(t; 0); 0 <= t <= 1", "(t; 0); 1 <= t <= 2"}, {{1, 0}}, wide},
+        {"crossing-too", {"(t; 0); -2 <= t <= 2", "(t^3; max(0; t)*(t^3 - 0.5)); -1.2 <= t <= 1.2"}, {{0.5, 0}},
+            {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
+        {"third-curve", {"r = 1; 0 <= theta <= pi", "(cos(t); sin(t)); 0 <= t <= 2", "y = x"},
+            {{std::sqrt(0.5), std::sqrt(0.5)}}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
+        {"degrees", {"r = 1", "(cos(t); sin(t))"}, {}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true, false, {}, 'd'},
+        {"logarithmic", {"(t; t^2); 1 <= t <= 50", "(t^2; t^4); 2 <= t <= 9"}, {}, {0.5, 100, 0.5, 10000},
+            {1e-8, 1e-8}, true, false, {PlotScale::Log10, PlotScale::Log10}},
+        {"logarithmic-apart", {"(t; t^2); 1 <= t <= 50", "(t^2; t^4 + 1e-12); 2 <= t <= 9"}, {}, {0.5, 100, 0.5, 10000},
+            {1e-8, 1e-8}, false, false, {PlotScale::Log10, PlotScale::Log10}},
+        {"zoomed-in", {"r = 1", "r = 1 + 1e-12"}, {}, {1 - 1e-9, 1 + 1e-9, -1e-9, 1e-9}},
+        {"zoomed-out", {"r = 1", "r = 1 + 1e-12"}, {}, {-100, 100, -100, 100}},
+        {"zoomed-in-same", {"r = 1", "(cos(t); sin(t))"}, {}, {1 - 1e-9, 1 + 1e-9, -1e-9, 1e-9}, {1e-8, 1e-8}, true},
+        {"unequal-axes", {"x^2 + y^2 = 1", "x^2 + y^2 = 1 + 1e-12*x"}, {{0, -1}, {0, 1}}, {-20, 20, -1.2, 1.2}},
+    };
+    for (const auto& item : items)
+        QTest::newRow(item.id) << item;
+}
+
+void TestPlotIntersections::sharedArcs()
+{
+    QFETCH(PlotIntersectionCase, item);
+    const Outcome found = search(item);
+    QVERIFY2(found.points.size() == item.expected.size(), qPrintable(show(found.points)));
+    for (const QPointF& point : std::as_const(item.expected))
+        QVERIFY2(hasPoint(found, point), qPrintable(show(found.points)));
+    QCOMPARE(found.notices.overlap, item.overlap);
+    QVERIFY(!found.notices.limited && !found.notices.precision);
+}
+
+void TestPlotIntersections::interruptedSearch_data()
+{
+    QTest::addColumn<QString>("id");
+    for (const char* id : {"13", "28a", "50", "85", "98", "116", "122", "123", "124", "131", "133"})
+        QTest::newRow(id) << QString::fromLatin1(id);
+}
+
+void TestPlotIntersections::interruptedSearch()
+{
+    QFETCH(QString, id);
+    const auto cases = plotIntersectionCases();
+    const auto item = std::find_if(cases.cbegin(), cases.cend(),
+                                   [&](const auto& value) { return id == QLatin1StringView(value.id); });
+    QVERIFY(item != cases.cend());
+    // A slice can end anywhere without any effect on the result.
+    const Outcome whole = search(*item, {}, 0);
+    for (int sliceUs : {3000, 700}) {
+        const Outcome pieces = search(*item, {}, sliceUs);
+        QVERIFY2(sameOutcome(whole, pieces), qPrintable(show(whole.points) + u'\n' + show(pieces.points)));
+    }
+}
+
+void TestPlotIntersections::rowOrder_data()
+{
+    QTest::addColumn<QStringList>("expressions");
+    QTest::newRow("five-mixed") << QStringList{"y = x", "y = -x", "x^2 + y^2 = 4", "(t; t^2); -2 <= t <= 2", "r = 1"};
+    QTest::newRow("overlap") << QStringList{"r = 1", "(cos(t); sin(t))", "y = x"};
+    QTest::newRow("near") << QStringList{"r = 1", "r = 1 + 1e-12*cos(theta)"};
+    QTest::newRow("spiral") << QStringList{"r = 0.2043*theta; 0 <= theta <= 10", "r = 1.613*cos(4*theta)"};
+    QTest::newRow("implicit") << QStringList{"x^2 + y^2 = 1", "(x - 1.999)^2 + y^2 = 1", "x*y = 0.1"};
+}
+
+void TestPlotIntersections::rowOrder()
+{
+    QFETCH(QStringList, expressions);
+    const PlotIntersectionCase item{"", expressions, {}, {-2.5, 2.5, -2.5, 2.5}};
+    PlotIntersectionCase reversed = item;
+    std::reverse(reversed.expressions.begin(), reversed.expressions.end());
+    const Outcome forward = search(item);
+    const Outcome backward = search(reversed);
+    QVERIFY(!forward.points.isEmpty());
+    QVERIFY2(sameOutcome(forward, backward), qPrintable(show(forward.points) + u'\n' + show(backward.points)));
+}
+
+void TestPlotIntersections::separatePairs()
+{
+    // Pairs that use up their own allowance leave the others theirs.
+    Limits limits;
+    limits.evaluationsPerPair = 400;
+    const Outcome found = search({"", {"y = sin(1/x)", "y = sin(1/x) + 1e-12", "y = 0.9*sin(1/x)", "y = x", "y = 0.5 - x"},
+                                  {}, {-1, 1, -1, 1}}, limits);
+    QVERIFY(found.notices.limited);
+    QVERIFY(hasPoint(found, {0.25, 0.25}));
+}
+
+void TestPlotIntersections::overlapEvidence()
+{
+    const auto arc = [](const char* a, const char* b, const char* c, const char* d) {
+        return SharedArc{{HNumber(a), HNumber(b)}, {HNumber(c), HNumber(d)}};
+    };
+    const auto point = [](std::initializer_list<std::pair<int, const char*>> parameters) {
+        Point result{};
+        for (const auto& [id, value] : parameters)
+            result.members.append({id, {}, {{HNumber(value), {}, 0}}});
+        return result;
+    };
+    Overlaps overlaps(3, 7);
+    QVERIFY(!overlaps.covers(0, 0));
+    QVERIFY(!overlaps.expected(HNumber(1)));
+    QVERIFY(!overlaps.contains(point({{3, "1"}, {7, "1"}})));
+
+    // The second curve goes the other way.
+    overlaps.add(arc("1", "2", "9", "8"));
+    overlaps.add(arc("4", "5", "6", "5"));
+    QVERIFY(overlaps.covers(1, 2));
+    QVERIFY(overlaps.covers(4.25, 4.5));
+    // Two arcs say nothing about what lies between them.
+    QVERIFY(!overlaps.covers(1, 5));
+    QVERIFY(!overlaps.covers(2, 4));
+    QVERIFY(!overlaps.contains(point({{3, "3"}, {7, "7"}})));
+    QVERIFY(overlaps.contains(point({{3, "1.5"}, {7, "20"}})));
+    QVERIFY(overlaps.contains(point({{3, "20"}, {7, "8.5"}})));
+    // Their ends belong to them, but nothing beyond does.
+    QVERIFY(overlaps.contains(point({{3, "2"}, {7, "8"}})));
+    QVERIFY(!overlaps.contains(point({{3, "2.00000000001"}, {7, "7.99999999999"}})));
+    // Another curve that meets them there still has a point of its own.
+    QVERIFY(!overlaps.contains(point({{3, "1.5"}, {5, "1"}, {7, "8.5"}})));
+    QVERIFY(!overlaps.contains(point({{3, "1.5"}, {5, "1"}})));
+    QCOMPARE(*overlaps.expected(HNumber("2.5")), HNumber("7.5"));
+    QCOMPARE(*overlaps.expected(HNumber("3.5")), HNumber("6.5"));
+
+    overlaps.add(arc("2", "4", "8", "6"));
+    QVERIFY(overlaps.covers(1, 5));
+    QVERIFY(!overlaps.covers(0.5, 5));
 }
 
 QTEST_GUILESS_MAIN(TestPlotIntersections)

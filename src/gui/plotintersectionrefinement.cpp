@@ -176,9 +176,14 @@ Sample minimum(const SampleAt& at, Sample left, Sample center, Sample right)
     Sample previous = left;
     Sample older = right;
     double movement = right.t - left.t;
+    const double outer = qMax(score(left), score(right));
     for (int iteration = 0; iteration < 72; ++iteration) {
         const double width = right.t - left.t;
         if (width <= 4 * fractionTolerance)
+            break;
+        // Two brackets are enough. And a dozen steps get far closer to zero
+        // than this, if there is one.
+        if (score(best) < 0 || (iteration >= 12 && score(best) > 1e-3 * outer))
             break;
         const double a = best.t - previous.t;
         const double b = best.t - older.t;
@@ -220,6 +225,40 @@ Sample minimum(const SampleAt& at, Sample left, Sample center, Sample right)
         }
     }
     return best;
+}
+
+enum class Contact { Unclear, Apart, Together };
+
+// How two curves compare along a window, from their signed difference at
+// a number of positions in it. Curves that stay apart show a difference of
+// one sign that barely changes. Near a crossing or a tangency it changes
+// a lot, however small it is, so those stay unclear.
+Contact contactAlong(qsizetype positions, const std::function<Value(qsizetype)>& differenceAt)
+{
+    std::optional<Value> least;
+    std::optional<Value> most;
+    bool together = false;
+    for (qsizetype i = 0; i < positions; ++i) {
+        // Start from both ends, where most crossings show.
+        const Value value = differenceAt(i == 0 ? 0 : i == 1 ? positions - 1 : i - 1);
+        if (!finite(value))
+            return Contact::Unclear;
+        if (zero(value)) {
+            if (least)
+                return Contact::Unclear;
+            together = true;
+            continue;
+        }
+        if (together || (least && opposite(*least, value)))
+            return Contact::Unclear;
+        if (!least || smaller(value, *least))
+            least = value;
+        if (!most || smaller(*most, value))
+            most = value;
+        if (relativeTo(*most, *least) > 1.5)
+            return Contact::Unclear;
+    }
+    return together ? Contact::Together : least ? Contact::Apart : Contact::Unclear;
 }
 
 struct ScalarRoots {
@@ -270,6 +309,8 @@ ScalarRoots scalarRoots(const SampleAt& at, bool hasSpan)
         || !finite(right.value) || opposite(left.value, right.value) || opposite(left.value, center.value)) {
         return roots;
     }
+    if (contactAlong(std::size(samples), [&](qsizetype i) { return samples[i].value; }) == Contact::Apart)
+        return roots;
     const int exponent = qMax(exponentOf(left.value), exponentOf(right.value));
     const double a = scaled(left.value, exponent);
     const double b = scaled(center.value, exponent);
@@ -311,6 +352,53 @@ ScalarRoots scalarRoots(const SampleAt& at, bool hasSpan)
             roots.points.append({bottom.t, 8 * fractionTolerance, true});
     }
     return roots;
+}
+
+// Two curves that go along each other, over positions from 0 to 1.
+struct Comparison {
+    QVector<Root> roots;
+    QVector<std::pair<double, double>> shared;
+    bool overlap = false;
+};
+
+// Takes their signed difference in pixels. A rough one has the right sign.
+// A difference up to noise could be roundoff. The ends of a shared arc only
+// matter for curves with parameters, which other pieces can meet again.
+Comparison compareAlong(const SampleAt& roughDifferenceAt, const SampleAt& differenceAt, double noise, bool findEnds)
+{
+    Comparison result;
+    constexpr double positions[] = {0.125, 0.375, 0.625, 0.875};
+    const auto contact = contactAlong(std::size(positions), [&](qsizetype i) { return roughDifferenceAt(positions[i]); });
+    if (contact == Contact::Apart)
+        return result;
+    const auto negligible = [&](double t) {
+        const Value value = differenceAt(t);
+        return finite(value) && std::abs(scaled(value, 0)) <= noise;
+    };
+    if ((contact == Contact::Together || std::all_of(std::begin(positions), std::end(positions), negligible))
+        && (!findEnds || (negligible(0) && negligible(1)))) {
+        result.overlap = true;
+        result.shared.append({0, 1});
+        return result;
+    }
+
+    for (int quarter = 0; quarter < 4; ++quarter) {
+        const auto at = [quarter](double t) { return (quarter + t) / 4; };
+        const ScalarRoots found = scalarRoots([&](double t) { return differenceAt(at(t)); }, true);
+        for (const Root& root : found.points)
+            result.roots.append({at(root.t), root.uncertainty / 4, root.touching});
+        if (found.overlap) {
+            result.overlap = true;
+            if (negligible(at(0)) && negligible(at(0.5)) && negligible(at(1)))
+                result.shared.append({at(0), at(1)});
+        }
+    }
+    // The end of a shared arc is not an isolated intersection.
+    result.roots.removeIf([&](const Root& root) {
+        return std::any_of(result.shared.cbegin(), result.shared.cend(),
+            [&](const auto& arc) { return root.t >= arc.first && root.t <= arc.second; });
+    });
+    return result;
 }
 
 // A small distance between the curves is insufficient at a minimum.
@@ -426,11 +514,23 @@ struct SystemRoot {
     bool singular;
 };
 
-std::optional<SystemRoot> newton(const System& system, const Location& seed)
-{
-    Location at = seed;
+// Where a Newton search stands when a slice ends. Going through all of its
+// steps again would leave less time for new ones in each slice.
+struct Descent {
+    Location at;
     double lastStep = 1;
-    for (int iteration = 0; iteration < 56; ++iteration) {
+    int iteration = 0;
+    bool finished = false;
+    std::optional<SystemRoot> root = {};
+
+    explicit Descent(const Location& seed) : at(seed) {}
+};
+
+std::optional<SystemRoot> newton(const System& system, Descent& descent)
+{
+    Location& at = descent.at;
+    double& lastStep = descent.lastStep;
+    for (; descent.iteration < 56; ++descent.iteration) {
         const PairValue values = system(at);
         if (!finite(values))
             return std::nullopt;
@@ -466,7 +566,9 @@ std::optional<SystemRoot> newton(const System& system, const Location& seed)
             if (next.u == at.u && next.v == at.v)
                 break;
             const auto checked = system(next);
-            if (finite(checked) && length(scaled(checked, *jacobian)) < error) {
+            // Steps that stop at the edge of the search improve less and
+            // less when the root is in the next window, or in none.
+            if (finite(checked) && length(scaled(checked, *jacobian)) < (1 - damping / 8) * error) {
                 lastStep = std::hypot(asDouble(next.u - at.u), asDouble(next.v - at.v));
                 at = next;
                 improved = true;
@@ -500,7 +602,8 @@ std::optional<Projection> projectionAt(const System& system, const Location& see
     return Projection{adjustU, field, slope, d->scale[field]};
 }
 
-std::optional<Location> project(const std::function<Value(const Location&)>& field, Location at, const Projection& projection)
+std::optional<Location> project(const std::function<Value(const Location&)>& field, Location at,
+                                const Projection& projection, double tolerance = 1e-34)
 {
     HNumber& across = projection.adjustU ? at.u : at.v;
     double slope = projection.slope;
@@ -511,7 +614,7 @@ std::optional<Location> project(const std::function<Value(const Location&)>& fie
         if (!finite(residual))
             break;
         const double value = scaled(residual, projection.scale);
-        if (zero(residual) || std::abs(value / projection.slope) <= 1e-34)
+        if (zero(residual) || std::abs(value / projection.slope) <= tolerance)
             return at;
         if (step > 0) {
             const double moved = asDouble(across - previous);
@@ -529,49 +632,6 @@ std::optional<Location> project(const std::function<Value(const Location&)>& fie
         across = next;
     }
     return std::nullopt;
-}
-
-bool parallel(const Segment& a, const Segment& b)
-{
-    const QPointF u = a.b - a.a;
-    const QPointF v = b.b - b.a;
-    return std::abs(u.x() * v.y() - u.y() * v.x()) <= 0.12 * length(u) * length(v);
-}
-
-QVector<SystemRoot> tangentSystem(const System& system, const Location& seed,
-                                 const std::function<Value(const Location&, size_t)>& component)
-{
-    const auto projection = projectionAt(system, seed);
-    if (!projection)
-        return {};
-    std::map<double, std::optional<Location>> locations;
-    const auto residual = [&](double t) {
-        auto [it, added] = locations.try_emplace(t);
-        if (added) {
-            Location fixed = seed;
-            if (it != locations.begin()) {
-                const auto previous = std::prev(it);
-                if (previous->second)
-                    fixed = *previous->second;
-            }
-            const auto next = std::next(it);
-            if (next != locations.end() && next->second
-                && (it == locations.begin() || next->first - t < t - std::prev(it)->first)) {
-                fixed = *next->second;
-            }
-            (projection->adjustU ? fixed.v : fixed.u) = PlotTrace::number(t);
-            it->second = project([&](const Location& at) { return component(at, projection->field); },
-                                 std::move(fixed), *projection);
-        }
-        return it->second ? component(*it->second, 1 - projection->field) : undefined;
-    };
-    QVector<SystemRoot> results;
-    const auto roots = scalarRoots(residual, true);
-    for (const Root& root : roots.points) {
-        if (locations.at(root.t))
-            results.append({*locations.at(root.t), qMax(root.uncertainty, 2e-13), true});
-    }
-    return results;
 }
 
 std::optional<bool> inclusion(const Model& model, const Field& field, qsizetype comparison)
@@ -610,6 +670,78 @@ Member memberAt(const Model& model, const Evaluated& point, HNumber parameter, d
     return member;
 }
 
+// Signed, as pixels go down where values go up.
+QPointF unitsPerPixel(const PlotTrace::View& view, const QPointF& coordinates)
+{
+    const auto unit = [](PlotScale scale, double perPixel, double value) {
+        return scale == PlotScale::Linear ? perPixel : perPixel * std::abs(value) * std::log(10.);
+    };
+    return {unit(view.scales.x, view.range.width() / view.graph.width(), coordinates.x()),
+            -unit(view.scales.y, view.range.height() / view.graph.height(), coordinates.y())};
+}
+
+// Part of a curve by the pixel coordinate in which it advances.
+struct Track {
+    bool vertical;
+    // Both ascend, but the parameter can descend.
+    QVector<double> pixels;
+    QVector<double> parameters;
+
+    double pixel(const QPointF& screen) const { return vertical ? screen.y() : screen.x(); }
+    const HNumber& along(const Evaluated& point) const { return vertical ? point.numbers.y : point.numbers.x; }
+    const HNumber& across(const Evaluated& point) const { return vertical ? point.numbers.x : point.numbers.y; }
+    double along(const QPointF& point) const { return vertical ? point.y() : point.x(); }
+    double across(const QPointF& point) const { return vertical ? point.x() : point.y(); }
+
+    // Returns nothing for pieces that turn back.
+    static std::optional<Track> over(const QVector<Segment>& segments, bool vertical)
+    {
+        Track track{vertical, {}, {}};
+        for (const Segment& segment : segments) {
+            for (const Segment& chord : segment.chords()) {
+                if (track.pixels.isEmpty()) {
+                    track.pixels.append(track.pixel(chord.a));
+                    track.parameters.append(chord.first);
+                }
+                track.pixels.append(track.pixel(chord.b));
+                track.parameters.append(chord.last);
+            }
+        }
+        if (track.pixels.constFirst() > track.pixels.constLast()) {
+            std::reverse(track.pixels.begin(), track.pixels.end());
+            std::reverse(track.parameters.begin(), track.parameters.end());
+        }
+        const bool finite = std::all_of(track.parameters.cbegin(), track.parameters.cend(),
+                                        [](double value) { return std::isfinite(value); });
+        if (!finite || std::adjacent_find(track.pixels.cbegin(), track.pixels.cend(), std::greater_equal<double>())
+                           != track.pixels.cend()) {
+            return std::nullopt;
+        }
+        return track;
+    }
+};
+
+// Where a curve crosses the line across a window at one position along it,
+// and how far the other curve is from there in pixels.
+struct Crosscut {
+    HNumber across;
+    double difference;
+};
+
+using Crosscuts = std::map<double, Crosscut>;
+
+// Somewhere to look for a crosscut between two others.
+std::optional<HNumber> interpolated(const Crosscuts& cuts, double t)
+{
+    const auto next = cuts.upper_bound(t);
+    if (next == cuts.cbegin() || next == cuts.cend())
+        return std::nullopt;
+    const auto previous = std::prev(next);
+    const HNumber& from = previous->second.across;
+    return from + (next->second.across - from)
+        * PlotTrace::number((t - previous->first) / (next->first - previous->first));
+}
+
 void boundUncertainty(Point& point, const Evaluated& low, const Evaluated& high)
 {
     point.uncertainty = {qMax(std::abs(asDouble(low.numbers.x - point.x)), std::abs(asDouble(high.numbers.x - point.x))),
@@ -630,16 +762,29 @@ HNumber Model::parameter(double value) const
 }
 
 struct Refinement::Probes {
-    using Key = std::tuple<int, HNumber, HNumber>;
-    std::map<Key, std::optional<Evaluated>> points;
-    std::map<Key, std::optional<Field>> fields;
+    // A default HNumber is NaN, which has no order, so it can't be in a key.
+    std::map<std::tuple<int, HNumber>, std::optional<Evaluated>> points;
+    std::map<std::tuple<int, HNumber, HNumber>, std::optional<Field>> fields;
     QDeadlineTimer deadline;
     int* evaluations = nullptr;
+    qsizetype evaluated = 0;
     bool limited = false;
-    bool overlapChecked = false;
+    bool windowChecked = false;
     QVector<Segment> chords;
     qsizetype nextChord = 0;
     Refined accumulated;
+    // What one search has found so far, for each pair of comparisons of two
+    // implicit curves. Every slice builds on the same numbers.
+    struct Progress {
+        Crosscuts rough;
+        Crosscuts accurate;
+        // How the first field changes across the window, and how much the
+        // second one changes in a pixel.
+        std::optional<Projection> projection;
+        std::optional<Value> reference;
+        std::optional<Descent> descent;
+    };
+    std::map<std::pair<qsizetype, qsizetype>, Progress> progress;
 
     bool available()
     {
@@ -661,7 +806,7 @@ struct Refinement::Probes {
             || (t == model.bounds[1] && !model.domain.upperIncluded))) {
             return std::nullopt;
         }
-        const Key key{model.curve.id, t, HNumber()};
+        const std::tuple key{model.curve.id, t};
         const auto cached = points.find(key);
         if (cached != points.end())
             return cached->second;
@@ -669,69 +814,69 @@ struct Refinement::Probes {
             return std::nullopt;
         const auto value = parametric ? model.expression.evaluateParametric(t, deadline)
                                       : model.expression.evaluateFunction(t, deadline);
-        if (!deadline.hasExpired())
+        if (!deadline.hasExpired()) {
             points.emplace(key, value);
+            ++evaluated;
+        }
         return value;
     }
 
     std::optional<Field> field(const Model& model, const HNumber& x, const HNumber& y)
     {
-        const Key key{model.curve.id, x, y};
+        const std::tuple key{model.curve.id, x, y};
         const auto cached = fields.find(key);
         if (cached != fields.end())
             return cached->second;
         if (!available())
             return std::nullopt;
         const auto value = model.expression.evaluateImplicit(x, y, deadline);
-        if (!deadline.hasExpired())
+        if (!deadline.hasExpired()) {
             fields.emplace(key, value);
+            ++evaluated;
+        }
         return value;
     }
 
-    bool overlapWindow(const PlotTrace::View& view, const Model& a, const Segment& segment,
-                       const Model& b, const Geometry& geometry, const QVector<int>& nearby)
+    // Compares the curves at the ends and the original knots of a window,
+    // the positions that the sampler placed, before its chords are searched
+    // one by one.
+    Contact windowContact(const PlotTrace::View& view, const Model& a, const Segment& segment,
+                          const Model& b, const Geometry& geometry, const QVector<int>& nearby)
     {
-        if (segment.knots.isEmpty() || b.expression.hasBoundary())
-            return false;
+        if (segment.knots.isEmpty())
+            return Contact::Unclear;
+        QVector<HNumber> stops{a.parameter(segment.first)};
+        for (const ChordEnd& knot : segment.knots)
+            stops.append(a.parameter(knot.parameter));
+        stops.append(a.parameter(segment.last));
+        const auto nearB = [&](const HNumber& t) {
+            const auto p = point(a, t);
+            return p && std::any_of(nearby.cbegin(), nearby.cend(),
+                [&](int index) { return onSegment(b, geometry.at(index), view, p->coordinates); });
+        };
+        bool apart = true;
         const qsizetype comparisons = b.implicit() ? b.curve.equation.comparisons.size() : 1;
-        const auto chords = segment.chords();
         for (qsizetype i = 0; i < comparisons; ++i) {
             if (b.implicit() && b.expression.constantComparison(i))
                 continue;
-            const auto matches = [&](const HNumber& t) {
-                const auto p = point(a, t);
+            const auto contact = contactAlong(stops.size(), [&](qsizetype k) {
+                const auto p = point(a, stops.at(k));
                 if (!p)
-                    return false;
-                Value value;
+                    return undefined;
                 if (b.implicit()) {
-                    const auto checked = field(b, p->numbers.x, p->numbers.y);
-                    if (!checked)
-                        return false;
-                    value = checked->at(i);
-                } else {
-                    const auto checked = point(b, p->numbers.x);
-                    if (!checked)
-                        return false;
-                    value = difference(p->numbers.y, checked->numbers.y);
+                    const auto values = field(b, p->numbers.x, p->numbers.y);
+                    return values ? values->at(i) : undefined;
                 }
-                return zero(value) && std::any_of(nearby.cbegin(), nearby.cend(),
-                    [&](int index) { return onSegment(b, geometry.at(index), view, p->coordinates); });
-            };
-            const Interval span(a.parameter(segment.first), a.parameter(segment.last));
-            if (!matches(span.at(0.5)) || !matches(span.at(0.25)) || !matches(span.at(0.75))
-                || !matches(span.first)) {
-                continue;
+                const auto other = point(b, p->numbers.x);
+                return other ? difference(p->numbers.y, other->numbers.y) : undefined;
+            });
+            if (contact == Contact::Together && !b.expression.hasBoundary()
+                && std::all_of(stops.cbegin(), stops.cend(), nearB)) {
+                return Contact::Together;
             }
-            // Check every original knot and the middle of every chord.
-            // A nonzero interval goes through the full scalar search.
-            if (std::all_of(chords.cbegin(), chords.cend(), [&](const Segment& chord) {
-                    const Interval step(a.parameter(chord.first), a.parameter(chord.last));
-                    return matches(step.last) && matches(step.at(0.5));
-                })) {
-                return true;
-            }
+            apart &= contact == Contact::Apart;
         }
-        return false;
+        return apart ? Contact::Apart : Contact::Unclear;
     }
 
     bool leavesZeroField(const PlotTrace::View& view, const Model& model, qsizetype comparison,
@@ -975,6 +1120,9 @@ struct Refinement::Probes {
                         continue;
                     }
                     boundUncertainty(candidate, *low, *high);
+                    // The ordinate can come from the second curve, which is
+                    // off by as much as the two differ.
+                    candidate.uncertainty.ry() += std::abs(asDouble(candidate.y - p->numbers.y));
                 }
                 result.points.append(std::move(candidate));
             }
@@ -1027,6 +1175,18 @@ struct Refinement::Probes {
         }
     }
 
+    std::optional<SystemRoot> descend(const System& system, const Location& seed, qsizetype i = 0, qsizetype j = 0)
+    {
+        auto& descent = progress[{i, j}].descent;
+        if (!descent)
+            descent.emplace(seed);
+        if (!descent->finished) {
+            descent->root = newton(system, *descent);
+            descent->finished = limited || !deadline.hasExpired();
+        }
+        return descent->root;
+    }
+
     // Test a low-rank system at other positions. Fix one local coordinate
     // and solve the stronger equation for the perpendicular coordinate.
     // Agreement at separated positions is evidence of a shared arc.
@@ -1059,46 +1219,214 @@ struct Refinement::Probes {
         return false;
     }
 
-    bool sharedParameterArc(const Model& a, const Interval& u, const Model& b, const Interval& v,
-                            const PlotTrace::View& view)
+    struct Match {
+        HNumber parameter;
+        Evaluated point;
+    };
+
+    // The point of a curve at a coordinate. The seed and a pixel position
+    // only give somewhere to start.
+    std::optional<Match> pointAlong(const Model& model, const Track& track, const HNumber& target, double pixel,
+                                    double unitsPerPixel, const std::optional<HNumber>& seed,
+                                    const std::function<bool(double missedPx, const Evaluated&)>& close)
     {
-        const Interval common(qMax(u.first, v.first), qMin(u.last, v.last));
-        if (common.span <= HNumber(0))
-            return false;
-        HNumber limit("1e-41");
-        // Compare both coordinates with the same mathematical parameter.
-        // Scale each field separately, including on highly unequal axes.
-        const auto agree = [&](double t) {
+        const auto upper = std::upper_bound(track.pixels.cbegin() + 1, track.pixels.cend() - 1, pixel);
+        const qsizetype i = upper - track.pixels.cbegin();
+        const double step = track.parameters.at(i) - track.parameters.at(i - 1);
+        const double slope = step / (track.pixels.at(i) - track.pixels.at(i - 1));
+        const double estimate = track.parameters.at(i - 1) + slope * (pixel - track.pixels.at(i - 1));
+        const auto [least, most] = std::minmax(track.parameters.constFirst(), track.parameters.constLast());
+        const HNumber low = model.parameter(least);
+        const HNumber high = model.parameter(most);
+        HNumber t = seed && *seed >= low && *seed <= high && std::abs(asDouble(*seed) - estimate) <= std::abs(step)
+            ? *seed : qBound(low, PlotTrace::number(estimate), high);
+        const HNumber unit = PlotTrace::number(unitsPerPixel);
+        HNumber previous;
+        double before = 0;
+        for (int iteration = 0; iteration < 24; ++iteration) {
+            const auto p = point(model, t);
+            if (!p)
+                return std::nullopt;
+            const double missed = asDouble((target - track.along(*p)) / unit);
+            if (missed == 0 || close(missed, *p))
+                return Match{t, *p};
+            const double perPixel = iteration == 0 ? slope : asDouble(t - previous) / (before - missed);
+            const double correction = missed * perPixel;
+            if (!std::isfinite(correction))
+                return std::nullopt;
+            const HNumber next = qBound(low, t + PlotTrace::number(correction), high);
+            if (next == t)
+                return std::nullopt;
+            previous = t;
+            before = missed;
+            t = next;
+        }
+        return std::nullopt;
+    }
+
+    // Compares a window with a run of the other curve along it. Both advance
+    // in the same direction there, so the first gives a coordinate, and the
+    // second has a point at that coordinate. Their distance across is a
+    // function with a root wherever the curves meet. Evaluating it finds
+    // out about the whole window at once, without a search from each pair
+    // of their neighboring pieces. Returns nothing if it cannot tell.
+    std::optional<Refined> alongRun(const PlotTrace::View& view, const Model& a, const Segment& sa, const Model& b,
+                                    const Geometry& geometry, const QVector<int>& run, const Overlaps& known)
+    {
+        const QPointF chord = sa.b - sa.a;
+        const bool vertical = std::abs(chord.y()) > std::abs(chord.x());
+        QVector<Segment> others;
+        for (int index : run)
+            others.append(geometry.at(index));
+        const auto trackA = Track::over({sa}, vertical);
+        const auto trackB = Track::over(others, vertical);
+        if (!trackA || !trackB)
+            return std::nullopt;
+
+        HNumber first = a.parameter(sa.first);
+        HNumber last = a.parameter(sa.last);
+        const auto middle = point(a, Interval(first, last).at(0.5));
+        if (!middle)
+            return std::nullopt;
+        const QPointF units = unitsPerPixel(view, middle->coordinates);
+        const double alongUnit = trackA->along(units);
+        const HNumber acrossUnit = PlotTrace::number(trackA->across(units));
+        // Subtraction gives zero for numbers that agree in 40 digits.
+        const double roundoff = 1e-40 * (std::abs(middle->coordinates.x() / units.x())
+                                         + std::abs(middle->coordinates.y() / units.y()));
+        if (!std::isfinite(roundoff) || alongUnit == 0 || acrossUnit.isZero())
+            return std::nullopt;
+
+        // Keep the part of the window that the run goes along.
+        const bool ascending = trackA->parameters.constFirst() < trackA->parameters.constLast();
+        for (const bool end : {false, true}) {
+            const double pixel = end ? trackB->pixels.constLast() : trackB->pixels.constFirst();
+            const double beyond = end ? pixel - trackA->pixels.constLast() : trackA->pixels.constFirst() - pixel;
+            if (beyond > 0.01)
+                continue;
+            const HNumber edge = b.parameter(end ? trackB->parameters.constLast() : trackB->parameters.constFirst());
+            const HNumber other = b.parameter(end ? trackB->parameters.constFirst() : trackB->parameters.constLast());
+            auto p = point(b, edge);
+            // The domain can leave out its end.
+            if (!p)
+                p = point(b, edge + (other - edge) * HNumber("1e-30"));
+            const auto match = p ? pointAlong(a, *trackA, trackB->along(*p), pixel, alongUnit, {},
+                                              [&](double missed, const Evaluated&) { return std::abs(missed) <= roundoff; })
+                                 : std::nullopt;
+            if (match)
+                (end == ascending ? last : first) = match->parameter;
+            else if (beyond < -0.01)
+                return std::nullopt;
+        }
+        if (last <= first)
+            return std::nullopt;
+
+        // Nothing below may build on the ends of an unfinished slice.
+        if (deadline.hasExpired())
+            return std::nullopt;
+
+        const Interval common(first, last);
+        Progress& found = progress[{0, 0}];
+        const auto crosscutAt = [&](double t, bool accurate) -> std::optional<Crosscut> {
             const HNumber parameter = common.at(t);
             const auto p = point(a, parameter);
-            const auto q = point(b, parameter);
-            if (!p || !q)
-                return false;
-            const auto same = [&](const HNumber& x, const HNumber& y) {
-                const HNumber scale = qMax(HMath::abs(x), HMath::abs(y));
-                return x == y || HMath::abs(x - y) <= scale * limit;
+            if (!p)
+                return std::nullopt;
+            const auto differenceTo = [&](const Evaluated& q) {
+                return asDouble((trackA->across(*p) - trackA->across(q)) / acrossUnit);
             };
-            return same(p->numbers.x, q->numbers.x) && same(p->numbers.y, q->numbers.y);
+            auto seed = known.expected(parameter);
+            if (!seed)
+                seed = interpolated(accurate ? found.accurate : found.rough, t);
+            // An error along the curves hardly changes the distance across,
+            // so a wide gap settles its sign early.
+            const double accuracy = accurate ? 1e-8 : 1e-2;
+            const auto match = pointAlong(b, *trackB, trackA->along(*p), trackA->pixel(view.screen(p->coordinates)),
+                alongUnit, seed.value_or(parameter), [&](double missed, const Evaluated& q) {
+                    return std::abs(missed) <= qMax(roundoff, accuracy * std::abs(differenceTo(q)));
+                });
+            if (!match)
+                return std::nullopt;
+            const double difference = differenceTo(match->point);
+            return Crosscut{match->parameter, std::abs(difference) <= roundoff ? 0 : difference};
         };
-        if (!agree(0.5) || !agree(0.25) || !agree(0.75) || !agree(0.125) || !agree(0.875))
-            return false;
-        const auto first = point(a, common.at(0.125));
-        const auto last = point(a, common.at(0.875));
-        return first && last && length(view.screen(first->coordinates) - view.screen(last->coordinates)) > 0.02;
+        bool complete = true;
+        const auto differenceAt = [&](double t, bool accurate) -> Value {
+            Crosscuts& cuts = accurate ? found.accurate : found.rough;
+            auto cut = cuts.find(t);
+            if (cut == cuts.end()) {
+                const auto added = crosscutAt(t, accurate);
+                if (!added) {
+                    complete = false;
+                    return undefined;
+                }
+                cut = cuts.insert({t, *added}).first;
+            }
+            return {cut->second.difference, 0};
+        };
+        const Comparison comparison = compareAlong([&](double t) { return differenceAt(t, false); },
+            [&](double t) { return differenceAt(t, true); }, qMax(roundoff, 1e-34), true);
+        if (!complete && comparison.roots.isEmpty() && !comparison.overlap)
+            return std::nullopt;
+
+        const Crosscuts& cuts = found.accurate;
+        Refined result;
+        result.overlap = comparison.overlap;
+        for (const auto& [start, end] : comparison.shared) {
+            result.shared.append({{common.at(start), common.at(end)},
+                                  {cuts.at(start).across, cuts.at(end).across}});
+        }
+        for (const Root& root : comparison.roots) {
+            // Where curves touch, their distance says little about where.
+            const double uncertainty = root.touching ? qMax(root.uncertainty, 2e-13) : root.uncertainty;
+            const HNumber parameter = common.at(root.t);
+            const HNumber& other = cuts.at(root.t).across;
+            const auto p = point(a, parameter);
+            const auto q = point(b, other);
+            if (!p || !q || !inView(view, p->coordinates) || !onSegment(a, sa, view, p->coordinates)
+                || length(view.screen(p->coordinates) - view.screen(q->coordinates)) > targetErrorPx) {
+                continue;
+            }
+            Point candidate = makePoint(*p);
+            candidate.members.append(memberAt(a, *p, parameter, std::abs(asDouble(common.span)) * uncertainty));
+            const double perPixel = std::abs((trackB->parameters.constLast() - trackB->parameters.constFirst())
+                                             / (trackB->pixels.constLast() - trackB->pixels.constFirst()));
+            const double pixels = trackA->pixels.constLast() - trackA->pixels.constFirst();
+            candidate.members.append(memberAt(b, *q, other, perPixel * pixels * uncertainty));
+            const auto low = point(a, common.at(root.t - uncertainty));
+            const auto high = point(a, common.at(root.t + uncertainty));
+            if (low && high)
+                boundUncertainty(candidate, *low, *high);
+            candidate.uncertainty.setX(qMax(candidate.uncertainty.x(), std::abs(asDouble(p->numbers.x - q->numbers.x))));
+            candidate.uncertainty.setY(qMax(candidate.uncertainty.y(), std::abs(asDouble(p->numbers.y - q->numbers.y))));
+            result.points.append(std::move(candidate));
+        }
+        return result;
     }
 
     Refined parametricPair(const PlotTrace::View& view, const Model& a, const Segment& sa, const Model& b,
-                           const Segment& sb, const Approach& approach)
+                           const Geometry& geometry, const QVector<int>& run, const Overlaps& known)
+    {
+        if (std::any_of(run.cbegin(), run.cend(), [&](int index) { return parallel(sa, geometry.at(index)); })) {
+            if (auto result = alongRun(view, a, sa, b, geometry, run, known))
+                return *std::move(result);
+        }
+        if (run.size() == 1)
+            return parametricPair(view, a, sa, b, geometry.at(run.constFirst()));
+        Refined result;
+        result.split = true;
+        return result;
+    }
+
+    Refined parametricPair(const PlotTrace::View& view, const Model& a, const Segment& sa, const Model& b,
+                           const Segment& sb)
     {
         Refined result;
         if (!(std::isfinite(sa.first) && std::isfinite(sa.last) && std::isfinite(sb.first) && std::isfinite(sb.last)))
             return result;
+        const Approach approach = closest(sa, sb);
         const Interval u(a.parameter(sa.first), a.parameter(sa.last));
         const Interval v(b.parameter(sb.first), b.parameter(sb.last));
-        if (parallel(sa, sb) && sharedParameterArc(a, u, b, v, view)) {
-            result.overlap = true;
-            return result;
-        }
         const System system = [&](const Location& t) -> PairValue {
             const auto p = point(a, u.at(t.u));
             const auto q = point(b, v.at(t.v));
@@ -1106,31 +1434,8 @@ struct Refinement::Probes {
                 return {undefined, undefined};
             return {difference(p->numbers.x, q->numbers.x), difference(p->numbers.y, q->numbers.y)};
         };
-        if (parallel(sa, sb)) {
-            // The nearest points of parallel chords are often their ends.
-            // Start the overlap check inside the part they share, where
-            // the projection can follow the arc in either direction.
-            const QPointF delta = sa.b - sa.a;
-            const double squared = QPointF::dotProduct(delta, delta);
-            const QPointF other = sb.b - sb.a;
-            const double otherSquared = QPointF::dotProduct(other, other);
-            if (squared > 0 && otherSquared > 0) {
-                const double first = QPointF::dotProduct(sb.a - sa.a, delta) / squared;
-                const double last = QPointF::dotProduct(sb.b - sa.a, delta) / squared;
-                const double lo = qMax(0., qMin(first, last));
-                const double hi = qMin(1., qMax(first, last));
-                if (lo < hi) {
-                    const double along = (lo + hi) / 2;
-                    const double across = QPointF::dotProduct(sa.a + along * delta - sb.a, other) / otherSquared;
-                    if (sharedArc(system, Location(QPointF(along, qBound(0., across, 1.))))) {
-                        result.overlap = true;
-                        return result;
-                    }
-                }
-            }
-        }
         const Location seed(QPointF(approach.first, approach.second));
-        auto root = newton(system, seed);
+        auto root = descend(system, seed);
         if (root && root->singular && parallel(sa, sb) && sharedArc(system, root->at)) {
             result.overlap = true;
             return result;
@@ -1173,21 +1478,208 @@ struct Refinement::Probes {
         return result;
     }
 
+    struct Contour {
+        struct Meeting {
+            HNumber x;
+            HNumber y;
+            double uncertainty;
+        };
+        QVector<Meeting> meetings;
+        bool overlap = false;
+    };
+
+    // Follows one implicit curve along a window. At each position, a search
+    // across the window finds the curve, and the field of the other one
+    // tells their distance there. Returns nothing if it loses the curve.
+    std::optional<Contour> alongContour(const PlotTrace::View& view, const Model& a, qsizetype i, const Segment& sa,
+                                        const Model& b, qsizetype j)
+    {
+        const QPointF chord = sa.b - sa.a;
+        const bool vertical = std::abs(chord.y()) > std::abs(chord.x());
+        QVector<QPointF> path{sa.a};
+        for (const ChordEnd& knot : sa.knots)
+            path.append(knot.point);
+        path.append(sa.b);
+        const auto along = [vertical](const QPointF& p) { return vertical ? p.y() : p.x(); };
+        const auto across = [vertical](const QPointF& p) { return vertical ? p.x() : p.y(); };
+        if (along(path.constFirst()) > along(path.constLast()))
+            std::reverse(path.begin(), path.end());
+        if (std::adjacent_find(path.cbegin(), path.cend(), [&](const QPointF& p, const QPointF& q) {
+                return along(p) >= along(q);
+            }) != path.cend()) {
+            return std::nullopt;
+        }
+
+        // The first coordinate goes along the window, and the second one
+        // across it, from one side of the margin around it to the other.
+        constexpr double band = 2 * candidateMargin;
+        const auto coordinates = [&](const Location& at) -> std::pair<HNumber, HNumber> {
+            const double start = along(path.constFirst());
+            const double position = start + asDouble(at.u) * (along(path.constLast()) - start);
+            const auto next = std::find_if(path.cbegin() + 1, path.cend() - 1,
+                                           [&](const QPointF& p) { return along(p) >= position; });
+            const QPointF from = *(next - 1);
+            const double fraction = qBound(0., (position - along(from)) / (along(*next) - along(from)), 1.);
+            const double center = across(from) + fraction * (across(*next) - across(from));
+            const QPointF middle = view.coordinates(vertical ? QPointF(center, position) : QPointF(position, center));
+            const HNumber offset = (at.v - HNumber("0.5"))
+                * PlotTrace::number(band * across(unitsPerPixel(view, middle)));
+            const HNumber x = PlotTrace::number(middle.x());
+            const HNumber y = PlotTrace::number(middle.y());
+            return vertical ? std::pair(x + offset, y) : std::pair(x, y + offset);
+        };
+        const auto valueOf = [&](const Model& model, qsizetype comparison, const Location& at) {
+            const auto [x, y] = coordinates(at);
+            const auto values = field(model, x, y);
+            return values ? values->at(comparison) : undefined;
+        };
+        const std::function<Value(const Location&)> followed = [&](const Location& at) { return valueOf(a, i, at); };
+        const auto other = [&](const Location& at) { return valueOf(b, j, at); };
+
+        // Subtraction gives zero for numbers that agree in 40 digits, and
+        // finding the curve leaves an error.
+        const QPointF midpoint = view.coordinates((sa.a + sa.b) / 2);
+        const QPointF units = unitsPerPixel(view, midpoint);
+        const double roundoff = 4e-40 * (std::abs(midpoint.x() / units.x()) + std::abs(midpoint.y() / units.y()));
+        const double noise = qMax(1e-33, roundoff);
+        if (!std::isfinite(noise))
+            return std::nullopt;
+
+        Progress& found = progress[{i, j}];
+        const auto crosscutAt = [&](double t, bool accurate) -> std::optional<Crosscut> {
+            const Location middle(QPointF(t, 0.5));
+            if (!found.projection) {
+                constexpr double step = 1. / 64;
+                const Value low = followed(middle);
+                const Value high = followed(Location(QPointF(t, 0.5 + step)));
+                const int exponent = qMax(exponentOf(low), exponentOf(high));
+                const double slope = (scaled(high, exponent) - scaled(low, exponent)) / step;
+                if (!std::isfinite(slope) || slope == 0)
+                    return std::nullopt;
+                found.projection = Projection{false, 0, slope, exponent};
+            }
+            const Crosscuts& cuts = accurate ? found.accurate : found.rough;
+            auto at = project(followed, {middle.u, interpolated(cuts, t).value_or(middle.v)}, *found.projection);
+            if (!at)
+                return std::nullopt;
+            if (!found.reference) {
+                const Value value = other({at->u, at->v + PlotTrace::number(1 / band)});
+                if (!finite(value) || zero(value))
+                    return std::nullopt;
+                found.reference = value;
+            }
+            const auto differenceAt = [&](const Location& location) {
+                return scaled(other(location), found.reference->exponent) / found.reference->mantissa;
+            };
+            double difference = differenceAt(*at);
+            // The search for the curve stopped close to it. Where the other
+            // one is as close, it has to go on.
+            if (accurate && std::abs(difference) < 1e-26) {
+                at = project(followed, *at, *found.projection, 1e-42);
+                if (!at)
+                    return std::nullopt;
+                difference = differenceAt(*at);
+            }
+            if (!std::isfinite(difference))
+                return std::nullopt;
+            return Crosscut{at->v, std::abs(difference) <= (accurate ? roundoff : noise) ? 0 : difference};
+        };
+        bool complete = true;
+        const auto differenceAt = [&](double t, bool accurate) -> Value {
+            Crosscuts& cuts = accurate ? found.accurate : found.rough;
+            auto cut = cuts.find(t);
+            if (cut == cuts.end()) {
+                const auto added = crosscutAt(t, accurate);
+                if (!added) {
+                    complete = false;
+                    return undefined;
+                }
+                cut = cuts.insert({t, *added}).first;
+            }
+            return {cut->second.difference, 0};
+        };
+        const Comparison comparison = compareAlong([&](double t) { return differenceAt(t, false); },
+            [&](double t) { return differenceAt(t, true); }, noise, false);
+        if (!complete && comparison.roots.isEmpty() && !comparison.overlap)
+            return std::nullopt;
+        Contour result;
+        result.overlap = comparison.overlap;
+        for (const Root& root : comparison.roots) {
+            const auto [x, y] = coordinates({PlotTrace::number(root.t), found.accurate.at(root.t).across});
+            result.meetings.append({x, y, qMax(root.uncertainty, 2e-13)});
+        }
+        return result;
+    }
+
     Refined implicitPair(const PlotTrace::View& view, const Model& a, const Segment& sa, const Model& b,
-                          const Segment& sb, const Approach& approach)
+                         const Geometry& geometry, const QVector<int>& run)
     {
         Refined result;
+        const bool along = std::any_of(run.cbegin(), run.cend(),
+                                       [&](int index) { return parallel(sa, geometry.at(index)); });
+        const auto nearB = [&](const QPointF& p) {
+            return std::any_of(run.cbegin(), run.cend(),
+                [&](int index) { return onSegment(b, geometry.at(index), view, p); });
+        };
+        const auto add = [&](const HNumber& x, const HNumber& y, const QPointF& error, qsizetype i, qsizetype j) {
+            const QPointF coordinates(asDouble(x), asDouble(y));
+            if (!inView(view, coordinates) || !onSegment(a, sa, view, coordinates) || !nearB(coordinates))
+                return;
+            const auto p = field(a, x, y);
+            const auto q = field(b, x, y);
+            if (!p || !q)
+                return;
+            const auto includedA = inclusion(a, *p, i);
+            const auto includedB = inclusion(b, *q, j);
+            if (!includedA || !includedB)
+                return;
+            QVector<Member> members{{a.curve.id, a.expression.hasBoundary() ? includedA : std::nullopt, {}},
+                                     {b.curve.id, b.expression.hasBoundary() ? includedB : std::nullopt, {}}};
+            result.points.append({coordinates, x, y, error, std::move(members)});
+        };
+        for (qsizetype i = 0; i < a.curve.equation.comparisons.size() && !deadline.hasExpired(); ++i) {
+            if (a.expression.constantComparison(i))
+                continue;
+            for (qsizetype j = 0; j < b.curve.equation.comparisons.size() && !deadline.hasExpired(); ++j) {
+                if (b.expression.constantComparison(j))
+                    continue;
+                if (const auto contour = along ? alongContour(view, a, i, sa, b, j) : std::nullopt) {
+                    result.overlap |= contour->overlap;
+                    for (const auto& meeting : contour->meetings) {
+                        const QPointF unit = unitsPerPixel(view, QPointF(asDouble(meeting.x), asDouble(meeting.y)));
+                        const double pixels = length(sa.b - sa.a) * meeting.uncertainty;
+                        add(meeting.x, meeting.y, QPointF(std::abs(unit.x()), std::abs(unit.y())) * pixels, i, j);
+                    }
+                    continue;
+                }
+                if (run.size() > 1) {
+                    result.split = true;
+                    return result;
+                }
+                result.overlap |= implicitPair(view, a, sa, b, geometry.at(run.constFirst()), i, j, add, result);
+            }
+        }
+        return result;
+    }
+
+    using AddRoot = std::function<void(const HNumber& x, const HNumber& y, const QPointF& error, qsizetype i, qsizetype j)>;
+
+    // Returns whether the curves overlap there.
+    bool implicitPair(const PlotTrace::View& view, const Model& a, const Segment& sa, const Model& b, const Segment& sb,
+                      qsizetype i, qsizetype j, const AddRoot& add, Refined& result)
+    {
+        const Approach approach = closest(sa, sb);
         const QRectF search = sa.bounds.adjusted(-candidateMargin, -candidateMargin, candidateMargin, candidateMargin)
             .intersected(sb.bounds.adjusted(-candidateMargin, -candidateMargin, candidateMargin, candidateMargin))
             .intersected(view.graph);
         if (search.isEmpty())
-            return result;
+            return false;
         const QPointF lower = view.coordinates(search.bottomLeft());
         const QPointF upper = view.coordinates(search.topRight());
         if (!std::isfinite(lower.x()) || !std::isfinite(lower.y()) || !std::isfinite(upper.x()) || !std::isfinite(upper.y())
             || lower.x() == upper.x() || lower.y() == upper.y()) {
             result.precision = true;
-            return result;
+            return false;
         }
         const Interval x(PlotTrace::number(lower.x()), PlotTrace::number(upper.x()));
         const Interval y(PlotTrace::number(lower.y()), PlotTrace::number(upper.y()));
@@ -1195,56 +1687,19 @@ struct Refinement::Probes {
         const QPointF initial = view.coordinates(pixel);
         const Location seed(QPointF(qBound(0., (initial.x() - lower.x()) / (upper.x() - lower.x()), 1.),
                                      qBound(0., (initial.y() - lower.y()) / (upper.y() - lower.y()), 1.)));
-        for (qsizetype i = 0; i < a.curve.equation.comparisons.size() && !deadline.hasExpired(); ++i) {
-            if (a.expression.constantComparison(i))
-                continue;
-            for (qsizetype j = 0; j < b.curve.equation.comparisons.size() && !deadline.hasExpired(); ++j) {
-                if (b.expression.constantComparison(j))
-                    continue;
-                const auto component = [&](const Location& t, size_t index) {
-                    const auto values = field(index == 0 ? a : b, x.at(t.u), y.at(t.v));
-                    return values ? values->at(index == 0 ? i : j) : undefined;
-                };
-                const System system = [&](const Location& t) -> PairValue {
-                    return {component(t, 0), component(t, 1)};
-                };
-                QVector<SystemRoot> roots;
-                if (parallel(sa, sb))
-                    roots = tangentSystem(system, seed, component);
-                if (roots.isEmpty()) {
-                    if (const auto root = newton(system, seed))
-                        roots.append(*root);
-                }
-                if ((roots.isEmpty() || roots.first().singular)
-                    && sharedArc(system, roots.isEmpty() ? seed : roots.first().at)) {
-                    result.overlap = true;
-                    continue;
-                }
-                for (const auto& root : roots) {
-                    const HNumber u = x.at(root.at.u);
-                    const HNumber v = y.at(root.at.v);
-                    const QPointF coordinates(asDouble(u), asDouble(v));
-                    if (!inView(view, coordinates) || !onSegment(a, sa, view, coordinates)
-                        || !onSegment(b, sb, view, coordinates)) {
-                        continue;
-                    }
-                    const auto p = field(a, u, v);
-                    const auto q = field(b, u, v);
-                    if (!p || !q)
-                        continue;
-                    const auto includedA = inclusion(a, *p, i);
-                    const auto includedB = inclusion(b, *q, j);
-                    if (!includedA || !includedB)
-                        continue;
-                    const QPointF error(std::abs(asDouble(x.span)) * root.uncertainty,
-                                        std::abs(asDouble(y.span)) * root.uncertainty);
-                    QVector<Member> members{{a.curve.id, a.expression.hasBoundary() ? includedA : std::nullopt, {}},
-                                             {b.curve.id, b.expression.hasBoundary() ? includedB : std::nullopt, {}}};
-                    result.points.append({coordinates, u, v, error, std::move(members)});
-                }
-            }
+        const System system = [&](const Location& t) -> PairValue {
+            const auto p = field(a, x.at(t.u), y.at(t.v));
+            const auto q = field(b, x.at(t.u), y.at(t.v));
+            return {p ? p->at(i) : undefined, q ? q->at(j) : undefined};
+        };
+        const auto root = descend(system, seed, i, j);
+        if ((!root || root->singular) && sharedArc(system, root ? root->at : seed))
+            return true;
+        if (root) {
+            add(x.at(root->at.u), y.at(root->at.v),
+                QPointF(std::abs(asDouble(x.span)), std::abs(asDouble(y.span))) * root->uncertainty, i, j);
         }
-        return result;
+        return false;
     }
 };
 
@@ -1254,36 +1709,34 @@ Refinement::Refinement()
 
 Refinement::~Refinement() = default;
 
-qsizetype Refinement::completedChords() const
+qsizetype Refinement::evaluations() const
 {
-    return m_probes->nextChord;
+    return m_probes->evaluated;
 }
 
 std::optional<Refined> Refinement::advance(const PlotTrace::View& view, const Model& a, const Segment& segment,
                                           const Model& b, const Geometry& geometry, const QVector<int>& nearby,
-                                          QDeadlineTimer deadline, int& evaluations)
+                                          const Overlaps& known, QDeadlineTimer deadline, int& evaluations)
 {
     m_probes->deadline = deadline;
     m_probes->evaluations = &evaluations;
     Refined result;
-    if (a.implicit() || b.curve.equation.curve()) {
-        if (!nearby.isEmpty()) {
-            const Segment& other = geometry.at(nearby.first());
-            const Approach approach = closest(segment, other);
-            result = a.implicit() ? m_probes->implicitPair(view, a, segment, b, other, approach)
-                                  : m_probes->parametricPair(view, a, segment, b, other, approach);
-        }
+    if (a.implicit()) {
+        result = m_probes->implicitPair(view, a, segment, b, geometry, nearby);
+    } else if (b.curve.equation.curve()) {
+        result = m_probes->parametricPair(view, a, segment, b, geometry, nearby, known);
     } else {
         auto& probes = *m_probes;
-        if (!probes.overlapChecked) {
-            if (probes.overlapWindow(view, a, segment, b, geometry, nearby)) {
-                result.overlap = true;
+        if (!probes.windowChecked) {
+            const Contact contact = probes.windowContact(view, a, segment, b, geometry, nearby);
+            if (contact != Contact::Unclear) {
+                result.overlap = contact == Contact::Together;
                 return result;
             }
             if (deadline.hasExpired())
                 return std::nullopt;
-            probes.overlapChecked = true;
-            probes.chords = segment.chords();
+            probes.windowChecked = true;
+            probes.chords = geometry.chordsNear(segment, nearby);
         }
         while (probes.nextChord < probes.chords.size()) {
             if (deadline.hasExpired())
@@ -1306,7 +1759,8 @@ std::optional<Refined> Refinement::advance(const PlotTrace::View& view, const Mo
     }
     if (deadline.hasExpired() && !m_probes->limited)
         return std::nullopt;
-    result.limited = m_probes->limited;
+    // The searches of a split run start afresh.
+    result.limited = m_probes->limited && !result.split;
     return result;
 }
 

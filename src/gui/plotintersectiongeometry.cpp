@@ -12,6 +12,8 @@ namespace PlotIntersections {
 namespace {
 
 constexpr int cellSize = 12;
+constexpr double maxRunLength = 8;
+constexpr qsizetype maxKnots = 63;
 constexpr int maxCellsPerSegment = 1024;
 constexpr int maxLocalComparisons = 512;
 constexpr int maxNearbySegments = 96;
@@ -112,12 +114,19 @@ Approach closest(const Segment& a, const Segment& b)
         [](const Approach& lhs, const Approach& rhs) { return lhs.distance < rhs.distance; });
 }
 
+bool parallel(const Segment& a, const Segment& b)
+{
+    const QPointF u = a.b - a.a;
+    const QPointF v = b.b - b.a;
+    return std::abs(cross(u, v)) <= 0.12 * length(u) * length(v);
+}
+
 bool Geometry::append(Segment segment, const Limits& limits, Notices& notices)
 {
     // Short, nearly straight runs share one neighborhood search. Each
     // original knot survives, including the original parameter intervals.
     if (m_pending && sameCoordinates(m_pending->b, segment.a) && m_pending->last == segment.first
-        && m_pending->excluded == segment.excluded && m_pending->knots.size() < 15
+        && m_pending->excluded == segment.excluded && m_pending->knots.size() < maxKnots
         && !sameCoordinates(segment.a, segment.b) && !sameCoordinates(m_pending->a, m_pending->b)) {
         auto& pending = *m_pending;
         const QPointF delta = segment.b - pending.a;
@@ -125,9 +134,9 @@ bool Geometry::append(Segment segment, const Limits& limits, Notices& notices)
         const auto fits = [&](const QPointF& p) {
             const QPointF offset = p - pending.a;
             const double along = QPointF::dotProduct(delta, offset);
-            return along > 0 && along < span * span && std::abs(cross(delta, offset)) <= 0.15 * span;
+            return along > 0 && along < span * span && std::abs(cross(delta, offset)) <= straightness * span;
         };
-        if (span <= 8 && fits(pending.b)
+        if (span <= maxRunLength && fits(pending.b)
             && std::all_of(pending.knots.cbegin(), pending.knots.cend(), [&](const ChordEnd& k) { return fits(k.point); })) {
             pending.knots.append({pending.b, pending.last});
             pending.b = segment.b;
@@ -245,9 +254,66 @@ bool Geometry::indexNext(const Curve& curve, const PlotTrace::View& view, const 
                    neighbor(first - 1), neighbor(last + 1)}, limits, notices);
 }
 
+QVector<QVector<int>> Geometry::runs(const Segment& segment, const QVector<int>& nearby) const
+{
+    const QPointF along = segment.b - segment.a;
+    // A window of a tight curve can turn a little more than the next one.
+    // The run still advances along the segment.
+    const auto direction = [&](int index) {
+        const QPointF delta = at(index).b - at(index).a;
+        if (std::abs(cross(along, delta)) > 0.35 * length(along) * length(delta))
+            return 0;
+        const double dot = QPointF::dotProduct(along, delta);
+        return dot > 0 ? 1 : dot < 0 ? -1 : 0;
+    };
+    QVector<QVector<int>> runs;
+    for (int index : nearby) {
+        if (!runs.isEmpty() && runs.constLast().constLast() == index - 1) {
+            const Segment& previous = at(index - 1);
+            const Segment& next = at(index);
+            if (sameCoordinates(previous.b, next.a) && previous.last == next.first
+                && previous.excluded == next.excluded && direction(index) != 0
+                && direction(index - 1) == direction(index)) {
+                runs.last().append(index);
+                continue;
+            }
+        }
+        runs.append({index});
+    }
+    // Without a parallel segment, they cross. Search each crossing.
+    QVector<QVector<int>> result;
+    for (const QVector<int>& run : std::as_const(runs)) {
+        if (std::any_of(run.cbegin(), run.cend(), [&](int index) { return parallel(segment, at(index)); })) {
+            result.append(run);
+        } else {
+            for (int index : run)
+                result.append({index});
+        }
+    }
+    return result;
+}
+
+QVector<Segment> Geometry::chordsNear(const Segment& segment, const QVector<int>& nearby) const
+{
+    QVector<std::pair<double, Segment>> sorted;
+    for (const Segment& chord : segment.chords()) {
+        double nearest = std::numeric_limits<double>::infinity();
+        for (int index : nearby)
+            nearest = qMin(nearest, closest(chord, at(index)).distance);
+        if (nearest <= candidateMargin + 2 * straightness)
+            sorted.append({nearest, chord});
+    }
+    std::stable_sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    QVector<Segment> chords;
+    chords.reserve(sorted.size());
+    for (const auto& chord : std::as_const(sorted))
+        chords.append(chord.second);
+    return chords;
+}
+
 QVector<int> Geometry::near(const Segment& segment, int& comparisons, Notices& notices) const
 {
-    constexpr double searchMargin = candidateMargin + 0.3;
+    constexpr double searchMargin = candidateMargin + 2 * straightness;
     const QRectF expanded = segment.bounds.adjusted(-searchMargin, -searchMargin, searchMargin, searchMargin);
     const QRect cells = gridCells(expanded);
     QSet<int> seen;
@@ -270,7 +336,7 @@ QVector<int> Geometry::near(const Segment& segment, int& comparisons, Notices& n
                 if (expanded.left() <= other.bounds.right() && expanded.right() >= other.bounds.left()
                     && expanded.top() <= other.bounds.bottom() && expanded.bottom() >= other.bounds.top()
                     && closest(segment, other).distance <= candidateMargin
-                        + (segment.knots.isEmpty() ? 0 : 0.15) + (other.knots.isEmpty() ? 0 : 0.15)) {
+                        + (segment.knots.isEmpty() ? 0 : straightness) + (other.knots.isEmpty() ? 0 : straightness)) {
                     nearby.append(index);
                 }
             }

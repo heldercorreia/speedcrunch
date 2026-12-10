@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <utility>
 #include <vector>
 
 namespace PlotIntersections {
@@ -52,28 +53,35 @@ bool samePoint(const Point& a, const Point& b)
         && agree(a.coordinates.y(), b.coordinates.y(), a.uncertainty.y() + b.uncertainty.y());
 }
 
-void mergeMembers(Point& point, const Point& other)
+bool mergeMembers(Point& point, const Point& other)
 {
+    bool changed = false;
     for (const Member& member : other.members) {
         auto existing = std::find_if(point.members.begin(), point.members.end(),
             [&member](const Member& value) { return value.id == member.id; });
         if (existing == point.members.end()) {
             point.members.append(member);
+            changed = true;
             continue;
         }
         // A point on a Boolean region is included if any verified
         // representation of its boundary includes it.
-        if (member.included)
-            existing->included = existing->included.value_or(false) || *member.included;
+        const auto included = member.included ? existing->included.value_or(false) || *member.included
+                                              : existing->included;
+        changed |= included != existing->included || (member.undefinedBoundary && !existing->undefinedBoundary);
+        existing->included = included;
         existing->undefinedBoundary |= member.undefinedBoundary;
         for (const Parameter& parameter : member.parameters) {
             if (existing->parameters.size() >= 12)
                 break;
             const auto equal = [&](const Parameter& value) { return agree(value, parameter); };
-            if (std::none_of(existing->parameters.cbegin(), existing->parameters.cend(), equal))
+            if (std::none_of(existing->parameters.cbegin(), existing->parameters.cend(), equal)) {
                 existing->parameters.append(parameter);
+                changed = true;
+            }
         }
     }
+    return changed;
 }
 
 bool visible(const PlotTrace::View& view, const Point& point)
@@ -101,9 +109,10 @@ struct Search::State {
         int evaluations;
         int segment = -1;
         unsigned next = 0;
-        QVector<int> nearby;
-        std::unique_ptr<Refinement> pending;
-        QVector<Point> segmentPoints;
+        Overlaps overlaps;
+        QVector<QVector<int>> runs = {};
+        std::unique_ptr<Refinement> pending = {};
+        QVector<Point> segmentPoints = {};
         int phase = 0;
         int resumes = 0;
     };
@@ -119,6 +128,7 @@ struct Search::State {
     QVector<Point> points;
     size_t index = 0;
     bool started = false;
+    bool changed = false;
     int evaluations = 0;
 
     State(PlotTrace::View view, QVector<Curve> curves, const Evaluator& source,
@@ -178,11 +188,48 @@ struct Search::State {
                 if ((!sampledAsImplicit(second) && sampledAsImplicit(first))
                     || (sampledAsFunction(first) && second.equation.curve())) {
                     std::swap(a, b);
+                } else if (((first.equation.curve() && second.equation.curve())
+                            || (sampledAsImplicit(first) && sampledAsImplicit(second)))
+                           && rows[a].geometry.size() < rows[b].geometry.size()) {
+                    // Go along the denser curve, whichever row it is in. Each
+                    // of its pieces has fewer pieces of the other nearby.
+                    std::swap(a, b);
                 }
                 queue.push_back({int(a), int(b), qMax(0, limits.comparisonsPerPair), qMax(0, limits.evaluationsPerPair),
-                                 -1, 0, {}, {}, {}, 0, 0});
+                                 -1, 0, Overlaps(rows[a].curve.id, rows[b].curve.id)});
             }
         }
+    }
+
+    QVector<QVector<int>> runsAlong(const Row& a, const Segment& segment, const Row& b, const QVector<int>& nearby)
+    {
+        // The field of an implicit curve covers all of its segments.
+        if (sampledAsImplicit(a.curve) && std::any_of(nearby.cbegin(), nearby.cend(),
+                [&](int index) { return parallel(segment, b.geometry.at(index)); })) {
+            return {nearby};
+        }
+        return b.geometry.runs(segment, nearby);
+    }
+
+    // Puts the nearest runs first, and leaves out those beyond the limit.
+    void sortRuns(QVector<QVector<int>>& runs, const Segment& segment, const Row& b)
+    {
+        QVector<std::pair<double, QVector<int>>> sorted;
+        for (const QVector<int>& run : std::as_const(runs)) {
+            double nearest = std::numeric_limits<double>::infinity();
+            for (int index : run)
+                nearest = qMin(nearest, closest(segment, b.geometry.at(index)).distance);
+            sorted.append({nearest, run});
+        }
+        std::stable_sort(sorted.begin(), sorted.end(),
+                         [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
+        if (sorted.size() > maxNearbySystems) {
+            sorted.resize(maxNearbySystems);
+            notices.reached(Limit::Candidates);
+        }
+        runs.clear();
+        for (const auto& run : std::as_const(sorted))
+            runs.append(run.second);
     }
 
     void publish(const Point& point)
@@ -190,9 +237,10 @@ struct Search::State {
         auto existing = std::find_if(points.begin(), points.end(),
             [&point](const Point& other) { return samePoint(point, other); });
         if (existing != points.end()) {
-            mergeMembers(*existing, point);
+            changed |= mergeMembers(*existing, point);
         } else if (points.size() < limits.points) {
             points.append(point);
+            changed = true;
         } else {
             notices.reached(Limit::Points);
         }
@@ -237,23 +285,16 @@ struct Search::State {
         }
         const bool system = sampledAsImplicit(a.curve) || b.curve.equation.curve();
         if (!pair.pending) {
-            if (pair.nearby.isEmpty()) {
-                pair.nearby = b.geometry.near(segment, pair.comparisons, notices);
-                const bool crossing = std::any_of(pair.nearby.cbegin(), pair.nearby.cend(),
+            if (pair.runs.isEmpty()) {
+                const auto nearby = b.geometry.near(segment, pair.comparisons, notices);
+                const bool crossing = std::any_of(nearby.cbegin(), nearby.cend(),
                     [&](int index) { return closest(segment, b.geometry.at(index)).distance <= 1e-9; });
-                if (crossing != (pair.phase % 2 == 0))
-                    pair.nearby.clear();
-                if (system && pair.nearby.size() > 1) {
-                    const auto distance = [&](int index) { return closest(segment, b.geometry.at(index)).distance; };
-                    std::stable_sort(pair.nearby.begin(), pair.nearby.end(),
-                        [&](int lhs, int rhs) { return distance(lhs) < distance(rhs); });
-                    if (pair.nearby.size() > maxNearbySystems) {
-                        pair.nearby.resize(maxNearbySystems);
-                        notices.reached(Limit::Candidates);
-                    }
-                }
+                if (!nearby.isEmpty() && crossing == (pair.phase % 2 == 0))
+                    pair.runs = system ? runsAlong(a, segment, b, nearby) : QVector<QVector<int>>{nearby};
+                if (system)
+                    sortRuns(pair.runs, segment, b);
             }
-            if (pair.nearby.isEmpty()) {
+            if (pair.runs.isEmpty()) {
                 pair.segment = -1;
                 return true;
             }
@@ -269,13 +310,13 @@ struct Search::State {
 
         const int allowance = qMin(pair.evaluations, maxEvaluations - evaluations);
         int remaining = allowance;
-        const qsizetype completed = pair.pending->completedChords();
-        const auto result = pair.pending->advance(view, a.model(), segment, b.model(), b.geometry, pair.nearby,
-                                                    deadline, remaining);
+        const qsizetype completed = pair.pending->evaluations();
+        const auto result = pair.pending->advance(view, a.model(), segment, b.model(), b.geometry,
+                                                    pair.runs.constFirst(), pair.overlaps, deadline, remaining);
         evaluations += allowance - remaining;
         pair.evaluations -= allowance - remaining;
         if (!result) {
-            if (pair.pending->completedChords() != completed)
+            if (pair.pending->evaluations() != completed)
                 pair.resumes = 0;
             if (++pair.resumes < 10)
                 return true;
@@ -287,24 +328,36 @@ struct Search::State {
             notices.precision |= result->precision;
             if (result->limited)
                 notices.reached(remaining <= 0 ? Limit::Evaluations : Limit::Refinement);
-            if (system)
-                pair.segmentPoints += result->points;
-            else
-                for (const Point& point : result->points)
-                    publish(point);
-        }
-        if (!result)
-            notices.reached(Limit::Refinement);
-
-        if (system && (!result || !result->overlap)) {
-            pair.nearby.removeFirst();
+            if (!result->shared.isEmpty()) {
+                for (const SharedArc& arc : result->shared)
+                    pair.overlaps.add(arc);
+                // Other pieces of the curves may have met there before.
+                changed |= points.removeIf([&](const Point& point) { return pair.overlaps.contains(point); }) > 0;
+            }
+            pair.segmentPoints += result->points;
         } else {
-            pair.nearby.clear();
-            pair.segmentPoints.clear();
+            notices.reached(Limit::Refinement);
         }
-        if (pair.nearby.isEmpty()) {
-            for (const Point& point : std::as_const(pair.segmentPoints))
-                publish(point);
+
+        const QVector<int> run = pair.runs.takeFirst();
+        if (result && result->split) {
+            for (int index : run)
+                pair.runs.append({index});
+            sortRuns(pair.runs, segment, b);
+        }
+        if (result && result->overlap && result->shared.isEmpty() && system) {
+            // It is unknown how far they overlap. A point found in this
+            // window could be on the overlap.
+            pair.runs.clear();
+            pair.segmentPoints.clear();
+        } else if (pair.overlaps.covers(segment.first, segment.last)) {
+            pair.runs.clear();
+        }
+        if (pair.runs.isEmpty()) {
+            for (const Point& point : std::as_const(pair.segmentPoints)) {
+                if (!pair.overlaps.contains(point))
+                    publish(point);
+            }
             pair.segmentPoints.clear();
             pair.segment = -1;
         }
@@ -347,6 +400,11 @@ bool Search::advance(QDeadlineTimer deadline)
 const QVector<Point>& Search::points() const
 {
     return m_state->points;
+}
+
+bool Search::takeChanges()
+{
+    return std::exchange(m_state->changed, false);
 }
 
 Notices Search::notices() const

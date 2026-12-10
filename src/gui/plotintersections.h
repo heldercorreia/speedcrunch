@@ -31,7 +31,8 @@ struct Point {
 };
 
 bool samePoint(const Point& a, const Point& b);
-void mergeMembers(Point& point, const Point& other);
+// Returns whether the point changed.
+bool mergeMembers(Point& point, const Point& other);
 bool visible(const PlotTrace::View& view, const Point& point);
 
 struct Curve {
@@ -86,6 +87,8 @@ public:
     ~Search();
     bool advance(QDeadlineTimer deadline);
     const QVector<Point>& points() const;
+    // Whether the points have changed since the last call.
+    bool takeChanges();
     Notices notices() const;
 
 private:

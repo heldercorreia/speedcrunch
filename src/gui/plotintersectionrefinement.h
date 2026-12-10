@@ -5,6 +5,7 @@
 #define GUI_PLOTINTERSECTIONREFINEMENT_H
 
 #include "gui/plotintersectiongeometry.h"
+#include "gui/plotintersectionoverlap.h"
 
 namespace PlotIntersections {
 
@@ -20,9 +21,12 @@ struct Model {
 
 struct Refined {
     QVector<Point> points;
+    QVector<SharedArc> shared;
     bool overlap = false;
     bool precision = false;
     bool limited = false;
+    // The segments of the run each need a search of their own.
+    bool split = false;
 };
 
 // One local search. Probe values are kept when a slice yields, so the
@@ -31,10 +35,11 @@ class Refinement {
 public:
     Refinement();
     ~Refinement();
-    qsizetype completedChords() const;
+    // Counts the evaluations of all slices so far.
+    qsizetype evaluations() const;
     std::optional<Refined> advance(const PlotTrace::View& view, const Model& a, const Segment& segment,
                                    const Model& b, const Geometry& geometry, const QVector<int>& nearby,
-                                   QDeadlineTimer deadline, int& evaluations);
+                                   const Overlaps& known, QDeadlineTimer deadline, int& evaluations);
 
 private:
     struct Probes;

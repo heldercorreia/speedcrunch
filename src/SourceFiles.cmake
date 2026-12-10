@@ -110,6 +110,7 @@ set(speedcrunch_WIDGET_SOURCES
     gui/plotticks.cpp
     gui/plotintersections.cpp
     gui/plotintersectiongeometry.cpp
+    gui/plotintersectionoverlap.cpp
     gui/plotintersectionrefinement.cpp
     gui/plottrace.cpp
     gui/plottracegeometry.cpp
