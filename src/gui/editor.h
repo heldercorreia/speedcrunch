@@ -56,6 +56,9 @@ public:
     QColor cursorColor() const { return m_themePrimaryColor; }
     int cursorPosition() const;
     void dismissCurrentAutoCalc();
+    // The last value calculated from the text, or nullptr.
+    const Quantity* liveQuantity() const;
+    void setLiveQuantity(const Quantity& quantity);
     void doBackspace();
     void doDelete();
     char radixChar() const;

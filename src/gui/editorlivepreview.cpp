@@ -88,6 +88,8 @@ void Editor::connectLivePreview()
     connect(this, &Editor::selectionChanged, this, &Editor::checkSelectionAutoCalc);
     connect(this, &Editor::textChanged, this, [this]() {
         m_livePreview->dismissed = false;
+        if (text().trimmed().isEmpty())
+            m_livePreview->quantity.reset();
         if (!m_livePreview->hoveredUnitAmbiguity.isEmpty()
             && QToolTip::text() == m_livePreview->hoveredUnitAmbiguity) {
             QToolTip::hideText();
@@ -143,6 +145,16 @@ void Editor::refreshAutoCalc()
 void Editor::dismissCurrentAutoCalc()
 {
     m_livePreview->dismissed = true;
+}
+
+const Quantity* Editor::liveQuantity() const
+{
+    return m_livePreview->quantity ? &*m_livePreview->quantity : nullptr;
+}
+
+void Editor::setLiveQuantity(const Quantity& quantity)
+{
+    m_livePreview->quantity = quantity;
 }
 
 bool Editor::isAutoCalcEnabled() const
@@ -223,6 +235,7 @@ void Editor::autoCalc()
                     quantity, str, interpretedExpr, text(), m_evaluator);
             auto message = tr("Current result:<br/>%1").arg(formatted);
             emit autoCalcMessageAvailable(message);
+            setLiveQuantity(quantity);
             emit autoCalcQuantityAvailable(quantity);
         }
     } else {
@@ -260,6 +273,7 @@ void Editor::autoCalc()
                                 baseQuantity, baseExpression, interpretedExpr, text(), m_evaluator);
                         auto message = tr("Current result:<br/>%1").arg(formatted);
                         emit autoCalcMessageAvailable(message);
+                        setLiveQuantity(baseQuantity);
                         emit autoCalcQuantityAvailable(baseQuantity);
                     }
                     return;
@@ -317,6 +331,7 @@ void Editor::autoCalcSelection(const QString& custom)
                     quantity, str, interpretedExpr, rawSelection, m_evaluator);
             auto message = tr("Selection result:<br/>%1").arg(formatted);
             emit autoCalcMessageAvailable(message);
+            setLiveQuantity(quantity);
             emit autoCalcQuantityAvailable(quantity);
         }
     } else {
@@ -350,6 +365,7 @@ void Editor::autoCalcSelection(const QString& custom)
                             baseQuantity, baseExpression, interpretedExpr, rawSelection, m_evaluator);
                     auto message = tr("Selection result:<br/>%1").arg(formatted);
                     emit autoCalcMessageAvailable(message);
+                    setLiveQuantity(baseQuantity);
                     emit autoCalcQuantityAvailable(baseQuantity);
                 }
                 return;

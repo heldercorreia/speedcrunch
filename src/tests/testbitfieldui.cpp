@@ -36,6 +36,8 @@ private slots:
     void bits_follow_result_after_evaluation();
     void bit_changes_replace_expression_or_selection();
     void shifting_zero_keeps_editor();
+    void bitfield_follows_active_pane_data();
+    void bitfield_follows_active_pane();
 };
 
 void TestBitfieldUi::initTestCase()
@@ -1019,6 +1021,90 @@ void TestBitfieldUi::shifting_zero_keeps_editor()
     QTRY_COMPARE(w.bits(), Q_UINT64_C(0));
     w.click(QStringLiteral("<<"));
     QCOMPARE(w.editor->text(), QStringLiteral("1.5"));
+}
+
+void TestBitfieldUi::bitfield_follows_active_pane_data()
+{
+    QTest::addColumn<QString>("firstText");
+    QTest::addColumn<QString>("secondText");
+    QTest::addColumn<quint64>("firstBits");
+    QTest::addColumn<quint64>("secondBits");
+    QTest::newRow("two values") << "255" << "6*7" << quint64(255) << quint64(42);
+    QTest::newRow("highest bits") << "2^64-1" << "2^63"
+                                  << ~quint64(0) << (quint64(1) << 63);
+    QTest::newRow("empty pane") << "255" << "" << quint64(255) << quint64(0);
+    QTest::newRow("fraction") << "255" << "0.5" << quint64(255) << quint64(0);
+    QTest::newRow("error") << "255" << "unknown" << quint64(255) << quint64(0);
+}
+
+void TestBitfieldUi::bitfield_follows_active_pane()
+{
+    QFETCH(QString, firstText);
+    QFETCH(QString, secondText);
+    QFETCH(quint64, firstBits);
+    QFETCH(quint64, secondBits);
+    MainWindowStateGuard guard;
+    guard.settings->windowState.clear();
+    guard.settings->sessionLayoutJson.clear();
+    guard.settings->bitfieldVisible = true;
+    MainWindow window(false);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    BitFieldWidget* field = window.findChild<BitFieldWidget*>();
+    QVERIFY(field);
+    const auto shownBits = [field]() {
+        quint64 value = 0;
+        const QList<BitWidget*> bits = field->findChildren<BitWidget*>();
+        for (const BitWidget* bit : bits) {
+            if (bit->state())
+                value |= quint64(1) << bit->text().toInt();
+        }
+        return value;
+    };
+
+    Editor* first = window.findChild<Editor*>();
+    QVERIFY(first);
+    QTest::mouseClick(first->viewport(), Qt::LeftButton);
+    first->insertPlainText(firstText);
+    QCOMPARE(shownBits(), firstBits);
+
+    QVERIFY(QMetaObject::invokeMethod(&window, "splitActivePaneRight", Qt::DirectConnection));
+    const QList<Editor*> editors = window.findChildren<Editor*>();
+    QCOMPARE(editors.size(), 2);
+    Editor* second = editors.at(0) == first ? editors.at(1) : editors.at(0);
+    QCOMPARE(shownBits(), quint64(0));
+    second->insertPlainText(secondText);
+    QCOMPARE(shownBits(), secondBits);
+
+    // Clicking a pane shows its value without editing the text.
+    for (int i = 0; i < 2; ++i) {
+        QTest::mouseClick(first->viewport(), Qt::LeftButton);
+        QCOMPARE(shownBits(), firstBits);
+        QTest::mouseClick(second->viewport(), Qt::LeftButton);
+        QCOMPARE(shownBits(), secondBits);
+    }
+
+    // The keyboard commands follow the same rule.
+    QVERIFY(QMetaObject::invokeMethod(&window, "activatePreviousChild", Qt::DirectConnection));
+    QCOMPARE(shownBits(), firstBits);
+    QVERIFY(QMetaObject::invokeMethod(&window, "activateNextChild", Qt::DirectConnection));
+    QCOMPARE(shownBits(), secondBits);
+
+    // A result stays with its pane after the evaluation.
+    QTest::mouseClick(first->viewport(), Qt::LeftButton);
+    first->setText(QStringLiteral("5+6"));
+    QTest::keyClick(first, Qt::Key_Return);
+    QTRY_COMPARE(shownBits(), quint64(11));
+    QTest::mouseClick(second->viewport(), Qt::LeftButton);
+    QCOMPARE(shownBits(), secondBits);
+    QTest::mouseClick(first->viewport(), Qt::LeftButton);
+    QCOMPARE(shownBits(), quint64(11));
+    QTest::mouseClick(second->viewport(), Qt::LeftButton);
+
+    // Closing a pane makes the other one active.
+    QVERIFY(QMetaObject::invokeMethod(&window, "closeCurrentPane", Qt::DirectConnection));
+    QCOMPARE(shownBits(), quint64(11));
 }
 
 int main(int argc, char** argv)

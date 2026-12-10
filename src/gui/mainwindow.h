@@ -111,6 +111,7 @@ public slots:
 private slots:
     void clearEditor();
     void clearEditorAndBitfield();
+    void showActiveEditorValueInBitfield();
     void clearHistory();
     void clearSession();
     void resetAllSettings();

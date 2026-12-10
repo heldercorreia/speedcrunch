@@ -98,6 +98,8 @@ QString Editor::text() const
 
 void Editor::setText(const QString& text)
 {
+    // The old value must not outlive its text, such as after a session switch.
+    m_livePreview->quantity.reset();
     setPlainText(Settings::instance()->automaticInputAdjustments ? normalizeExpressionTypedInEditor(text) : text);
     updateHeightAndEnsureCursorVisible();
 }

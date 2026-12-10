@@ -2986,9 +2986,8 @@ void MainWindow::restoreEditorTextFromCurrentSession()
 
     m_workspace->activeEditor->setText(m_workspace->activeSession->editorText());
     m_workspace->activeEditor->setCursorPosition(m_workspace->activeEditor->text().size());
-    if (m_workspace->activeEditor->text().trimmed().isEmpty() && m_widgets.bitField)
-        m_widgets.bitField->clear();
-    else
+    showActiveEditorValueInBitfield();
+    if (!m_workspace->activeEditor->text().trimmed().isEmpty())
         m_workspace->activeEditor->refreshAutoCalc();
     QTimer::singleShot(0, this, [this]() {
         if (m_workspace->activeEditor)
@@ -4151,6 +4150,16 @@ void MainWindow::clearEditor()
 void MainWindow::clearEditorAndBitfield()
 {
     clearEditor();
+}
+
+void MainWindow::showActiveEditorValueInBitfield()
+{
+    if (m_widgets.bitField == nullptr || m_workspace->activeEditor == nullptr)
+        return;
+    if (const Quantity* quantity = m_workspace->activeEditor->liveQuantity())
+        m_widgets.bitField->updateBits(*quantity);
+    else
+        m_widgets.bitField->clear();
 }
 
 void MainWindow::copyResultToClipboard()
@@ -6708,6 +6717,7 @@ void MainWindow::evaluateEditorExpression()
         m_workspace->activeEditor->clear();
 
     // Emptying the editor resets the bits, so show the result afterwards.
+    m_workspace->activeEditor->setLiveQuantity(result);
     if (m_widgets.bitField && m_dockLayout->docks.bitField && !m_dockLayout->docks.bitField->isHidden())
         m_widgets.bitField->updateBits(result);
 
@@ -6960,6 +6970,7 @@ void MainWindow::handleBitsChanged(const QString& str)
         const QSignalBlocker blocker(m_workspace->activeEditor);
         m_workspace->activeEditor->selectAll();
     }
+    m_workspace->activeEditor->setLiveQuantity(num);
     insertTextIntoEditor(result);
     showStateLabel(QString("Current value: %1").arg(NumberFormatter::format(num)));
 

@@ -5,7 +5,11 @@
 #ifndef GUI_EDITORLIVEPREVIEW_H
 #define GUI_EDITORLIVEPREVIEW_H
 
+#include "math/quantity.h"
+
 #include <QString>
+
+#include <optional>
 
 struct EditorLivePreview {
     bool enabled = true;
@@ -14,6 +18,8 @@ struct EditorLivePreview {
     // Keep the expression without its comment.
     QString timedOutExpression;
     QString hoveredUnitAmbiguity;
+    // The last value calculated from the text, kept while the text has errors.
+    std::optional<Quantity> quantity;
 };
 
 #endif

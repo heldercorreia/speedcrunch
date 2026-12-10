@@ -139,6 +139,7 @@ void MainWindowWorkspace::bindActivePane(ResultDisplay* display, Editor* editor,
     // Selection signals may choose a copy source before activating the pane.
     if (!preserveCopySource || (copyWidget != display && copyWidget != editor))
         copyWidget = editor;
+    m_window.showActiveEditorValueInBitfield();
 }
 
 QList<ResultDisplay*> MainWindowWorkspace::splitPaneDisplays() const
