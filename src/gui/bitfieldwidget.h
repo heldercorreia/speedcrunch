@@ -101,7 +101,6 @@ public slots:
     void clear();
     void updateBits(const Quantity&);
     void updateSize();
-    void updateFieldLayout();
     void setThemeColors(const QColor& background,
                         const QColor& foreground,
                         const QColor& hoverBackground = QColor(),
@@ -140,6 +139,7 @@ private:
                                 QWidget* anchor,
                                 const QPoint& globalPos);
     void updateButtonSummaryPopupMask();
+    void updateFieldLayout(bool initializing);
 
     enum {
         NumberOfBits = 64,

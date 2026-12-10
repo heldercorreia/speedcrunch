@@ -348,14 +348,14 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
     m_mainLayout->setAlignment(m_fieldLayout, Qt::AlignCenter);
     m_mainLayout->setAlignment(m_buttonsLayout, Qt::AlignCenter);
 
-    this->updateFieldLayout();
+    updateFieldLayout(true);
 
     // The following needs to be done AFTER the widgets have been added to BitFieldWidget
     // as the style sheet will not be applied otherwise
     this->updateSize();
 
     // Update the field layout again, because the widgets size has changed now
-    this->updateFieldLayout();
+    updateFieldLayout(true);
 }
 
 void BitFieldWidget::refreshTheme()
@@ -527,12 +527,11 @@ void BitFieldWidget::setToolTipThemeColors(const QColor& background,
  * This method should be called during initialization (but only after all the BitFieldWidget
  * members have been set) and every time the size of BitFieldWidget is changed.
  */
-void BitFieldWidget::updateFieldLayout()
+void BitFieldWidget::updateFieldLayout(bool initializing)
 {
     const QSize byteSize = m_byteLayouts.at(0)->sizeHint();
     const QSize buttonSize = QWidgetItem(m_resetButton).sizeHint();
     const QMargins contentMargins = contentsMargins() + m_mainLayout->contentsMargins();
-    const int availableWidth = width() - (contentMargins.left() + contentMargins.right());
 
     const auto buttonsSize = [buttonSize](int columns) {
         const int rows = ButtonCount / columns;
@@ -542,12 +541,22 @@ void BitFieldWidget::updateFieldLayout()
     const QSize buttonsGridSize = buttonsSize(2);
     const QSize buttonsRowSize = buttonsSize(ButtonCount);
 
+    // Until the dock sets the real width, lay out the bits in one row. The
+    // widget's default width would wrap the bits into eight rows and make Qt
+    // enlarge the saved dock height before the window is shown.
+    const int byteCount = NumberOfBits / 8;
+    const int fullRowWidth = byteCount * byteSize.width() + (byteCount - 1) * ByteSpacing;
+    const int availableWidth = initializing
+        ? fullRowWidth + ButtonSpacing + qMax(buttonsGridSize.width(), buttonsRowSize.width())
+        : width() - contentMargins.left() - contentMargins.right();
+
     // Find out how many bytes per row fit, with a gap between them. Use a power
     // of 2, so that only 8/16/32/64 bits per row are possible.
     const auto bytesPerRowFor = [byteSize](int width) {
         if (byteSize.width() <= 0 || byteSize.width() > width)
             return 1;
-        const int fitting = (width + ByteSpacing) / (byteSize.width() + ByteSpacing);
+        const int fitting = qMin(NumberOfBits / 8,
+                                 (width + ByteSpacing) / (byteSize.width() + ByteSpacing));
         return int(pow(2, floor(log2(fitting))));
     };
     const auto fieldHeight = [byteSize](int bytesPerRow) {
@@ -572,7 +581,7 @@ void BitFieldWidget::updateFieldLayout()
     // layout wins, since moving the buttons below often leaves room for twice
     // as many bits per row.
     const bool stacked =
-        height() > width() || !sideBySideFits || stackedHeight < sideBySideHeight;
+        (!initializing && height() > width()) || !sideBySideFits || stackedHeight < sideBySideHeight;
     const QBoxLayout::Direction direction =
         stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
     const int bytesPerRow = stacked ? stackedBytesPerRow : sideBySideBytesPerRow;
@@ -663,7 +672,7 @@ void BitFieldWidget::wheelEvent(QWheelEvent* we)
 
 void BitFieldWidget::resizeEvent(QResizeEvent*)
 {
-  this->updateFieldLayout();
+    updateFieldLayout(false);
 }
 
 bool BitFieldWidget::eventFilter(QObject* watched, QEvent* event)

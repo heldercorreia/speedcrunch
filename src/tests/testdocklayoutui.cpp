@@ -3,6 +3,7 @@
 
 #include "mainwindowtesthelpers.h"
 #include "gui/dockappearance.h"
+#include "gui/mainwindowcontrols.h"
 #include "gui/mainwindowdocklayout.h"
 #include "gui/mathpreviewlayout.h"
 #include "gui/themeappearance.h"
@@ -181,6 +182,8 @@ private slots:
     void floating_docks_survive_repeated_quit();
     void dock_sizes_survive_relaunch_data();
     void dock_sizes_survive_relaunch();
+    void bitfield_height_survives_relaunch_data();
+    void bitfield_height_survives_relaunch();
     void fullscreen_dock_widths_survive_relaunch_data();
     void fullscreen_dock_widths_survive_relaunch();
     void dock_list_selected_row_keeps_primary_fill_while_hovered();
@@ -1460,6 +1463,72 @@ void TestDockLayoutUi::dock_sizes_survive_relaunch()
         }
         window.persistSessionAndSettingsForShutdown();
     }
+}
+
+void TestDockLayoutUi::bitfield_height_survives_relaunch_data()
+{
+    QTest::addColumn<int>("windowWidth");
+    QTest::addColumn<bool>("workspaceLayout");
+    QTest::addColumn<bool>("savedGeometry");
+    QTest::newRow("wide-workspace") << 740 << true << true;
+    QTest::newRow("narrow-workspace") << 440 << true << true;
+    QTest::newRow("wide-settings") << 740 << false << true;
+    QTest::newRow("narrow-settings") << 440 << false << true;
+    QTest::newRow("default-geometry-workspace") << 640 << true << false;
+    QTest::newRow("default-geometry-settings") << 640 << false << false;
+}
+
+void TestDockLayoutUi::bitfield_height_survives_relaunch()
+{
+    QFETCH(int, windowWidth);
+    QFETCH(bool, workspaceLayout);
+    QFETCH(bool, savedGeometry);
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    guard.settings->windowPositionSave = savedGeometry;
+    guard.settings->keypadMode = Settings::KeypadModeDisabled;
+    guard.settings->keypadVisible = false;
+    const QString dockName = QStringLiteral("BitfieldDock");
+    int savedHeight = 0;
+    {
+        MainWindow window(false);
+        window.resize(windowWidth, 540);
+        window.showWhenReady();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.m_controls->actions.viewBitfield->trigger();
+        auto* dock = window.findChild<QDockWidget*>(dockName);
+        QVERIFY(dock);
+        QTRY_VERIFY(dock->isVisible());
+        QTest::qWait(100);
+        const int separatorTop = window.centralWidget()->geometry().bottom() + 1;
+        const QPoint start(dock->geometry().center().x(), (separatorTop + dock->y() - 1) / 2);
+        constexpr int heightChange = 24;
+        const QPoint end = start - QPoint(0, heightChange);
+        savedHeight = dock->height() + heightChange;
+        QWindow* handle = window.windowHandle();
+        QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(handle, end);
+        const bool resized = QTest::qWaitFor([&]() { return dock->height() == savedHeight; });
+        QTest::mouseRelease(handle, Qt::LeftButton, Qt::NoModifier, end);
+        QVERIFY(resized);
+        window.persistSessionAndSettingsForShutdown();
+    }
+
+    guard.settings->load();
+    if (!workspaceLayout)
+        guard.settings->sessionLayoutJson.clear();
+    MainWindow restored;
+    // Let the layout restore run while hidden, as it can during session I/O.
+    QTest::qWait(100);
+    restored.showWhenReady();
+    QTRY_VERIFY(restored.isVisible());
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    auto* dock = restored.findChild<QDockWidget*>(dockName);
+    QVERIFY(dock);
+    QTRY_VERIFY(dock->isVisible());
+    QCOMPARE(restored.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+    QTest::qWait(100);
+    QCOMPARE(dock->height(), savedHeight);
 }
 
 void TestDockLayoutUi::fullscreen_dock_widths_survive_relaunch_data()
