@@ -58,6 +58,8 @@ private slots:
     void infinite_bounds_display_follows_input_adjustments();
     void integration_history_updates_infinity_display();
     void result_markers_follow_displayed_precision();
+    void grouped_results_keep_their_number_base_data();
+    void grouped_results_keep_their_number_base();
     void mathml_export_preserves_history_and_math();
     void mathml_export_typesets_hypot();
     void latex_export_typesets_math_data();
@@ -703,6 +705,56 @@ QString resultText(const char* number, const char* unit)
 }
 
 } // namespace
+
+void TestDisplayUi::grouped_results_keep_their_number_base_data()
+{
+    QTest::addColumn<int>("numberFormat");
+    QTest::addColumn<char>("resultFormat");
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("hex-input")
+        << int(Settings::NumberFormatSIDot) << 'h'
+        << QStringLiteral("0x111E1") << QStringLiteral("= 0x1 11E1");
+    QTest::newRow("hex-result")
+        << int(Settings::NumberFormatSIDot) << 'h'
+        << QStringLiteral("9898989899") << QStringLiteral("= 0x2 4E06 994B");
+    QTest::newRow("hex-comma-grouping")
+        << int(Settings::NumberFormatThreeDigitCommaDot) << 'h'
+        << QStringLiteral("0x24E0611E111E1") << QStringLiteral("= 0x2,4E06,11E1,11E1");
+    QTest::newRow("hex-no-grouping")
+        << int(Settings::NumberFormatNoGroupingDot) << 'h'
+        << QStringLiteral("0x24E0611E111E1") << QStringLiteral("= 0x24E0611E111E1");
+    QTest::newRow("decimal-scientific")
+        << int(Settings::NumberFormatSIDot) << 'e'
+        << QStringLiteral("9898989899") << QStringLiteral("= 9.898 989 899 × 10⁹");
+    QTest::newRow("scientific-with-unit")
+        << int(Settings::NumberFormatSIDot) << 'e'
+        << QStringLiteral("500[mm] -> [mm]") << QStringLiteral("= 5 × 10² mm");
+    QTest::newRow("engineering-with-zero-exponent")
+        << int(Settings::NumberFormatSIDot) << 'n'
+        << QStringLiteral("500[mm] -> [mm]") << QStringLiteral("= 500 mm");
+}
+
+void TestDisplayUi::grouped_results_keep_their_number_base()
+{
+    QFETCH(int, numberFormat);
+    QFETCH(char, resultFormat);
+    QFETCH(QString, expression);
+    QFETCH(QString, expected);
+
+    Settings* settings = Settings::instance();
+    settings->numberFormatStyle = Settings::NumberFormatStyle(numberFormat);
+    settings->applyNumberFormatStyle();
+    settings->resultFormat = resultFormat;
+    settings->resultPrecision = -1;
+
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display);
+    QVERIFY(evaluateInWindow(window, expression));
+    const auto lines = display->toPlainText().trimmed().split(QLatin1Char('\n'));
+    QCOMPARE(lines.last(), expected);
+}
 
 void TestDisplayUi::history_keeps_saved_lines_when_prefix_scaling_changes()
 {

@@ -1487,8 +1487,9 @@ inline QString formatNumericResultLine(const Quantity& value,
                                                      complexNumbers, complexFormat, &info);
     if (info.showsExactExpression)
         formattedText = Evaluator::formatIntegerPowersForDisplay(formattedText);
-    formattedText = DisplayFormatUtils::applyDigitGroupingForDisplay(formattedText);
+    // Rewrite decimal exponents while each hex literal still has its 0x prefix.
     formattedText = NumberFormatter::rewriteScientificNotationForDisplay(formattedText);
+    formattedText = DisplayFormatUtils::applyDigitGroupingForDisplay(formattedText);
     formattedText.replace(QString::fromUtf8(" × 10⁰"), QString());
     if (!geometryResult && !value.isApproximate()) {
         formattedText = appendAngleModeSuffixIfNeeded(

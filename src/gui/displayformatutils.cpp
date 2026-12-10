@@ -164,6 +164,11 @@ bool endsWithNumericLiteral(QStringView text)
         --end;
     if (end < 0)
         return false;
+    if (MathDsl::isSuperscriptDigit(text.at(end))
+        && RegExpPatterns::trailingPowerOfTenScientificNotation()
+               .match(text.left(end + 1).toString()).hasMatch()) {
+        return true;
+    }
 
     int start = end;
     while (start >= 0) {
