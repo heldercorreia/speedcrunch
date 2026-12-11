@@ -6351,11 +6351,16 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
 
 static Opcode::Type calculusOpcode(const QString& name)
 {
-    if (name.compare(QLatin1String("diff"), Qt::CaseInsensitive) == 0)
+    const Function* function = FunctionRepo::instance()->find(name);
+    if (!function)
+        return Opcode::Ref;
+
+    const QString& identifier = function->identifier();
+    if (identifier == QLatin1String("diff"))
         return Opcode::Diff;
-    if (name.compare(QLatin1String("integrate"), Qt::CaseInsensitive) == 0)
+    if (identifier == QLatin1String("integrate"))
         return Opcode::Integrate;
-    if (name.compare(QLatin1String("lim"), Qt::CaseInsensitive) == 0)
+    if (identifier == QLatin1String("lim"))
         return Opcode::Limit;
     return Opcode::Ref;
 }

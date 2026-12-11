@@ -12,7 +12,8 @@ Calculus
     .. versionadded:: 1.3
 
     Computes the symbolic derivative of an expression with respect to a
-    variable, optionally to a specified order.
+    variable, optionally to a specified order. You can also use
+    ``derivative()`` with the same arguments.
 
     With no variable given, SpeedCrunch uses the only variable in the
     expression. A supported expression with no variables gives zero.
@@ -82,7 +83,8 @@ Calculus
     .. versionadded:: 1.3
 
     Computes the indefinite or definite integral of an expression with
-    respect to a variable.
+    respect to a variable. You can also use ``integral()`` with the same
+    arguments.
 
     With no variable given, SpeedCrunch uses the only variable in the
     expression, or ``x`` if there are none. Give the variable name if the
@@ -191,7 +193,7 @@ Calculus
     .. versionadded:: 1.3
 
     Computes the limit of an expression as a variable approaches a
-    specified value.
+    specified value. You can also use ``limit()`` with the same arguments.
 
     If the expression has one variable, SpeedCrunch can infer it. Give a
     variable name if the expression has several. The other variables stay

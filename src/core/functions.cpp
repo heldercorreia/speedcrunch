@@ -2321,8 +2321,13 @@ void FunctionRepo::createFunctions()
     m_functions.insert(QString(UnicodeChars::Product).toUpper(), find(QStringLiteral("prod")));
     m_functions.insert(QString(UnicodeChars::SquareRoot).toUpper(), find(QStringLiteral("sqrt")));
     m_functions.insert(QString(UnicodeChars::CubeRoot).toUpper(), find(QStringLiteral("cbrt")));
+
+// Word aliases.
     m_functions.insert(QStringLiteral("RATIO"), find(QStringLiteral("rat")));
     m_functions.insert(QStringLiteral("RATIONAL"), find(QStringLiteral("rat")));
+    m_functions.insert(QStringLiteral("DERIVATIVE"), find(QStringLiteral("diff")));
+    m_functions.insert(QStringLiteral("INTEGRAL"), find(QStringLiteral("integrate")));
+    m_functions.insert(QStringLiteral("LIMIT"), find(QStringLiteral("lim")));
 }
 
 FunctionRepo* FunctionRepo::instance()

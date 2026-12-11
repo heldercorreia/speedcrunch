@@ -1040,6 +1040,10 @@ static void test_symbolic_differentiation()
     CHECK_EVAL("derivative_with_order(2; 2)", "12*x^2");
     expectError("diff(derivative_with_order(x; 2))", "unsupported function");
 
+    CHECK_EVAL("derivative(x^4; x; 2)", "12*x^2");
+    CHECK_EVAL("DERIVATIVE(5)", "0");
+    expectError("derivative(x; -1)", "invalid order");
+
     evaluator.setExpression("diff(x^4)");
     const Quantity derivative = evaluator.evalUpdateAns();
     const HistoryEntry entry(evaluator.expression(), derivative, evaluator.interpretedExpression());
@@ -1110,6 +1114,9 @@ static void test_calculus_integration()
     CHECK_EVAL("integrate(1/x)", "ln(abs(x))");
     CHECK_EVAL("integrate(2*x*cos(x^2))", "sin(x^2)");
     CHECK_EVAL("integrate(π)", "π*x");
+    CHECK_EVAL("integral(x^2)", "x^3/3");
+    CHECK_EVAL("integral(exp(-x); x; 0; inf)", "1");
+    expectError("integral(exp(x); 0; inf)", "divergent integral");
 
     const std::pair<const char*, const char*> indefinite[] = {
         {"integrate(x)", "x^2/2"},
@@ -1450,9 +1457,9 @@ static void test_calculus_limits()
     };
 
     const Function* function = FunctionRepo::instance()->find("lim");
-    check(!FunctionRepo::instance()->find("limit"), "retire the old built-in name");
     check(function && function->name() == "Limit" && function->domainType() == FunctionDomain::Calculus,
           "function metadata");
+    expectError("limit(abs(x)/x; 0)", "does not exist");
     for (const auto& [expression, result] : {
              std::pair{"lim(5; 0)", "5"},
              std::pair{"lim(x^2; 3)", "9"},
@@ -1512,6 +1519,7 @@ static void test_calculus_limits()
              std::pair{"lim(x*exp(x^2)*(1-erf(x)); inf)", "1/sqrt(pi)"},
              std::pair{"lim(x*exp(-x^2)*erfi(x); inf)", "1/sqrt(pi)"},
              std::pair{"lim(integrate(exp(-x); x; 0; t); t; inf)", "1"},
+             std::pair{"limit(integral(exp(-x); x; 0; t); t; inf)", "1"},
              std::pair{"lim(integrate(exp(-x^2); x; -t; t); t; inf)", "sqrt(pi)"},
              std::pair{"lim(diff(exp(-x^2); x); x; inf)", "0"},
              std::pair{"lim(exp(a*x)*exp(-a*x); x; inf)", "1"},
@@ -1520,6 +1528,7 @@ static void test_calculus_limits()
              std::pair{"lim(lim(x*y; x; 2); y; 3)", "6"},
              std::pair{"lim(1/x; lim(-t; inf))", "0"},
              std::pair{"lim(1/x; x; inf; -1)", "0"},
+             std::pair{"limit(1/x; x; inf; -1)", "0"},
              std::pair{"lim(1/x; -inf; 1)", "0"},
              std::pair{"lim(x/(x-1); x; 2)", "2"},
              std::pair{"lim((x^2-4[m^2])/(x-2[m]); x; 200[cm])", "4[m]"},
