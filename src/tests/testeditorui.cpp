@@ -4975,12 +4975,12 @@ void TestEditorUi::tooltip_shows_only_result_data()
                 .arg(selection ? QStringLiteral("selection") : QStringLiteral("current"),
                      simplify ? QStringLiteral("simplify") : QStringLiteral("plain"));
             QTest::newRow(qPrintable(prefix + QStringLiteral("-complete")))
-                << selection << simplify << false << QStringLiteral("1+24") << QStringLiteral("25");
+                << selection << simplify << false << QStringLiteral("1+24") << QStringLiteral("= 25");
             QTest::newRow(qPrintable(prefix + QStringLiteral("-incomplete")))
-                << selection << simplify << false << QStringLiteral("1+24+") << QStringLiteral("25");
+                << selection << simplify << false << QStringLiteral("1+24+") << QStringLiteral("= 25");
             QTest::newRow(qPrintable(prefix + QStringLiteral("-extra-result")))
                 << selection << simplify << true << QStringLiteral("1+24")
-                << QString::fromUtf8("25<br/>2.5 × 10¹");
+                << QString::fromUtf8("= 25<br/>= 2.5 × 10¹");
         }
     }
 }
@@ -5012,7 +5012,7 @@ void TestEditorUi::tooltip_shows_only_result()
 
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
-    const QString prefix = selection ? QStringLiteral("Selection result:<br/>") : QStringLiteral("= ");
+    const QString prefix = selection ? QStringLiteral("Selection result:<br/>") : QString();
     QCOMPARE(message, prefix + expectedResult);
 }
 
@@ -5110,7 +5110,7 @@ void TestEditorUi::tooltip_shows_selection_result_when_selecting_with_shift_arro
     const QString message = spy.takeLast().at(0).toString();
     QVERIFY2(message.contains(QStringLiteral("Selection result:")),
              qPrintable(QStringLiteral("Expected selection result message, got: %1").arg(message)));
-    QCOMPARE(message, QStringLiteral("Selection result:<br/>4"));
+    QCOMPARE(message, QStringLiteral("Selection result:<br/>= 4"));
 }
 
 void TestEditorUi::tooltip_shows_selection_result_when_selecting_all_with_keyboard_shortcut()
@@ -5140,7 +5140,7 @@ void TestEditorUi::tooltip_shows_selection_result_when_selecting_all_with_keyboa
     const QString message = spy.takeLast().at(0).toString();
     QVERIFY2(message.contains(QStringLiteral("Selection result:")),
              qPrintable(QStringLiteral("Expected selection result message, got: %1").arg(message)));
-    QCOMPARE(message, QStringLiteral("Selection result:<br/>25"));
+    QCOMPARE(message, QStringLiteral("Selection result:<br/>= 25"));
 }
 
 void TestEditorUi::tooltip_shows_selection_result_when_selecting_with_mouse()
@@ -5178,7 +5178,7 @@ void TestEditorUi::tooltip_shows_selection_result_when_selecting_with_mouse()
     const QString message = spy.takeLast().at(0).toString();
     QVERIFY2(message.contains(QStringLiteral("Selection result:")),
              qPrintable(QStringLiteral("Expected selection result message, got: %1").arg(message)));
-    QCOMPARE(message, QStringLiteral("Selection result:<br/>4"));
+    QCOMPARE(message, QStringLiteral("Selection result:<br/>= 4"));
 }
 
 void TestEditorUi::tooltip_does_not_refresh_current_result_on_caret_arrow_move()

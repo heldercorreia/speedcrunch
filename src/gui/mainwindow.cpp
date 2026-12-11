@@ -1045,6 +1045,10 @@ void MainWindow::applyInlineResults()
     }
     for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setInlineResults(enabled);
+    if (!m_stateResultMarkup.isEmpty() && m_widgets.state->isVisible()) {
+        updateStateResultText();
+        layoutStateLabel();
+    }
 }
 
 void MainWindow::setCommentsAboveEnabled(bool enabled)
@@ -4988,20 +4992,36 @@ void MainWindow::applyStateLabelTheme()
     )").arg(foreground.name()));
 }
 
-void MainWindow::showStateLabel(const QString& msg, bool isCurrentResult)
+void MainWindow::showStateLabel(const QString& msg)
 {
-    m_stateShowsCurrentResult = isCurrentResult;
-    if (isCurrentResult) {
+    showStateLabel(msg, AutoCalcMessageKind::Status);
+}
+
+void MainWindow::showStateLabel(const QString& msg, AutoCalcMessageKind kind)
+{
+    m_stateShowsCurrentResult = kind == AutoCalcMessageKind::CurrentResult;
+    if (m_stateShowsCurrentResult)
         m_lastCurrentResultPreviewMessage = msg;
-        m_widgets.stateText->setHtml(msg);
-    } else {
+    if (kind == AutoCalcMessageKind::Status) {
+        m_stateResultMarkup.clear();
         m_widgets.stateText->setText(msg);
+    } else {
+        m_stateResultMarkup = msg;
+        updateStateResultText();
     }
 
     applyStateLabelTheme();
     layoutStateLabel();
     m_widgets.state->show();
     m_widgets.state->raise();
+}
+
+void MainWindow::updateStateResultText()
+{
+    QString markup = m_stateResultMarkup;
+    if (m_settings->inlineResults)
+        markup.replace(QStringLiteral("<br/>"), QStringLiteral(" "));
+    m_widgets.stateText->setHtml(markup);
 }
 
 void MainWindow::layoutStateLabel()
@@ -5061,7 +5081,7 @@ void MainWindow::handleAutoCalcMessageAvailable(const QString& message, AutoCalc
     }
     if (m_currentResultPreviewDismissed && isCurrentResult)
         return;
-    showStateLabel(message, isCurrentResult);
+    showStateLabel(message, kind);
 }
 
 void MainWindow::handleAutoCalcQuantityAvailable(const Quantity& quantity)

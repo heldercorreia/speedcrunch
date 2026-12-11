@@ -56,19 +56,15 @@ static QString formattedLiveResultWithAlternatives(const Quantity& quantity,
         evaluator,
         true);
     QStringList escapedLines;
-    for (const QString& line : lines)
-        escapedLines.append(line.toHtmlEscaped());
+    const QString exactPrefix = ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals);
+    for (const QString& line : lines) {
+        const QString markedLine = line.startsWith(MathDsl::Approximate) ? line : exactPrefix + line;
+        escapedLines.append(markedLine.toHtmlEscaped());
+    }
     return escapedLines.join(QStringLiteral("<br/>"));
 }
 
 namespace {
-
-QString formatCurrentResult(QString result)
-{
-    if (!result.startsWith(MathDsl::Approximate))
-        result.prepend(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals));
-    return result;
-}
 
 // A live result runs on every key press, so a slow calculation such as a
 // numerical integral must give up instead of blocking the editor.
@@ -242,7 +238,7 @@ void Editor::autoCalc()
             const auto formatted =
                 formattedLiveResultWithAlternatives(
                     quantity, str, interpretedExpr, text(), m_evaluator);
-            emit autoCalcMessageAvailable(formatCurrentResult(formatted), AutoCalcMessageKind::CurrentResult);
+            emit autoCalcMessageAvailable(formatted, AutoCalcMessageKind::CurrentResult);
             setLiveQuantity(quantity);
             emit autoCalcQuantityAvailable(quantity);
         }
@@ -279,7 +275,7 @@ void Editor::autoCalc()
                         const auto formatted =
                             formattedLiveResultWithAlternatives(
                                 baseQuantity, baseExpression, interpretedExpr, text(), m_evaluator);
-                        emit autoCalcMessageAvailable(formatCurrentResult(formatted), AutoCalcMessageKind::CurrentResult);
+                        emit autoCalcMessageAvailable(formatted, AutoCalcMessageKind::CurrentResult);
                         setLiveQuantity(baseQuantity);
                         emit autoCalcQuantityAvailable(baseQuantity);
                     }
@@ -337,7 +333,7 @@ void Editor::autoCalcSelection(const QString& custom)
                 formattedLiveResultWithAlternatives(
                     quantity, str, interpretedExpr, rawSelection, m_evaluator);
             auto message = tr("Selection result:<br/>%1").arg(formatted);
-            emit autoCalcMessageAvailable(message);
+            emit autoCalcMessageAvailable(message, AutoCalcMessageKind::SelectionResult);
             setLiveQuantity(quantity);
             emit autoCalcQuantityAvailable(quantity);
         }
@@ -371,7 +367,7 @@ void Editor::autoCalcSelection(const QString& custom)
                         formattedLiveResultWithAlternatives(
                             baseQuantity, baseExpression, interpretedExpr, rawSelection, m_evaluator);
                     auto message = tr("Selection result:<br/>%1").arg(formatted);
-                    emit autoCalcMessageAvailable(message);
+                    emit autoCalcMessageAvailable(message, AutoCalcMessageKind::SelectionResult);
                     setLiveQuantity(baseQuantity);
                     emit autoCalcQuantityAvailable(baseQuantity);
                 }

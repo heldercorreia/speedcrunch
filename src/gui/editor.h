@@ -37,7 +37,7 @@ class QWheelEvent;
 class QWidget;
 class QResizeEvent;
 
-enum class AutoCalcMessageKind { Status, CurrentResult };
+enum class AutoCalcMessageKind { Status, CurrentResult, SelectionResult };
 
 class Editor : public QPlainTextEdit {
     Q_OBJECT

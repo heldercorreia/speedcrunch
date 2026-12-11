@@ -41,6 +41,8 @@ private slots:
     void editor_popups_follow_style_padding_data();
     void editor_popups_follow_style_padding();
     void live_preview_reflows_to_fit_the_active_pane();
+    void live_preview_follows_inline_results_data();
+    void live_preview_follows_inline_results();
     void clicking_editor_dismisses_selection_result_data();
     void clicking_editor_dismisses_selection_result();
     void live_result_follows_editor_height_on_history_recall_data();
@@ -1069,7 +1071,7 @@ void TestEditorAppearanceUi::editor_popups_follow_style_padding()
                 selection.setPosition(0);
                 selection.setPosition(1, QTextCursor::KeepAnchor);
                 editor->setTextCursor(selection);
-                QTRY_COMPARE(text->toPlainText(), QStringLiteral("Selection result:\n1"));
+                QTRY_COMPARE(text->toPlainText(), QStringLiteral("Selection result:\n= 1"));
             } else {
                 QTRY_COMPARE(text->toPlainText(), QStringLiteral("= %1").arg(operand));
             }
@@ -1145,6 +1147,59 @@ void TestEditorAppearanceUi::live_preview_reflows_to_fit_the_active_pane()
     QCOMPARE(visibleResultPreviewText(window), error);
     QTest::mouseClick(close, Qt::LeftButton);
     QVERIFY(!popup->isVisible());
+}
+
+void TestEditorAppearanceUi::live_preview_follows_inline_results_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<char>("alternativeFormat");
+    QTest::addColumn<QStringList>("results");
+    QTest::newRow("exact") << QStringLiteral("2*2") << 'h'
+        << QStringList{QStringLiteral("= 4"), QStringLiteral("= 0x4")};
+    QTest::newRow("approximate") << QStringLiteral("2*pi") << 'f'
+        << QStringList{QStringLiteral("≈ 6.28319"), QStringLiteral("≈ 6.283")};
+    QTest::newRow("rounded-alternative") << QStringLiteral("1/16") << 'f'
+        << QStringList{QStringLiteral("= 0.0625"), QStringLiteral("≈ 0.063")};
+}
+
+void TestEditorAppearanceUi::live_preview_follows_inline_results()
+{
+    QFETCH(QString, expression);
+    QFETCH(char, alternativeFormat);
+    QFETCH(QStringList, results);
+    Settings* settings = Settings::instance();
+    settings->resultFormat = 'f';
+    settings->resultPrecision = 5;
+    settings->removeTrailingZeroes = true;
+    settings->multipleResultLinesEnabled = true;
+    settings->secondaryResultEnabled = true;
+    settings->alternativeResultFormat = alternativeFormat;
+    settings->secondaryResultPrecision = 3;
+
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    auto* inlineAction = window.findChild<QAction*>(QStringLiteral("InlineResultsAction"));
+    QVERIFY(editor);
+    QVERIFY(inlineAction);
+    editor->setAutoCalcEnabled(true);
+    editor->setText(expression);
+    const QString stacked = results.join(QLatin1Char('\n'));
+    const QString inlineText = results.join(QLatin1Char(' '));
+    QTRY_COMPARE(visibleResultPreviewText(window), stacked);
+
+    QSignalSpy messages(editor, &Editor::autoCalcMessageAvailable);
+    inlineAction->trigger();
+    QTRY_COMPARE(visibleResultPreviewText(window), inlineText);
+    inlineAction->trigger();
+    QTRY_COMPARE(visibleResultPreviewText(window), stacked);
+    QVERIFY(messages.isEmpty());
+
+    editor->selectAll();
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("Selection result:\n") + stacked);
+    inlineAction->trigger();
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("Selection result: ") + inlineText);
 }
 
 void TestEditorAppearanceUi::clicking_editor_dismisses_selection_result_data()

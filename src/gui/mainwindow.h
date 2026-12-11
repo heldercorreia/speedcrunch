@@ -291,7 +291,7 @@ private slots:
     void setWidgetsDirection();
     void showAboutDialog();
     void showDiagnosticsDialog();
-    void showStateLabel(const QString&, bool isCurrentResult = false);
+    void showStateLabel(const QString&);
     void layoutStateLabel();
     void handleAutoCalcMessageAvailable(const QString&, AutoCalcMessageKind);
     void showFontDialog();
@@ -384,6 +384,8 @@ private:
     void updateAppearancePresetActions();
     void applyToolTipAppearance();
     void applyStateLabelTheme();
+    void showStateLabel(const QString&, AutoCalcMessageKind);
+    void updateStateResultText();
     void checkInitialResultFormat();
     void checkInitialComplexFormat();
     void checkInitialImaginaryUnit();
@@ -552,6 +554,7 @@ private:
     bool m_stateShowsCurrentResult = false;
     bool m_currentResultPreviewDismissed = false;
     QString m_lastCurrentResultPreviewMessage;
+    QString m_stateResultMarkup;
 };
 
 #endif // GUI_MAINWINDOW_H
