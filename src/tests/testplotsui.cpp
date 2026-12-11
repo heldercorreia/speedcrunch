@@ -8311,6 +8311,21 @@ void TestPlotsUi::plots_show_axes_and_grid_changes_at_once()
         const int tall = dialog->height();
         choose("plotGrid", int(Settings::PlotsGridNone));
         QVERIFY(polarFields->isHidden() && dialog->height() < tall);
+        // A larger dialog keeps the fields together, and only the bounds
+        // grow.
+        choose("plotGrid", int(Settings::PlotsGridPolar));
+        const auto positions = [&]() {
+            QList<QRect> rects;
+            for (const char* name : {"plotXScale", "plotYScale", "plotGrid", "plotRadialSpacing"})
+                rects.append(dialog->findChild<QWidget*>(QLatin1String(name))->geometry());
+            return rects;
+        };
+        const QList<QRect> compact = positions();
+        const int boundsWidth = dialog->findChild<QWidget*>(QStringLiteral("plotXMin"))->width();
+        dialog->resize(dialog->size() * 1.6);
+        QTRY_VERIFY(dialog->findChild<QWidget*>(QStringLiteral("plotXMin"))->width() > boundsWidth);
+        QCOMPARE(positions(), compact);
+        dialog->adjustSize();
 
         // Bounds apply with each key, without leaving the field. Others leave
         // the view as it is and say nothing until OK.

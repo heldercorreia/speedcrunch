@@ -1994,7 +1994,12 @@ void PlotsWidget::showAxesDialog()
     layout->addWidget(error, 5, 0, 1, 4);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel
                                              | QDialogButtonBox::RestoreDefaults, &dialog);
-    layout->addWidget(buttons, 6, 0, 1, 4);
+    layout->addWidget(buttons, 7, 0, 1, 4);
+    // A larger dialog widens the bounds and leaves the rest of its room below
+    // the fields.
+    layout->setColumnStretch(2, 1);
+    layout->setColumnStretch(3, 1);
+    layout->setRowStretch(6, 1);
 
     const auto scaleOf = [](const QComboBox* field) { return static_cast<PlotScale>(field->currentData().toInt()); };
     struct Axis {
