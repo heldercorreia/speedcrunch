@@ -172,10 +172,10 @@ public:
     QList<Label> radial(const QStringList& texts)
     {
         QList<Label> labels;
-        const QList<std::pair<double, double>> directions = radialDirections();
+        const std::pair<double, double> direction = radialDirection();
         for (const double stride : {1., 2., 5., 10., 20., 50., 100., 200., 500.}) {
             bool crowded = false;
-            QList<Label> found = distances(texts, directions, stride, crowded);
+            QList<Label> found = distances(texts, direction, stride, crowded);
             // A few labels that skip some circles say more than one or two.
             if (stride > 1 && found.size() < 3)
                 break;
@@ -214,8 +214,9 @@ private:
     // Where the distances go, so that they line up: along the positive X axis
     // where it crosses a good part of the circles in view, or else along
     // another axis that does, or the direction that crosses most of them.
-    // Circles that it does not cross get theirs along a second direction.
-    QList<std::pair<double, double>> radialDirections() const
+    // Circles that it does not cross get no label: labels elsewhere would not
+    // line up with the others.
+    std::pair<double, double> radialDirection() const
     {
         using Direction = std::pair<double, double>;
         QList<Direction> directions{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -223,44 +224,30 @@ private:
         const auto crosses = [this](const Direction& direction, const PlotPolarGrid::Circle& circle) {
             return m_grid.graph().contains(m_grid.pixelAt(circle.radius, direction.first, direction.second));
         };
-        // How many circles each direction crosses, of those that another one
-        // does not.
-        const auto crossed = [&](const Direction* other) {
-            QList<int> counts;
-            for (const Direction& direction : std::as_const(directions)) {
-                counts.append(int(std::count_if(m_grid.circles().cbegin(), m_grid.circles().cend(),
-                                                [&](const PlotPolarGrid::Circle& circle) {
-                    return crosses(direction, circle) && !(other && crosses(*other, circle));
-                })));
-            }
-            return counts;
-        };
-        const auto largest = [](const QList<int>& counts) {
-            return std::max_element(counts.cbegin(), counts.cend()) - counts.cbegin();
-        };
-        const qsizetype total = m_grid.circles().size();
-        const QList<int> counts = crossed(nullptr);
-        Direction first = directions.constFirst();
-        if (3 * counts.constFirst() < total) {
-            qsizetype best = 1;
-            while (best < 4 && 2 * counts.at(best) < total)
-                ++best;
-            if (best == 4)
-                best = largest(counts);
-            first = directions.at(best);
-            if (best >= 4) {
-                // Midway between two rays, the labels are clear of both.
-                const Direction between = betweenRays(first);
-                const auto count = std::count_if(
-                    m_grid.circles().cbegin(), m_grid.circles().cend(),
-                    [&](const PlotPolarGrid::Circle& circle) { return crosses(between, circle); });
-                if (4 * count >= 3 * counts.at(best))
-                    first = between;
-            }
+        // How many circles each direction crosses.
+        QList<int> counts;
+        for (const Direction& direction : std::as_const(directions)) {
+            counts.append(int(std::count_if(m_grid.circles().cbegin(), m_grid.circles().cend(),
+                                            [&](const PlotPolarGrid::Circle& circle) {
+                return crosses(direction, circle);
+            })));
         }
-        const QList<int> others = crossed(&first);
-        const qsizetype second = largest(others);
-        return others.at(second) > 0 ? QList<Direction>{first, directions.at(second)} : QList<Direction>{first};
+        const qsizetype total = m_grid.circles().size();
+        if (3 * counts.constFirst() >= total)
+            return directions.constFirst();
+        qsizetype best = 1;
+        while (best < 4 && 2 * counts.at(best) < total)
+            ++best;
+        if (best == 4)
+            best = std::max_element(counts.cbegin(), counts.cend()) - counts.cbegin();
+        const Direction first = directions.at(best);
+        if (best < 4)
+            return first;
+        // Midway between two rays, the labels are clear of both.
+        const Direction between = betweenRays(first);
+        const auto count = std::count_if(m_grid.circles().cbegin(), m_grid.circles().cend(),
+                                         [&](const PlotPolarGrid::Circle& circle) { return crosses(between, circle); });
+        return 4 * count >= 3 * counts.at(best) ? between : first;
     }
 
     std::pair<double, double> betweenRays(const std::pair<double, double>& direction) const
@@ -338,7 +325,7 @@ private:
         });
     }
 
-    QList<Label> distances(const QStringList& texts, const QList<std::pair<double, double>>& directions, double stride,
+    QList<Label> distances(const QStringList& texts, const std::pair<double, double>& direction, double stride,
                            bool& crowded) const
     {
         QList<Label> labels;
@@ -349,16 +336,13 @@ private:
             const QString& text = texts.at(k);
             if (std::fmod(circle.index, stride) != 0 || seen.contains(text))
                 continue;
-            for (const auto& [cosine, sine] : directions) {
-                const QPointF point = m_grid.pixelAt(circle.radius, cosine, sine);
-                if (!m_grid.graph().contains(point))
-                    continue;
-                if (const auto rect = besidePoint(point, cosine * sine, sizeOf(text), taken, crowded)) {
-                    append(labels, taken, false, text, *rect);
-                    seen.insert(text);
-                }
-                // Elsewhere, it would not line up with the others.
-                break;
+            const auto& [cosine, sine] = direction;
+            const QPointF point = m_grid.pixelAt(circle.radius, cosine, sine);
+            if (!m_grid.graph().contains(point))
+                continue;
+            if (const auto rect = besidePoint(point, cosine * sine, sizeOf(text), taken, crowded)) {
+                append(labels, taken, false, text, *rect);
+                seen.insert(text);
             }
         }
         return labels;

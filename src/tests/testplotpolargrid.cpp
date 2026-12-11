@@ -1557,7 +1557,10 @@ void TestPlotPolarGrid::labels_lie_at_their_lines()
     if (graph.width() > 200) {
         const QList<Label> labels = labelsOf({}, view, graph);
         QVERIFY2(texts(labels, true).size() >= 2, name);
-        QVERIFY2(texts(labels, false).size() >= 2, name);
+        // Far away and stretched, no line from the origin crosses two
+        // circles in view, and distances stay along one line.
+        const bool oneCircleALine = qstrcmp(name, "far away and stretched") == 0;
+        QVERIFY2(texts(labels, false).size() >= (oneCircleALine ? 1 : 2), name);
     }
 }
 
@@ -1608,7 +1611,7 @@ void TestPlotPolarGrid::labels_have_room_in_any_chart()
 
 void TestPlotPolarGrid::labels_of_distances_line_up()
 {
-    // Along one line from the origin, or two where one does not cross all
+    // Along one line from the origin, even where it does not cross all
     // circles, and next to it in the same corner.
     for (const auto& [name, view, graph] : views()) {
         if (qMax(qAbs(view.xMin), qAbs(view.yMin)) > 100 * qMax(view.width(), view.height()))
@@ -1640,7 +1643,7 @@ void TestPlotPolarGrid::labels_of_distances_line_up()
                 if (!known)
                     angles.append(angle);
             }
-            QVERIFY2(angles.size() <= 2, name);
+            QVERIFY2(angles.size() <= 1, name);
         }
     }
 }

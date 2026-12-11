@@ -45,9 +45,9 @@ QStringList distanceLabels(const PlotPolarGrid& grid, const PlotPolarGridSetting
 
 // Places the labels inside the graph, clear of each other and of the
 // rectangles already in use. Distances go along the positive X axis where the
-// view shows it, those of circles that do not cross it along one other line,
-// and angles beside their rays, near the edge of the graph. A label without
-// room is left out. Where there are too many, regular ones remain.
+// view shows it, or else along one other line from the origin, and only for
+// the circles that cross that line in view. Angles go beside their rays, near
+// the edge of the graph. A label without room is left out. Where there are too many, regular ones remain.
 QList<Label> place(const PlotPolarGrid& grid, const PlotPolarGridSettings& settings, char angleUnit,
                    const QFont& font, const QPaintDevice* device = nullptr, QList<QRectF> occupied = {});
 

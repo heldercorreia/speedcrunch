@@ -925,7 +925,8 @@ unit: 30 in degrees becomes π/6 in radians. Angles in radians show as parts of
 π where they are simple ones, and angles in turns as fractions.
 
 Distances are labeled along the positive X axis where the view shows it, and
-along another line from the origin where it does not. Very large and very small
+along another line from the origin where it does not. Circles that do not cross
+that line in view have no label. Very large and very small
 distances show as powers of ten, such as 2 × 10⁻¹². When you type
 :guilabel:`Radial spacing` as a part of π, such as ``π/2``, the labels show
 parts of π too, in every angle unit: π/2, π, 3π/2. A decimal number, such as
