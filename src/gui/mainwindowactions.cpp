@@ -168,10 +168,6 @@ void MainWindowControls::createActions()
     actions.settingsDisplayInlineResults->setObjectName(QStringLiteral("InlineResultsAction"));
     actions.settingsDisplayCommentsAbove = createKeyBindingAction(QStringLiteral("settingsDisplayCommentsAbove"));
     actions.settingsDisplayCommentsAbove->setObjectName(QStringLiteral("CommentsAboveAction"));
-    actions.settingsBehaviorDigitGroupingNone = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingNone"));
-    actions.settingsBehaviorDigitGroupingOneSpace = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingOneSpace"));
-    actions.settingsBehaviorDigitGroupingTwoSpaces = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingTwoSpaces"));
-    actions.settingsBehaviorDigitGroupingThreeSpaces = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingThreeSpaces"));
     actions.settingsBehaviorDigitGroupingIntegerPartOnly = createKeyBindingAction(QStringLiteral("settingsBehaviorDigitGroupingIntegerPartOnly"));
     actions.settingsBehaviorAutoResultToClipboard = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoResultToClipboard"));
     actions.settingsSkipClearSessionConfirmation = createKeyBindingAction(QStringLiteral("settingsSkipClearSessionConfirmation"));
@@ -345,14 +341,6 @@ void MainWindowControls::createActions()
     actions.settingsDisplayAlignResultsToBottom->setCheckable(true);
     actions.settingsDisplayInlineResults->setCheckable(true);
     actions.settingsDisplayCommentsAbove->setCheckable(true);
-    actions.settingsBehaviorDigitGroupingNone->setCheckable(true);
-    actions.settingsBehaviorDigitGroupingNone->setData(0);
-    actions.settingsBehaviorDigitGroupingOneSpace->setCheckable(true);
-    actions.settingsBehaviorDigitGroupingOneSpace->setData(1);
-    actions.settingsBehaviorDigitGroupingTwoSpaces->setCheckable(true);
-    actions.settingsBehaviorDigitGroupingTwoSpaces->setData(2);
-    actions.settingsBehaviorDigitGroupingThreeSpaces->setCheckable(true);
-    actions.settingsBehaviorDigitGroupingThreeSpaces->setData(3);
     actions.settingsBehaviorDigitGroupingIntegerPartOnly->setCheckable(true);
     actions.settingsBehaviorAutoResultToClipboard->setCheckable(true);
     actions.settingsSkipClearSessionConfirmation->setCheckable(true);
@@ -551,12 +539,6 @@ void MainWindowControls::createActionGroups()
     for (auto& action : schemes)
         actionGroups.colorScheme->addAction(action);
 
-    actionGroups.digitGrouping = new QActionGroup(&m_window);
-    actionGroups.digitGrouping->addAction(actions.settingsBehaviorDigitGroupingNone);
-    actionGroups.digitGrouping->addAction(actions.settingsBehaviorDigitGroupingOneSpace);
-    actionGroups.digitGrouping->addAction(actions.settingsBehaviorDigitGroupingTwoSpaces);
-    actionGroups.digitGrouping->addAction(actions.settingsBehaviorDigitGroupingThreeSpaces);
-
     actionGroups.upDownArrowBehavior = new QActionGroup(&m_window);
     actionGroups.upDownArrowBehavior->addAction(actions.settingsBehaviorUpDownArrowNever);
     actionGroups.upDownArrowBehavior->addAction(actions.settingsBehaviorUpDownArrowAlways);
@@ -696,10 +678,6 @@ void MainWindow::setActionsText()
         "In history, show the expression and its results on the same line. "
         "Live previews also show all result formats on one line. Long lines still wrap."));
     m_controls->actions.settingsDisplayCommentsAbove->setText(MainWindow::tr("Comments &Above Calculations"));
-    m_controls->actions.settingsBehaviorDigitGroupingNone->setText(MainWindow::tr("Disabled"));
-    m_controls->actions.settingsBehaviorDigitGroupingOneSpace->setText(MainWindow::tr("Small Space"));
-    m_controls->actions.settingsBehaviorDigitGroupingTwoSpaces->setText(MainWindow::tr("Medium Space"));
-    m_controls->actions.settingsBehaviorDigitGroupingThreeSpaces->setText(MainWindow::tr("Large Space"));
     m_controls->actions.settingsBehaviorDigitGroupingIntegerPartOnly->setText(MainWindow::tr("Group Integer Part Only"));
     m_controls->actions.settingsBehaviorLeaveLastExpression->setText(MainWindow::tr("Keep Expression After Evaluation"));
     m_controls->actions.settingsBehaviorLeaveLastExpression->setToolTip(MainWindow::tr("After pressing Enter, keep the entered expression selected in the editor."));
@@ -1123,7 +1101,6 @@ void MainWindow::connectMenuActions()
             this, &MainWindow::setInlineResultsEnabled);
     connect(m_controls->actions.settingsDisplayCommentsAbove, &QAction::toggled,
             this, &MainWindow::setCommentsAboveEnabled);
-    connect(m_controls->actionGroups.digitGrouping, SIGNAL(triggered(QAction*)), SLOT(setDigitGrouping(QAction*)));
     connect(m_controls->actions.settingsBehaviorDigitGroupingIntegerPartOnly, SIGNAL(toggled(bool)), SLOT(setDigitGroupingIntegerPartOnlyEnabled(bool)));
     connect(m_controls->actions.settingsBehaviorLeaveLastExpression, SIGNAL(toggled(bool)), SLOT(setLeaveLastExpressionEnabled(bool)));
     connect(m_controls->actionGroups.upDownArrowBehavior, SIGNAL(triggered(QAction*)), SLOT(setUpDownArrowBehavior(QAction*)));

@@ -53,6 +53,8 @@ public:
     void setPaused(bool paused) { m_paused = paused; }
     virtual void highlightBlock(const QString&);
     void asHtml(QString& html);
+    // Applies the digit group spacing to a document without a highlighter.
+    static void spaceDigitGroups(QTextDocument* document);
 
 protected:
     // Positions are relative to the part of the block being highlighted.
@@ -65,10 +67,9 @@ private:
     SyntaxHighlighter();
     SyntaxHighlighter(QObject*);
     SyntaxHighlighter(QTextDocument*);
-    void groupDigits(const QString& text, int pos, int length);
     void highlightSyntaxBlock(const QString& text);
     void groupInputDigits(const QString& text);
-    void formatDigitsGroup(const QString& text, int start, int end, bool invert, int size);
+    void spaceDigitGroups(const QString& text);
     const Evaluator* evaluator() const;
 
     ColorScheme m_colorScheme;

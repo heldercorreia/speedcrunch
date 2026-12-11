@@ -232,6 +232,7 @@ Settings::Settings()
     alignResultsToBottom = false;
     inlineResults = false;
     commentsAbove = false;
+    digitGroupSpacing = DigitGroupSpacingMedium;
     digitGroupingIntegerPartOnly = true;
     numberFormatStyle = NumberFormatNoGroupingDot;
     simplifyResultExpressions = true;
@@ -370,8 +371,11 @@ void Settings::load()
         imaginaryUnit = 'i';
     else
         imaginaryUnit = imaginaryUnitStr.at(0).toLatin1();
-    digitGrouping = settings->value(key + QLatin1String("DigitGrouping"), 0).toInt();
-    digitGrouping = std::min(3, std::max(0, digitGrouping));
+    // SpeedCrunch 0.12 kept the same sizes under this key, with 0 for no digit
+    // grouping. Versions 1.0 to 1.2 always stored 0.
+    const int spacing = settings->value(key + QLatin1String("DigitGrouping"), 0).toInt();
+    digitGroupSpacing = spacing >= DigitGroupSpacingSmall && spacing <= DigitGroupSpacingLarge
+        ? static_cast<DigitGroupSpacing>(spacing) : DigitGroupSpacingMedium;
     digitGroupingIntegerPartOnly = settings->value(
         key + QLatin1String("DigitGroupingIntegerPartOnly"), true).toBool();
     const int numberFormatStyleValue = settings->value(
@@ -702,7 +706,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("CursorBlinking"), cursorBlinking);
     settings->setValue(key + QLatin1String("EscapeClearsEditor"), escapeClearsEditor);
     settings->setValue(key + QLatin1String("HoverHighlightResults"), hoverHighlightResults);
-    settings->setValue(key + QLatin1String("DigitGrouping"), digitGrouping);
+    settings->setValue(key + QLatin1String("DigitGrouping"), static_cast<int>(digitGroupSpacing));
     settings->setValue(key + QLatin1String("DigitGroupingIntegerPartOnly"), digitGroupingIntegerPartOnly);
     settings->setValue(key + QLatin1String("NumberFormatStyle"), static_cast<int>(numberFormatStyle));
     settings->setValue(key + QLatin1String("AutoResultToClipboard"), autoResultToClipboard);
@@ -956,9 +960,6 @@ void Settings::applyNumberFormatStyle()
         break;
     }
 
-    // Legacy syntax-highlighter spacing should stay disabled; grouping is now
-    // represented explicitly by concrete separators in formatted text.
-    digitGrouping = 0;
     switch (numberFormatStyle) {
     case NumberFormatSIDot:
     case NumberFormatSIComma:
@@ -985,12 +986,34 @@ bool Settings::isIndianDigitGrouping() const
     return numberFormatStyle == NumberFormatIndianCommaDot;
 }
 
+bool Settings::isSpaceDigitGrouping(NumberFormatStyle style)
+{
+    return digitGroupingSeparator(style) == QLatin1String(" ");
+}
+
+int Settings::digitGroupSpacingPercent() const
+{
+    if (!isSpaceDigitGrouping(numberFormatStyle))
+        return 100;
+    switch (digitGroupSpacing) {
+    case DigitGroupSpacingSmall:
+        return 75;
+    case DigitGroupSpacingLarge:
+        return 150;
+    case DigitGroupSpacingMedium:
+    default:
+        return 100;
+    }
+}
+
 QString Settings::digitGroupingSeparator() const
 {
-    if (!isDigitGroupingEnabled())
-        return QString();
+    return digitGroupingSeparator(numberFormatStyle);
+}
 
-    switch (numberFormatStyle) {
+QString Settings::digitGroupingSeparator(NumberFormatStyle style)
+{
+    switch (style) {
     case NumberFormatSIDot:
     case NumberFormatSIComma:
     case NumberFormatThreeDigitSpaceDot:

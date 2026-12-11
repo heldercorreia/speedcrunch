@@ -164,10 +164,6 @@ public:
         QAction* settingsDisplayAlignResultsToBottom;
         QAction* settingsDisplayInlineResults;
         QAction* settingsDisplayCommentsAbove;
-        QAction* settingsBehaviorDigitGroupingNone;
-        QAction* settingsBehaviorDigitGroupingOneSpace;
-        QAction* settingsBehaviorDigitGroupingTwoSpaces;
-        QAction* settingsBehaviorDigitGroupingThreeSpaces;
         QAction* settingsBehaviorDigitGroupingIntegerPartOnly;
         QAction* settingsBehaviorAutoAns;
         QAction* settingsBehaviorLeaveLastExpression;
@@ -254,7 +250,6 @@ public:
         QActionGroup* complexFormat;
         QActionGroup* imaginaryUnit;
         QActionGroup* radixChar;
-        QActionGroup* digitGrouping;
         QActionGroup* upDownArrowBehavior;
         QActionGroup* subsequentLaunch;
         QActionGroup* keypad;
@@ -267,7 +262,6 @@ public:
         QMenu* angleUnit;
         QMenu* colorScheme;
         QMenu* decimal;
-        QMenu* digitGrouping;
         QMenu* edit;
         QMenu* resultFormat;
         QMenu* inputFormat;

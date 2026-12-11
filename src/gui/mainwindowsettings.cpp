@@ -435,9 +435,39 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
             setNumberFormatStyle(numberFormats.at(index).first);
     };
 
-    // Both settings change how numbers are read and written.
+    const QList<QPair<Settings::DigitGroupSpacing, QString>> groupSpacings = {
+        {Settings::DigitGroupSpacingSmall, tr("Small Space")},
+        {Settings::DigitGroupSpacingMedium, tr("Medium Space")},
+        {Settings::DigitGroupSpacingLarge, tr("Large Space")}
+    };
+    Option groupSpacing;
+    groupSpacing.kind = Kind::Choice;
+    groupSpacing.id = QStringLiteral("digitGroupSpacing");
+    groupSpacing.label = tr("Digit group spacing");
+    groupSpacing.toolTip = tr("The width of the spaces between digits, in number formats that use spaces for digit grouping.");
+    for (const auto& entry : groupSpacings)
+        groupSpacing.choices.append(entry.second);
+    groupSpacing.value = [this, groupSpacings]() {
+        for (int index = 0; index < groupSpacings.size(); ++index) {
+            if (groupSpacings.at(index).first == m_settings->digitGroupSpacing)
+                return QVariant(index);
+        }
+        return QVariant(0);
+    };
+    groupSpacing.apply = [this, groupSpacings](const QVariant& value) {
+        const int index = value.toInt();
+        if (index >= 0 && index < groupSpacings.size())
+            setDigitGroupSpacing(groupSpacings.at(index).first);
+    };
+    groupSpacing.enabled = [](const SettingsDialog& dialog) {
+        const int index = dialog.value(QStringLiteral("numberFormat")).toInt();
+        return index >= 0 && index < numberFormats.size()
+            && Settings::isSpaceDigitGrouping(numberFormats.at(index).first);
+    };
+
+    // These settings change how numbers are read and written.
     const QString numbersTitle = tr("Numbers & Angles");
-    const Page numbersPage{numbersTitle, {numberFormat, angle}};
+    const Page numbersPage{numbersTitle, {numberFormat, groupSpacing, angle}};
 
     // User definitions
 

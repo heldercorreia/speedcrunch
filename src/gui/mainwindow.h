@@ -276,7 +276,6 @@ private slots:
     void setAutomaticInputAdjustmentsEnabled(bool);
     void setCursorBlinkingEnabled(bool);
     void setEscapeClearsEditorEnabled(bool);
-    void setDigitGrouping(QAction*);
     void setDigitGroupingIntegerPartOnlyEnabled(bool);
     void setAutoResultToClipboardEnabled(bool);
     void setSkipClearSessionConfirmationEnabled(bool);
@@ -376,6 +375,7 @@ private:
     bool confirmAndResetAllSettings();
     void setLanguage(const QString& language);
     void setNumberFormatStyle(Settings::NumberFormatStyle style);
+    void setDigitGroupSpacing(Settings::DigitGroupSpacing spacing);
     void setDisplayFont(const QFont& font);
     void applyEditorDisplayStyle();
     void applyResultAlignment();
@@ -386,12 +386,12 @@ private:
     void applyStateLabelTheme();
     void showStateLabel(const QString&, AutoCalcMessageKind);
     void updateStateResultText();
+    void refreshStateResult();
     void checkInitialResultFormat();
     void checkInitialComplexFormat();
     void checkInitialImaginaryUnit();
     void checkInitialResultPrecision();
     void checkInitialLanguage();
-    void checkInitialDigitGrouping();
     void refreshPlotsEvaluator();
     void restorePlotsState();
     void restoreSession(bool restoreHistory = true);

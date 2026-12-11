@@ -31,6 +31,8 @@ struct NumberFormatter {
     static bool hasFormattedFractionalGrouping(const QString& input);
     static bool hasValidNumberGrouping(const QString& input, QChar radix, int base = 10);
     static QList<int> digitGroupingPositions(int digitCount, int groupSize, bool fractional);
+    // The positions of the spaces between the digit groups of the numbers in a text.
+    static QList<int> digitGroupSpaces(const QString& text);
     static QString rewriteScientificNotationForDisplay(const QString& input);
     static bool tryFormatStandaloneNumericLiteralForDisplay(const QString& input, QString* output);
 };

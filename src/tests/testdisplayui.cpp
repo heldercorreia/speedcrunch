@@ -10,6 +10,8 @@
 #include "tests/powergroupingcases.h"
 
 #include <QBuffer>
+#include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QPageLayout>
 #include <QPageSize>
 #include <QTextDocumentFragment>
@@ -60,6 +62,8 @@ private slots:
     void result_markers_follow_displayed_precision();
     void grouped_results_keep_their_number_base_data();
     void grouped_results_keep_their_number_base();
+    void digit_group_spacing_changes_space_widths_data();
+    void digit_group_spacing_changes_space_widths();
     void mathml_export_preserves_history_and_math();
     void mathml_export_typesets_hypot();
     void latex_export_typesets_math_data();
@@ -754,6 +758,85 @@ void TestDisplayUi::grouped_results_keep_their_number_base()
     QVERIFY(evaluateInWindow(window, expression));
     const auto lines = display->toPlainText().trimmed().split(QLatin1Char('\n'));
     QCOMPARE(lines.last(), expected);
+}
+
+void TestDisplayUi::digit_group_spacing_changes_space_widths_data()
+{
+    QTest::addColumn<bool>("inlineResults");
+    QTest::addColumn<bool>("syntaxHighlighting");
+    // The positions of the spaces between digit groups in each display line.
+    QTest::addColumn<QVector<QList<int>>>("groupSpaces");
+    const QVector<QList<int>> stacked{{1, 5, 13}, {3, 7, 15}, {5}};
+    const QVector<QList<int>> inlined{{1, 5, 13, 23, 27, 35, 45}};
+    QTest::newRow("stacked") << false << true << stacked;
+    QTest::newRow("stacked-plain") << false << false << stacked;
+    QTest::newRow("inline") << true << true << inlined;
+    QTest::newRow("inline-plain") << true << false << inlined;
+}
+
+void TestDisplayUi::digit_group_spacing_changes_space_widths()
+{
+    QFETCH(bool, inlineResults);
+    QFETCH(bool, syntaxHighlighting);
+    QFETCH(QVector<QList<int>>, groupSpaces);
+    Settings* settings = Settings::instance();
+    settings->syntaxHighlighting = syntaxHighlighting;
+
+    // Saved lines keep the number format that they were calculated with.
+    Session session;
+    HistoryEntry entry(QStringLiteral("1234567.1234 + 5 ? room 1 234"), Quantity(1));
+    entry.setRenderedLines({QStringLiteral("1 234 567.123 4 + 5 ? room 1 234"),
+                            QStringLiteral("= 1 234 572.123 4 m"),
+                            QStringLiteral("\u2248 0x1 11E1")});
+    session.addHistoryEntry(entry);
+    ResultDisplay display;
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(20);
+    display.setFont(font);
+    display.resize(1400, 300);
+    display.setInlineResults(inlineResults);
+    display.setSession(&session);
+    display.show();
+    const QString text = display.toPlainText();
+    const qreal space = QFontMetricsF(font).horizontalAdvance(QStringLiteral(" "));
+
+    // Only number formats with spaces change their width.
+    const struct {
+        Settings::NumberFormatStyle style;
+        Settings::DigitGroupSpacing spacing;
+        double factor;
+    } cases[] = {
+        {Settings::NumberFormatSIDot, Settings::DigitGroupSpacingSmall, 0.75},
+        {Settings::NumberFormatThreeDigitCommaDot, Settings::DigitGroupSpacingSmall, 1},
+        {Settings::NumberFormatThreeDigitSpaceDot, Settings::DigitGroupSpacingLarge, 1.5},
+        {Settings::NumberFormatNoGroupingDot, Settings::DigitGroupSpacingLarge, 1},
+        {Settings::NumberFormatThreeDigitSpaceComma, Settings::DigitGroupSpacingSmall, 0.75},
+        {Settings::NumberFormatThreeDigitUnderscoreCommaFraction, Settings::DigitGroupSpacingSmall, 1},
+        {Settings::NumberFormatSIComma, Settings::DigitGroupSpacingLarge, 1.5},
+        {Settings::NumberFormatSIComma, Settings::DigitGroupSpacingMedium, 1}
+    };
+    for (const auto& [style, spacing, factor] : cases) {
+        settings->numberFormatStyle = style;
+        settings->applyNumberFormatStyle();
+        settings->digitGroupSpacing = spacing;
+        display.rehighlight();
+        QCOMPARE(display.toPlainText(), text);
+        for (int number = 0; number < groupSpaces.size(); ++number) {
+            const QTextBlock block = display.document()->findBlockByNumber(number);
+            display.document()->documentLayout()->blockBoundingRect(block);
+            QCOMPARE(block.layout()->lineCount(), 1);
+            const QTextLine line = block.layout()->lineAt(0);
+            for (int pos = 0; pos < block.text().size(); ++pos) {
+                if (block.text().at(pos) != QLatin1Char(' '))
+                    continue;
+                const qreal width = line.cursorToX(pos + 1) - line.cursorToX(pos);
+                const qreal expected = groupSpaces.at(number).contains(pos) ? space * factor : space;
+                QVERIFY2(qAbs(width - expected) <= 1,
+                         qPrintable(QStringLiteral("Line %1, space %2: %3 instead of %4")
+                                        .arg(number).arg(pos).arg(width).arg(expected)));
+            }
+        }
+    }
 }
 
 void TestDisplayUi::history_keeps_saved_lines_when_prefix_scaling_changes()
@@ -1841,7 +1924,7 @@ void TestDisplayUi::saved_history_shows_saved_lines_without_formatting()
     settings->resultFormat = 'b';
     settings->resultComplexForm = ComplexForm::Rectangular;
     settings->multipleResultLinesEnabled = false;
-    settings->digitGrouping = 3;
+    settings->digitGroupSpacing = Settings::DigitGroupSpacingLarge;
     StartupDiagnostics::begin();
     const auto stopDiagnostics = qScopeGuard([] {
         StartupDiagnostics::firstPaintFinished();
@@ -3603,7 +3686,9 @@ void TestDisplayUi::inline_results_highlight_like_stacked_lines()
     settings->multipleResultLinesEnabled = true;
     settings->secondaryResultEnabled = true;
     settings->alternativeResultFormat = 'e';
-    settings->digitGrouping = 3;
+    settings->numberFormatStyle = Settings::NumberFormatSIDot;
+    settings->applyNumberFormatStyle();
+    settings->digitGroupSpacing = Settings::DigitGroupSpacingLarge;
 
     Session session;
     session.addHistoryEntry(HistoryEntry(QStringLiteral("2 + 3"), Quantity(5)));
@@ -3899,7 +3984,9 @@ void TestDisplayUi::comments_above_highlight_like_comments_after()
     settings->multipleResultLinesEnabled = true;
     settings->secondaryResultEnabled = true;
     settings->alternativeResultFormat = 'e';
-    settings->digitGrouping = 3;
+    settings->numberFormatStyle = Settings::NumberFormatSIDot;
+    settings->applyNumberFormatStyle();
+    settings->digitGroupSpacing = Settings::DigitGroupSpacingLarge;
 
     const QVector<QStringList> around{{QStringLiteral("2 + 3"), QStringLiteral("= 5")},
                                       {QStringLiteral("7 + 8"), QStringLiteral("= 15")}};

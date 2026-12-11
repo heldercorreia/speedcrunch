@@ -1045,10 +1045,7 @@ void MainWindow::applyInlineResults()
     }
     for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setInlineResults(enabled);
-    if (!m_stateResultMarkup.isEmpty() && m_widgets.state->isVisible()) {
-        updateStateResultText();
-        layoutStateLabel();
-    }
+    refreshStateResult();
 }
 
 void MainWindow::setCommentsAboveEnabled(bool enabled)
@@ -2542,19 +2539,6 @@ void MainWindow::checkInitialResultPrecision()
         default: m_controls->actions.settingsResultFormatCustomDigits->setChecked(true); break;
     }
 }
-
-void MainWindow::checkInitialDigitGrouping()
-{
-    switch (m_settings->digitGrouping) {
-        case 1: m_controls->actions.settingsBehaviorDigitGroupingOneSpace->setChecked(true); break;
-        case 2: m_controls->actions.settingsBehaviorDigitGroupingTwoSpaces->setChecked(true); break;
-        case 3: m_controls->actions.settingsBehaviorDigitGroupingThreeSpaces->setChecked(true); break;
-        default:
-        case 0: m_controls->actions.settingsBehaviorDigitGroupingNone->setChecked(true); break;
-    }
-}
-
-
 
 void MainWindow::saveSettings()
 {
@@ -4710,15 +4694,6 @@ void MainWindow::setEscapeClearsEditorEnabled(bool enabled)
     }
 }
 
-void MainWindow::setDigitGrouping(QAction *action)
-{
-    m_settings->digitGrouping = action->data().toInt();
-    emit historyChanged();
-    if (m_workspace->activeEditor != nullptr)
-        m_workspace->activeEditor->refreshAutoCalc();
-    emit syntaxHighlightingChanged();
-}
-
 void MainWindow::setDigitGroupingIntegerPartOnlyEnabled(bool b)
 {
     m_settings->digitGroupingIntegerPartOnly = b;
@@ -5022,6 +4997,16 @@ void MainWindow::updateStateResultText()
     if (m_settings->inlineResults)
         markup.replace(QStringLiteral("<br/>"), QStringLiteral(" "));
     m_widgets.stateText->setHtml(markup);
+    SyntaxHighlighter::spaceDigitGroups(m_widgets.stateText->document());
+}
+
+// Shows the visible live result again with the current display settings.
+void MainWindow::refreshStateResult()
+{
+    if (m_stateResultMarkup.isEmpty() || !m_widgets.state->isVisible())
+        return;
+    updateStateResultText();
+    layoutStateLabel();
 }
 
 void MainWindow::layoutStateLabel()
@@ -7393,6 +7378,20 @@ void MainWindow::setNumberFormatStyle(Settings::NumberFormatStyle style)
         emit window->syntaxHighlightingChanged();
         for (Editor* editor : window->findChildren<Editor*>())
             editor->refreshAutoCalc();
+    }
+}
+
+void MainWindow::setDigitGroupSpacing(Settings::DigitGroupSpacing spacing)
+{
+    if (m_settings->digitGroupSpacing == spacing)
+        return;
+
+    m_settings->digitGroupSpacing = spacing;
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (!window)
+            continue;
+        emit window->syntaxHighlightingChanged();
+        window->refreshStateResult();
     }
 }
 

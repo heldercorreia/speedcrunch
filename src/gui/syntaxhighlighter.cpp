@@ -150,13 +150,16 @@ void SyntaxHighlighter::highlightBlock(const QString& text)
             }
             m_formatOffset = start;
             m_formatEnd = start + length;
-            highlightSyntaxBlock(text.mid(start, length));
+            const QString segmentText = text.mid(start, length);
+            highlightSyntaxBlock(segmentText);
+            spaceDigitGroups(segmentText);
             m_formatOffset = 0;
             m_formatEnd = -1;
         }
         return;
     }
     highlightSyntaxBlock(text);
+    spaceDigitGroups(text);
     if (m_inputEditor) {
         if (Settings::instance()->inputDigitGrouping)
             groupInputDigits(text);
@@ -170,6 +173,43 @@ void SyntaxHighlighter::highlightBlock(const QString& text)
     }
 }
 
+static void setDigitGroupSpacing(QTextCharFormat& format, int percent)
+{
+    // Relative to the width of the space, so it follows every font size.
+    format.setFontLetterSpacingType(QFont::PercentageSpacing);
+    format.setFontLetterSpacing(percent);
+}
+
+void SyntaxHighlighter::spaceDigitGroups(const QString& text)
+{
+    const int percent = Settings::instance()->digitGroupSpacingPercent();
+    if (percent == 100)
+        return;
+    // Numbers in comments are prose.
+    for (int pos : NumberFormatter::digitGroupSpaces(text.section(MathDsl::CommentSep, 0, 0))) {
+        QTextCharFormat spaceFormat = format(pos);
+        setDigitGroupSpacing(spaceFormat, percent);
+        setFormat(pos, 1, spaceFormat);
+    }
+}
+
+void SyntaxHighlighter::spaceDigitGroups(QTextDocument* document)
+{
+    const int percent = Settings::instance()->digitGroupSpacingPercent();
+    if (percent == 100)
+        return;
+    QTextCharFormat spaceFormat;
+    setDigitGroupSpacing(spaceFormat, percent);
+    QTextCursor cursor(document);
+    for (QTextBlock block = document->firstBlock(); block.isValid(); block = block.next()) {
+        for (int pos : NumberFormatter::digitGroupSpaces(block.text())) {
+            cursor.setPosition(block.position() + pos);
+            cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+            cursor.mergeCharFormat(spaceFormat);
+        }
+    }
+}
+
 void SyntaxHighlighter::groupInputDigits(const QString& text)
 {
     // Keep the user's expression intact. For example, typing "1000" leaves
@@ -179,8 +219,9 @@ void SyntaxHighlighter::groupInputDigits(const QString& text)
     // Copying, saving and evaluation still use the original expression.
     const Settings* settings = Settings::instance();
     const QString separator = settings->digitGroupingSeparator();
-    const QFontMetricsF metrics(document()->defaultFont());
-    const auto groupPart = [this, &separator, &metrics](int start, int end, int groupSize, bool fractional) {
+    const qreal separatorWidth = QFontMetricsF(document()->defaultFont()).horizontalAdvance(separator)
+        * settings->digitGroupSpacingPercent() / 100;
+    const auto groupPart = [this, &separator, separatorWidth](int start, int end, int groupSize, bool fractional) {
         for (int boundary : NumberFormatter::digitGroupingPositions(end - start, groupSize, fractional)) {
             // Reserve the separator's width after the preceding digit. Qt uses
             // this width for wrapping and cursor placement. Store the glyph as
@@ -188,7 +229,7 @@ void SyntaxHighlighter::groupInputDigits(const QString& text)
             const int pos = start + boundary - 1;
             QTextCharFormat fmt = format(pos);
             fmt.setFontLetterSpacingType(QFont::AbsoluteSpacing);
-            fmt.setFontLetterSpacing(metrics.horizontalAdvance(separator));
+            fmt.setFontLetterSpacing(separatorWidth);
             fmt.setProperty(InputDigitSeparator, separator);
             setFormat(pos, 1, fmt);
         }
@@ -281,35 +322,9 @@ void SyntaxHighlighter::highlightSyntaxBlock(const QString& text)
     if (!Settings::instance()->syntaxHighlighting)
         return;
 
-    const bool approximateResult = text.startsWith(MathDsl::Approximate);
-    if (text.startsWith(MathDsl::Equals) || approximateResult) {
+    if (text.startsWith(MathDsl::Equals) || text.startsWith(MathDsl::Approximate)) {
         setFormat(0, 1, colorForRole(ColorScheme::Operator));
-        const int expressionOffset = text.size() > 1 && text.at(1) == UnicodeChars::Space ? 2 : 1;
-        const QString expressionText = text.mid(expressionOffset);
-
         setFormat(1, text.length(), colorForRole(ColorScheme::Result));
-        if (Settings::instance()->digitGrouping > 0) {
-            // Use token-based grouping for result lines as well, so
-            // integer-only grouping works when lexer splits around radix chars.
-            const Tokens tokens = evaluator()->scan(approximateResult ? expressionText : text);
-            const int tokenOffset = approximateResult ? expressionOffset : 0;
-            for (int i = 0; i < tokens.count(); ++i) {
-                const Token& token = tokens.at(i);
-                if (token.type() != Token::stxNumber)
-                    continue;
-
-                if (Settings::instance()->digitGroupingIntegerPartOnly
-                        && i > 0
-                        && !tokens.at(i - 1).text().isEmpty()
-                        && (tokens.at(i - 1).type() == Token::stxSep
-                            || tokens.at(i - 1).type() == Token::stxOperator)
-                        && Evaluator::isRadixChar(tokens.at(i - 1).text().at(0).unicode())) {
-                    continue;
-                }
-
-                groupDigits(text, tokenOffset + token.pos(), token.size());
-            }
-        }
         return;
     }
 
@@ -409,20 +424,6 @@ void SyntaxHighlighter::highlightSyntaxBlock(const QString& text)
         else if (token.type() == Token::stxClosePar
                 && token.text() == QString(MathDsl::UnitEnd))
             unitBracketDepth = qMax(0, unitBracketDepth - 1);
-
-        if (token.type() == Token::stxNumber && Settings::instance()->digitGrouping > 0) {
-            // If the lexer split a decimal number around the radix character,
-            // avoid grouping the fractional token when integer-only grouping is enabled.
-            if (Settings::instance()->digitGroupingIntegerPartOnly
-                    && i > 0
-                    && !tokens.at(i - 1).text().isEmpty()
-                    && (tokens.at(i - 1).type() == Token::stxSep
-                        || tokens.at(i - 1).type() == Token::stxOperator)
-                    && Evaluator::isRadixChar(tokens.at(i - 1).text().at(0).unicode())) {
-                continue;
-            }
-            groupDigits(text, token.pos(), token.size());
-        }
     }
 
     for (int i = 0; i < text.size(); ++i) {
@@ -466,176 +467,6 @@ void SyntaxHighlighter::updateColorScheme()
         setColorScheme(ColorScheme::loadByName(name));
     }
 }
-
-void SyntaxHighlighter::formatDigitsGroup(const QString& text, int start, int end, bool invert, int size)
-{
-    Q_ASSERT(start <= end);
-    Q_ASSERT(size > 0);
-
-    qreal spacing = 100; // Size of the space between groups (100 means no space).
-    spacing += 40 * Settings::instance()->digitGrouping;
-    int inc = !invert ? -1 : 1;
-    if(!invert)
-    {
-        int tmp = start;
-        start = end - 1;
-        end = tmp - 1;
-
-        // Skip the first digit so that we add the spacing to the first digit of the next group.
-        while (start != end && Evaluator::isSeparatorChar(text[start].unicode()))
-            --start;
-        if (start == end)
-            return; // Bug ?
-        --start;
-    }
-
-    for (int count = 0 ; start != end ; start += inc)
-    {
-        // When there are separators in the number, we must not count them as part of the group.
-        if (!Evaluator::isSeparatorChar(text[start].unicode()))
-        {
-            ++count;
-            if (count == size)
-            {
-                // Only change the letter spacing from the format and keep the other properties.
-                QTextCharFormat fmt = format(start);
-                fmt.setFontLetterSpacing(spacing);
-                setFormat(start, 1, fmt);
-                count = 0; // Reset
-                // TODO: if the next character is a separator, do not add spacing?
-            }
-        }
-    }
-}
-
-void SyntaxHighlighter::groupDigits(const QString& text, int pos, int length)
-{
-    // Used to find out which characters belong to which radixes.
-    static int charType[128] = { 0 };
-    static const int BIN_CHAR = (1 << 0);
-    static const int OCT_CHAR = (1 << 1);
-    static const int DEC_CHAR = (1 << 2);
-    static const int HEX_CHAR = (1 << 3);
-
-    if (charType[int('0')] == 0) { // Initialize the table on first call (not thread-safe!).
-        charType[int('0')] = HEX_CHAR | DEC_CHAR | OCT_CHAR | BIN_CHAR;
-        charType[int('1')] = HEX_CHAR | DEC_CHAR | OCT_CHAR | BIN_CHAR;
-        charType[int('2')] = HEX_CHAR | DEC_CHAR | OCT_CHAR;
-        charType[int('3')] = HEX_CHAR | DEC_CHAR | OCT_CHAR;
-        charType[int('4')] = HEX_CHAR | DEC_CHAR | OCT_CHAR;
-        charType[int('5')] = HEX_CHAR | DEC_CHAR | OCT_CHAR;
-        charType[int('6')] = HEX_CHAR | DEC_CHAR | OCT_CHAR;
-        charType[int('7')] = HEX_CHAR | DEC_CHAR | OCT_CHAR;
-        charType[int('8')] = HEX_CHAR | DEC_CHAR;
-        charType[int('9')] = HEX_CHAR | DEC_CHAR;
-        charType[int('a')] = HEX_CHAR;
-        charType[int('b')] = HEX_CHAR;
-        charType[int('c')] = HEX_CHAR;
-        charType[int('d')] = HEX_CHAR;
-        charType[int('e')] = HEX_CHAR;
-        charType[int('f')] = HEX_CHAR;
-        charType[int('A')] = HEX_CHAR;
-        charType[int('B')] = HEX_CHAR;
-        charType[int('C')] = HEX_CHAR;
-        charType[int('D')] = HEX_CHAR;
-        charType[int('E')] = HEX_CHAR;
-        charType[int('F')] = HEX_CHAR;
-    }
-
-    int s = -1; // Index of the first digit (most significant).
-    int radixPos = -1; // Index of radix char for the current number, if any.
-    bool invertGroup = false; // If true, group digits from the most significant digit.
-    int groupSize = 3; // Number of digits to group (depends on the radix).
-    int allowedChars = DEC_CHAR; // Allowed characters for the radix of the current number being parsed.
-
-    int endPos = pos + length;
-    if (endPos > text.length())
-        endPos = text.length();
-    for (int i = pos; i < endPos; ++i) {
-        ushort c = text[i].unicode();
-        bool isDigit = c < 128 && (charType[c] & allowedChars);
-
-        if (s >= 0) {
-            if (!isDigit) {
-                bool endOfNumber = true;
-                if (Evaluator::isRadixChar(c) && i < endPos - 1) {
-                    // Radix characters keep integer and fractional digits in the same number.
-                    ushort nextC = text[i + 1].unicode();
-                    if (nextC < 128 && (charType[nextC] & allowedChars))
-                        endOfNumber = false;
-                }
-                // If this is a separator and next character is a digit or a separator,
-                // the next character is part of the same number expression
-                if (Evaluator::isSeparatorChar(c) && i<endPos-1) {
-                    ushort nextC = text[i+1].unicode();
-                    if ((nextC < 128 && (charType[nextC] & allowedChars))
-                         || Evaluator::isSeparatorChar(nextC))
-                        endOfNumber = false;
-                }
-
-                if (c == MathDsl::TimeSep || c == MathDsl::Deg
-                        || c == MathDsl::ArcminOp || c == MathDsl::ArcsecOp
-                        || c == MathDsl::ArcminOpAl1 || c == MathDsl::ArcsecOpAl1)
-                    endOfNumber = true;
-
-                if (endOfNumber) {
-                    // End of current number found, start grouping the digits.
-                    if (radixPos >= 0 && Settings::instance()->digitGroupingIntegerPartOnly)
-                        formatDigitsGroup(text, s, radixPos, false, groupSize);
-                    else
-                        formatDigitsGroup(text, s, i, invertGroup, groupSize);
-                    s = -1; // Reset.
-                    radixPos = -1; // Reset.
-                }
-            }
-        } else {
-            if (isDigit) { // Start of number found.
-                s = i;
-                radixPos = -1;
-            }
-        }
-
-        if (!isDigit) {
-            if (Evaluator::isRadixChar(c)) {
-                if (Settings::instance()->digitGroupingIntegerPartOnly)
-                    radixPos = i;
-                else
-                    invertGroup = true; // Invert the grouping for the fractional part.
-            } else if (!Evaluator::isSeparatorChar(c)){
-                // Look for a radix prefix.
-                invertGroup = false;
-                radixPos = -1;
-                if (i > 0 && text[i - 1] == '0') {
-                    if (c == 'x') {
-                        groupSize = 4;
-                        allowedChars = HEX_CHAR;
-                    } else if (c == 'o') {
-                        groupSize = 3;
-                        allowedChars = OCT_CHAR;
-                    } else if (c == 'b') {
-                        groupSize = 4;
-                        allowedChars = BIN_CHAR;
-                    } else {
-                        groupSize = 3;
-                        allowedChars = DEC_CHAR;
-                    }
-                } else {
-                    groupSize = 3;
-                    allowedChars = DEC_CHAR;
-                }
-            }
-        }
-    }
-
-    // Group the last digits if the string finishes with the number.
-    if (s >= 0) {
-        if (radixPos >= 0 && Settings::instance()->digitGroupingIntegerPartOnly)
-            formatDigitsGroup(text, s, radixPos, false, groupSize);
-        else
-            formatDigitsGroup(text, s, endPos, invertGroup, groupSize);
-    }
-}
-
 
 // Original code snippet from StackOverflow.
 // http://stackoverflow.com/questions/15280452/how-can-i-get-highlighted-text-from-a-qsyntaxhighlighter-into-an-html-string

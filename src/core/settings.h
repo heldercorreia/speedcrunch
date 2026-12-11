@@ -113,6 +113,13 @@ public:
         NumberFormatIndianCommaDot = 15
     };
 
+    // The width of the spaces that some number formats put between digit groups.
+    enum DigitGroupSpacing {
+        DigitGroupSpacingSmall = 1,
+        DigitGroupSpacingMedium = 2, // A normal space.
+        DigitGroupSpacingLarge = 3
+    };
+
     enum UnitNegativeExponentStyle : char {
         UnitNegativeExponentSuperscript = 's',
         UnitNegativeExponentFraction = 'f'
@@ -170,6 +177,11 @@ public:
     bool isDigitGroupingEnabled() const;
     bool isIndianDigitGrouping() const;
     QString digitGroupingSeparator() const;
+    static QString digitGroupingSeparator(NumberFormatStyle style);
+    static bool isSpaceDigitGrouping(NumberFormatStyle style);
+    // The width of a space between digit groups, relative to a normal space.
+    // Always 100 when the number format does not group digits with spaces.
+    int digitGroupSpacingPercent() const;
     char decimalSeparator() const;
     void applyNumberFormatStyle();
 
@@ -220,7 +232,7 @@ public:
     bool autoCompletionUserFunctions;
     bool autoCompletionUserVariables;
     UpDownArrowBehavior upDownArrowBehavior;
-    int digitGrouping;
+    DigitGroupSpacing digitGroupSpacing;
     bool digitGroupingIntegerPartOnly;
     NumberFormatStyle numberFormatStyle;
     bool leaveLastExpression;

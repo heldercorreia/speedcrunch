@@ -63,7 +63,7 @@ inline void observeHighlightInputs(AppearanceScope& scope, QPlainTextEdit* widge
     scope.observeInputs("theme", appearanceInputs({theme, QVariant(surfaces)}));
     const Settings* settings = Settings::instance();
     scope.observeInputs("settings", appearanceInputs({settings->syntaxHighlighting,
-        settings->digitGrouping, settings->digitGroupingIntegerPartOnly,
+        int(settings->digitGroupSpacing), settings->digitGroupingIntegerPartOnly,
         settings->inputDigitGrouping, settings->digitGroupingSeparator(),
         int(settings->radixCharacter()), int(settings->editorDisplayStyle), widget->font()}));
     // Identity says which evaluator is attached, not whether its symbols change.

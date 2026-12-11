@@ -19,6 +19,24 @@ inline const QRegularExpression& numericToken()
     return pattern;
 }
 
+// Matches a number in any base, with its digits in groups separated by spaces.
+// A number without complete groups matches only up to its first space.
+// Example input/output: "= 1 234.567 8 m" -> match "1 234.567 8"; "12 34" -> match "12" and "34".
+inline const QRegularExpression& spaceGroupedNumber()
+{
+    static const QRegularExpression pattern = []() {
+        const auto number = [](const char* prefix, const char* digit, int groupSize) {
+            return QStringLiteral("%1(?:%2{1,%3}(?: %2{%3})+|%2+)(?:[.,](?:(?:%2{%3} )+%2{1,%3}|%2+))?(?!%2)")
+                .arg(QLatin1String(prefix), QLatin1String(digit), QString::number(groupSize));
+        };
+        const QStringList bases{number("(?:0[xX]|#)", "[0-9A-Fa-f]", 4), number("0[oO]", "[0-7]", 3),
+                                number("0[bB]", "[01]", 4), number("(?:0[dD])?", "[0-9]", 3)};
+        return QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}])(?:%1)")
+                                      .arg(bases.join(QLatin1Char('|'))));
+    }();
+    return pattern;
+}
+
 // Matches a full string that is a signed numeric literal with optional spaces.
 // Example input/output: "  - 1.23e4  " -> match; "1 + 2" -> no match.
 inline const QRegularExpression& signedNumericLiteralWithSpaces()

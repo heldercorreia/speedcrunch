@@ -17,6 +17,7 @@
 #include <QDialogButtonBox>
 #include <QDockWidget>
 #include <QFocusFrame>
+#include <QFontMetricsF>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QKeySequenceEdit>
@@ -222,10 +223,12 @@ private slots:
     void labels_use_sentence_case();
     void current_window_hints_are_readable_and_announced();
     void behavior_options_explain_themselves();
-    void number_format_comes_before_angle_mode();
+    void number_options_start_with_number_format();
     void changes_wait_for_apply_and_cancel_drops_them();
     void ok_applies_shared_settings_to_all_windows();
     void number_format_is_shared_and_refreshes_all_input_panes();
+    void digit_group_spacing_follows_number_format_and_applies_everywhere();
+    void digit_group_spacing_survives_settings_reload();
     void style_presets_and_window_parts_follow_each_other();
     void plots_follow_dock_style();
     void keypad_section_changes_the_window_keypad();
@@ -432,7 +435,7 @@ void TestSettingsDialogUi::behavior_options_explain_themselves()
     }
 }
 
-void TestSettingsDialogUi::number_format_comes_before_angle_mode()
+void TestSettingsDialogUi::number_options_start_with_number_format()
 {
     MainWindowStateGuard guard;
     MainWindow window(false);
@@ -445,9 +448,12 @@ void TestSettingsDialogUi::number_format_comes_before_angle_mode()
     QCOMPARE(matches.size(), 1);
     sections->setCurrentItem(matches.constFirst());
     QComboBox* numberFormat = comboForLabel(dialog, QStringLiteral("Number format"));
+    QComboBox* spacing = comboForLabel(dialog, QStringLiteral("Digit group spacing"));
     QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
-    QVERIFY(numberFormat && angle && numberFormat->isVisible() && angle->isVisible());
-    QVERIFY(numberFormat->mapTo(dialog, QPoint()).y() < angle->mapTo(dialog, QPoint()).y());
+    QVERIFY(numberFormat && spacing && angle);
+    QVERIFY(numberFormat->isVisible() && spacing->isVisible() && angle->isVisible());
+    QVERIFY(numberFormat->mapTo(dialog, QPoint()).y() < spacing->mapTo(dialog, QPoint()).y());
+    QVERIFY(spacing->mapTo(dialog, QPoint()).y() < angle->mapTo(dialog, QPoint()).y());
 }
 
 void TestSettingsDialogUi::changes_wait_for_apply_and_cancel_drops_them()
@@ -609,6 +615,155 @@ void TestSettingsDialogUi::number_format_is_shared_and_refreshes_all_input_panes
     QCOMPARE(persisted.value(key).toInt(), int(Settings::NumberFormatThreeDigitUnderscoreDotFraction));
     settings->load();
     QCOMPARE(settings->numberFormatStyle, Settings::NumberFormatThreeDigitUnderscoreDotFraction);
+}
+
+void TestSettingsDialogUi::digit_group_spacing_follows_number_format_and_applies_everywhere()
+{
+    PrivateSessionStorage storage;
+    Settings* settings = Settings::instance();
+    MainWindow first(false);
+    MainWindow second(false);
+    first.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&first));
+    QVERIFY(QMetaObject::invokeMethod(&first, "splitActivePaneRight", Qt::DirectConnection));
+    const QList<Editor*> editors = first.findChildren<Editor*>() + second.findChildren<Editor*>();
+    QCOMPARE(editors.size(), 3);
+
+    QPointer<SettingsDialog> dialog = openSettingsDialog(first);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([&dialog]() {
+        if (dialog && dialog->isVisible())
+            dialog->reject();
+    });
+    QComboBox* format = comboForLabel(dialog, QStringLiteral("Number format"));
+    QComboBox* spacing = comboForLabel(dialog, QStringLiteral("Digit group spacing"));
+    QPushButton* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(format && spacing && apply);
+    QStringList choices;
+    for (int index = 0; index < spacing->count(); ++index)
+        choices.append(spacing->itemText(index));
+    QCOMPARE(choices, (QStringList{QStringLiteral("Small Space"), QStringLiteral("Medium Space"),
+                                   QStringLiteral("Large Space")}));
+    QCOMPARE(spacing->currentText(), QStringLiteral("Medium Space"));
+
+    // Only number formats with spaces use it, even before Apply.
+    for (const auto& item : NumberFormatCases::formats) {
+        const QString example = QString::fromLatin1(item.example);
+        format->setCurrentIndex(format->findText(example));
+        QCOMPARE(spacing->isEnabled(), example.contains(QLatin1Char(' ')));
+    }
+    format->setCurrentIndex(format->findText(QStringLiteral("1 234 567.12345")));
+    apply->click();
+    const QString input = QString::fromUtf8("1234567×2");
+    for (Editor* editor : editors) {
+        editor->setAutoCalcEnabled(true);
+        editor->setText(input);
+    }
+    const QString preview = QStringLiteral("= 2 469 134");
+    QTRY_COMPARE(visibleResultPreviewText(first), preview);
+
+    const auto checkSpacing = [&](int percent) {
+        for (Editor* editor : editors) {
+            int gaps = 0;
+            for (const auto& range : editor->document()->firstBlock().layout()->formats()) {
+                if (!range.format.hasProperty(SyntaxHighlighter::InputDigitSeparator))
+                    continue;
+                ++gaps;
+                QCOMPARE(range.format.fontLetterSpacing(),
+                         QFontMetricsF(editor->font()).horizontalAdvance(QStringLiteral(" ")) * percent / 100);
+            }
+            QCOMPARE(gaps, 2);
+            QCOMPARE(editor->text(), input);
+        }
+        QCOMPARE(visibleResultPreviewText(first), preview);
+        QTextCursor cursor(first.findChild<QTextEdit*>(QStringLiteral("EditorStateText"))->document());
+        for (int pos = 0; pos < preview.size(); ++pos) {
+            cursor.setPosition(pos + 1);
+            const QTextCharFormat format = cursor.charFormat();
+            const bool changed = percent != 100 && (pos == 3 || pos == 7);
+            QCOMPARE(format.hasProperty(QTextFormat::FontLetterSpacing), changed);
+            if (changed)
+                QCOMPARE(format.fontLetterSpacing(), qreal(percent));
+        }
+    };
+    checkSpacing(100);
+    spacing->setCurrentIndex(2);
+    checkSpacing(100);
+    apply->click();
+    QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingLarge);
+    checkSpacing(150);
+    spacing->setCurrentIndex(0);
+    apply->click();
+    QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingSmall);
+    checkSpacing(75);
+    spacing->setCurrentIndex(1);
+    apply->click();
+    checkSpacing(100);
+
+    // Results already in the history follow a later number format too.
+    spacing->setCurrentIndex(2);
+    apply->click();
+    QVERIFY(QMetaObject::invokeMethod(&first, "evaluateEditorExpression"));
+    QPointer<ResultDisplay> display;
+    for (ResultDisplay* candidate : first.findChildren<ResultDisplay*>()) {
+        if (candidate->toPlainText().contains(preview))
+            display = candidate;
+    }
+    QVERIFY(display);
+    const auto spacedPositions = [&display, &preview]() {
+        QList<int> positions;
+        for (QTextBlock block = display->document()->firstBlock(); block.isValid(); block = block.next()) {
+            if (block.text() != preview)
+                continue;
+            for (const auto& range : block.layout()->formats()) {
+                if (range.format.hasProperty(QTextFormat::FontLetterSpacing))
+                    positions.append(range.start);
+            }
+        }
+        return positions;
+    };
+    QCOMPARE(spacedPositions(), (QList<int>{3, 7}));
+    format->setCurrentIndex(format->findText(QStringLiteral("1,234,567.12345")));
+    apply->click();
+    QVERIFY(spacedPositions().isEmpty());
+    QVERIFY(display->toPlainText().contains(preview));
+    QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingLarge);
+    format->setCurrentIndex(format->findText(QStringLiteral("1 234 567.123 45")));
+    apply->click();
+    QCOMPARE(spacedPositions(), (QList<int>{3, 7}));
+
+    spacing->setCurrentIndex(0);
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingLarge);
+    QCOMPARE(spacedPositions(), (QList<int>{3, 7}));
+}
+
+void TestSettingsDialogUi::digit_group_spacing_survives_settings_reload()
+{
+    Settings* settings = Settings::instance();
+    QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingMedium);
+    for (auto spacing : {Settings::DigitGroupSpacingSmall, Settings::DigitGroupSpacingLarge,
+                         Settings::DigitGroupSpacingMedium}) {
+        settings->digitGroupSpacing = spacing;
+        settings->save();
+        settings->digitGroupSpacing = Settings::DigitGroupSpacingMedium;
+        settings->load();
+        QCOMPARE(settings->digitGroupSpacing, spacing);
+    }
+
+    // Older versions stored 0 for no digit grouping. Bad values act the same.
+    const QString key = QStringLiteral("SpeedCrunch/General/DigitGrouping");
+    QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"), QSettings::IniFormat);
+    for (const QVariant& value : {QVariant(0), QVariant(-1), QVariant(4), QVariant(QStringLiteral("wide"))}) {
+        settings->digitGroupSpacing = Settings::DigitGroupSpacingLarge;
+        persisted.setValue(key, value);
+        persisted.sync();
+        settings->load();
+        QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingMedium);
+    }
+    settings->digitGroupSpacing = Settings::DigitGroupSpacingLarge;
+    QVERIFY(settings->resetToDefaults());
+    QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingMedium);
 }
 
 void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()

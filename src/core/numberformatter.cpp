@@ -1121,6 +1121,22 @@ QList<int> NumberFormatter::digitGroupingPositions(int digitCount, int groupSize
     return positions;
 }
 
+QList<int> NumberFormatter::digitGroupSpaces(const QString& text)
+{
+    QList<int> positions;
+    if (!text.contains(UnicodeChars::Space))
+        return positions;
+    auto numbers = RegExpPatterns::spaceGroupedNumber().globalMatch(text);
+    while (numbers.hasNext()) {
+        const auto number = numbers.next();
+        for (int pos = int(number.capturedStart()); pos < number.capturedEnd(); ++pos) {
+            if (text.at(pos) == UnicodeChars::Space)
+                positions.append(pos);
+        }
+    }
+    return positions;
+}
+
 QString NumberFormatter::formatNumericLiteralForDisplay(const QString& input)
 {
     const Settings* settings = Settings::instance();

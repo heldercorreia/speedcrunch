@@ -1678,6 +1678,18 @@ Additional options let you choose:
 Some options include grouped fractional digits; those are separate explicit
 choices.
 
+For number formats that group digits with spaces, choose a small, medium, or
+large space in
+:menuselection:`Settings... --> Numbers & Angles --> Digit group spacing`.
+A medium space has the width of a normal space. The choice changes the input
+field, the live preview, and all results in the history that contain grouped
+digits. It only affects how numbers look, so copied text keeps normal spaces.
+With any other number format selected, the option is not available, and
+earlier results that contain spaces show them at their normal width.
+
+.. versionadded:: 1.3
+   The :guilabel:`Digit group spacing` option.
+
 The apostrophe (``'``), commonly used as a thousands separator in some
 locales and contexts (for example Switzerland, Liechtenstein, and some
 technical writing in Austria/Germany), is intentionally not offered because

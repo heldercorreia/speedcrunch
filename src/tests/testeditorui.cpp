@@ -150,6 +150,8 @@ private slots:
     void decimal_input_all_number_formats();
     void number_input_interpreted_expressions_all_formats_data();
     void number_input_interpreted_expressions_all_formats();
+    void digit_group_spacing_sets_input_gap_widths_data();
+    void digit_group_spacing_sets_input_gap_widths();
     void input_digit_grouping_paints_separator_glyphs_data();
     void input_digit_grouping_paints_separator_glyphs();
     void typing_hex_separators_preserves_number_data();
@@ -7774,6 +7776,75 @@ void TestEditorUi::input_digit_grouping_follows_number_format()
     QCOMPARE(displayedText(), raw);
 }
 
+void TestEditorUi::digit_group_spacing_sets_input_gap_widths_data()
+{
+    QTest::addColumn<int>("spacing");
+    QTest::addColumn<double>("factor");
+    QTest::newRow("small") << int(Settings::DigitGroupSpacingSmall) << 0.75;
+    QTest::newRow("medium") << int(Settings::DigitGroupSpacingMedium) << 1.0;
+    QTest::newRow("large") << int(Settings::DigitGroupSpacingLarge) << 1.5;
+}
+
+void TestEditorUi::digit_group_spacing_sets_input_gap_widths()
+{
+    QFETCH(int, spacing);
+    QFETCH(double, factor);
+    Settings* settings = Settings::instance();
+    settings->inputDigitGrouping = true;
+    settings->digitGroupSpacing = Settings::DigitGroupSpacing(spacing);
+    Editor editor;
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(30);
+    editor.setFont(font);
+    editor.setAutoCalcEnabled(false);
+    editor.setAutoCompletionEnabled(false);
+    editor.resize(1200, 120);
+    editor.show();
+    const auto width = [&editor](int start) {
+        const QTextLine line = editor.document()->firstBlock().layout()->lineAt(0);
+        return line.cursorToX(start + 1) - line.cursorToX(start);
+    };
+    for (bool highlighting : {true, false}) {
+        settings->syntaxHighlighting = highlighting;
+        for (bool large : {false, true}) {
+            if (large)
+                editor.increaseFontPointSize();
+            const qreal space = QFontMetricsF(editor.font()).horizontalAdvance(QStringLiteral(" "));
+            const qreal digit = QFontMetricsF(editor.font()).horizontalAdvance(QStringLiteral("1"));
+            const auto isWidth = [](qreal actual, qreal expected) { return qAbs(actual - expected) <= 1; };
+
+            // Grouped as typed: the gap follows a digit of the unchanged text.
+            settings->numberFormatStyle = Settings::NumberFormatSIDot;
+            settings->applyNumberFormatStyle();
+            editor.setText(QStringLiteral("1111111.1111"));
+            editor.rehighlight();
+            QCOMPARE(editor.text(), QStringLiteral("1111111.1111"));
+            QVERIFY(isWidth(width(0), digit + space * factor));
+            QVERIFY(isWidth(width(1), digit));
+            QVERIFY(isWidth(width(3), digit + space * factor));
+            QVERIFY(isWidth(width(10), digit + space * factor));
+
+            // Already grouped: the spaces themselves change.
+            editor.setText(QStringLiteral("1 111 + 11 ? 1 111"));
+            editor.rehighlight();
+            QVERIFY(isWidth(width(1), space * factor));
+            QVERIFY(isWidth(width(5), space));
+            QVERIFY(isWidth(width(7), space));
+            QVERIFY(isWidth(width(14), space));
+
+            // Other separators keep their width.
+            settings->numberFormatStyle = Settings::NumberFormatThreeDigitUnderscoreDot;
+            settings->applyNumberFormatStyle();
+            editor.setText(QStringLiteral("1111111"));
+            editor.rehighlight();
+            QVERIFY(isWidth(width(0), digit + QFontMetricsF(editor.font()).horizontalAdvance(QStringLiteral("_"))));
+            editor.setText(QStringLiteral("1 111"));
+            editor.rehighlight();
+            QVERIFY(isWidth(width(1), space));
+        }
+    }
+}
+
 void TestEditorUi::input_digit_grouping_paints_separator_glyphs_data()
 {
     QTest::addColumn<bool>("themed");
@@ -8320,7 +8391,6 @@ void TestEditorUi::raw_input_preserves_visible_digit_grouping()
     Settings* settings = Settings::instance();
     settings->automaticInputAdjustments = false;
     settings->inputDigitGrouping = true;
-    settings->digitGrouping = 3;
     settings->numberFormatStyle = Settings::NumberFormatThreeDigitCommaDot;
     settings->applyNumberFormatStyle();
     Editor editor;
@@ -8345,7 +8415,6 @@ void TestEditorUi::raw_input_preserves_visible_digit_grouping()
     editor.refreshInputMode();
     QCOMPARE(raw, editor.viewport()->grab().toImage());
     settings->inputDigitGrouping = false;
-    settings->digitGrouping = 0;
     editor.rehighlight();
     QVERIFY(raw != editor.viewport()->grab().toImage());
     for (const auto& range : editor.document()->firstBlock().layout()->formats())

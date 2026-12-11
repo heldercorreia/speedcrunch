@@ -6760,6 +6760,90 @@ void test_number_format_styles_matrix()
     settings->digitGroupingIntegerPartOnly = oldDigitGroupingIntegerPartOnly;
 }
 
+void test_digit_group_spaces()
+{
+    const auto check = [](const QString& text, const QList<int>& actual, const QList<int>& expected) {
+        ++eval_total_tests;
+        if (actual == expected)
+            return;
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        const auto list = [](const QList<int>& positions) {
+            QStringList numbers;
+            for (int position : positions)
+                numbers.append(QString::number(position));
+            return numbers.join(QLatin1Char(','));
+        };
+        cerr << __FILE__ << "[" << __LINE__ << "]\tdigit group spaces\t[NEW]" << endl
+             << "\tText     : " << text.toUtf8().constData() << endl
+             << "\tResult   : " << list(actual).toUtf8().constData() << endl
+             << "\tExpected : " << list(expected).toUtf8().constData() << endl;
+    };
+
+    const struct {
+        const char* text;
+        QList<int> expected;
+    } cases[] = {
+        {"", {}},
+        {"1234567", {}},
+        {"1 234 567", {1, 5}},
+        {"= 1 234.567 89 m", {3, 11}},
+        {"= 1 234,567 89 m", {3, 11}},
+        {"0.123 456 7", {5, 9}},
+        {"1 234 + 5 678i", {1, 9}},
+        {"{1 234; 5 678}", {2, 9}},
+        {"= 9.898 989 899 × 10⁹", {7, 11}},
+        {"1 234.5 678", {1}},
+        // Hexadecimal and binary digits form groups of four.
+        {"0x1 11E1", {3}},
+        {"0x2 4E06 994b", {3, 8}},
+        {"#1 FFFF", {2}},
+        {"0b1 0101 1111", {3, 8}},
+        {"0o1 234 567", {3, 7}},
+        {"0d1 234 567", {3, 7}},
+        // Other spaces keep their width.
+        {"12 34", {}},
+        {"1 2345", {}},
+        {"1234 567", {}},
+        {"12345 678", {}},
+        {"1,234,567 m", {}},
+        {"x1 234", {}},
+        {"0xAB CD", {}},
+        {"0x1F A", {}},
+        {"0b1010 2", {}},
+        {"12 + 345 - 678", {}},
+        {"1\u00A0234", {}}
+    };
+    for (const auto& item : cases) {
+        const QString text = QString::fromUtf8(item.text);
+        check(text, NumberFormatter::digitGroupSpaces(text), item.expected);
+    }
+
+    // Every space that the number formats add is between two groups.
+    Settings* settings = Settings::instance();
+    const Settings::NumberFormatStyle oldNumberFormatStyle = settings->numberFormatStyle;
+    const bool oldIntegerOnly = settings->digitGroupingIntegerPartOnly;
+    for (const auto style : {Settings::NumberFormatThreeDigitSpaceDot, Settings::NumberFormatThreeDigitSpaceComma,
+                             Settings::NumberFormatSIDot, Settings::NumberFormatSIComma}) {
+        settings->numberFormatStyle = style;
+        settings->applyNumberFormatStyle();
+        for (const char* literal : {"0", "999", "1000", "-1234567.1234567", "0.0000001", "123456.1234",
+                                    "1234567890123456789012345678901234567890", "1234567.5e-1000",
+                                    "0x123456789ABCDEF", "0xABCDE.12345", "0b101010101", "0o1234567"}) {
+            const QString text = DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromLatin1(literal));
+            QList<int> spaces;
+            for (int pos = 0; pos < text.size(); ++pos) {
+                if (text.at(pos) == QLatin1Char(' '))
+                    spaces.append(pos);
+            }
+            check(text, NumberFormatter::digitGroupSpaces(text), spaces);
+        }
+    }
+    settings->numberFormatStyle = oldNumberFormatStyle;
+    settings->applyNumberFormatStyle();
+    settings->digitGroupingIntegerPartOnly = oldIntegerOnly;
+}
+
 void test_tolerant_number_input_with_dot_style()
 {
     Settings* settings = Settings::instance();
@@ -18349,6 +18433,7 @@ int main(int argc, char* argv[])
     test_thousand_sep();
     test_number_format_decimal_separator();
     test_number_format_styles_matrix();
+    test_digit_group_spaces();
     test_tolerant_number_input_with_dot_style();
     test_number_format_style_behavior_all_supported_styles();
     test_tolerant_number_input_all_styles();
