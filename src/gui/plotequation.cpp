@@ -404,7 +404,7 @@ PlotLogic::Relation PlotEquation::logicRelation(Relation relation)
     return PlotLogic::Relation::Equal;
 }
 
-PlotEquation PlotEquation::parse(const QString& text, const Evaluator& evaluator)
+PlotEquation PlotEquation::parse(const QString& text, const Evaluator& evaluator, bool legacyPolarGlobals)
 {
     PlotEquation equation;
     const QString source = text.section(MathDsl::CommentSep, 0, 0);
@@ -413,12 +413,14 @@ PlotEquation PlotEquation::parse(const QString& text, const Evaluator& evaluator
         equation.parametric = std::move(*curve);
         return equation;
     }
-    if (std::optional<PlotParametric> curve = PlotPolar::parse(source, evaluator)) {
-        equation.kind = Kind::Polar;
-        equation.parametric = std::move(*curve);
-        return equation;
-    }
     Parser parser(source, equation);
+    if (PlotPolar::startsCurve(source)) {
+        if (auto curve = PlotPolar::parse(source, evaluator, parser.hasOperators())) {
+            equation.kind = Kind::Polar;
+            equation.parametric = std::move(*curve);
+            return equation;
+        }
+    }
     if (!parser.hasRelations() && !parser.hasOperators()) {
         equation.function = text;
         return equation;
@@ -431,12 +433,33 @@ PlotEquation PlotEquation::parse(const QString& text, const Evaluator& evaluator
         equation.left = equation.operands.at(0);
         equation.right = equation.operands.at(1);
     }
-    if (equation.error != Error::None || equation.hasLogic() || equation.relation != Relation::Equal) {
-        // An inequality fills a region, so it never becomes a function.
-    } else if (isY(equation.left, evaluator) && !usesY(equation.right, evaluator)) {
+    if (equation.hasLogic() || equation.inequality()) {
+        bool cartesian = false;
+        bool polar = false;
+        bool missingGlobal = false;
+        for (const QString& operand : std::as_const(equation.operands)) {
+            for (const Token& token : evaluator.scan(operand)) {
+                if (!token.isIdentifier() && !token.isBareUnitIdentifier())
+                    continue;
+                const QString name = token.text();
+                if (name == QLatin1String("x") || name == yName()) {
+                    cartesian = true;
+                } else if (PlotPolar::isCoordinateName(name)) {
+                    polar = true;
+                    missingGlobal |= !evaluator.hasVariable(name);
+                }
+            }
+        }
+        // A predicate in x or y can still use global constants. A predicate
+        // with only bare polar coordinates binds them locally.
+        if (polar && !cartesian && !legacyPolarGlobals)
+            equation.kind = Kind::PolarRegion;
+        else if (polar && cartesian && missingGlobal && equation.error == Error::None)
+            equation.error = Error::MixedCoordinates;
+    } else if (equation.error == Error::None && isY(equation.left, evaluator) && !usesY(equation.right, evaluator)) {
         equation.kind = Kind::Function;
         equation.function = equation.right;
-    } else if (isY(equation.right, evaluator) && !usesY(equation.left, evaluator)) {
+    } else if (equation.error == Error::None && isY(equation.right, evaluator) && !usesY(equation.left, evaluator)) {
         equation.kind = Kind::Function;
         equation.function = equation.left;
     }

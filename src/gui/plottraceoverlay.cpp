@@ -80,6 +80,16 @@ void PlotCanvas::refreshTraceText()
         const QPointF error = result.coordinateError;
         if (result.radius)
             lines.append(approximate(QStringLiteral("r"), PlotTrace::formatNumber(*result.radius, std::hypot(error.x(), error.y()))));
+        if (result.polarAngle) {
+            const double radians = std::atan2(std::hypot(error.x(), error.y()),
+                                              std::hypot(result.coordinates.x(), result.coordinates.y()));
+            const double unitError = radians * PlotParametric::fullTurn(m_angleUnit).upper
+                / PlotParametric::fullTurn(AngleMode::Radian).upper;
+            lines.append(approximate(QString(UnicodeChars::GreekSmallLetterTheta),
+                                     polarParameter(PlotTrace::formatNumber(*result.polarAngle, unitError))));
+        } else if (result.kind == PlotEquation::Kind::PolarRegion) {
+            lines.append(tr("Angle is undefined at the origin"));
+        }
         lines.append(approximate(QStringLiteral("x"), PlotTrace::formatNumber(result.x, error.x())));
         lines.append(approximate(QStringLiteral("y"), PlotTrace::formatNumber(result.y, error.y())));
         if (result.boundaryIncluded == false)
@@ -234,6 +244,8 @@ void PlotCanvas::contextMenuEvent(QContextMenuEvent* event)
         addCopyAction(menu, result.radius ? tr("Copy Angle") : tr("Copy Parameter"),
                       PlotTrace::copyNumber(PlotTrace::number(*result.parameter)));
     }
+    if (result.polarAngle)
+        addCopyAction(menu, tr("Copy Angle"), PlotTrace::copyNumber(*result.polarAngle));
     if (result.radius)
         addCopyAction(menu, tr("Copy Radius"), PlotTrace::copyNumber(*result.radius));
     menu->popup(event->reason() == QContextMenuEvent::Keyboard ? mapToGlobal(marker->toPoint()) : event->globalPos());

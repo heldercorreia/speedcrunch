@@ -704,6 +704,13 @@ void test_functions()
     CHECK_PRECISE(CMath::sin("4.0"), "-0.75680249530792825137263909451182909413591288733647");
     CHECK_PRECISE(CMath::sin("5.0"), "-0.95892427466313846889315440615599397335246154396460");
     CHECK_PRECISE(CMath::sin("1e22"), "-0.85220084976718880177270589375302936826176215041004");
+    {
+        const HMath::ScopedWorkingPrecision working(32);
+        CHECK(CMath::sin(PI / 2), "1");
+        CHECK(CMath::cos(PI / 2), "0");
+        CHECK(CMath::sin(PI), "0");
+        CHECK(CMath::cos(PI), "-1");
+    }
 
     CHECK(CMath::cos("NaN"), "NaN");
     CHECK(CMath::cos(PI/2), "0");

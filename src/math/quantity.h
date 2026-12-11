@@ -101,6 +101,8 @@ public:
     CNumber unit() const;
     QString unitName() const;
     CNumber numericValue() const;
+    // A real, unitless scalar can be used without copying its numeric value.
+    const HNumber* unitlessReal() const;
     Quantity& setDisplayUnit(const CNumber unit, const QString& name);
     // True when the unit came from an explicit conversion target (->), or
     // was saved by an older version without a mark. The formatter shows

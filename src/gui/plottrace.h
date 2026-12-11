@@ -69,6 +69,7 @@ struct Result {
     std::optional<double> parameter;
     std::optional<HNumber> radius;
     std::optional<bool> boundaryIncluded;
+    std::optional<HNumber> polarAngle;
     // Resolution of the numerical search, in logical pixels and in t.
     double pixelError = 0;
     double parameterError = 0;
@@ -103,7 +104,12 @@ public:
     std::optional<Point> evaluateFunction(const HNumber& x, QDeadlineTimer deadline);
     std::optional<Point> evaluateParametric(const HNumber& parameter, QDeadlineTimer deadline);
     std::optional<Field> evaluateImplicit(const HNumber& x, const HNumber& y, QDeadlineTimer deadline);
+    qsizetype comparisonCount() const { return m_constant.size(); }
     bool constantComparison(qsizetype index) const { return m_constant.at(index); }
+    bool angularCutComparison(qsizetype index) const { return m_angularCut && index == m_constant.size() - 1; }
+    // Checks whether the positive X axis is an actual boundary at x and
+    // returns the membership at θ = 0 if it is.
+    std::optional<PlotLogic::Truth> angularCutAt(const HNumber& x, QDeadlineTimer deadline);
     bool hasBoundary() const { return m_boundary; }
     // Returns inclusion only when putting the active comparison on the
     // boundary can change the truth of the whole condition.
@@ -123,6 +129,8 @@ private:
     PlotLogic m_logic;
     QVector<bool> m_constant;
     bool m_boundary = false;
+    bool m_angularCut = false;
+    char m_angleUnit;
 };
 
 HNumber number(double value);

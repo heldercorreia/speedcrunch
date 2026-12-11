@@ -572,6 +572,13 @@ private slots:
     void plots_trace_preserves_parameter_branches();
     void plots_trace_skips_gaps_and_filled_regions();
     void plots_trace_scales_and_formats();
+    void plots_polar_regions_find_thin_boundaries();
+    void plots_polar_regions_trace_and_intersect();
+    void plots_polar_region_trace_reference_data();
+    void plots_polar_region_trace_reference();
+    void plots_polar_region_intersections_keep_boundary_status();
+    void plots_polar_regions_keep_saved_globals_and_appearance();
+    void plots_polar_regions_follow_high_frequency_boundaries();
 
 #ifdef Q_OS_MACOS
 private:
@@ -6616,12 +6623,12 @@ void TestPlotsUi::plots_explain_wrong_polar_curves()
         {QStringLiteral("r = sqrt(cos(θ) - 2)"), QStringLiteral("no finite real points for θ")},
         {QStringLiteral("r = t"), QStringLiteral("Use t only in a curve")},
         // Forms that are no polar curve say what one is.
-        {QStringLiteral("r < 2"), QStringLiteral("Use r only alone before = in a polar curve")},
-        {QStringLiteral("r^2 = cos(2*θ)"), QStringLiteral("Use r only alone before =")},
-        {QStringLiteral("2 = r"), QStringLiteral("Use r only alone before =")},
-        {QStringLiteral("θ = pi/4"), QStringLiteral("Use θ only in a polar curve")},
-        {QStringLiteral("y = theta*x"), QStringLiteral("Use theta only in a polar curve")},
-        {QStringLiteral("(θ; 1)"), QStringLiteral("Use θ only in a polar curve")},
+        {QStringLiteral("x^2 + r^2 < 4"), QStringLiteral("Use x and y or r and θ")},
+        {QStringLiteral("r^2 = cos(2*θ)"), QStringLiteral("Use r in a polar curve or inequality")},
+        {QStringLiteral("2 = r"), QStringLiteral("Use r in a polar curve or inequality")},
+        {QStringLiteral("θ = pi/4"), QStringLiteral("Use θ in a polar curve or inequality")},
+        {QStringLiteral("y = theta*x"), QStringLiteral("Use theta in a polar curve or inequality")},
+        {QStringLiteral("(θ; 1)"), QStringLiteral("Use θ in a polar curve or inequality")},
     };
     for (const auto& [text, expected] : cases) {
         input->setText(text);
@@ -6911,6 +6918,12 @@ void TestPlotsUi::plots_keep_polar_curves_after_relaunch()
     curve.insert(QStringLiteral("lineWidth"), 3.0);
     curve.insert(QStringLiteral("visible"), false);
     rows.replace(4, curve);
+    const QJsonObject region{{QStringLiteral("expression"), QStringLiteral("r <= 2 and θ <= pi/4")},
+                             {QStringLiteral("polarRegion"), true},
+                             {QStringLiteral("visible"), true},
+                             {QStringLiteral("color"), QStringLiteral("#965019")},
+                             {QStringLiteral("fillOpacity"), 0.45}};
+    rows.append(region);
     QJsonArray saved;
     {
         MainWindow window(false);
@@ -6925,13 +6938,14 @@ void TestPlotsUi::plots_keep_polar_curves_after_relaunch()
         emit menu->aboutToShow();
         menu->findChild<QAction*>(QStringLiteral("plotEndPoint"))->trigger();
         saved = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray();
-        QCOMPARE(saved.size(), 5);
+        QCOMPARE(saved.size(), 6);
         window.persistSessionAndSettingsForShutdown();
     }
     // The text stays as written, with theta, and the options stay.
     QCOMPARE(saved.at(3).toObject().value(QStringLiteral("expression")).toString(), QStringLiteral("r = 3"));
     QCOMPARE(saved.at(3).toObject().value(QStringLiteral("endPoint")), QJsonValue(true));
     QCOMPARE(saved.at(4).toObject(), curve);
+    QCOMPARE(saved.at(5).toObject(), region);
 
     guard.settings->load();
     MainWindow restored;
@@ -6947,6 +6961,10 @@ void TestPlotsUi::plots_keep_polar_curves_after_relaunch()
         return QPointF(3 * std::cos(2 * pi * s), 3 * std::sin(2 * pi * s));
     }, 3) > 0.85);
     QVERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage(), 4));
+    QTRY_VERIFY(std::any_of(canvas->m_curves.cbegin(), canvas->m_curves.cend(), [](const auto& visible) {
+        return visible.style == 5 && visible.color == QColor(QStringLiteral("#965019"))
+            && visible.fillOpacity == 0.45 && (!visible.areas.isEmpty() || !visible.polygons.isEmpty());
+    }));
 }
 
 void TestPlotsUi::plots_follow_the_angle_unit_for_polar_curves()
@@ -8289,8 +8307,12 @@ struct TracePlot : PlotsWidget {
     {
         calculator.initializeBuiltInVariables();
         QJsonArray rows;
-        for (const QString& expression : expressions)
-            rows.append(QJsonObject{{QStringLiteral("expression"), expression}});
+        for (const QString& expression : expressions) {
+            QJsonObject row{{QStringLiteral("expression"), expression}};
+            if (PlotEquation::parse(expression, calculator).polarRegion())
+                row.insert(QStringLiteral("polarRegion"), true);
+            rows.append(row);
+        }
         restoreState(rows, QJsonObject{{QStringLiteral("equalAxes"), false}});
         setEvaluator(&calculator, angle);
         resize(820, 630);
@@ -8322,6 +8344,364 @@ struct TracePlot : PlotsWidget {
 };
 
 } // namespace
+
+void TestPlotsUi::plots_polar_regions_find_thin_boundaries()
+{
+    TracePlot plots({QStringLiteral("1 < r < 1.000000000001")});
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    const auto& annulus = plots.canvas->m_curves.first();
+    QVERIFY(annulus.samples.isEmpty());
+    QVERIFY(!annulus.dashedSamples.isEmpty());
+    QList<double> radii;
+    for (const QPointF& point : annulus.dashedSamples) {
+        if (point.y() == 0 && point.x() > 0) {
+            if (radii.isEmpty() || std::abs(radii.last() - point.x()) > 1e-14)
+                radii.append(point.x());
+        }
+    }
+    std::sort(radii.begin(), radii.end());
+    QCOMPARE(radii.size(), 2);
+    QVERIFY(std::abs(radii.first() - 1) < 1e-14);
+    QVERIFY(std::abs(radii.last() - 1.000000000001) < 1e-14);
+
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r < 2 and 1 < θ < 1.000001"));
+    plots.canvas->setRange({-2.4, 2.4, -2.4, 2.4});
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    const auto& band = plots.canvas->m_curves.first().dashedSamples;
+    const double x = std::cos(1.0);
+    const double lower = x * std::tan(1.0);
+    const double upper = x * std::tan(1.000001);
+    bool crossesLower = false;
+    bool crossesUpper = false;
+    for (qsizetype i = 1; i < band.size(); ++i) {
+        const QPointF a = band.at(i - 1);
+        const QPointF b = band.at(i);
+        if ((a.x() < x && b.x() > x) || (a.x() > x && b.x() < x)) {
+            const double y = a.y() + (x - a.x()) / (b.x() - a.x()) * (b.y() - a.y());
+            crossesLower |= std::abs(y - lower) < (upper - lower) / 4;
+            crossesUpper |= std::abs(y - upper) < (upper - lower) / 4;
+        }
+    }
+    QVERIFY(crossesLower && crossesUpper);
+
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(
+        QStringLiteral("r <= 2 and (θ >= 7*pi/4 or θ <= pi/4)"));
+    plots.canvas->setRange({-3, 3, -3, 3});
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    const auto& sector = plots.canvas->m_curves.first();
+    const auto awayFromCut = [](const QPointF& point) {
+        return !(point.x() > 0.25 && point.x() < 1.9 && std::abs(point.y()) < 1e-7);
+    };
+    QVERIFY(std::all_of(sector.samples.cbegin(), sector.samples.cend(), awayFromCut));
+    QVERIFY(std::all_of(sector.dashedSamples.cbegin(), sector.dashedSamples.cend(), awayFromCut));
+    QVERIFY(sector.dashedSamples.contains(QPointF(0, 0)));
+
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("1 < r < 3"));
+    plots.canvas->setRange({-4, 4, -4, 4});
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    const auto& filled = plots.canvas->m_curves.first();
+    double area = 0;
+    for (const QRectF& rect : filled.areas)
+        area += rect.width() * rect.height();
+    for (const QPolygonF& polygon : filled.polygons) {
+        double twiceArea = 0;
+        for (qsizetype i = 0; i < polygon.size(); ++i) {
+            const QPointF a = polygon.at(i);
+            const QPointF b = polygon.at((i + 1) % polygon.size());
+            twiceArea += a.x() * b.y() - b.x() * a.y();
+        }
+        area += std::abs(twiceArea) / 2;
+    }
+    QVERIFY(std::abs(area - 8 * std::acos(-1.0)) < 0.03);
+}
+
+void TestPlotsUi::plots_polar_regions_trace_and_intersect()
+{
+    TracePlot plots({QStringLiteral("r < 2 and θ <= 90"), QStringLiteral("y = 1")}, AngleMode::Degree);
+    QTRY_VERIFY(!plots.samplingPending());
+    plots.toggle->setChecked(true);
+    plots.click(1.3, 0);
+    QVERIFY(plots.canvas->m_tracePoint);
+    const auto trace = *plots.canvas->m_tracePoint;
+    QVERIFY(trace.radius && trace.polarAngle);
+    QCOMPARE(trace.coordinates.y(), 0.0);
+    QCOMPARE(*trace.polarAngle, HNumber(0));
+    QCOMPARE(trace.boundaryIncluded, std::optional(true));
+    QVERIFY(plots.canvas->m_traceText.contains(QStringLiteral("0°")));
+    plots.click(0, 0);
+    QVERIFY(plots.canvas->m_tracePoint);
+    QVERIFY(!plots.canvas->m_tracePoint->polarAngle);
+    QCOMPARE(plots.canvas->m_tracePoint->coordinates, QPointF(0, 0));
+    QCOMPARE(plots.canvas->m_tracePoint->boundaryIncluded, std::optional(false));
+    plots.toggle->setChecked(false);
+
+    plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"))->setChecked(true);
+    QTRY_VERIFY(!plots.m_intersectionSearch);
+    const auto& intersections = plots.canvas->m_intersections;
+    QCOMPARE(intersections.size(), 2);
+    bool foundCircle = false;
+    bool foundRay = false;
+    for (const auto& point : intersections) {
+        QCOMPARE(point.coordinates.y(), 1.0);
+        const auto member = std::find_if(point.members.cbegin(), point.members.cend(),
+                                         [](const auto& item) { return item.id == 0; });
+        QVERIFY(member != point.members.cend());
+        if (std::abs(point.coordinates.x() - std::sqrt(3.0)) < 1e-10) {
+            QCOMPARE(member->included, std::optional(false));
+            foundCircle = true;
+        } else if (std::abs(point.coordinates.x()) < 1e-10) {
+            QCOMPARE(member->included, std::optional(true));
+            foundRay = true;
+        }
+    }
+    QVERIFY(foundCircle && foundRay);
+}
+
+void TestPlotsUi::plots_polar_region_trace_reference_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QPointF>("target");
+    QTest::addColumn<QRectF>("viewport");
+    QTest::addColumn<char>("angleMode");
+    QTest::addColumn<bool>("included");
+    const QRectF usual(-3.6, -3.4, 7.2, 6.8);
+    const auto at = [&](const char* name, const char* text, const QPointF& point, bool included,
+                        const QRectF& rect, char mode = AngleMode::Radian) {
+        QTest::newRow(name) << QString::fromUtf8(text) << point << rect << mode << included;
+    };
+    at("closed disc", "r <= 2", {1.2, -1.6}, true, usual);
+    at("open disc", "r < 2", {1.2, -1.6}, false, usual, AngleMode::Degree);
+    at("disconnected", "r <= 1 or 2 < r < 3", {0.6, -0.8}, true, usual, AngleMode::Gradian);
+    at("thin annulus", "1 < r < 1.000001", {1.000001, 0}, false,
+       QRectF(0.9999998, -0.0004, 0.0000014, 0.0008), AngleMode::Turn);
+    at("narrow sector", "r < 2 and 0 < θ < 0.000001", {1, std::tan(0.000001)}, false,
+       QRectF(0.96, -0.0000002, 0.08, 0.0000014));
+    at("junction", "r <= 2 and θ <= 0.25", {0, 2}, true, usual, AngleMode::Revolution);
+    at("undefined at the cut", "r < 1/θ", {1.4, 0}, false, usual);
+    at("away from the singularity", "r < 1/θ", {std::cos(0.7)/0.7, std::sin(0.7)/0.7}, false, usual);
+}
+
+void TestPlotsUi::plots_polar_region_trace_reference()
+{
+    QFETCH(QString, expression);
+    QFETCH(QPointF, target);
+    QFETCH(QRectF, viewport);
+    QFETCH(char, angleMode);
+    QFETCH(bool, included);
+    TracePlot plots({expression}, angleMode, {viewport.left(), viewport.right(), viewport.top(), viewport.bottom()});
+    QTRY_VERIFY(!plots.samplingPending() && plots.toggle->isEnabled());
+    plots.toggle->setChecked(true);
+    plots.click(target.x(), target.y());
+    QVERIFY(plots.canvas->m_tracePoint);
+    const auto& result = *plots.canvas->m_tracePoint;
+    QVERIFY(result.radius && result.polarAngle);
+    QCOMPARE(result.boundaryIncluded, std::optional(included));
+    const double tolerance = qMin(3e-5, qMin(viewport.width(), viewport.height()) * 1e-3);
+    QVERIFY(QLineF(target, result.coordinates).length() < tolerance);
+    const double fullTurn = 2 * std::acos(-1.0);
+    const double units = angleMode == AngleMode::Degree ? 360 : angleMode == AngleMode::Gradian ? 400
+        : angleMode == AngleMode::Radian ? fullTurn : 1;
+    const double r = PlotTrace::copyNumber(*result.radius).toDouble();
+    const double angle = PlotTrace::copyNumber(*result.polarAngle).toDouble();
+    const HNumber exactTurn = angleMode == AngleMode::Radian ? HMath::pi() * HNumber(2) : HNumber(int(units));
+    QVERIFY(r >= 0 && *result.polarAngle >= HNumber(0) && *result.polarAngle < exactTurn);
+    QVERIFY(qAbs(r - std::hypot(result.coordinates.x(), result.coordinates.y())) < 1e-12);
+    const double t = angle * fullTurn / units;
+    QVERIFY(QLineF(result.coordinates, QPointF(r * std::cos(t), r * std::sin(t))).length() < 1e-12);
+    if (expression == QStringLiteral("r <= 2") || expression == QStringLiteral("r < 2")) {
+        TracePlot cartesian({included ? QStringLiteral("x^2 + y^2 <= 4") : QStringLiteral("x^2 + y^2 < 4")});
+        QTRY_VERIFY(!cartesian.samplingPending());
+        cartesian.toggle->setChecked(true);
+        cartesian.click(target.x(), target.y());
+        QVERIFY(cartesian.canvas->m_tracePoint);
+        QCOMPARE(cartesian.canvas->m_tracePoint->boundaryIncluded, result.boundaryIncluded);
+        QVERIFY(QLineF(cartesian.canvas->m_tracePoint->coordinates, result.coordinates).length() < tolerance);
+    }
+}
+
+void TestPlotsUi::plots_polar_region_intersections_keep_boundary_status()
+{
+    struct Crossing {
+        QString region;
+        QString curve;
+        PlotRange view;
+        QVector<QPointF> points;
+        QVector<bool> included;
+        bool undefined = false;
+    };
+    const PlotRange usual{-3.6, 3.6, -3.4, 3.4};
+    const double height = 1.999999;
+    const double nearX = std::sqrt((2 - height) * (2 + height));
+    const auto cases = {
+        Crossing{QStringLiteral("r <= 2"), QStringLiteral("y = 2"), usual, {{0, 2}}, {true}},
+        Crossing{QStringLiteral("θ < pi/4"), QStringLiteral("x = 1"), usual, {{1, 0}, {1, 1}}, {true, false}},
+        Crossing{QStringLiteral("r < 1/θ"), QStringLiteral("x = 1"), {0.72, 1.29, -0.16, 0.19},
+                 {{1, 0}}, {false}, true},
+        Crossing{QStringLiteral("r <= 2"), QStringLiteral("y = 1.999999"), {-0.009, 0.009, 1.999991, 2.000007},
+                 {{-nearX, height}, {nearX, height}}, {true, true}},
+    };
+    for (const auto& test : cases) {
+        TracePlot plots({test.region, test.curve}, AngleMode::Radian, test.view);
+        QTRY_VERIFY(!plots.samplingPending());
+        plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"))->setChecked(true);
+        QTRY_VERIFY(!plots.m_intersectionSearch);
+        const auto& found = plots.canvas->m_intersections;
+        QCOMPARE(found.size(), test.points.size());
+        for (qsizetype i = 0; i < test.points.size(); ++i) {
+            const auto marker = std::find_if(found.cbegin(), found.cend(), [&](const auto& item) {
+                return QLineF(item.coordinates, test.points.at(i)).length() < 1e-8;
+            });
+            QVERIFY(marker != found.cend());
+            const auto member = std::find_if(marker->members.cbegin(), marker->members.cend(),
+                                             [](const auto& item) { return item.id == 0; });
+            QVERIFY(member != marker->members.cend());
+            QCOMPARE(member->included, std::optional(test.included.at(i)));
+            QCOMPARE(member->undefinedBoundary, test.undefined);
+        }
+        QVERIFY(plots.m_intersectionMessage->text().isEmpty());
+    }
+}
+
+void TestPlotsUi::plots_polar_regions_keep_saved_globals_and_appearance()
+{
+    MainWindowStateGuard guard;
+    TracePlot plots({});
+    plots.calculator.setVariable(QStringLiteral("r"), Quantity(3));
+    plots.calculator.registerGlobalUserVariable(QStringLiteral("r"));
+    plots.setEvaluator(&plots.calculator, AngleMode::Radian);
+    QJsonObject legacy{{QStringLiteral("expression"), QStringLiteral("r <= 2")}};
+    QJsonObject local = legacy;
+    local.insert(QStringLiteral("polarRegion"), true);
+    local.insert(QStringLiteral("color"), QStringLiteral("#67438b"));
+    local.insert(QStringLiteral("fillOpacity"), 0.45);
+    QJsonObject hidden = local;
+    hidden.insert(QStringLiteral("expression"), QStringLiteral("r < 1"));
+    hidden.insert(QStringLiteral("visible"), false);
+    plots.restoreState(QJsonArray{legacy, local, hidden}, independentPlotView(-4, 4, -4, 4));
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    const auto& curve = plots.canvas->m_curves.first();
+    QCOMPARE(curve.style, 1);
+    QCOMPARE(curve.color, QColor(QStringLiteral("#67438b")));
+    QCOMPARE(curve.fillOpacity, 0.45);
+    QCOMPARE(plots.calculator.getVariable(QStringLiteral("r")).value(), Quantity(3));
+    const auto saved = plots.expressions();
+    QVERIFY(!saved.at(0).toObject().contains(QStringLiteral("polarRegion")));
+    QVERIFY(saved.at(1).toObject().value(QStringLiteral("polarRegion")).toBool());
+    QVERIFY(!saved.at(2).toObject().value(QStringLiteral("visible")).toBool());
+    plots.restoreState(saved, plots.viewState());
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.expressions(), saved);
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    QCOMPARE(plots.canvas->m_curves.first().style, 1);
+
+    auto* legacyEdit = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    legacyEdit->selectAll();
+    QTest::keyClicks(legacyEdit, QStringLiteral("r < 2"));
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 2);
+    legacyEdit->undo();
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(legacyEdit->text(), QStringLiteral("r <= 2"));
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    legacyEdit->redo();
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 2);
+    legacyEdit->undo();
+    QTRY_VERIFY(!plots.samplingPending());
+
+    plots.calculator.setAllowGlobalUserDefinitionsOverride(true);
+    plots.calculator.unsetVariable(QStringLiteral("r"));
+    plots.setEvaluator(&plots.calculator, AngleMode::Radian);
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    QCOMPARE(plots.parseRow(plots.m_expressions.at(0)).kind, PlotEquation::Kind::Implicit);
+    QVERIFY(!plots.m_expressions.at(0).error.isEmpty());
+    QCOMPARE(plots.parseRow(plots.m_expressions.at(1)).kind, PlotEquation::Kind::PolarRegion);
+
+    auto duplicated = plots.expressions();
+    duplicated.append(duplicated.at(1));
+    plots.restoreState(duplicated, plots.viewState());
+    for (const QString& name : {QStringLiteral("r"), QStringLiteral("theta"), QStringLiteral("θ"),
+                               QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("other")}) {
+        plots.calculator.registerGlobalUserVariable(name);
+        plots.calculator.setVariable(name, Quantity(1));
+    }
+    plots.setEvaluator(&plots.calculator, AngleMode::Degree);
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.parseRow(plots.m_expressions.at(0)).kind, PlotEquation::Kind::Implicit);
+    QVERIFY(plots.m_expressions.at(0).error.isEmpty());
+    QCOMPARE(plots.parseRow(plots.m_expressions.last()).kind, PlotEquation::Kind::PolarRegion);
+    QCOMPARE(plots.expressions(), duplicated);
+    plots.setEvaluator(nullptr, AngleMode::Degree);
+    QCOMPARE(plots.expressions(), duplicated);
+    plots.setEvaluator(&plots.calculator, AngleMode::Degree);
+    plots.calculator.setVariable(QStringLiteral("r"), Quantity(3));
+    plots.calculator.setVariable(QStringLiteral("theta"), Quantity(90));
+    plots.setEvaluator(&plots.calculator, AngleMode::Degree);
+    QCOMPARE(plots.expressions(), duplicated);
+    legacyEdit = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    legacyEdit->setText(QStringLiteral("x <= @r and y < @theta"));
+    QTRY_VERIFY(!plots.samplingPending());
+    QVERIFY(!plots.expressions().first().toObject().contains(QStringLiteral("polarRegion")));
+    QVERIFY(plots.m_expressions.first().error.isEmpty());
+    legacyEdit->setText(QStringLiteral("r <= @r and θ <= @theta"));
+    QTRY_VERIFY(!plots.samplingPending());
+    QVERIFY(plots.expressions().first().toObject().value(QStringLiteral("polarRegion")).toBool());
+    QVERIFY(plots.m_expressions.first().error.isEmpty());
+}
+
+void TestPlotsUi::plots_polar_regions_follow_high_frequency_boundaries()
+{
+    const double pi = std::acos(-1.0);
+    const QString rose = QStringLiteral("r < abs(sin(100*theta))");
+    TracePlot plots({rose}, AngleMode::Radian, {-2.4, 2.4, -2.4, 2.4});
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), 10000);
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    QVERIFY2(plots.m_expressions.first().note.isEmpty(), qPrintable(plots.m_expressions.first().note));
+    const auto covered = [&](double r, double theta) {
+        const QPointF point(r * std::cos(theta), r * std::sin(theta));
+        const auto& curve = plots.canvas->m_curves.first();
+        return std::any_of(curve.areas.cbegin(), curve.areas.cend(),
+                           [&](const QRectF& rect) { return rect.contains(point); })
+            || std::any_of(curve.polygons.cbegin(), curve.polygons.cend(),
+                           [&](const QPolygonF& polygon) { return polygon.containsPoint(point, Qt::WindingFill); });
+    };
+    for (int lobe = 0; lobe < 200; ++lobe) {
+        QVERIFY(covered(0.9, (lobe + 0.5) * pi / 100));
+        QVERIFY(!covered(0.9, lobe * pi / 100));
+        QVERIFY(covered(0.035, (lobe + 0.5) * pi / 100));
+        QVERIFY(!covered(0.035, lobe * pi / 100));
+    }
+    // The old Cartesian pass left this part of a near-origin lobe out.
+    QVERIFY(covered(std::hypot(-0.025411764705882245, 0.019764705882352906),
+                    std::atan2(0.019764705882352906, -0.025411764705882245)));
+
+    plots.canvas->setRange({-0.085, 0.085, -0.078, 0.078});
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), 10000);
+    QVERIFY2(plots.m_expressions.first().note.isEmpty(), qPrintable(plots.m_expressions.first().note));
+    for (int lobe = 0; lobe < 200; ++lobe) {
+        QVERIFY(covered(0.065, (lobe + 0.5) * pi / 100));
+        QVERIFY(!covered(0.065, lobe * pi / 100));
+    }
+
+    const auto interior = plots.canvas->m_curves.first().polygons;
+    for (int step = 0; step < 6; ++step) {
+        const double x = step * 0.04;
+        plots.canvas->setRange({-2.4 + x, 2.4 + x, -2.4 - x, 2.4 - x});
+        plots.sampleNextBatch();
+    }
+    auto* editor = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    editor->setText(QStringLiteral("r < 1/2"));
+    QTRY_VERIFY(!plots.samplingPending());
+    QVERIFY(plots.canvas->m_curves.size() == 1 && plots.canvas->m_curves.first().polygons != interior);
+    QVERIFY(covered(0.3, 1));
+    QVERIFY(!covered(0.9, 1));
+}
 
 void TestPlotsUi::plots_trace_values_data()
 {

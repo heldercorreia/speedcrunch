@@ -11,6 +11,7 @@
 #include "math/hmath.h"
 
 #include <QHash>
+#include <QScopedValueRollback>
 
 #include <algorithm>
 #include <array>
@@ -344,10 +345,11 @@ struct PlotFit::State {
           parametricCurve(functions)
     {
         evaluator.copyGlobalSymbolContextFrom(source);
+        globalSymbols = evaluator.symbolContext();
         evaluator.setVariable(QStringLiteral("x"), Quantity(0), Variable::BuiltIn);
     }
 
-    void start(const QString& text);
+    void start(const QString& text, bool legacyPolarGlobals);
     bool step(const Cache& cache);
     std::optional<double> functionAt(double x, const Cache& cache);
     void startPilot();
@@ -371,6 +373,7 @@ struct PlotFit::State {
     PlotScales scales;
     char angle;
     Evaluator evaluator;
+    SymbolContext globalSymbols;
     PlotChain chain;
     const qsizetype rowBudget;
     qsizetype remaining = 0;
@@ -421,12 +424,12 @@ struct PlotFit::State {
     double curveStep = 0;
 };
 
-void PlotFit::State::start(const QString& text)
+void PlotFit::State::start(const QString& text, bool legacyPolarGlobals)
 {
     phase = Phase::Done;
     if (rowBudget == 0)
         return;
-    equation = PlotEquation::parse(text, evaluator);
+    equation = PlotEquation::parse(text, evaluator, legacyPolarGlobals);
     if (equation.error != PlotEquation::Error::None)
         return;
     remaining = rowBudget;
@@ -435,10 +438,15 @@ void PlotFit::State::start(const QString& text)
         startParametric();
         return;
     }
-    if (equation.kind == PlotEquation::Kind::Implicit) {
+    if (equation.implicit()) {
         if (equation.comparisons.isEmpty() || equation.comparisons.size() > maxComparisons)
             return;
-        chain.setUp(equation, evaluator);
+        {
+            const QScopedValueRollback restore(evaluator.symbolContext());
+            if (equation.polarRegion())
+                evaluator.symbolContext() = globalSymbols;
+            chain.setUp(equation, evaluator, angle);
+        }
         useLogic = equation.hasLogic() || !equation.inequality();
         searches = {view};
         for (const PlotRange& search : {searchRange(scales, 4, 2), searchRange(scales, 24, 8),
@@ -746,15 +754,18 @@ void PlotFit::State::startPlane()
     comparisonScales = QVector<ImplicitPlotSampler::Scale>(equation.comparisons.size());
     const qsizetype passes = searches.size() - searchIndex;
     planeRemaining = remaining / (passes + (refinePlane ? 0 : 1));
+    const auto polarLinearAxes = chain.usesPolarAngle() ? std::optional(scales.linear()) : std::nullopt;
     if (useLogic) {
         const PlotLogic condition = equation.hasLogic() ? equation.logic : PlotLogic::allOf({PlotLogic::Relation::Equal});
-        logic.start(box, searchCell, condition, chain.constant(), chain.sameCurves());
+        logic.start(box, searchCell, condition, chain.constant(), chain.sameCurves(), polarLinearAxes);
     } else if (equation.chain()) {
         plane.startChain(box, searchCell, chain.strict(), chain.constant());
     } else {
         using Region = ImplicitPlotSampler::Region;
         plane.start(box, searchCell, equation.strict() ? Region::Negative : Region::NotPositive);
     }
+    if (!useLogic && polarLinearAxes)
+        plane.setPolarAngles(*polarLinearAxes);
     phase = Phase::Plane;
 }
 
@@ -1273,9 +1284,9 @@ PlotFit::PlotFit(const PlotRange& view, const PlotScales& scales, char angle, co
 
 PlotFit::~PlotFit() = default;
 
-void PlotFit::startRow(const QString& text)
+void PlotFit::startRow(const QString& text, bool legacyPolarGlobals)
 {
-    m_state->start(text);
+    m_state->start(text, legacyPolarGlobals);
 }
 
 bool PlotFit::step(const Cache& cache)

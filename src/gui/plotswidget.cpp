@@ -184,7 +184,7 @@ class PlotExpressionEdit : public ThemedLineEdit {
 public:
     // What the text at a cursor position belongs to: a parametric curve,
     // where t is a name to complete too, or a polar curve, where θ is.
-    enum class Curve { None, Parametric, Polar };
+    enum class Curve { None, Parametric, Polar, PolarRegion };
     using CurveContext = std::function<Curve(const QString& text, int position)>;
     void setCurveContext(CurveContext context) { m_curveContext = std::move(context); }
 
@@ -382,7 +382,7 @@ private:
             const Match match = CompletionMatching::rank(parameter, fragment);
             if (match != Match::None)
                 ranked.append({match, parameter});
-        } else if (curve == Curve::Polar) {
+        } else if (curve == Curve::Polar || curve == Curve::PolarRegion) {
             // θ matches the start of theta too, and shows as θ where typing
             // turns theta into θ.
             const Match ascii = CompletionMatching::rank(PlotPolar::asciiParameterName(), fragment);
@@ -464,7 +464,13 @@ private:
         const int selectionFrom = selected ? selectionStart() : cursorPosition();
         if (!adjustInputAt(selectionFrom))
             return;
-        const std::optional<EditorUtils::TextEdit> edit = PlotPolar::parameterNameEdit(text(), selectionFrom);
+        const QString source = text();
+        if (!QStringView(source).left(selectionFrom).endsWith(PlotPolar::asciiParameterName()))
+            return;
+        const QString candidate = source.left(selectionFrom) + input
+            + source.mid(selectionFrom + (selected ? selectedText().size() : 0));
+        const bool polarRegion = m_curveContext && m_curveContext(candidate, selectionFrom) == Curve::PolarRegion;
+        const auto edit = PlotPolar::parameterNameEdit(text(), selectionFrom, polarRegion);
         if (!edit)
             return;
         const int selectionLength = selected ? int(selectedText().size()) : 0;
@@ -708,6 +714,7 @@ constexpr int fillOpacities[] = {0, 10, 20, 30, 50, 70, 100};
 constexpr int lineWidths[] = {1, 2, 3, 4, 6};
 
 constexpr int sampleTimeLimitMs = 20;
+constexpr int polarRegionBatchMs = 5;
 constexpr int curveTimeLimitMs = 1000;
 // A setting is a short calculation, as the bounds of a curve are.
 constexpr int settingTimeLimitMs = 200;
@@ -798,7 +805,7 @@ struct PlotsWidget::EvaluationState {
     {
         return symbols.sharesStorageWith(evaluator.symbolContext())
             && context.angle == current.angle && context.complexOn == current.complexOn
-            && context.unit == current.unit && context.round == current.round
+            && context.unit == current.unit && context.round == current.round && context.unitExp == current.unitExp
             && numberFormat == settings.numberFormatStyle && radix == settings.radixCharacter();
     }
 };
@@ -1040,6 +1047,9 @@ QJsonArray PlotsWidget::expressions() const
                 object.insert(QStringLiteral("startPoint"), true);
             if (row.endPoint)
                 object.insert(QStringLiteral("endPoint"), true);
+            if (m_evaluator ? parseRow(row).polarRegion()
+                            : (row.restoredPolarRegion && row.expression->text() == row.restoredText))
+                object.insert(QStringLiteral("polarRegion"), true);
             result.append(object);
         }
     }
@@ -1098,6 +1108,8 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
         if (text.trimmed().isEmpty())
             continue;
         addExpression(false, text, row.value(QStringLiteral("visible")).toBool(true));
+        m_expressions.last().restoredText = text;
+        m_expressions.last().restoredPolarRegion = row.value(QStringLiteral("polarRegion")).toBool();
         const QColor color(row.value(QStringLiteral("color")).toString());
         const double fillOpacity = row.value(QStringLiteral("fillOpacity")).toDouble(PlotCanvas::defaultFillOpacity);
         const double lineWidth = row.value(QStringLiteral("lineWidth")).toDouble(PlotCanvas::defaultLineWidth);
@@ -1129,6 +1141,7 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
         for (Row& row : m_expressions) {
             row.traceRevision = 0;
             row.samples.clear();
+            row.dashedSamples.clear();
             row.areas.clear();
             row.polygons.clear();
             row.start.reset();
@@ -1262,6 +1275,8 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     expression->setText(text);
     expression->setCurveContext([this](const QString& source, int position) {
         using Curve = PlotExpressionEdit::Curve;
+        if (m_evaluator && PlotEquation::parse(source, *m_evaluator).polarRegion())
+            return Curve::PolarRegion;
         return isParametric(source, position) ? Curve::Parametric
             : isPolar(source, position)       ? Curve::Polar
                                               : Curve::None;
@@ -1336,7 +1351,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
         for (QAction* action : widths->actions())
             action->setChecked(action->data().toDouble() == row->lineWidth);
         // A curve fills no region, and only a curve has a direction and ends.
-        const bool curve = isParametric(row->expression->text()) || isPolar(row->expression->text());
+        const bool curve = m_evaluator && parseRow(*row).curve();
         opacityMenu->menuAction()->setVisible(!curve);
         for (QAction* action : {curveSeparator, arrows, startPoint, endPoint})
             action->setVisible(curve);
@@ -1651,6 +1666,12 @@ bool PlotsWidget::isPolar(const QString& text, int position) const
     // Before position, the text is a polar curve once it has r =.
     const QString source = position < 0 ? text : text.left(position);
     return PlotPolar::startsCurve(source.section(MathDsl::CommentSep, 0, 0));
+}
+
+PlotEquation PlotsWidget::parseRow(const Row& row) const
+{
+    const QString text = row.expression->text();
+    return PlotEquation::parse(text.trimmed(), *m_evaluator, row.usesLegacyBindings(text));
 }
 
 bool PlotsWidget::drawsSomething(const Row& row)
@@ -2024,7 +2045,8 @@ void PlotsWidget::fitNextBatch()
         while (m_fitRow < m_fitRows.size() && batch.elapsed() < 5) {
             const Row& row = m_expressions.at(m_fitRows.at(m_fitRow));
             if (!m_fitRowStarted) {
-                m_fit->startRow(row.expression->text().trimmed());
+                const QString text = row.expression->text();
+                m_fit->startRow(text.trimmed(), row.usesLegacyBindings(text));
                 m_fitRowStarted = true;
             }
             const PlotFit::Cache cache{
@@ -2137,6 +2159,9 @@ bool PlotsWidget::beginSampling(Row& row)
     // the other curves wait for the full pass.
     m_parametricRow = false;
     m_polarRow = false;
+    m_radialRow = false;
+    m_radialEndpoint.reset();
+    m_radialAttempts = 0;
     const auto skip = [this, &row](const QString& error = QString()) {
         if (!error.isEmpty() && row.fitEligible != false) {
             row.fitEligible = false;
@@ -2154,9 +2179,11 @@ bool PlotsWidget::beginSampling(Row& row)
     if (!row.visible->isChecked() || text.isEmpty() || Evaluator::isCommentOnlyExpression(text))
         return skip();
 
-    const PlotEquation equation = PlotEquation::parse(text, *m_evaluator);
+    const PlotEquation equation = parseRow(row);
+    m_sampleKind = equation.kind;
     const bool curve = equation.curve();
     const bool polar = equation.kind == PlotEquation::Kind::Polar;
+    const bool polarRegion = equation.polarRegion();
     if (!curve)
         setRowDomainHint(row, {});
     switch (equation.error) {
@@ -2177,6 +2204,8 @@ bool PlotsWidget::beginSampling(Row& row)
                        "calculation."));
     case PlotEquation::Error::UnmatchedParenthesis:
         return skip(tr("Remove the ) that has no matching (."));
+    case PlotEquation::Error::MixedCoordinates:
+        return skip(tr("Use x and y or r and θ in a plot condition. Prefix a global variable with @."));
     case PlotEquation::Error::None:
         break;
     }
@@ -2186,7 +2215,7 @@ bool PlotsWidget::beginSampling(Row& row)
         m_samplingSize.width(), m_samplingSize.height(),
         PlotAxis::sampleResolution(PlotAxis::limits(m_samplingScales.x), range.xMin, range.xMax),
         PlotAxis::sampleResolution(PlotAxis::limits(m_samplingScales.y), range.yMin, range.yMax)};
-    m_implicitRow = equation.kind == PlotEquation::Kind::Implicit;
+    m_implicitRow = equation.implicit();
     // An equation alone takes the passes of joined conditions too, so that
     // it fills where it holds all over an area and draws the edges of that
     // area as the region of an inequality would.
@@ -2220,15 +2249,15 @@ bool PlotsWidget::beginSampling(Row& row)
         return skip(tr("Use t only in a curve, such as (cos(t); sin(t)), or define a global variable t."));
     // Outside a polar curve, neither are r, θ and theta, so that forms that
     // are no polar curve, such as r < 2, r^2 = θ or θ = 1, say what is.
-    if (!polar) {
+    if (!polar && !polarRegion) {
         if (local(PlotPolar::radiusName())) {
-            return skip(tr("Use r only alone before = in a polar curve, such as r = 1 + cos(θ), or define a "
-                           "global variable r."));
+            return skip(tr("Use r in a polar curve or inequality, such as r = 1 + cos(θ) or r <= 2, "
+                           "or define a global variable r."));
         }
         for (const QString* name : {&PlotPolar::parameterName(), &PlotPolar::asciiParameterName()}) {
             if (local(*name)) {
                 //: %1 is θ or theta, which name the same angle.
-                return skip(tr("Use %1 only in a polar curve, such as r = sin(3θ), or define a global variable %1.")
+                return skip(tr("Use %1 in a polar curve or inequality, or define a global variable %1.")
                                 .arg(*name));
             }
         }
@@ -2261,8 +2290,14 @@ bool PlotsWidget::beginSampling(Row& row)
     } else if (m_implicitRow) {
         // Both coordinates are plot variables, also where the global user
         // definitions have an x or a y.
-        setPlotVariable(xName(), 0);
-        setPlotVariable(yName(), 0);
+        if (polarRegion) {
+            // Earlier Cartesian rows gave x and y scratch values. Explicit
+            // global references in a polar predicate see the real globals.
+            m_evaluator->copyGlobalSymbolContextFrom(*m_sourceEvaluator);
+        } else {
+            setPlotVariable(xName(), 0);
+            setPlotVariable(yName(), 0);
+        }
         // Each side, or each operand of a chain, keeps a compiled expression
         // of its own, which sees the plot variables as this evaluator does.
         // Each one must have a real value on its own, so that sides whose
@@ -2270,16 +2305,46 @@ bool PlotsWidget::beginSampling(Row& row)
         // x < 0 with complex numbers.
         if (!m_chain)
             m_chain = std::make_unique<PlotChain>(allowedPlotFunctions());
-        m_chain->setUp(equation, *m_evaluator);
+        m_chain->setUp(equation, *m_evaluator, m_evaluationState->context.angle);
+        // A whole radial outline is useful when the view spans a useful
+        // part of it. A microscopic view needs samples local to the view.
+        const double xSpan = range.width();
+        const double ySpan = range.height();
+        const bool localZoom = qMax(qAbs(range.xMin), qAbs(range.xMax)) > 32 * xSpan
+            || qMax(qAbs(range.yMin), qAbs(range.yMax)) > 32 * ySpan;
+        if (m_chain->hasRadialBound() && m_samplingScales.linear() && !localZoom) {
+            if (m_roughPhase)
+                return skip();
+            ParametricPlotSampler::Limits limits;
+            // Reserve part of the existing allowance if this outline needs
+            // the more general sampler.
+            limits.maxSamples = ImplicitPlotSampler::maxEvaluations(view.width, view.height) * 3 / 4;
+            limits.radialEnvelope = true;
+            // Pad the rectangle before computing the rays, so their ends
+            // lie outside the visible chart even after screen rounding.
+            const double xPad = xSpan / view.width;
+            const double yPad = ySpan / view.height;
+            const QRectF padded(QPointF(range.xMin - xPad, range.yMin - yPad),
+                                QPointF(range.xMax + xPad, range.yMax + yPad));
+            const auto directions = PlotPolar::viewTurns(padded);
+            // The margin keeps chords between capped rays outside the view.
+            // The largest angle between samples is a little over one grid step.
+            limits.radialClip = 1.25 * std::hypot(qMax(qAbs(padded.left()), qAbs(padded.right())),
+                                                  qMax(qAbs(padded.top()), qAbs(padded.bottom())));
+            m_radialFullTurn = directions.first() == 0 && directions.last() == 1;
+            m_parametricSampler.start(view, directions, limits);
+            m_radialRow = true;
+        }
         // The rough pass stops at bigger cells of the same grid, so the full
         // pass reuses its values.
         const double cellPx = m_roughPhase ? ImplicitPlotSampler::roughCellPx : ImplicitPlotSampler::fineCellPx;
+        const auto polarLinearAxes = m_chain->usesPolarAngle() ? std::optional(m_samplingScales.linear()) : std::nullopt;
         if (m_logicRow) {
             // Joined conditions fill where the whole expression holds, and
             // draw the parts of the curves of their equations that count.
             const PlotLogic logic
                 = equation.hasLogic() ? equation.logic : PlotLogic::allOf({PlotLogic::Relation::Equal});
-            m_logicSampler.start(view, cellPx, logic, m_chain->constant(), m_chain->sameCurves());
+            m_logicSampler.start(view, cellPx, logic, m_chain->constant(), m_chain->sameCurves(), polarLinearAxes);
         } else if (m_chainRow) {
             // A chain fills where every comparison holds.
             m_implicitSampler.startChain(view, cellPx, m_chain->strict(), m_chain->constant());
@@ -2291,6 +2356,8 @@ bool PlotsWidget::beginSampling(Row& row)
                                     equation.strict() ? ImplicitPlotSampler::Region::Negative
                                                       : ImplicitPlotSampler::Region::NotPositive);
         }
+        if (!m_logicRow && polarLinearAxes)
+            m_implicitSampler.setPolarAngles(*polarLinearAxes);
     } else {
         restoreGlobalY();
         const QString expression = m_evaluator->autoFix(equation.function,
@@ -2609,8 +2676,13 @@ std::optional<ImplicitPlotSampler::Comparisons> PlotsWidget::comparisonSampleAt(
     // axes, which never reach zero. The values stay as they are.
     const bool inRange = u >= m_samplingView.xMin && u <= m_samplingView.xMax && v >= m_samplingView.yMin
         && v <= m_samplingView.yMax;
-    const CachedSample* sample = pointSampleAt(PlotAxis::inverse(m_samplingScales.x, u),
-                                               PlotAxis::inverse(m_samplingScales.y, v), inRange, withSizes);
+    const double x = PlotAxis::inverse(m_samplingScales.x, u);
+    const double y = PlotAxis::inverse(m_samplingScales.y, v);
+    if (!std::isfinite(x) || !std::isfinite(y)) {
+        const qsizetype count = m_chainRow || m_logicRow ? m_chain->comparisons().size() : 1;
+        return ImplicitPlotSampler::Comparisons{QVector<double>(count, std::numeric_limits<double>::quiet_NaN()), {}};
+    }
+    const CachedSample* sample = pointSampleAt(x, y, inRange, withSizes);
     if (!sample)
         return std::nullopt;
     ImplicitPlotSampler::Comparisons result{{}, sample->sizes};
@@ -2624,6 +2696,114 @@ std::optional<ImplicitPlotSampler::Comparisons> PlotsWidget::comparisonSampleAt(
     for (qsizetype k = 0; k < sample->comparisons.size() && k < m_comparisonScales.size(); ++k)
         result.values.append(m_comparisonScales[k](sample->comparisons.at(k)));
     return result;
+}
+
+std::optional<QPointF> PlotsWidget::radialSampleAt(double turn, HNumber* precise)
+{
+    if (m_radialEndpoint && (turn == 0 || turn == 1))
+        return m_radialEndpoint;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+    const auto radius = m_chain->radialBoundAt(turn > 1 ? turn - 1 : turn, QDeadlineTimer(sampleTimeLimitMs), precise);
+    m_sampleTimeNs += elapsed.nsecsElapsed();
+    ++m_radialAttempts;
+    ++m_passEvaluations;
+    if (!radius || !std::isfinite(*radius) || *radius < 0 || m_sampleTimeNs / 1000000 >= equationTimeLimitMs)
+        return std::nullopt;
+    // This pass builds a complete outline for filling. Very distant radii
+    // need the clipping and domain logic of the Cartesian sampler.
+    if (*radius > 32 * qMin(m_samplingView.width(), m_samplingView.height()))
+        return std::nullopt;
+    return PlotPolar::pointAt(*radius, turn, AngleMode::Turn);
+}
+
+bool PlotsWidget::advanceRadialRegion(Row& row)
+{
+    const auto fallback = [this] {
+        m_radialRow = false;
+        // Both samplers share the row's evaluation allowance.
+        const qsizetype max = ImplicitPlotSampler::maxEvaluations(m_samplingSize.width(), m_samplingSize.height());
+        m_implicitSampler.setEvaluationLimit(qMax(qsizetype(0), max - m_radialAttempts));
+        return false;
+    };
+    if (!m_radialEndpoint) {
+        HNumber lower;
+        HNumber upper;
+        const auto start = radialSampleAt(0, &lower);
+        const auto end = radialSampleAt(1, &upper);
+        if (!start || !end || lower != upper)
+            return fallback();
+        m_radialEndpoint = start;
+    }
+    if (!m_parametricSampler.atEnd()) {
+        if (!m_parametricSampler.step([this](double turn) { return radialSampleAt(turn); }))
+            return fallback();
+        return true;
+    }
+    if (m_parametricSampler.limited() || m_parametricSampler.precisionLimited())
+        return fallback();
+    const auto samples = m_parametricSampler.samples();
+    const QRectF viewport(QPointF(m_samplingView.xMin, m_samplingView.yMin),
+                          QPointF(m_samplingView.xMax, m_samplingView.yMax));
+    QPolygonF polygon;
+    polygon.reserve(samples.size() + 1);
+    if (!m_radialFullTurn)
+        polygon.append(QPointF(0, 0));
+    bool visible = false;
+    for (const auto& sample : samples) {
+        if (!std::isfinite(sample.point.x()) || !std::isfinite(sample.point.y())
+            || sample.breakAfter || sample.unresolved) {
+            return fallback();
+        }
+        polygon.append(sample.point);
+        visible |= viewport.contains(sample.point);
+    }
+    if (polygon.size() < 3 || polygon.boundingRect().isEmpty()
+        || (!visible && !polygon.containsPoint(viewport.center(), Qt::WindingFill))) {
+        return fallback();
+    }
+    ImplicitResult result;
+    const bool strict = m_chain->comparisons().constFirst().strict;
+    auto& outline = strict ? result.dashedCurve : result.curve;
+    const double undefined = std::numeric_limits<double>::quiet_NaN();
+    const QPointF gap(undefined, undefined);
+    for (qsizetype i = 1; i < samples.size(); ++i) {
+        const auto& left = samples.at(i - 1);
+        const auto& right = samples.at(i);
+        const bool start = outline.isEmpty() || std::isnan(outline.constLast().x());
+        if (left.clipped && right.clipped) {
+            if (!start)
+                outline.append(gap);
+            continue;
+        }
+        if (start)
+            outline.append(left.point);
+        outline.append(right.point);
+        // Each side reaches the origin separately. Trace can stop here.
+        if (right.point.x() == 0 && right.point.y() == 0)
+            outline.append(gap);
+    }
+    if (viewport.contains(QPointF(0, 0))) {
+        const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+        const auto origin = m_chain->evaluate(0, 0, QDeadlineTimer(sampleTimeLimitMs));
+        if (!origin)
+            return fallback();
+        ++m_radialAttempts;
+        const double at = origin->values.constFirst().mantissa;
+        if (!(at < 0 || (at == 0 && !strict))) {
+            result.dashedCurve.append(gap);
+            result.dashedCurve.append(QPointF(0, 0));
+        }
+    }
+    result.polygons.append(std::move(polygon));
+    m_radialResult = std::move(result);
+    m_radialRow = false;
+    row.pointCache.clear();
+    row.fitEligible = true;
+    updateFitAction();
+    finishSampling(row);
+    return true;
 }
 
 const PlotsWidget::CachedSample* PlotsWidget::pointSampleAt(double x, double y, bool inRange, bool withSizes)
@@ -2689,6 +2869,12 @@ void PlotsWidget::sampleNextBatch()
         }
         Row& row = m_expressions[m_rowIndex];
         if (!m_samplingRow && !beginSampling(row))
+            continue;
+        // The paint after a polar sampling pass can also take time. Leave
+        // room for input and paint events between batches of predicate work.
+        if (m_sampleKind == PlotEquation::Kind::PolarRegion && batch.elapsed() >= polarRegionBatchMs)
+            break;
+        if (m_radialRow && advanceRadialRegion(row))
             continue;
 
         if (!m_nameError.isEmpty()) {
@@ -2844,11 +3030,14 @@ void PlotsWidget::limitEquationEvaluations()
     if (m_logicRow)
         m_logicSampler.setEvaluationLimit(m_logicSampler.evaluations() + evaluations);
     else
-        m_implicitSampler.setEvaluationLimit(m_implicitSampler.evaluations() + evaluations);
+        m_implicitSampler.setEvaluationLimit(qMin(m_implicitSampler.evaluations() + evaluations,
+            ImplicitPlotSampler::maxEvaluations(m_samplingSize.width(), m_samplingSize.height()) - m_radialAttempts));
 }
 
 PlotsWidget::ImplicitResult PlotsWidget::takeImplicitResult()
 {
+    if (m_radialResult)
+        return std::move(*std::exchange(m_radialResult, std::nullopt));
     if (m_logicRow) {
         return {m_logicSampler.takeCurve(), m_logicSampler.takeDashedCurve(), m_logicSampler.takeAreas(),
                 m_logicSampler.takePolygons()};
@@ -2859,6 +3048,7 @@ PlotsWidget::ImplicitResult PlotsWidget::takeImplicitResult()
 
 void PlotsWidget::clearImplicitResults()
 {
+    m_radialResult.reset();
     m_implicitSampler.takeCurve();
     m_implicitSampler.takeDashedCurve();
     m_implicitSampler.takeAreas();
@@ -2908,7 +3098,7 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         row.areas = std::move(result.areas);
         row.polygons = std::move(result.polygons);
         row.contour = m_implicitRow;
-        row.traceKind = m_implicitRow ? PlotEquation::Kind::Implicit : PlotEquation::Kind::Function;
+        row.traceKind = m_sampleKind;
         row.traceRevision = ++m_traceRevision;
         row.traceParameters.clear();
         row.start.reset();
@@ -3033,7 +3223,7 @@ void PlotsWidget::finishRoughSampling(Row& row, bool completed)
         row.areas = std::move(result.areas);
         row.polygons = std::move(result.polygons);
         row.contour = m_implicitRow;
-        row.traceKind = m_implicitRow ? PlotEquation::Kind::Implicit : PlotEquation::Kind::Function;
+        row.traceKind = m_sampleKind;
         row.traceRevision = ++m_traceRevision;
         row.traceParameters.clear();
         row.curveScale = {};
@@ -3123,7 +3313,7 @@ std::optional<PlotTrace::Result> PlotsWidget::evaluateTrace(const Row& row, cons
     ScopedEvaluationContext scopedContext(*Settings::instance());
     scopedContext.apply(m_evaluationState->context);
     if (!m_traceEvaluator || row.style != m_traceEvaluatorStyle) {
-        const PlotEquation equation = PlotEquation::parse(row.expression->text().trimmed(), *m_evaluator);
+        const PlotEquation equation = parseRow(row);
         m_traceEvaluator = std::make_unique<PlotTrace::Expression>(equation, *m_sourceEvaluator,
                                                                   allowedPlotFunctions(), m_evaluationState->context.angle);
         m_traceEvaluatorStyle = row.style;
@@ -3145,7 +3335,7 @@ void PlotsWidget::startIntersections()
     for (const Row& row : std::as_const(m_expressions)) {
         if (!canTrace(row) || row.fullSamplePass != m_samplingPass)
             continue;
-        const auto equation = PlotEquation::parse(row.expression->text().trimmed(), *m_evaluator);
+        const auto equation = parseRow(row);
         const bool equalityRegion = equation.kind == PlotEquation::Kind::Implicit
             && !equation.inequality() && !equation.hasLogic() && (!row.areas.isEmpty() || !row.polygons.isEmpty());
         curves.append({row.style, equation, row.samples, row.dashedSamples, row.traceParameters,

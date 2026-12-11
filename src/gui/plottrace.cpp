@@ -7,6 +7,7 @@
 #include "core/mathdsl.h"
 #include "core/settings.h"
 #include "gui/plotchain.h"
+#include "gui/plotpolar.h"
 #include "gui/plotsampler.h"
 
 #include <algorithm>
@@ -85,10 +86,13 @@ struct Root {
 
 // Refine a sign bracket by a safeguarded secant step. A sign change alone
 // could be a jump, so require convergence in location AND in value.
-std::optional<Root> bracketedRoot(Probe low, Probe high, qsizetype comparison, const ProbeAt& probeAt)
+std::optional<Root> bracketedRoot(Probe low, Probe high, qsizetype comparison, const ProbeAt& probeAt,
+                                  bool polarRegion)
 {
     const auto value = [comparison](const Probe& p) { return p.values.at(comparison); };
-    const WideValue reference = ratio(value(low), value(high)) <= 1 ? value(low) : value(high);
+    const bool lowIsNear = ratio(value(low), value(high)) <= 1;
+    const WideValue reference = lowIsNear ? value(low) : value(high);
+    const WideValue far = lowIsNear ? value(high) : value(low);
     if (std::signbit(value(low).mantissa) == std::signbit(value(high).mantissa))
         return std::nullopt;
 
@@ -128,8 +132,11 @@ std::optional<Root> bracketedRoot(Probe low, Probe high, qsizetype comparison, c
 
     const Probe& best = ratio(value(low), value(high)) <= 1 ? low : high;
     const double width = high.offset - low.offset;
-    if (width <= 2 * contourTolerance && ratio(value(best), reference) < 0.05)
+    if (width <= 2 * contourTolerance
+        && (ratio(value(best), reference) < 0.05
+            || (polarRegion && qMax(ratio(value(low), far), ratio(value(high), far)) < 0.05))) {
         return Root{best, width};
+    }
     return std::nullopt;
 }
 
@@ -230,23 +237,27 @@ QString copyNumber(const HNumber& value)
 
 Expression::Expression(const PlotEquation& equation, const Evaluator& source,
                        const QStringList& allowedFunctions, char angleUnit)
+    : m_angleUnit(angleUnit)
 {
     auto evaluator = std::make_unique<Evaluator>(allowedFunctions);
     evaluator->copyGlobalSymbolContextFrom(source);
     if (equation.curve()) {
         m_parametric = std::make_unique<PlotParametricCurve>(allowedFunctions);
         m_parametric->setUp(equation.parametric, *evaluator, angleUnit);
-    } else if (equation.kind == PlotEquation::Kind::Implicit) {
+    } else if (equation.implicit()) {
         evaluator->setVariable(QStringLiteral("x"), Quantity(0), Variable::BuiltIn);
         evaluator->setVariable(QStringLiteral("y"), Quantity(0), Variable::BuiltIn);
         m_implicit = std::make_unique<PlotChain>(allowedFunctions);
-        m_implicit->setUp(equation, *evaluator);
+        m_implicit->setUp(equation, *evaluator, angleUnit);
         QVector<PlotLogic::Relation> relations;
         for (const PlotEquation::Comparison& comparison : equation.comparisons)
             relations.append(PlotEquation::logicRelation(comparison.relation));
         m_logic = equation.hasLogic() ? equation.logic : PlotLogic::allOf(relations);
         m_boundary = equation.hasLogic() || equation.inequality();
         m_constant = m_implicit->constant();
+        m_angularCut = m_implicit->usesPolarAngle();
+        if (m_angularCut)
+            m_constant.append(false);
     } else {
         m_function = std::move(evaluator);
         m_function->setExpression(m_function->autoFix(equation.function, Evaluator::ImplicitFunctionArgument::Disabled));
@@ -297,7 +308,29 @@ std::optional<Expression::Field> Expression::evaluateImplicit(const HNumber& x, 
     auto sample = m_implicit->evaluate(x, y, deadline);
     if (!sample || sample->invalidExpression)
         return std::nullopt;
+    if (m_angularCut) {
+        sample->values.append(x.isPositive() ? ImplicitPlotSampler::wideValueOf(y)
+                                            : WideValue{std::numeric_limits<double>::quiet_NaN(), 0});
+    }
     return std::move(sample->values);
+}
+
+std::optional<PlotLogic::Truth> Expression::angularCutAt(const HNumber& x, QDeadlineTimer deadline)
+{
+    if (!m_angularCut || !x.isPositive() || deadline.hasExpired())
+        return std::nullopt;
+    const HMath::ScopedExtraPrecision precision(10);
+    const HNumber step = HMath::scaleByPowerOfTen(x, -18);
+    const auto at = evaluateImplicit(x, HNumber(0), deadline);
+    const auto below = evaluateImplicit(x, -step, deadline);
+    const auto above = evaluateImplicit(x, step, deadline);
+    if (!at || !below || !above)
+        return std::nullopt;
+    const auto membership = regionAt(*at);
+    const auto included = [](PlotLogic::Truth truth) { return truth == PlotLogic::Truth::True; };
+    if (included(membership) == included(regionAt(*below)) && included(membership) == included(regionAt(*above)))
+        return std::nullopt;
+    return membership;
 }
 
 PlotLogic::Truth Expression::regionAt(const Field& values) const
@@ -437,6 +470,39 @@ std::optional<Result> Expression::implicit(const Geometry& curve, const View& vi
     const QPointF tangent = transform.toScreen(points.at(hit.last)) - transform.toScreen(points.at(hit.first));
     const double span = std::hypot(tangent.x(), tangent.y());
     const QPointF normal = span == 0 ? QPointF(1, 0) : QPointF(-tangent.y(), tangent.x()) / span;
+    const bool polarRegion = curve.kind == PlotEquation::Kind::PolarRegion;
+    if (polarRegion && view.scales.linear() && visible(view, {})) {
+        const QPointF origin;
+        if ((points.at(hit.first) == origin || points.at(hit.last) == origin)
+            && distance(hit.screen, view.screen(origin)) <= contourTolerance) {
+            const auto field = evaluateImplicit(HNumber(0), HNumber(0), deadline);
+            if (!field)
+                return std::nullopt;
+            Result result = resultAt(curve, hit, origin, HNumber(0), HNumber(0));
+            result.radius = HNumber(0);
+            result.boundaryIncluded = regionAt(*field) == PlotLogic::Truth::True;
+            return result;
+        }
+    }
+
+    if (m_angularCut && view.scales.y == PlotScale::Linear && normal.y() != 0) {
+        const double cutY = transform.toScreen(QPointF(view.range.xMin, 0)).y();
+        const double offset = (cutY - hit.screen.y()) / normal.y();
+        if (std::abs(offset) <= contourTolerance) {
+            QPointF point = view.coordinates(hit.screen + normal * offset);
+            point.setY(0);
+            if (const auto membership = angularCutAt(number(point.x()), deadline)) {
+                const bool included = *membership == PlotLogic::Truth::True;
+                if (included != hit.excluded && visible(view, point)) {
+                    Result result = resultAt(curve, hit, point, number(point.x()), HNumber(0));
+                    result.radius = result.x;
+                    result.polarAngle = HNumber(0);
+                    result.boundaryIncluded = included;
+                    return result;
+                }
+            }
+        }
+    }
 
     const auto refineAlong = [&](const QPointF& direction) -> std::optional<Root> {
         const ProbeAt probeAt = [&](double offset) -> std::optional<Probe> {
@@ -480,11 +546,11 @@ std::optional<Result> Expression::implicit(const Geometry& curve, const View& vi
             // including where a second root lies on the same normal.
             if (b.mantissa != 0 && finite(a) && a.mantissa != 0
                 && std::signbit(a.mantissa) != std::signbit(b.mantissa)) {
-                accept(bracketedRoot(*low, *center, i, probeAt));
+                accept(bracketedRoot(*low, *center, i, probeAt, polarRegion));
             }
             if (b.mantissa != 0 && finite(c) && c.mantissa != 0
                 && std::signbit(b.mantissa) != std::signbit(c.mantissa)) {
-                accept(bracketedRoot(*center, *high, i, probeAt));
+                accept(bracketedRoot(*center, *high, i, probeAt, polarRegion));
             }
             if (!closest && finite(a) && finite(c) && a.mantissa != 0 && c.mantissa != 0
                 && std::signbit(a.mantissa) == std::signbit(c.mantissa)) {
@@ -504,6 +570,12 @@ std::optional<Result> Expression::implicit(const Geometry& curve, const View& vi
     if (m_boundary)
         result.boundaryIncluded = !hit.excluded;
     setPositionError(result, view, root->uncertainty);
+    if (curve.kind == PlotEquation::Kind::PolarRegion) {
+        auto coordinates = PlotPolar::canonical(result.x, result.y, m_angleUnit);
+        result.radius = std::move(coordinates.radius);
+        if (!coordinates.angle.isNan())
+            result.polarAngle = std::move(coordinates.angle);
+    }
     return result;
 }
 

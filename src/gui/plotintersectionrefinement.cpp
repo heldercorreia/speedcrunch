@@ -634,11 +634,26 @@ std::optional<Location> project(const std::function<Value(const Location&)>& fie
     return std::nullopt;
 }
 
-std::optional<bool> inclusion(const Model& model, const Field& field, qsizetype comparison)
+std::optional<PlotLogic::Truth> membership(const Model& model, const Field& field, qsizetype comparison,
+                                           const HNumber& x, QDeadlineTimer deadline)
 {
+    using Truth = PlotLogic::Truth;
     if (!model.expression.hasBoundary())
-        return true;
-    return model.expression.boundaryAt(field, comparison);
+        return Truth::True;
+    if (model.expression.angularCutComparison(comparison))
+        return model.expression.angularCutAt(x, deadline);
+    if (const auto included = model.expression.boundaryAt(field, comparison))
+        return *included ? Truth::True : Truth::False;
+    return std::nullopt;
+}
+
+bool onAngularCut(const PlotTrace::View& view, const Segment& segment)
+{
+    if (view.scales.y != PlotScale::Linear)
+        return false;
+    const double cut = view.transform().toScreen(QPointF(view.range.xMin, 0)).y();
+    return std::abs(segment.a.y() - cut) <= 1e-6 && std::abs(segment.b.y() - cut) <= 1e-6
+        && view.coordinates(QPointF(qMax(segment.a.x(), segment.b.x()), cut)).x() > 0;
 }
 
 bool inView(const PlotTrace::View& view, const QPointF& point)
@@ -855,10 +870,14 @@ struct Refinement::Probes {
                 [&](int index) { return onSegment(b, geometry.at(index), view, p->coordinates); });
         };
         bool apart = true;
-        const qsizetype comparisons = b.implicit() ? b.curve.equation.comparisons.size() : 1;
+        const qsizetype comparisons = b.implicit() ? b.expression.comparisonCount() : 1;
         for (qsizetype i = 0; i < comparisons; ++i) {
             if (b.implicit() && b.expression.constantComparison(i))
                 continue;
+            if (b.expression.angularCutComparison(i) && std::none_of(nearby.cbegin(), nearby.cend(),
+                [&](int index) { return onAngularCut(view, geometry.at(index)); })) {
+                continue;
+            }
             const auto contact = contactAlong(stops.size(), [&](qsizetype k) {
                 const auto p = point(a, stops.at(k));
                 if (!p)
@@ -1020,10 +1039,14 @@ struct Refinement::Probes {
                     && leavesZeroField(view, b, i, boundary, p);
             });
         };
-        const qsizetype comparisons = b.implicit() ? b.curve.equation.comparisons.size() : 1;
+        const qsizetype comparisons = b.implicit() ? b.expression.comparisonCount() : 1;
         for (qsizetype i = 0; i < comparisons && !deadline.hasExpired(); ++i) {
             if (b.implicit() && b.expression.constantComparison(i))
                 continue;
+            if (b.expression.angularCutComparison(i) && std::none_of(nearby.cbegin(), nearby.cend(),
+                [&](int index) { return onAngularCut(view, geometry.at(index)); })) {
+                continue;
+            }
             const auto valueAt = [&](const std::optional<Evaluated>& p) {
                 if (!p)
                     return undefined;
@@ -1043,7 +1066,7 @@ struct Refinement::Probes {
                 const auto middle = pointAt(0.5);
                 if (middle && nearB(middle->coordinates)) {
                     const auto values = b.implicit() ? field(b, middle->numbers.x, middle->numbers.y) : std::nullopt;
-                    if (!b.implicit() || (values && inclusion(b, *values, i)
+                    if (!b.implicit() || (values && membership(b, *values, i, middle->numbers.x, deadline)
                         && (!region || continuousField(*middle, i)))) {
                         result.overlap = true;
                     }
@@ -1095,11 +1118,13 @@ struct Refinement::Probes {
                     const auto values = field(b, p->numbers.x, p->numbers.y);
                     if (!values)
                         continue;
-                    const auto included = inclusion(b, *values, i);
+                    const auto included = membership(b, *values, i, p->numbers.x, deadline);
                     if (!included || (region && zero(values->at(i)) && !continuousField(*p, i)))
                         continue;
-                    if (region)
-                        other.included = included;
+                    if (region) {
+                        other.included = *included == PlotLogic::Truth::True;
+                        other.undefinedBoundary = *included == PlotLogic::Truth::Undefined;
+                    }
                 } else {
                     if (!point(b, x))
                         continue;
@@ -1621,7 +1646,9 @@ struct Refinement::Probes {
             return std::any_of(run.cbegin(), run.cend(),
                 [&](int index) { return onSegment(b, geometry.at(index), view, p); });
         };
-        const auto add = [&](const HNumber& x, const HNumber& y, const QPointF& error, qsizetype i, qsizetype j) {
+        const auto add = [&](const HNumber& x, const HNumber& ordinate, const QPointF& error, qsizetype i, qsizetype j) {
+            const bool cut = a.expression.angularCutComparison(i) || b.expression.angularCutComparison(j);
+            const HNumber y = cut ? HNumber(0) : ordinate;
             const QPointF coordinates(asDouble(x), asDouble(y));
             if (!inView(view, coordinates) || !onSegment(a, sa, view, coordinates) || !nearB(coordinates))
                 return;
@@ -1629,20 +1656,41 @@ struct Refinement::Probes {
             const auto q = field(b, x, y);
             if (!p || !q)
                 return;
-            const auto includedA = inclusion(a, *p, i);
-            const auto includedB = inclusion(b, *q, j);
+            const auto cutA = cut ? a.expression.angularCutAt(x, deadline) : std::nullopt;
+            const auto cutB = cut ? b.expression.angularCutAt(x, deadline) : std::nullopt;
+            const auto includedA = cutA ? cutA : membership(a, *p, i, x, deadline);
+            const auto includedB = cutB ? cutB : membership(b, *q, j, x, deadline);
             if (!includedA || !includedB)
                 return;
-            QVector<Member> members{{a.curve.id, a.expression.hasBoundary() ? includedA : std::nullopt, {}},
-                                     {b.curve.id, b.expression.hasBoundary() ? includedB : std::nullopt, {}}};
+            if (cutA && cutB) {
+                // Where both boundaries continue along the cut from this
+                // point, it belongs to a shared arc, including at the end.
+                const HNumber step = HMath::scaleByPowerOfTen(x, -18);
+                for (const HNumber& neighbor : {x - step, x + step}) {
+                    if (a.expression.angularCutAt(neighbor, deadline) && b.expression.angularCutAt(neighbor, deadline)) {
+                        result.overlap = true;
+                        return;
+                    }
+                }
+            }
+            const auto member = [](const Model& model, PlotLogic::Truth truth) -> Member {
+                return {model.curve.id, model.expression.hasBoundary() ? std::optional(truth == PlotLogic::Truth::True)
+                                                                       : std::nullopt,
+                        {}, truth == PlotLogic::Truth::Undefined};
+            };
+            QVector<Member> members{member(a, *includedA), member(b, *includedB)};
             result.points.append({coordinates, x, y, error, std::move(members)});
         };
-        for (qsizetype i = 0; i < a.curve.equation.comparisons.size() && !deadline.hasExpired(); ++i) {
-            if (a.expression.constantComparison(i))
+        for (qsizetype i = 0; i < a.expression.comparisonCount() && !deadline.hasExpired(); ++i) {
+            if (a.expression.constantComparison(i) || (a.expression.angularCutComparison(i) && !onAngularCut(view, sa)))
                 continue;
-            for (qsizetype j = 0; j < b.curve.equation.comparisons.size() && !deadline.hasExpired(); ++j) {
+            for (qsizetype j = 0; j < b.expression.comparisonCount() && !deadline.hasExpired(); ++j) {
                 if (b.expression.constantComparison(j))
                     continue;
+                if (b.expression.angularCutComparison(j) && std::none_of(run.cbegin(), run.cend(),
+                    [&](int index) { return onAngularCut(view, geometry.at(index)); })) {
+                    continue;
+                }
                 if (const auto contour = along ? alongContour(view, a, i, sa, b, j) : std::nullopt) {
                     result.overlap |= contour->overlap;
                     for (const auto& meeting : contour->meetings) {

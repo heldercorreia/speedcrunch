@@ -7863,7 +7863,7 @@ int Evaluator::functionAssignmentBody(const Tokens& tokens, QStringList* argumen
     return i + 2;
 }
 
-Quantity Evaluator::evalNoAssign()
+Quantity Evaluator::evalNoAssign(const QHash<QString, Quantity>* localBindings)
 {
     Quantity result;
     m_unresolvedBareUnits.clear();
@@ -8017,14 +8017,15 @@ Quantity Evaluator::evalNoAssign()
     if (!m_valid)
         return CNumber(0);
     m_error.clear();
-    result = exec(m_codes, m_constants, m_identifiers);
+    result = exec(m_codes, m_constants, m_identifiers, nullptr, localBindings);
     return result;
 }
 
 Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                          const QVector<Quantity>& constants,
                          const QStringList& identifiers,
-                         const QHash<QString, Quantity>* parameters)
+                         const QHash<QString, Quantity>* parameters,
+                         const QHash<QString, Quantity>* localBindings)
 {
     struct StackEntry {
         Quantity value;
@@ -8246,7 +8247,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         }
                         const Quantity value = exec(
                             opcodes.sliced(first, count), constants, identifiers,
-                            variable.isEmpty() ? parameters : &bindings);
+                            variable.isEmpty() ? parameters : &bindings, localBindings);
                         const Quantity checked = !m_error.isEmpty() && !value.isNan()
                             ? DMath::nan() : value;
                         m_error = previousError;
@@ -8620,6 +8621,13 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     const auto parameter = parameters->constFind(fname);
                     if (parameter != parameters->constEnd()) {
                         pushStackValue(parameter.value());
+                        break;
+                    }
+                }
+                if (localBindings && opcode.text != QString(MathDsl::VariablePrefix)) {
+                    const auto binding = localBindings->constFind(fname);
+                    if (binding != localBindings->constEnd()) {
+                        pushStackValue(binding.value());
                         break;
                     }
                 }

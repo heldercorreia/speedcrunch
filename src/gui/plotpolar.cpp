@@ -8,8 +8,10 @@
 #include "core/mathdsl.h"
 #include "core/unicodechars.h"
 #include "gui/plotequation.h"
+#include "gui/plotsampler.h"
 
 #include <cmath>
+#include <algorithm>
 #include <limits>
 
 namespace {
@@ -68,7 +70,7 @@ bool hasRelation(const QString& radius, const Evaluator& evaluator)
 {
     const PlotEquation part = PlotEquation::parse(radius, evaluator);
     return part.kind == PlotEquation::Kind::Polar
-        || (part.kind == PlotEquation::Kind::Implicit
+        || (part.implicit()
             && (!part.relations.isEmpty() || part.error == PlotEquation::Error::RelationInExpression));
 }
 
@@ -99,6 +101,106 @@ bool isParameterName(const QString& name)
     return name == parameterName() || name == asciiParameterName();
 }
 
+bool isCoordinateName(const QString& name)
+{
+    return name == radiusName() || isParameterName(name);
+}
+
+Coordinates canonical(const HNumber& x, const HNumber& y, char angleUnit, bool needRadius, bool needAngle,
+                      const HNumber* squaredRadius)
+{
+    Coordinates result{HMath::nan(), HMath::nan()};
+    if (x.isNan() || y.isNan())
+        return result;
+    const bool xZero = x.isZero();
+    const bool yZero = y.isZero();
+    if (needRadius) {
+        if (xZero)
+            result.radius = HMath::abs(y);
+        else if (yZero)
+            result.radius = HMath::abs(x);
+        // HNumber's exponent range includes the squares of all finite
+        // Cartesian coordinates the viewport can pass as doubles.
+        else
+            result.radius = HMath::sqrt(squaredRadius ? *squaredRadius : x * x + y * y);
+    }
+    if (!needAngle || (xZero && yZero))
+        return result;
+
+    // Work in the first octant before reflecting. The ratio never exceeds
+    // one, and axes and diagonals are exact fractions of a full turn.
+    struct Angles {
+        char unit = 0;
+        int digits = 0;
+        HNumber full, half, quarter, eighth, tau;
+    };
+    static thread_local Angles angles;
+    const int digits = HMath::workingDigits();
+    if (angles.unit != angleUnit || angles.digits != digits) {
+        HNumber tau = HMath::pi() * HNumber(2);
+        HNumber turn = angleUnit == AngleMode::Radian ? tau
+            : HNumber(int(PlotParametric::fullTurn(angleUnit).upper));
+        angles = {angleUnit, digits, turn, turn / HNumber(2), turn / HNumber(4), turn / HNumber(8), std::move(tau)};
+    }
+    if (xZero) {
+        result.angle = y.isNegative() ? angles.full - angles.quarter : angles.quarter;
+        return result;
+    }
+    if (yZero) {
+        result.angle = x.isNegative() ? angles.half : HNumber(0);
+        return result;
+    }
+    const HNumber ax = HMath::abs(x);
+    const HNumber ay = HMath::abs(y);
+    HNumber angle;
+    if (ax == ay) {
+        angle = angles.eighth;
+    } else {
+        const bool steep = ay > ax;
+        angle = HMath::arctan(steep ? ax / ay : ay / ax);
+        if (angleUnit != AngleMode::Radian)
+            angle = angle * angles.full / angles.tau;
+        if (steep)
+            angle = angles.quarter - angle;
+    }
+    if (x.isNegative())
+        angle = angles.half - angle;
+    if (y.isNegative()) {
+        angle = angles.full - angle;
+        // A negative ordinate arbitrarily close to the cut still has an
+        // angle below the full turn, even if subtraction rounded to it.
+        if ((angles.full - angle).isZero())
+            angle = angles.full - HMath::scaleByPowerOfTen(angles.full, qMin(-1, 9 - digits));
+    }
+    result.angle = std::move(angle);
+    return result;
+}
+
+PlotParametric::Domain viewTurns(const QRectF& rect)
+{
+    if (rect.contains(QPointF(0, 0)))
+        return {0, 1};
+    const double full = PlotParametric::fullTurn(AngleMode::Radian).upper;
+    std::array<double, 4> corners;
+    size_t i = 0;
+    for (const QPointF& point : {rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()}) {
+        const double turn = std::atan2(point.y(), point.x()) / full;
+        corners[i++] = turn < 0 ? 1 + turn : turn;
+    }
+    std::sort(corners.begin(), corners.end());
+    // Drop the largest gap between rays. It is the only one that faces
+    // away from the rectangle.
+    PlotParametric::Domain domain{corners.front(), corners.back()};
+    double gap = 1 - domain.last() + domain.first();
+    for (size_t j = 1; j < corners.size(); ++j) {
+        if (corners[j] - corners[j - 1] > gap) {
+            gap = corners[j] - corners[j - 1];
+            domain = {corners[j], corners[j - 1] + 1};
+        }
+    }
+    return domain;
+}
+
 bool startsCurve(QStringView source)
 {
     const qsizetype start = firstNonSpace(source);
@@ -110,7 +212,7 @@ bool startsCurve(QStringView source)
     return equals < source.size() && source.at(equals) == MathDsl::Equals;
 }
 
-std::optional<PlotParametric> parse(const QString& source, const Evaluator& evaluator)
+std::optional<PlotParametric> parse(const QString& source, const Evaluator& evaluator, bool compound)
 {
     if (!startsCurve(source))
         return std::nullopt;
@@ -118,6 +220,8 @@ std::optional<PlotParametric> parse(const QString& source, const Evaluator& eval
     curve.form = PlotParametric::Form::Polar;
     const QString rest = source.mid(source.indexOf(MathDsl::Equals) + 1);
     const qsizetype separator = domainSeparator(rest, evaluator);
+    if (compound && separator < 0)
+        return std::nullopt;
     curve.radius = (separator < 0 ? rest : rest.left(separator)).trimmed();
     if (curve.radius.isEmpty())
         return failed(CurveError::MissingRadius);
@@ -214,7 +318,7 @@ QPointF pointAt(double radius, double angle, char angleUnit)
     return point(radius, cosine, sine);
 }
 
-std::optional<EditorUtils::TextEdit> parameterNameEdit(const QString& text, int position)
+std::optional<EditorUtils::TextEdit> parameterNameEdit(const QString& text, int position, bool polarRegion)
 {
     if (position < 0 || position > text.size())
         return std::nullopt;
@@ -233,7 +337,7 @@ std::optional<EditorUtils::TextEdit> parameterNameEdit(const QString& text, int 
         || EditorUtils::isInsideCommentFromQuestionMark(text, start)) {
         return std::nullopt;
     }
-    if (!startsCurve(QStringView(text).left(start)))
+    if (!polarRegion && !startsCurve(QStringView(text).left(start)))
         return std::nullopt;
     return EditorUtils::TextEdit{start, position, parameterName()};
 }

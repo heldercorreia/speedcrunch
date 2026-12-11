@@ -77,7 +77,7 @@ public:
     // constant or not. For each comparison, sameCurves gives the first
     // equation with the same curve, or the comparison itself.
     void start(const Viewport& view, double cellPx, const PlotLogic& logic, const QVector<bool>& constant = {},
-               const QVector<int>& sameCurves = {});
+               const QVector<int>& sameCurves = {}, std::optional<bool> polarLinearAxes = std::nullopt);
     // Lowers the number of evaluations the current pass can make.
     void setEvaluationLimit(qsizetype limit);
     bool atEnd() const { return m_phase == Phase::Done; }
@@ -102,6 +102,7 @@ public:
     QVector<QPolygonF> takePolygons();
 
 private:
+    std::optional<bool> m_polarLinearAxes;
     enum class Phase { Curve, Region, Classify, Crossings, Done };
     // How a part of the curve of an equation shows.
     enum class Style { None, Solid, Dashed };

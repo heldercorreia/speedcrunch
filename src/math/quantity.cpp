@@ -1677,6 +1677,12 @@ CNumber Quantity::numericValue() const
     return m_numericValue;
 }
 
+const HNumber* Quantity::unitlessReal() const
+{
+    return !isCollection() && !isSymbolic() && !hasUnit() && m_dimension.isEmpty()
+        && m_numericValue.isReal() && !m_numericValue.real.isNan() ? &m_numericValue.real : nullptr;
+}
+
 void Quantity::setNumericValue(const CNumber& value)
 {
     m_numericValue = value;
@@ -1816,7 +1822,7 @@ bool Quantity::hasDimension() const
  */
 bool Quantity::isDimensionless() const
 {
-    if (isCollection())
+    if (m_dimension.isEmpty() || isCollection())
         return true;
     Quantity temp(*this);
     temp.cleanDimension();

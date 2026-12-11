@@ -40,11 +40,13 @@ QPointF between(const QPointF& a, const QPointF& b, double t)
 }
 
 void PlotLogicSampler::start(const Viewport& view, double cellPx, const PlotLogic& logic,
-                             const QVector<bool>& constant, const QVector<int>& sameCurves)
+                             const QVector<bool>& constant, const QVector<int>& sameCurves,
+                             std::optional<bool> polarLinearAxes)
 {
     m_view = view;
     m_cellPx = cellPx;
     m_logic = logic;
+    m_polarLinearAxes = polarLinearAxes;
     const qsizetype count = logic.relations.size();
     m_constant = constant;
     m_constant.resize(count, false);
@@ -144,6 +146,8 @@ void PlotLogicSampler::startNextCurve()
             margin = margin.expandedTo(trace.cell);
     }
     m_sampler.startLogic(m_view, m_cellPx, m_logic, m_constant, areas, margin, pastEdges);
+    if (m_polarLinearAxes)
+        m_sampler.setPolarAngles(*m_polarLinearAxes);
     m_phase = Phase::Region;
 }
 

@@ -452,9 +452,12 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::comparisonEdge(Point a, Point b
             const double separation = qAbs(estimate.root - other.root);
             // Similar fields can use one linear approximation even when
             // their roots are very close. Different curvature can reverse
-            // their order, so resolve those crossings before clipping.
+            // their order. For an angular band, the same curvature can
+            // shift both rays by more than the width of the band.
+            const double angularBend = qMax(qAbs(estimate.midpoint - 0.5), qAbs(other.midpoint - 0.5));
             refine |= separation < 0.25 && (closedInside
-                                            || qAbs(estimate.midpoint - other.midpoint) > separation / 8 + roundoff);
+                || qAbs(estimate.midpoint - other.midpoint) > separation / 8 + roundoff
+                || (m_polarAngles && separation < 1.0 / 64 && angularBend > separation / 8 + roundoff));
         }
         estimates.append(estimate);
     }

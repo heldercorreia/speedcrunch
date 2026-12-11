@@ -178,7 +178,9 @@ public:
     QString interpretedExpression() const;
     QString interpretedExpressionWithInfinityBounds() const;
     Quantity eval();
-    Quantity evalNoAssign();
+    // Local bindings apply to bare references in this expression. Explicit
+    // @ references still use the evaluator's symbol context.
+    Quantity evalNoAssign(const QHash<QString, Quantity>* localBindings = nullptr);
     Quantity evalUpdateAns();
     QString expression() const;
     bool hasImplicitMultiplication() const;
@@ -301,7 +303,8 @@ private:
     Quantity exec(const QVector<Opcode>& opcodes,
                   const QVector<Quantity>& constants,
                   const QStringList& identifiers,
-                  const QHash<QString, Quantity>* parameters = nullptr);
+                  const QHash<QString, Quantity>* parameters = nullptr,
+                  const QHash<QString, Quantity>* localBindings = nullptr);
     QString buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity = nullptr) const;
     Quantity execUserFunction(const UserFunction* function,
                               QVector<Quantity>& arguments);

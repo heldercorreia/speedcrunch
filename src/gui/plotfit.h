@@ -32,7 +32,7 @@ public:
             const QStringList& functions, qsizetype rowCount);
     ~PlotFit();
 
-    void startRow(const QString& text);
+    void startRow(const QString& text, bool legacyPolarGlobals = false);
     // At most one sample is requested. Returns false when the row is done.
     bool step(const Cache& cache);
     std::optional<PlotRange> fittedView() const;

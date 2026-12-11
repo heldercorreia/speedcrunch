@@ -152,6 +152,10 @@ private:
         quint64 traceRevision = 0;
         PlotEquation::Kind traceKind = PlotEquation::Kind::Function;
         QVector<double> traceParameters;
+        // Revisiting the saved text with Undo restores its variable bindings.
+        QString restoredText;
+        bool restoredPolarRegion = false;
+        bool usesLegacyBindings(const QString& text) const { return !restoredPolarRegion && text == restoredText; }
     };
 
     void addExpression(bool focus, const QString& text = {}, bool enabled = true);
@@ -173,6 +177,7 @@ private:
     // Whether the text is a polar curve, or, before position, starts with
     // r =.
     bool isPolar(const QString& text, int position = -1) const;
+    PlotEquation parseRow(const Row& row) const;
     // Whether the row has anything to draw.
     static bool drawsSomething(const Row& row);
     void configureRow(Row& row);
@@ -206,6 +211,8 @@ private:
     // The point of a parametric curve at t, transformed, with NaN in a
     // coordinate the axes cannot show.
     std::optional<QPointF> parametricSampleAt(double t);
+    std::optional<QPointF> radialSampleAt(double turn, HNumber* precise = nullptr);
+    bool advanceRadialRegion(Row& row);
     QString parametricError(const PlotParametric& curve) const;
     QString domainError(const PlotParametric::DomainResult& domain, bool polar) const;
     void finishParametricSampling(Row& row);
@@ -332,7 +339,8 @@ private:
     QSizeF m_samplingSize;
     PlotSampler m_sampler;
     ImplicitPlotSampler m_implicitSampler;
-    // The row being sampled is an equation in x and y.
+    PlotEquation::Kind m_sampleKind = PlotEquation::Kind::Function;
+    // The row being sampled is a condition in Cartesian or polar coordinates.
     bool m_implicitRow = false;
     // Rows are being restored, so changes are not saved.
     bool m_restoring = false;
@@ -348,6 +356,11 @@ private:
     // takes the same passes.
     bool m_parametricRow = false;
     bool m_polarRow = false;
+    bool m_radialRow = false;
+    bool m_radialFullTurn = false;
+    std::optional<QPointF> m_radialEndpoint;
+    std::optional<ImplicitResult> m_radialResult;
+    qsizetype m_radialAttempts = 0;
     // The curve being sampled had no lines for this view when its pass
     // started, so it shows the lines of the pass so far, every so often.
     bool m_curveProgress = false;

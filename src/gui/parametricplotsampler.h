@@ -86,6 +86,7 @@ public:
         // The line is missing because the pass could not follow the curve
         // between the two samples, within its limits or the view.
         bool unresolved = false;
+        bool clipped = false;
     };
 
     // Lines closer than this many pixels to the curve look the same as the
@@ -104,6 +105,12 @@ public:
         // Intervals of t this short or shorter are not split, as if no
         // double lay between their ends.
         double minInterval = 0;
+        // A radial envelope bounds fill along each ray. Check interpolation
+        // at the actual parameter and keep the whole outline, including
+        // points outside the view whose rays can still cross it.
+        bool radialEnvelope = false;
+        // A circle enclosing the whole view, used to cap far-away rays.
+        double radialClip = 0;
     };
 
     void start(const Viewport& view, const Domain& domain);
@@ -170,6 +177,7 @@ private:
         // So far from the view that the pixel had to move closer, so it
         // cannot stand for the point in a test.
         bool far = false;
+        double radius = 0;
         Gap gap;
         // The node with the next value of t, or -1 for the last one.
         qsizetype next = -1;

@@ -15,7 +15,7 @@ struct Model {
     PlotParametric::Domain domain;
     std::array<HNumber, 2> bounds;
 
-    bool implicit() const { return curve.equation.kind == PlotEquation::Kind::Implicit; }
+    bool implicit() const { return curve.equation.implicit(); }
     HNumber parameter(double value) const;
 };
 

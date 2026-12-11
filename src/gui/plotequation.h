@@ -49,7 +49,7 @@ class Evaluator;
 // a polar curve (see PlotPolar), also where the radius does not use θ, as in
 // r = 2, a circle.
 struct PlotEquation {
-    enum class Kind { Function, Implicit, Parametric, Polar };
+    enum class Kind { Function, Implicit, Parametric, Polar, PolarRegion };
     enum class Relation { Equal, Less, LessOrEqual, Greater, GreaterOrEqual };
     // ChainedEquation is an = with another relation, as in x = y = 1.
     // MissingCondition is and, or, xor or not without a condition where it
@@ -67,7 +67,8 @@ struct PlotEquation {
         NotACondition,
         MissingOperator,
         RelationInExpression,
-        UnmatchedParenthesis
+        UnmatchedParenthesis,
+        MixedCoordinates
     };
     // A relation between two operands, given by their indices.
     struct Comparison {
@@ -105,6 +106,9 @@ struct PlotEquation {
     bool hasLogic() const { return !logic.isEmpty(); }
     // A parametric or a polar curve, sampled over its parameter.
     bool curve() const { return kind == Kind::Parametric || kind == Kind::Polar; }
+    static bool implicit(Kind kind) { return kind == Kind::Implicit || kind == Kind::PolarRegion; }
+    bool implicit() const { return implicit(kind); }
+    bool polarRegion() const { return kind == Kind::PolarRegion; }
     bool inequality() const { return relation != Relation::Equal; }
     bool chain() const { return relations.size() > 1; }
     bool strict() const { return strict(relation); }
@@ -125,7 +129,9 @@ struct PlotEquation {
     // parentheses around conditions, or reads a parametric or polar curve. A
     // comment after the comment sign does not count. The evaluator finds the
     // names in each side.
-    static PlotEquation parse(const QString& text, const Evaluator& evaluator);
+    // Older saved predicates keep their Cartesian bindings, including
+    // when a referenced global variable is currently missing.
+    static PlotEquation parse(const QString& text, const Evaluator& evaluator, bool legacyPolarGlobals = false);
     // Whether evaluation failed for a reason independent of x and y.
     static bool invalidEvaluation(const Evaluator& evaluator, const QString& error);
     // The expression that gives F from the two sides, each one already in

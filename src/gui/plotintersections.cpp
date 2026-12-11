@@ -42,7 +42,7 @@ bool sampledAsFunction(const Curve& curve)
 
 bool sampledAsImplicit(const Curve& curve)
 {
-    return curve.equation.kind == PlotEquation::Kind::Implicit;
+    return curve.equation.implicit();
 }
 
 } // namespace

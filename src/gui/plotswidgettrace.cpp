@@ -98,7 +98,7 @@ void PlotsWidget::syncTrace()
 
     const PlotTrace::View view = traceView();
     const PlotTrace::Geometry geometry = traceGeometry(*row);
-    const auto hit = row->traceKind == PlotEquation::Kind::Implicit
+    const auto hit = PlotEquation::implicit(row->traceKind)
         ? PlotTrace::nearest(geometry, view, view.screen(previous->coordinates), PlotTrace::hitRadius)
         : PlotTrace::atParameter(geometry, view, previous->parameter.value_or(previous->coordinates.x()));
     if (hit)
@@ -253,7 +253,7 @@ void PlotsWidget::stepTrace(int pixels)
     const QDeadlineTimer deadline(PlotTrace::updateTimeMs);
     std::optional<PlotTrace::Hit> from = m_tracePosition->hit;
     if (m_tracePosition->revision != row->traceRevision) {
-        from = row->traceKind == PlotEquation::Kind::Implicit
+        from = PlotEquation::implicit(row->traceKind)
             ? PlotTrace::nearest(geometry, view, view.screen(m_tracePosition->coordinates), PlotTrace::hitRadius)
             : PlotTrace::atParameter(geometry, view, m_tracePosition->parameter.value_or(m_tracePosition->coordinates.x()));
     }

@@ -4,7 +4,9 @@
 #include "gui/plotchain.h"
 
 #include "core/evaluator.h"
+#include "core/settings.h"
 #include "gui/plotequation.h"
+#include "gui/plotpolar.h"
 #include "gui/plotsampler.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
@@ -12,6 +14,7 @@
 #include <QByteArray>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <limits>
 
@@ -44,8 +47,10 @@ bool fixedOperand(const QString& operand, const Evaluator& evaluator)
         return false;
     const Tokens tokens = evaluator.scan(operand);
     return std::none_of(tokens.cbegin(), tokens.cend(), [&](const Token& token) {
-        return token.isIdentifier()
-            && (token.text() == xName() || token.text() == yName() || evaluator.hasUserFunction(token.text()));
+        if (!token.isIdentifier())
+            return false;
+        const QString name = token.text();
+        return evaluator.hasUserFunction(name) || name == xName() || name == yName();
     });
 }
 
@@ -65,16 +70,61 @@ PlotChain::PlotChain(const QStringList& allowedFunctions)
 
 PlotChain::~PlotChain() = default;
 
-void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator)
+void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator, char angleUnit)
 {
+    m_polarRegion = equation.polarRegion();
+    m_angleUnit = angleUnit;
+    m_usesRadius = false;
+    m_usesAngle = false;
+    m_bindings = 0;
+    m_radialBound = -1;
+    m_context.reset();
+    m_xValues.clear();
+    m_yValues.clear();
+    m_polarOperands.clear();
     m_operands.clear();
     m_comparisons.clear();
     m_constant.clear();
     for (const QString& operand : equation.operands)
         m_operands.append(evaluator.autoFix(operand, Evaluator::ImplicitFunctionArgument::Disabled));
     QVector<bool> fixed;
-    for (const QString& operand : std::as_const(m_operands))
-        fixed.append(fixedOperand(operand, evaluator));
+    QHash<QString, qsizetype> reusable;
+    for (const QString& operand : std::as_const(m_operands)) {
+        if (!m_polarRegion) {
+            fixed.append(fixedOperand(operand, evaluator));
+            continue;
+        }
+        const auto coordinateOf = [](const Token& token) -> unsigned {
+            if (!token.isIdentifier() && !token.isBareUnitIdentifier())
+                return 0;
+            const QString name = token.text();
+            if (name == PlotPolar::radiusName())
+                return Radius;
+            if (name == PlotPolar::parameterName())
+                return Theta;
+            return name == PlotPolar::asciiParameterName() ? AsciiTheta : 0u;
+        };
+        Operand plan;
+        const Tokens tokens = evaluator.scan(operand);
+        for (const Token& token : tokens)
+            plan.coordinates |= coordinateOf(token);
+        if (tokens.valid() && tokens.size() == 1)
+            plan.direct = coordinateOf(tokens.first());
+        const bool random = Evaluator::expressionUsesRandomFunction(operand, &evaluator);
+        plan.repeatable = !random;
+        plan.fixed = tokens.valid() && !plan.coordinates && !random;
+        if (!random) {
+            plan.duplicate = reusable.value(operand, -1);
+            if (plan.duplicate < 0)
+                reusable.insert(operand, m_polarOperands.size());
+        }
+        if (!plan.direct)
+            m_bindings |= plan.coordinates;
+        m_usesRadius |= plan.coordinates & Radius;
+        m_usesAngle |= plan.coordinates & (Theta | AsciiTheta);
+        fixed.append(plan.fixed);
+        m_polarOperands.append(std::move(plan));
+    }
     for (const PlotEquation::Comparison& comparison : equation.comparisons) {
         const PlotEquation::Relation relation = comparison.relation;
         const int first = comparison.left;
@@ -88,6 +138,14 @@ void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator)
         const bool same = m_operands.at(first) == m_operands.at(second)
             && !Evaluator::expressionUsesRandomFunction(m_operands.at(first), &evaluator);
         m_constant.append((fixed.at(first) && fixed.at(second)) || same);
+    }
+    if (m_polarRegion && equation.inequality() && !equation.hasLogic() && m_comparisons.size() == 1) {
+        const Comparison& comparison = m_comparisons.constFirst();
+        const Operand& upper = m_polarOperands.at(comparison.upper);
+        if (m_polarOperands.at(comparison.lower).direct == Radius
+            && !(upper.coordinates & Radius) && upper.repeatable) {
+            m_radialBound = comparison.upper;
+        }
     }
     // Equations with the same two sides, in either order, have one curve.
     m_sameCurves.clear();
@@ -132,12 +190,25 @@ QVector<bool> PlotChain::constant() const
 
 std::optional<PlotChain::Sample> PlotChain::evaluate(double x, double y, QDeadlineTimer deadline, bool withSizes)
 {
+    if (m_polarRegion) {
+        updateContext();
+        const AxisValue xValue = axisValue(x, m_xValues);
+        const AxisValue yValue = axisValue(y, m_yValues);
+        const HNumber squared = m_usesRadius ? xValue.square + yValue.square : HNumber();
+        const auto point = PlotPolar::canonical(xValue.coordinate, yValue.coordinate, m_angleUnit, m_usesRadius,
+                                                m_usesAngle, &squared);
+        return evaluatePolar(point, deadline, withSizes);
+    }
     return evaluate(coordinate(x), coordinate(y), deadline, withSizes);
 }
 
 std::optional<PlotChain::Sample> PlotChain::evaluate(const HNumber& x, const HNumber& y, QDeadlineTimer deadline,
                                                      bool withSizes)
 {
+    if (m_polarRegion) {
+        updateContext();
+        return evaluatePolar(PlotPolar::canonical(x, y, m_angleUnit, m_usesRadius, m_usesAngle), deadline, withSizes);
+    }
     const Quantity xValue(x);
     const Quantity yValue(y);
     QVector<Quantity> values;
@@ -164,6 +235,121 @@ std::optional<PlotChain::Sample> PlotChain::evaluate(const HNumber& x, const HNu
         }
     }
     return Sample{this->values(values), withSizes ? sizes(values) : QVector<double>(), error, invalidExpression};
+}
+
+void PlotChain::updateContext()
+{
+    const Settings& settings = *Settings::instance();
+    const Context current{HMath::workingDigits(), settings.angleUnit, settings.imaginaryUnit, settings.complexNumbers,
+                          settings.radixCharacter(), settings.resultRoundingMode, settings.resultUnits};
+    if (m_context && *m_context == current)
+        return;
+    m_context = current;
+    for (Operand& operand : m_polarOperands)
+        operand.value.reset();
+    m_xValues.clear();
+    m_yValues.clear();
+}
+
+PlotChain::AxisValue PlotChain::axisValue(double value, QHash<double, AxisValue>& cache)
+{
+    if (!std::isfinite(value))
+        return {HMath::nan(), HMath::nan()};
+    const auto found = cache.constFind(value);
+    if (found != cache.constEnd())
+        return *found;
+    HNumber number = coordinate(value);
+    const HNumber square = m_usesRadius ? number * number : HNumber();
+    AxisValue result{std::move(number), square};
+    // The grid reuses abscissae and ordinates, even where points are new.
+    // Keep a small cache per axis. The first entries are the common grid.
+    if (cache.size() < 1024)
+        cache.insert(value, result);
+    return result;
+}
+
+std::optional<double> PlotChain::radialBoundAt(double turn, QDeadlineTimer deadline, HNumber* precise)
+{
+    updateContext();
+    Operand& bound = m_polarOperands[m_radialBound];
+    const auto toRadius = [precise](const Quantity& value) {
+        const double radius = PlotSampler::valueOf(value);
+        if (precise && std::isfinite(radius))
+            *precise = value.numericValue().real;
+        return radius;
+    };
+    if (bound.value)
+        return toRadius(*bound.value);
+    QHash<QString, Quantity> local;
+    if (bound.coordinates) {
+        // The evaluator and the direction use the same binary fraction of a
+        // full turn. Keep more decimal digits than the plot's working precision.
+        char text[64];
+        *std::to_chars(text, text + sizeof text - 1, turn, std::chars_format::general, 36).ptr = '\0';
+        const HNumber full = m_angleUnit == AngleMode::Radian ? HMath::pi() * HNumber(2)
+            : HNumber(int(PlotParametric::fullTurn(m_angleUnit).upper));
+        const Quantity angle(HNumber(text) * full);
+        if (bound.direct)
+            return toRadius(angle);
+        if (bound.coordinates & Theta)
+            local.insert(PlotPolar::parameterName(), angle);
+        if (bound.coordinates & AsciiTheta)
+            local.insert(PlotPolar::asciiParameterName(), angle);
+    }
+    Evaluator& evaluator = *m_evaluators[size_t(m_radialBound)];
+    evaluator.setTimeLimit(deadline);
+    const Quantity value = evaluator.evalNoAssign(local.isEmpty() ? nullptr : &local);
+    if (evaluator.stoppedForTimeLimit() || !evaluator.error().isEmpty())
+        return std::nullopt;
+    if (bound.fixed)
+        bound.value = value;
+    return toRadius(value);
+}
+
+std::optional<PlotChain::Sample> PlotChain::evaluatePolar(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
+                                                          bool withSizes)
+{
+    const Quantity radius(point.radius);
+    const Quantity angle(point.angle);
+    QHash<QString, Quantity> local;
+    if (m_bindings & Radius)
+        local.insert(PlotPolar::radiusName(), radius);
+    if (m_bindings & Theta)
+        local.insert(PlotPolar::parameterName(), angle);
+    if (m_bindings & AsciiTheta)
+        local.insert(PlotPolar::asciiParameterName(), angle);
+    QVector<Quantity> operands;
+    operands.reserve(m_polarOperands.size());
+    QString error;
+    bool invalid = false;
+    for (qsizetype k = 0; k < m_polarOperands.size(); ++k) {
+        Operand& plan = m_polarOperands[k];
+        if (plan.duplicate >= 0) {
+            const Quantity value = operands.at(plan.duplicate);
+            operands.append(value);
+        } else if (plan.direct) {
+            operands.append(plan.direct == Radius ? radius : angle);
+        } else if (plan.value) {
+            operands.append(*plan.value);
+        } else {
+            Evaluator& evaluator = *m_evaluators[size_t(k)];
+            evaluator.setTimeLimit(deadline);
+            Quantity value = evaluator.evalNoAssign(local.isEmpty() ? nullptr : &local);
+            if (evaluator.stoppedForTimeLimit())
+                return std::nullopt;
+            if (evaluator.error().isEmpty()) {
+                if (plan.fixed)
+                    plan.value = value;
+                operands.append(std::move(value));
+            } else {
+                if (error.isEmpty())
+                    error = evaluator.error();
+                invalid |= PlotEquation::invalidEvaluation(evaluator, evaluator.error());
+                operands.append(DMath::nan());
+            }
+        }
+    }
+    return Sample{values(operands), withSizes ? sizes(operands) : QVector<double>(), error, invalid};
 }
 
 QVector<double> PlotChain::sizes(const QVector<Quantity>& operands) const
@@ -202,7 +388,17 @@ QVector<ImplicitPlotSampler::WideValue> PlotChain::values(const QVector<Quantity
             result.append(none);
             continue;
         }
-        const Quantity difference = operands.at(comparison.lower) - operands.at(comparison.upper);
+        const Quantity& lower = operands.at(comparison.lower);
+        const Quantity& upper = operands.at(comparison.upper);
+        if (m_polarRegion) {
+            const auto* a = lower.unitlessReal();
+            const auto* b = upper.unitlessReal();
+            if (a && b) {
+                result.append(ImplicitPlotSampler::wideValueOf(*a - *b));
+                continue;
+            }
+        }
+        const Quantity difference = lower - upper;
         result.append(plainNumber(difference) ? ImplicitPlotSampler::wideValueOf(difference.numericValue().real) : none);
     }
     return result;

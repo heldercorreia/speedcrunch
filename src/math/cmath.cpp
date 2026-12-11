@@ -611,6 +611,8 @@ QString CMath::format(const CNumber& cn, CNumber::Format format, bool* rounded)
  */
 CNumber CMath::abs(const CNumber& n)
 {
+    if (n.imag.isZero())
+        return HMath::sqrt(n.real * n.real);
     return HMath::sqrt(n.real * n.real + n.imag * n.imag);
 }
 
@@ -731,11 +733,21 @@ CNumber CMath::log(const CNumber& base, const CNumber& x)
     return CMath::ln(x) / CMath::ln(base);
 }
 
+static bool hasSafeRealPhase(const CNumber& x)
+{
+    // Both real trig functions are bounded by one. Stay away from the
+    // argument reduction limit where either can return a precision error.
+    return x.imag.isZero() && (x.real.isZero()
+        || (!x.real.isNan() && x.real.decimalExponent() <= HMath::workingDigits() - 3));
+}
+
 /**
  * Returns the complex sine of x. Note that x must be in radians.
  */
 CNumber CMath::sin(const CNumber& x)
 {
+    if (hasSafeRealPhase(x))
+        return HMath::sin(x.real);
     // cf. https://en.wikipedia.org/wiki/Sine#Sine_with_a_complex_argument.
     return CNumber(HMath::sin(x.real) * HMath::cosh(x.imag), HMath::cos(x.real) * HMath::sinh(x.imag));
 }
@@ -745,6 +757,8 @@ CNumber CMath::sin(const CNumber& x)
  */
 CNumber CMath::cos(const CNumber& x)
 {
+    if (hasSafeRealPhase(x))
+        return HMath::cos(x.real);
     // Expanded using Wolfram Mathematica 9.0.
     return CNumber(HMath::cos(x.real) * HMath::cosh(x.imag), -HMath::sin(x.real) * HMath::sinh(x.imag));
 }

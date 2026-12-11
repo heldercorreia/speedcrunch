@@ -152,7 +152,11 @@ void PlotParametric::parseDomain(const QString& text, const Evaluator& evaluator
 {
     using Relation = PlotEquation::Relation;
     const PlotEquation chain = PlotEquation::parse(text, evaluator);
-    if (chain.kind != PlotEquation::Kind::Implicit || chain.error != PlotEquation::Error::None || chain.hasLogic()
+    // The usual curve checks below diagnose a coordinate in an interval
+    // bound. Only the syntax of the comparisons matters here.
+    const bool syntaxError = chain.error != PlotEquation::Error::None
+        && chain.error != PlotEquation::Error::MixedCoordinates;
+    if (!chain.implicit() || syntaxError || chain.hasLogic()
         || chain.relations.size() != 2 || chain.operands.size() != 3
         || chain.relations.contains(Relation::Equal) || !isParameter(chain.operands.at(1), curve, evaluator)) {
         curve.error = Error::DomainFormat;
@@ -261,7 +265,7 @@ std::optional<PlotParametric> PlotParametric::parse(const QString& source, const
     // PlotEquation finds relations in the coordinates as in any expression.
     for (const QString* coordinate : {&curve.x, &curve.y}) {
         const PlotEquation part = PlotEquation::parse(*coordinate, evaluator);
-        if (part.kind == PlotEquation::Kind::Implicit && !part.relations.isEmpty())
+        if (part.implicit() && !part.relations.isEmpty())
             return failed(Error::RelationInPair);
     }
     if (!rest.isEmpty()) {

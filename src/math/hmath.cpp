@@ -1404,6 +1404,11 @@ int HMath::maxDecimalExponent()
     return float_getrange();
 }
 
+int HMath::workingDigits()
+{
+    return workingPrecision;
+}
+
 HNumber HMath::scaleByPowerOfTen(const HNumber& n, int exponent)
 {
     if (exponent == 0 || n.isZero() || n.isNan())

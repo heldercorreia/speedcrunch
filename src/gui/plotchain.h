@@ -4,8 +4,10 @@
 #ifndef GUI_PLOTCHAIN_H
 #define GUI_PLOTCHAIN_H
 
+#include "core/anglemode.h"
 #include "gui/implicitplotsampler.h"
-#include "math/hmath.h"
+#include "gui/plotpolar.h"
+#include "math/quantity.h"
 
 #include <QDeadlineTimer>
 #include <QString>
@@ -14,6 +16,7 @@
 
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 class Evaluator;
@@ -72,7 +75,7 @@ public:
     // Takes the operands and relations of the equation, each operand fixed
     // as by the evaluator, and gives each one an evaluator with the symbols
     // of that evaluator, which should already have x and y.
-    void setUp(const PlotEquation& equation, Evaluator& evaluator);
+    void setUp(const PlotEquation& equation, Evaluator& evaluator, char angleUnit = AngleMode::Radian);
     const QVector<Comparison>& comparisons() const { return m_comparisons; }
     // Whether each comparison is strict, for ImplicitPlotSampler::startChain.
     QVector<bool> strict() const;
@@ -87,6 +90,12 @@ public:
     // one, and for every inequality.
     const QVector<int>& sameCurves() const { return m_sameCurves; }
     qsizetype operandCount() const { return m_operands.size(); }
+    bool usesPolarRadius() const { return m_usesRadius; }
+    bool usesPolarAngle() const { return m_usesAngle; }
+    // For r < f(θ) and r <= f(θ), including a constant bound, the upper
+    // operand supplies the extent along a ray.
+    bool hasRadialBound() const { return m_radialBound >= 0; }
+    std::optional<double> radialBoundAt(double turn, QDeadlineTimer deadline, HNumber* precise = nullptr);
     // Evaluates each operand once at (x, y), in the working precision of the
     // caller, with the sizes of the operands if asked for. Returns nothing
     // if an evaluator stopped at the deadline.
@@ -99,12 +108,41 @@ public:
     QVector<double> sizes(const QVector<Quantity>& operands) const;
 
 private:
+    friend class TestPolarPlot;
+    enum Coordinate : unsigned { Radius = 1, Theta = 2, AsciiTheta = 4 };
+    struct Operand {
+        unsigned coordinates = 0;
+        unsigned direct = 0;
+        qsizetype duplicate = -1;
+        bool fixed = false;
+        bool repeatable = true;
+        std::optional<Quantity> value;
+    };
+    struct AxisValue {
+        HNumber coordinate;
+        HNumber square;
+    };
+    using Context = std::tuple<int, char, char, bool, char, char, char>;
+    void updateContext();
+    AxisValue axisValue(double coordinate, QHash<double, AxisValue>& cache);
+    std::optional<Sample> evaluatePolar(const PlotPolar::Coordinates& point, QDeadlineTimer deadline, bool withSizes);
+
     QStringList m_allowedFunctions;
     QStringList m_operands;
     QVector<Comparison> m_comparisons;
     QVector<bool> m_constant;
     QVector<int> m_sameCurves;
     std::vector<std::unique_ptr<Evaluator>> m_evaluators;
+    QVector<Operand> m_polarOperands;
+    QHash<double, AxisValue> m_xValues;
+    QHash<double, AxisValue> m_yValues;
+    std::optional<Context> m_context;
+    unsigned m_bindings = 0;
+    qsizetype m_radialBound = -1;
+    char m_angleUnit = AngleMode::Radian;
+    bool m_polarRegion = false;
+    bool m_usesRadius = false;
+    bool m_usesAngle = false;
 };
 
 #endif

@@ -8,6 +8,7 @@
 #include "gui/plotparametric.h"
 
 #include <QPointF>
+#include <QRectF>
 #include <QString>
 
 #include <optional>
@@ -46,12 +47,28 @@ const QString& parameterName();
 // theta, which means θ.
 const QString& asciiParameterName();
 bool isParameterName(const QString& name);
+bool isCoordinateName(const QString& name);
+
+struct Coordinates {
+    HNumber radius;
+    // At the origin the angle is undefined.
+    HNumber angle;
+};
+
+// Canonical coordinates of a region sample, in the caller's working
+// precision. Either coordinate can be skipped if the predicate needs
+// only the other one.
+Coordinates canonical(const HNumber& x, const HNumber& y, char angleUnit,
+                      bool needRadius = true, bool needAngle = true, const HNumber* squaredRadius = nullptr);
+// The smallest continuous interval of turns covering the directions from
+// the origin to a rectangle. It can extend past one turn.
+PlotParametric::Domain viewTurns(const QRectF& rect);
 
 // Whether the text starts with r alone and = after it, as a polar curve does.
 bool startsCurve(QStringView source);
 // Reads text without its comment. Returns nothing for text that is not a
 // polar curve.
-std::optional<PlotParametric> parse(const QString& source, const Evaluator& evaluator);
+std::optional<PlotParametric> parse(const QString& source, const Evaluator& evaluator, bool compound = false);
 
 // The cosine and the sine of an angle in the angle unit. Whole quarter turns
 // in degrees, gradians and turns give exact values.
@@ -66,7 +83,7 @@ QPointF pointAt(double radius, double angle, char angleUnit);
 // The edit that turns the name theta just before position into θ, as
 // typing goes on past it in a polar curve. Returns nothing where theta is no
 // whole name there, as in theta1 or mytheta, or outside a polar curve.
-std::optional<EditorUtils::TextEdit> parameterNameEdit(const QString& text, int position);
+std::optional<EditorUtils::TextEdit> parameterNameEdit(const QString& text, int position, bool polarRegion = false);
 
 }
 

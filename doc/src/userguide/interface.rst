@@ -571,8 +571,10 @@ the chart or turn off :guilabel:`Trace` to leave this mode.
 
 The readout shows ``x`` and ``y`` in Cartesian coordinates with any grid.
 It also shows ``t`` for parametric curves and ``θ`` and ``r`` for polar
-curves. The angle uses the current angle unit, and the radius keeps its
-sign. The dashed guides point toward zero on each linear axis.
+curves and polar inequality boundaries. The angle uses the current angle
+unit. A polar curve keeps the sign of its radius. A polar inequality uses
+a nonnegative radius, and its angle is undefined at the origin. The dashed
+guides point toward zero on each linear axis.
 
 Right-click the marker or readout to copy a value, or choose
 :guilabel:`Copy Coordinates` to copy the pair ``(x; y)``. You can also
@@ -582,8 +584,9 @@ is still a numerical result.
 
 For inequalities, trace the outline of the region. A dashed boundary has
 points that the inequality excludes. The readout marks these as excluded.
-Trace checks where the sides of a comparison are equal. A domain edge where
-they differ can have no trace point. The filled interior has no trace point.
+Trace checks where the sides of a comparison are equal. It also checks
+whether the positive X axis forms a boundary of a polar inequality. Other
+domain edges can have no trace point. The filled interior has no trace point.
 
 Drag to pan or scroll to zoom while tracing. If the point goes off the
 chart, its marker hides until the point comes back into view. Trace uses
@@ -739,11 +742,10 @@ point there.
 automatic input adjustments on, a typed ``theta`` becomes ``θ`` when you type
 the next character. Pasted text and saved expressions keep their spelling.
 Names that only contain ``theta``, such as ``theta1`` or ``mytheta``, stay as
-they are. Any expression that starts with ``r`` and ``=`` is a polar curve,
-including ``r = 2``, which does not use ``θ``. A polar curve can only take the
-form ``r = f(θ)``: other expressions with ``r`` or ``θ``, such as ``r < 2``,
-``r^2 = cos(2*θ)`` or ``θ = pi/4``, are not polar curves, and Plots explains
-how to write one.
+they are. A standalone expression that starts with ``r`` and ``=`` is a polar
+curve, including ``r = 2``, which does not use ``θ``. Use the form
+``r = f(θ)`` for a curve. Use a :ref:`polar inequality <plot-polar-inequalities>`
+to shade a region.
 
 The interval works as for a parametric curve, with ``θ`` in place of ``t``:
 ``θ`` alone between two bounds, as in ``0 <= θ <= 4*pi``, ``0 ≤ θ ≤ 4π``,
@@ -790,6 +792,77 @@ an open circle for ``<``, and no mark where the curve has no point, as at
 the start of ``r = 1/θ; 0 < θ <= 8*pi``, which runs off past the edge of the
 chart. On a logarithmic axis, a polar curve shows only its points above zero
 on that axis. The scale applies to ``x`` and ``y``, never to ``r`` or ``θ``.
+
+.. _plot-polar-inequalities:
+
+Polar Inequalities
+~~~~~~~~~~~~~~~~~~
+
+Enter an inequality with ``r``, ``θ``, or ``theta`` in a Plots expression
+row to shade a region. The examples below use radians.
+
+* ``r < 2`` shades a disc with a dashed outline. ``2 >= r`` includes the
+  outline and draws it solid.
+* ``1 < r <= 3`` shades an annulus. Its inner circle is dashed and its
+  outer circle is solid.
+* ``θ <= pi/4`` shades a 45-degree sector. Use
+  ``1 < r < 3 and pi/4 < θ < pi/2`` for an annular sector.
+* ``r <= 1 + cos(θ)`` fills a cardioid. ``r <= abs(sin(4*θ))`` fills
+  an eight-petal rose. ``r <= cos(3*θ)`` shades only the three lobes where
+  the bound is nonnegative.
+* ``r < 1 or 2 < r < 3`` shades a disc and a separate annulus.
+  ``r < 3 and not (r < 1)`` includes the inner circle.
+
+Both coordinates can appear anywhere in a calculation, as in
+``r^2 + θ^2 < 4``. Comparisons, chains, parentheses, and the Boolean
+operators ``not``, ``and``, ``xor``, and ``or`` work as in Cartesian
+inequalities. A joined condition can contain an equality, as in
+``r = 2 and θ <= pi/2``, which gives an arc. Standalone polar equations
+use the curve form ``r = f(θ)``. With automatic input adjustments on,
+the editor can replace a typed ``theta`` with ``θ``. Pasted text keeps
+its spelling.
+
+**The radius of a region point is always nonnegative.** It is the distance
+from the origin, calculated from the point's Cartesian coordinates. Thus
+``r < -2`` shades nothing. A polar curve can use a negative radius, so
+``r = -2`` still draws a circle of radius 2.
+
+The angle starts at zero on the positive X axis and increases
+counterclockwise. Its interval includes zero and ends just before one full
+turn. A full turn is ``2*pi`` radians, ``360`` degrees, ``400`` gradians,
+or ``1`` in turns or revolutions. Bounds keep their written values when
+you change angle units. To cross zero, use
+``θ >= 7*pi/4 or θ <= pi/4``. The chain ``7*pi/4 < θ < pi/4`` is empty,
+and ``θ < 4*pi`` includes every defined angle.
+
+At the origin, ``r = 0`` and the angle is undefined. So ``r <= 0``
+includes just the origin. An angular comparison there has no value.
+A Boolean condition can still decide if the point belongs, as in
+``r = 0 or θ < pi/4``, which includes the origin.
+
+A condition that uses bare ``x`` or ``y`` stays Cartesian. In it, any
+bare polar name must be a defined global variable. In a polar condition,
+bare ``r``, ``θ``, and ``theta`` are local to the plot. Prefix a name
+with ``@`` to use the global variable instead. Older saved conditions
+that used these names only as global constants keep that meaning, even
+if a global name is later deleted. Editing the condition applies the plot
+rules above. Undo restores the bindings of the saved text.
+
+The chart uses the same region with any grid, any axis scale, and either
+setting of :guilabel:`1:1`. A logarithmic axis shows the part of the region
+with positive coordinates on that axis. :guilabel:`Fit Curves` uses the
+region's Cartesian extent. :guilabel:`Trace` and :guilabel:`Intersections`
+work on the sampled outline. A line along the positive X axis appears only
+where the region has a boundary there.
+
+Plots checks how far the boundary of a region like ``r < 1 + cos(θ)``
+extends along rays and tests how much the outline bends on screen. For
+other regions or when this check cannot confirm an outline, Plots samples
+points across the chart. Either method can miss detail in very thin regions,
+near singularities, or where values change very fast. A sampling limit
+message means some detail may be missing. Zoom in to inspect fine detail.
+You can shade an integration domain to check its bounds and shape before
+setting up an integral. The shaded plot gives no area or integral value.
 
 .. _plot-polar-grid:
 

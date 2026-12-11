@@ -253,6 +253,9 @@ public:
     // Lowers the number of evaluations the pass can make, such as for an F
     // that takes long to evaluate. Later levels then stop at bigger cells.
     void setEvaluationLimit(qsizetype limit);
+    // Resolves closely spaced angular contours. On linear axes the origin
+    // also needs separate membership from the contours that reach it.
+    void setPolarAngles(bool linearAxes);
     bool atEnd() const;
     // Evaluates the next point. Returns false if the function stopped.
     bool step(const Function& function);
@@ -503,6 +506,7 @@ private:
     void addSegment(const Vertex& a, const QPointF& pa, const Vertex& b, const QPointF& pb,
                     Membership membership);
     void assemble();
+    void resolveAngularOrigin();
     void assembleSegments(const QVector<Segment>& segments, QVector<QPointF>& curve);
     void collectAreas();
 
@@ -559,6 +563,8 @@ private:
     bool m_overflow = false;
     bool m_limited = false;
     bool m_precisionLimited = false;
+    bool m_polarAngles = false;
+    bool m_angularOrigin = false;
     Region m_region = Region::Zero;
     // Cells where the relation holds at all corners, before their centers
     // are checked.

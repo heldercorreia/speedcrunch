@@ -6,6 +6,7 @@
 #include "core/settings.h"
 #include "gui/parametricplotsampler.h"
 #include "gui/plotaxis.h"
+#include "gui/plotchain.h"
 #include "gui/plotequation.h"
 #include "gui/plotfit.h"
 #include "gui/plotparametric.h"
@@ -778,6 +779,10 @@ private slots:
     void parse_rejects_malformed_polar_curves();
     void parse_leaves_other_expressions_data();
     void parse_leaves_other_expressions();
+    void polar_region_membership();
+    void polar_region_scope();
+    void polar_region_dependencies_and_reuse();
+    void fit_uses_the_extent_of_polar_regions();
     void ascii_and_unicode_angles_are_the_same();
     void default_domain_follows_the_angle_unit_data();
     void default_domain_follows_the_angle_unit();
@@ -950,9 +955,15 @@ void TestPolarPlot::parse_leaves_other_expressions_data()
     add("x^2 + y^2 <= 4", Kind::Implicit);
     add("(cos(t); sin(t))", Kind::Parametric);
     add("(2; 3)", Kind::Parametric);
-    // Text with r, θ or theta in other forms is no polar curve.
-    add("r < 2", Kind::Implicit);
-    add("r <= sin(θ)", Kind::Implicit);
+    add("r < 2", Kind::PolarRegion);
+    add("r <= sin(θ)", Kind::PolarRegion);
+    add("2 > r", Kind::PolarRegion);
+    add("3 >= r > 1", Kind::PolarRegion);
+    add("r = 0 or θ < pi/4", Kind::PolarRegion);
+    add("θ < pi/4", Kind::PolarRegion);
+    add("r < 2 ∧ theta ≥ pi", Kind::PolarRegion);
+    add("rr < 2 ? r", Kind::Implicit);
+    add("@r < 2", Kind::Implicit);
     add("r^2 = cos(2*θ)", Kind::Implicit);
     add("2 = r", Kind::Implicit);
     add("θ = pi/4", Kind::Implicit);
@@ -974,6 +985,225 @@ void TestPolarPlot::parse_leaves_other_expressions()
     QFETCH(QString, text);
     QFETCH(int, kind);
     QCOMPARE(int(parsed(text).kind), kind);
+}
+
+void TestPolarPlot::polar_region_membership()
+{
+    using Truth = PlotLogic::Truth;
+    using State = PlotLogic::State;
+    struct Probe {
+        const char* text;
+        const char* x;
+        const char* y;
+        Truth expected;
+    };
+    const Probe probes[] = {
+        {"r < 2", "2", "0", Truth::False},
+        {"r ≤ 2", "2", "0", Truth::True},
+        {"r ≤ 2", "-1.2", "1.6", Truth::True},
+        {"r < 2", "-1.2", "1.6", Truth::False},
+        {"r ≤ 2", "-1.200000000001", "1.6", Truth::False},
+        {"r ≤ 2", "-1.199999999999", "1.6", Truth::True},
+        {"1 < r < 1.000000000001", "1.0000000000005", "0", Truth::True},
+        {"1 < r < 1.000000000001", "1", "0", Truth::False},
+        {"3 >= r > 1", "-3", "0", Truth::True},
+        {"r < -2", "0", "0", Truth::False},
+        {"r <= 0", "0", "0", Truth::True},
+        {"r > 0", "0", "0", Truth::False},
+        {"sqrt(r) <= 2", "0", "4", Truth::True},
+        {"exp(-r) > 0.1", "0", "2", Truth::True},
+        {"r <= 2 and 0 <= θ <= pi/2", "0", "1", Truth::True},
+        {"r <= 2 and 0 <= θ <= pi/2", "-1e-22", "1", Truth::False},
+        {"r <= 2 and 0 <= θ <= pi/2", "0", "0", Truth::Undefined},
+        {"θ < pi/4", "1", "0", Truth::True},
+        {"θ < pi/4", "1", "-1e-22", Truth::False},
+        {"θ < pi/4", "1", "1e-22", Truth::True},
+        {"θ < pi/4", "1", "1", Truth::False},
+        {"theta <= pi/4", "1", "1", Truth::True},
+        {"θ < 2*pi", "1e300", "-1e-300", Truth::True},
+        {"θ < 4*pi", "1", "-1", Truth::True},
+        {"7*pi/4 < θ < pi/4", "1", "-1", Truth::False},
+        {"θ >= 7*pi/4 or θ <= pi/4", "1", "-1e-22", Truth::True},
+        {"θ < 0", "1", "0", Truth::False},
+        {"r = 0 or θ < pi/4", "0", "0", Truth::True},
+        {"r < 0 and θ < pi/4", "0", "0", Truth::False},
+        {"not (r <= 2 and θ <= pi/2)", "0", "0", Truth::Undefined},
+        {"r <= 1 + cos(θ)", "-0.1", "0", Truth::False},
+        {"r <= 1 + cos(θ)", "0", "1", Truth::True},
+        {"r <= cos(3*θ)", "-0.5", "0", Truth::False},
+        {"r*sin(θ) > 1", "7", "2", Truth::True},
+        {"r*cos(θ) < 2", "3", "7", Truth::False},
+        {"r < sqrt(cos(θ))", "-1", "0", Truth::Undefined},
+        {"r < ln(θ)", "1", "0", Truth::Undefined},
+        {"r < 1/θ", "1", "0", Truth::Undefined},
+        {"r < sqrt(-1) or r <= 1", "0.5", "0", Truth::True},
+        {"r < sqrt(-1) or r <= 1", "1.5", "0", Truth::Undefined},
+        {"r < 2 or r <= 2", "2", "0", Truth::True},
+        {"r < 2 and r <= 2", "2", "0", Truth::False},
+        {"r <= 3 and θ = pi/4", "1", "1", Truth::True},
+        {"r = 2 and θ <= pi/2", "2", "0", Truth::True},
+        {"r < 1e301", "9e300", "9e300", Truth::False},
+        {"r < 2e-280", "-1e-280", "1e-280", Truth::True},
+    };
+    EvaluationScope scope;
+    Evaluator evaluator(plotFunctions());
+    evaluator.initializeBuiltInVariables();
+    PlotChain chain(plotFunctions());
+    const auto at = [&](const char* text, const char* x, const char* y, char unit = AngleMode::Radian) {
+        const auto equation = PlotEquation::parse(QString::fromUtf8(text), evaluator);
+        chain.setUp(equation, evaluator, unit);
+        const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+        const auto values = chain.evaluate(HNumber(x), HNumber(y), QDeadlineTimer(QDeadlineTimer::Forever));
+        QVector<PlotLogic::Relation> relations;
+        QVector<State> states;
+        for (const auto& comparison : equation.comparisons)
+            relations.append(PlotEquation::logicRelation(comparison.relation));
+        for (const auto& value : values->values) {
+            states.append(std::isnan(value.mantissa) ? State::Undefined : value.mantissa == 0 ? State::On
+                : value.mantissa < 0 ? State::Below : State::Above);
+        }
+        return (equation.hasLogic() ? equation.logic : PlotLogic::allOf(relations)).truth(states);
+    };
+    for (const Probe& probe : probes) {
+        QVERIFY2(at(probe.text, probe.x, probe.y) == probe.expected,
+                 qPrintable(QStringLiteral("%1 at (%2, %3)").arg(QString::fromUtf8(probe.text),
+                     QString::fromLatin1(probe.x), QString::fromLatin1(probe.y))));
+    }
+    for (const auto& [unit, text] : {std::pair{AngleMode::Degree, "θ <= 90"},
+                                    std::pair{AngleMode::Gradian, "θ <= 100"},
+                                    std::pair{AngleMode::Turn, "θ <= 0.25"},
+                                    std::pair{AngleMode::Revolution, "θ <= 0.25"}}) {
+        QCOMPARE(at(text, "0", "1", unit), Truth::True);
+        QCOMPARE(at(text, "-1e-22", "1", unit), Truth::False);
+        QCOMPARE(at(text, "1", "-1e-22", unit), Truth::False);
+    }
+}
+
+void TestPolarPlot::polar_region_scope()
+{
+    EvaluationScope scope;
+    Evaluator evaluator(plotFunctions());
+    evaluator.initializeBuiltInVariables();
+    QCOMPARE(PlotEquation::parse(QStringLiteral("x^2 + r^2 < 4"), evaluator).error,
+             PlotEquation::Error::MixedCoordinates);
+    QCOMPARE(PlotEquation::parse(QStringLiteral("y < sin(θ)"), evaluator).error,
+             PlotEquation::Error::MixedCoordinates);
+    evaluator.setVariable(QStringLiteral("r"), Quantity(2));
+    evaluator.setVariable(QStringLiteral("theta"), Quantity(12));
+    evaluator.setVariable(theta, Quantity(14));
+    QCOMPARE(PlotEquation::parse(QStringLiteral("x^2 + r^2 < 4"), evaluator).kind, Kind::Implicit);
+    QCOMPARE(PlotEquation::parse(QStringLiteral("y < sin(theta)"), evaluator).error, PlotEquation::Error::None);
+    QCOMPARE(PlotEquation::parse(QStringLiteral("y < @theta + @θ"), evaluator).kind, Kind::Implicit);
+    QCOMPARE(PlotEquation::parse(QStringLiteral("r < 3"), evaluator, true).kind, Kind::Implicit);
+    QCOMPARE(PlotEquation::parse(QStringLiteral("r < 3"), evaluator).kind, Kind::PolarRegion);
+    const auto equation = PlotEquation::parse(QStringLiteral("r < @r and θ = theta and @θ > @theta"), evaluator);
+    QCOMPARE(equation.kind, Kind::PolarRegion);
+    PlotChain chain(plotFunctions());
+    chain.setUp(equation, evaluator);
+    const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+    const auto evaluated = chain.evaluate(1, 0, QDeadlineTimer(QDeadlineTimer::Forever));
+    QVERIFY(evaluated && !evaluated->invalidExpression);
+    QCOMPARE(equation.logic.truth({PlotLogic::State::Below, PlotLogic::State::On, PlotLogic::State::Below}),
+             PlotLogic::Truth::True);
+    QCOMPARE(evaluated->values.size(), 3);
+    QCOMPARE(evaluated->values.at(0).mantissa, -1.0);
+    QCOMPARE(evaluated->values.at(1).mantissa, 0.0);
+    QCOMPARE(evaluated->values.at(2).mantissa, -2.0);
+    QCOMPARE(evaluator.getVariable(QStringLiteral("r")).value(), Quantity(2));
+    QCOMPARE(evaluator.getVariable(theta).value(), Quantity(14));
+}
+
+void TestPolarPlot::fit_uses_the_extent_of_polar_regions()
+{
+    struct Fit {
+        const char* text;
+        PlotRange extent;
+    };
+    const Fit cases[] = {
+        {"r <= 2", {-2, 2, -2, 2}},
+        {"1 <= r <= 3", {-3, 3, -3, 3}},
+        {"r <= 2 and 0 <= θ <= pi/4", {0, 2, 0, std::sqrt(2.0)}},
+        {"r <= 1 + cos(θ)", {-0.25, 2, -3 * std::sqrt(3.0) / 4, 3 * std::sqrt(3.0) / 4}},
+    };
+    for (const Fit& c : cases) {
+        const auto view = fitted(QString::fromUtf8(c.text), {-4, 4, -4, 4});
+        QVERIFY2(view, c.text);
+        const double xPadding = c.extent.width() * 0.05;
+        const double yPadding = c.extent.height() * 0.05;
+        QVERIFY2(std::abs(view->xMin - (c.extent.xMin - xPadding)) < 0.06, c.text);
+        QVERIFY2(std::abs(view->xMax - (c.extent.xMax + xPadding)) < 0.06, c.text);
+        QVERIFY2(std::abs(view->yMin - (c.extent.yMin - yPadding)) < 0.06, c.text);
+        QVERIFY2(std::abs(view->yMax - (c.extent.yMax + yPadding)) < 0.06, c.text);
+    }
+    QVERIFY(!fitted(QStringLiteral("r < 0"), {-4, 4, -4, 4}));
+    QVERIFY(!fitted(QStringLiteral("θ <= pi/4"), {-4, 4, -4, 4}));
+}
+
+void TestPolarPlot::polar_region_dependencies_and_reuse()
+{
+    EvaluationScope scope;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    evaluator.setVariable(QStringLiteral("r"), Quantity(2));
+    evaluator.setVariable(QStringLiteral("theta"), Quantity(4));
+    evaluator.setExpression(QStringLiteral("shift(a) = a + @theta"));
+    evaluator.eval();
+    QVERIFY(evaluator.error().isEmpty());
+    PlotChain chain;
+    const auto set = [&](const char* text) {
+        chain.setUp(PlotEquation::parse(QString::fromUtf8(text), evaluator), evaluator);
+    };
+    const QDeadlineTimer deadline(QDeadlineTimer::Forever);
+    set("r < @r and not (r < 1 or r > 3)");
+    QVERIFY(chain.usesPolarRadius());
+    QVERIFY(!chain.usesPolarAngle());
+    auto sample = chain.evaluate(1, 0, deadline);
+    QVERIFY(sample && sample->values.first().mantissa < 0);
+    QCOMPARE(chain.m_xValues.size(), 1);
+    QCOMPARE(chain.m_yValues.size(), 1);
+    QVERIFY(chain.m_polarOperands.at(1).value.has_value());
+    sample = chain.evaluate(1, 1, deadline);
+    QVERIFY(sample && sample->values.first().mantissa < 0);
+    QCOMPARE(chain.m_xValues.size(), 1);
+    QCOMPARE(chain.m_yValues.size(), 2);
+    QCOMPARE(chain.m_polarOperands.at(2).duplicate, 0);
+    chain.evaluate(std::numeric_limits<double>::quiet_NaN(), 1, deadline);
+    QCOMPARE(chain.m_xValues.size(), 1);
+
+    evaluator.setVariable(QStringLiteral("r"), Quantity(1));
+    set("r < @r");
+    QCOMPARE(chain.m_xValues.size(), 0);
+    sample = chain.evaluate(1, 0, deadline);
+    QVERIFY(sample);
+    QCOMPARE(sample->values.first().mantissa, 0.0);
+
+    set("shift(θ) < 5");
+    QVERIFY(!chain.usesPolarRadius());
+    QVERIFY(chain.usesPolarAngle());
+    sample = chain.evaluate(1, 0, deadline);
+    QVERIFY(sample && sample->values.first().mantissa < 0);
+    sample = chain.evaluate(0, 1, deadline);
+    QVERIFY(sample && sample->values.first().mantissa > 0);
+    QVERIFY(chain.m_xValues.value(1).square.isNan());
+
+    set("r < 2 + sin(theta)");
+    QVERIFY(chain.usesPolarRadius() && chain.usesPolarAngle());
+    QVERIFY(chain.hasRadialBound());
+    const auto peak = chain.radialBoundAt(0.25, deadline);
+    QVERIFY(peak);
+    QCOMPARE(*peak, 3.0);
+    set("r < 2 + sin(theta + r)");
+    QVERIFY(!chain.hasRadialBound());
+
+    set("r < 2 + sin(90)");
+    const auto radians = chain.evaluate(3, 0, deadline);
+    QVERIFY(radians && radians->values.first().mantissa > 0);
+    {
+        EvaluationScope degrees(AngleMode::Degree);
+        const auto degreeValue = chain.evaluate(3, 0, deadline);
+        QVERIFY(degreeValue);
+        QCOMPARE(degreeValue->values.first().mantissa, 0.0);
+    }
 }
 
 void TestPolarPlot::ascii_and_unicode_angles_are_the_same()

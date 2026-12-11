@@ -217,6 +217,8 @@ qsizetype ImplicitPlotSampler::maxEvaluations(double width, double height)
 
 void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region region, std::optional<bool> pastEdges)
 {
+    m_polarAngles = false;
+    m_angularOrigin = false;
     m_view = view;
     m_region = region;
     m_cellPx = cellPx;
@@ -445,6 +447,12 @@ ImplicitPlotSampler::Membership ImplicitPlotSampler::membershipAt(const Point& p
 void ImplicitPlotSampler::setEvaluationLimit(qsizetype limit)
 {
     m_maxEvaluations = qMin(limit, maxEvaluations(m_view.width, m_view.height));
+}
+
+void ImplicitPlotSampler::setPolarAngles(bool linearAxes)
+{
+    m_polarAngles = true;
+    m_angularOrigin = linearAxes && m_view.xMin <= 0 && m_view.xMax >= 0 && m_view.yMin <= 0 && m_view.yMax >= 0;
 }
 
 bool ImplicitPlotSampler::atEnd() const
@@ -2315,6 +2323,8 @@ void ImplicitPlotSampler::assemble()
         }
     }
     m_segments = std::move(unique);
+    if (m_angularOrigin)
+        resolveAngularOrigin();
     // Dashed and solid parts end where they meet. Parts that the samples
     // cannot tell about draw nothing.
     m_segments.removeIf([](const Segment& segment) { return segment.membership == Membership::Unknown; });
@@ -2333,6 +2343,65 @@ void ImplicitPlotSampler::assemble()
     m_comparisonVertices.clear();
 }
 
+void ImplicitPlotSampler::resolveAngularOrigin()
+{
+    const Point origin{0, 0};
+    if (!m_values.contains(origin))
+        return;
+    const QPointF point;
+    const Membership atOrigin = membershipAt(origin);
+    const auto position = [](const QPointF& at) { return Point{at.x(), at.y()}; };
+    QHash<Point, Membership> continuations;
+    for (const Segment& segment : std::as_const(m_segments)) {
+        if (segment.pa == point)
+            continuations.insert(position(segment.pb), Membership::Unknown);
+        if (segment.pb == point)
+            continuations.insert(position(segment.pa), Membership::Unknown);
+    }
+    if (!continuations.isEmpty()) {
+        for (const Segment& segment : std::as_const(m_segments)) {
+            if (segment.pa == point || segment.pb == point || segment.membership == Membership::Unknown)
+                continue;
+            for (const QPointF& end : {segment.pa, segment.pb}) {
+                if (auto match = continuations.find(position(end)); match != continuations.end()) {
+                    if (*match == Membership::Unknown || *match == segment.membership)
+                        *match = segment.membership;
+                    else
+                        continuations.erase(match);
+                }
+            }
+        }
+        for (Segment& segment : m_segments) {
+            const auto match = segment.pa == point ? continuations.constFind(position(segment.pb))
+                : segment.pb == point ? continuations.constFind(position(segment.pa)) : continuations.constEnd();
+            if (match != continuations.constEnd() && *match != Membership::Unknown)
+                segment.membership = *match;
+        }
+    }
+    // Use the nearest available lattice samples on each side. This also
+    // finds an isolated origin in a region that fills its surroundings
+    // and gives the contour sampler no sign change.
+    bool differs = false;
+    for (int j = -1; j <= 1 && !differs; ++j) {
+        for (int i = -1; i <= 1 && !differs; ++i) {
+            if (i == 0 && j == 0)
+                continue;
+            for (int level = m_level; level >= 0; --level) {
+                const Point near{std::ldexp(i * m_xBaseStep, -level), std::ldexp(j * m_yBaseStep, -level)};
+                if (m_values.contains(near)) {
+                    differs = membershipAt(near) != atOrigin;
+                    break;
+                }
+            }
+        }
+    }
+    if (differs) {
+        QVector<QPointF>& curve = atOrigin == Membership::Included ? m_curve : m_dashedCurve;
+        curve.append(point);
+        curve.append(QPointF(undefined, undefined));
+    }
+}
+
 void ImplicitPlotSampler::assembleSegments(const QVector<Segment>& segments, QVector<QPointF>& curve)
 {
     QHash<Vertex, QVector<qsizetype>> incident;
@@ -2349,8 +2418,11 @@ void ImplicitPlotSampler::assembleSegments(const QVector<Segment>& segments, QVe
             const Segment& next = segments.at(segment);
             const bool forward = next.a == current;
             current = forward ? next.b : next.a;
-            curve.append(forward ? next.pb : next.pa);
+            const QPointF end = forward ? next.pb : next.pa;
+            curve.append(end);
             segment = -1;
+            if (m_angularOrigin && end.isNull())
+                break;
             const QVector<qsizetype>& around = incident[current];
             if (around.size() == 2) {
                 for (qsizetype other : around) {
@@ -2363,9 +2435,10 @@ void ImplicitPlotSampler::assembleSegments(const QVector<Segment>& segments, QVe
     };
     // Open polylines end where a vertex does not join exactly two segments.
     for (qsizetype s = 0; s < segments.size(); ++s) {
-        for (const Vertex& end : {segments.at(s).a, segments.at(s).b}) {
-            if (!used.at(s) && incident[end].size() != 2)
-                walk(end, s);
+        const Segment& segment = segments.at(s);
+        for (const auto& [vertex, point] : {std::pair{segment.a, segment.pa}, std::pair{segment.b, segment.pb}}) {
+            if (!used.at(s) && (incident[vertex].size() != 2 || (m_angularOrigin && point.isNull())))
+                walk(vertex, s);
         }
     }
     // The rest are closed loops.

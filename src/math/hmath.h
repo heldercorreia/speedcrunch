@@ -188,6 +188,7 @@ public:
     static HNumber roundHalfAwayFromZero(const HNumber&, int prec = 0);
     static HNumber trunc(const HNumber&, int prec = 0);
     static HNumber sqrt(const HNumber&);
+    static int workingDigits();
     static int maxDecimalExponent();
     static HNumber scaleByPowerOfTen(const HNumber&, int exponent);
     static HNumber cbrt(const HNumber&);

@@ -153,7 +153,8 @@ double ParametricPlotSampler::gridValue(int index) const
         return first;
     if (index >= intervals)
         return last;
-    const double offset = gridJitter * (2 * std::fmod(index * goldenRatioFraction, 1.0) - 1);
+    const bool axis = m_limits.radialEnvelope && first == 0 && last == 1 && (4 * qint64(index)) % intervals == 0;
+    const double offset = axis ? 0 : gridJitter * (2 * std::fmod(index * goldenRatioFraction, 1.0) - 1);
     const double fraction = (index + offset) / intervals;
     const double span = last - first;
     // Bounds near the ends of the double range can have a span past it.
@@ -165,9 +166,14 @@ ParametricPlotSampler::Node ParametricPlotSampler::node(double t, const QPointF&
 {
     Node result{t, point, {}, !std::isnan(point.x()) && !std::isnan(point.y())};
     if (result.defined) {
+        if (m_limits.radialClip > 0) {
+            result.radius = std::hypot(point.x(), point.y());
+            if (result.radius > m_limits.radialClip)
+                result.point *= m_limits.radialClip / result.radius;
+        }
         // The Y axis grows upward, the screen downward. Lengths are the same.
-        const double x = (point.x() - m_view.xMin) / (m_view.xMax - m_view.xMin) * m_view.width;
-        const double y = (m_view.yMax - point.y()) / (m_view.yMax - m_view.yMin) * m_view.height;
+        const double x = (result.point.x() - m_view.xMin) / (m_view.xMax - m_view.xMin) * m_view.width;
+        const double y = (m_view.yMax - result.point.y()) / (m_view.yMax - m_view.yMin) * m_view.height;
         result.far = !(std::abs(x) <= screenLimitPx && std::abs(y) <= screenLimitPx);
         result.pixel = {qBound(-screenLimitPx, x, screenLimitPx), qBound(-screenLimitPx, y, screenLimitPx)};
     }
@@ -251,7 +257,8 @@ bool ParametricPlotSampler::split(const Node& left, const Node& middle, const No
         const QPointF& b = right.pixel;
         const double span = right.t - left.t;
         const double fraction = std::isfinite(span) ? (middle.t - left.t) / span : 0.5;
-        const double deviation = distanceToSegment(m, a, b);
+        const double deviation = m_limits.radialEnvelope
+            ? length(m, a + fraction * (b - a)) : distanceToSegment(m, a, b);
         const double whole = length(a, b);
         const double chord = clippedLength(a, b);
         const double first = length(a, m);
@@ -271,7 +278,22 @@ bool ParametricPlotSampler::split(const Node& left, const Node& middle, const No
         // another level to confirm it. Even where the curve slows down to a
         // stop, a line keeps a larger share.
         const bool collapsed = gap.parentLength > tolerancePx && 8 * whole < gap.parentLength;
-        const bool failed = far || deviation > tolerancePx || abrupt || detour || collapsed;
+        bool mayEnterView = false;
+        if (m_limits.radialClip > 0) {
+            const double low = qMin(left.radius, qMin(middle.radius, right.radius));
+            const double linear = std::fma(fraction, right.radius - left.radius, left.radius);
+            const double bend = std::abs(middle.radius - linear);
+            // These chords lie outside the rectangle even with rounding.
+            // Look closer if the original lengths or a recent test suggest
+            // an inward turn, even when the capped points all look flat.
+            const double clear = low - 0.9 * m_limits.radialClip;
+            if (clear > 2 * bend && gap.rough == 0) {
+                leftGap.validated = rightGap.validated = true;
+                return false;
+            }
+            mayEnterView = low > m_limits.radialClip && clear < 2 * bend;
+        }
+        const bool failed = far || deviation > tolerancePx || abrupt || detour || collapsed || mayEnterView;
         // The curve between the samples strays from their lines about as far
         // as the inner sample does from the line between the ends, as on an
         // arc whose samples all lie past an edge of the view while its bulge
@@ -286,7 +308,7 @@ bool ParametricPlotSampler::split(const Node& left, const Node& middle, const No
         const QPointF high(qMax(qMax(a.x(), m.x()), b.x()), qMax(qMax(a.y(), m.y()), b.y()));
         // Where none of that reaches the view, nothing of this part shows,
         // and no line joins the samples, as none was tested.
-        if (!reachable && !visible(low, high, deviation))
+        if (!m_limits.radialEnvelope && !reachable && !visible(low, high, deviation))
             return looksRough;
         // A half whose ends lie close together can still hide a turn, as
         // between two samples at the same height on either side of a peak,
@@ -302,7 +324,7 @@ bool ParametricPlotSampler::split(const Node& left, const Node& middle, const No
             out.rough = confirm ? 0 : rough;
             out.parentLength = whole;
             out.stagnant = chord > tolerancePx && out.chord >= minLengthKept * chord ? gap.stagnant + 1 : 0;
-            out.active = needed && (reachable || visible(p, q, deviation));
+            out.active = needed && (m_limits.radialEnvelope || reachable || visible(p, q, deviation));
             // A single inner sample vouches for a short line only: the
             // halves of a long one need tests of their own.
             out.validated = !needed;
@@ -570,7 +592,8 @@ QVector<ParametricPlotSampler::Sample> ParametricPlotSampler::samples() const
     for (qsizetype i = m_nodes.isEmpty() ? -1 : 0; i >= 0; i = m_nodes.at(i).next) {
         const Node& sample = m_nodes.at(i);
         const bool between = sample.next >= 0 && sample.defined && m_nodes.at(sample.next).defined;
-        result.append({sample.t, sample.point, between && !joined(sample), unresolved(sample)});
+        result.append({sample.t, sample.point, between && !joined(sample), unresolved(sample),
+                       m_limits.radialClip > 0 && sample.radius > m_limits.radialClip});
     }
     return result;
 }
