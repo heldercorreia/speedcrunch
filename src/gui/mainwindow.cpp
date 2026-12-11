@@ -142,12 +142,16 @@
 #include <QTabBar>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QTextDocument>
+#include <QTextEdit>
+#include <QTextOption>
 #include <QToolButton>
 #include <QToolTip>
 #include <QWindow>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
+#include <QtMath>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QUuid>
@@ -1080,7 +1084,7 @@ void MainWindow::applyEditorDisplayStyle()
         // The new editor height takes effect when Qt lays out the pane.
         QTimer::singleShot(0, this, [this]() {
             if (m_widgets.state->isVisible())
-                showStateLabel(m_widgets.state->text());
+                layoutStateLabel();
         });
     }
 }
@@ -1128,12 +1132,24 @@ void MainWindow::createFixedWidgets()
         m_workspace->activeEditor->setSession(m_workspace->activeSession);
     }
 
-    m_widgets.state = new QLabel(this);
+    m_widgets.state = new QFrame(this);
     m_widgets.state->setObjectName(QStringLiteral("EditorStatePopup"));
     m_widgets.state->setPalette(QToolTip::palette());
     m_widgets.state->setAutoFillBackground(true);
     m_widgets.state->setFrameShape(QFrame::NoFrame);
     m_widgets.state->installEventFilter(this);
+    m_widgets.stateText = new QTextEdit(m_widgets.state);
+    m_widgets.stateText->setObjectName(QStringLiteral("EditorStateText"));
+    m_widgets.stateText->setFrameShape(QFrame::NoFrame);
+    m_widgets.stateText->setReadOnly(true);
+    m_widgets.stateText->setFocusPolicy(Qt::NoFocus);
+    m_widgets.stateText->setTextInteractionFlags(Qt::NoTextInteraction);
+    m_widgets.stateText->setContextMenuPolicy(Qt::NoContextMenu);
+    m_widgets.stateText->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_widgets.stateText->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    m_widgets.stateText->document()->setDocumentMargin(0);
+    m_widgets.stateText->viewport()->setAutoFillBackground(false);
+    m_widgets.stateText->viewport()->installEventFilter(this);
     m_widgets.stateCloseButton = new QPushButton(QStringLiteral("×"), m_widgets.state);
     m_widgets.stateCloseButton->setFocusPolicy(Qt::NoFocus);
     m_widgets.stateCloseButton->setFlat(true);
@@ -1957,7 +1973,7 @@ void MainWindow::createFixedConnections()
         if (sender() == m_workspace->activeEditor)
             hideStateLabel();
     });
-    connect(m_workspace->activeEditor, SIGNAL(autoCalcMessageAvailable(const QString&)), SLOT(handleAutoCalcMessageAvailable(const QString&)));
+    connect(m_workspace->activeEditor, &Editor::autoCalcMessageAvailable, this, &MainWindow::handleAutoCalcMessageAvailable);
     connect(m_workspace->activeEditor, SIGNAL(autoCalcQuantityAvailable(const Quantity&)), SLOT(handleAutoCalcQuantityAvailable(const Quantity&)));
     connect(m_workspace->activeEditor, SIGNAL(returnPressed()), SLOT(evaluateEditorExpression()));
     connect(m_workspace->activeEditor, SIGNAL(escapePressed()), SLOT(handleEditorEscapePressed()));
@@ -4272,8 +4288,7 @@ void MainWindow::selectEditorExpression()
 
 void MainWindow::hideStateLabel()
 {
-    if (m_widgets.state->isVisible()
-        && m_widgets.state->text().contains(QStringLiteral("Current result:"))) {
+    if (m_widgets.state->isVisible() && m_stateShowsCurrentResult) {
         m_currentResultPreviewDismissed = true;
         if (m_workspace->activeEditor != nullptr)
             m_workspace->activeEditor->dismissCurrentAutoCalc();
@@ -4285,7 +4300,7 @@ void MainWindow::hideCurrentResultPreview()
 {
     if (m_widgets.state == nullptr
         || !m_widgets.state->isVisible()
-        || !m_widgets.state->text().contains(QStringLiteral("Current result:"))) {
+        || !m_stateShowsCurrentResult) {
         return;
     }
 
@@ -4924,7 +4939,7 @@ void MainWindow::setDisplayFont(const QFont& font)
         for (Editor* editor : window->m_workspace->splitPaneEditors())
             editor->setFont(font);
         if (window->m_widgets.state != nullptr && window->m_widgets.state->isVisible())
-            window->showStateLabel(window->m_widgets.state->text());
+            window->layoutStateLabel();
     }
 }
 
@@ -4942,12 +4957,15 @@ void MainWindow::applyStateLabelTheme()
     } else {
         m_widgets.state->clearMask();
         m_widgets.state->setStyleSheet(ToolTipStyleUtils::labelToolTipStyleSheet(
-            QStringLiteral("QLabel"),
+            QStringLiteral("QFrame#EditorStatePopup"),
             theme.background,
             theme.foreground,
             theme.outline,
             theme.cornerRadius));
     }
+    QPalette textPalette = m_widgets.stateText->palette();
+    textPalette.setColor(QPalette::Text, foreground);
+    m_widgets.stateText->setPalette(textPalette);
     m_widgets.stateCloseButton->setStyleSheet(QStringLiteral(R"(
         QPushButton {
             border: none;
@@ -4970,55 +4988,80 @@ void MainWindow::applyStateLabelTheme()
     )").arg(foreground.name()));
 }
 
-void MainWindow::showStateLabel(const QString& msg)
+void MainWindow::showStateLabel(const QString& msg, bool isCurrentResult)
 {
-    if (msg.contains(QStringLiteral("Current result:")))
+    m_stateShowsCurrentResult = isCurrentResult;
+    if (isCurrentResult) {
         m_lastCurrentResultPreviewMessage = msg;
+        m_widgets.stateText->setHtml(msg);
+    } else {
+        m_widgets.stateText->setText(msg);
+    }
 
     applyStateLabelTheme();
+    layoutStateLabel();
+    m_widgets.state->show();
+    m_widgets.state->raise();
+}
 
+void MainWindow::layoutStateLabel()
+{
     Editor* positionEditor = m_workspace->activeEditor;
     if (positionEditor == nullptr || positionEditor->window() != this)
         positionEditor = windowFocus().activeEditor;
+    if (positionEditor == nullptr)
+        return;
 
-    const int closeButtonSize = qMax(14, positionEditor->fontMetrics().height() - 2);
-    const int closeButtonRightPadding = 2;
-    const int closeButtonTopPadding = 1;
-    const int closeButtonReservedWidth = closeButtonSize + closeButtonRightPadding + 2;
-    m_widgets.state->setContentsMargins(6, 3, closeButtonReservedWidth, 3);
-    m_widgets.state->setFont(positionEditor->font());
-    m_widgets.state->setText(msg);
-    m_widgets.stateCloseButton->setFixedSize(closeButtonSize, closeButtonSize);
-    m_widgets.state->adjustSize();
-    m_widgets.stateCloseButton->move(
-        m_widgets.state->width() - closeButtonSize - closeButtonRightPadding,
-        closeButtonTopPadding);
-    m_widgets.stateCloseButton->show();
-    m_widgets.stateCloseButton->raise();
-    m_widgets.state->show();
-    m_widgets.state->raise();
-    const int height = m_widgets.state->height();
     const int horizontalMargin = m_settings->editorDisplayStyle == Settings::EditorDisplayClassic
         ? UiConfig::ClassicTextInset : UiConfig::ResultTooltipStartMargin;
-    QPoint pos = mapFromGlobal(
-        positionEditor->mapToGlobal(QPoint(horizontalMargin, -height)));
-    m_widgets.state->move(pos);
+    const QPoint anchor = positionEditor->mapTo(this, QPoint(horizontalMargin, 0));
+    const int paneTop = positionEditor->parentWidget()->mapTo(this, QPoint()).y();
+    const int leftPadding = 6;
+    const int verticalPadding = 3;
+    const int closeButtonSize = qMax(14, m_widgets.stateCloseButton->fontMetrics().height());
+    const int closeButtonRightPadding = 2;
+    const int closeButtonReservedWidth = closeButtonSize + closeButtonRightPadding + 2;
+
+    // Measure the text before wrapping, then cap it at the pane's width.
+    QTextEdit* text = m_widgets.stateText;
+    text->setFont(positionEditor->font());
+    // Keep scrollbar changes from resizing the viewport during measurement.
+    text->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    QTextDocument* document = text->document();
+    document->setTextWidth(-1);
+    const int availableWidth = positionEditor->width() - 2 * horizontalMargin;
+    const int maxTextWidth = qMax(1, availableWidth - leftPadding - closeButtonReservedWidth);
+    const int textWidth = qBound(1, qCeil(document->idealWidth()), maxTextWidth);
+    document->setTextWidth(textWidth);
+    const int maxTextHeight = qMax(closeButtonSize, anchor.y() - paneTop - 2 * verticalPadding);
+    const int naturalHeight = qCeil(document->size().height());
+    const int textHeight = qBound(closeButtonSize, naturalHeight, maxTextHeight);
+    const int width = leftPadding + textWidth + closeButtonReservedWidth;
+    const int height = textHeight + 2 * verticalPadding;
+
+    m_widgets.state->setGeometry(anchor.x(), anchor.y() - height, width, height);
+    text->setGeometry(leftPadding, verticalPadding, textWidth, textHeight);
+    if (naturalHeight > maxTextHeight)
+        text->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    m_widgets.stateCloseButton->setFixedSize(closeButtonSize, closeButtonSize);
+    m_widgets.stateCloseButton->move(width - closeButtonSize - closeButtonRightPadding, 1);
 }
 
-void MainWindow::handleAutoCalcMessageAvailable(const QString& message)
+void MainWindow::handleAutoCalcMessageAvailable(const QString& message, AutoCalcMessageKind kind)
 {
     if (windowFocus().pendingDockFocusTarget != nullptr)
         return;
     if (Editor* editor = qobject_cast<Editor*>(sender()); editor != nullptr && editor != m_workspace->activeEditor)
         return;
-    if (message.contains(QStringLiteral("Current result:"))
+    const bool isCurrentResult = kind == AutoCalcMessageKind::CurrentResult;
+    if (isCurrentResult
         && !m_widgets.state->isVisible()
         && message == m_lastCurrentResultPreviewMessage) {
         return;
     }
-    if (m_currentResultPreviewDismissed && message.contains(QStringLiteral("Current result:")))
+    if (m_currentResultPreviewDismissed && isCurrentResult)
         return;
-    showStateLabel(message);
+    showStateLabel(message, isCurrentResult);
 }
 
 void MainWindow::handleAutoCalcQuantityAvailable(const Quantity& quantity)
@@ -5121,7 +5164,7 @@ bool MainWindow::event(QEvent* e)
         if (keyEvent->key() == Qt::Key_Escape
             && m_widgets.state != nullptr
             && m_widgets.state->isVisible()
-            && m_widgets.state->text().contains(QStringLiteral("Current result:"))) {
+            && m_stateShowsCurrentResult) {
             m_currentResultPreviewDismissed = true;
             if (m_workspace->activeEditor != nullptr)
                 m_workspace->activeEditor->dismissCurrentAutoCalc();
@@ -5223,7 +5266,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
         return true;
     if (o == m_widgets.state && e != nullptr && m_settings != nullptr
         && m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem) {
-        // Draw the result preview like a system tooltip. QLabel then draws the text.
+        // Draw the system tooltip panel behind the preview text.
         if (e->type() == QEvent::Paint)
             ToolTipStyleUtils::paintNativeToolTipPanel(m_widgets.state);
         else if (e->type() == QEvent::Resize)
@@ -5248,7 +5291,8 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e)
     if (const auto result = m_workspace->filterInput(o, e))
         return *result || QMainWindow::eventFilter(o, e);
 
-    if (o == m_widgets.state && e->type() == QEvent::MouseButtonPress) {
+    if (m_widgets.state != nullptr && e->type() == QEvent::MouseButtonPress
+        && (o == m_widgets.state || o == m_widgets.stateText->viewport())) {
         QMouseEvent* mouseEvent = static_cast<QMouseEvent*>(e);
         if (mouseEvent->button() == Qt::LeftButton) {
             hideStateLabel();
@@ -7127,7 +7171,7 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     m_dockLayout->handleWindowResize(event);
 
     if (m_widgets.state->isVisible())
-        showStateLabel(m_widgets.state->text());
+        layoutStateLabel();
 }
 
 void MainWindow::persistSessionAndSettingsForShutdown()

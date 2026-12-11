@@ -45,6 +45,7 @@ class UserUnitListWidget;
 class UnitsWidget;
 class Variable;
 class VariableListWidget;
+enum class AutoCalcMessageKind;
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
 class VersionCheck;
 #endif
@@ -52,14 +53,15 @@ class VersionCheck;
 class QAbstractItemView;
 class QActionGroup;
 class QDockWidget;
+class QFrame;
 class QHBoxLayout;
-class QLabel;
 class QKeyEvent;
 class QPlainTextEdit;
 class QPushButton;
 class QResizeEvent;
 class QSplitter;
 class QTabBar;
+class QTextEdit;
 class QTimer;
 class QTranslator;
 class QUrl;
@@ -133,7 +135,6 @@ private slots:
     void exportLatex();
     void exportPdf();
     void exportPlainText();
-    void handleAutoCalcMessageAvailable(const QString&);
     void handleAutoCalcQuantityAvailable(const Quantity&);
     void handleCopyAvailable(bool copyAvailable);
     void handleBitsChanged(const QString&);
@@ -290,7 +291,9 @@ private slots:
     void setWidgetsDirection();
     void showAboutDialog();
     void showDiagnosticsDialog();
-    void showStateLabel(const QString&);
+    void showStateLabel(const QString&, bool isCurrentResult = false);
+    void layoutStateLabel();
+    void handleAutoCalcMessageAvailable(const QString&, AutoCalcMessageKind);
     void showFontDialog();
     void showLanguageChooserDialog();
     void showManualWindow();
@@ -495,7 +498,8 @@ private:
     } m_layouts;
 
     struct {
-        QLabel* state;
+        QFrame* state;
+        QTextEdit* stateText;
         QPushButton* stateCloseButton;
         Keypad* keypad = nullptr;
         QWidget* keypadContainer = nullptr;
@@ -545,6 +549,7 @@ private:
     bool m_bulkVariablesChanged;
     bool m_bulkFunctionsChanged;
     bool m_bulkUnitsChanged;
+    bool m_stateShowsCurrentResult = false;
     bool m_currentResultPreviewDismissed = false;
     QString m_lastCurrentResultPreviewMessage;
 };

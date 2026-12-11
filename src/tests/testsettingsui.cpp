@@ -2350,14 +2350,16 @@ void TestSettingsUi::tooltip_appearance_switches_result_preview_colors()
 {
     MainWindowStateGuard guard;
     MainWindow window(false);
-    auto* popup = window.findChild<QLabel*>(QStringLiteral("EditorStatePopup"));
+    auto* popup = window.findChild<QWidget*>(QStringLiteral("EditorStatePopup"));
     QVERIFY(popup);
     auto* toolTips = window.findChild<QActionGroup*>(QStringLiteral("ToolTipAppearanceActions"));
     QVERIFY(toolTips);
     QCOMPARE(toolTips->actions().size(), 2);
     QVERIFY(toolTips->actions().at(1)->isChecked());
-    QVERIFY(QMetaObject::invokeMethod(&window, "showStateLabel", Qt::DirectConnection,
-        Q_ARG(QString, QStringLiteral("Current result:<br/>3"))));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setAutoCalcEnabled(true);
+    editor->setText(QStringLiteral("1+2"));
     const QString themed = popup->styleSheet();
     QVERIFY2(themed.contains(QStringLiteral("border-radius: %1px")
                                  .arg(UiConfig::ResultTooltipCornerRadius)),

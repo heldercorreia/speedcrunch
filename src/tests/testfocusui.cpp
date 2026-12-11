@@ -453,7 +453,7 @@ void TestFocusUi::escape_dismisses_completion_and_preview_before_clearing()
     editor->setAutoCalcEnabled(true);
     editor->setText(QStringLiteral("1+24"));
     editor->refreshAutoCalc();
-    QTRY_VERIFY(visibleResultPreviewText(window).contains(QStringLiteral("Current result:")));
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 25"));
     QTest::keyClick(editor, Qt::Key_Escape);
     QTRY_VERIFY(visibleResultPreviewText(window).isEmpty());
     QCOMPARE(editor->text(), QStringLiteral("1+24"));
@@ -612,7 +612,7 @@ void TestFocusUi::current_result_tooltip_stays_hidden_after_escape_and_arrow_car
     editor->setText(QStringLiteral("1+24"));
     editor->setCursorPosition(editor->text().size());
     editor->refreshAutoCalc();
-    QTRY_VERIFY(visibleResultPreviewText(window).contains(QStringLiteral("Current result:")));
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 25"));
 
     QTest::keyClick(editor, Qt::Key_Escape);
     QTRY_VERIFY(visibleResultPreviewText(window).isEmpty());
@@ -637,7 +637,7 @@ void TestFocusUi::current_result_tooltip_stays_hidden_after_escape_and_mouse_car
     editor->setText(QStringLiteral("1+24"));
     editor->setCursorPosition(editor->text().size());
     editor->refreshAutoCalc();
-    QTRY_VERIFY(visibleResultPreviewText(window).contains(QStringLiteral("Current result:")));
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 25"));
 
     QTest::keyClick(editor, Qt::Key_Escape);
     QTRY_VERIFY(visibleResultPreviewText(window).isEmpty());
@@ -669,7 +669,7 @@ void TestFocusUi::current_result_tooltip_hides_when_dragging_splitters()
     editor->setText(QStringLiteral("1+24"));
     editor->setCursorPosition(editor->text().size());
     editor->refreshAutoCalc();
-    QTRY_VERIFY(visibleResultPreviewText(window).contains(QStringLiteral("Current result:")));
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 25"));
 
     QSplitter* splitContainer =
         window.findChild<QSplitter*>(QStringLiteral("MainSplitContainer"));
@@ -686,7 +686,7 @@ void TestFocusUi::current_result_tooltip_hides_when_dragging_splitters()
     editor->setText(QStringLiteral("1+25"));
     editor->setCursorPosition(editor->text().size());
     editor->refreshAutoCalc();
-    QTRY_VERIFY(visibleResultPreviewText(window).contains(QStringLiteral("Current result:")));
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 26"));
 
     window.setCursor(Qt::SplitHCursor);
     QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, window.rect().center());

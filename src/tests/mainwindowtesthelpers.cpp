@@ -5,6 +5,7 @@
 
 #include <QFocusFrame>
 #include <QStyleHints>
+#include <QTextEdit>
 
 namespace MainWindowTestHelpers {
 
@@ -434,16 +435,8 @@ QTabBar* tabBarForDisplay(ResultDisplay* display)
 
 QString visibleResultPreviewText(const MainWindow& window)
 {
-    for (QLabel* label : window.findChildren<QLabel*>()) {
-        if (!label->isVisible())
-            continue;
-        const QString text = label->text();
-        if (text.contains(QStringLiteral("Current result:"))
-            || text.contains(QStringLiteral("Selection result:"))) {
-            return text;
-        }
-    }
-    return QString();
+    const auto* text = window.findChild<QTextEdit*>(QStringLiteral("EditorStateText"));
+    return text != nullptr && text->isVisible() ? text->toPlainText() : QString();
 }
 
 void sendTabDragMouseEvent(QTabBar* tabBar, QEvent::Type type, const QPoint& pos,

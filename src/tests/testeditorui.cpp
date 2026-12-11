@@ -4586,7 +4586,7 @@ void TestEditorUi::tooltip_does_not_duplicate_degree_symbol_for_explicit_angle_c
     settings->resultFormat = 'f';
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1 [rev] -> [°]"));
     editor.setCursorPosition(editor.text().size());
@@ -4595,7 +4595,7 @@ void TestEditorUi::tooltip_does_not_duplicate_degree_symbol_for_explicit_angle_c
 
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
-    QCOMPARE(message, QString::fromUtf8("Current result:<br/>360°"));
+    QCOMPARE(message, QString::fromUtf8("= 360°"));
 
     settings->angleUnit = oldAngleUnit;
     settings->resultFormat = oldResultFormat;
@@ -4616,7 +4616,7 @@ void TestEditorUi::tooltip_does_not_append_angle_mode_symbol_after_explicit_arcs
     settings->resultFormat = 'f';
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1 [rev] -> [arcsec]"));
     editor.setCursorPosition(editor.text().size());
@@ -4647,7 +4647,7 @@ void TestEditorUi::tooltip_formats_arcminute_and_arcsecond_results_without_expre
     settings->resultFormat = 'f';
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1 [arcmin]"));
     editor.setCursorPosition(editor.text().size());
@@ -4692,7 +4692,7 @@ void TestEditorUi::tooltip_rewrites_composite_canonical_angle_symbols_to_aliases
     settings->resultFormat = 'f';
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QString::fromUtf8("1 [rad/m] -> [″/m]"));
     editor.setCursorPosition(editor.text().size());
@@ -4746,7 +4746,7 @@ void TestEditorUi::tooltip_shows_radian_suffix_for_negative_sexagesimal_literal(
     settings->resultFormat = 'f';
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QString::fromUtf8("−57°17′44.80624709635515647336″"));
     editor.setCursorPosition(editor.text().size());
@@ -4787,7 +4787,7 @@ void TestEditorUi::tooltip_trig_output_does_not_append_angle_mode_suffix()
         settings->angleUnit = c.angleUnit;
         Evaluator::instance()->initializeAngleUnits();
 
-        QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+        QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
         editor.setText(QString::fromUtf8("cos(180°)"));
         editor.setCursorPosition(editor.text().size());
@@ -4798,7 +4798,7 @@ void TestEditorUi::tooltip_trig_output_does_not_append_angle_mode_suffix()
         const QString message = spy.takeLast().at(0).toString();
         QString normalizedMessage = message;
         normalizedMessage.replace(QString(MathDsl::SubOp), QString(MathDsl::SubOpAl1));
-        QCOMPARE(normalizedMessage, QStringLiteral("Current result:<br/>-1"));
+        QCOMPARE(normalizedMessage, QStringLiteral("= -1"));
         QVERIFY2(!message.contains(QStringLiteral("cos(")),
                  qPrintable(QStringLiteral("Expected scalar trig result, got: %1").arg(message)));
         const QStringList lines = normalizedMessage.split(QStringLiteral("<br/>"));
@@ -4830,7 +4830,7 @@ void TestEditorUi::tooltip_shows_only_result_for_non_trig_sexagesimal_expression
     settings->resultFormat = 'f';
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     const QString expression =
         QString::fromUtf8("round(2.8°) + round(2.8°) + round(2.8°)");
@@ -4841,7 +4841,7 @@ void TestEditorUi::tooltip_shows_only_result_for_non_trig_sexagesimal_expression
 
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
-    QCOMPARE(message, QString::fromUtf8("Current result:<br/>9°"));
+    QCOMPARE(message, QString::fromUtf8("= 9°"));
 
     settings->angleUnit = oldAngleUnit;
     settings->resultFormat = oldResultFormat;
@@ -4864,7 +4864,7 @@ void TestEditorUi::tooltip_shows_only_result_for_repeated_trig_with_degree_sign(
     settings->simplifyResultExpressions = true;
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     const QString expression = QString::fromUtf8(
         "cos(180°) + cos(180°) + cos(180°) + cos(180°)");
@@ -4877,7 +4877,7 @@ void TestEditorUi::tooltip_shows_only_result_for_repeated_trig_with_degree_sign(
     const QString message = spy.takeLast().at(0).toString();
     QString normalizedMessage = message;
     normalizedMessage.replace(QString(MathDsl::SubOp), QString(MathDsl::SubOpAl1));
-    QCOMPARE(normalizedMessage, QStringLiteral("Current result:<br/>-4"));
+    QCOMPARE(normalizedMessage, QStringLiteral("= -4"));
 
     settings->angleUnit = oldAngleUnit;
     settings->resultFormat = oldResultFormat;
@@ -4901,7 +4901,7 @@ void TestEditorUi::tooltip_shows_only_result_for_mixed_revolution_aliases()
     settings->simplifyResultExpressions = true;
     Evaluator::instance()->initializeAngleUnits();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     const QString expression = QString::fromUtf8(
         "cos(180[rev]) + cos(180[rev]) + cos(180[rev]) + cos(180 [revolution])");
@@ -4912,7 +4912,7 @@ void TestEditorUi::tooltip_shows_only_result_for_mixed_revolution_aliases()
 
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
-    QCOMPARE(message, QStringLiteral("Current result:<br/>4"));
+    QCOMPARE(message, QStringLiteral("= 4"));
 
     settings->angleUnit = oldAngleUnit;
     settings->resultFormat = oldResultFormat;
@@ -4933,7 +4933,7 @@ void TestEditorUi::tooltip_shows_only_result_for_literal_number_products()
     settings->resultFormat = 'f';
     settings->simplifyResultExpressions = true;
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("pi*2^(-2)*pi+3*4*3"));
     editor.setCursorPosition(editor.text().size());
@@ -4943,12 +4943,11 @@ void TestEditorUi::tooltip_shows_only_result_for_literal_number_products()
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
     const QStringList lines = message.split(QStringLiteral("<br/>"));
-    QCOMPARE(lines.size(), 2);
-    QCOMPARE(lines.first(), QStringLiteral("Current result:"));
-    QVERIFY(lines.last().startsWith(MathDsl::Approximate + QStringLiteral(" 38.467")));
+    QCOMPARE(lines.size(), 1);
+    QVERIFY(lines.first().startsWith(MathDsl::Approximate + QStringLiteral(" 38.467")));
     QVERIFY(!message.contains(QLatin1Char('=')));
 
-    QSignalSpy interpretedSpy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy interpretedSpy(&editor, &Editor::autoCalcMessageAvailable);
     editor.setText(QStringLiteral("pi*2^(-2)*pi+3^2*4"));
     editor.setCursorPosition(editor.text().size());
     editor.refreshAutoCalc();
@@ -5005,7 +5004,7 @@ void TestEditorUi::tooltip_shows_only_result()
 
     Editor editor;
     editor.setText(expression);
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
     if (selection)
         editor.autoCalcSelection(expression);
     else
@@ -5013,9 +5012,8 @@ void TestEditorUi::tooltip_shows_only_result()
 
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
-    const QString title = selection ? QStringLiteral("Selection result:")
-                                    : QStringLiteral("Current result:");
-    QCOMPARE(message, title + QStringLiteral("<br/>") + expectedResult);
+    const QString prefix = selection ? QStringLiteral("Selection result:<br/>") : QStringLiteral("= ");
+    QCOMPARE(message, prefix + expectedResult);
 }
 
 void TestEditorUi::tooltip_keeps_quantsp_before_degree_celsius()
@@ -5029,7 +5027,7 @@ void TestEditorUi::tooltip_keeps_quantsp_before_degree_celsius()
     const char oldResultFormat = settings->resultFormat;
     settings->resultFormat = 'f';
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QString::fromUtf8("77 [°F] -> [°C]"));
     editor.setCursorPosition(editor.text().size());
@@ -5038,7 +5036,7 @@ void TestEditorUi::tooltip_keeps_quantsp_before_degree_celsius()
 
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
-    const QString expected = QStringLiteral("Current result:<br/>25")
+    const QString expected = QStringLiteral("= 25")
         + QString(MathDsl::QuantSp) + QString::fromUtf8("°C");
     QCOMPARE(message, expected);
 
@@ -5078,7 +5076,7 @@ void TestEditorUi::tooltip_handles_affine_temperature_units_without_arrow_and_wi
     };
 
     for (const Case& c : cases) {
-        QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+        QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
         editor.setText(c.expression);
         editor.setCursorPosition(editor.text().size());
         editor.refreshAutoCalc();
@@ -5086,7 +5084,7 @@ void TestEditorUi::tooltip_handles_affine_temperature_units_without_arrow_and_wi
 
         QVERIFY(!spy.isEmpty());
         const QString message = spy.takeLast().at(0).toString();
-        QCOMPARE(message, QStringLiteral("Current result:<br/>") + c.expected);
+        QCOMPARE(message, QStringLiteral("= ") + c.expected);
     }
 
     settings->resultFormat = oldResultFormat;
@@ -5099,7 +5097,7 @@ void TestEditorUi::tooltip_shows_selection_result_when_selecting_with_shift_arro
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
     editor.setFocus();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1+24"));
     editor.setCursorPosition(editor.text().size());
@@ -5122,7 +5120,7 @@ void TestEditorUi::tooltip_shows_selection_result_when_selecting_all_with_keyboa
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
     editor.setFocus();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1+24"));
     editor.setCursorPosition(editor.text().size());
@@ -5152,7 +5150,7 @@ void TestEditorUi::tooltip_shows_selection_result_when_selecting_with_mouse()
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
     editor.setFocus();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1+24"));
     editor.setCursorPosition(editor.text().size());
@@ -5190,7 +5188,7 @@ void TestEditorUi::tooltip_does_not_refresh_current_result_on_caret_arrow_move()
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
     editor.setFocus();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1+24"));
     editor.setCursorPosition(editor.text().size());
@@ -5212,7 +5210,7 @@ void TestEditorUi::tooltip_does_not_refresh_current_result_on_mouse_caret_reposi
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
     editor.setFocus();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1+24"));
     editor.setCursorPosition(editor.text().size());
@@ -5237,7 +5235,7 @@ void TestEditorUi::tooltip_refreshes_current_result_on_char_deletion()
     QVERIFY(QTest::qWaitForWindowExposed(&editor));
     editor.setFocus();
 
-    QSignalSpy spy(&editor, SIGNAL(autoCalcMessageAvailable(const QString&)));
+    QSignalSpy spy(&editor, &Editor::autoCalcMessageAvailable);
 
     editor.setText(QStringLiteral("1+24"));
     editor.setCursorPosition(editor.text().size());
@@ -5249,9 +5247,7 @@ void TestEditorUi::tooltip_refreshes_current_result_on_char_deletion()
 
     QVERIFY(!spy.isEmpty());
     const QString message = spy.takeLast().at(0).toString();
-    QVERIFY2(message.contains(QStringLiteral("Current result:")),
-             qPrintable(QStringLiteral("Expected current result message after deletion, got: %1").arg(message)));
-    QCOMPARE(message, QStringLiteral("Current result:<br/>3"));
+    QCOMPARE(message, QStringLiteral("= 3"));
 }
 
 void TestEditorUi::enter_evaluates_when_completion_popup_has_no_explicit_interaction()
@@ -7993,7 +7989,7 @@ void TestEditorUi::bare_unit_ambiguities()
     editor.setText(corrected);
     QTRY_VERIFY(diagnosticFormats().isEmpty());
     QTRY_VERIFY_WITH_TIMEOUT(!QToolTip::isVisible(), 1000);
-    QVERIFY(messages.last().at(0).toString().startsWith(QStringLiteral("Current result:<br/>")));
+    QVERIFY(messages.last().at(0).toString().startsWith(QStringLiteral("= ")));
 }
 
 void TestEditorUi::bare_units_can_be_typed_with_input_adjustments()
@@ -8052,7 +8048,7 @@ void TestEditorUi::scalar_variable_allows_bare_unit_conversion()
     editor.setText(expression);
     QTRY_VERIFY(!messages.isEmpty());
     for (const auto& message : std::as_const(messages)) {
-        QVERIFY2(message.at(0).toString().startsWith(QStringLiteral("Current result:<br/>")),
+        QVERIFY2(message.at(0).toString().startsWith(QStringLiteral("= ")),
                  qPrintable(message.at(0).toString()));
     }
     QVERIFY(messages.last().at(0).toString().contains(QStringLiteral("0.002")));
@@ -8099,7 +8095,7 @@ void TestEditorUi::recalled_bare_units_use_current_variables()
     evaluator.unsetVariable(QStringLiteral("mg"));
     QVERIFY(QMetaObject::invokeMethod(&editor, "historyBack"));
     QCOMPARE(editor.text(), expression);
-    QVERIFY(messages.last().at(0).toString().startsWith(QStringLiteral("Current result:<br/>")));
+    QVERIFY(messages.last().at(0).toString().startsWith(QStringLiteral("= ")));
     evaluator.setExpression(editor.text());
     const Quantity recalled = evaluator.evalUpdateAns();
     QVERIFY(evaluator.error().isEmpty());
@@ -8152,9 +8148,8 @@ void TestEditorUi::live_result_stops_slow_calculations()
 
     editor.setText(QStringLiteral("integrate(x^2; 0; 3)"));
     QCOMPARE(messages.count(), 1);
-    QVERIFY2(lastMessage().contains(QStringLiteral("Current result:"))
-                 && !lastMessage().contains(QStringLiteral("Press Enter")),
-             qPrintable(lastMessage()));
+    QCOMPARE(messages.constLast().at(1).value<AutoCalcMessageKind>(), AutoCalcMessageKind::CurrentResult);
+    QVERIFY2(!lastMessage().contains(QStringLiteral("Press Enter")), qPrintable(lastMessage()));
 
     // Each of these numerical integrals takes longer than the time limit.
     const QString slow = QStringLiteral("integrate(exp(x)/(10^-6+(x-0.37)^2); 0; 1)");

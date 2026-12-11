@@ -700,7 +700,7 @@ void MainWindowWorkspace::setActiveEditorDisplayPane(ResultDisplay* display, Edi
     m_window.updateActiveSessionPaneTabColor();
     m_window.syncEditMenuActionState();
     if (!dockWidgetHasFocus && !dockTextInputHasFocus && m_window.m_widgets.state != nullptr && m_window.m_widgets.state->isVisible())
-        m_window.showStateLabel(m_window.m_widgets.state->text());
+        m_window.layoutStateLabel();
 }
 
 bool MainWindowWorkspace::switchPaneToSession(ResultDisplay* display, const QString& name)
@@ -883,7 +883,7 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
         if (o == editor && editor == activeEditor
             && (e->type() == QEvent::Move || e->type() == QEvent::Resize)
             && m_window.m_widgets.state != nullptr && m_window.m_widgets.state->isVisible()) {
-            m_window.showStateLabel(m_window.m_widgets.state->text());
+            m_window.layoutStateLabel();
         }
 
         if (e->type() == QEvent::FocusIn && windowFocus().pendingDockFocusTarget != nullptr) {
@@ -927,7 +927,7 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
             QKeyEvent* keyEvent = static_cast<QKeyEvent*>(e);
             if (keyEvent->key() == Qt::Key_Escape
                 && m_window.m_widgets.state->isVisible()
-                && m_window.m_widgets.state->text().contains(QStringLiteral("Current result:"))) {
+                && m_window.m_stateShowsCurrentResult) {
                 m_window.m_currentResultPreviewDismissed = true;
                 editor->dismissCurrentAutoCalc();
             }

@@ -37,6 +37,8 @@ class QWheelEvent;
 class QWidget;
 class QResizeEvent;
 
+enum class AutoCalcMessageKind { Status, CurrentResult };
+
 class Editor : public QPlainTextEdit {
     Q_OBJECT
 
@@ -91,7 +93,7 @@ public:
     QString getKeyword() const;
 
 signals:
-    void autoCalcMessageAvailable(const QString&);
+    void autoCalcMessageAvailable(const QString&, AutoCalcMessageKind kind = AutoCalcMessageKind::Status);
     void autoCalcQuantityAvailable(const Quantity&);
     void autoCalcDisabled();
     void controlPageDownPressed();

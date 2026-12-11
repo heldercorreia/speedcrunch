@@ -63,6 +63,13 @@ static QString formattedLiveResultWithAlternatives(const Quantity& quantity,
 
 namespace {
 
+QString formatCurrentResult(QString result)
+{
+    if (!result.startsWith(MathDsl::Approximate))
+        result.prepend(ResultLineFormatUtils::resultLinePrefix(MathDsl::Equals));
+    return result;
+}
+
 // A live result runs on every key press, so a slow calculation such as a
 // numerical integral must give up instead of blocking the editor.
 constexpr int kLiveResultTimeLimitMs = 100;
@@ -200,7 +207,8 @@ void Editor::autoCalc()
     const LiveResultTimeLimit timeLimit(m_evaluator);
     const auto showTooSlow = [this]() {
         emit autoCalcMessageAvailable(
-            tr("Current result:<br/>Press Enter to calculate. This takes too long to show while typing."));
+            tr("Current result:<br/>Press Enter to calculate. This takes too long to show while typing."),
+            AutoCalcMessageKind::CurrentResult);
     };
     // A comment does not change the result, so typing one after a calculation
     // that took too long does not try it again.
@@ -234,8 +242,7 @@ void Editor::autoCalc()
             const auto formatted =
                 formattedLiveResultWithAlternatives(
                     quantity, str, interpretedExpr, text(), m_evaluator);
-            auto message = tr("Current result:<br/>%1").arg(formatted);
-            emit autoCalcMessageAvailable(message);
+            emit autoCalcMessageAvailable(formatCurrentResult(formatted), AutoCalcMessageKind::CurrentResult);
             setLiveQuantity(quantity);
             emit autoCalcQuantityAvailable(quantity);
         }
@@ -272,8 +279,7 @@ void Editor::autoCalc()
                         const auto formatted =
                             formattedLiveResultWithAlternatives(
                                 baseQuantity, baseExpression, interpretedExpr, text(), m_evaluator);
-                        auto message = tr("Current result:<br/>%1").arg(formatted);
-                        emit autoCalcMessageAvailable(message);
+                        emit autoCalcMessageAvailable(formatCurrentResult(formatted), AutoCalcMessageKind::CurrentResult);
                         setLiveQuantity(baseQuantity);
                         emit autoCalcQuantityAvailable(baseQuantity);
                     }

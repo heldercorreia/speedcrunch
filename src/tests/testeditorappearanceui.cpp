@@ -6,6 +6,8 @@
 #include "core/startupdiagnostics.h"
 #include "gui/startupfontpreparation.h"
 
+#include <QTextEdit>
+
 using namespace MainWindowTestHelpers;
 
 class TestEditorAppearanceUi : public QObject {
@@ -38,6 +40,7 @@ private slots:
     void typing_long_expressions_keeps_editor_height_stable();
     void editor_popups_follow_style_padding_data();
     void editor_popups_follow_style_padding();
+    void live_preview_reflows_to_fit_the_active_pane();
     void clicking_editor_dismisses_selection_result_data();
     void clicking_editor_dismisses_selection_result();
     void live_result_follows_editor_height_on_history_recall_data();
@@ -1042,8 +1045,10 @@ void TestEditorAppearanceUi::editor_popups_follow_style_padding()
     QCoreApplication::processEvents();
     const auto displays = window.findChildren<ResultDisplay*>();
     QCOMPARE(displays.size(), 3);
-    auto* popup = window.findChild<QLabel*>(QStringLiteral("EditorStatePopup"));
+    auto* popup = window.findChild<QWidget*>(QStringLiteral("EditorStatePopup"));
     QVERIFY(popup);
+    auto* text = popup->findChild<QTextEdit*>();
+    QVERIFY(text);
     auto* styles = window.findChild<QActionGroup*>(QStringLiteral("EditorDisplayStyleActions"));
     QVERIFY(styles);
     int operand = 24;
@@ -1054,8 +1059,7 @@ void TestEditorAppearanceUi::editor_popups_follow_style_padding()
         if (popupKind == QLatin1String("error")) {
             editor->setText(QStringLiteral("1/0"));
             QTest::keyClick(editor, Qt::Key_Return);
-            QTRY_VERIFY(!popup->text().isEmpty());
-            QVERIFY(!popup->text().contains(QStringLiteral("Current result:")));
+            QTRY_VERIFY(!text->toPlainText().isEmpty());
         } else {
             editor->setText(QStringLiteral("1+%1").arg(operand++));
             editor->setCursorPosition(editor->text().size());
@@ -1065,15 +1069,13 @@ void TestEditorAppearanceUi::editor_popups_follow_style_padding()
                 selection.setPosition(0);
                 selection.setPosition(1, QTextCursor::KeepAnchor);
                 editor->setTextCursor(selection);
-                QTRY_VERIFY(popup->text().contains(QStringLiteral("Selection result:")));
-                QCOMPARE(popup->text(), QStringLiteral("Selection result:<br/>1"));
+                QTRY_COMPARE(text->toPlainText(), QStringLiteral("Selection result:\n1"));
             } else {
-                QTRY_VERIFY(popup->text().contains(QStringLiteral("Current result:")));
-                QCOMPARE(popup->text(), QStringLiteral("Current result:<br/>%1").arg(operand));
+                QTRY_COMPARE(text->toPlainText(), QStringLiteral("= %1").arg(operand));
             }
         }
         QTRY_VERIFY(popup->isVisible());
-        const QString message = popup->text();
+        const QString message = text->toPlainText();
         for (const auto style : {static_cast<Settings::EditorDisplayStyle>(initialStyle),
                                  initialStyle == Settings::EditorDisplayClassic
                                      ? Settings::EditorDisplayModern : Settings::EditorDisplayClassic}) {
@@ -1084,10 +1086,65 @@ void TestEditorAppearanceUi::editor_popups_follow_style_padding()
                          editor->mapToGlobal(QPoint(inset, 0)).x());
             QTRY_COMPARE(popup->mapToGlobal(QPoint(0, popup->height())).y(),
                          editor->mapToGlobal(QPoint(0, 0)).y());
-            QCOMPARE(popup->text(), message);
+            QCOMPARE(text->toPlainText(), message);
             QVERIFY(popup->isVisible());
         }
     }
+}
+
+void TestEditorAppearanceUi::live_preview_reflows_to_fit_the_active_pane()
+{
+    MainWindow window(false);
+    window.resize(900, 600);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QMetaObject::invokeMethod(&window, "splitActivePaneRight", Qt::DirectConnection));
+    Editor* editor = window.findChildren<Editor*>().last();
+    QTest::mouseClick(editor->viewport(), Qt::LeftButton);
+    editor->setAutoCompletionEnabled(false);
+    editor->setAutoCalcEnabled(true);
+    QFont font = editor->font();
+    font.setPointSize(30);
+    editor->setFont(font);
+
+    auto* popup = window.findChild<QWidget*>(QStringLiteral("EditorStatePopup"));
+    QVERIFY(popup);
+    auto* text = popup->findChild<QTextEdit*>();
+    auto* close = popup->findChild<QPushButton*>();
+    QVERIFY(text);
+    QVERIFY(close);
+
+    editor->setText(QStringLiteral("12+23"));
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 35"));
+    QCOMPARE(text->document()->firstBlock().layout()->lineCount(), 1);
+    QVERIFY(popup->width() < editor->width());
+
+    const QString name = QStringLiteral("e32w33211244221555436");
+    editor->setText(QStringLiteral("123+%1").arg(name));
+    QTRY_VERIFY(text->toPlainText().contains(name));
+    QVERIFY(text->toPlainText().contains(QStringLiteral("unknown")));
+    const QString error = text->toPlainText();
+    const auto* layout = text->document()->firstBlock().layout();
+    QTRY_VERIFY(layout->lineCount() > 1);
+    for (int line = 0; line < layout->lineCount(); ++line)
+        QVERIFY(qRound(layout->lineAt(line).naturalTextWidth()) <= text->viewport()->width());
+    const int narrowHeight = popup->height();
+    QVERIFY(popup->mapToGlobal(QPoint(popup->width(), 0)).x()
+            <= editor->mapToGlobal(QPoint(editor->width(), 0)).x());
+    QVERIFY(popup->rect().contains(close->geometry()));
+    QVERIFY(close->isVisible());
+
+    auto* splitter = window.findChild<QSplitter*>(QStringLiteral("MainSplitContainer"));
+    QVERIFY(splitter);
+    window.resize(1280, window.height());
+    splitter->setSizes(splitter->widget(0)->isAncestorOf(editor) ? QList<int>{1120, 160}
+                                                               : QList<int>{160, 1120});
+    QTRY_VERIFY(editor->width() > 900);
+    QTRY_COMPARE(layout->lineCount(), 1);
+    QVERIFY(popup->height() < narrowHeight);
+    QCOMPARE(visibleResultPreviewText(window), error);
+    QTest::mouseClick(close, Qt::LeftButton);
+    QVERIFY(!popup->isVisible());
 }
 
 void TestEditorAppearanceUi::clicking_editor_dismisses_selection_result_data()
@@ -1109,7 +1166,7 @@ void TestEditorAppearanceUi::clicking_editor_dismisses_selection_result()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto* editor = window.findChild<Editor*>();
     QVERIFY(editor);
-    auto* popup = window.findChild<QLabel*>(QStringLiteral("EditorStatePopup"));
+    auto* popup = window.findChild<QWidget*>(QStringLiteral("EditorStatePopup"));
     QVERIFY(popup);
     editor->setText(QStringLiteral("1+24"));
 
@@ -1118,7 +1175,7 @@ void TestEditorAppearanceUi::clicking_editor_dismisses_selection_result()
     cursor.setPosition(editor->text().size(), QTextCursor::KeepAnchor);
     editor->setTextCursor(cursor);
     QTRY_VERIFY(popup->isVisible());
-    QVERIFY(popup->text().startsWith(QStringLiteral("Selection result:")));
+    QVERIFY(visibleResultPreviewText(window).startsWith(QStringLiteral("Selection result:")));
 
     cursor.setPosition(clickPosition);
     QTest::mouseClick(editor->viewport(), Qt::LeftButton, Qt::NoModifier,
@@ -1129,7 +1186,7 @@ void TestEditorAppearanceUi::clicking_editor_dismisses_selection_result()
     editor->setCursorPosition(editor->text().size());
     QTest::keyClick(editor, Qt::Key_Backspace);
     QTRY_VERIFY(popup->isVisible());
-    QCOMPARE(popup->text(), QStringLiteral("Current result:<br/>3"));
+    QCOMPARE(visibleResultPreviewText(window), QStringLiteral("= 3"));
 }
 
 void TestEditorAppearanceUi::live_result_follows_editor_height_on_history_recall_data()
@@ -1172,10 +1229,10 @@ void TestEditorAppearanceUi::live_result_follows_editor_height_on_history_recall
 
     QTest::keyClick(editor, Qt::Key_Up);
     QCOMPARE(editor->document()->toRawText(), expression);
-    auto* popup = window.findChild<QLabel*>(QStringLiteral("EditorStatePopup"));
+    auto* popup = window.findChild<QWidget*>(QStringLiteral("EditorStatePopup"));
     QVERIFY(popup);
     QTRY_VERIFY(popup->isVisible());
-    QVERIFY(popup->text().contains(QStringLiteral("Current result:")));
+    QCOMPARE(visibleResultPreviewText(window), QStringLiteral("= 903"));
     QCoreApplication::processEvents();
     QVERIFY(editor->height() > singleLineHeight);
     QVERIFY(editor->document()->firstBlock().layout()->lineCount() > 5);
