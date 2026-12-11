@@ -2061,8 +2061,17 @@ void PlotsWidget::showAxesDialog()
         updateErrorMessage();
         emit viewChanged();
     };
+    // The settings of the polar grid show only with it.
+    const auto showPolarGridFields = [&]() {
+        const bool polar = grid->currentData().toInt() == int(Settings::PlotsGridPolar);
+        if (polarGrid->isVisibleTo(&dialog) == polar)
+            return;
+        polarGrid->setVisible(polar);
+        dialog.adjustSize();
+    };
     const auto applyGrid = [&]() {
         error->hide();
+        showPolarGridFields();
         setGrids(static_cast<Settings::PlotsGrid>(grid->currentData().toInt()), polarGrid->settings());
         updateGridToolTip();
     };
@@ -2083,6 +2092,7 @@ void PlotsWidget::showAxesDialog()
         applyAxes();
     };
     updateGridToolTip();
+    polarGrid->setVisible(gridBefore == Settings::PlotsGridPolar);
     for (Axis* axis : {&x, &y}) {
         connect(axis->scaleField, &QComboBox::currentIndexChanged, &dialog, [&, axis]() { changeScale(*axis); });
         for (PlotBoundSpinBox* field : {axis->low, axis->high}) {
@@ -2169,8 +2179,9 @@ void PlotsWidget::showAxesDialog()
         };
         if (!checkAxis(QStringLiteral("X"), x) || !checkAxis(QStringLiteral("Y"), y))
             return;
+        // Hidden steps keep the last good ones.
         QString message;
-        if (polarGrid->validate(message)) {
+        if (polarGrid->isHidden() || polarGrid->validate(message)) {
             dialog.accept();
         } else {
             error->setText(message);

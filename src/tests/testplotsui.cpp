@@ -8301,6 +8301,16 @@ void TestPlotsUi::plots_show_axes_and_grid_changes_at_once()
         };
         auto* grid = dialog->findChild<QComboBox*>(QStringLiteral("plotGrid"));
         auto* error = dialog->findChild<QLabel*>(QStringLiteral("plotRangeError"));
+        auto* polarFields = dialog->findChild<QGroupBox*>(QStringLiteral("plotPolarGridFields"));
+        // The settings of the polar grid show only with it.
+        QVERIFY(polarFields->isHidden());
+        choose("plotGrid", int(Settings::PlotsGridCartesian));
+        QVERIFY(polarFields->isHidden());
+        choose("plotGrid", int(Settings::PlotsGridPolar));
+        QVERIFY(polarFields->isVisible());
+        const int tall = dialog->height();
+        choose("plotGrid", int(Settings::PlotsGridNone));
+        QVERIFY(polarFields->isHidden() && dialog->height() < tall);
 
         // Bounds apply with each key, without leaving the field. Others leave
         // the view as it is and say nothing until OK.

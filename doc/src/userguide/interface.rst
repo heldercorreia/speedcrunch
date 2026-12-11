@@ -895,7 +895,8 @@ The grid belongs to the origin, not to the middle of the chart. When you move
 the view away from the origin, you see the parts of the circles and rays that
 cross it.
 
-The :guilabel:`Polar Grid` section of :guilabel:`Axes & Grid…` has its settings:
+The :guilabel:`Polar Grid` section of :guilabel:`Axes & Grid…` has its settings.
+It shows while :guilabel:`Grid` is :guilabel:`Polar`:
 
 * :guilabel:`Radial spacing` sets the distance between circles.
   :guilabel:`Automatic` chooses 1, 2 or 5 times a power of ten that suits the
