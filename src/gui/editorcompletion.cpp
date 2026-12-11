@@ -252,7 +252,7 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
     QStringList choices;
 
     if (!unitContext && settings->autoCompletionBuiltInFunctions) {
-        const auto fnames = FunctionRepo::instance()->getListedIdentifiers();
+        const auto fnames = FunctionRepo::instance()->getCompletionIdentifiers();
         for (int i = 0; i < fnames.count(); ++i) {
             if (nameMatches(fnames.at(i))) {
                 QString str = fnames.at(i);

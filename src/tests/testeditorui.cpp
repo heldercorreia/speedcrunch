@@ -5357,6 +5357,16 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units_data()
                 << QStringLiteral("enterfun") << QStringLiteral("enterfunction()") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "built-in-function-substring").constData())
                 << QStringLiteral("BRT") << QStringLiteral("cbrt()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "derivative-alias").constData())
+                << QStringLiteral("deriv") << QStringLiteral("derivative()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "integral-alias").constData())
+                << QStringLiteral("integra") << QStringLiteral("integral()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "limit-alias").constData())
+                << QStringLiteral("limi") << QStringLiteral("limit()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "ratio-alias").constData())
+                << QStringLiteral("rati") << QStringLiteral("ratio()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "rational-alias").constData())
+                << QStringLiteral("ration") << QStringLiteral("rational()") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "built-in-variable-case").constData())
                 << QStringLiteral("PI") << QString(UnicodeChars::Pi) << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "user-variable-substring").constData())

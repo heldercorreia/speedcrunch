@@ -2079,6 +2079,17 @@ Quantity function_molarity(Function* f, const Function::ArgumentList& args)
     return concentration;
 }
 
+static constexpr struct {
+    const char* name;
+    const char* canonicalName;
+} s_wordAliases[] = {
+    {"derivative", "diff"},
+    {"integral", "integrate"},
+    {"limit", "lim"},
+    {"ratio", "rat"},
+    {"rational", "rat"},
+};
+
 void FunctionRepo::createFunctions()
 {
     // The evaluator handles the unevaluated calculus arguments.
@@ -2323,11 +2334,8 @@ void FunctionRepo::createFunctions()
     m_functions.insert(QString(UnicodeChars::CubeRoot).toUpper(), find(QStringLiteral("cbrt")));
 
 // Word aliases.
-    m_functions.insert(QStringLiteral("RATIO"), find(QStringLiteral("rat")));
-    m_functions.insert(QStringLiteral("RATIONAL"), find(QStringLiteral("rat")));
-    m_functions.insert(QStringLiteral("DERIVATIVE"), find(QStringLiteral("diff")));
-    m_functions.insert(QStringLiteral("INTEGRAL"), find(QStringLiteral("integrate")));
-    m_functions.insert(QStringLiteral("LIMIT"), find(QStringLiteral("lim")));
+    for (const auto& alias : s_wordAliases)
+        m_functions.insert(QString::fromLatin1(alias.name).toUpper(), find(QLatin1String(alias.canonicalName)));
 }
 
 FunctionRepo* FunctionRepo::instance()
@@ -2424,6 +2432,14 @@ QStringList FunctionRepo::getListedIdentifiers() const
     identifiers.removeOne(QString(UnicodeChars::Product));
     identifiers.removeOne(QString(UnicodeChars::SquareRoot));
     identifiers.removeOne(QString(UnicodeChars::CubeRoot));
+    return identifiers;
+}
+
+QStringList FunctionRepo::getCompletionIdentifiers() const
+{
+    QStringList identifiers = getListedIdentifiers();
+    for (const auto& alias : s_wordAliases)
+        identifiers.append(QLatin1String(alias.name));
     return identifiers;
 }
 
