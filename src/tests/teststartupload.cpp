@@ -271,8 +271,8 @@ bool prepareWorkload(const QString& root)
     settings.setValue(displayPrefix + QStringLiteral("KeypadAppearance"), int(classic
         ? Settings::KeypadAppearanceClassic : Settings::KeypadAppearanceModern));
     // Measure the slowest result layout: with commented history, Comments
-    // Above Calculations adds a line to each calculation. Inline Results
-    // stays off because it needs fewer lines.
+    // Above Calculations adds a line to each calculation. Keep one-line
+    // results off to include the extra lines.
     if (workload.name == QLatin1String("heavy")) {
         settings.setValue(displayPrefix + QStringLiteral("InlineResults"), false);
         settings.setValue(displayPrefix + QStringLiteral("CommentsAbove"), true);

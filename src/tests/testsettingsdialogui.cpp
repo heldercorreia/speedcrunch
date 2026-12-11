@@ -376,6 +376,7 @@ void TestSettingsDialogUi::labels_use_sentence_case()
     }
     for (const QString& text : {QStringLiteral("Blinking cursor"), QStringLiteral("Auto-insert ans"),
                                 QStringLiteral("Always on top"), QStringLiteral("Accept with Enter"),
+                                QStringLiteral("Show results on one line"),
                                 QStringLiteral("Comments above calculations")}) {
         if (text == QLatin1String("Always on top") && QGuiApplication::platformName() == QLatin1String("wayland"))
             continue;

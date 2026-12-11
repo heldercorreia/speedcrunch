@@ -1375,7 +1375,7 @@ void TestSettingsUi::inline_results_is_shared_and_resets_to_off()
     QVERIFY(secondAction);
     QVERIFY(action->isCheckable());
     QVERIFY(!action->isChecked());
-    QCOMPARE(action->text(), QStringLiteral("I&nline Results"));
+    QCOMPARE(action->text(), QStringLiteral("Show Results on O&ne Line"));
     const auto displays = [&first, &second]() {
         return first.findChildren<ResultDisplay*>() + second.findChildren<ResultDisplay*>();
     };

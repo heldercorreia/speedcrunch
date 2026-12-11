@@ -794,7 +794,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         toggle(m_controls->actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
                tr("Align results to bottom")),
         toggle(m_controls->actions.settingsDisplayInlineResults, &Settings::inlineResults,
-               tr("Inline results")),
+               tr("Show results on one line")),
         toggle(m_controls->actions.settingsDisplayCommentsAbove, &Settings::commentsAbove,
                tr("Comments above calculations"))
     }};

@@ -691,7 +691,10 @@ void MainWindow::setActionsText()
     m_controls->actions.settingsEditingEscapeClearsEditor->setToolTip(MainWindow::tr("Clear the focused expression editor with Escape after dismissing any popup or preview."));
     m_controls->actions.settingsBehaviorHoverHighlightResults->setText(MainWindow::tr("Hover Highlighting"));
     m_controls->actions.settingsDisplayAlignResultsToBottom->setText(MainWindow::tr("Align Results to &Bottom"));
-    m_controls->actions.settingsDisplayInlineResults->setText(MainWindow::tr("I&nline Results"));
+    m_controls->actions.settingsDisplayInlineResults->setText(MainWindow::tr("Show Results on O&ne Line"));
+    m_controls->actions.settingsDisplayInlineResults->setToolTip(MainWindow::tr(
+        "In history, show the expression and its results on the same line. "
+        "Live previews also show all result formats on one line. Long lines still wrap."));
     m_controls->actions.settingsDisplayCommentsAbove->setText(MainWindow::tr("Comments &Above Calculations"));
     m_controls->actions.settingsBehaviorDigitGroupingNone->setText(MainWindow::tr("Disabled"));
     m_controls->actions.settingsBehaviorDigitGroupingOneSpace->setText(MainWindow::tr("Small Space"));

@@ -2230,13 +2230,14 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
     is full, it scrolls as usual. The option is off by default.
 
     .. versionadded:: 1.3
-* :menuselection:`Settings... --> Appearance --> History --> Inline results`
-    Show each calculation on one row, for example ``120 / 8 = 15``. All
-    results follow the expression, and a comment moves to the end of the row,
-    unless :menuselection:`Comments Above Calculations` is on. A blank line
-    still separates the calculations, and a long row wraps like any other
-    line. Double-click a part of the row to use it, as you would double-click
-    a line. :menuselection:`Copy --> Calculation` in the context menu and the
+* :menuselection:`Settings... --> Appearance --> History --> Show results on one line`
+    In history, show the expression and all result formats on the same line,
+    for example ``120 / 8 = 15``. Live previews also show all result formats
+    on one line. Long lines still wrap. In history, a comment moves to the end
+    of the row unless :menuselection:`Comments Above Calculations` is on.
+    A blank line still separates the calculations. Double-click a part of the
+    row to use it, as you would double-click a line.
+    :menuselection:`Copy --> Calculation` in the context menu and the
     HTML and plain text exports use the rows. Saved sessions and the MathML,
     LaTeX and PDF exports do not change. The option is off by default.
 
@@ -2245,12 +2246,13 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
     Show the comment of an expression on its own line above the calculation,
     so it reads like a heading. For example, ``120/8 ? rent per week`` shows
     ``? rent per week`` on the first line and ``120 / 8`` below it. This
-    works with and without :menuselection:`Inline Results`. A calculation
-    that is only a comment does not change. Double-click the comment line to
-    use the whole expression with its comment, as you would double-click the
-    expression. :menuselection:`Copy --> Calculation` and the HTML and plain
-    text exports include the comment line. Saved sessions and the MathML,
-    LaTeX and PDF exports do not change. The option is off by default.
+    works with and without :menuselection:`Show results on one line`.
+    A calculation that is only a comment does not change. Double-click the
+    comment line to use the whole expression with its comment, as you would
+    double-click the expression. :menuselection:`Copy --> Calculation` and
+    the HTML and plain text exports include the comment line. Saved sessions
+    and the MathML, LaTeX and PDF exports do not change. The option is off by
+    default.
 
     .. versionadded:: 1.3
 * :menuselection:`Settings... --> General --> Language`
