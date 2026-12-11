@@ -7653,6 +7653,12 @@ void TestPlotsUi::plots_draw_polar_grids()
     show({{QStringLiteral("angularLabels"), false}});
     const QImage distances = canvas->grab().toImage();
     QVERIFY(distances != all && distances != lines && distances != angles);
+    // Labels show only with their lines.
+    show({{QStringLiteral("circles"), false}});
+    QVERIFY(!labelTexts(true).isEmpty() && labelTexts(false).isEmpty());
+    show({{QStringLiteral("rays"), false}});
+    QVERIFY(labelTexts(true).isEmpty() && !labelTexts(false).isEmpty());
+    show({{QStringLiteral("angularLabels"), false}});
     // Nothing else of the chart changes outside of the graph.
     const QRect graph = canvas->graphRect().adjusted(-1, -1, 1, 1).toAlignedRect();
     const auto withoutGraph = [&](QImage image) {
@@ -7729,9 +7735,10 @@ void TestPlotsUi::plots_draw_polar_grids_in_contrast()
                                          "angularSpacing": "custom", "angularStep": 0.15})");
     QVERIFY2(circles > 1.5 && circles < 2.2, qPrintable(QString::number(circles)));
     QVERIFY2(qAbs(rays - circles) < 0.05, qPrintable(QString::number(rays)));
-    // The labels stand out from them, and less than those of the axes.
+    // The labels stand out from them, and less than those of the axes. They
+    // show only with their lines, which have less contrast.
     double labels = 1;
-    const QHash<QRgb, int> labelColors = colors(R"({"circles": false, "rays": false})");
+    const QHash<QRgb, int> labelColors = colors("{}");
     for (auto it = labelColors.cbegin(); it != labelColors.cend(); ++it)
         labels = qMax(labels, colorContrast(QColor(it.key()), base));
     const double ticks = colorContrast(text, base);
@@ -8141,7 +8148,16 @@ void TestPlotsUi::plots_edit_polar_grids_in_the_axes_dialog()
                                                QStringLiteral("plotAngularSpacing"), QStringLiteral("plotAngularStep"),
                                                QStringLiteral("plotRadialCircles"), QStringLiteral("plotAngularRays"),
                                                QStringLiteral("plotRadialLabels"), QStringLiteral("plotAngularLabels")}));
+        // Labels go with their lines.
+        for (const int lines : {0, 1}) {
+            QCheckBox* labels = fields.flags.at(lines + 2);
+            fields.flags.at(lines)->setChecked(false);
+            QVERIFY(!labels->isEnabled() && labels->isChecked());
+            fields.flags.at(lines)->setChecked(true);
+            QVERIFY(labels->isEnabled());
+        }
         fields.flags.at(0)->setChecked(false);
+        QVERIFY(!fields.flags.at(2)->isEnabled());
         checked = true;
         fields.click(QDialogButtonBox::Cancel);
     });

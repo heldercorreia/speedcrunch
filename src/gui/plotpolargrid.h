@@ -102,7 +102,7 @@ public:
                                 double devicePixelRatio = 1);
 
 private:
-    void addCircles(double step, bool withArcs);
+    void addCircles(double step);
     void addRays(const PlotTurn& step, qint64 stride);
     // The pixel of a point given by its distance from the reference point.
     QPointF pixelNear(double x, double y) const;

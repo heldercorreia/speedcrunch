@@ -289,7 +289,7 @@ private slots:
     void labels_of_distances_line_up();
     void labels_keep_clear_of_other_text();
     void labels_prefer_the_positive_x_axis();
-    void labels_do_not_need_the_lines();
+    void labels_show_only_with_their_lines();
     void labels_follow_the_radix_character();
 };
 
@@ -1709,7 +1709,7 @@ void TestPlotPolarGrid::labels_prefer_the_positive_x_axis()
     }
 }
 
-void TestPlotPolarGrid::labels_do_not_need_the_lines()
+void TestPlotPolarGrid::labels_show_only_with_their_lines()
 {
     const PlotRange view{-10, 10, -10, 10};
     const QList<Label> all = labelsOf({}, view, squareGraph);
@@ -1723,13 +1723,17 @@ void TestPlotPolarGrid::labels_do_not_need_the_lines()
     };
     for (const bool circles : {false, true}) {
         for (const bool rays : {false, true}) {
-            QCOMPARE(texts(with(circles, rays, true, true), false), texts(all, false));
-            QCOMPARE(texts(with(circles, rays, true, true), true), texts(all, true));
+            const QStringList radial = circles ? texts(all, false) : QStringList();
+            const QStringList angular = rays ? texts(all, true) : QStringList();
+            QCOMPARE(texts(with(circles, rays, true, true), false), radial);
+            QCOMPARE(texts(with(circles, rays, true, true), true), angular);
             QVERIFY(texts(with(circles, rays, false, true), false).isEmpty());
             QVERIFY(texts(with(circles, rays, true, false), true).isEmpty());
             QVERIFY(with(circles, rays, false, false).isEmpty());
         }
     }
+    QVERIFY(!texts(all, false).isEmpty() && !texts(all, true).isEmpty());
+    QVERIFY(with(false, false, true, true).isEmpty());
     // And the lines do not need the labels.
     PlotPolarGridSettings lines;
     lines.radialLabels = false;

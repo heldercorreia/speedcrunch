@@ -84,6 +84,9 @@ PlotPolarGridFields::PlotPolarGridFields(const PlotPolarGridSettings& settings, 
     m_radialLabels = addCheckBox(tr("Radial labels"), QStringLiteral("plotRadialLabels"), 1, 0);
     m_angularLabels = addCheckBox(tr("Angular labels"), QStringLiteral("plotAngularLabels"), 1, 1);
     layout->addLayout(shown, 3, 0, 1, 3);
+    // Labels show only with their lines.
+    connect(m_circles, &QCheckBox::toggled, m_radialLabels, &QWidget::setEnabled);
+    connect(m_rays, &QCheckBox::toggled, m_angularLabels, &QWidget::setEnabled);
 
     setSettings(settings);
     for (const QComboBox* field : {m_radialSpacing, m_angularSpacing})

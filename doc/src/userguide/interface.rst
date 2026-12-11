@@ -914,7 +914,10 @@ It shows while :guilabel:`Type` is :guilabel:`Polar`:
   100, 200 and 300 degrees.
 * :guilabel:`Radial circles`, :guilabel:`Angular rays`,
   :guilabel:`Radial labels` and :guilabel:`Angular labels` show or hide each
-  part on its own.
+  part. Labels show only with their lines: without :guilabel:`Radial circles`,
+  :guilabel:`Radial labels` is off, and without :guilabel:`Angular rays`,
+  :guilabel:`Angular labels` is off. Each keeps its choice for when its lines
+  show again.
 
 When you change the angle unit, the rays stay where they are. Their labels, and
 the custom angle in :guilabel:`Axes & Grid…`, show the same angles in the new

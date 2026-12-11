@@ -494,9 +494,9 @@ QList<Label> place(const PlotPolarGrid& grid, const PlotPolarGridSettings& setti
 {
     Placer placer(grid, angleUnit, font, device, std::move(occupied));
     QList<Label> labels;
-    if (settings.angularLabels)
+    if (settings.showsAngularLabels())
         labels += placer.angular();
-    if (settings.radialLabels)
+    if (settings.showsRadialLabels())
         labels += placer.radial(distanceLabels(grid, settings));
     return labels;
 }

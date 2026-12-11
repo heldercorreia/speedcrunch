@@ -547,14 +547,14 @@ PlotPolarGrid::PlotPolarGrid(const PlotPolarGridSettings& settings, const PlotRa
         ? settings.radialStep : automaticRadialStep(view, graph, m_devicePixelRatio);
     m_radialStride = radialStride(radialStep, view, graph, m_devicePixelRatio);
     m_radialStep = m_radialStride * radialStep;
-    if (settings.circles || settings.radialLabels)
-        addCircles(radialStep, settings.circles);
+    if (settings.circles)
+        addCircles(radialStep);
 
     const PlotTurn angularStep = settings.angularSpacing == Spacing::Custom ? settings.angularStep
                                                                             : automaticAngularStep(view, graph);
     const qint64 stride = angularStride(angularStep, view, graph, m_devicePixelRatio);
     m_angularStep = angularStep.multipliedBy(stride);
-    if (settings.rays || settings.angularLabels)
+    if (settings.rays)
         addRays(angularStep, stride);
 }
 
@@ -590,7 +590,7 @@ QList<std::pair<double, double>> PlotPolarGrid::viewDirections() const
     return directions;
 }
 
-void PlotPolarGrid::addCircles(double step, bool withArcs)
+void PlotPolarGrid::addCircles(double step)
 {
     const Wide base = product(m_radialStride, std::scalbn(step, m_exponent));
     // Steps too small for the numbers of this view have no exact multiples.
@@ -625,11 +625,9 @@ void PlotPolarGrid::addCircles(double step, bool withArcs)
         Circle circle;
         circle.radius = index * m_radialStep;
         circle.index = index;
-        if (withArcs) {
-            circle.arcs = ArcTracer(frame, radius.high, offset, tolerancePx / m_devicePixelRatio, stepsLeft).trace();
-            if (circle.arcs.isEmpty())
-                continue;
-        }
+        circle.arcs = ArcTracer(frame, radius.high, offset, tolerancePx / m_devicePixelRatio, stepsLeft).trace();
+        if (circle.arcs.isEmpty())
+            continue;
         m_circles.append(std::move(circle));
     }
 }

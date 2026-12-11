@@ -66,6 +66,11 @@ struct PlotPolarGridSettings {
     bool radialLabels = true;
     bool angularLabels = true;
 
+    // Labels show only with the lines they label. Their own settings stay
+    // while the lines are hidden.
+    bool showsRadialLabels() const { return circles && radialLabels; }
+    bool showsAngularLabels() const { return rays && angularLabels; }
+
     // Custom radial spacing that was typed with π, such as 2π/3, as its whole
     // number of π over the second number here, or 0 and 1 for other spacing.
     std::pair<qint64, qint64> radialStepInPi() const;
