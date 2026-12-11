@@ -119,6 +119,9 @@ void PlotPolarGridFields::setSettings(const PlotPolarGridSettings& settings)
     m_rays->setChecked(settings.rays);
     m_radialLabels->setChecked(settings.radialLabels);
     m_angularLabels->setChecked(settings.angularLabels);
+    // Check boxes start unchecked, so hidden lines may not have toggled them.
+    m_radialLabels->setEnabled(settings.circles);
+    m_angularLabels->setEnabled(settings.rays);
     m_settings = settings;
 }
 

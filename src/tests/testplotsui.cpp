@@ -8164,6 +8164,33 @@ void TestPlotsUi::plots_edit_polar_grids_in_the_axes_dialog()
     QVERIFY(checked);
     QVERIFY(canvas->polarGridSettings() == defaults);
 
+    // Labels of hidden lines stay off when the dialog opens again, as after a
+    // relaunch.
+    PlotPolarGridSettings hidden;
+    hidden.circles = false;
+    hidden.rays = false;
+    QJsonObject withoutLines = plots.viewState();
+    withoutLines.insert(QStringLiteral("polarGrid"), hidden.toJson());
+    PlotsWidget relaunched(nullptr);
+    relaunched.resize(690, 640);
+    relaunched.restoreState(plotRows({QStringLiteral("x^2")}), withoutLines);
+    relaunched.setEvaluator(&evaluator, 'r');
+    relaunched.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&relaunched));
+    checked = false;
+    withAxesDialog(relaunched, [&](QDialog* dialog) {
+        const Fields fields(dialog);
+        QVERIFY(!fields.flags.at(0)->isChecked() && !fields.flags.at(1)->isChecked());
+        QVERIFY(!fields.flags.at(2)->isEnabled() && !fields.flags.at(3)->isEnabled());
+        QVERIFY(fields.flags.at(2)->isChecked() && fields.flags.at(3)->isChecked());
+        fields.click(QDialogButtonBox::RestoreDefaults);
+        QVERIFY(fields.flags.at(2)->isEnabled() && fields.flags.at(3)->isEnabled());
+        checked = true;
+    });
+    QVERIFY(checked);
+    QVERIFY(relaunched.findChild<PlotCanvas*>()->polarGridSettings() == hidden);
+    relaunched.hide();
+
     // The fields of the grid leave the view as it is.
     QSignalSpy changes(&plots, &PlotsWidget::viewChanged);
     const PlotCanvas::Curve* curves = canvas->m_curves.constData();
