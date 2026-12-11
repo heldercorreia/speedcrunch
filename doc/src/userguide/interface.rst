@@ -511,12 +511,13 @@ To move around the chart:
 * Use :guilabel:`Fit Curves` next to :guilabel:`Reset View` to fit the enabled
   expressions. The view adds 5% space on each side where the axis limits
   allow it. See :ref:`plot-fit-curves`.
-* Use :guilabel:`Grid` in :guilabel:`Axes & Grid…` to choose the grid behind
-  the curves: :guilabel:`None` (the default), :guilabel:`Cartesian`, which
-  draws lines at the axis labels, or :guilabel:`Polar`, which draws circles
-  around the origin and rays from it (see :ref:`plot-polar-grid`). On a
-  logarithmic axis, a Cartesian grid also has a line at each decade and, where
-  there is room, fainter lines between them.
+* Use :guilabel:`Type` in the :guilabel:`Grid` group of
+  :guilabel:`Axes & Grid…` to choose the grid behind the curves:
+  :guilabel:`None` (the default), :guilabel:`Cartesian`, which draws lines at
+  the axis labels, or :guilabel:`Polar`, which draws circles around the origin
+  and rays from it (see :ref:`plot-polar-grid`). On a logarithmic axis, a
+  Cartesian grid also has a line at each decade and, where there is room,
+  fainter lines between them.
 
 Plots draws real numbers without units. Values that are undefined or
 complex leave gaps. Values too large for the chart lie past its edge, and
@@ -873,7 +874,7 @@ Polar Grid
 ~~~~~~~~~~
 
 Click :guilabel:`Axes & Grid…` and choose :guilabel:`Polar` in
-:guilabel:`Grid` to draw circles around the origin of the plot, at whole
+:guilabel:`Type` to draw circles around the origin of the plot, at whole
 multiples of one distance, and rays from the origin, at whole multiples of one
 angle. The ray at 0 points along the positive X axis, and angles grow
 counterclockwise. The labels show the distances in the units of the axes and
@@ -896,7 +897,7 @@ the view away from the origin, you see the parts of the circles and rays that
 cross it.
 
 The :guilabel:`Polar Grid` section of :guilabel:`Axes & Grid…` has its settings.
-It shows while :guilabel:`Grid` is :guilabel:`Polar`:
+It shows while :guilabel:`Type` is :guilabel:`Polar`:
 
 * :guilabel:`Radial spacing` sets the distance between circles.
   :guilabel:`Automatic` chooses 1, 2 or 5 times a power of ten that suits the

@@ -1919,12 +1919,19 @@ void PlotsWidget::showAxesDialog()
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Axes & Grid"));
     dialog.setPalette(palette());
-    auto* layout = new QGridLayout(&dialog);
-    layout->addWidget(new QLabel(tr("Scale"), &dialog), 0, 1);
-    layout->addWidget(new QLabel(tr("Minimum"), &dialog), 0, 2);
-    layout->addWidget(new QLabel(tr("Maximum"), &dialog), 0, 3);
-    layout->addWidget(new QLabel(tr("X axis"), &dialog), 1, 0);
-    layout->addWidget(new QLabel(tr("Y axis"), &dialog), 2, 0);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* axesGroup = new QGroupBox(tr("Axes"), &dialog);
+    axesGroup->setObjectName(QStringLiteral("plotAxesGroup"));
+    auto* axesLayout = new QGridLayout(axesGroup);
+    axesLayout->addWidget(new QLabel(tr("Scale"), axesGroup), 0, 1);
+    axesLayout->addWidget(new QLabel(tr("Minimum"), axesGroup), 0, 2);
+    axesLayout->addWidget(new QLabel(tr("Maximum"), axesGroup), 0, 3);
+    axesLayout->addWidget(new QLabel(tr("X axis"), axesGroup), 1, 0);
+    axesLayout->addWidget(new QLabel(tr("Y axis"), axesGroup), 2, 0);
+    // A wider dialog widens the bounds.
+    axesLayout->setColumnStretch(2, 1);
+    axesLayout->setColumnStretch(3, 1);
+    layout->addWidget(axesGroup);
 
     const PlotRange current = m_canvas->range();
     const PlotScales currentScales = m_canvas->scales();
@@ -1935,22 +1942,22 @@ void PlotsWidget::showAxesDialog()
     const bool fitUncertainBefore = m_fitUncertain;
     const QLocale locale = plotLocale();
     const auto addScale = [&](const QString& name, const QString& objectName, PlotScale scale, int row) {
-        auto* field = new QComboBox(&dialog);
+        auto* field = new QComboBox(axesGroup);
         field->addItem(tr("Linear"), int(PlotScale::Linear));
         field->addItem(tr("Logarithmic"), int(PlotScale::Log10));
         field->setCurrentIndex(field->findData(int(scale)));
         field->setAccessibleName(name);
         field->setObjectName(objectName);
-        layout->addWidget(field, row, 1);
+        axesLayout->addWidget(field, row, 1);
         return field;
     };
     const auto addBound = [&](const QString& name, const QString& objectName, int row, int column) {
-        auto* field = new PlotBoundSpinBox(locale, &dialog);
+        auto* field = new PlotBoundSpinBox(locale, axesGroup);
         field->setAccessibleName(name);
         field->setObjectName(objectName);
         field->setMinimumWidth(field->sizeHint().width()
                                + field->fontMetrics().horizontalAdvance(QStringLiteral(".000000")));
-        layout->addWidget(field, row, column);
+        axesLayout->addWidget(field, row, column);
         return field;
     };
     // Fits the bounds of an axis to its scale.
@@ -1976,30 +1983,33 @@ void PlotsWidget::showAxesDialog()
     error->setObjectName(QStringLiteral("plotRangeError"));
     error->setWordWrap(true);
     error->hide();
-    auto* grid = new QComboBox(&dialog);
+    auto* gridGroup = new QGroupBox(tr("Grid"), &dialog);
+    gridGroup->setObjectName(QStringLiteral("plotGridGroup"));
+    auto* gridLayout = new QGridLayout(gridGroup);
+    auto* grid = new QComboBox(gridGroup);
     grid->setObjectName(QStringLiteral("plotGrid"));
     grid->addItem(tr("None"), int(Settings::PlotsGridNone));
     grid->addItem(tr("Cartesian"), int(Settings::PlotsGridCartesian));
     grid->addItem(tr("Polar"), int(Settings::PlotsGridPolar));
     grid->setCurrentIndex(grid->findData(int(gridBefore)));
-    auto* gridLabel = new QLabel(tr("Grid"), &dialog);
+    grid->setAccessibleName(tr("Grid"));
+    auto* gridLabel = new QLabel(tr("Type"), gridGroup);
     gridLabel->setBuddy(grid);
-    layout->addWidget(gridLabel, 3, 0);
-    layout->addWidget(grid, 3, 1);
+    gridLayout->addWidget(gridLabel, 0, 0);
+    gridLayout->addWidget(grid, 0, 1);
+    gridLayout->setColumnStretch(2, 1);
     auto* polarGrid = new PlotPolarGridFields(
         polarGridBefore, m_evaluationState ? m_evaluationState->context.angle : char(AngleMode::Default),
         [this](const QString& text) { return calculate(text); },
-        [](QWidget* parent) { return new PlotExpressionEdit(parent); }, &dialog);
-    layout->addWidget(polarGrid, 4, 0, 1, 4);
-    layout->addWidget(error, 5, 0, 1, 4);
+        [](QWidget* parent) { return new PlotExpressionEdit(parent); }, gridGroup);
+    gridLayout->addWidget(polarGrid, 1, 0, 1, 3);
+    layout->addWidget(gridGroup);
+    layout->addWidget(error);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel
                                              | QDialogButtonBox::RestoreDefaults, &dialog);
-    layout->addWidget(buttons, 7, 0, 1, 4);
-    // A larger dialog widens the bounds and leaves the rest of its room below
-    // the fields.
-    layout->setColumnStretch(2, 1);
-    layout->setColumnStretch(3, 1);
-    layout->setRowStretch(6, 1);
+    // A taller dialog leaves the rest of its room below the fields.
+    layout->addStretch(1);
+    layout->addWidget(buttons);
 
     const auto scaleOf = [](const QComboBox* field) { return static_cast<PlotScale>(field->currentData().toInt()); };
     struct Axis {
@@ -2072,6 +2082,9 @@ void PlotsWidget::showAxesDialog()
         if (polarGrid->isVisibleTo(&dialog) == polar)
             return;
         polarGrid->setVisible(polar);
+        // The group around it has to know its new size first.
+        gridLayout->activate();
+        layout->activate();
         dialog.adjustSize();
     };
     const auto applyGrid = [&]() {

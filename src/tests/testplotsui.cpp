@@ -8302,6 +8302,18 @@ void TestPlotsUi::plots_show_axes_and_grid_changes_at_once()
         auto* grid = dialog->findChild<QComboBox*>(QStringLiteral("plotGrid"));
         auto* error = dialog->findChild<QLabel*>(QStringLiteral("plotRangeError"));
         auto* polarFields = dialog->findChild<QGroupBox*>(QStringLiteral("plotPolarGridFields"));
+        // The fields of the axes and of the grid each have a group, and the
+        // polar grid is a part of the grid.
+        auto* axesGroup = dialog->findChild<QGroupBox*>(QStringLiteral("plotAxesGroup"));
+        auto* gridGroup = dialog->findChild<QGroupBox*>(QStringLiteral("plotGridGroup"));
+        QVERIFY(axesGroup && gridGroup);
+        QCOMPARE(axesGroup->title(), QStringLiteral("Axes"));
+        QCOMPARE(gridGroup->title(), QStringLiteral("Grid"));
+        for (const char* name : {"plotXScale", "plotYScale", "plotXMin", "plotXMax", "plotYMin", "plotYMax"})
+            QVERIFY(axesGroup->isAncestorOf(dialog->findChild<QWidget*>(QLatin1String(name))));
+        QVERIFY(gridGroup->isAncestorOf(grid) && gridGroup->isAncestorOf(polarFields));
+        QCOMPARE(grid->accessibleName(), QStringLiteral("Grid"));
+        QVERIFY(axesGroup->geometry().bottom() < gridGroup->geometry().top());
         // The settings of the polar grid show only with it.
         QVERIFY(polarFields->isHidden());
         choose("plotGrid", int(Settings::PlotsGridCartesian));
