@@ -492,6 +492,8 @@ private slots:
     void plots_suspend_equal_axes_for_mixed_scales();
     void plots_keep_equal_axes_after_relaunch_data();
     void plots_keep_equal_axes_after_relaunch();
+    void plots_keep_the_view_through_relaunches();
+    void plots_fit_a_restored_view_after_layout();
     void plots_render_equal_axis_geometry_data();
     void plots_render_equal_axis_geometry();
     void plots_clear_highlight_when_expression_loses_focus();
@@ -3487,6 +3489,68 @@ void TestPlotsUi::plots_keep_equal_axes_after_relaunch()
         canvas->resetView();
         QVERIFY(canvas->view() == PlotRange{});
     }
+}
+
+void TestPlotsUi::plots_keep_the_view_through_relaunches()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    QList<PlotRange> ranges;
+    QList<QJsonObject> saved;
+    for (int launch = 0; launch < 4; ++launch) {
+        if (launch > 0)
+            guard.settings->load();
+        MainWindow window(launch == 0 ? false : true);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        if (launch == 0) {
+            QVERIFY(QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true)));
+            window.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r = sin(2θ)"));
+            chooseGrid(window, Settings::PlotsGridPolar);
+        }
+        QTRY_VERIFY(window.findChild<PlotCanvas*>());
+        QTest::qWait(300);
+        auto* canvas = window.findChild<PlotCanvas*>();
+        ranges.append(canvas->range());
+        saved.append(window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject());
+        window.persistSessionAndSettingsForShutdown();
+    }
+    // The first launch saves the view of its own layout, which the next
+    // launches show as it is.
+    for (int launch = 2; launch < ranges.size(); ++launch) {
+        QVERIFY(ranges.at(launch) == ranges.at(1));
+        QCOMPARE(saved.at(launch), saved.at(1));
+    }
+    QVERIFY(ranges.at(1).width() < 1.1 * ranges.first().width());
+}
+
+void TestPlotsUi::plots_fit_a_restored_view_after_layout()
+{
+    PlotCanvas canvas(nullptr);
+    canvas.resize(160, 90);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    // A window lays out its docks after it restores them, so the chart
+    // can start much smaller than it ends.
+    canvas.restoreViewState(plotView(-10, 10, -10, 10), true);
+    const auto fits = [&]() {
+        const PlotRange range = canvas.range();
+        const bool contains = range.xMin <= -10 && range.xMax >= 10 && range.yMin <= -10 && range.yMax >= 10;
+        const bool tight = qMin(range.width(), range.height()) < 20 + 1e-9;
+        return contains && tight && hasEqualAxes(canvas);
+    };
+    QVERIFY(fits());
+    for (const QSize size : {QSize(600, 600), QSize(900, 400), QSize(300, 700)}) {
+        canvas.resize(size);
+        QCoreApplication::processEvents();
+        QVERIFY(fits());
+    }
+    // Once the view moves, the chart keeps its scale through layout changes.
+    QTest::keyClick(&canvas, Qt::Key_Left);
+    const double scale = canvas.graphRect().width() / canvas.view().width();
+    canvas.resize(500, 500);
+    QCoreApplication::processEvents();
+    QVERIFY(qAbs(canvas.graphRect().width() / canvas.view().width() / scale - 1) < 1e-9);
 }
 
 void TestPlotsUi::plots_render_equal_axis_geometry_data()

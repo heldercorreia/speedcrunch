@@ -777,6 +777,7 @@ PlotCanvas::AxesState PlotCanvas::axesState() const
     state.view = m_view;
     state.equalGraph = m_equalGraph;
     state.resizeReference = m_resizeReference;
+    state.restoredView = m_restoredView;
     state.size = size();
     return state;
 }
@@ -785,10 +786,12 @@ void PlotCanvas::restoreAxes(const AxesState& state)
 {
     if (!state.equalGraph || !isVisible()) {
         applyView(state.scales, state.view);
+        m_restoredView = state.restoredView;
         return;
     }
     // Fitting equal axes into the same graph again could round their bounds.
     m_resizeReference = state.resizeReference;
+    m_restoredView = state.restoredView;
     setViewport(state.scales, state.view, state.equalGraph, false);
     if (state.size != size())
         refreshGraphLayout();
@@ -840,7 +843,9 @@ void PlotCanvas::restoreViewState(const QJsonObject& state, bool equalAxes)
     m_equalAxes = equalAxes;
     m_equalGraph.reset();
     m_resizeReference.reset();
-    applyView(scales, PlotAxis::forward(scales, {x.minimum, x.maximum, y.minimum, y.maximum}));
+    const PlotRange view = PlotAxis::forward(scales, {x.minimum, x.maximum, y.minimum, y.maximum});
+    applyView(scales, view);
+    m_restoredView = view;
     retranslate();
 }
 
@@ -902,6 +907,7 @@ void PlotCanvas::setViewport(const PlotScales& scales, const PlotRange& view, st
     if (boundsChanged)
         m_viewMoved.start();
     if (rememberScale) {
+        m_restoredView.reset();
         m_resizeReference = graph ? std::make_optional(AxesState::ResizeReference{view, graph->width()}) : std::nullopt;
     }
     if (equalAxesActive() != wasEqual)
@@ -929,6 +935,12 @@ void PlotCanvas::refreshGraphLayout()
         m_resizeReference.reset();
         updatePlot();
         emit graphSizeChanged();
+    } else if (m_restoredView) {
+        const PlotRange view = *m_restoredView;
+        const auto& limits = PlotAxis::limits(m_scales.x);
+        applyEqualView(m_scales, view, [&](const QRectF& room) {
+            return PlotAxis::equalViewport(limits, view, room, std::nullopt);
+        }, false);
     } else if (m_resizeReference) {
         const AxesState::ResizeReference reference = *m_resizeReference;
         const auto& limits = PlotAxis::limits(m_scales.x);

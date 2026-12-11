@@ -95,6 +95,7 @@ public:
         PlotRange view;
         std::optional<QRectF> equalGraph;
         std::optional<ResizeReference> resizeReference;
+        std::optional<PlotRange> restoredView;
         QSize size;
     };
 
@@ -299,6 +300,10 @@ private:
     std::optional<QRectF> m_equalGraph;
     // Reuse the same center and scale through a series of layout changes.
     std::optional<AxesState::ResizeReference> m_resizeReference;
+    // A restored view, which each layout fits until someone moves the view.
+    // The first layouts can be far smaller than the last, and keeping their
+    // scale would show far more than was saved.
+    std::optional<PlotRange> m_restoredView;
     QVector<Curve> m_curves;
     quint64 m_curveRevision = 0;
     // Painting the curves takes long enough to notice.
