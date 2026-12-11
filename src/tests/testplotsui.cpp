@@ -3,6 +3,7 @@
 
 #include "mainwindowtesthelpers.h"
 #include "core/mathdsl.h"
+#include "core/sessionstore.h"
 #include "core/unicodechars.h"
 #include "gui/dockappearance.h"
 #include "gui/mainwindowdocklayout.h"
@@ -429,6 +430,7 @@ private slots:
     void cleanup();
 #endif
     void plots_use_only_global_user_definitions();
+    void plots_keep_samples_when_opening_tabs();
     void plots_keep_curves_when_another_pane_gets_focus();
     void plots_apply_axis_range_only_when_valid();
     void plots_accept_microscopic_axis_bounds();
@@ -733,6 +735,84 @@ void TestPlotsUi::plots_use_only_global_user_definitions()
     QCOMPARE(rows.size(), 1);
     QCOMPARE(rows.first().toObject().value(QStringLiteral("expression")).toString(), QStringLiteral("x^2"));
     QCOMPARE(rows.first().toObject().value(QStringLiteral("visible")), QJsonValue(false));
+}
+
+void TestPlotsUi::plots_keep_samples_when_opening_tabs()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const QString oldDefinitions = guard.settings->startupUserDefinitions;
+    const auto restoreDefinitions = qScopeGuard([&]() {
+        guard.settings->startupUserDefinitions = oldDefinitions;
+        GlobalSymbols::instance().clearUserDefinitionRegistry();
+    });
+    guard.settings->startupUserDefinitions = QStringLiteral("globalshift=3");
+    UserDefinitions::saveFrom(guard.settings);
+
+    MainWindow window;
+    window.resize(920, 540);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.setPlotsDockVisible(true);
+    auto* plots = window.findChild<PlotsWidget*>();
+    auto* editor = window.findChild<Editor*>();
+    auto* display = window.findChild<ResultDisplay*>();
+    QVERIFY(plots && editor && display);
+    auto* tabs = tabBarForDisplay(display);
+    auto* input = plots->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* sessionMenu = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
+    QVERIFY(tabs && input && sessionMenu);
+    auto* newTab = directMenuActionWithText(sessionMenu, QStringLiteral("New &Tab"));
+    QVERIFY(newTab);
+
+    editor->setText(QStringLiteral("localshift=10"));
+    QTest::keyClick(editor, Qt::Key_Return);
+    input->setText(QStringLiteral("x+globalshift"));
+    QTRY_VERIFY(!plots->samplingPending());
+    QVERIFY(plotHasCurveAt(plots->m_canvas, 3));
+    const quint32 pass = plots->m_samplingPass;
+    const int firstTab = tabs->currentIndex();
+    const int tabCount = tabs->count();
+    newTab->trigger();
+    QTRY_COMPARE(tabs->count(), tabCount + 1);
+    QVERIFY(tabs->currentIndex() != firstTab);
+    QVERIFY(plotHasCurveAt(plots->m_canvas, 3));
+    QCOMPARE(plots->m_samplingPass, pass);
+
+    tabs->setCurrentIndex(firstTab);
+    QCoreApplication::processEvents();
+    QVERIFY(plotHasCurveAt(plots->m_canvas, 3));
+    QCOMPARE(plots->m_samplingPass, pass);
+
+    Session savedSession;
+    savedSession.setName(QStringLiteral("Saved plot session"));
+    QJsonObject saved;
+    savedSession.serialize(saved);
+    QCOMPARE(SessionStore::writeSessionJsonToFile(saved, SessionStore::sessionFilePath(savedSession.name())),
+             SessionStore::WriteResult::Saved);
+    QTimer::singleShot(0, &window, [&window, &savedSession]() {
+        auto* dialog = window.findChild<QDialog*>();
+        if (!dialog)
+            return;
+        auto* list = dialog->findChild<QListWidget*>();
+        const auto items = list ? list->findItems(savedSession.name(), Qt::MatchExactly) : QList<QListWidgetItem*>{};
+        if (items.isEmpty()) {
+            dialog->reject();
+            return;
+        }
+        list->setCurrentItem(items.first());
+        dialog->accept();
+    });
+    window.showOpenSessionDialog();
+    QCOMPARE(display->session()->name(), savedSession.name());
+    QVERIFY(plotHasCurveAt(plots->m_canvas, 3));
+    QCOMPARE(plots->m_samplingPass, pass);
+
+    guard.settings->startupUserDefinitions = QStringLiteral("globalshift=5");
+    window.applyUserDefinitions();
+    QTRY_VERIFY(!plots->samplingPending());
+    QVERIFY(plotHasCurveAt(plots->m_canvas, 5));
+    QVERIFY(plots->m_samplingPass != pass);
 }
 
 void TestPlotsUi::plots_keep_curves_when_another_pane_gets_focus()

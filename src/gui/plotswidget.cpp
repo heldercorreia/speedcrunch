@@ -898,18 +898,56 @@ void appendRadialLine(QVector<QPointF>& outline, const ParametricPlotSampler::Sa
 }
 
 struct PlotsWidget::EvaluationState {
+    SymbolContext sourceSymbols;
+    GlobalSymbols::UserDefinitionNames definitionNames;
     SymbolContext symbols;
+    QJsonObject symbolValues;
     EvaluationContext context;
-    Settings::NumberFormatStyle numberFormat;
-    char radix;
+    Settings::NumberFormatStyle numberFormat{};
+    char radix = '\0';
 
-    bool matches(const Evaluator& evaluator, const EvaluationContext& current,
-                 const Settings& settings) const
+    bool matchesSettings(const EvaluationContext& current, const Settings& settings) const
     {
-        return symbols.sharesStorageWith(evaluator.symbolContext())
-            && context.angle == current.angle && context.complexOn == current.complexOn
+        return context.angle == current.angle && context.complexOn == current.complexOn
             && context.unit == current.unit && context.round == current.round && context.unitExp == current.unitExp
             && numberFormat == settings.numberFormatStyle && radix == settings.radixCharacter();
+    }
+
+    bool updateSymbols(const Evaluator& evaluator)
+    {
+        const SymbolContext& source = evaluator.symbolContext();
+        auto names = source.globals().userDefinitionNames();
+        if (sourceSymbols.sharesStorageWith(source) && names.variables == definitionNames.variables
+            && names.functions == definitionNames.functions && names.units == definitionNames.units) {
+            return false;
+        }
+        sourceSymbols = source;
+        definitionNames = std::move(names);
+
+        // Different sessions can contain identical plot symbols. Compare their
+        // stored values to preserve precision, including complex components.
+        Evaluator globalEvaluator;
+        globalEvaluator.copyGlobalSymbolContextFrom(evaluator);
+        const SymbolContext& globals = globalEvaluator.symbolContext();
+        const auto serialize = [](const auto& items, auto identifier) {
+            QJsonObject values;
+            for (const auto& item : items) {
+                QJsonObject value;
+                item.serialize(value);
+                values.insert((item.*identifier)(), value);
+            }
+            return values;
+        };
+        QJsonObject values{
+            {QStringLiteral("variables"), serialize(globals.variables().toList(), &Variable::identifier)},
+            {QStringLiteral("functions"), serialize(globals.functions().toList(), &UserFunction::name)},
+            {QStringLiteral("units"), serialize(globals.units().toList(), &UserUnit::name)}
+        };
+        symbols = globals;
+        if (symbolValues == values)
+            return false;
+        symbolValues = std::move(values);
+        return true;
     }
 };
 
@@ -1236,8 +1274,25 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     const bool sessionChanged = m_sourceEvaluator != evaluator || (m_evaluator && !evaluator);
     m_sourceEvaluator = evaluator;
     setEnabled(evaluator != nullptr);
-    if (evaluator)
+
+    const Settings& settings = *Settings::instance();
+    EvaluationContext context = EvaluationContext::fromSettings(settings);
+    context.angle = angleUnit;
+    const bool radixChanged = m_evaluationState && m_evaluationState->radix != settings.radixCharacter();
+    if (evaluator) {
         m_canvas->setAngleUnit(angleUnit);
+        const bool settingsChanged = !m_evaluationState || !m_evaluationState->matchesSettings(context, settings);
+        if (!m_evaluationState)
+            m_evaluationState = std::make_unique<EvaluationState>();
+        const bool symbolsChanged = m_evaluationState->updateSymbols(*evaluator);
+        if (!settingsChanged && !symbolsChanged) {
+            if (m_traceDisplayed)
+                syncTrace();
+            resumeSampling();
+            return;
+        }
+    }
+
     if (sessionChanged) {
         invalidateIntersections();
         m_trace->setChecked(false);
@@ -1266,18 +1321,6 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
         return;
     }
 
-    const Settings& settings = *Settings::instance();
-    EvaluationContext context = EvaluationContext::fromSettings(settings);
-    context.angle = angleUnit;
-    if (!sessionChanged && m_evaluationState
-        && m_evaluationState->matches(*evaluator, context, settings)) {
-        if (m_traceDisplayed)
-            syncTrace();
-        resumeSampling();
-        return;
-    }
-
-    const bool radixChanged = m_evaluationState && m_evaluationState->radix != settings.radixCharacter();
     if (!m_evaluator)
         m_evaluator = std::make_unique<Evaluator>(allowedPlotFunctions());
     invalidateTrace();
@@ -1289,13 +1332,12 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
     syncTrace();
     invalidateFit();
     clearSampleCaches();
-    // Plots are kept in app settings, so they must not depend on one session.
-    m_evaluator->copyGlobalSymbolContextFrom(*evaluator);
+    m_evaluator->symbolContext() = m_evaluationState->symbols;
     m_globalY = m_evaluator->hasVariable(yName()) ? std::optional<Variable>(m_evaluator->getVariable(yName()))
                                                   : std::nullopt;
-    m_evaluationState = std::make_unique<EvaluationState>(EvaluationState{
-        evaluator->symbolContext(), context, settings.numberFormatStyle, settings.radixCharacter()
-    });
+    m_evaluationState->context = context;
+    m_evaluationState->numberFormat = settings.numberFormatStyle;
+    m_evaluationState->radix = settings.radixCharacter();
     const quint32 pass = m_samplingPass;
     if (radixChanged)
         m_canvas->refreshGraphLayout();
