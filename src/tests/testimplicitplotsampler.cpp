@@ -811,6 +811,10 @@ private slots:
     void zeros_do_not_depend_on_scale();
     void inequalities_fill_their_regions_data();
     void inequalities_fill_their_regions();
+    void uneven_cells_fill_only_what_their_samples_tell_data();
+    void uneven_cells_fill_only_what_their_samples_tell();
+    void smooth_cells_need_no_check_data();
+    void smooth_cells_need_no_check();
     void values_too_large_draw_no_false_lines();
     void inequalities_follow_their_relation_data();
     void inequalities_follow_their_relation();
@@ -1614,6 +1618,211 @@ void TestImplicitPlotSampler::inequalities_fill_their_regions()
             QVERIFY2(problem.isEmpty(), qPrintable(equation.expression + QStringLiteral(": ") + problem));
         }
     }
+}
+
+namespace {
+
+// The angle of a point, from zero to below a full turn.
+double turnAngle(double x, double y)
+{
+    const double angle = std::atan2(y, x);
+    return angle < 0 ? angle + 2 * pi : angle;
+}
+
+struct PolarBound {
+    const char* name;
+    // Negative where the region lies, NaN where nothing does.
+    std::function<double(double x, double y)> f;
+};
+
+const QVector<PolarBound>& unevenBounds()
+{
+    static const QVector<PolarBound> bounds{
+        {"abs(sin(1/θ))", [](double x, double y) {
+             const double t = turnAngle(x, y);
+             return t == 0 ? undefined : std::hypot(x, y) - std::abs(std::sin(1 / t));
+         }},
+        {"abs(sin(1/(θ - π)))", [](double x, double y) {
+             const double t = turnAngle(x, y) - pi;
+             return t == 0 ? undefined : std::hypot(x, y) - std::abs(std::sin(1 / t));
+         }},
+        {"outside abs(sin(1/θ))", [](double x, double y) {
+             const double t = turnAngle(x, y);
+             return t == 0 ? undefined : std::abs(std::sin(1 / t)) - std::hypot(x, y);
+         }},
+        {"abs(sin(100*θ))", [](double x, double y) {
+             return std::hypot(x, y) - std::abs(std::sin(100 * turnAngle(x, y)));
+         }},
+    };
+    return bounds;
+}
+
+bool fills(const ImplicitPlotSampler& sampler, const QPointF& point)
+{
+    return std::any_of(sampler.areas().cbegin(), sampler.areas().cend(),
+                       [&](const QRectF& rect) { return rect.contains(point); })
+        || std::any_of(sampler.polygons().cbegin(), sampler.polygons().cend(), [&](const QPolygonF& polygon) {
+               return polygon.boundingRect().contains(point) && polygon.containsPoint(point, Qt::WindingFill);
+           });
+}
+
+}
+
+void TestImplicitPlotSampler::uneven_cells_fill_only_what_their_samples_tell_data()
+{
+    QTest::addColumn<int>("bound");
+    QTest::addColumn<QRectF>("area");
+    QTest::addColumn<int>("limit");
+    const auto rows = [](int bound, const char* name, const QRectF& area) {
+        // The whole budget, and parts of it, which leave cells unchecked.
+        for (const int limit : {200000, 30000, 12000, 8000})
+            QTest::addRow("%s, %s, %d samples", unevenBounds().at(bound).name, name, limit) << bound << area << limit;
+    };
+    const QRectF cut(QPointF(0.46, -0.008), QPointF(0.92, 0.021));
+    const QRectF closer(QPointF(0.69, 0.0009), QPointF(0.71, 0.0021));
+    const QRectF full(QPointF(-2.4, -2.4), QPointF(2.4, 2.4));
+    const QRectF across(QPointF(-0.4, -0.06), QPointF(1.1, 0.05));
+    rows(0, "cut", cut);
+    rows(0, "closer", closer);
+    rows(0, "full", full);
+    rows(0, "across", across);
+    rows(1, "cut", QRectF(QPointF(-0.92, -0.021), QPointF(-0.46, 0.021)));
+    rows(2, "cut", cut);
+    rows(2, "across", across);
+    rows(3, "across", across);
+    rows(3, "origin", QRectF(QPointF(-0.17, -0.16), QPointF(0.17, 0.16)));
+}
+
+void TestImplicitPlotSampler::uneven_cells_fill_only_what_their_samples_tell()
+{
+    QFETCH(int, bound);
+    QFETCH(QRectF, area);
+    QFETCH(int, limit);
+    const auto& f = unevenBounds().at(bound).f;
+    const QSizeF size(734, 457);
+    const ImplicitPlotSampler::Viewport view{area.left(), area.right(), area.top(), area.bottom(), size.width(), size.height()};
+    const ImplicitPlotSampler::Function function = [&](double x, double y) { return std::optional(f(x, y)); };
+    const auto run = [&](bool check) {
+        auto sampler = std::make_unique<ImplicitPlotSampler>();
+        sampler->start(view, ImplicitPlotSampler::fineCellPx, ImplicitPlotSampler::Region::Negative);
+        sampler->setPolarAngles(true);
+        if (check)
+            sampler->checkUnevenCells();
+        sampler->setEvaluationLimit(limit);
+        while (!sampler->atEnd()) {
+            if (!sampler->step(function))
+                break;
+        }
+        return sampler;
+    };
+    const auto sampler = run(true);
+    QVERIFY(sampler->atEnd());
+    QVERIFY(sampler->unresolved());
+    QVERIFY(sampler->limited());
+    QVERIFY(sampler->evaluations() <= limit + 8);
+
+    // Points farther from the boundary than a stroke shows must lie on the
+    // side that the fill says. The others can lie on either side.
+    const double xPixel = area.width() / size.width();
+    const double yPixel = area.height() / size.height();
+    const auto holds = [&](double x, double y) { return f(x, y) < 0; };
+    const auto count = [&](const ImplicitPlotSampler& result, int& wrong, int& shown, int& inside) {
+        wrong = shown = inside = 0;
+        constexpr int columns = 90;
+        constexpr int rows = 70;
+        for (int j = 0; j < rows; ++j) {
+            for (int i = 0; i < columns; ++i) {
+                const double x = area.left() + (i + 0.37) / columns * area.width();
+                const double y = area.top() + (j + 0.61) / rows * area.height();
+                const bool truth = holds(x, y);
+                bool clear = true;
+                for (int k = 0; k < 24 && clear; ++k) {
+                    const double angle = 2 * pi * k / 24;
+                    for (const double reach : {0.25, 0.5, 0.75, 1.0})
+                        clear = clear && holds(x + reach * xPixel * std::cos(angle), y + reach * yPixel * std::sin(angle)) == truth;
+                }
+                if (!clear)
+                    continue;
+                const bool filled = fills(result, {x, y});
+                wrong += filled && !truth;
+                inside += truth;
+                shown += filled && truth;
+            }
+        }
+    };
+    int wrong = 0;
+    int shown = 0;
+    int inside = 0;
+    count(*sampler, wrong, shown, inside);
+    // A tenth of a percent of the points is far below what the samples
+    // alone get wrong near the cut.
+    QVERIFY2(wrong <= 6, qPrintable(QStringLiteral("%1 wrong, %2 of %3 shown").arg(wrong).arg(shown).arg(inside)));
+
+    // The same view gives the same result.
+    const auto again = run(true);
+    QCOMPARE(again->areas(), sampler->areas());
+    QCOMPARE(again->polygons(), sampler->polygons());
+    QCOMPARE(again->evaluations(), sampler->evaluations());
+}
+
+void TestImplicitPlotSampler::smooth_cells_need_no_check_data()
+{
+    QTest::addColumn<int>("shape");
+    QTest::newRow("circle") << 0;
+    QTest::newRow("jump") << 1;
+    QTest::newRow("pole") << 2;
+    QTest::newRow("domain edge") << 3;
+    QTest::newRow("lobes") << 4;
+    QTest::newRow("tiny circle") << 5;
+    QTest::newRow("excluded point") << 6;
+    QTest::newRow("cusp") << 7;
+    QTest::newRow("half plane at the cut") << 8;
+}
+
+void TestImplicitPlotSampler::smooth_cells_need_no_check()
+{
+    QFETCH(int, shape);
+    const ImplicitPlotSampler::Function function = [shape](double x, double y) -> std::optional<double> {
+        const double r = std::hypot(x, y);
+        switch (shape) {
+        case 0:
+            return r - 2;
+        case 1:
+            return r - 1 - std::floor(turnAngle(x, y));
+        case 2:
+            return r - reciprocal(turnAngle(x, y) - 1);
+        case 3:
+            return std::cos(turnAngle(x, y)) < 0 ? undefined : r - std::sqrt(std::cos(turnAngle(x, y)));
+        case 4:
+            return r - 2 * std::cos(3 * turnAngle(x, y));
+        case 5:
+            return r - 0.02;
+        case 6:
+            return -r;
+        case 7:
+            return std::sqrt(std::abs(x)) - std::sqrt(std::abs(y));
+        default:
+            return turnAngle(x, y) - 1;
+        }
+    };
+    const auto run = [&](bool check) {
+        auto sampler = std::make_unique<ImplicitPlotSampler>();
+        sampler->start({-3.1, 3.2, -2.9, 3.3, 640, 480}, ImplicitPlotSampler::fineCellPx, ImplicitPlotSampler::Region::Negative);
+        sampler->setPolarAngles(true);
+        if (check)
+            sampler->checkUnevenCells();
+        while (!sampler->atEnd())
+            sampler->step(function);
+        return sampler;
+    };
+    const auto plain = run(false);
+    const auto checked = run(true);
+    QVERIFY(!checked->unresolved());
+    QCOMPARE(checked->limited(), plain->limited());
+    QCOMPARE(checked->curve().size(), plain->curve().size());
+    QCOMPARE(checked->dashedCurve().size(), plain->dashedCurve().size());
+    QCOMPARE(checked->areas(), plain->areas());
+    QCOMPARE(checked->polygons(), plain->polygons());
 }
 
 void TestImplicitPlotSampler::values_too_large_draw_no_false_lines()

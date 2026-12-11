@@ -13,18 +13,22 @@
 #include "gui/plottrace.h"
 #include "gui/tooltipstyleutils.h"
 
+#include <QElapsedTimer>
+#include <QImage>
 #include <QPen>
 #include <QPixmap>
 #include <QPointF>
 #include <QPolygonF>
 #include <QRectF>
 #include <QTimer>
+#include <QTransform>
 #include <QVector>
 #include <QWidget>
 
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 class QJsonObject;
 class QMenu;
@@ -147,6 +151,7 @@ protected:
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void showEvent(QShowEvent*) override;
+    void hideEvent(QHideEvent*) override;
     void wheelEvent(QWheelEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -200,7 +205,53 @@ private:
     void showPlotToolTip(const QString& text, const QPoint& globalPosition, int durationMs);
     void retranslate();
     void updatePlot();
-    void paintPlot(QPainter& painter);
+    // On the screen, large curves can show as they were painted for another
+    // view, until they are painted for this one.
+    void paintPlot(QPainter& painter, bool onScreen);
+    // Paints a part of the curves, whatever the painter last painted.
+    using CurveJob = std::function<void(QPainter&)>;
+    // The steps that paint the curves, for a painter with this device
+    // transform, where they show in this part of the graph. Bounds, if given,
+    // grows to hold all that they paint.
+    std::vector<CurveJob> curveJobs(const QRectF& graph, const QRectF& part, const QTransform& device,
+                                    double devicePixelRatio, QRectF* bounds = nullptr) const;
+    struct LayerKey {
+        PlotRange view;
+        PlotScales scales;
+        QRectF graph;
+        QSize size;
+        double devicePixelRatio;
+        quint64 revision;
+
+        bool operator==(const LayerKey& other) const
+        {
+            return view == other.view && scales == other.scales && graph == other.graph && size == other.size
+                && devicePixelRatio == other.devicePixelRatio && revision == other.revision;
+        }
+    };
+    // The curves alone, as painted for a view.
+    struct CurveLayer {
+        LayerKey key;
+        QImage image;
+        // Where the image has anything.
+        QRectF bounds;
+    };
+    struct LayerBuild {
+        CurveLayer layer;
+        std::vector<CurveJob> jobs;
+        size_t next = 0;
+    };
+    LayerKey layerKey(const QRectF& graph, double devicePixelRatio) const;
+    void paintCurveLayer(QPainter& painter, const QRectF& graph);
+    // Paints the layer where its view lies in the current one, and the rest
+    // of the graph as it is. Returns false, without painting anything, where
+    // that would not look right.
+    bool paintLayerPreview(QPainter& painter, const LayerKey& key) const;
+    // Goes on painting the layer, for this long or to its end. Returns
+    // whether that is done.
+    bool buildCurveLayer(const LayerKey& key, int timeMs);
+    void continueCurveLayer();
+    void dropCurveLayer();
     std::optional<QPointF> traceMarker() const;
     QRectF traceReadoutRect(const QPointF& marker) const;
     QRectF readoutRect(const QPointF& marker, const QString& text, bool allowOverlay = false) const;
@@ -234,6 +285,15 @@ private:
     // Reuse the same center and scale through a series of layout changes.
     std::optional<ResizeReference> m_resizeReference;
     QVector<Curve> m_curves;
+    quint64 m_curveRevision = 0;
+    // Painting the curves takes long enough to notice.
+    bool m_heavyCurves = false;
+    std::optional<CurveLayer> m_curveLayer;
+    std::unique_ptr<LayerBuild> m_layerBuild;
+    // The layer that the last paint needed.
+    std::optional<LayerKey> m_wantedLayer;
+    QTimer m_layerTimer;
+    QElapsedTimer m_viewMoved;
     PlotRange m_dragView;
     QPointF m_dragOrigin;
     bool m_dragging = false;

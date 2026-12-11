@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <string>
 #include <iostream>
+#include <tuple>
+#include <vector>
 
 using namespace std;
 
@@ -1049,6 +1051,82 @@ static void check_true(const char* file, int line, const char* msg, bool conditi
 }
 #define CHECK_TRUE(x) check_true(__FILE__,__LINE__,#x,x)
 
+// The formulas for complex numbers, which the shortcuts for real ones skip.
+static CNumber complexSin(const CNumber& x)
+{
+    return CNumber(HMath::sin(x.real) * HMath::cosh(x.imag), HMath::cos(x.real) * HMath::sinh(x.imag));
+}
+
+static CNumber complexCos(const CNumber& x)
+{
+    return CNumber(HMath::cos(x.real) * HMath::cosh(x.imag), -HMath::sin(x.real) * HMath::sinh(x.imag));
+}
+
+static CNumber complexAbs(const CNumber& x)
+{
+    return CNumber(HMath::sqrt(x.real * x.real + x.imag * x.imag));
+}
+
+static string allDigits(const CNumber& n)
+{
+    const auto part = [](const HNumber& value) {
+        return value.isNan() ? string("NaN") : HMath::formatAllDigits(value).toStdString();
+    };
+    return part(n.real) + " " + part(n.imag);
+}
+
+void test_real_shortcuts()
+{
+    // Digits from an independent implementation at 200 digits.
+    CHECK_PRECISE(CMath::sin("1e-30"), "0.00000000000000000000000000000100000000000000000000");
+    CHECK_PRECISE(CMath::cos("1e-30"), "1.00000000000000000000000000000000000000000000000000");
+    CHECK_PRECISE(CMath::sin("-0.001"), "-0.00099999983333334166666646825397100970015131473481");
+    CHECK_PRECISE(CMath::cos("-0.001"), "0.99999950000004166666527777780257936480379188921290");
+    CHECK_PRECISE(CMath::sin("1e15"), "0.85827279317023583552388639084840664660020340822073");
+    CHECK_PRECISE(CMath::cos("1e15"), "-0.51319373778697025223453613642316492958815677124475");
+    CHECK_PRECISE(CMath::sin("-98765432109876543210"), "0.98297041342706670384162508742743821979930615869371");
+    CHECK_PRECISE(CMath::cos("-98765432109876543210"), "-0.18376388743989272254729414153162442436384198884182");
+    CHECK_PRECISE(CMath::sin("1e25"), "-0.74478984874482979990229695981280644041768907443071");
+    CHECK_PRECISE(CMath::cos("-1e24"), "0.08392315906428226636249583357955158997743743268666");
+    CHECK_PRECISE(CMath::sin("3.14159"), "0.00000265358979323534841747262980242114522253869903");
+    CHECK_PRECISE(CMath::cos("1.5707963267948966"), "0.00000000000000001923132169163975144209858469968755");
+    CHECK_PRECISE(CMath::sin("6.283185307179586"), "-0.00000000000000047692528676655900576839433879873213");
+    CHECK(CMath::sin("1e50"), "-0.78967249342931008271");
+    CHECK(CMath::cos("-1e60"), "-0.55718294824856670897");
+    // Past the argument reduction, there is no value in either part.
+    CHECK(CMath::sin("1e78"), "NaN");
+    CHECK(CMath::cos("-1e78"), "NaN");
+
+    // Around multiples of a quarter turn, around the largest arguments the
+    // shortcuts take, and past those, at every precision that callers use.
+    for (const int digits : {1, 8, 16, 32, 48, 70, 81, 98}) {
+        const HMath::ScopedWorkingPrecision working(digits);
+        vector<HNumber> values{HNumber(0), HNumber("NaN"), -HNumber(0)};
+        for (int exponent = -90; exponent <= digits + 6; exponent += exponent < -30 ? 20 : exponent < digits - 8 ? 5 : 1) {
+            for (const char* mantissa : {"1", "-1.5707963267948966", "3.1415926535897932384626433832795028842", "-9.87654321"})
+                values.push_back(HMath::scaleByPowerOfTen(HNumber(mantissa), exponent));
+        }
+        for (int quarter = -5; quarter <= 5; ++quarter) {
+            for (const char* offset : {"0", "1e-6", "-1e-13", "1e-28", "-1e-50", "1e-76"})
+                values.push_back(HMath::pi() * HNumber(quarter) / HNumber(2) + HNumber(offset));
+        }
+        for (const HNumber& real : values) {
+            for (const char* imag : {"0", "1e-60", "-0.5", "3"}) {
+                const CNumber x(real, HNumber(imag));
+                for (const auto& [name, result, expected] : {
+                         make_tuple("sin", CMath::sin(x), complexSin(x)),
+                         make_tuple("cos", CMath::cos(x), complexCos(x)),
+                         make_tuple("abs", CMath::abs(x), complexAbs(x))}) {
+                    ++cmath_total_tests;
+                    const string message = string(name) + " at " + allDigits(x) + " with " + to_string(digits) + " digits";
+                    DisplayErrorOnMismatch(__FILE__, __LINE__, message.c_str(), allDigits(result),
+                                           allDigits(expected).c_str(), cmath_failed_tests, cmath_new_failed_tests);
+                }
+            }
+        }
+    }
+}
+
 void test_zeta_eta()
 {
     // Values from an independent implementation at 260 digits, which uses other
@@ -1222,6 +1300,7 @@ int main(int, char**)
     test_format();
     test_op();
     test_functions();
+    test_real_shortcuts();
     test_branches();
     test_zeta_eta();
 

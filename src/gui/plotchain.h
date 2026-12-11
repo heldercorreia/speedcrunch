@@ -96,6 +96,29 @@ public:
     // operand supplies the extent along a ray.
     bool hasRadialBound() const { return m_radialBound >= 0; }
     std::optional<double> radialBoundAt(double turn, QDeadlineTimer deadline, HNumber* precise = nullptr);
+    // Whether each comparison of a polar region compares r alone with
+    // something that does not use r, or does not use r at all, so that the
+    // values along a ray tell where on it the conditions hold.
+    bool hasReach() const { return m_hasReach; }
+    // The evaluations that a ray takes.
+    qsizetype reachCost() const;
+    // Where the conditions hold along a ray, without the origin.
+    struct Reach {
+        bool holds = false;
+        bool invalidExpression = false;
+        // The closest and the farthest place that holds, or the edge of a
+        // part that does, where farthest can be infinite.
+        double nearest = 0;
+        double farthest = 0;
+        // The states of the comparisons that do not use r.
+        QVector<PlotLogic::State> angular;
+    };
+    // The reach along the ray at this share of a full turn, or nothing if an
+    // evaluator stopped at the deadline.
+    std::optional<Reach> reachAt(double turn, const PlotLogic& logic, QDeadlineTimer deadline);
+    // Evaluates the operands at polar coordinates, with the angle as a share
+    // of a full turn.
+    std::optional<Sample> evaluateAt(double turn, double radius, QDeadlineTimer deadline, bool withSizes = false);
     // Evaluates each operand once at (x, y), in the working precision of the
     // caller, with the sizes of the operands if asked for. Returns nothing
     // if an evaluator stopped at the deadline.
@@ -125,6 +148,11 @@ private:
     using Context = std::tuple<int, char, char, bool, char, char, char>;
     void updateContext();
     AxisValue axisValue(double coordinate, QHash<double, AxisValue>& cache);
+    HNumber angleAt(double turn) const;
+    // The value of each operand at the point, or nothing if an evaluator
+    // stopped at the deadline.
+    std::optional<QVector<Quantity>> polarOperands(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
+                                                   QString& error, bool& invalid);
     std::optional<Sample> evaluatePolar(const PlotPolar::Coordinates& point, QDeadlineTimer deadline, bool withSizes);
 
     QStringList m_allowedFunctions;
@@ -143,6 +171,7 @@ private:
     bool m_polarRegion = false;
     bool m_usesRadius = false;
     bool m_usesAngle = false;
+    bool m_hasReach = false;
 };
 
 #endif

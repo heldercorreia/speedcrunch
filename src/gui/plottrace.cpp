@@ -3,6 +3,7 @@
 
 #include "gui/plottrace.h"
 
+#include "core/anglemode.h"
 #include "core/evaluator.h"
 #include "core/mathdsl.h"
 #include "core/settings.h"
@@ -218,6 +219,35 @@ QString formatNumber(const HNumber& value, double uncertainty)
     if (Settings::instance()->radixCharacter() == ',')
         text.replace(MathDsl::DotSep, MathDsl::CommaSep);
     return text.replace(MathDsl::SubOpAl1, UnicodeChars::MinusSign);
+}
+
+QString formatAngle(const HNumber& value, char angleUnit, double uncertainty)
+{
+    const QString text = formatNumber(value, uncertainty);
+    const HNumber full = angleUnit == AngleMode::Radian ? HMath::pi() * HNumber(2)
+        : HNumber(int(PlotParametric::fullTurn(angleUnit).upper));
+    QString digits = text;
+    digits.replace(MathDsl::CommaSep, MathDsl::DotSep);
+    if (value >= full || HNumber(digits.toLatin1().constData()) < full)
+        return text;
+    // The digits shown round it up to the full turn. More of them tell the
+    // two apart, or else the last one rounds down.
+    constexpr qsizetype mostDecimals = 14;
+    const qsizetype point = digits.indexOf(MathDsl::DotSep);
+    qsizetype decimals = point < 0 ? 0 : digits.size() - point - 1;
+    HNumber rounded = value;
+    do {
+        ++decimals;
+        rounded = HMath::round(value, int(decimals));
+    } while (rounded >= full && decimals < mostDecimals);
+    if (rounded >= full)
+        rounded = HMath::trunc(value, int(decimals));
+    HNumber::Format format = HNumber::Format::Fixed() + HNumber::Format::Precision(int(decimals));
+    format.removeTrailingZeroes = true;
+    digits = HMath::format(rounded, format);
+    if (Settings::instance()->radixCharacter() == ',')
+        digits.replace(MathDsl::DotSep, MathDsl::CommaSep);
+    return digits;
 }
 
 QString copyNumber(const HNumber& value)

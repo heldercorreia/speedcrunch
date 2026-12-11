@@ -135,6 +135,9 @@ private:
 
 HNumber number(double value);
 QString formatNumber(const HNumber& value, double uncertainty = 0);
+// The same for an angle from zero to below a full turn, in the angle unit,
+// which never shows as a full turn.
+QString formatAngle(const HNumber& value, char angleUnit, double uncertainty = 0);
 QString copyNumber(const HNumber& value);
 
 } // namespace PlotTrace

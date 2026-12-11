@@ -36,6 +36,9 @@ public:
     // At most one sample is requested. Returns false when the row is done.
     bool step(const Cache& cache);
     std::optional<PlotRange> fittedView() const;
+    // Whether the search could not tell how far a polar region reaches, so
+    // that parts of it can lie outside the fitted view.
+    bool uncertain() const;
 
 private:
     struct State;

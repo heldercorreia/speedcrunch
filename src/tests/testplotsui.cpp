@@ -10,6 +10,7 @@
 #include "gui/plotcanvas.h"
 #include "gui/plotpolargrid.h"
 #include "gui/plotpolarlabels.h"
+#include "gui/plotstrips.h"
 #include "gui/plotswidget.h"
 #include "gui/scriptedtext.h"
 #include "gui/themeappearance.h"
@@ -579,6 +580,14 @@ private slots:
     void plots_polar_region_intersections_keep_boundary_status();
     void plots_polar_regions_keep_saved_globals_and_appearance();
     void plots_polar_regions_follow_high_frequency_boundaries();
+    void plots_polar_regions_leave_unresolved_parts_open_data();
+    void plots_polar_regions_leave_unresolved_parts_open();
+    void fit_curves_shows_whole_polar_regions_data();
+    void fit_curves_shows_whole_polar_regions();
+    void plots_fill_large_paths_in_strips_data();
+    void plots_fill_large_paths_in_strips();
+    void plots_navigate_dense_regions_smoothly();
+    void plots_spread_the_dashes_of_crowded_lobes();
 
 #ifdef Q_OS_MACOS
 private:
@@ -8701,6 +8710,469 @@ void TestPlotsUi::plots_polar_regions_follow_high_frequency_boundaries()
     QVERIFY(plots.canvas->m_curves.size() == 1 && plots.canvas->m_curves.first().polygons != interior);
     QVERIFY(covered(0.3, 1));
     QVERIFY(!covered(0.9, 1));
+}
+
+namespace {
+
+// Waits for the curves without the pauses of QTRY_VERIFY between slices.
+bool waitForCurves(const std::function<bool()>& pending)
+{
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (pending() && elapsed.elapsed() < 20000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    return !pending();
+}
+
+}
+
+void TestPlotsUi::plots_polar_regions_leave_unresolved_parts_open_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<int>("bound");
+    QTest::addColumn<bool>("endless");
+    const auto row = [](const char* expression, int bound, bool endless) {
+        QTest::newRow(expression) << QString::fromUtf8(expression) << bound << endless;
+    };
+    row("r < abs(sin(1/θ))", 0, true);
+    row("r <= abs(sin(1/θ))", 0, true);
+    row("r < abs(cos(1/θ))", 1, true);
+    row("r < abs(sin(10/θ))", 2, true);
+    row("r < abs(sin(1/θ^2))", 3, true);
+    row("r < abs(sin(1/(θ - pi)))", 4, true);
+    row("r < 1/θ", 5, false);
+    row("r < 1/(θ - pi)", 6, false);
+    row("r < sqrt(cos(θ))", 7, false);
+    row("r < abs(sin(100*θ))", 8, false);
+    row("r < abs(sin(1000*θ))", 9, false);
+    // The same bound in conditions that rays alone do not draw.
+    row("r < abs(sin(1/θ)) and θ < pi", 10, true);
+    row("0.2 < r < abs(sin(1/θ))", 11, true);
+}
+
+void TestPlotsUi::plots_polar_regions_leave_unresolved_parts_open()
+{
+    QFETCH(QString, expression);
+    QFETCH(int, bound);
+    QFETCH(bool, endless);
+    const double pi = std::acos(-1.0);
+    const auto holds = [&](double x, double y) {
+        const double r = std::hypot(x, y);
+        const double angle = std::atan2(y, x);
+        const double t = angle < 0 ? angle + 2 * pi : angle;
+        if (r == 0)
+            return false;
+        switch (bound) {
+        case 0:
+            return t != 0 && r < std::abs(std::sin(1 / t));
+        case 1:
+            return t != 0 && r < std::abs(std::cos(1 / t));
+        case 2:
+            return t != 0 && r < std::abs(std::sin(10 / t));
+        case 3:
+            return t != 0 && r < std::abs(std::sin(1 / (t * t)));
+        case 4:
+            return t != pi && r < std::abs(std::sin(1 / (t - pi)));
+        case 5:
+            return t != 0 && r < 1 / t;
+        case 6:
+            return t != pi && r < 1 / (t - pi);
+        case 7:
+            return std::cos(t) >= 0 && r < std::sqrt(std::cos(t));
+        case 8:
+            return r < std::abs(std::sin(100 * t));
+        case 9:
+            return r < std::abs(std::sin(1000 * t));
+        case 10:
+            return t != 0 && r < std::abs(std::sin(1 / t)) && t < pi;
+        default:
+            return t != 0 && r > 0.2 && r < std::abs(std::sin(1 / t));
+        }
+    };
+    TracePlot plots({expression}, AngleMode::Radian, {-2.4, 2.4, -2.4, 2.4});
+    // A small chart has a small budget.
+    plots.resize(480, 520);
+    plots.canvas->setRange({-2.4, 2.4, -2.4, 2.4});
+    const auto check = [&](bool noteExpected) {
+        const PlotRange view = plots.canvas->view();
+        const QRectF graph = plots.canvas->graphRect();
+        const double xPixel = view.width() / graph.width();
+        const double yPixel = view.height() / graph.height();
+        const auto& row = plots.m_expressions.constFirst();
+        QHash<int, QVector<qsizetype>> columns;
+        for (qsizetype k = 0; k < row.polygons.size(); ++k) {
+            const QRectF bounds = row.polygons.at(k).boundingRect();
+            const int first = qMax(0, int((bounds.left() - view.xMin) / xPixel / 8));
+            const int last = qMin(int(graph.width() / 8), int((bounds.right() - view.xMin) / xPixel / 8));
+            for (int column = first; column <= last; ++column)
+                columns[column].append(k);
+        }
+        const auto filled = [&](const QPointF& point) {
+            const QVector<qsizetype> candidates = columns.value(int((point.x() - view.xMin) / xPixel / 8));
+            return std::any_of(row.areas.cbegin(), row.areas.cend(), [&](const QRectF& area) { return area.contains(point); })
+                || std::any_of(candidates.cbegin(), candidates.cend(), [&](qsizetype k) {
+                       return row.polygons.at(k).containsPoint(point, Qt::WindingFill);
+                   });
+        };
+        int wrong = 0;
+        int shown = 0;
+        int inside = 0;
+        for (int j = 0; j < 40; ++j) {
+            for (int i = 0; i < 60; ++i) {
+                const double x = view.xMin + (i + 0.43) / 60 * view.width();
+                const double y = view.yMin + (j + 0.57) / 40 * view.height();
+                const bool truth = holds(x, y);
+                // Leave out points that a stroke along the boundary hides.
+                bool clear = true;
+                for (int k = 0; k < 24 && clear; ++k) {
+                    for (const double reach : {0.25, 0.5, 0.75, 1.0}) {
+                        const double angle = 2 * pi * k / 24;
+                        clear = clear && holds(x + reach * xPixel * std::cos(angle), y + reach * yPixel * std::sin(angle)) == truth;
+                    }
+                }
+                if (!clear)
+                    continue;
+                const bool fill = filled({x, y});
+                wrong += fill && !truth;
+                inside += truth;
+                shown += fill && truth;
+            }
+        }
+        const QByteArray message = QByteArray::number(wrong) + " wrong, " + QByteArray::number(shown) + " of "
+            + QByteArray::number(inside) + " in view " + QByteArray::number(view.xMin);
+        QVERIFY2(wrong <= 3, message);
+        // Where rays tell the bound, all that a pixel can show is there.
+        if (bound < 9)
+            QVERIFY2(shown >= 0.85 * inside, message);
+        if (noteExpected)
+            QVERIFY2(!row.note.isEmpty(), message);
+        QVERIFY(row.error.isEmpty() || inside == 0);
+    };
+    QVERIFY(waitForCurves([&] { return plots.samplingPending(); }));
+    check(endless);
+    const PlotRange cut = bound == 4 || bound == 6 ? PlotRange{-0.92, -0.46, -0.021, 0.021} : PlotRange{0.46, 0.92, -0.008, 0.021};
+    QVector<PlotRange> views{cut, {-0.085, 0.085, -0.078, 0.078}, cut};
+    if (bound == 0)
+        views << PlotRange{-0.4, 1.1, -0.06, 0.05} << PlotRange{0.3, 0.9, 0.2, 0.8} << PlotRange{0.69, 0.71, 0.0009, 0.0021};
+    for (qsizetype k = 0; k < views.size(); ++k) {
+        plots.canvas->setRange(views.at(k));
+        // Back in the first view, with the values of the first pass, and
+        // without them.
+        if (k == 2 && bound % 2)
+            plots.clearSampleCaches();
+        QVERIFY(waitForCurves([&] { return plots.samplingPending(); }));
+        check(endless && views.at(k) == cut);
+        if (QTest::currentTestFailed())
+            return;
+    }
+}
+
+void TestPlotsUi::fit_curves_shows_whole_polar_regions_data()
+{
+    QTest::addColumn<PlotRange>("view");
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<bool>("equal");
+    const QSize landscape(820, 630);
+    QTest::newRow("default") << PlotRange{-10, 10, -10, 10} << landscape << false;
+    QTest::newRow("close") << PlotRange{0.05, 0.07, 0.01, 0.02} << landscape << false;
+    QTest::newRow("far") << PlotRange{-400, 400, -300, 300} << landscape << false;
+    QTest::newRow("part") << PlotRange{-2.4, 2.4, -2.4, 2.4} << landscape << false;
+    QTest::newRow("outside") << PlotRange{20, 30, 20, 30} << landscape << false;
+    QTest::newRow("equal axes") << PlotRange{-2.4, 2.4, -2.4, 2.4} << landscape << true;
+    QTest::newRow("portrait") << PlotRange{-2.4, 2.4, -2.4, 2.4} << QSize(460, 880) << false;
+    QTest::newRow("portrait, equal axes") << PlotRange{-2.4, 2.4, -2.4, 2.4} << QSize(460, 880) << true;
+}
+
+void TestPlotsUi::fit_curves_shows_whole_polar_regions()
+{
+    QFETCH(PlotRange, view);
+    QFETCH(QSize, size);
+    QFETCH(bool, equal);
+    const double pi = std::acos(-1.0);
+    TracePlot plots({QStringLiteral("r < abs(sin(100*θ))")}, AngleMode::Radian, view);
+    plots.resize(size);
+    plots.canvas->setEqualAxes(equal);
+    plots.canvas->setRange(view);
+    QVERIFY(waitForCurves([&] { return plots.samplingPending(); }));
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QVERIFY(waitForCurves([&] { return plots.m_fit != nullptr; }));
+    const PlotRange fitted = plots.canvas->view();
+    for (int lobe = 0; lobe < 200; ++lobe) {
+        const double angle = (lobe + 0.5) * pi / 100;
+        const QPointF tip(std::cos(angle), std::sin(angle));
+        QVERIFY2(tip.x() > fitted.xMin && tip.x() < fitted.xMax && tip.y() > fitted.yMin && tip.y() < fitted.yMax,
+                 qPrintable(QStringLiteral("%1 in %2 to %3, %4 to %5").arg(lobe).arg(fitted.xMin).arg(fitted.xMax)
+                                .arg(fitted.yMin).arg(fitted.yMax)));
+    }
+    if (equal) {
+        QVERIFY(hasEqualAxes(*plots.canvas));
+    } else {
+        // Five percent on each side, as for any other curve.
+        const double reach = 1.1 * std::cos(pi / 200);
+        for (const double edge : {-fitted.xMin, fitted.xMax, -fitted.yMin, fitted.yMax})
+            QVERIFY2(std::abs(edge - reach) < 2e-3, qPrintable(QString::number(edge)));
+    }
+    // Fitting again from close by gives the same view, and from there none.
+    QVERIFY(waitForCurves([&] { return plots.samplingPending(); }));
+    plots.canvas->navigateTo({fitted.xMin + 0.4, fitted.xMax + 0.1, fitted.yMin, fitted.yMax});
+    QTRY_VERIFY(fit->isEnabled());
+    fit->click();
+    QVERIFY(waitForCurves([&] { return plots.m_fit != nullptr; }));
+    const PlotRange again = plots.canvas->view();
+    for (const auto& [a, b] : {std::pair(again.xMin, fitted.xMin), std::pair(again.xMax, fitted.xMax),
+                               std::pair(again.yMin, fitted.yMin), std::pair(again.yMax, fitted.yMax)}) {
+        QVERIFY(std::abs(a - b) < 1e-9);
+    }
+}
+
+void TestPlotsUi::plots_fill_large_paths_in_strips_data()
+{
+    QTest::addColumn<double>("ratio");
+    QTest::addColumn<QPointF>("offset");
+    for (const double ratio : {1.0, 1.25, 1.5, 2.0, 3.0}) {
+        QTest::addRow("%g", ratio) << ratio << QPointF(0, 0);
+        QTest::addRow("%g, moved", ratio) << ratio << QPointF(7, 5);
+    }
+}
+
+void TestPlotsUi::plots_fill_large_paths_in_strips()
+{
+    QFETCH(double, ratio);
+    QFETCH(QPointF, offset);
+    const double pi = std::acos(-1.0);
+    const QSize size(300, 220);
+    // A region with many lobes, the stroke around it, with rounded joins, and
+    // many small parts, some of them past the edges.
+    QPolygonF rose;
+    for (int k = 0; k <= 9000; ++k) {
+        const double angle = 2 * pi * k / 9000;
+        const double radius = 170 * std::abs(std::sin(60 * angle));
+        rose.append(QPointF(150 + radius * std::cos(angle), 110 - radius * std::sin(angle)));
+    }
+    QPainterPath region;
+    region.setFillRule(Qt::WindingFill);
+    region.addPolygon(rose);
+    QPainterPath outline;
+    outline.addPolygon(rose);
+    QPainterPathStroker stroker;
+    stroker.setWidth(2);
+    stroker.setJoinStyle(Qt::RoundJoin);
+    QPainterPath stroke;
+    stroke.setFillRule(Qt::WindingFill);
+    stroke.addPath(stroker.createStroke(outline));
+    QPainterPath parts;
+    parts.setFillRule(Qt::WindingFill);
+    for (int k = 0; k < 900; ++k) {
+        parts.addEllipse(QPointF(std::fmod(k * 37.7, 330) - 15, std::fmod(k * 23.3, 250) - 15), 4 + k % 7, 3 + k % 5);
+        parts.addRect(std::fmod(k * 11.9, 300), std::fmod(k * 7.1, 220), 5, 0.4);
+    }
+    const QRectF visible(4.5, 6, 280, 205);
+    for (const QPainterPath& path : {region, stroke, parts}) {
+        QVERIFY(path.elementCount() >= PlotStrips::minElements);
+        for (const QColor& color : {QColor(20, 90, 160), QColor(20, 90, 160, 76)}) {
+            QImage images[2];
+            for (int k = 0; k < 2; ++k) {
+                images[k] = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);
+                images[k].setDevicePixelRatio(ratio);
+                images[k].fill(Qt::white);
+                QPainter painter(&images[k]);
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.translate(offset);
+                painter.setClipRect(visible);
+                if (k == 0) {
+                    painter.fillPath(path, color);
+                    continue;
+                }
+                const auto strips = PlotStrips::split(path, painter.deviceTransform(), visible);
+                QVERIFY(strips.size() > 4);
+                for (const PlotStrips::Strip& strip : strips) {
+                    painter.save();
+                    painter.setClipRect(strip.clip, Qt::IntersectClip);
+                    painter.fillPath(strip.path, color);
+                    painter.restore();
+                }
+            }
+            QCOMPARE(images[1], images[0]);
+        }
+    }
+    // With few edges in each row, strips would only take longer.
+    QPolygonF circle;
+    for (int k = 0; k <= 4000; ++k) {
+        const double angle = 2 * pi * k / 4000;
+        circle.append(QPointF(150 + 90 * std::cos(angle), 110 + 90 * std::sin(angle)));
+    }
+    QPainterPath disc;
+    disc.addPolygon(circle);
+    QVERIFY(disc.elementCount() >= PlotStrips::minElements);
+    QCOMPARE(PlotStrips::split(disc, QTransform::fromScale(ratio, ratio), visible).size(), size_t(1));
+    // Long straight edges, as between the parts of a region around the
+    // origin, can round to the next shade.
+    QPainterPath spokes;
+    spokes.setFillRule(Qt::WindingFill);
+    for (int k = 0; k < 700; ++k) {
+        const double angle = 2 * pi * k / 700;
+        spokes.addPolygon(QPolygonF({QPointF(150, 110), QPointF(150 + 170 * std::cos(angle), 110 + 170 * std::sin(angle)),
+                                     QPointF(150 + 170 * std::cos(angle + 0.004), 110 + 170 * std::sin(angle + 0.004))}));
+    }
+    QImage pictures[2];
+    for (int k = 0; k < 2; ++k) {
+        pictures[k] = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);
+        pictures[k].setDevicePixelRatio(ratio);
+        pictures[k].fill(Qt::white);
+        QPainter painter(&pictures[k]);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.translate(offset);
+        painter.setClipRect(visible);
+        const auto strips = k == 0 ? std::vector<PlotStrips::Strip>{{spokes, visible}}
+                                   : PlotStrips::split(spokes, painter.deviceTransform(), visible);
+        for (const PlotStrips::Strip& strip : strips) {
+            painter.save();
+            painter.setClipRect(strip.clip, Qt::IntersectClip);
+            painter.fillPath(strip.path, QColor(20, 90, 160));
+            painter.restore();
+        }
+    }
+    for (int y = 0; y < pictures[0].height(); ++y) {
+        for (int x = 0; x < pictures[0].width(); ++x) {
+            const QColor a = pictures[0].pixelColor(x, y);
+            const QColor b = pictures[1].pixelColor(x, y);
+            // Next to the origin, hundreds of edges round in one pixel.
+            const QPointF place = QPointF(x, y) / ratio - offset - QPointF(150, 110);
+            const int tolerance = std::hypot(place.x(), place.y()) < 8 ? 40 : 12;
+            QVERIFY2(qAbs(a.red() - b.red()) <= tolerance, qPrintable(QStringLiteral("%1 %2 %3 %4").arg(x).arg(y).arg(a.red()).arg(b.red())));
+        }
+    }
+
+    // A small path stays whole, and nothing shows of one out of sight.
+    QPainterPath small;
+    small.addRect(10, 10, 50, 50);
+    QCOMPARE(PlotStrips::split(small, QTransform::fromScale(ratio, ratio), visible).size(), size_t(1));
+    QVERIFY(PlotStrips::split(region.translated(900, 0), QTransform::fromScale(ratio, ratio), visible).empty());
+}
+
+void TestPlotsUi::plots_navigate_dense_regions_smoothly()
+{
+    TracePlot plots({QStringLiteral("r < abs(sin(100*θ))")}, AngleMode::Radian, {-2.4, 2.4, -2.4, 2.4});
+    PlotCanvas* canvas = plots.canvas;
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), 10000);
+    QVERIFY(canvas->m_heavyCurves);
+    const auto painted = [canvas] {
+        return canvas->m_curveLayer && canvas->m_curveLayer->key.view == canvas->view()
+            && canvas->m_curveLayer->key.revision == canvas->m_curveRevision;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(painted(), 5000);
+    const auto picture = [canvas](bool onScreen) {
+        const double ratio = canvas->devicePixelRatioF();
+        QImage image(canvas->size() * ratio, QImage::Format_RGB32);
+        image.setDevicePixelRatio(ratio);
+        QPainter painter(&image);
+        canvas->paintPlot(painter, onScreen);
+        return image;
+    };
+    const auto largestDifference = [](const QImage& a, const QImage& b) {
+        int largest = 0;
+        for (int y = 0; y < a.height(); ++y) {
+            for (int x = 0; x < a.width(); ++x) {
+                const QRgb p = a.pixel(x, y);
+                const QRgb q = b.pixel(x, y);
+                largest = qMax(largest, qMax(qMax(qAbs(qRed(p) - qRed(q)), qAbs(qGreen(p) - qGreen(q))), qAbs(qBlue(p) - qBlue(q))));
+            }
+        }
+        return largest;
+    };
+    // The layer only rounds colors another time.
+    QVERIFY(largestDifference(picture(true), picture(false)) <= 3);
+
+    // While the view moves, the layer of the first view stands in for it. A
+    // picture of the widget still has all detail.
+    const PlotRange first = canvas->view();
+    for (int step = 1; step <= 8; ++step) {
+        const double x = step * 0.03;
+        canvas->navigateTo({-2.4 + x, 2.4 - x / 2, -2.4 + x / 3, 2.4 - x});
+        canvas->repaint();
+        QVERIFY(canvas->m_curveLayer);
+        QVERIFY(canvas->m_curveLayer->key.view == first);
+        QVERIFY(!canvas->m_layerBuild);
+    }
+    const QImage grabbed = canvas->grab().toImage();
+    QVERIFY(largestDifference(grabbed.convertToFormat(QImage::Format_RGB32), picture(false)) <= 1);
+    // It settles by itself.
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending() && painted(), 10000);
+    QVERIFY(!canvas->m_layerBuild);
+    QVERIFY(largestDifference(picture(true), picture(false)) <= 3);
+    // Trace follows the outline, not the picture of it.
+    plots.toggle->setChecked(true);
+    const double angle = std::acos(-1.0) / 200;
+    plots.click(std::cos(angle), std::sin(angle));
+    QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->radius);
+    QVERIFY(std::abs(PlotTrace::copyNumber(*canvas->m_tracePoint->radius).toDouble()
+                     - std::abs(std::sin(100 * PlotTrace::copyNumber(*canvas->m_tracePoint->polarAngle).toDouble()))) < 1e-3);
+    QTRY_VERIFY(painted());
+    plots.toggle->setChecked(false);
+
+    // Far from the layer, nothing stale stands in for the region.
+    canvas->navigateTo({0.6, 1.1, -0.2, 0.3});
+    canvas->repaint();
+    QVERIFY(!canvas->m_curveLayer || !canvas->m_heavyCurves || canvas->m_curveLayer->key.view == canvas->view());
+    canvas->navigateTo(first);
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending() && painted(), 10000);
+
+    // Another look shows at once, and a region that is quick to paint needs
+    // no layer. Neither does one out of sight.
+    plots.setRowAppearance(plots.m_expressions.constFirst().widget, QColor(200, 30, 90), 0.5, 1);
+    canvas->repaint();
+    QVERIFY(painted());
+    QVERIFY(largestDifference(picture(true), picture(false)) <= 3);
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r < 1"));
+    QTRY_VERIFY(!plots.samplingPending() && !canvas->m_heavyCurves);
+    QVERIFY(!canvas->m_curveLayer && !canvas->m_layerBuild);
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r < abs(sin(100*θ))"));
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending() && painted(), 10000);
+    plots.hide();
+    QVERIFY(!canvas->m_curveLayer && !canvas->m_layerBuild);
+}
+
+void TestPlotsUi::plots_spread_the_dashes_of_crowded_lobes()
+{
+    TracePlot plots({QStringLiteral("r < abs(sin(100*θ))")}, AngleMode::Radian, {-2.4, 2.4, -2.4, 2.4});
+    plots.m_expressions.first().fillOpacity = 0;
+    QVERIFY(waitForCurves([&] { return plots.samplingPending(); }));
+    const double pi = std::acos(-1.0);
+    const QImage image = plots.canvas->grab().toImage();
+    const QColor color = PlotCanvas::curvePen(plots.canvas->m_curves.constFirst(), plots.canvas->palette()).color();
+    // Across a few lobes next to each other, the share that strokes cover
+    // changes little along the radius. Dashes that line up leave bands.
+    for (int bearing = 0; bearing < 16; ++bearing) {
+        double least = 1;
+        double most = 0;
+        for (double radius = 0.6; radius < 0.85; radius += 0.004) {
+            constexpr int samples = 80;
+            double share = 0;
+            for (int k = 0; k < samples; ++k) {
+                const double angle = bearing * pi / 8 + 0.1 + (double(k) / samples - 0.5) * 0.16;
+                const QPointF at = plotPixel(plots.canvas, radius * std::cos(angle), radius * std::sin(angle)) * image.devicePixelRatio();
+                share += colorsMatch(image.pixelColor(at.toPoint()), color, 60);
+            }
+            least = qMin(least, share / samples);
+            most = qMax(most, share / samples);
+        }
+        QVERIFY2(most - least < 0.75, qPrintable(QStringLiteral("%1 to %2 at %3").arg(least).arg(most).arg(bearing)));
+    }
+
+    // Two boundaries close together still share their gaps.
+    plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("1.999 < r < 2"));
+    QTRY_VERIFY(!plots.samplingPending() && !plots.canvas->m_curves.isEmpty());
+    const QImage ring = plots.canvas->grab().toImage();
+    int stroked = 0;
+    for (int k = 0; k < 2000; ++k) {
+        const double angle = 2 * pi * k / 2000;
+        const QPointF at = plotPixel(plots.canvas, 2 * std::cos(angle), 2 * std::sin(angle)) * ring.devicePixelRatio();
+        stroked += colorsMatch(ring.pixelColor(at.toPoint()), color, 60);
+    }
+    QVERIFY2(stroked > 900 && stroked < 1600, qPrintable(QString::number(stroked)));
 }
 
 void TestPlotsUi::plots_trace_values_data()

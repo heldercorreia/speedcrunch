@@ -12,6 +12,7 @@
 #include "gui/plotparametric.h"
 #include "gui/plotpolar.h"
 #include "gui/plotsampler.h"
+#include "gui/plottrace.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
 
@@ -783,6 +784,14 @@ private slots:
     void polar_region_scope();
     void polar_region_dependencies_and_reuse();
     void fit_uses_the_extent_of_polar_regions();
+    void fit_finds_bounded_polar_regions_from_any_view_data();
+    void fit_finds_bounded_polar_regions_from_any_view();
+    void fit_keeps_the_view_rules_of_unbounded_polar_regions();
+    void rays_tell_how_far_conditions_hold_data();
+    void rays_tell_how_far_conditions_hold();
+    void polar_comparisons_match_other_comparisons();
+    void trace_angles_stay_below_a_full_turn_data();
+    void trace_angles_stay_below_a_full_turn();
     void ascii_and_unicode_angles_are_the_same();
     void default_domain_follows_the_angle_unit_data();
     void default_domain_follows_the_angle_unit();
@@ -1137,6 +1146,279 @@ void TestPolarPlot::fit_uses_the_extent_of_polar_regions()
     }
     QVERIFY(!fitted(QStringLiteral("r < 0"), {-4, 4, -4, 4}));
     QVERIFY(!fitted(QStringLiteral("θ <= pi/4"), {-4, 4, -4, 4}));
+}
+
+void TestPolarPlot::fit_finds_bounded_polar_regions_from_any_view_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<PlotRange>("extent");
+    const auto row = [](const char* text, const PlotRange& extent) {
+        QTest::newRow(text) << QString::fromUtf8(text) << extent;
+    };
+    const double root2 = std::sqrt(2.0);
+    const double root3 = std::sqrt(3.0);
+    // The tips of a rose next to the axes.
+    const auto rose = [](int petals) {
+        const double tip = std::cos(pi / (2 * petals));
+        return PlotRange{-tip, tip, -tip, tip};
+    };
+    row("r < 2", {-2, 2, -2, 2});
+    row("1 < r < 2", {-2, 2, -2, 2});
+    row("r < 1 + cos(θ)", {-0.25, 2, -3 * root3 / 4, 3 * root3 / 4});
+    row("r < abs(sin(3*θ))", {-root3 * 0.50807, root3 * 0.50807, -1, 1});
+    row("r < abs(sin(100*θ))", rose(100));
+    row("r <= abs(sin(1000*θ))", rose(1000));
+    row("r < 2*cos(θ)", {0, 2, -1, 1});
+    row("r < sqrt(cos(θ))", {0, 1, -0.62040323, 0.62040323});
+    row("r < 2 and pi/4 < θ < pi/2", {0, root2, 0, 2});
+    row("1 < r < 2 and pi/4 < θ < pi/2", {0, root2, 1 / root2, 2});
+    // Away from the Y axis, the inner arc is the closest part to it.
+    row("1 < r < 2 and 3*pi/4 < θ < 5*pi/4", {-2, -1 / root2, -root2, root2});
+    // Apart, or far narrower than the space between two rays.
+    row("r < 2 and (θ < 0.2 or 3 < θ < 3.1)", {2 * std::cos(3.1), 2, 0, 2 * std::sin(0.2)});
+    row("1.5 < r < 2 and 1 < θ < 1.000000001", {1.5 * std::cos(1), 2 * std::cos(1), 1.5 * std::sin(1), 2 * std::sin(1)});
+    row("1 < r < 1.000001", {-1, 1, -1, 1});
+    row("r < 1 or 2 < r < 3", {-3, 3, -3, 3});
+    row("r < 3 and not (r < 1)", {-3, 3, -3, 3});
+    row("r < 2 xor r < 1", {-2, 2, -2, 2});
+    row("r = 2 and θ < pi", {-2, 2, 0, 2});
+    // Only positive radii count.
+    row("r <= cos(3*θ)", {-0.56250, 1, -root3 * 0.50807, root3 * 0.50807});
+    row("r < ln(θ)", {-1.18288, 1.83788, -1.56343, 0.63975});
+    // Conditions that a single ray cannot answer.
+    row("r^2 < 4", {-2, 2, -2, 2});
+    row("r^2 < cos(2*θ)", {-1, 1, -0.35355339, 0.35355339});
+    row("r*cos(θ) < 1 and r < 3", {-3, 1, -3, 3});
+}
+
+void TestPolarPlot::fit_finds_bounded_polar_regions_from_any_view()
+{
+    QFETCH(QString, text);
+    QFETCH(PlotRange, extent);
+    const double xPadding = 0.05 * extent.width();
+    const double yPadding = 0.05 * extent.height();
+    std::optional<PlotRange> first;
+    for (const PlotRange& view : {PlotRange{-10, 10, -10, 10}, PlotRange{0.09, 0.11, 0.02, 0.04},
+                                  PlotRange{-5000, 5000, -5000, 5000}, PlotRange{0.5, 4, -3, 3},
+                                  PlotRange{30, 50, 30, 45}, PlotRange{-9, -0.2, 0.3, 1.3}}) {
+        const auto result = fitted(text, view);
+        QVERIFY(result);
+        const QByteArray message = (rangeText(view) + QStringLiteral(" gives ") + rangeText(*result)).toUtf8();
+        for (const auto& [found, expected, size] : {
+                 std::tuple{result->xMin, extent.xMin - xPadding, extent.width()},
+                 std::tuple{result->xMax, extent.xMax + xPadding, extent.width()},
+                 std::tuple{result->yMin, extent.yMin - yPadding, extent.height()},
+                 std::tuple{result->yMax, extent.yMax + yPadding, extent.height()}}) {
+            QVERIFY2(std::abs(found - expected) < 0.005 * size, message);
+        }
+        // The same region gives the same view.
+        if (!first)
+            first = result;
+        QVERIFY2(*result == *first, message);
+    }
+    // Again from there, nothing changes.
+    QVERIFY(!fitted(text, *first));
+}
+
+void TestPolarPlot::fit_keeps_the_view_rules_of_unbounded_polar_regions()
+{
+    EvaluationScope scope;
+    Evaluator source;
+    source.initializeBuiltInVariables();
+    for (const char* text : {"r > 2", "θ < pi/4", "r < 1/θ", "r < tan(θ)", "r < 1/(θ - pi)", "r*sin(θ) > 1", "r >= 0"}) {
+        PlotFit fit({-4, 4, -4, 4}, {}, 'r', source, plotFunctions(), 1);
+        fit.startRow(QString::fromUtf8(text));
+        while (fit.step({})) { }
+        // None of them has an extent to fit, so the view keeps its size or
+        // takes the size of one of the searches of the plane.
+        const PlotRange view = fit.fittedView().value_or(PlotRange{-4, 4, -4, 4});
+        QVERIFY2(view.width() <= 210 && view.height() <= 210, text);
+        QVERIFY2(!fit.uncertain(), text);
+    }
+    // Too little of the budget for each row leaves the extent uncertain.
+    PlotFit crowded({-4, 4, -4, 4}, {}, 'r', source, plotFunctions(), 2000);
+    crowded.startRow(QStringLiteral("r < abs(sin(100*θ))"));
+    while (crowded.step({})) { }
+    QVERIFY(crowded.uncertain());
+}
+
+void TestPolarPlot::rays_tell_how_far_conditions_hold_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<double>("turn");
+    QTest::addColumn<bool>("holds");
+    QTest::addColumn<double>("nearest");
+    QTest::addColumn<double>("farthest");
+    const double infinity = std::numeric_limits<double>::infinity();
+    const auto row = [](const char* text, double turn, bool holds, double nearest = 0, double farthest = 0) {
+        QTest::addRow("%s at %g", text, turn) << QString::fromUtf8(text) << turn << holds << nearest << farthest;
+    };
+    row("r < 2", 0.3, true, 0, 2);
+    row("2 > r", 0.3, true, 0, 2);
+    row("r > 2", 0.3, true, 2, infinity);
+    row("1 < r <= 3", 0, true, 1, 3);
+    row("r < 1 or 2 < r < 3", 0.9, true, 0, 3);
+    row("r < 1 and r > 2", 0.1, false);
+    row("not (r < 1)", 0.1, true, 1, infinity);
+    row("r = 2", 0.1, true, 2, 2);
+    row("r = 2 or r < 1", 0.1, true, 0, 2);
+    row("r < 1 xor r < 2", 0.1, true, 1, 2);
+    row("r < -1", 0.1, false);
+    row("r > -1", 0.1, true, 0, infinity);
+    row("r <= 0", 0.1, false);
+    row("r < cos(3*θ)", 0, true, 0, 1);
+    row("r < cos(3*θ)", 0.2, false);
+    row("r < 1/θ", 0, false);
+    row("r < sqrt(cos(θ))", 0.5, false);
+    row("r < sqrt(cos(θ)) or r < 1", 0.5, true, 0, 1);
+    row("θ < pi/4", 0.1, true, 0, infinity);
+    row("θ < pi/4", 0.2, false);
+    row("r < 2 and θ < pi/4", 0.1, true, 0, 2);
+    row("r < 2 and θ <= pi/2", 0.25, true, 0, 2);
+    row("r < 2 and θ < pi/2", 0.25, false);
+    row("r < 1e400", 0.25, true, 0, infinity);
+}
+
+void TestPolarPlot::rays_tell_how_far_conditions_hold()
+{
+    QFETCH(QString, text);
+    QFETCH(double, turn);
+    QFETCH(bool, holds);
+    QFETCH(double, nearest);
+    QFETCH(double, farthest);
+    EvaluationScope scope;
+    const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotEquation equation = PlotEquation::parse(text, evaluator);
+    QVERIFY(equation.error == PlotEquation::Error::None);
+    if (!equation.polarRegion())
+        equation.kind = Kind::PolarRegion;
+    if (equation.comparisons.isEmpty()) {
+        // A lone equation is a curve, but can be a part of a region.
+        equation = PlotEquation::parse(QStringLiteral("(%1)").arg(text), evaluator);
+        QVERIFY(!equation.comparisons.isEmpty());
+        equation.kind = Kind::PolarRegion;
+    }
+    PlotChain chain(plotFunctions());
+    chain.setUp(equation, evaluator);
+    QVERIFY(chain.hasReach());
+    QVector<PlotLogic::Relation> relations;
+    for (const PlotEquation::Comparison& comparison : std::as_const(equation.comparisons))
+        relations.append(PlotEquation::logicRelation(comparison.relation));
+    const PlotLogic logic = equation.hasLogic() ? equation.logic : PlotLogic::allOf(relations);
+    const auto reach = chain.reachAt(turn, logic, QDeadlineTimer(QDeadlineTimer::Forever));
+    QVERIFY(reach);
+    QCOMPARE(reach->holds, holds);
+    if (holds) {
+        QCOMPARE(reach->nearest, nearest);
+        QCOMPARE(reach->farthest, farthest);
+    }
+    // A comparison that uses the radius in any other way needs more than one
+    // ray.
+    for (const char* other : {"r^2 < 4", "r*sin(θ) > 1", "r < 2 and r + θ < 3", "sin(r) < 0.5", "r < rand()"}) {
+        chain.setUp(PlotEquation::parse(QString::fromUtf8(other), evaluator), evaluator);
+        QVERIFY2(!chain.hasReach(), other);
+    }
+}
+
+void TestPolarPlot::polar_comparisons_match_other_comparisons()
+{
+    // Polar regions compare plain real numbers without the checks for units
+    // and dimensions, which must not change any result.
+    EvaluationScope scope('r', true);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotChain polar;
+    PlotChain plane;
+    polar.setUp(PlotEquation::parse(QStringLiteral("r < θ"), evaluator), evaluator);
+    QVERIFY(polar.m_polarRegion);
+    plane.setUp(PlotEquation::parse(QStringLiteral("x < y"), evaluator), evaluator);
+    QVERIFY(!plane.m_polarRegion);
+    QVector<Quantity> values{DMath::nan()};
+    for (const char* text : {"0", "1", "-1", "1 + 1e-28", "1 + 1e-31", "1 + 1e-33", "1 - 1e-40", "1/3", "1/3 + 1e-45", "2/3",
+                             "1e-300", "-1e-300", "1e-5000", "1e300", "1e400", "-1e400", "1e5000", "1e400 + 1", "pi",
+                             "pi + 1e-30", "sqrt(2)^2", "2", "1+2i", "1e-60*i", "sqrt(-1)", "3[metre]", "300[centimetre]",
+                             "2[second]", "1[radian]", "50[percent]", "0[metre]", "[1; 2]", "infinity", "-infinity"}) {
+        evaluator.setExpression(QString::fromUtf8(text));
+        const Quantity value = evaluator.evalNoAssign();
+        values.append(evaluator.error().isEmpty() ? value : DMath::nan());
+    }
+    for (const int digits : {16, 32, 48, 81}) {
+        const HMath::ScopedWorkingPrecision precision(digits);
+        for (qsizetype i = 0; i < values.size(); ++i) {
+            for (qsizetype j = 0; j < values.size(); ++j) {
+                const QVector<Quantity> operands{values.at(i), values.at(j)};
+                const auto fast = polar.values(operands).constFirst();
+                const auto full = plane.values(operands).constFirst();
+                const QByteArray message = QByteArray::number(i) + " and " + QByteArray::number(j);
+                QCOMPARE(std::isnan(fast.mantissa), std::isnan(full.mantissa));
+                if (!std::isnan(full.mantissa)) {
+                    QVERIFY2(fast.mantissa == full.mantissa && fast.exponent == full.exponent, message);
+                    // The order of the two sides only changes the sign.
+                    const auto reversed = polar.values({values.at(j), values.at(i)}).constFirst();
+                    QVERIFY2(reversed.mantissa == -fast.mantissa && reversed.exponent == fast.exponent, message);
+                }
+                QCOMPARE(values.at(i).unitlessReal() != nullptr,
+                         !values.at(i).isCollection() && !values.at(i).isSymbolic() && !values.at(i).hasUnit()
+                             && values.at(i).isReal() && !values.at(i).isNan() && values.at(i).getDimension().isEmpty());
+            }
+        }
+    }
+    // A difference far below either value is none, as anywhere else.
+    const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+    evaluator.setExpression(QStringLiteral("1 + 1e-31"));
+    const Quantity close = evaluator.evalNoAssign();
+    QCOMPARE(polar.values({close, Quantity(1)}).constFirst().mantissa, 0.0);
+}
+
+void TestPolarPlot::trace_angles_stay_below_a_full_turn_data()
+{
+    QTest::addColumn<char>("unit");
+    QTest::addColumn<QString>("full");
+    QTest::newRow("radians") << AngleMode::Radian << QString();
+    QTest::newRow("degrees") << AngleMode::Degree << QStringLiteral("360");
+    QTest::newRow("gradians") << AngleMode::Gradian << QStringLiteral("400");
+    QTest::newRow("turns") << AngleMode::Turn << QStringLiteral("1");
+    QTest::newRow("revolutions") << AngleMode::Revolution << QStringLiteral("1");
+}
+
+void TestPolarPlot::trace_angles_stay_below_a_full_turn()
+{
+    QFETCH(char, unit);
+    QFETCH(QString, full);
+    const HNumber turn = full.isEmpty() ? HMath::pi() * HNumber(2) : HNumber(full.toLatin1().constData());
+    Settings* settings = Settings::instance();
+    const char radix = settings->radixCharacter();
+    for (const char* distance : {"1e-3", "1e-5", "1e-7", "1e-8", "2e-9", "1e-9", "1e-11", "1e-13", "1e-15", "1e-20", "1e-28"}) {
+        const HNumber angle = turn - HNumber(distance);
+        for (const double uncertainty : {0.0, 1e-12, 1e-6, 1e-3}) {
+            const QString text = PlotTrace::formatAngle(angle, unit, uncertainty);
+            QString digits = text;
+            digits.replace(QLatin1Char(','), QLatin1Char('.'));
+            const HNumber shown(digits.toLatin1().constData());
+            QVERIFY2(!shown.isNan() && shown < turn && !shown.isNegative(), qPrintable(text));
+            // Where nothing had to change, nothing did.
+            const QString plain = PlotTrace::formatNumber(angle, uncertainty);
+            QString plainDigits = plain;
+            plainDigits.replace(QLatin1Char(','), QLatin1Char('.'));
+            if (HNumber(plainDigits.toLatin1().constData()) < turn)
+                QCOMPARE(text, plain);
+        }
+    }
+    QCOMPARE(settings->radixCharacter(), radix);
+    for (const char* other : {"0", "0.25", "0.5", "1e-9", "0.123456789"}) {
+        QCOMPARE(PlotTrace::formatAngle(HNumber(other), unit, 1e-9), PlotTrace::formatNumber(HNumber(other), 1e-9));
+    }
+    // The full turn itself is no normalized angle, so it shows as it is.
+    QCOMPARE(PlotTrace::formatAngle(turn, unit), PlotTrace::formatNumber(turn));
+    if (unit == AngleMode::Degree) {
+        QCOMPARE(PlotTrace::formatAngle(turn - HNumber("1e-10"), unit), QStringLiteral("359.9999999999"));
+        QCOMPARE(PlotTrace::formatAngle(turn - HNumber("1e-25"), unit), QStringLiteral("359.99999999999999"));
+        // Copies keep every digit.
+        const HNumber angle = turn - HNumber("1e-25");
+        QCOMPARE(HNumber(PlotTrace::copyNumber(angle).toLatin1().constData()), angle);
+    }
 }
 
 void TestPolarPlot::polar_region_dependencies_and_reuse()

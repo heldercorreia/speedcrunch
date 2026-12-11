@@ -86,7 +86,7 @@ void PlotCanvas::refreshTraceText()
             const double unitError = radians * PlotParametric::fullTurn(m_angleUnit).upper
                 / PlotParametric::fullTurn(AngleMode::Radian).upper;
             lines.append(approximate(QString(UnicodeChars::GreekSmallLetterTheta),
-                                     polarParameter(PlotTrace::formatNumber(*result.polarAngle, unitError))));
+                                     polarParameter(PlotTrace::formatAngle(*result.polarAngle, m_angleUnit, unitError))));
         } else if (result.kind == PlotEquation::Kind::PolarRegion) {
             lines.append(tr("Angle is undefined at the origin"));
         }

@@ -733,12 +733,14 @@ CNumber CMath::log(const CNumber& base, const CNumber& x)
     return CMath::ln(x) / CMath::ln(base);
 }
 
-static bool hasSafeRealPhase(const CNumber& x)
+// The sine or cosine of a real number, or NaN where the complex formulas need
+// both of them to tell the result. Close to the limit of the argument
+// reduction, either one can fail or lose its digits on its own.
+static HNumber realPhase(const CNumber& x, HNumber (*function)(const HNumber&))
 {
-    // Both real trig functions are bounded by one. Stay away from the
-    // argument reduction limit where either can return a precision error.
-    return x.imag.isZero() && (x.real.isZero()
+    const bool safe = x.imag.isZero() && (x.real.isZero()
         || (!x.real.isNan() && x.real.decimalExponent() <= HMath::workingDigits() - 3));
+    return safe ? function(x.real) : HMath::nan();
 }
 
 /**
@@ -746,8 +748,8 @@ static bool hasSafeRealPhase(const CNumber& x)
  */
 CNumber CMath::sin(const CNumber& x)
 {
-    if (hasSafeRealPhase(x))
-        return HMath::sin(x.real);
+    if (const HNumber result = realPhase(x, HMath::sin); !result.isNan())
+        return result;
     // cf. https://en.wikipedia.org/wiki/Sine#Sine_with_a_complex_argument.
     return CNumber(HMath::sin(x.real) * HMath::cosh(x.imag), HMath::cos(x.real) * HMath::sinh(x.imag));
 }
@@ -757,8 +759,8 @@ CNumber CMath::sin(const CNumber& x)
  */
 CNumber CMath::cos(const CNumber& x)
 {
-    if (hasSafeRealPhase(x))
-        return HMath::cos(x.real);
+    if (const HNumber result = realPhase(x, HMath::cos); !result.isNan())
+        return result;
     // Expanded using Wolfram Mathematica 9.0.
     return CNumber(HMath::cos(x.real) * HMath::cosh(x.imag), -HMath::sin(x.real) * HMath::sinh(x.imag));
 }

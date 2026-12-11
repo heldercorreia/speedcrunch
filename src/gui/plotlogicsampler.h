@@ -77,7 +77,8 @@ public:
     // constant or not. For each comparison, sameCurves gives the first
     // equation with the same curve, or the comparison itself.
     void start(const Viewport& view, double cellPx, const PlotLogic& logic, const QVector<bool>& constant = {},
-               const QVector<int>& sameCurves = {}, std::optional<bool> polarLinearAxes = std::nullopt);
+               const QVector<int>& sameCurves = {}, std::optional<bool> polarLinearAxes = std::nullopt,
+               bool checkUneven = false);
     // Lowers the number of evaluations the current pass can make.
     void setEvaluationLimit(qsizetype limit);
     bool atEnd() const { return m_phase == Phase::Done; }
@@ -90,6 +91,7 @@ public:
     bool overflow() const { return m_overflow; }
     bool limited() const { return m_limited; }
     bool precisionLimited() const { return m_precisionLimited; }
+    bool unresolved() const { return m_unresolved; }
     // Solid lines and dots, as contour polylines.
     const QVector<QPointF>& curve() const { return m_curve; }
     QVector<QPointF> takeCurve();
@@ -103,6 +105,7 @@ public:
 
 private:
     std::optional<bool> m_polarLinearAxes;
+    bool m_checkUneven = false;
     enum class Phase { Curve, Region, Classify, Crossings, Done };
     // How a part of the curve of an equation shows.
     enum class Style { None, Solid, Dashed };
@@ -171,6 +174,7 @@ private:
     bool m_overflow = false;
     bool m_limited = false;
     bool m_precisionLimited = false;
+    bool m_unresolved = false;
     QVector<QPointF> m_curve;
     QVector<QPointF> m_dashedCurve;
     // The boundary of the region from the first pass.

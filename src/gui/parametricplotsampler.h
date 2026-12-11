@@ -111,6 +111,13 @@ public:
         bool radialEnvelope = false;
         // A circle enclosing the whole view, used to cap far-away rays.
         double radialClip = 0;
+        // A circle inside which nothing of the view lies. Rays that end in
+        // it need no more detail. Zero if the view holds the origin.
+        double radialNear = 0;
+        // Rays this much of t apart or less lie within a small part of a
+        // pixel of each other. Between them, the line along the rays can be
+        // as long as it needs to be.
+        double closeRays = 0;
     };
 
     void start(const Viewport& view, const Domain& domain);

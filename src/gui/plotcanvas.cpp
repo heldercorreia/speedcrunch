@@ -7,17 +7,20 @@
 #include "gui/oklchutils.h"
 #include "gui/plotpolargrid.h"
 #include "gui/plotpolarlabels.h"
+#include "gui/plotstrips.h"
 #include "gui/plotticks.h"
 #include "gui/plottransform.h"
 #include "gui/scriptedtext.h"
 
 #include <QApplication>
+#include <QBackingStore>
 #include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QFrame>
 #include <QHelpEvent>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QPaintEngine>
 #include <QPainter>
 #include <QLineF>
 #include <QPainterPath>
@@ -50,6 +53,20 @@ const QString& logScaleName()
     static const QString name = QStringLiteral("log10");
     return name;
 }
+
+// Regions with at least this many points take long enough to paint to hold
+// up navigation.
+constexpr qsizetype heavyCurvePoints = 6000;
+// While the view moves, and until it has stood still this long, such curves
+// show as they were painted before. Then they are painted in slices.
+constexpr int viewSettleMs = 80;
+constexpr int layerSliceMs = 6;
+// They are painted anew at once where they would show larger or smaller than
+// before by more than this factor, or fill less than this share of the graph.
+constexpr double maxPreviewZoom = 2;
+constexpr double minPreviewShare = 0.5;
+// Smoothing more device pixels than this takes longer than a frame.
+constexpr double maxSmoothPixels = 4e6;
 
 // Saved views without a scale, or with one this version does not know, are
 // linear.
@@ -250,13 +267,30 @@ struct CurveGeometry {
     QList<QPolygonF> runs;
     QList<QPointF> dots;
     bool dense = false;
+    // The length of all runs of a contour.
+    double travel = 0;
 };
 
-CurveGeometry curveGeometry(const QVector<QPointF>& samples, const PlotTransform& transform,
+// Whether the strokes of a contour cover most of the place where it lies, as
+// for many narrow lobes. Dashes that line up then join across neighboring
+// strokes into bands that are no part of any of them.
+bool crowded(const CurveGeometry& geometry, double width)
+{
+    constexpr double leastTravel = 4000;
+    constexpr double coveredShare = 0.6;
+    if (geometry.dense || geometry.travel < leastTravel)
+        return false;
+    QRectF bounds;
+    for (const QPolygonF& run : geometry.runs)
+        bounds |= run.boundingRect();
+    return geometry.travel * width > coveredShare * bounds.width() * bounds.height();
+}
+
+CurveGeometry curveGeometry(const QVector<QPointF>& samples, const PlotTransform& transform, const QRectF& part,
                             double margin, double tolerance)
 {
     const QRectF& graph = transform.graph;
-    const QRectF area = graph.adjusted(-margin, -margin, margin, margin);
+    const QRectF area = part.adjusted(-margin, -margin, margin, margin);
     CurveGeometry geometry;
     QPolygonF run;
     const auto flush = [&]() {
@@ -297,11 +331,11 @@ CurveGeometry curveGeometry(const QVector<QPointF>& samples, const PlotTransform
     return geometry;
 }
 
-CurveGeometry contourGeometry(const QVector<QPointF>& samples, const PlotTransform& transform,
+CurveGeometry contourGeometry(const QVector<QPointF>& samples, const PlotTransform& transform, const QRectF& part,
                               double margin, double tolerance)
 {
     const QRectF& graph = transform.graph;
-    const QRectF area = graph.adjusted(-margin, -margin, margin, margin);
+    const QRectF area = part.adjusted(-margin, -margin, margin, margin);
     CurveGeometry geometry;
     QPolygonF run;
     double travel = 0;
@@ -350,13 +384,14 @@ CurveGeometry contourGeometry(const QVector<QPointF>& samples, const PlotTransfo
     }
     // Contours closer than a few pixels on average fill the graph.
     geometry.dense = travel > graph.width() * graph.height() / 4;
+    geometry.travel = travel;
     return geometry;
 }
 
 // Anchor each dash to a screen direction close to the line's tangent. Two
 // nearby contours then share their dash gaps even if they reach those
-// points by different routes.
-QPainterPath dashedContour(const QPointF* points, qsizetype count, double width)
+// points by different routes. A shift, in dashes and gaps, moves them.
+QPainterPath dashedContour(const QPointF* points, qsizetype count, double width, double shift = 0)
 {
     constexpr double diagonal = 0.7071067811865475244;
     const QPointF directions[]{{1, 0}, {0, 1}, {diagonal, diagonal}, {diagonal, -diagonal}};
@@ -376,8 +411,8 @@ QPainterPath dashedContour(const QPointF* points, qsizetype count, double width)
         }
         if (!(longest > 0))
             continue;
-        const double first = QPointF::dotProduct(a, axis);
-        const double last = QPointF::dotProduct(b, axis);
+        const double first = QPointF::dotProduct(a, axis) + shift * period;
+        const double last = QPointF::dotProduct(b, axis) + shift * period;
         const bool forward = first < last;
         const double low = qMin(first, last);
         const double high = qMax(first, last);
@@ -527,6 +562,8 @@ PlotCanvas::PlotCanvas(QWidget* parent)
     setCursor(Qt::OpenHandCursor);
     m_toolTipTimer.setSingleShot(true);
     connect(&m_toolTipTimer, &QTimer::timeout, this, [this]() { m_toolTipPopup->hide(); });
+    m_layerTimer.setSingleShot(true);
+    connect(&m_layerTimer, &QTimer::timeout, this, &PlotCanvas::continueCurveLayer);
     retranslate();
 }
 
@@ -617,6 +654,7 @@ void PlotCanvas::changeEvent(QEvent* event)
         emit colorsChanged();
     if (event->type() == QEvent::FontChange || event->type() == QEvent::PaletteChange
         || event->type() == QEvent::StyleChange || event->type() == QEvent::LanguageChange) {
+        dropCurveLayer();
         updatePlot();
     }
 }
@@ -828,6 +866,8 @@ void PlotCanvas::setViewport(const PlotScales& scales, const PlotRange& view, st
     m_scales = scales;
     m_view = view;
     m_equalGraph = graph;
+    if (boundsChanged)
+        m_viewMoved.start();
     if (rememberScale) {
         m_resizeReference = graph ? std::make_optional(ResizeReference{view, graph->width()}) : std::nullopt;
     }
@@ -878,11 +918,171 @@ void PlotCanvas::showEvent(QShowEvent*)
         refreshGraphLayout();
 }
 
+void PlotCanvas::hideEvent(QHideEvent*)
+{
+    dropCurveLayer();
+}
+
 void PlotCanvas::setCurves(QVector<Curve> curves, int focusedStyle)
 {
+    // A change of how the curves look shows at once. New points for a view
+    // can follow the ones before.
+    const bool sameLook = m_focusedStyle == focusedStyle
+        && std::equal(curves.cbegin(), curves.cend(), m_curves.cbegin(), m_curves.cend(), [](const Curve& a, const Curve& b) {
+               return a.style == b.style && a.color == b.color && a.fillOpacity == b.fillOpacity
+                   && a.lineWidth == b.lineWidth && a.directionArrows == b.directionArrows;
+           });
     m_curves = std::move(curves);
     m_focusedStyle = focusedStyle;
+    ++m_curveRevision;
+    m_layerBuild.reset();
+    qsizetype points = 0;
+    for (const Curve& curve : std::as_const(m_curves)) {
+        if (curve.areas.isEmpty() && curve.polygons.isEmpty() && curve.dashedSamples.isEmpty())
+            continue;
+        points += curve.samples.size() + curve.dashedSamples.size() + 4 * curve.areas.size();
+        for (const QPolygonF& polygon : curve.polygons)
+            points += polygon.size();
+    }
+    m_heavyCurves = points >= heavyCurvePoints;
+    if (!m_heavyCurves || !sameLook)
+        dropCurveLayer();
     updatePlot();
+}
+
+void PlotCanvas::dropCurveLayer()
+{
+    m_layerBuild.reset();
+    m_curveLayer.reset();
+    m_layerTimer.stop();
+}
+
+PlotCanvas::LayerKey PlotCanvas::layerKey(const QRectF& graph, double devicePixelRatio) const
+{
+    return {m_view, m_scales, graph, size(), devicePixelRatio, m_curveRevision};
+}
+
+bool PlotCanvas::buildCurveLayer(const LayerKey& key, int timeMs)
+{
+    if (!m_layerBuild || !(m_layerBuild->layer.key == key)) {
+        m_layerBuild = std::make_unique<LayerBuild>();
+        m_layerBuild->layer.key = key;
+        QImage& image = m_layerBuild->layer.image;
+        image = QImage(key.size * key.devicePixelRatio, QImage::Format_ARGB32_Premultiplied);
+        if (image.isNull()) {
+            m_layerBuild.reset();
+            return false;
+        }
+        image.setDevicePixelRatio(key.devicePixelRatio);
+        image.fill(Qt::transparent);
+        m_layerBuild->jobs = curveJobs(key.graph, key.graph,
+                                       QTransform::fromScale(key.devicePixelRatio, key.devicePixelRatio),
+                                       key.devicePixelRatio, &m_layerBuild->layer.bounds);
+        // Whole pixels, so that they stay apart from the empty ones around.
+        m_layerBuild->layer.bounds = QRectF(m_layerBuild->layer.bounds.toAlignedRect()).intersected(key.graph);
+    }
+    LayerBuild& build = *m_layerBuild;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QPainter painter(&build.layer.image);
+    painter.setClipRect(key.graph);
+    while (build.next < build.jobs.size()) {
+        if (timeMs > 0 && elapsed.elapsed() >= timeMs)
+            return false;
+        build.jobs[build.next++](painter);
+    }
+    painter.end();
+    m_curveLayer = std::move(build.layer);
+    m_layerBuild.reset();
+    return true;
+}
+
+void PlotCanvas::continueCurveLayer()
+{
+    // The next paint asks again if anything changed since.
+    if (!m_wantedLayer || !m_heavyCurves || !isVisible() || m_wantedLayer->revision != m_curveRevision
+        || !(m_wantedLayer->view == m_view)) {
+        m_layerBuild.reset();
+        return;
+    }
+    // While the view moves, each step would start over.
+    const qint64 rest = m_viewMoved.isValid() ? viewSettleMs - m_viewMoved.elapsed() : 0;
+    if (rest > 0) {
+        m_layerTimer.start(int(rest));
+        return;
+    }
+    if (buildCurveLayer(*m_wantedLayer, layerSliceMs))
+        update();
+    else if (m_layerBuild)
+        m_layerTimer.start(0);
+}
+
+void PlotCanvas::paintCurveLayer(QPainter& painter, const QRectF& graph)
+{
+    const LayerKey key = layerKey(graph, painter.device()->devicePixelRatioF());
+    if (!m_curveLayer || !(m_curveLayer->key == key)) {
+        m_wantedLayer = key;
+        if (paintLayerPreview(painter, key)) {
+            if (!m_layerTimer.isActive())
+                m_layerTimer.start(0);
+            return;
+        }
+        if (!buildCurveLayer(key, 0)) {
+            for (const CurveJob& job : curveJobs(graph, graph, painter.deviceTransform(), key.devicePixelRatio))
+                job(painter);
+            return;
+        }
+    }
+    m_layerTimer.stop();
+    painter.setClipRect(m_curveLayer->bounds, Qt::IntersectClip);
+    painter.drawImage(0, 0, m_curveLayer->image);
+}
+
+bool PlotCanvas::paintLayerPreview(QPainter& painter, const LayerKey& key) const
+{
+    if (!m_curveLayer || m_curveLayer->key.scales != key.scales
+        || m_curveLayer->key.devicePixelRatio != key.devicePixelRatio) {
+        return false;
+    }
+    const LayerKey& from = m_curveLayer->key;
+    // Where the view of the layer lies now.
+    const PlotTransform transform{key.view, key.graph};
+    const QRectF target = QRectF(QPointF(transform.x(from.view.xMin), transform.y(from.view.yMax)),
+                                 QPointF(transform.x(from.view.xMax), transform.y(from.view.yMin)));
+    const double xZoom = target.width() / from.graph.width();
+    const double yZoom = target.height() / from.graph.height();
+    // Enlarged further, the pixels show, and where too little of the graph
+    // was painted before, the rest takes as long as all of it.
+    const QRectF covered = target.intersected(key.graph);
+    if (!(qMax(xZoom, yZoom) <= maxPreviewZoom && qMin(xZoom, yZoom) >= 1 / maxPreviewZoom)
+        || covered.width() * covered.height() < minPreviewShare * key.graph.width() * key.graph.height()) {
+        return false;
+    }
+    const QRectF& bounds = m_curveLayer->bounds;
+    if (!bounds.isEmpty()) {
+        const QRectF place(target.left() + (bounds.left() - from.graph.left()) * xZoom,
+                           target.top() + (bounds.top() - from.graph.top()) * yZoom,
+                           bounds.width() * xZoom, bounds.height() * yZoom);
+        const QRectF source(bounds.topLeft() * from.devicePixelRatio, bounds.size() * from.devicePixelRatio);
+        const double pixels = source.width() * source.height();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, pixels <= maxSmoothPixels);
+        painter.drawImage(place, m_curveLayer->image, source);
+    }
+    // The parts of the graph that the layer does not reach.
+    const QRectF& graph = key.graph;
+    for (const QRectF& part : {QRectF(graph.topLeft(), QPointF(covered.left(), graph.bottom())),
+                               QRectF(QPointF(covered.right(), graph.top()), graph.bottomRight()),
+                               QRectF(QPointF(covered.left(), graph.top()), covered.topRight()),
+                               QRectF(covered.bottomLeft(), QPointF(covered.right(), graph.bottom()))}) {
+        if (part.width() < 1 || part.height() < 1)
+            continue;
+        painter.save();
+        painter.setClipRect(part, Qt::IntersectClip);
+        for (const CurveJob& job : curveJobs(graph, part, painter.deviceTransform(), key.devicePixelRatio))
+            job(painter);
+        painter.restore();
+    }
+    return true;
 }
 
 void PlotCanvas::setGrid(Settings::PlotsGrid grid)
@@ -1009,19 +1209,23 @@ void PlotCanvas::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
     const double dpr = std::abs(painter.deviceTransform().m11());
+    // A picture of the widget always has all detail. Only the screen can
+    // wait for it.
+    const QPaintEngine* engine = painter.paintEngine();
+    const bool onScreen = engine && backingStore() && engine->paintDevice() == backingStore()->paintDevice();
     // Limit the backing store to 64 MiB, and paint pans directly since every
     // step changes the viewport and would immediately invalidate the image.
-    if ((m_tracing || m_intersectionsEnabled) && !m_dragging && dpr > 0 && width() * double(height()) * dpr * dpr <= 16 * 1024 * 1024) {
+    if ((m_tracing || m_intersectionsEnabled) && !m_dragging && !(onScreen && m_heavyCurves) && dpr > 0 && width() * double(height()) * dpr * dpr <= 16 * 1024 * 1024) {
         const QSize pixels = size() * dpr;
         if (m_traceBackground.size() != pixels || m_traceBackground.devicePixelRatio() != dpr) {
             m_traceBackground = QPixmap(pixels);
             m_traceBackground.setDevicePixelRatio(dpr);
             QPainter background(&m_traceBackground);
-            paintPlot(background);
+            paintPlot(background, false);
         }
         painter.drawPixmap(0, 0, m_traceBackground);
     } else {
-        paintPlot(painter);
+        paintPlot(painter, onScreen);
     }
     if (m_tracePoint && !inspectedIntersection())
         paintTrace(painter, graphRect());
@@ -1033,7 +1237,7 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     }
 }
 
-void PlotCanvas::paintPlot(QPainter& painter)
+void PlotCanvas::paintPlot(QPainter& painter, bool onScreen)
 {
     painter.fillRect(rect(), palette().base());
     const QFontMetrics metrics = fontMetrics();
@@ -1100,15 +1304,56 @@ void PlotCanvas::paintPlot(QPainter& painter)
 
     painter.save();
     painter.setClipRect(graph);
-    painter.setRenderHint(QPainter::Antialiasing);
+    if (onScreen && m_heavyCurves) {
+        paintCurveLayer(painter, graph);
+    } else {
+        for (const CurveJob& job : curveJobs(graph, graph, painter.deviceTransform(), painter.device()->devicePixelRatioF()))
+            job(painter);
+    }
+    painter.restore();
+}
+
+std::vector<PlotCanvas::CurveJob> PlotCanvas::curveJobs(const QRectF& graph, const QRectF& part,
+                                                        const QTransform& device, double devicePixelRatio,
+                                                        QRectF* bounds) const
+{
+    std::vector<CurveJob> jobs;
+    const auto paintsOn = [bounds](const QRectF& rect) {
+        if (bounds)
+            *bounds |= rect;
+    };
+    const PlotTransform transform{m_view, graph};
+    const QColor background = palette().color(QPalette::Base);
     // Points this close to a straight line, in device pixels, do not change
     // the stroke on screen, but each one adds a join to stroke.
-    const double tolerance = 0.05 / painter.device()->devicePixelRatioF();
+    const double tolerance = 0.05 / devicePixelRatio;
+    const auto fillPath = [&](const QPainterPath& path, const QColor& color) {
+        if (path.isEmpty())
+            return;
+        paintsOn(path.controlPointRect().adjusted(-1, -1, 1, 1));
+        std::vector<PlotStrips::Strip> strips = PlotStrips::split(path, device, part.adjusted(-1, -1, 1, 1));
+        const bool whole = strips.size() == 1;
+        for (PlotStrips::Strip& strip : strips) {
+            jobs.push_back([path = std::move(strip.path), clip = strip.clip, color, whole](QPainter& painter) {
+                // Fill using pixel coverage, including where the path covers
+                // only part of a pixel.
+                painter.setRenderHint(QPainter::Antialiasing);
+                if (whole) {
+                    painter.fillPath(path, color);
+                    return;
+                }
+                painter.save();
+                painter.setClipRect(clip, Qt::IntersectClip);
+                painter.fillPath(path, color);
+                painter.restore();
+            });
+        }
+    };
     const auto fillAreas = [&](const Curve& curve) {
         if ((curve.areas.isEmpty() && curve.polygons.isEmpty()) || curve.fillOpacity <= 0)
             return;
         // One path, so that neighboring parts leave no seams.
-        const QRectF area = graph.adjusted(-1, -1, 1, 1);
+        const QRectF area = part.adjusted(-1, -1, 1, 1);
         QPainterPath path;
         path.setFillRule(Qt::WindingFill);
         for (const QRectF& rect : curve.areas) {
@@ -1128,19 +1373,15 @@ void PlotCanvas::paintPlot(QPainter& painter)
         }
         QColor fill = curvePen(curve, palette()).color();
         fill.setAlphaF(qBound(0.0, curve.fillOpacity, 1.0));
-        // Fill once using pixel coverage, including where the actual region
-        // covers only part of a pixel.
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.fillPath(path, fill);
+        fillPath(path, fill);
     };
     const auto drawLines = [&](const QVector<QPointF>& samples, bool contour, bool dashed, QPen pen,
                                QPainterPath& stroke, QList<QPointF>& openPoints) -> CurveGeometry {
         const double margin = pen.widthF() + 1;
-        CurveGeometry geometry = contour ? contourGeometry(samples, transform, margin, tolerance)
-                                         : curveGeometry(samples, transform, margin, tolerance);
+        CurveGeometry geometry = contour ? contourGeometry(samples, transform, part, margin, tolerance)
+                                         : curveGeometry(samples, transform, part, margin, tolerance);
         // Use Qt's narrow raster line for dense curves instead of smoothing
         // every overlapping edge.
-        painter.setRenderHint(QPainter::Antialiasing, !geometry.dense);
         pen.setCapStyle(geometry.dense ? Qt::FlatCap : Qt::RoundCap);
         pen.setJoinStyle(Qt::RoundJoin);
         if (geometry.dense)
@@ -1151,7 +1392,6 @@ void PlotCanvas::paintPlot(QPainter& painter)
             pen.setDashPattern({3, 2});
             pen.setCapStyle(Qt::FlatCap);
         }
-        painter.setPen(pen);
         const bool combine = contour && !geometry.dense;
         QPainterPathStroker stroker(pen);
         if (combine && dashed)
@@ -1160,28 +1400,47 @@ void PlotCanvas::paintPlot(QPainter& painter)
         // alone costs far more, while the time Qt needs to fill one stroke
         // grows quickly when a long path turns back over itself.
         constexpr qsizetype polylinePoints = 64;
+        // Spread evenly, by the golden ratio, the dashes of one edge of a
+        // narrow lobe fill the gaps of the next one. An edge ends where the
+        // line turns back.
+        constexpr double goldenRatioFraction = 0.6180339887498948482;
+        const bool spreadDashes = combine && dashed && crowded(geometry, dashUnit);
+        int lobeEdges = 0;
         for (const QPolygonF& run : std::as_const(geometry.runs)) {
             double length = 0;
-            for (qsizetype start = 0; start + 1 < run.size(); start += polylinePoints - 1) {
-                const qsizetype count = qMin(polylinePoints, run.size() - start);
-                if (combine) {
-                    QPainterPath part;
-                    if (dashed) {
-                        part = dashedContour(run.constData() + start, count, dashUnit);
-                    } else {
-                        part.moveTo(run.at(start));
-                        for (qsizetype k = start + 1; k < start + count; ++k)
-                            part.lineTo(run.at(k));
+            qsizetype count = 0;
+            for (qsizetype start = 0; start + 1 < run.size(); start += count - 1) {
+                count = qMin(polylinePoints, run.size() - start);
+                const int lobeEdge = lobeEdges;
+                for (qsizetype k = start + 1; spreadDashes && k + 1 < start + count; ++k) {
+                    if (QPointF::dotProduct(run.at(k) - run.at(k - 1), run.at(k + 1) - run.at(k)) < 0) {
+                        count = k - start + 1;
+                        ++lobeEdges;
                     }
-                    stroke.addPath(stroker.createStroke(part));
+                }
+                if (combine) {
+                    QPainterPath line;
+                    if (dashed) {
+                        const double shift = std::fmod(lobeEdge * goldenRatioFraction, 1.0);
+                        line = dashedContour(run.constData() + start, count, dashUnit, shift);
+                    } else {
+                        line.moveTo(run.at(start));
+                        for (qsizetype k = start + 1; k < start + count; ++k)
+                            line.lineTo(run.at(k));
+                    }
+                    stroke.addPath(stroker.createStroke(line));
                 } else {
                     if (dashed) {
                         pen.setDashOffset(length / dashUnit);
                         for (qsizetype k = start + 1; k < start + count; ++k)
                             length += QLineF(run.at(k - 1), run.at(k)).length();
                     }
-                    painter.setPen(pen);
-                    painter.drawPolyline(run.constData() + start, int(count));
+                    paintsOn(graph);
+                    jobs.push_back([pen, line = run.mid(start, count), smooth = !geometry.dense](QPainter& painter) {
+                        painter.setRenderHint(QPainter::Antialiasing, smooth);
+                        painter.setPen(pen);
+                        painter.drawPolyline(line);
+                    });
                 }
             }
         }
@@ -1194,7 +1453,12 @@ void PlotCanvas::paintPlot(QPainter& painter)
                 stroke.addEllipse(dot, pen.widthF() / 2, pen.widthF() / 2);
         } else {
             // The round cap of the pen gives each dot the width of the curve.
-            painter.drawPoints(geometry.dots.constData(), int(geometry.dots.size()));
+            paintsOn(graph);
+            jobs.push_back([pen, dots = geometry.dots, smooth = !geometry.dense](QPainter& painter) {
+                painter.setRenderHint(QPainter::Antialiasing, smooth);
+                painter.setPen(pen);
+                painter.drawPoints(dots.constData(), int(dots.size()));
+            });
         }
         return geometry;
     };
@@ -1205,12 +1469,15 @@ void PlotCanvas::paintPlot(QPainter& painter)
         const QVector<Arrow> arrows = arrowsAlong(geometry.runs, qMax(110.0, 12 * size), 64);
         if (arrows.isEmpty())
             return;
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(pen.color());
-        for (const Arrow& arrow : arrows)
-            painter.drawPolygon(arrowHead(arrow, size));
-        painter.setBrush(Qt::NoBrush);
+        paintsOn(graph);
+        jobs.push_back([arrows, size, color = pen.color()](QPainter& painter) {
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(color);
+            for (const Arrow& arrow : arrows)
+                painter.drawPolygon(arrowHead(arrow, size));
+            painter.setBrush(Qt::NoBrush);
+        });
     };
     const auto drawEndpoints = [&](const Curve& curve, const CurveGeometry& geometry, QPen pen) {
         const double radius = qMax(3.5, 1.5 * pen.widthF() + 1.5);
@@ -1225,7 +1492,6 @@ void PlotCanvas::paintPlot(QPainter& painter)
         const std::optional<QPointF> end = center(curve.endPoint);
         if (!start && !end)
             return;
-        painter.setRenderHint(QPainter::Antialiasing);
         // An excluded end can lie where the curve passes at another value of
         // the parameter. The parts of the curve other than its own ends
         // still show inside the open marker there.
@@ -1245,30 +1511,35 @@ void PlotCanvas::paintPlot(QPainter& painter)
         pen.setJoinStyle(Qt::RoundJoin);
         QPen ring = pen;
         ring.setWidthF(qMax(1.0, pen.widthF() * 0.75));
-        for (const auto& [point, marker] : {std::pair(start, curve.startPoint), std::pair(end, curve.endPoint)}) {
-            if (!point)
-                continue;
-            if (marker->included) {
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(pen.color());
+        const std::array ends{std::pair(start, curve.startPoint), std::pair(end, curve.endPoint)};
+        paintsOn(graph);
+        jobs.push_back([ends, pen, ring, radius, others, background](QPainter& painter) {
+            painter.setRenderHint(QPainter::Antialiasing);
+            for (const auto& [point, marker] : ends) {
+                if (!point)
+                    continue;
+                if (marker->included) {
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(pen.color());
+                    painter.drawEllipse(*point, radius, radius);
+                    continue;
+                }
+                painter.setPen(ring);
+                painter.setBrush(background);
                 painter.drawEllipse(*point, radius, radius);
-                continue;
+                if (!others.isEmpty()) {
+                    painter.save();
+                    QPainterPath inside;
+                    inside.addEllipse(*point, radius - ring.widthF() / 2, radius - ring.widthF() / 2);
+                    painter.setClipPath(inside, Qt::IntersectClip);
+                    painter.setPen(pen);
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawPath(others);
+                    painter.restore();
+                }
             }
-            painter.setPen(ring);
-            painter.setBrush(palette().base());
-            painter.drawEllipse(*point, radius, radius);
-            if (!others.isEmpty()) {
-                painter.save();
-                QPainterPath inside;
-                inside.addEllipse(*point, radius - ring.widthF() / 2, radius - ring.widthF() / 2);
-                painter.setClipPath(inside, Qt::IntersectClip);
-                painter.setPen(pen);
-                painter.setBrush(Qt::NoBrush);
-                painter.drawPath(others);
-                painter.restore();
-            }
-        }
-        painter.setBrush(Qt::NoBrush);
+            painter.setBrush(Qt::NoBrush);
+        });
     };
     const auto drawCurve = [&](const Curve& curve) {
         QPen pen = curvePen(curve, palette());
@@ -1284,8 +1555,7 @@ void PlotCanvas::paintPlot(QPainter& painter)
             drawLines(curve.dashedSamples, true, true, pen, stroke, openPoints);
         // Paint overlapping contours once, including overlap between solid
         // and dashed strokes of the same expression.
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.fillPath(stroke, pen.color());
+        fillPath(stroke, pen.color());
         // Arrows mean little on a curve so dense that it fills the graph.
         if (curve.directionArrows && !geometry.dense)
             drawArrows(geometry, pen);
@@ -1294,12 +1564,19 @@ void PlotCanvas::paintPlot(QPainter& painter)
             // Open circles mark points left out of a region.
             QPen ring = pen;
             ring.setWidthF(qMax(1.0, pen.widthF() * 0.75));
-            painter.setPen(ring);
-            painter.setBrush(palette().base());
             const double radius = qMax(2.5, pen.widthF() * 1.5);
-            for (const QPointF& dot : std::as_const(openPoints))
-                painter.drawEllipse(dot, radius, radius);
-            painter.setBrush(Qt::NoBrush);
+            for (const QPointF& dot : std::as_const(openPoints)) {
+                const double reach = radius + ring.widthF();
+                paintsOn(QRectF(dot.x() - reach, dot.y() - reach, 2 * reach, 2 * reach));
+            }
+            jobs.push_back([ring, radius, background, openPoints](QPainter& painter) {
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setPen(ring);
+                painter.setBrush(background);
+                for (const QPointF& dot : openPoints)
+                    painter.drawEllipse(dot, radius, radius);
+                painter.setBrush(Qt::NoBrush);
+            });
         }
     };
     // Areas first, so that no fill covers the lines of another curve.
@@ -1318,7 +1595,7 @@ void PlotCanvas::paintPlot(QPainter& painter)
     }
     if (focused)
         drawCurve(*focused);
-    painter.restore();
+    return jobs;
 }
 
 QList<PlotCanvas::AxisLabel> PlotCanvas::axisLabels() const

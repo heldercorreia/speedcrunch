@@ -16,6 +16,7 @@
 #include "gui/plotequation.h"
 #include "gui/plotfit.h"
 #include "gui/plotpolar.h"
+#include "gui/plottransform.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
 
@@ -790,6 +791,108 @@ double transformedCoordinate(PlotScale scale, double value, bool belowDoubleRang
 PlotCanvas::Endpoint canvasEndpoint(const ParametricPlotSampler::Endpoint& end)
 {
     return {end.point, end.included};
+}
+
+// Ends the last polyline of a contour, if it has not ended yet.
+void appendGap(QVector<QPointF>& outline, bool always = false)
+{
+    const double undefined = std::numeric_limits<double>::quiet_NaN();
+    if (always || (!outline.isEmpty() && !std::isnan(outline.constLast().x())))
+        outline.append(QPointF(undefined, undefined));
+}
+
+// The lines of a radial outline that belong to lobes narrower than a pixel,
+// by the sample each one ends at. A few of them can be narrow parts that still
+// show as a line, so only a longer series of them counts.
+QVector<bool> blurredLobes(const QVector<ParametricPlotSampler::Sample>& samples, const PlotRange& view,
+                           const QSizeF& size)
+{
+    constexpr double narrowPx = 0.5;
+    constexpr int seriesFlanks = 4;
+    QVector<bool> result(samples.size(), false);
+    const auto toPixels = [&](const QPointF& point) {
+        return QPointF(point.x() / view.width() * size.width(), point.y() / view.height() * size.height());
+    };
+    // Each flank of a lobe runs outward or inward all along.
+    struct Flank {
+        qsizetype first;
+        qsizetype last;
+        bool narrow;
+    };
+    QVector<Flank> flanks;
+    const auto endFlank = [&](qsizetype first, qsizetype last) {
+        const QPointF& a = samples.at(first).point;
+        const QPointF& b = samples.at(last).point;
+        const double near = std::hypot(a.x(), a.y());
+        const double far = std::hypot(b.x(), b.y());
+        // How far apart its first and last rays lie where the outer one ends.
+        const double turns = samples.at(last).t - samples.at(first).t;
+        const QPointF from = toPixels(PlotPolar::pointAt(qMax(near, far), samples.at(first).t, AngleMode::Turn));
+        const QPointF to = toPixels(PlotPolar::pointAt(qMax(near, far), samples.at(last).t, AngleMode::Turn));
+        const double length = qMax(std::hypot(from.x(), from.y()), std::hypot(to.x(), to.y()));
+        const double width = length > 0 ? qAbs(from.x() * to.y() - from.y() * to.x()) / length : 0;
+        const bool narrow = turns < 0.25 && width < narrowPx
+            && std::hypot(toPixels(a).x() - toPixels(b).x(), toPixels(a).y() - toPixels(b).y()) > narrowPx;
+        flanks.append({first, last, narrow});
+    };
+    const auto endSeries = [&](bool unresolved) {
+        // So does anything that narrow between rays that tell nothing.
+        if (unresolved && std::all_of(flanks.cbegin(), flanks.cend(), [](const Flank& flank) { return flank.narrow; })) {
+            for (const Flank& flank : std::as_const(flanks))
+                std::fill(result.begin() + flank.first + 1, result.begin() + flank.last + 1, true);
+        }
+        for (qsizetype start = 0; start < flanks.size();) {
+            qsizetype end = start;
+            while (end < flanks.size() && flanks.at(end).narrow)
+                ++end;
+            if (end - start >= seriesFlanks) {
+                for (qsizetype i = flanks.at(start).first + 1; i <= flanks.at(end - 1).last; ++i)
+                    result[i] = true;
+            }
+            start = qMax(end, start + 1);
+        }
+        flanks.clear();
+    };
+    qsizetype first = 0;
+    int direction = 0;
+    for (qsizetype i = 1; i <= samples.size(); ++i) {
+        const bool joined = i < samples.size() && !samples.at(i - 1).breakAfter && std::isfinite(samples.at(i - 1).point.x())
+            && std::isfinite(samples.at(i).point.x());
+        if (!joined) {
+            if (i - 1 > first)
+                endFlank(first, i - 1);
+            endSeries(i < samples.size() && samples.at(i - 1).unresolved && first > 0 && samples.at(first - 1).unresolved);
+            first = i;
+            direction = 0;
+            continue;
+        }
+        const double change = std::hypot(samples.at(i).point.x(), samples.at(i).point.y())
+            - std::hypot(samples.at(i - 1).point.x(), samples.at(i - 1).point.y());
+        const int next = change > 0 ? 1 : change < 0 ? -1 : direction;
+        if (direction != 0 && next != direction) {
+            endFlank(first, i - 1);
+            first = i - 1;
+        }
+        direction = next;
+    }
+    return result;
+}
+
+// Adds the line between the ends of two neighboring rays to the outline of a
+// radial region.
+void appendRadialLine(QVector<QPointF>& outline, const ParametricPlotSampler::Sample& left,
+                      const ParametricPlotSampler::Sample& right)
+{
+    if (left.clipped && right.clipped) {
+        appendGap(outline);
+        return;
+    }
+    if (outline.isEmpty() || std::isnan(outline.constLast().x()))
+        outline.append(left.point);
+    outline.append(right.point);
+    // Each side reaches the origin separately. Trace can stop here.
+    if (right.point.isNull())
+        appendGap(outline);
 }
 
 }
@@ -2006,6 +2109,8 @@ void PlotsWidget::invalidateFit()
     m_fitTimer.stop();
     m_fit.reset();
     m_viewFitted = false;
+    if (std::exchange(m_fitUncertain, false))
+        updateErrorMessage();
     updateFitAction();
 }
 
@@ -2084,8 +2189,10 @@ void PlotsWidget::fitNextBatch()
     }
 
     const std::optional<PlotRange> result = m_fit->fittedView();
+    m_fitUncertain = m_fit->uncertain();
     m_fit.reset();
     m_viewFitted = true;
+    updateErrorMessage();
     if (result) {
         const QScopedValueRollback applyingFit(m_applyingFit, true);
         m_canvas->navigateTo(*result);
@@ -2160,6 +2267,7 @@ bool PlotsWidget::beginSampling(Row& row)
     m_parametricRow = false;
     m_polarRow = false;
     m_radialRow = false;
+    m_radialParts = false;
     m_radialEndpoint.reset();
     m_radialAttempts = 0;
     const auto skip = [this, &row](const QString& error = QString()) {
@@ -2308,32 +2416,14 @@ bool PlotsWidget::beginSampling(Row& row)
         m_chain->setUp(equation, *m_evaluator, m_evaluationState->context.angle);
         // A whole radial outline is useful when the view spans a useful
         // part of it. A microscopic view needs samples local to the view.
-        const double xSpan = range.width();
-        const double ySpan = range.height();
-        const bool localZoom = qMax(qAbs(range.xMin), qAbs(range.xMax)) > 32 * xSpan
-            || qMax(qAbs(range.yMin), qAbs(range.yMax)) > 32 * ySpan;
+        const bool localZoom = qMax(qAbs(range.xMin), qAbs(range.xMax)) > 32 * range.width()
+            || qMax(qAbs(range.yMin), qAbs(range.yMax)) > 32 * range.height();
         if (m_chain->hasRadialBound() && m_samplingScales.linear() && !localZoom) {
             if (m_roughPhase)
                 return skip();
-            ParametricPlotSampler::Limits limits;
             // Reserve part of the existing allowance if this outline needs
             // the more general sampler.
-            limits.maxSamples = ImplicitPlotSampler::maxEvaluations(view.width, view.height) * 3 / 4;
-            limits.radialEnvelope = true;
-            // Pad the rectangle before computing the rays, so their ends
-            // lie outside the visible chart even after screen rounding.
-            const double xPad = xSpan / view.width;
-            const double yPad = ySpan / view.height;
-            const QRectF padded(QPointF(range.xMin - xPad, range.yMin - yPad),
-                                QPointF(range.xMax + xPad, range.yMax + yPad));
-            const auto directions = PlotPolar::viewTurns(padded);
-            // The margin keeps chords between capped rays outside the view.
-            // The largest angle between samples is a little over one grid step.
-            limits.radialClip = 1.25 * std::hypot(qMax(qAbs(padded.left()), qAbs(padded.right())),
-                                                  qMax(qAbs(padded.top()), qAbs(padded.bottom())));
-            m_radialFullTurn = directions.first() == 0 && directions.last() == 1;
-            m_parametricSampler.start(view, directions, limits);
-            m_radialRow = true;
+            startRadialRegion(false, ImplicitPlotSampler::maxEvaluations(view.width, view.height) * 3 / 4);
         }
         // The rough pass stops at bigger cells of the same grid, so the full
         // pass reuses its values.
@@ -2344,7 +2434,8 @@ bool PlotsWidget::beginSampling(Row& row)
             // draw the parts of the curves of their equations that count.
             const PlotLogic logic
                 = equation.hasLogic() ? equation.logic : PlotLogic::allOf({PlotLogic::Relation::Equal});
-            m_logicSampler.start(view, cellPx, logic, m_chain->constant(), m_chain->sameCurves(), polarLinearAxes);
+            m_logicSampler.start(view, cellPx, logic, m_chain->constant(), m_chain->sameCurves(), polarLinearAxes,
+                                 polarRegion);
         } else if (m_chainRow) {
             // A chain fills where every comparison holds.
             m_implicitSampler.startChain(view, cellPx, m_chain->strict(), m_chain->constant());
@@ -2358,6 +2449,8 @@ bool PlotsWidget::beginSampling(Row& row)
         }
         if (!m_logicRow && polarLinearAxes)
             m_implicitSampler.setPolarAngles(*polarLinearAxes);
+        if (!m_logicRow && polarRegion)
+            m_implicitSampler.checkUnevenCells();
     } else {
         restoreGlobalY();
         const QString expression = m_evaluator->autoFix(equation.function,
@@ -2698,6 +2791,62 @@ std::optional<ImplicitPlotSampler::Comparisons> PlotsWidget::comparisonSampleAt(
     return result;
 }
 
+void PlotsWidget::startRadialRegion(bool parts, qsizetype maxSamples)
+{
+    const PlotRange& range = m_samplingView;
+    const PlotSampler::Viewport view{range.xMin, range.xMax, range.yMin, range.yMax,
+        m_samplingSize.width(), m_samplingSize.height(),
+        PlotAxis::sampleResolution(PlotAxis::limits(m_samplingScales.x), range.xMin, range.xMax),
+        PlotAxis::sampleResolution(PlotAxis::limits(m_samplingScales.y), range.yMin, range.yMax)};
+    ParametricPlotSampler::Limits limits;
+    limits.maxSamples = maxSamples;
+    limits.radialEnvelope = true;
+    // Pad the rectangle before computing the rays, so their ends lie outside
+    // the visible chart even after screen rounding.
+    const double xPad = range.width() / view.width;
+    const double yPad = range.height() / view.height;
+    const QRectF padded(QPointF(range.xMin - xPad, range.yMin - yPad), QPointF(range.xMax + xPad, range.yMax + yPad));
+    const auto directions = PlotPolar::viewTurns(padded);
+    // The margin keeps chords between capped rays outside the view. The
+    // largest angle between samples is a little over one grid step.
+    limits.radialClip = 1.25 * std::hypot(qMax(qAbs(padded.left()), qAbs(padded.right())),
+                                          qMax(qAbs(padded.top()), qAbs(padded.bottom())));
+    if (parts) {
+        const double x = qBound(padded.left(), 0.0, padded.right());
+        const double y = qBound(padded.top(), 0.0, padded.bottom());
+        constexpr double nearShare = 0.98;
+        limits.radialNear = nearShare * std::hypot(x, y);
+        // Rays much closer than a pixel can only tell apart lobes that no
+        // screen shows.
+        constexpr double closestRaysPx = 1.0 / 64;
+        const double full = PlotParametric::fullTurn(AngleMode::Radian).upper;
+        limits.minInterval = closestRaysPx * qMin(xPad, yPad) * 1.25 / (full * limits.radialClip);
+        limits.closeRays = 4 * limits.minInterval;
+    }
+    m_radialFullTurn = directions.first() == 0 && directions.last() == 1;
+    m_radialParts = parts;
+    m_radialEndpoint.reset();
+    m_parametricSampler.start(view, directions, limits);
+    m_radialRow = true;
+}
+
+bool PlotsWidget::radialPartsHelp() const
+{
+    if (m_radialRow || m_radialParts || m_roughPhase || !m_implicitRow || m_chainRow || m_logicRow
+        || !m_chain->hasRadialBound() || !m_samplingScales.linear()) {
+        return false;
+    }
+    // Each ray is a double, which must tell the pixels of the view apart.
+    constexpr double minViewShare = 1e-6;
+    const PlotRange& range = m_samplingView;
+    const double farthest = std::hypot(qMax(qAbs(range.xMin), qAbs(range.xMax)), qMax(qAbs(range.yMin), qAbs(range.yMax)));
+    if (qMin(range.width(), range.height()) < minViewShare * farthest)
+        return false;
+    // Cells too large for the outline, or with more of it than their samples
+    // can tell, leave out parts that single rays can still follow.
+    return m_implicitSampler.limited() && !m_implicitSampler.precisionLimited();
+}
+
 std::optional<QPointF> PlotsWidget::radialSampleAt(double turn, HNumber* precise)
 {
     if (m_radialEndpoint && (turn == 0 || turn == 1))
@@ -2709,11 +2858,25 @@ std::optional<QPointF> PlotsWidget::radialSampleAt(double turn, HNumber* precise
     m_sampleTimeNs += elapsed.nsecsElapsed();
     ++m_radialAttempts;
     ++m_passEvaluations;
-    if (!radius || !std::isfinite(*radius) || *radius < 0 || m_sampleTimeNs / 1000000 >= equationTimeLimitMs)
+    if (m_sampleTimeNs / 1000000 >= equationTimeLimitMs)
+        return std::nullopt;
+    const double largest = 32 * qMin(m_samplingView.width(), m_samplingView.height());
+    if (m_radialParts) {
+        // Along a ray without a bound, nothing holds. With a negative one,
+        // neither does anything. All of a ray past the view looks the same.
+        if (!radius || std::isnan(*radius)) {
+            const double undefined = std::numeric_limits<double>::quiet_NaN();
+            return QPointF(undefined, undefined);
+        }
+        const double farthest = std::hypot(qMax(qAbs(m_samplingView.xMin), qAbs(m_samplingView.xMax)),
+                                           qMax(qAbs(m_samplingView.yMin), qAbs(m_samplingView.yMax)));
+        return PlotPolar::pointAt(qBound(0.0, *radius, 2 * farthest + largest), turn, AngleMode::Turn);
+    }
+    if (!radius || !std::isfinite(*radius) || *radius < 0)
         return std::nullopt;
     // This pass builds a complete outline for filling. Very distant radii
     // need the clipping and domain logic of the Cartesian sampler.
-    if (*radius > 32 * qMin(m_samplingView.width(), m_samplingView.height()))
+    if (*radius > largest)
         return std::nullopt;
     return PlotPolar::pointAt(*radius, turn, AngleMode::Turn);
 }
@@ -2727,6 +2890,12 @@ bool PlotsWidget::advanceRadialRegion(Row& row)
         m_implicitSampler.setEvaluationLimit(qMax(qsizetype(0), max - m_radialAttempts));
         return false;
     };
+    if (m_radialParts) {
+        // Without time for another ray, the ones so far still count.
+        if (m_parametricSampler.atEnd() || !m_parametricSampler.step([this](double turn) { return radialSampleAt(turn); }))
+            finishRadialParts(row);
+        return true;
+    }
     if (!m_radialEndpoint) {
         HNumber lower;
         HNumber upper;
@@ -2741,8 +2910,14 @@ bool PlotsWidget::advanceRadialRegion(Row& row)
             return fallback();
         return true;
     }
-    if (m_parametricSampler.limited() || m_parametricSampler.precisionLimited())
+    if (m_parametricSampler.precisionLimited())
         return fallback();
+    if (m_parametricSampler.limited()) {
+        // Cells would show less of an outline that takes this many rays.
+        m_radialParts = true;
+        finishRadialParts(row);
+        return true;
+    }
     const auto samples = m_parametricSampler.samples();
     const QRectF viewport(QPointF(m_samplingView.xMin, m_samplingView.yMin),
                           QPointF(m_samplingView.xMax, m_samplingView.yMax));
@@ -2766,44 +2941,100 @@ bool PlotsWidget::advanceRadialRegion(Row& row)
     ImplicitResult result;
     const bool strict = m_chain->comparisons().constFirst().strict;
     auto& outline = strict ? result.dashedCurve : result.curve;
-    const double undefined = std::numeric_limits<double>::quiet_NaN();
-    const QPointF gap(undefined, undefined);
+    for (qsizetype i = 1; i < samples.size(); ++i)
+        appendRadialLine(outline, samples.at(i - 1), samples.at(i));
+    const std::optional<bool> origin = radialOriginIncluded();
+    if (!origin)
+        return fallback();
+    result.polygons.append(std::move(polygon));
+    finishRadialRegion(row, std::move(result), *origin, {});
+    return true;
+}
+
+void PlotsWidget::finishRadialParts(Row& row)
+{
+    const auto samples = m_parametricSampler.samples();
+    ImplicitResult result;
+    const bool strict = m_chain->comparisons().constFirst().strict;
+    auto& outline = strict ? result.dashedCurve : result.curve;
+    const auto hasPoint = [](const ParametricPlotSampler::Sample& sample) {
+        return std::isfinite(sample.point.x()) && std::isfinite(sample.point.y());
+    };
+    const QRectF viewport(QPointF(m_samplingView.xMin, m_samplingView.yMin),
+                          QPointF(m_samplingView.xMax, m_samplingView.yMax));
+    bool visible = false;
+    bool missing = m_parametricSampler.limited() || m_parametricSampler.precisionLimited() || !m_parametricSampler.atEnd();
+    // Lobes narrower than a pixel, one after another, only blur together.
+    const QVector<bool> blurred = blurredLobes(samples, m_samplingView, m_samplingSize);
+    QPolygonF part;
+    const auto endPart = [&] {
+        if (part.size() > 2)
+            result.polygons.append(std::exchange(part, {}));
+        part.clear();
+        appendGap(outline);
+    };
     for (qsizetype i = 1; i < samples.size(); ++i) {
         const auto& left = samples.at(i - 1);
         const auto& right = samples.at(i);
-        const bool start = outline.isEmpty() || std::isnan(outline.constLast().x());
-        if (left.clipped && right.clipped) {
-            if (!start)
-                outline.append(gap);
+        const bool leftPoint = hasPoint(left);
+        const bool rightPoint = hasPoint(right);
+        // Only a line that the sampler vouches for bounds the region. What
+        // lies between other rays stays open.
+        if (!leftPoint || !rightPoint || left.breakAfter || left.unresolved || blurred.at(i)) {
+            missing = missing || (leftPoint && !left.point.isNull()) || (rightPoint && !right.point.isNull());
+            endPart();
             continue;
         }
-        if (start)
-            outline.append(left.point);
-        outline.append(right.point);
-        // Each side reaches the origin separately. Trace can stop here.
-        if (right.point.x() == 0 && right.point.y() == 0)
-            outline.append(gap);
-    }
-    if (viewport.contains(QPointF(0, 0))) {
-        const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
-        const auto origin = m_chain->evaluate(0, 0, QDeadlineTimer(sampleTimeLimitMs));
-        if (!origin)
-            return fallback();
-        ++m_radialAttempts;
-        const double at = origin->values.constFirst().mantissa;
-        if (!(at < 0 || (at == 0 && !strict))) {
-            result.dashedCurve.append(gap);
-            result.dashedCurve.append(QPointF(0, 0));
+        if (left.point.isNull() && right.point.isNull()) {
+            endPart();
+            continue;
         }
+        if (part.isEmpty())
+            part << QPointF(0, 0) << left.point;
+        part.append(right.point);
+        appendRadialLine(outline, left, right);
+        QPointF from;
+        QPointF to = right.point;
+        visible = visible || clipPlotLine(from, to, viewport);
     }
-    result.polygons.append(std::move(polygon));
+    endPart();
+    if (!missing && !visible) {
+        m_radialRow = false;
+        finishSampling(row, tr("No solution detected in the visible range."));
+        return;
+    }
+    const std::optional<bool> origin = result.polygons.isEmpty() ? true : radialOriginIncluded();
+    finishRadialRegion(row, std::move(result), origin.value_or(true),
+                       missing ? tr("Sampling limit reached. Some curve details may be missing.") : QString());
+}
+
+std::optional<bool> PlotsWidget::radialOriginIncluded()
+{
+    const QRectF viewport(QPointF(m_samplingView.xMin, m_samplingView.yMin),
+                          QPointF(m_samplingView.xMax, m_samplingView.yMax));
+    if (!viewport.contains(QPointF(0, 0)))
+        return true;
+    const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+    const auto origin = m_chain->evaluate(0, 0, QDeadlineTimer(sampleTimeLimitMs));
+    if (!origin)
+        return std::nullopt;
+    ++m_radialAttempts;
+    const double at = origin->values.constFirst().mantissa;
+    return at < 0 || (at == 0 && !m_chain->comparisons().constFirst().strict);
+}
+
+void PlotsWidget::finishRadialRegion(Row& row, ImplicitResult result, bool originIncluded, const QString& note)
+{
+    if (!originIncluded) {
+        appendGap(result.dashedCurve, true);
+        result.dashedCurve.append(QPointF(0, 0));
+    }
     m_radialResult = std::move(result);
     m_radialRow = false;
     row.pointCache.clear();
     row.fitEligible = true;
     updateFitAction();
-    finishSampling(row);
-    return true;
+    finishSampling(row, note, Shown::Found);
 }
 
 const PlotsWidget::CachedSample* PlotsWidget::pointSampleAt(double x, double y, bool inRange, bool withSizes)
@@ -2876,6 +3107,12 @@ void PlotsWidget::sampleNextBatch()
             break;
         if (m_radialRow && advanceRadialRegion(row))
             continue;
+        if (radialPartsHelp()) {
+            const qsizetype left = ImplicitPlotSampler::maxEvaluations(m_samplingSize.width(), m_samplingSize.height())
+                - m_implicitSampler.evaluations() - m_radialAttempts;
+            startRadialRegion(true, left);
+            continue;
+        }
 
         if (!m_nameError.isEmpty()) {
             row.cache.clear();
@@ -2907,6 +3144,7 @@ void PlotsWidget::sampleNextBatch()
             const bool incomplete = m_logicRow ? m_logicSampler.incomplete() : m_implicitSampler.incomplete();
             const bool overflow = m_logicRow ? m_logicSampler.overflow() : m_implicitSampler.overflow();
             const bool limited = m_logicRow ? m_logicSampler.limited() : m_implicitSampler.limited();
+            const bool unresolved = m_logicRow ? m_logicSampler.unresolved() : m_implicitSampler.unresolved();
             if (!m_hasValue) {
                 finishSampling(row, m_sampleError.isEmpty() ? tr("No finite real values in this range.") : m_sampleError);
             } else if (!m_hasShownValue) {
@@ -2914,7 +3152,7 @@ void PlotsWidget::sampleNextBatch()
                 finishSampling(row, tr("The logarithmic Y axis shows only values above 0."));
             } else if (!m_implicitRow) {
                 finishSampling(row);
-            } else if (incomplete) {
+            } else if (incomplete && !unresolved) {
                 // Out of evaluations, some parts may be missing.
                 if (found)
                     finishSampling(row, tr("This equation takes too long to plot in full."), Shown::Found);
@@ -2926,7 +3164,7 @@ void PlotsWidget::sampleNextBatch()
                     finishSampling(row, tr("Some values are too large to show all of the curve."), Shown::Found);
                 else
                     finishSampling(row, tr("The values are too large to find solutions here."));
-            } else if (!found) {
+            } else if (!found && !unresolved) {
                 // The samples can miss solutions between them, so this does
                 // not claim that there are none.
                 finishSampling(row, tr("No solution detected in the visible range."));
@@ -3266,6 +3504,8 @@ void PlotsWidget::updateErrorMessage()
             break;
         }
     }
+    if (message.isEmpty() && m_fitUncertain)
+        message = tr("Fit Curves could not find the full extent. Some parts may be out of view.");
     if (message.isEmpty())
         message = gridNote();
     if (m_errorMessage->text() != message) {

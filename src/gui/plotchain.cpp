@@ -78,6 +78,7 @@ void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator, char a
     m_usesAngle = false;
     m_bindings = 0;
     m_radialBound = -1;
+    m_hasReach = false;
     m_context.reset();
     m_xValues.clear();
     m_yValues.clear();
@@ -139,6 +140,14 @@ void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator, char a
             && !Evaluator::expressionUsesRandomFunction(m_operands.at(first), &evaluator);
         m_constant.append((fixed.at(first) && fixed.at(second)) || same);
     }
+    m_hasReach = m_polarRegion && std::all_of(m_comparisons.cbegin(), m_comparisons.cend(), [this](const Comparison& comparison) {
+        const Operand& lower = m_polarOperands.at(comparison.lower);
+        const Operand& upper = m_polarOperands.at(comparison.upper);
+        const bool lowerUses = lower.coordinates & Radius;
+        const bool upperUses = upper.coordinates & Radius;
+        return lower.repeatable && upper.repeatable && (!lowerUses || !upperUses)
+            && (!lowerUses || lower.direct == Radius) && (!upperUses || upper.direct == Radius);
+    });
     if (m_polarRegion && equation.inequality() && !equation.hasLogic() && m_comparisons.size() == 1) {
         const Comparison& comparison = m_comparisons.constFirst();
         const Operand& upper = m_polarOperands.at(comparison.upper);
@@ -268,6 +277,17 @@ PlotChain::AxisValue PlotChain::axisValue(double value, QHash<double, AxisValue>
     return result;
 }
 
+HNumber PlotChain::angleAt(double turn) const
+{
+    // The evaluator and the direction use the same binary fraction of a full
+    // turn. Keep more decimal digits than the plot's working precision.
+    char text[64];
+    *std::to_chars(text, text + sizeof text - 1, turn, std::chars_format::general, 36).ptr = '\0';
+    const HNumber full = m_angleUnit == AngleMode::Radian ? HMath::pi() * HNumber(2)
+        : HNumber(int(PlotParametric::fullTurn(m_angleUnit).upper));
+    return HNumber(text) * full;
+}
+
 std::optional<double> PlotChain::radialBoundAt(double turn, QDeadlineTimer deadline, HNumber* precise)
 {
     updateContext();
@@ -282,13 +302,7 @@ std::optional<double> PlotChain::radialBoundAt(double turn, QDeadlineTimer deadl
         return toRadius(*bound.value);
     QHash<QString, Quantity> local;
     if (bound.coordinates) {
-        // The evaluator and the direction use the same binary fraction of a
-        // full turn. Keep more decimal digits than the plot's working precision.
-        char text[64];
-        *std::to_chars(text, text + sizeof text - 1, turn, std::chars_format::general, 36).ptr = '\0';
-        const HNumber full = m_angleUnit == AngleMode::Radian ? HMath::pi() * HNumber(2)
-            : HNumber(int(PlotParametric::fullTurn(m_angleUnit).upper));
-        const Quantity angle(HNumber(text) * full);
+        const Quantity angle(angleAt(turn));
         if (bound.direct)
             return toRadius(angle);
         if (bound.coordinates & Theta)
@@ -306,8 +320,8 @@ std::optional<double> PlotChain::radialBoundAt(double turn, QDeadlineTimer deadl
     return toRadius(value);
 }
 
-std::optional<PlotChain::Sample> PlotChain::evaluatePolar(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
-                                                          bool withSizes)
+std::optional<QVector<Quantity>> PlotChain::polarOperands(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
+                                                          QString& error, bool& invalid)
 {
     const Quantity radius(point.radius);
     const Quantity angle(point.angle);
@@ -320,8 +334,6 @@ std::optional<PlotChain::Sample> PlotChain::evaluatePolar(const PlotPolar::Coord
         local.insert(PlotPolar::asciiParameterName(), angle);
     QVector<Quantity> operands;
     operands.reserve(m_polarOperands.size());
-    QString error;
-    bool invalid = false;
     for (qsizetype k = 0; k < m_polarOperands.size(); ++k) {
         Operand& plan = m_polarOperands[k];
         if (plan.duplicate >= 0) {
@@ -349,7 +361,101 @@ std::optional<PlotChain::Sample> PlotChain::evaluatePolar(const PlotPolar::Coord
             }
         }
     }
-    return Sample{values(operands), withSizes ? sizes(operands) : QVector<double>(), error, invalid};
+    return operands;
+}
+
+std::optional<PlotChain::Sample> PlotChain::evaluatePolar(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
+                                                          bool withSizes)
+{
+    QString error;
+    bool invalid = false;
+    const auto operands = polarOperands(point, deadline, error, invalid);
+    if (!operands)
+        return std::nullopt;
+    return Sample{values(*operands), withSizes ? sizes(*operands) : QVector<double>(), error, invalid};
+}
+
+std::optional<PlotChain::Sample> PlotChain::evaluateAt(double turn, double radius, QDeadlineTimer deadline, bool withSizes)
+{
+    updateContext();
+    return evaluatePolar({coordinate(radius), angleAt(turn)}, deadline, withSizes);
+}
+
+qsizetype PlotChain::reachCost() const
+{
+    return qMax(qsizetype(1), std::count_if(m_polarOperands.cbegin(), m_polarOperands.cend(), [](const Operand& plan) {
+        return !plan.direct && !plan.fixed && plan.duplicate < 0;
+    }));
+}
+
+std::optional<PlotChain::Reach> PlotChain::reachAt(double turn, const PlotLogic& logic, QDeadlineTimer deadline)
+{
+    using State = PlotLogic::State;
+    updateContext();
+    QString error;
+    Reach reach;
+    // Any radius does, since nothing else uses it.
+    const auto operands = polarOperands({HNumber(1), angleAt(turn)}, deadline, error, reach.invalidExpression);
+    if (!operands)
+        return std::nullopt;
+    const QVector<ImplicitPlotSampler::WideValue> differences = values(*operands);
+    // Along the ray, a comparison with r changes only where r reaches the
+    // other side, and any other one never does.
+    struct Bound {
+        qsizetype comparison;
+        double radius;
+        // Whether r is the lower side.
+        bool lower;
+    };
+    QVector<State> states(m_comparisons.size(), State::Undefined);
+    QVector<Bound> bounds;
+    QVector<double> radii;
+    for (qsizetype k = 0; k < m_comparisons.size(); ++k) {
+        const Comparison& comparison = m_comparisons.at(k);
+        const bool lower = m_polarOperands.at(comparison.lower).direct == Radius;
+        if (!lower && m_polarOperands.at(comparison.upper).direct != Radius) {
+            const double value = differences.at(k).mantissa;
+            if (!std::isnan(value))
+                states[k] = value < 0 ? State::Below : value > 0 ? State::Above : State::On;
+            reach.angular.append(states.at(k));
+            continue;
+        }
+        const Quantity& other = operands->at(lower ? comparison.upper : comparison.lower);
+        // As for a difference, infinity is no value.
+        const double radius = other.isInfinite() ? undefined : PlotSampler::valueOf(other);
+        if (std::isnan(radius))
+            continue;
+        bounds.append({k, radius, lower});
+        if (radius > 0 && std::isfinite(radius))
+            radii.append(radius);
+    }
+    std::sort(radii.begin(), radii.end());
+    radii.erase(std::unique(radii.begin(), radii.end()), radii.end());
+    const auto holdsAt = [&](double radius, bool past) {
+        // At the radius, or anywhere between it and the next one.
+        for (const Bound& bound : std::as_const(bounds)) {
+            const State side = bound.radius > radius ? State::Below : bound.radius < radius || past ? State::Above : State::On;
+            states[bound.comparison] = bound.lower || side == State::On ? side
+                : side == State::Below                                  ? State::Above
+                                                                        : State::Below;
+        }
+        return logic.holds(states);
+    };
+    const auto add = [&](double from, double to) {
+        reach.nearest = reach.holds ? qMin(reach.nearest, from) : from;
+        reach.farthest = reach.holds ? qMax(reach.farthest, to) : to;
+        reach.holds = true;
+    };
+    double start = 0;
+    for (qsizetype i = 0; i <= radii.size(); ++i) {
+        const double end = i < radii.size() ? radii.at(i) : std::numeric_limits<double>::infinity();
+        if (holdsAt(start, true))
+            add(start, end);
+        if (i < radii.size() && holdsAt(end, false))
+            add(end, end);
+        start = end;
+    }
+    return reach;
 }
 
 QVector<double> PlotChain::sizes(const QVector<Quantity>& operands) const

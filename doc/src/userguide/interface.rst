@@ -851,7 +851,7 @@ rules above. Undo restores the bindings of the saved text.
 The chart uses the same region with any grid, any axis scale, and either
 setting of :guilabel:`1:1`. A logarithmic axis shows the part of the region
 with positive coordinates on that axis. :guilabel:`Fit Curves` uses the
-region's Cartesian extent. :guilabel:`Trace` and :guilabel:`Intersections`
+region's Cartesian extent, from any view. :guilabel:`Trace` and :guilabel:`Intersections`
 work on the sampled outline. A line along the positive X axis appears only
 where the region has a boundary there.
 
@@ -859,8 +859,10 @@ Plots checks how far the boundary of a region like ``r < 1 + cos(θ)``
 extends along rays and tests how much the outline bends on screen. For
 other regions or when this check cannot confirm an outline, Plots samples
 points across the chart. Either method can miss detail in very thin regions,
-near singularities, or where values change very fast. A sampling limit
-message means some detail may be missing. Zoom in to inspect fine detail.
+near singularities, or where values change very fast. Where the samples
+cannot tell what belongs to the region, Plots leaves that part blank. A
+sampling limit message means some detail may be missing. Zoom in to inspect
+fine detail.
 You can shade an integration domain to check its bounds and shape before
 setting up an integral. The shaded plot gives no area or integral value.
 

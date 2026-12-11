@@ -93,6 +93,7 @@ set(speedcrunch_WIDGET_SOURCES
     gui/keybindings.cpp
     gui/menustyleutils.cpp
     gui/implicitplotcell.cpp
+    gui/implicitplotcheck.cpp
     gui/implicitplotsampler.cpp
     gui/parametricplotsampler.cpp
     gui/plotaxis.cpp
@@ -134,6 +135,7 @@ set(speedcrunch_WINDOW_SOURCES
     gui/dockwidget.h
     gui/expressionpreviewdock.cpp
     gui/plotcanvas.cpp
+    gui/plotstrips.cpp
     gui/plotpolargridfields.cpp
     gui/plotintersectionoverlay.cpp
     gui/plottraceoverlay.cpp

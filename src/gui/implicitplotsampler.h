@@ -256,6 +256,11 @@ public:
     // Resolves closely spaced angular contours. On linear axes the origin
     // also needs separate membership from the contours that reach it.
     void setPolarAngles(bool linearAxes);
+    // Checks the cells where the samples are too uneven to tell what lies
+    // between them, as where a boundary turns back and forth without end.
+    // Cells that further samples contradict, or that the budget leaves
+    // without a check, draw and fill nothing, and the pass is limited.
+    void checkUnevenCells() { m_checkUneven = true; }
     bool atEnd() const;
     // Evaluates the next point. Returns false if the function stopped.
     bool step(const Function& function);
@@ -287,6 +292,9 @@ public:
     // as big as asked for, so that the curve shows less detail.
     bool limited() const { return m_limited || m_precisionLimited; }
     bool precisionLimited() const { return m_precisionLimited; }
+    // Whether the samples could not tell what some cells hold, so that they
+    // were left out.
+    bool unresolved() const { return m_unresolved; }
     // The curve as polylines in plot coordinates, each one followed by a
     // point with NaN coordinates. A polyline with a single point is a point
     // of the curve with no other points near it, such as the only point of
@@ -374,7 +382,7 @@ private:
     };
     using ValueFunction = std::function<std::optional<Value>(double x, double y)>;
 
-    enum class Phase { Base, Areas, Split, Edges, Touches, Done };
+    enum class Phase { Base, Areas, Split, Edges, Check, Touches, Done };
     // Whether an edge of the domain bounds the region there.
     enum class DomainEdge { None, Found };
     // Jump is a sign change without a zero, at a pole or a jump, at a known
@@ -496,6 +504,40 @@ private:
     // the sizes of their operands at points farther and farther from the
     // edge.
     Status domainMembership(const Point& defined, const Point& undefinedEnd, Membership& membership);
+    // A cell of any level that the check looks at, and how many cells of the
+    // first grid lie between it and one the budget still had a check for.
+    struct CellCheck {
+        int level;
+        Cell cell;
+        int unchecked;
+    };
+    void startCheck();
+    // Evaluates the next point of the check of a cell, or ends its check.
+    // Returns false if it needs a value.
+    bool checkCell(const CellCheck& check);
+    // Leaves out what the pass found in the cell.
+    void failCells(const CellCheck& check);
+    // Finds the groups of a few cells on their own.
+    void findIslands();
+    // Checks such a group. Returns false if it needs a value.
+    bool checkIsland(const QVector<Cell>& island);
+    // Checks the lines that a pass with larger cells than asked for drew in
+    // a traced cell. Returns false if it needs a value.
+    bool checkOutline(qsizetype index);
+    void finishCheck();
+    // Whether the points around a single point of the curve, or left out of
+    // it, are what makes it show.
+    Status checkTouch(const Cell& candidate, const Point& point, bool strict);
+    // Whether the cells of the last level are as small as asked for.
+    bool smallCells() const;
+    // Whether the samples in and around a cell change so abruptly that they
+    // say little about the points between them.
+    bool uneven(const Cell& cell) const;
+    // Whether the pass fills the point so far, or puts it on the negative
+    // side of the curve of an equation, and the level of the cell inside an
+    // area that does, or -1.
+    bool tracedInside(const Point& point, int* areaLevel = nullptr) const;
+    bool isUnresolved(const Cell& cell) const;
     void collectTouchCandidates();
     bool followTouch(const Cell& candidate);
     Status minimize(const Point& origin, const Point& direction, double sign, double ref,
@@ -565,6 +607,26 @@ private:
     bool m_precisionLimited = false;
     bool m_polarAngles = false;
     bool m_angularOrigin = false;
+    bool m_checkUneven = false;
+    bool m_unresolved = false;
+    // Where the polygons and segments of each traced cell end, in the order
+    // of the cells, and the place of each cell in that order.
+    struct TracedEnd {
+        qsizetype polygons;
+        qsizetype segments;
+    };
+    QVector<TracedEnd> m_tracedEnds;
+    QHash<Cell, qsizetype> m_tracedIndex;
+    QVector<CellCheck> m_checks;
+    // Parts of cells of the first grid, which wait for all whole ones.
+    QVector<CellCheck> m_partChecks;
+    QVector<QVector<Cell>> m_islands;
+    qsizetype m_island = -1;
+    qsizetype m_outline = 0;
+    // The cells of the first grid in the check so far, and the cells of the
+    // last level that failed it.
+    QSet<Cell> m_checkedTiles;
+    QSet<Cell> m_failedCells;
     Region m_region = Region::Zero;
     // Cells where the relation holds at all corners, before their centers
     // are checked.

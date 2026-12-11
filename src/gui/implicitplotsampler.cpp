@@ -105,6 +105,8 @@ constexpr double edgeCheckCost = 2;
 // A level is only split if the planned samples stay within this share of the
 // limit, which leaves room for crossings at poles and jumps.
 constexpr double planningShare = 0.8;
+// One in this many evaluations is kept to check the cells of the last level.
+constexpr qsizetype checkShare = 12;
 // A curve this many times as long as the graph is wide and high still gets
 // cells of a pixel or less.
 constexpr qsizetype samplesPerGraphPixel = 64;
@@ -219,6 +221,17 @@ void ImplicitPlotSampler::start(const Viewport& view, double cellPx, Region regi
 {
     m_polarAngles = false;
     m_angularOrigin = false;
+    m_checkUneven = false;
+    m_unresolved = false;
+    m_tracedEnds.clear();
+    m_tracedIndex.clear();
+    m_checks.clear();
+    m_partChecks.clear();
+    m_islands.clear();
+    m_island = -1;
+    m_outline = 0;
+    m_checkedTiles.clear();
+    m_failedCells.clear();
     m_view = view;
     m_region = region;
     m_cellPx = cellPx;
@@ -623,7 +636,11 @@ double ImplicitPlotSampler::known(qint64 i, qint64 j) const
 
 bool ImplicitPlotSampler::budgetSpent() const
 {
-    return m_evaluations >= m_maxEvaluations;
+    // The last cells traced get their check too, and the points after it
+    // that only some samples look for.
+    const qsizetype reserved = !m_checkUneven || m_phase > Phase::Check ? 0
+        : m_maxEvaluations / (m_phase == Phase::Check ? 2 * checkShare : checkShare);
+    return m_evaluations >= m_maxEvaluations - reserved;
 }
 
 void ImplicitPlotSampler::stayAtLevel()
@@ -938,18 +955,53 @@ bool ImplicitPlotSampler::stepValues(const ValueFunction& function)
             const qsizetype end = m_chainStrict.size() > 1 ? qMin(m_index + comparisonCellsPerStep, m_cells.size())
                                                           : m_cells.size();
             while (m_index < end && !m_request) {
-                if (traceCell(m_cells.at(m_index)))
+                if (traceCell(m_cells.at(m_index))) {
+                    if (m_checkUneven)
+                        m_tracedEnds.append({m_polygons.size(), m_segments.size()});
                     ++m_index;
+                }
             }
             if (!m_request) {
                 if (m_index < m_cells.size())
                     return true;
+                m_index = 0;
+                if (m_checkUneven) {
+                    m_phase = Phase::Check;
+                    startCheck();
+                } else {
+                    collectTouchCandidates();
+                    m_phase = Phase::Touches;
+                }
+            }
+            break;
+        }
+        case Phase::Check:
+            while (m_index < m_checks.size() && !m_request) {
+                if (checkCell(CellCheck(m_checks.at(m_index))))
+                    ++m_index;
+                if (m_index == m_checks.size())
+                    m_checks += std::exchange(m_partChecks, {});
+            }
+            if (!m_request && m_island < 0) {
+                if (!m_checkedTiles.isEmpty())
+                    findIslands();
+                m_island = 0;
+            }
+            while (!m_request && m_island < m_islands.size()) {
+                if (checkIsland(m_islands.at(m_island)))
+                    ++m_island;
+            }
+            while (!m_request && !smallCells() && m_outline < m_cells.size()) {
+                if (checkOutline(m_outline))
+                    ++m_outline;
+            }
+            if (!m_request) {
+                finishCheck();
                 collectTouchCandidates();
                 m_phase = Phase::Touches;
                 m_index = 0;
             }
             break;
-        }
         case Phase::Touches:
             while (m_index < m_candidates.size() && !m_request) {
                 if (followTouch(m_candidates.at(m_index)))
@@ -1800,7 +1852,8 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
                 join(k, partner[k]);
         }
     }
-    if (m_region != Region::Zero)
+    // The check of an equation compares the side of the curve.
+    if (m_region != Region::Zero || m_checkUneven)
         fillCell(crossings, count, samples, points, sampleCount, after, partner, star, middle);
     return true;
 }
@@ -1938,7 +1991,7 @@ void ImplicitPlotSampler::collectTouchCandidates()
     // Samples where F is zero are checked in every cell.
     QSet<Cell> seen;
     for (const Cell& cell : std::as_const(m_cells)) {
-        if (m_comparisonCells.contains(cell))
+        if (m_comparisonCells.contains(cell) || isUnresolved(cell))
             continue;
         const Cell corners[4] = {{cell.i, cell.j}, {cell.i + 1, cell.j}, {cell.i, cell.j + 1},
                                  {cell.i + 1, cell.j + 1}};
@@ -1957,6 +2010,12 @@ void ImplicitPlotSampler::collectTouchCandidates()
             if (seen.contains(corner) || (crossed && known(corner.i, corner.j) != 0))
                 continue;
             seen.insert(corner);
+            // Next to a cell that the samples do not describe, a low sample
+            // says nothing either.
+            if (m_unresolved && (isUnresolved(corner) || isUnresolved({corner.i - 1, corner.j})
+                                 || isUnresolved({corner.i, corner.j - 1}) || isUnresolved({corner.i - 1, corner.j - 1}))) {
+                continue;
+            }
             // An area where F is zero already shows its zeros. Next to the
             // area of an inequality, a zero still shows.
             if (known(corner.i, corner.j) != 0 || !onArea(corner.i, corner.j))
@@ -2082,6 +2141,11 @@ bool ImplicitPlotSampler::followTouch(const Cell& candidate)
         return followTouch(candidate);
     }
     const auto accept = [this, &candidate](const Point& point, bool strict) {
+        if (m_checkUneven && m_region != Region::Zero) {
+            const Status status = checkTouch(candidate, point, strict);
+            if (status != Status::Found)
+                return status != Status::NeedValue;
+        }
         m_touches.insert(candidate, {toQPointF(point), strict});
         m_touchOrder.append(candidate);
         return true;

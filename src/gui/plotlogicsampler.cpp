@@ -41,12 +41,13 @@ QPointF between(const QPointF& a, const QPointF& b, double t)
 
 void PlotLogicSampler::start(const Viewport& view, double cellPx, const PlotLogic& logic,
                              const QVector<bool>& constant, const QVector<int>& sameCurves,
-                             std::optional<bool> polarLinearAxes)
+                             std::optional<bool> polarLinearAxes, bool checkUneven)
 {
     m_view = view;
     m_cellPx = cellPx;
     m_logic = logic;
     m_polarLinearAxes = polarLinearAxes;
+    m_checkUneven = checkUneven;
     const qsizetype count = logic.relations.size();
     m_constant = constant;
     m_constant.resize(count, false);
@@ -71,6 +72,7 @@ void PlotLogicSampler::start(const Viewport& view, double cellPx, const PlotLogi
     m_overflow = false;
     m_limited = false;
     m_precisionLimited = false;
+    m_unresolved = false;
     m_curve.clear();
     m_dashedCurve.clear();
     m_regionCurve.clear();
@@ -112,6 +114,7 @@ void PlotLogicSampler::collectFlags()
     m_overflow = m_overflow || m_sampler.overflow();
     m_limited = m_limited || m_sampler.limited();
     m_precisionLimited = m_precisionLimited || m_sampler.precisionLimited();
+    m_unresolved = m_unresolved || m_sampler.unresolved();
 }
 
 void PlotLogicSampler::startNextCurve()
@@ -123,6 +126,8 @@ void PlotLogicSampler::startNextCurve()
     const bool pastEdges = m_logic.nodes.size() > 1;
     if (m_equation < m_equations.size()) {
         m_sampler.start(m_view, m_cellPx, ImplicitPlotSampler::Region::Zero, pastEdges);
+        if (m_checkUneven)
+            m_sampler.checkUnevenCells();
         m_phase = Phase::Curve;
         return;
     }
@@ -148,6 +153,8 @@ void PlotLogicSampler::startNextCurve()
     m_sampler.startLogic(m_view, m_cellPx, m_logic, m_constant, areas, margin, pastEdges);
     if (m_polarLinearAxes)
         m_sampler.setPolarAngles(*m_polarLinearAxes);
+    if (m_checkUneven)
+        m_sampler.checkUnevenCells();
     m_phase = Phase::Region;
 }
 

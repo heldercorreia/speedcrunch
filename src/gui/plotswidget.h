@@ -212,7 +212,15 @@ private:
     // coordinate the axes cannot show.
     std::optional<QPointF> parametricSampleAt(double t);
     std::optional<QPointF> radialSampleAt(double turn, HNumber* precise = nullptr);
+    // Starts sampling the outline of r < f(θ) along rays. With parts, it
+    // draws what it can follow of an outline that it cannot follow all over.
+    void startRadialRegion(bool parts, qsizetype maxSamples);
+    bool radialPartsHelp() const;
     bool advanceRadialRegion(Row& row);
+    void finishRadialParts(Row& row);
+    // Whether the origin belongs to the region, or true where it is not in
+    // view. Nothing if it took too long to tell.
+    std::optional<bool> radialOriginIncluded();
     QString parametricError(const PlotParametric& curve) const;
     QString domainError(const PlotParametric::DomainResult& domain, bool polar) const;
     void finishParametricSampling(Row& row);
@@ -230,6 +238,7 @@ private:
         QVector<QRectF> areas;
         QVector<QPolygonF> polygons;
     };
+    void finishRadialRegion(Row& row, ImplicitResult result, bool originIncluded, const QString& note);
     ImplicitResult takeImplicitResult();
     void clearImplicitResults();
     bool implicitAtEnd() const;
@@ -327,6 +336,8 @@ private:
     qsizetype m_fitRow = 0;
     bool m_fitRowStarted = false;
     bool m_viewFitted = false;
+    // The last fit could have missed a part of a region.
+    bool m_fitUncertain = false;
     bool m_applyingFit = false;
     QTimer m_samplingTimer;
     qsizetype m_rowIndex = 0;
@@ -358,6 +369,7 @@ private:
     bool m_polarRow = false;
     bool m_radialRow = false;
     bool m_radialFullTurn = false;
+    bool m_radialParts = false;
     std::optional<QPointF> m_radialEndpoint;
     std::optional<ImplicitResult> m_radialResult;
     qsizetype m_radialAttempts = 0;

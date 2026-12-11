@@ -257,7 +257,8 @@ bool ParametricPlotSampler::split(const Node& left, const Node& middle, const No
         const QPointF& b = right.pixel;
         const double span = right.t - left.t;
         const double fraction = std::isfinite(span) ? (middle.t - left.t) / span : 0.5;
-        const double deviation = m_limits.radialEnvelope
+        const bool closeRays = m_limits.radialEnvelope && span <= m_limits.closeRays;
+        const double deviation = m_limits.radialEnvelope && !closeRays
             ? length(m, a + fraction * (b - a)) : distanceToSegment(m, a, b);
         const double whole = length(a, b);
         const double chord = clippedLength(a, b);
@@ -292,6 +293,16 @@ bool ParametricPlotSampler::split(const Node& left, const Node& middle, const No
                 return false;
             }
             mayEnterView = low > m_limits.radialClip && clear < 2 * bend;
+            // The same for rays that end before the view.
+            if (m_limits.radialNear > 0) {
+                const double high = qMax(left.radius, qMax(middle.radius, right.radius));
+                const double inner = m_limits.radialNear - high;
+                if (inner > 2 * bend && gap.rough == 0) {
+                    leftGap.validated = rightGap.validated = true;
+                    return false;
+                }
+                mayEnterView = mayEnterView || (inner > 0 && inner < 2 * bend);
+            }
         }
         const bool failed = far || deviation > tolerancePx || abrupt || detour || collapsed || mayEnterView;
         // The curve between the samples strays from their lines about as far
@@ -317,7 +328,7 @@ bool ParametricPlotSampler::split(const Node& left, const Node& middle, const No
         // still pass by chance, so the halves of a pass get tests of their
         // own once more.
         const bool confirm = !failed && gap.rough > 0;
-        const bool needed = failed || confirm || chord > maxChordPx;
+        const bool needed = failed || confirm || (chord > maxChordPx && !closeRays);
         const auto half = [&](const QPointF& p, const QPointF& q, Gap& out) {
             out.chord = clippedLength(p, q);
             out.reach = deviation;

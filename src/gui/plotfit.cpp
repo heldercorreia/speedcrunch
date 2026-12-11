@@ -8,6 +8,7 @@
 #include "gui/parametricplotsampler.h"
 #include "gui/plotequation.h"
 #include "gui/plotlogicsampler.h"
+#include "gui/plotpolar.h"
 #include "math/hmath.h"
 
 #include <QHash>
@@ -40,6 +41,29 @@ constexpr int turningPointSteps = 12;
 constexpr qsizetype maxEvaluations = 72000;
 constexpr qsizetype maxRowEvaluations = 24000;
 constexpr int sampleDeadlineMs = 12;
+// A polar region is first searched along this many rays from the origin, or
+// fewer if each one takes many evaluations, and along fewer still where no
+// ray differs from another.
+constexpr qsizetype maxRays = 4096;
+constexpr qsizetype minRays = 512;
+constexpr qsizetype circularRays = 64;
+// The last ray lies just before the first one.
+constexpr double lastRay = 1 - 0x1p-30;
+// Where the search between rays narrows down on the edges of sectors, to find
+// sectors that lie between two rays.
+constexpr int maxWedgeDepth = 40;
+// The farthest points to the right, left, top and bottom, and from the
+// origin, each start from a few of the best rays.
+constexpr int rayGoals = 5;
+constexpr qsizetype maxRayPeaks = 4;
+// Conditions that single rays cannot answer are searched over all bearings,
+// for radii of up to this power of two either way, and then up to the
+// farthest one found.
+constexpr double polarOctaves = 10;
+constexpr double polarBearingPixels = 768;
+constexpr double polarRadiusPixels = 192;
+constexpr double polarMargin = 1.1;
+constexpr qsizetype maxPolarSamples = 8000;
 
 struct Extent {
     double low = infinity;
@@ -276,6 +300,24 @@ struct PlaneResult {
     bool complete = false;
 };
 
+// A ray from the origin, at a share of a full turn.
+struct Ray {
+    double turn;
+    PlotChain::Reach reach;
+};
+
+// How far a ray reaches to the right, left, top or bottom, or from the origin.
+double rayGoal(const Ray& ray, int goal)
+{
+    if (!ray.reach.holds)
+        return -infinity;
+    if (goal == rayGoals - 1)
+        return ray.reach.farthest;
+    const auto [cosine, sine] = PlotPolar::cosSin(ray.turn, AngleMode::Turn);
+    const double along = goal == 0 ? cosine : goal == 1 ? -cosine : goal == 2 ? sine : -sine;
+    return along * (along > 0 ? ray.reach.farthest : ray.reach.nearest);
+}
+
 struct TurningPoint {
     qsizetype index;
     double sign;
@@ -336,7 +378,10 @@ PlotRange searchRange(const PlotScales& scales, double linear, double logarithmi
 }
 
 struct PlotFit::State {
-    enum class Phase { Done, Constant, Domain, Pilot, Curve, Extrema, Plane, CurvePilot, CurveSample, CurveExtrema };
+    enum class Phase {
+        Done, Constant, Domain, Pilot, Curve, Extrema, Plane, CurvePilot, CurveSample, CurveExtrema, Rays, Wedges,
+        RayExtrema, PolarPlane
+    };
 
     State(const PlotRange& view, const PlotScales& scales, char angle, const Evaluator& source,
           const QStringList& functions, qsizetype rowCount)
@@ -368,6 +413,19 @@ struct PlotFit::State {
     void startCurveExtrema();
     void refineCurveTurn(const Cache& cache);
     void finishCurveFit();
+    void startPolar();
+    // Samples a ray and adds its reach to the bounds. Returns nothing, and
+    // goes on with the search of the plane, where it cannot or where the
+    // region has no bounds.
+    std::optional<Ray> rayAt(double turn);
+    void startWedges();
+    void startRayExtrema();
+    void refineRay();
+    void finishPolar();
+    void startPolarPlane();
+    std::optional<ImplicitPlotSampler::Comparisons> polarRelationAt(double turn, double radius, bool sizes);
+    void finishPolarPlane();
+    void addPolarPoint(double turn, double radius);
 
     PlotRange view;
     PlotScales scales;
@@ -422,6 +480,33 @@ struct PlotFit::State {
     std::array<QVector<double>, 2> curveRefined;
     QVector<CurveTurningPoint> curveTurns;
     double curveStep = 0;
+
+    // A polar region: the rays sampled so far in order, the pairs of them
+    // that have the edge of a sector between them, and the peaks to refine.
+    struct Wedge {
+        Ray first;
+        Ray last;
+        int depth;
+    };
+    struct RayPeak {
+        int goal;
+        double low;
+        double high;
+        double value;
+    };
+    PlotLogic reachLogic;
+    QVector<Ray> rays;
+    qsizetype rayCount = 0;
+    qsizetype polarRemaining = 0;
+    QVector<Wedge> wedges;
+    int wedgeDepth = 0;
+    QVector<RayPeak> rayPeaks;
+    double typicalReach = 0;
+    Bounds polarBounds;
+    // The farthest radius found over all bearings, or zero before.
+    double polarFarthest = 0;
+    bool polarFine = false;
+    bool uncertain = false;
 };
 
 void PlotFit::State::start(const QString& text, bool legacyPolarGlobals)
@@ -458,7 +543,10 @@ void PlotFit::State::start(const QString& text, bool legacyPolarGlobals)
         planeResults.clear();
         refinement.reset();
         refinePlane = false;
-        startPlane();
+        if (equation.polarRegion() && scales.linear())
+            startPolar();
+        else
+            startPlane();
         return;
     }
 
@@ -1183,6 +1271,261 @@ void PlotFit::State::finishCurveFit()
     }
 }
 
+void PlotFit::State::startPolar()
+{
+    QVector<PlotLogic::Relation> relations;
+    for (const PlotEquation::Comparison& comparison : std::as_const(equation.comparisons))
+        relations.append(PlotEquation::logicRelation(comparison.relation));
+    reachLogic = equation.hasLogic() ? equation.logic : PlotLogic::allOf(relations);
+    polarBounds = {};
+    polarFarthest = 0;
+    polarFine = false;
+    // The search of the plane keeps its own budget, so that regions without
+    // bounds fit the same with or without this search before it.
+    polarRemaining = rowBudget;
+    if (!chain.hasReach()) {
+        startPolarPlane();
+        return;
+    }
+    rays.clear();
+    rayCount = chain.usesPolarAngle() ? std::min(maxRays, polarRemaining / (2 * chain.reachCost())) : circularRays;
+    // Rays along the axes are among them.
+    rayCount -= rayCount % 4;
+    if (rayCount < circularRays) {
+        uncertain = true;
+        startPlane();
+        return;
+    }
+    uncertain = uncertain || (chain.usesPolarAngle() && rayCount < minRays);
+    rays.reserve(rayCount + 1);
+    phase = Phase::Rays;
+}
+
+void PlotFit::State::addPolarPoint(double turn, double radius)
+{
+    const auto [cosine, sine] = PlotPolar::cosSin(turn, AngleMode::Turn);
+    polarBounds.x.add(radius * cosine);
+    polarBounds.y.add(radius * sine);
+}
+
+std::optional<Ray> PlotFit::State::rayAt(double turn)
+{
+    polarRemaining -= chain.reachCost();
+    const double place = turn - std::floor(turn);
+    const auto reach = polarRemaining >= 0 ? chain.reachAt(place, reachLogic, QDeadlineTimer(sampleDeadlineMs))
+                                           : std::nullopt;
+    if (reach && reach->invalidExpression) {
+        invalid = true;
+        phase = Phase::Done;
+        return std::nullopt;
+    }
+    if (!reach || reach->farthest > PlotAxis::linearCoordinateLimit) {
+        uncertain = uncertain || !reach;
+        startPlane();
+        return std::nullopt;
+    }
+    if (reach->holds) {
+        addPolarPoint(place, reach->nearest);
+        addPolarPoint(place, reach->farthest);
+    }
+    return Ray{place, *reach};
+}
+
+void PlotFit::State::startWedges()
+{
+    wedges.clear();
+    for (qsizetype i = 1; i < rays.size(); ++i) {
+        if (rays.at(i - 1).reach.angular != rays.at(i).reach.angular)
+            wedges.append({rays.at(i - 1), rays.at(i), 0});
+    }
+    // Each edge takes about one ray for each time its wedge is halved.
+    const qsizetype share = polarRemaining / (2 * chain.reachCost());
+    wedgeDepth = wedges.isEmpty() ? 0 : int(std::min(qsizetype(maxWedgeDepth), share / wedges.size()));
+    phase = Phase::Wedges;
+}
+
+void PlotFit::State::startRayExtrema()
+{
+    rayPeaks.clear();
+    std::sort(rays.begin(), rays.end(), [](const Ray& a, const Ray& b) { return a.turn < b.turn; });
+    QVector<double> reaches;
+    for (const Ray& ray : std::as_const(rays)) {
+        if (ray.reach.holds)
+            reaches.append(ray.reach.farthest);
+    }
+    if (reaches.isEmpty()) {
+        // Nothing holds along any ray, as for a single bearing.
+        startPlane();
+        return;
+    }
+    const auto middle = reaches.begin() + reaches.size() / 2;
+    std::nth_element(reaches.begin(), middle, reaches.end());
+    typicalReach = *middle;
+    const qsizetype count = rays.size();
+    for (int goal = 0; goal < rayGoals && chain.usesPolarAngle(); ++goal) {
+        QVector<RayPeak> peaks;
+        for (qsizetype i = 0; i < count; ++i) {
+            const Ray& before = rays.at((i + count - 1) % count);
+            const Ray& after = rays.at((i + 1) % count);
+            const double value = rayGoal(rays.at(i), goal);
+            if (std::isfinite(value) && value >= rayGoal(before, goal) && value >= rayGoal(after, goal)) {
+                const double turn = rays.at(i).turn;
+                peaks.append({goal, before.turn > turn ? before.turn - 1 : before.turn,
+                              after.turn < turn ? after.turn + 1 : after.turn, value});
+            }
+        }
+        const qsizetype kept = std::min(maxRayPeaks, qsizetype(peaks.size()));
+        std::partial_sort(peaks.begin(), peaks.begin() + kept, peaks.end(),
+                          [](const RayPeak& a, const RayPeak& b) { return a.value > b.value; });
+        peaks.resize(kept);
+        rayPeaks += peaks;
+    }
+    extremum.reset();
+    phase = Phase::RayExtrema;
+}
+
+void PlotFit::State::refineRay()
+{
+    if (rayPeaks.isEmpty() || polarRemaining < chain.reachCost()) {
+        finishPolar();
+        return;
+    }
+    const RayPeak target = rayPeaks.last();
+    if (!extremum)
+        extremum = TurningPointSearch{target.low, target.high, target.value};
+    auto& search = *extremum;
+    const double third = (search.high - search.low) / 3;
+    const double turn = search.leftValue ? search.high - third : search.low + third;
+    const auto ray = rayAt(turn);
+    if (!ray)
+        return;
+    const double value = rayGoal(*ray, target.goal);
+    search.best = std::max(search.best, value);
+    if (!search.leftValue) {
+        search.leftValue = value;
+        return;
+    }
+    if (value < *search.leftValue)
+        search.high = turn;
+    else
+        search.low += third;
+    search.leftValue.reset();
+    // As for the turning points of a function, a reach that only grows is
+    // on its way to a pole.
+    const double growth = search.best - typicalReach;
+    if (++search.step == turningPointSteps / 3)
+        search.earlyGrowth = growth;
+    if (search.step == 2 * turningPointSteps / 3)
+        search.laterGrowth = growth;
+    if (search.step < turningPointSteps)
+        return;
+    const bool pole = search.earlyGrowth > 0 && search.laterGrowth > 1.6 * search.earlyGrowth
+        && growth > 1.6 * search.laterGrowth;
+    rayPeaks.removeLast();
+    extremum.reset();
+    if (pole)
+        startPlane();
+}
+
+void PlotFit::State::finishPolar()
+{
+    if (!invalid && polarBounds.found()) {
+        combined.x.unite(polarBounds.x);
+        combined.y.unite(polarBounds.y);
+    }
+    phase = Phase::Done;
+}
+
+void PlotFit::State::startPolarPlane()
+{
+    // The bearing grows along X, and the radius, or its logarithm before
+    // anything tells how large it gets, along Y.
+    const PlotSampler::Viewport box = polarFine
+        ? PlotSampler::Viewport{0, 1, 0, polarMargin * polarFarthest, polarBearingPixels, polarRadiusPixels}
+        : PlotSampler::Viewport{0, 1, -polarOctaves, polarOctaves, polarBearingPixels / 2, polarRadiusPixels};
+    comparisonScales = QVector<ImplicitPlotSampler::Scale>(equation.comparisons.size());
+    if (useLogic) {
+        const PlotLogic condition = equation.hasLogic() ? equation.logic : PlotLogic::allOf({PlotLogic::Relation::Equal});
+        logic.start(box, searchCell, condition, chain.constant(), chain.sameCurves());
+    } else if (equation.chain()) {
+        plane.startChain(box, searchCell, chain.strict(), chain.constant());
+    } else {
+        using Region = ImplicitPlotSampler::Region;
+        plane.start(box, searchCell, equation.strict() ? Region::Negative : Region::NotPositive);
+    }
+    phase = Phase::PolarPlane;
+}
+
+std::optional<ImplicitPlotSampler::Comparisons> PlotFit::State::polarRelationAt(double turn, double height, bool sizes)
+{
+    polarRemaining -= chain.operandCount();
+    const double radius = polarFine ? std::max(0.0, height) : std::exp2(height);
+    // Past its ends, the interval of bearings goes on with the same rays, so
+    // that the cut between them looks like no edge of a sector.
+    const auto sample = chain.evaluateAt(std::clamp(turn, 0.0, lastRay), radius, QDeadlineTimer(sampleDeadlineMs), sizes);
+    if (!sample)
+        return std::nullopt;
+    if (sample->invalidExpression) {
+        invalid = true;
+        return std::nullopt;
+    }
+    ImplicitPlotSampler::Comparisons result{{}, sample->sizes};
+    result.values.reserve(sample->values.size());
+    for (qsizetype i = 0; i < sample->values.size(); ++i)
+        result.values.append(comparisonScales[i](sample->values.at(i)));
+    return result;
+}
+
+void PlotFit::State::finishPolarPlane()
+{
+    const bool complete = useLogic ? !logic.incomplete() && !logic.overflow()
+                                   : !plane.incomplete() && !plane.overflow();
+    const double top = polarFine ? polarMargin * polarFarthest : polarOctaves;
+    const double bottom = polarFine ? 0 : -polarOctaves;
+    const double edge = top - (top - bottom) * searchCell / polarRadiusPixels;
+    polarBounds = {};
+    double farthest = 0;
+    bool open = false;
+    const auto add = [&](const QPointF& point) {
+        if (!(point.x() >= 0 && point.x() <= 1 && point.y() >= bottom))
+            return;
+        open = open || point.y() >= edge;
+        const double radius = polarFine ? point.y() : std::exp2(point.y());
+        farthest = std::max(farthest, radius);
+        addPolarPoint(point.x(), radius);
+    };
+    for (const auto* points : {&(useLogic ? logic.curve() : plane.curve()),
+                               &(useLogic ? logic.dashedCurve() : plane.dashedCurve())}) {
+        for (const QPointF& point : *points)
+            add(point);
+    }
+    for (const QPolygonF& polygon : useLogic ? logic.polygons() : plane.polygons()) {
+        for (const QPointF& point : polygon)
+            add(point);
+    }
+    for (const QRectF& rect : useLogic ? logic.areas() : plane.areas()) {
+        // An arc reaches farthest along an axis where it crosses one.
+        for (double turn : {rect.left(), rect.right(), 0.0, 0.25, 0.5, 0.75, 1.0}) {
+            if (turn < rect.left() || turn > rect.right())
+                continue;
+            add({turn, rect.top()});
+            add({turn, rect.bottom()});
+        }
+    }
+    if (invalid) {
+        phase = Phase::Done;
+    } else if (open || !polarBounds.found()) {
+        startPlane();
+    } else if (!polarFine) {
+        polarFine = true;
+        polarFarthest = farthest;
+        startPolarPlane();
+    } else {
+        uncertain = uncertain || !complete;
+        finishPolar();
+    }
+}
+
 bool PlotFit::State::step(const Cache& cache)
 {
     const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
@@ -1252,6 +1595,66 @@ bool PlotFit::State::step(const Cache& cache)
     case Phase::CurveExtrema:
         refineCurveTurn(cache);
         break;
+    case Phase::Rays: {
+        // A slightly uneven spread, so that it cannot fall in step with the
+        // region.
+        constexpr double goldenRatioFraction = 0.6180339887498948482;
+        constexpr double jitter = 0.3;
+        const qsizetype i = rays.size();
+        const bool axis = i % (rayCount / 4) == 0;
+        const double offset = axis ? 0 : jitter * (2 * std::fmod(double(i) * goldenRatioFraction, 1.0) - 1);
+        const auto ray = rayAt(i < rayCount ? (double(i) + offset) / double(rayCount) : lastRay);
+        if (!ray)
+            break;
+        rays.append(*ray);
+        if (rays.size() > rayCount)
+            startWedges();
+        break;
+    }
+    case Phase::Wedges: {
+        if (wedges.isEmpty()) {
+            startRayExtrema();
+            break;
+        }
+        const Wedge wedge = wedges.takeLast();
+        const double middle = wedge.first.turn + (wedge.last.turn - wedge.first.turn) / 2;
+        if (wedge.depth >= wedgeDepth || !(middle > wedge.first.turn && middle < wedge.last.turn))
+            break;
+        const auto ray = rayAt(middle);
+        if (!ray)
+            break;
+        rays.append(*ray);
+        if (wedge.first.reach.angular != ray->reach.angular)
+            wedges.append({wedge.first, *ray, wedge.depth + 1});
+        if (ray->reach.angular != wedge.last.reach.angular)
+            wedges.append({*ray, wedge.last, wedge.depth + 1});
+        break;
+    }
+    case Phase::RayExtrema:
+        refineRay();
+        break;
+    case Phase::PolarPlane: {
+        // The first search leaves more than half of the samples to the
+        // second, closer one.
+        const qsizetype share = std::max(qsizetype(0), polarRemaining) / chain.operandCount() / (polarFine ? 1 : 3);
+        const qsizetype limit = std::min(maxPolarSamples, share + (useLogic ? logic.evaluations() : plane.evaluations()));
+        const auto sample = [this](double u, double v, bool sizes) { return polarRelationAt(u, v, sizes); };
+        if (useLogic)
+            logic.setEvaluationLimit(limit);
+        else
+            plane.setEvaluationLimit(limit);
+        if (useLogic ? logic.atEnd() : plane.atEnd()) {
+            finishPolarPlane();
+        } else if (!(useLogic ? logic.step(sample) : plane.stepComparisons(sample))) {
+            if (invalid) {
+                phase = Phase::Done;
+            } else {
+                uncertain = true;
+                startPlane();
+            }
+        }
+        break;
+    }
     case Phase::Plane: {
         const qsizetype cost = chain.operandCount();
         const qsizetype limit = std::min(maxPlaneSamples, planeRemaining / cost
@@ -1292,6 +1695,11 @@ void PlotFit::startRow(const QString& text, bool legacyPolarGlobals)
 bool PlotFit::step(const Cache& cache)
 {
     return m_state->step(cache);
+}
+
+bool PlotFit::uncertain() const
+{
+    return m_state->uncertain;
 }
 
 std::optional<PlotRange> PlotFit::fittedView() const

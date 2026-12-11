@@ -417,6 +417,12 @@ ImplicitPlotSampler::Status ImplicitPlotSampler::comparisonEdge(Point a, Point b
             m_comparisonEdges.insert(key, std::nullopt);
             return Status::Jump;
         }
+        // In a larger cell, a line through the values at its corners can
+        // miss a curved boundary by more than a pixel.
+        if (m_checkUneven && cuts.size() == 1 && !smallCells() && opposite(first.at(k), last.at(k))
+            && !(crossing == a) && !(crossing == b)) {
+            roots.append({k, crossing});
+        }
     }
     if (cuts.size() < 2) {
         m_comparisonEdges.insert(key, roots);
