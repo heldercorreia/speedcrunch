@@ -7,6 +7,7 @@
 #include "gui/mainwindowworkspace.h"
 #include "gui/plotswidget.h"
 
+#include "core/functions.h"
 #include "core/session.h"
 #include "core/startupdiagnostics.h"
 #include "core/unicodechars.h"
@@ -122,6 +123,7 @@ void MainWindow::retranslateText()
     applicationMenuTranslator->retranslate();
 #endif
 
+    FunctionRepo::instance()->retranslateText();
     m_controls->setMenusText();
     setActionsText();
     for (const QPointer<MainWindow>& ptr : allMainWindows()) {

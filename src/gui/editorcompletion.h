@@ -17,7 +17,7 @@ class QWheelEvent;
 
 namespace CompletionMatching {
 
-enum class Match { Exact, Prefix, PrefixIgnoringCase, Substring, SubstringIgnoringCase, None };
+enum class Match { Exact, Prefix, PrefixIgnoringCase, Substring, SubstringIgnoringCase, Description, None };
 Match rank(QStringView name, QStringView fragment, bool unitContext = false);
 
 }

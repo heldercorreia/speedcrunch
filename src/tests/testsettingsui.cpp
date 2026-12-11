@@ -45,6 +45,7 @@ private slots:
     void system_color_mode_refreshes_controls_without_platform_notifications();
     void system_color_mode_replaces_stale_fusion_palette_and_releases_override();
     void ui_font_covers_language_script_on_windows();
+    void autocomplete_matches_function_descriptions_in_active_language();
     void trailing_zeroes_formatting_data();
     void trailing_zeroes_formatting();
     void trailing_zeroes_setting_survives_reload();
@@ -630,6 +631,54 @@ void TestSettingsUi::ui_font_covers_language_script_on_windows()
     emit window.languageChanged();
     QCOMPARE(window.menuBar()->font().family(), family);
 #endif
+}
+
+void TestSettingsUi::autocomplete_matches_function_descriptions_in_active_language()
+{
+    MainWindowStateGuard guard;
+    guard.settings->language = QStringLiteral("en_US");
+    guard.settings->functionsDockVisible = false;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("FunctionsDock")));
+
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    const QString fragment = QStringLiteral("quadra");
+    const QString translatedChoice = QStringLiteral("sqrt:Raiz quadrada");
+    QVERIFY(editor->matchFragment(QStringLiteral("root")).contains(QStringLiteral("sqrt:Square Root")));
+    QVERIFY(!editor->matchFragment(fragment).contains(translatedChoice));
+
+    guard.settings->language = QStringLiteral("pt_PT");
+    emit window.languageChanged();
+    QVERIFY(editor->matchFragment(fragment).contains(translatedChoice));
+    QVERIFY(!editor->matchFragment(QStringLiteral("q")).contains(translatedChoice));
+    QVERIFY(!editor->matchFragment(QStringLiteral("aiz")).contains(translatedChoice));
+    QVERIFY(!editor->matchFragment(QStringLiteral("root")).contains(QStringLiteral("sqrt:Square Root")));
+
+    const QString variable = QStringLiteral("zzquadra_probe");
+    editor->evaluator()->setVariable(variable, Quantity(1));
+    editor->setFocus();
+    editor->setText(fragment);
+    editor->setCursorPosition(fragment.size());
+    QVERIFY(QMetaObject::invokeMethod(editor, "triggerAutoComplete", Qt::DirectConnection));
+    auto* popup = editor->findChild<QTreeWidget*>(QStringLiteral("editorCompletionPopup"));
+    QVERIFY(popup);
+    QTRY_VERIFY(popup->isVisible());
+    QVERIFY(popup->currentItem());
+    QCOMPARE(popup->currentItem()->text(1), variable);
+    const auto suggestions = popup->findItems(QStringLiteral("sqrt"), Qt::MatchExactly, 1);
+    QCOMPARE(suggestions.size(), 1);
+    popup->setCurrentItem(suggestions.constFirst());
+    QTest::keyClick(editor, Qt::Key_Tab);
+    QCOMPARE(editor->text(), QStringLiteral("sqrt()"));
+    QCOMPARE(editor->textCursor().position(), 5);
+
+    guard.settings->language = QStringLiteral("en_US");
+    emit window.languageChanged();
+    QVERIFY(editor->matchFragment(QStringLiteral("root")).contains(QStringLiteral("sqrt:Square Root")));
+    QVERIFY(!editor->matchFragment(fragment).contains(translatedChoice));
 }
 
 void TestSettingsUi::trailing_zeroes_formatting_data()

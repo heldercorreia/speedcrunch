@@ -23,6 +23,7 @@
 #include <QPointer>
 #include <QScrollBar>
 #include <QSet>
+#include <QTextBoundaryFinder>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QWheelEvent>
@@ -216,6 +217,24 @@ CompletionMatch CompletionMatching::rank(QStringView name, QStringView fragment,
 
 namespace {
 
+bool matchesDescriptionWordStart(const QString& description, QStringView fragment)
+{
+    if (fragment.size() < 2)
+        return false;
+
+    qsizetype start = description.indexOf(fragment, 0, Qt::CaseInsensitive);
+    if (start < 0)
+        return false;
+
+    QTextBoundaryFinder words(QTextBoundaryFinder::Word, description);
+    for (; start >= 0; start = description.indexOf(fragment, start + 1, Qt::CaseInsensitive)) {
+        words.setPosition(start);
+        if (words.boundaryReasons().testFlag(QTextBoundaryFinder::StartOfItem))
+            return true;
+    }
+    return false;
+}
+
 CompletionMatch unitCompletionMatch(const QString& name, QStringView fragment, const Evaluator& evaluator)
 {
     CompletionMatch match = rank(name, fragment, true);
@@ -252,14 +271,19 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
     QStringList choices;
 
     if (!unitContext && settings->autoCompletionBuiltInFunctions) {
-        const auto fnames = FunctionRepo::instance()->getCompletionIdentifiers();
-        for (int i = 0; i < fnames.count(); ++i) {
-            if (nameMatches(fnames.at(i))) {
-                QString str = fnames.at(i);
-                Function* f = FunctionRepo::instance()->find(str);
-                if (f)
-                    str.append(':').append(f->name());
-                choices.append(str);
+        const auto* functions = FunctionRepo::instance();
+        const bool searchDescriptions = mode == FragmentMatchMode::Autocomplete && id.size() >= 2;
+        const auto identifiers = functions->getCompletionIdentifiers();
+        for (const QString& identifier : identifiers) {
+            const bool nameMatch = nameMatches(identifier);
+            if (!nameMatch && !searchDescriptions)
+                continue;
+
+            const Function* function = functions->find(identifier);
+            // Aliases share the same description, so a description match uses the main name.
+            if (function && (nameMatch || (identifier == function->identifier()
+                                          && matchesDescriptionWordStart(function->name(), id)))) {
+                choices.append(identifier + QLatin1Char(':') + function->name());
             }
         }
         choices.sort();
@@ -953,9 +977,14 @@ void EditorCompletion::showCompletion(const QStringList& choices, const QString&
             if (separator < 0)
                 continue;
             const QString identifier = row.left(separator);
-            const auto match = unit ? unitCompletionMatch(identifier, fragment, *evaluator)
-                                    : rank(identifier, fragment);
-            rankedChoices.append(Choice{identifier, row.mid(separator + 1), match, unit});
+            const QString description = row.mid(separator + 1);
+            auto match = unit ? unitCompletionMatch(identifier, fragment, *evaluator)
+                              : rank(identifier, fragment);
+            if (!unit && match == CompletionMatch::None && FunctionRepo::instance()->find(identifier)
+                && matchesDescriptionWordStart(description, fragment)) {
+                match = CompletionMatch::Description;
+            }
+            rankedChoices.append(Choice{identifier, description, match, unit});
         }
     };
     appendChoices(choices, unitContextAtCursor);

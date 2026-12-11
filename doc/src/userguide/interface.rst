@@ -1185,6 +1185,11 @@ The expression editor provides some advanced features:
     anywhere in a name. Names that start with what you typed come first.
     Within each group, suggestions with matching case rank higher.
 
+    With two or more characters, you can also match the start of any word
+    in a built-in function's description in the current language. In Portuguese,
+    typing ``quadra`` suggests ``sqrt`` (Raiz quadrada).
+    Name matches appear first, and accepting a suggestion inserts the function name.
+
     The popup appears below the editor, aligned with the start of the name
     being completed. It appears above the editor when there is insufficient
     space below and shifts horizontally to stay on screen.
