@@ -84,6 +84,20 @@ public:
         std::optional<Endpoint> endPoint;
     };
 
+    // What the axes show, to change it from there or to restore it.
+    class AxesState {
+        friend class PlotCanvas;
+        struct ResizeReference {
+            PlotRange view;
+            double graphWidth;
+        };
+        PlotScales scales;
+        PlotRange view;
+        std::optional<QRectF> equalGraph;
+        std::optional<ResizeReference> resizeReference;
+        QSize size;
+    };
+
     static QPen curvePen(int style, const QPalette& palette);
     // The pen of a curve, in its own color and width.
     static QPen curvePen(const Curve& curve, const QPalette& palette);
@@ -103,6 +117,10 @@ public:
     // Shows the bounds with the scales, if they suit them. Returns whether
     // it did.
     bool setAxes(const PlotScales& scales, const PlotRange& range);
+    // The same, as a change of the axes as they were.
+    bool setAxes(const PlotScales& scales, const PlotRange& range, const AxesState& from);
+    AxesState axesState() const;
+    void restoreAxes(const AxesState& state);
     // Applies a navigation change in transformed coordinates.
     void navigateTo(PlotRange view);
     // Shows the default bounds of the scales.
@@ -111,6 +129,7 @@ public:
     void restoreViewState(const QJsonObject& state, bool equalAxes = false);
     void refreshGraphLayout();
     void setCurves(QVector<Curve> curves, int focusedStyle);
+    Settings::PlotsGrid grid() const { return m_grid; }
     void setGrid(Settings::PlotsGrid grid);
     const PlotPolarGridSettings& polarGridSettings() const { return m_polarGridSettings; }
     void setPolarGridSettings(const PlotPolarGridSettings& settings);
@@ -278,12 +297,8 @@ private:
     bool m_equalAxes = false;
     // Keep the drawn rectangle through deactivation, until the view or layout changes.
     std::optional<QRectF> m_equalGraph;
-    struct ResizeReference {
-        PlotRange view;
-        double graphWidth;
-    };
     // Reuse the same center and scale through a series of layout changes.
-    std::optional<ResizeReference> m_resizeReference;
+    std::optional<AxesState::ResizeReference> m_resizeReference;
     QVector<Curve> m_curves;
     quint64 m_curveRevision = 0;
     // Painting the curves takes long enough to notice.

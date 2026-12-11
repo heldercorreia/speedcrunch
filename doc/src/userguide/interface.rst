@@ -495,7 +495,7 @@ To move around the chart:
 * Click the chart or reach it with :kbd:`F6` (:guilabel:`Focus Next Control`
   by default), then use the arrow keys to pan and :kbd:`+` or :kbd:`-`
   to zoom.
-* Use :guilabel:`Axes…` to choose the :guilabel:`Scale` of each axis,
+* Use :guilabel:`Axes & Grid…` to choose the :guilabel:`Scale` of each axis,
   :guilabel:`Linear` or :guilabel:`Logarithmic`, and to enter its minimum and
   maximum. Both fields accept scientific notation, such as ``1e-12``.
   The smallest span depends on how closely the plot can sample at those
@@ -504,18 +504,19 @@ To move around the chart:
   axis. The dialog explains invalid bounds so you can correct them. With
   :guilabel:`1:1` on, changing the range of one axis adjusts the other.
   :guilabel:`Restore Defaults` sets the fields to linear scales with bounds
-  from −10 through 10, and the polar grid to its defaults.
+  from −10 through 10, no grid, and the polar grid to its defaults. The chart
+  shows each change as you make it. :guilabel:`Cancel` takes them all back.
 * Use :guilabel:`Reset View` to restore the default view. It starts with
   −10 through 10 on a linear axis and 0.01 through 100 on a logarithmic one.
 * Use :guilabel:`Fit Curves` next to :guilabel:`Reset View` to fit the enabled
   expressions. The view adds 5% space on each side where the axis limits
   allow it. See :ref:`plot-fit-curves`.
-* Use :guilabel:`Grid` to choose the grid behind the curves:
-  :guilabel:`None` (the default), :guilabel:`Cartesian`, which draws lines
-  at the axis labels, or :guilabel:`Polar`, which draws circles around the
-  origin and rays from it (see :ref:`plot-polar-grid`). On a logarithmic axis,
-  a Cartesian grid also has a line at each decade and, where there is room,
-  fainter lines between them.
+* Use :guilabel:`Grid` in :guilabel:`Axes & Grid…` to choose the grid behind
+  the curves: :guilabel:`None` (the default), :guilabel:`Cartesian`, which
+  draws lines at the axis labels, or :guilabel:`Polar`, which draws circles
+  around the origin and rays from it (see :ref:`plot-polar-grid`). On a
+  logarithmic axis, a Cartesian grid also has a line at each decade and, where
+  there is room, fainter lines between them.
 
 Plots draws real numbers without units. Values that are undefined or
 complex leave gaps. Values too large for the chart lie past its edge, and
@@ -871,11 +872,12 @@ setting up an integral. The shaded plot gives no area or integral value.
 Polar Grid
 ~~~~~~~~~~
 
-Choose :guilabel:`Polar` in :guilabel:`Grid` to draw circles around the origin
-of the plot, at whole multiples of one distance, and rays from the origin, at
-whole multiples of one angle. The ray at 0 points along the positive X axis,
-and angles grow counterclockwise. The labels show the distances in the units
-of the axes and the angles in the angle unit.
+Click :guilabel:`Axes & Grid…` and choose :guilabel:`Polar` in
+:guilabel:`Grid` to draw circles around the origin of the plot, at whole
+multiples of one distance, and rays from the origin, at whole multiples of one
+angle. The ray at 0 points along the positive X axis, and angles grow
+counterclockwise. The labels show the distances in the units of the axes and
+the angles in the angle unit.
 
 The grid works with every kind of expression: functions, equations,
 inequalities, parametric curves and polar curves. Choosing a grid never changes
@@ -893,7 +895,7 @@ The grid belongs to the origin, not to the middle of the chart. When you move
 the view away from the origin, you see the parts of the circles and rays that
 cross it.
 
-The :guilabel:`Polar Grid` section of :guilabel:`Axes…` has its settings:
+The :guilabel:`Polar Grid` section of :guilabel:`Axes & Grid…` has its settings:
 
 * :guilabel:`Radial spacing` sets the distance between circles.
   :guilabel:`Automatic` chooses 1, 2 or 5 times a power of ten that suits the
@@ -913,9 +915,9 @@ The :guilabel:`Polar Grid` section of :guilabel:`Axes…` has its settings:
   part on its own.
 
 When you change the angle unit, the rays stay where they are. Their labels, and
-the custom angle in :guilabel:`Axes…`, show the same angles in the new unit:
-30 in degrees becomes π/6 in radians. Angles in radians show as parts of π
-where they are simple ones, and angles in turns as fractions.
+the custom angle in :guilabel:`Axes & Grid…`, show the same angles in the new
+unit: 30 in degrees becomes π/6 in radians. Angles in radians show as parts of
+π where they are simple ones, and angles in turns as fractions.
 
 Distances are labeled along the positive X axis where the view shows it, and
 along another line from the origin where it does not. Very large and very small
@@ -982,7 +984,7 @@ Logarithmic Axes
 Each axis has its own scale, so a chart can be linear on both axes, have a
 logarithmic Y axis (semi-log Y), a logarithmic X axis (semi-log X), or be
 logarithmic on both axes (log-log). Both axes are linear at first. Choose
-the scale of each axis in :guilabel:`Axes…`.
+the scale of each axis in :guilabel:`Axes & Grid…`.
 
 A logarithmic axis uses base 10. Each power of ten, such as 0.01, 0.1, 1, 10
 and 100, takes the same distance on the screen. The scale changes only where
@@ -1031,7 +1033,7 @@ and never changes an expression to fit the scale. So:
 A logarithmic axis shows values from 1e-100 to 1e100 and up to 12 decades at
 a time. A decade is the step from one power of ten to the next. The default
 range of 0.01 through 100 spans four decades, and 1e-6 through 1e6 is the
-widest view centered at 1. In :guilabel:`Axes…`, both bounds must be
+widest view centered at 1. In :guilabel:`Axes & Grid…`, both bounds must be
 positive and the maximum must be greater than the minimum. The smallest
 span depends on the precision of the logarithmic scale at those bounds.
 The arrows of a field change a logarithmic bound by a decade. The fields
@@ -1096,9 +1098,9 @@ linear axis keeps its usual labels.
 
 Labels use the radix character of the app settings. They have a notation of
 their own, which the result format settings do not change. The bounds in
-:guilabel:`Axes…` and in the saved settings are always the values themselves,
-in their usual decimal or scientific notation, such as ``0.001`` or
-``1e-50``, never numbers to multiply by a power of ten.
+:guilabel:`Axes & Grid…` and in the saved settings are always the values
+themselves, in their usual decimal or scientific notation, such as ``0.001``
+or ``1e-50``, never numbers to multiply by a power of ten.
 
 The chart samples a logarithmic axis evenly in decades, so a wide view gets
 as many samples in its smallest decade as in its largest. Each sample is a

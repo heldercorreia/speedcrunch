@@ -73,11 +73,11 @@ such as ``sin(x)``, an equation in ``x`` and ``y``, such as
 How do I plot on a logarithmic scale?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In the Plots dock, click :guilabel:`Axes…` and set the :guilabel:`Scale` of
-the X axis, the Y axis or both to :guilabel:`Logarithmic`. A logarithmic
-axis shows only values above zero, from 1e-100 to 1e100, and from 0.01 to 12
-decades at a time. On log-log axes, powers such as ``x^2`` become straight
-lines. See :ref:`plot-log-axes` for details.
+In the Plots dock, click :guilabel:`Axes & Grid…` and set the
+:guilabel:`Scale` of the X axis, the Y axis or both to
+:guilabel:`Logarithmic`. A logarithmic axis shows only values above zero, from
+1e-100 to 1e100, and from 0.01 to 12 decades at a time. On log-log axes,
+powers such as ``x^2`` become straight lines. See :ref:`plot-log-axes` for details.
 
 .. _faq-limitations:
 

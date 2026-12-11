@@ -12,6 +12,7 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSignalBlocker>
 
 #include <utility>
 
@@ -85,11 +86,19 @@ PlotPolarGridFields::PlotPolarGridFields(const PlotPolarGridSettings& settings, 
     layout->addLayout(shown, 3, 0, 1, 3);
 
     setSettings(settings);
+    for (const QComboBox* field : {m_radialSpacing, m_angularSpacing})
+        connect(field, &QComboBox::currentIndexChanged, this, &PlotPolarGridFields::readSpacing);
+    for (const QCheckBox* field : {m_circles, m_rays, m_radialLabels, m_angularLabels})
+        connect(field, &QCheckBox::toggled, this, &PlotPolarGridFields::readShownParts);
+    connect(m_radialStep, &QLineEdit::textChanged, this, &PlotPolarGridFields::readRadialStep);
+    connect(m_angularStep, &QLineEdit::textChanged, this, &PlotPolarGridFields::readAngularStep);
 }
 
 void PlotPolarGridFields::setSettings(const PlotPolarGridSettings& settings)
 {
-    m_settings = settings;
+    // The fields change one after another, and none of them was edited.
+    const QSignalBlocker noEdits(this);
+    m_shown = settings;
     // The calculation as it was typed, unless it has come to mean another
     // number, as after a change of a variable.
     m_radialText = settings.radialStepText;
@@ -107,41 +116,64 @@ void PlotPolarGridFields::setSettings(const PlotPolarGridSettings& settings)
     m_rays->setChecked(settings.rays);
     m_radialLabels->setChecked(settings.radialLabels);
     m_angularLabels->setChecked(settings.angularLabels);
+    m_settings = settings;
 }
 
-std::optional<PlotPolarGridSettings> PlotPolarGridFields::settings(QString& error) const
+bool PlotPolarGridFields::validate(QString& error) const
 {
-    PlotPolarGridSettings settings = m_settings;
-    settings.radialSpacing = isCustom(m_radialSpacing) ? Spacing::Custom : Spacing::Automatic;
-    settings.angularSpacing = isCustom(m_angularSpacing) ? Spacing::Custom : Spacing::Automatic;
-    settings.circles = m_circles->isChecked();
-    settings.rays = m_rays->isChecked();
-    settings.radialLabels = m_radialLabels->isChecked();
-    settings.angularLabels = m_angularLabels->isChecked();
-
-    // Reading back text that nobody changed could only round the steps. A
-    // wrong step that automatic spacing does not use changes nothing.
-    if (m_radialStep->text() != m_radialText) {
-        if (const std::optional<double> step = radialStep(error)) {
-            settings.radialStep = *step;
-            settings.radialStepText = m_radialStep->text().trimmed();
-        } else if (settings.radialSpacing == Spacing::Custom) {
-            m_radialStep->setFocus();
-            m_radialStep->selectAll();
-            return std::nullopt;
-        }
+    // Automatic spacing does not use the step.
+    if (isCustom(m_radialSpacing) && m_radialStep->text() != m_radialText && !radialStep(error)) {
+        m_radialStep->setFocus();
+        m_radialStep->selectAll();
+        return false;
     }
-    if (m_angularStep->text() != m_angularText) {
-        if (const std::optional<PlotTurn> step = angularStep(error)) {
-            settings.angularStep = *step;
-        } else if (settings.angularSpacing == Spacing::Custom) {
-            m_angularStep->setFocus();
-            m_angularStep->selectAll();
-            return std::nullopt;
-        }
+    if (isCustom(m_angularSpacing) && m_angularStep->text() != m_angularText && !angularStep(error)) {
+        m_angularStep->setFocus();
+        m_angularStep->selectAll();
+        return false;
     }
     error.clear();
-    return settings;
+    return true;
+}
+
+void PlotPolarGridFields::readSpacing()
+{
+    m_settings.radialSpacing = isCustom(m_radialSpacing) ? Spacing::Custom : Spacing::Automatic;
+    m_settings.angularSpacing = isCustom(m_angularSpacing) ? Spacing::Custom : Spacing::Automatic;
+    emit settingsEdited();
+}
+
+void PlotPolarGridFields::readShownParts()
+{
+    m_settings.circles = m_circles->isChecked();
+    m_settings.rays = m_rays->isChecked();
+    m_settings.radialLabels = m_radialLabels->isChecked();
+    m_settings.angularLabels = m_angularLabels->isChecked();
+    emit settingsEdited();
+}
+
+void PlotPolarGridFields::readRadialStep()
+{
+    QString error;
+    // Reading back text that nobody changed could only round the step.
+    if (m_radialStep->text() == m_radialText) {
+        m_settings.radialStep = m_shown.radialStep;
+        m_settings.radialStepText = m_shown.radialStepText;
+    } else if (const std::optional<double> step = radialStep(error)) {
+        m_settings.radialStep = *step;
+        m_settings.radialStepText = m_radialStep->text().trimmed();
+    }
+    emit settingsEdited();
+}
+
+void PlotPolarGridFields::readAngularStep()
+{
+    QString error;
+    if (m_angularStep->text() == m_angularText)
+        m_settings.angularStep = m_shown.angularStep;
+    else if (const std::optional<PlotTurn> step = angularStep(error))
+        m_settings.angularStep = *step;
+    emit settingsEdited();
 }
 
 std::optional<double> PlotPolarGridFields::radialStep(QString& error) const

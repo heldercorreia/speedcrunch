@@ -17,7 +17,7 @@ class QCheckBox;
 class QComboBox;
 class QLineEdit;
 
-// The fields of the Axes dialog that edit the polar grid.
+// The fields of the Axes & Grid dialog that edit the polar grid.
 class PlotPolarGridFields : public QGroupBox {
     Q_OBJECT
 
@@ -37,11 +37,20 @@ public:
                         const MakeField& makeField, QWidget* parent);
 
     void setSettings(const PlotPolarGridSettings& settings);
-    // What the fields say. Where a step is wrong, returns nothing, gives an
-    // error and puts the focus on its field.
-    std::optional<PlotPolarGridSettings> settings(QString& error) const;
+    // What the fields say, with the last good step in place of a wrong one.
+    const PlotPolarGridSettings& settings() const { return m_settings; }
+    // Where a step that shows is wrong, returns false, gives an error and puts
+    // the focus on its field.
+    bool validate(QString& error) const;
+
+signals:
+    void settingsEdited();
 
 private:
+    void readSpacing();
+    void readShownParts();
+    void readRadialStep();
+    void readAngularStep();
     QString angleUnitToolTip() const;
     QString fullTurnText() const;
     // The step a field gives, or nothing and an error.
@@ -50,8 +59,9 @@ private:
 
     const char m_angleUnit;
     const Calculate m_calculate;
-    // The settings shown at first, which fields without changes keep.
     PlotPolarGridSettings m_settings;
+    // The steps shown at first, which fields without changes keep.
+    PlotPolarGridSettings m_shown;
     QString m_radialText;
     QString m_angularText;
     QComboBox* m_radialSpacing;

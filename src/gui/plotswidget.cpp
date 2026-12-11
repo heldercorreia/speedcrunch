@@ -85,6 +85,8 @@ QLocale plotLocale()
 
 class PlotBoundSpinBox : public QDoubleSpinBox {
 public:
+    using QDoubleSpinBox::lineEdit;
+
     PlotBoundSpinBox(const QLocale& locale, QWidget* parent)
         : QDoubleSpinBox(parent)
     {
@@ -966,8 +968,6 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_trace(new QPushButton(this))
     , m_intersectionButton(new PlotIntersectionsButton(this))
     , m_axisRange(new QPushButton(this))
-    , m_gridLabel(new QLabel(this))
-    , m_grid(new QComboBox(this))
     , m_errorMessage(new QLabel(m_functions))
     , m_intersectionMessage(new QLabel(m_functions))
 {
@@ -1030,14 +1030,12 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     viewTools->addWidget(m_reset);
     viewTools->addWidget(m_equalAxes);
     auto* axisTools = new QHBoxLayout;
-    // Keep the inspection tools and grid usable in a narrow dock.
+    // Keep the inspection tools usable in a narrow dock.
     axisTools->setSpacing(3);
     axisTools->addWidget(m_trace);
     axisTools->addWidget(m_intersectionButton);
     axisTools->addWidget(m_axisRange);
     axisTools->addStretch();
-    axisTools->addWidget(m_gridLabel);
-    axisTools->addWidget(m_grid);
     auto* tools = new QFormLayout;
     tools->setContentsMargins(0, 0, 0, 0);
     tools->setLabelAlignment(Qt::AlignLeading | Qt::AlignVCenter);
@@ -1069,21 +1067,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_intersectionButton->setToolTip(tr("Show intersections between visible curves."));
     m_intersectionButton->setObjectName(QStringLiteral("plotIntersections"));
     m_intersectionButton->setCheckable(true);
-    m_axisRange->setText(tr("Axes…"));
+    m_axisRange->setText(tr("Axes && Grid…"));
     m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
-
-    m_gridLabel->setText(tr("Grid"));
-    m_gridLabel->setBuddy(m_grid);
-    m_grid->setObjectName(QStringLiteral("plotGrid"));
-    m_grid->addItem(tr("None"), int(Settings::PlotsGridNone));
-    m_grid->addItem(tr("Cartesian"), int(Settings::PlotsGridCartesian));
-    m_grid->addItem(tr("Polar"), int(Settings::PlotsGridPolar));
-    m_grid->setCurrentIndex(m_grid->findData(int(Settings::PlotsGridNone)));
-    connect(m_grid, &QComboBox::currentIndexChanged, this, [this]() {
-        m_canvas->setGrid(static_cast<Settings::PlotsGrid>(m_grid->currentData().toInt()));
-        updateGridNote();
-        emit viewChanged();
-    });
     connect(m_add, &QPushButton::clicked, this, [this]() { addExpression(true); });
     connect(m_fitCurves, &QPushButton::clicked, this, &PlotsWidget::startFit);
     connect(qApp, &QApplication::focusChanged, this,
@@ -1102,7 +1087,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
             invalidateFit();
         m_canvas->setEqualAxes(enabled);
     });
-    connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxisRangeDialog);
+    connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxesDialog);
     connect(m_trace, &QPushButton::toggled, this, [this](bool enabled) {
         m_canvas->setTracing(enabled);
         if (!enabled)
@@ -1135,7 +1120,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
             invalidateFit();
         if (scalesChanged) {
             clearCurves();
-            updateGridNote();
+            updateErrorMessage();
         }
         // Most samples of a new view are cached, so curves can follow a drag.
         // The Y range decides where the curves need more samples.
@@ -1158,7 +1143,6 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     setTabOrder(m_equalAxes, m_trace);
     setTabOrder(m_trace, m_intersectionButton);
     setTabOrder(m_intersectionButton, m_axisRange);
-    setTabOrder(m_axisRange, m_grid);
 }
 
 PlotsWidget::~PlotsWidget()
@@ -1200,7 +1184,7 @@ QJsonArray PlotsWidget::expressions() const
 QJsonObject PlotsWidget::viewState() const
 {
     QJsonObject view = m_canvas->viewState();
-    const QString& grid = gridName(static_cast<Settings::PlotsGrid>(m_grid->currentData().toInt()));
+    const QString& grid = gridName(m_canvas->grid());
     if (!grid.isEmpty())
         view.insert(QStringLiteral("grid"), grid);
     const QJsonObject polarGrid = m_canvas->polarGridSettings().toJson();
@@ -1229,12 +1213,7 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
         m_equalAxes->setChecked(equalAxes);
         m_equalAxes->setEnabled(m_canvas->scales().canHaveEqualAxes());
     }
-    const Settings::PlotsGrid grid = gridNamed(view.value(QStringLiteral("grid")).toString());
-    {
-        const QSignalBlocker noSaveOfGrid(m_grid);
-        m_grid->setCurrentIndex(m_grid->findData(int(grid)));
-    }
-    m_canvas->setGrid(grid);
+    m_canvas->setGrid(gridNamed(view.value(QStringLiteral("grid")).toString()));
     m_canvas->setPolarGridSettings(
         PlotPolarGridSettings::fromJson(view.value(QStringLiteral("polarGrid")).toObject()));
     QList<Row> previousRows;
@@ -1264,7 +1243,7 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     if (m_expressions.isEmpty())
         addExpression(false);
     updateCurves();
-    updateGridNote();
+    updateErrorMessage();
     scheduleSampling();
     m_intersectionButton->setChecked(view.value(QStringLiteral("intersections")).toBool(false));
 }
@@ -1909,12 +1888,8 @@ void PlotsWidget::changeEvent(QEvent* event)
         m_intersectionButton->setText(tr("Intersections"));
         m_intersectionButton->setToolTip(tr("Show intersections between visible curves."));
         updateIntersectionMessage();
-        m_axisRange->setText(tr("Axes…"));
-        m_gridLabel->setText(tr("Grid"));
-        m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridNone)), tr("None"));
-        m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridCartesian)), tr("Cartesian"));
-        m_grid->setItemText(m_grid->findData(int(Settings::PlotsGridPolar)), tr("Polar"));
-        updateGridNote();
+        m_axisRange->setText(tr("Axes && Grid…"));
+        updateErrorMessage();
         // Cached evaluator errors are in the previous language.
         clearSampleCaches();
         scheduleSampling();
@@ -1939,10 +1914,10 @@ bool PlotsWidget::eventFilter(QObject* watched, QEvent* event)
     return QWidget::eventFilter(watched, event);
 }
 
-void PlotsWidget::showAxisRangeDialog()
+void PlotsWidget::showAxesDialog()
 {
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Axes"));
+    dialog.setWindowTitle(tr("Axes & Grid"));
     dialog.setPalette(palette());
     auto* layout = new QGridLayout(&dialog);
     layout->addWidget(new QLabel(tr("Scale"), &dialog), 0, 1);
@@ -1953,6 +1928,11 @@ void PlotsWidget::showAxisRangeDialog()
 
     const PlotRange current = m_canvas->range();
     const PlotScales currentScales = m_canvas->scales();
+    const PlotCanvas::AxesState axesBefore = m_canvas->axesState();
+    const Settings::PlotsGrid gridBefore = m_canvas->grid();
+    const PlotPolarGridSettings polarGridBefore = m_canvas->polarGridSettings();
+    const bool fittedBefore = m_viewFitted;
+    const bool fitUncertainBefore = m_fitUncertain;
     const QLocale locale = plotLocale();
     const auto addScale = [&](const QString& name, const QString& objectName, PlotScale scale, int row) {
         auto* field = new QComboBox(&dialog);
@@ -1996,44 +1976,147 @@ void PlotsWidget::showAxisRangeDialog()
     error->setObjectName(QStringLiteral("plotRangeError"));
     error->setWordWrap(true);
     error->hide();
+    auto* grid = new QComboBox(&dialog);
+    grid->setObjectName(QStringLiteral("plotGrid"));
+    grid->addItem(tr("None"), int(Settings::PlotsGridNone));
+    grid->addItem(tr("Cartesian"), int(Settings::PlotsGridCartesian));
+    grid->addItem(tr("Polar"), int(Settings::PlotsGridPolar));
+    grid->setCurrentIndex(grid->findData(int(gridBefore)));
+    auto* gridLabel = new QLabel(tr("Grid"), &dialog);
+    gridLabel->setBuddy(grid);
+    layout->addWidget(gridLabel, 3, 0);
+    layout->addWidget(grid, 3, 1);
     auto* polarGrid = new PlotPolarGridFields(
-        m_canvas->polarGridSettings(), m_evaluationState ? m_evaluationState->context.angle : char(AngleMode::Default),
+        polarGridBefore, m_evaluationState ? m_evaluationState->context.angle : char(AngleMode::Default),
         [this](const QString& text) { return calculate(text); },
         [](QWidget* parent) { return new PlotExpressionEdit(parent); }, &dialog);
-    layout->addWidget(polarGrid, 3, 0, 1, 4);
-    layout->addWidget(error, 4, 0, 1, 4);
+    layout->addWidget(polarGrid, 4, 0, 1, 4);
+    layout->addWidget(error, 5, 0, 1, 4);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel
                                              | QDialogButtonBox::RestoreDefaults, &dialog);
-    layout->addWidget(buttons, 5, 0, 1, 4);
+    layout->addWidget(buttons, 6, 0, 1, 4);
 
     const auto scaleOf = [](const QComboBox* field) { return static_cast<PlotScale>(field->currentData().toInt()); };
+    struct Axis {
+        QComboBox* scaleField;
+        PlotBoundSpinBox* low;
+        PlotBoundSpinBox* high;
+        // The axis as the dialog found it.
+        const PlotScale scaleBefore;
+        const PlotAxis::Bounds boundsBefore;
+        // What the fields ask for, or asked for before bounds that do not
+        // suit the scale.
+        PlotScale scale;
+        PlotAxis::Bounds bounds;
+        // Equal scaling can change the bounds shown until someone edits them.
+        bool edited = false;
+
+        PlotAxis::Bounds typed() const
+        {
+            const double invalid = std::numeric_limits<double>::quiet_NaN();
+            return {low->boundValue().value_or(invalid), high->boundValue().value_or(invalid)};
+        }
+    };
+    Axis x{xScale, xMin, xMax, currentScales.x, {current.xMin, current.xMax}, currentScales.x,
+           {current.xMin, current.xMax}};
+    Axis y{yScale, yMin, yMax, currentScales.y, {current.yMin, current.yMax}, currentScales.y,
+           {current.yMin, current.yMax}};
+    bool showingBounds = false;
+    const auto showBounds = [&](const Axis& axis, const PlotAxis::Bounds& bounds) {
+        const QScopedValueRollback showing(showingBounds, true);
+        setBounds(axis.low, axis.high, axis.scale, bounds.minimum, bounds.maximum);
+    };
+    const auto updateGridToolTip = [&]() {
+        const QString note = gridNote();
+        grid->setToolTip(note);
+        grid->setAccessibleDescription(note);
+    };
+    bool axesApplied = false;
+    const auto applyAxes = [&]() {
+        error->hide();
+        axesApplied = true;
+        for (Axis* axis : {&x, &y}) {
+            if (!axis->edited)
+                continue;
+            const PlotAxis::Bounds typed = axis->typed();
+            if (PlotAxis::checkBounds(axis->scale, typed.minimum, typed.maximum) == PlotAxis::BoundsError::None)
+                axis->bounds = typed;
+        }
+        // Always from the view before, so that the order of the changes does
+        // not matter.
+        m_canvas->setAxes({x.scale, y.scale}, {x.bounds.minimum, x.bounds.maximum, y.bounds.minimum, y.bounds.maximum},
+                          axesBefore);
+        const PlotRange shown = m_canvas->range();
+        if (const PlotAxis::Bounds bounds{shown.xMin, shown.xMax}; !x.edited && !(x.typed() == bounds))
+            showBounds(x, bounds);
+        if (const PlotAxis::Bounds bounds{shown.yMin, shown.yMax}; !y.edited && !(y.typed() == bounds))
+            showBounds(y, bounds);
+        updateGridToolTip();
+    };
+    const auto setGrids = [&](Settings::PlotsGrid choice, const PlotPolarGridSettings& settings) {
+        if (m_canvas->grid() == choice && m_canvas->polarGridSettings() == settings)
+            return;
+        m_canvas->setGrid(choice);
+        m_canvas->setPolarGridSettings(settings);
+        updateErrorMessage();
+        emit viewChanged();
+    };
+    const auto applyGrid = [&]() {
+        error->hide();
+        setGrids(static_cast<Settings::PlotsGrid>(grid->currentData().toInt()), polarGrid->settings());
+        updateGridToolTip();
+    };
     // A new scale keeps the bounds that suit it. Back at the scale of the
     // view, the axis shows the bounds of the view again.
-    const auto changeScale = [&](QComboBox* field, PlotBoundSpinBox* low, PlotBoundSpinBox* high,
-                                 PlotScale viewScale, double viewMinimum, double viewMaximum) {
-        const PlotScale scale = scaleOf(field);
-        const PlotAxis::Bounds bounds = scale == viewScale ? PlotAxis::Bounds{viewMinimum, viewMaximum}
-            : PlotAxis::boundsFor(scale, low->boundValue().value_or(low->value()),
-                                 high->boundValue().value_or(high->value()));
-        setBounds(low, high, scale, bounds.minimum, bounds.maximum);
-        error->hide();
+    const auto changeScale = [&](Axis& axis) {
+        axis.scale = scaleOf(axis.scaleField);
+        if (axis.scale == axis.scaleBefore) {
+            axis.edited = false;
+            axis.bounds = axis.boundsBefore;
+        } else {
+            axis.bounds = axis.edited
+                ? PlotAxis::boundsFor(axis.scale, axis.low->boundValue().value_or(axis.low->value()),
+                                      axis.high->boundValue().value_or(axis.high->value()))
+                : PlotAxis::boundsFor(axis.scale, axis.boundsBefore.minimum, axis.boundsBefore.maximum);
+        }
+        showBounds(axis, axis.bounds);
+        applyAxes();
     };
-    connect(xScale, &QComboBox::currentIndexChanged, &dialog, [&]() {
-        changeScale(xScale, xMin, xMax, currentScales.x, current.xMin, current.xMax);
-    });
-    connect(yScale, &QComboBox::currentIndexChanged, &dialog, [&]() {
-        changeScale(yScale, yMin, yMax, currentScales.y, current.yMin, current.yMax);
-    });
+    updateGridToolTip();
+    for (Axis* axis : {&x, &y}) {
+        connect(axis->scaleField, &QComboBox::currentIndexChanged, &dialog, [&, axis]() { changeScale(*axis); });
+        for (PlotBoundSpinBox* field : {axis->low, axis->high}) {
+            const auto applyBound = [&, axis]() {
+                if (showingBounds)
+                    return;
+                axis->edited = true;
+                applyAxes();
+            };
+            // The value follows only after typing, and the text alone does
+            // not tell of values set otherwise.
+            connect(field->lineEdit(), &QLineEdit::textChanged, &dialog, applyBound);
+            connect(field, &QDoubleSpinBox::valueChanged, &dialog, applyBound);
+        }
+    }
+    connect(grid, &QComboBox::currentIndexChanged, &dialog, applyGrid);
+    connect(polarGrid, &PlotPolarGridFields::settingsEdited, &dialog, applyGrid);
     connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, &dialog, [&]() {
         const PlotRange defaults = PlotAxis::defaultRange({});
-        for (QComboBox* field : {xScale, yScale}) {
-            const QSignalBlocker noBoundsFromScale(field);
-            field->setCurrentIndex(field->findData(int(PlotScale::Linear)));
+        for (Axis* axis : {&x, &y}) {
+            const QSignalBlocker noBoundsFromScale(axis->scaleField);
+            axis->scaleField->setCurrentIndex(axis->scaleField->findData(int(PlotScale::Linear)));
+            axis->scale = PlotScale::Linear;
+            axis->edited = true;
         }
-        setBounds(xMin, xMax, PlotScale::Linear, defaults.xMin, defaults.xMax);
-        setBounds(yMin, yMax, PlotScale::Linear, defaults.yMin, defaults.yMax);
+        showBounds(x, {defaults.xMin, defaults.xMax});
+        showBounds(y, {defaults.yMin, defaults.yMax});
+        {
+            const QSignalBlocker noGridYet(grid);
+            grid->setCurrentIndex(grid->findData(int(Settings::PlotsGridNone)));
+        }
         polarGrid->setSettings({});
-        error->hide();
+        applyAxes();
+        applyGrid();
     });
 
     // Why the bounds of an axis do not suit its scale.
@@ -2071,46 +2154,40 @@ void PlotsWidget::showAxisRangeDialog()
         }
         return QString();
     };
-    PlotScales scales;
-    PlotRange range;
-    PlotPolarGridSettings polarGridSettings;
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
-        const auto readAxis = [&](const QString& axis, QComboBox* scaleField, PlotBoundSpinBox* low,
-                                  PlotBoundSpinBox* high, PlotScale& scale, double& min, double& max) {
-            scale = scaleOf(scaleField);
-            const double invalid = std::numeric_limits<double>::quiet_NaN();
-            min = low->boundValue().value_or(invalid);
-            max = high->boundValue().value_or(invalid);
-            const PlotAxis::BoundsError reason = PlotAxis::checkBounds(scale, min, max);
+        const auto checkAxis = [&](const QString& name, const Axis& axis) {
+            const PlotAxis::Bounds typed = axis.typed();
+            const PlotAxis::BoundsError reason = PlotAxis::checkBounds(axis.scale, typed.minimum, typed.maximum);
             if (reason == PlotAxis::BoundsError::None)
                 return true;
-            error->setText(boundsError(axis, scale, reason));
+            // Leaving a field can change its text, which hides the error.
+            (std::isfinite(typed.minimum) && !std::isfinite(typed.maximum) ? axis.high : axis.low)->setFocus();
+            error->setText(boundsError(name, axis.scale, reason));
             error->show();
-            (std::isfinite(min) && !std::isfinite(max) ? high : low)->setFocus();
             return false;
         };
-        if (readAxis(QStringLiteral("X"), xScale, xMin, xMax, scales.x, range.xMin, range.xMax)
-            && readAxis(QStringLiteral("Y"), yScale, yMin, yMax, scales.y, range.yMin, range.yMax)) {
-            QString message;
-            if (const std::optional<PlotPolarGridSettings> settings = polarGrid->settings(message)) {
-                polarGridSettings = *settings;
-                dialog.accept();
-            } else {
-                error->setText(message);
-                error->show();
-            }
+        if (!checkAxis(QStringLiteral("X"), x) || !checkAxis(QStringLiteral("Y"), y))
+            return;
+        QString message;
+        if (polarGrid->validate(message)) {
+            dialog.accept();
+        } else {
+            error->setText(message);
+            error->show();
         }
     });
     xMin->setFocus();
     xMin->selectAll();
-    if (dialog.exec() != QDialog::Accepted)
+    if (dialog.exec() == QDialog::Accepted)
         return;
-    m_canvas->setAxes(scales, range);
-    if (m_canvas->polarGridSettings() != polarGridSettings) {
-        m_canvas->setPolarGridSettings(polarGridSettings);
-        emit viewChanged();
+    if (axesApplied) {
+        m_canvas->restoreAxes(axesBefore);
+        m_viewFitted = fittedBefore;
+        m_fitUncertain = fitUncertainBefore;
+        updateErrorMessage();
     }
+    setGrids(gridBefore, polarGridBefore);
 }
 
 PlotPolarGridFields::Calculation PlotsWidget::calculate(const QString& text) const
@@ -3561,14 +3638,6 @@ void PlotsWidget::updateErrorMessage()
 QString PlotsWidget::gridNote() const
 {
     return m_canvas->polarGridSuspended() ? tr("Polar grid requires linear axes.") : QString();
-}
-
-void PlotsWidget::updateGridNote()
-{
-    const QString note = gridNote();
-    m_grid->setToolTip(note);
-    m_grid->setAccessibleDescription(note);
-    updateErrorMessage();
 }
 
 void PlotsWidget::updateCurves()

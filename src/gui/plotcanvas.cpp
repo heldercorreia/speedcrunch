@@ -718,13 +718,18 @@ void PlotCanvas::setRange(const PlotRange& range)
 
 bool PlotCanvas::setAxes(const PlotScales& scales, const PlotRange& range)
 {
+    return setAxes(scales, range, axesState());
+}
+
+bool PlotCanvas::setAxes(const PlotScales& scales, const PlotRange& range, const AxesState& from)
+{
     if (!validRange(scales, range))
         return false;
     PlotRange view = PlotAxis::forward(scales, range);
-    const PlotRange current = this->range();
+    const PlotRange current = PlotAxis::inverse(from.scales, from.view);
     // Bounds that the view shows already keep their transformed values, so
-    // that taking them back, as from the Axes dialog, moves nothing. Others
-    // come within the limits, which bounds typed in reach only up to
+    // that taking them back, as from the Axes & Grid dialog, moves nothing.
+    // Others come within the limits, which bounds typed in reach only up to
     // rounding.
     const auto keep = [](bool sameScale, double typed, double shown, double transformed, double& bound) {
         if (!sameScale || typed != shown)
@@ -732,18 +737,22 @@ bool PlotCanvas::setAxes(const PlotScales& scales, const PlotRange& range)
         bound = transformed;
         return true;
     };
-    const bool sameX = scales.x == m_scales.x;
-    const bool keptXMin = keep(sameX, range.xMin, current.xMin, m_view.xMin, view.xMin);
-    const bool keptXMax = keep(sameX, range.xMax, current.xMax, m_view.xMax, view.xMax);
+    const bool sameX = scales.x == from.scales.x;
+    const bool keptXMin = keep(sameX, range.xMin, current.xMin, from.view.xMin, view.xMin);
+    const bool keptXMax = keep(sameX, range.xMax, current.xMax, from.view.xMax, view.xMax);
     if (!keptXMin || !keptXMax)
         PlotAxis::constrain(PlotAxis::limits(scales.x), view.xMin, view.xMax);
-    const bool sameY = scales.y == m_scales.y;
-    const bool keptYMin = keep(sameY, range.yMin, current.yMin, m_view.yMin, view.yMin);
-    const bool keptYMax = keep(sameY, range.yMax, current.yMax, m_view.yMax, view.yMax);
+    const bool sameY = scales.y == from.scales.y;
+    const bool keptYMin = keep(sameY, range.yMin, current.yMin, from.view.yMin, view.yMin);
+    const bool keptYMax = keep(sameY, range.yMax, current.yMax, from.view.yMax, view.yMax);
     if (!keptYMin || !keptYMax)
         PlotAxis::constrain(PlotAxis::limits(scales.y), view.yMin, view.yMax);
     const bool changedX = !keptXMin || !keptXMax;
     const bool changedY = !keptYMin || !keptYMax;
+    if (!changedX && !changedY) {
+        restoreAxes(from);
+        return true;
+    }
     std::optional<Qt::Orientation> fixedAxis;
     if (m_equalAxes && scales.canHaveEqualAxes()) {
         // A scale change can supply new bounds by itself. Only bounds that
@@ -759,6 +768,30 @@ bool PlotCanvas::setAxes(const PlotScales& scales, const PlotRange& range)
     }
     applyView(scales, view, fixedAxis);
     return true;
+}
+
+PlotCanvas::AxesState PlotCanvas::axesState() const
+{
+    AxesState state;
+    state.scales = m_scales;
+    state.view = m_view;
+    state.equalGraph = m_equalGraph;
+    state.resizeReference = m_resizeReference;
+    state.size = size();
+    return state;
+}
+
+void PlotCanvas::restoreAxes(const AxesState& state)
+{
+    if (!state.equalGraph || !isVisible()) {
+        applyView(state.scales, state.view);
+        return;
+    }
+    // Fitting equal axes into the same graph again could round their bounds.
+    m_resizeReference = state.resizeReference;
+    setViewport(state.scales, state.view, state.equalGraph, false);
+    if (state.size != size())
+        refreshGraphLayout();
 }
 
 void PlotCanvas::setScales(const PlotScales& scales)
@@ -869,7 +902,7 @@ void PlotCanvas::setViewport(const PlotScales& scales, const PlotRange& view, st
     if (boundsChanged)
         m_viewMoved.start();
     if (rememberScale) {
-        m_resizeReference = graph ? std::make_optional(ResizeReference{view, graph->width()}) : std::nullopt;
+        m_resizeReference = graph ? std::make_optional(AxesState::ResizeReference{view, graph->width()}) : std::nullopt;
     }
     if (equalAxesActive() != wasEqual)
         retranslate();
@@ -897,7 +930,7 @@ void PlotCanvas::refreshGraphLayout()
         updatePlot();
         emit graphSizeChanged();
     } else if (m_resizeReference) {
-        const ResizeReference reference = *m_resizeReference;
+        const AxesState::ResizeReference reference = *m_resizeReference;
         const auto& limits = PlotAxis::limits(m_scales.x);
         applyEqualView(m_scales, reference.view, [&](const QRectF& room) {
             return PlotAxis::resizeEqualViewport(limits, reference.view, room, reference.graphWidth);

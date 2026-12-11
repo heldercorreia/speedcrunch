@@ -25,7 +25,6 @@
 class Evaluator;
 class PlotFit;
 class QCheckBox;
-class QComboBox;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
@@ -182,7 +181,7 @@ private:
     static bool drawsSomething(const Row& row);
     void configureRow(Row& row);
     void fitExpressionList();
-    void showAxisRangeDialog();
+    void showAxesDialog();
     // Calculates a setting of the plots, which can use the same names as
     // their expressions.
     PlotPolarGridFields::Calculation calculate(const QString& text) const;
@@ -264,7 +263,6 @@ private:
     void updateErrorMessage();
     // Why the polar grid does not show, where it is chosen, or nothing.
     QString gridNote() const;
-    void updateGridNote();
     void selectCurve(QWidget* focus);
 
     void setIntersectionMode(bool enabled);
@@ -305,8 +303,6 @@ private:
     QPushButton* m_trace;
     QPushButton* m_intersectionButton;
     QPushButton* m_axisRange;
-    QLabel* m_gridLabel;
-    QComboBox* m_grid;
     QLabel* m_errorMessage;
     QLabel* m_intersectionMessage;
     QTimer m_intersectionTimer;
