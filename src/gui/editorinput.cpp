@@ -743,9 +743,12 @@ void Editor::keyPressEvent(QKeyEvent* event)
         || normalizedEventText == QLatin1String(".")
         || normalizedEventText == QLatin1String(",");
     if (isTypedRadixSeparator) {
+        const bool keypadDecimal = event->modifiers() == Qt::KeypadModifier;
         const QChar typed = normalizedTypedCharFromEvent(event, normalizedEventText);
-        const QString radix(typed == MathDsl::CommaSep || typed == MathDsl::DotSep
-                            ? typed : key == Qt::Key_Comma ? MathDsl::CommaSep : MathDsl::DotSep);
+        const QChar typedRadix = typed == MathDsl::CommaSep || typed == MathDsl::DotSep
+            ? typed : key == Qt::Key_Comma ? MathDsl::CommaSep : MathDsl::DotSep;
+        // The keypad decimal key follows the selected number format.
+        const QString radix(keypadDecimal ? QChar(Settings::instance()->decimalSeparator()) : typedRadix);
         if (!(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
             const QString left = text().left(textCursor().selectionStart());
             const Tokens tokens = evaluator()->scan(left);
@@ -800,7 +803,7 @@ void Editor::keyPressEvent(QKeyEvent* event)
                 return;
             }
         }
-        if (event->modifiers() == Qt::KeypadModifier) {
+        if (keypadDecimal) {
             insert(radix);
             event->accept();
             return;

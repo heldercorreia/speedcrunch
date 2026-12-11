@@ -134,6 +134,8 @@ private slots:
     void input_digit_grouping_follows_number_format();
     void number_separators_keep_value_when_typed_or_pasted();
     void input_preserves_typed_and_pasted_number_separators();
+    void keypad_decimal_uses_number_format_data();
+    void keypad_decimal_uses_number_format();
     void validated_number_format_examples_data();
     void validated_number_format_examples();
     void ambiguous_fractional_grouping_prefers_ungrouped_data();
@@ -1387,12 +1389,59 @@ void TestEditorUi::input_preserves_typed_and_pasted_number_separators()
                         QKeyEvent event(QEvent::KeyPress, Qt::Key_Period, Qt::KeypadModifier,
                                         QString(separator));
                         QApplication::sendEvent(&editor, &event);
-                        QCOMPARE(editor.text(), QStringLiteral("1") + separator);
+                        QCOMPARE(editor.text(), QStringLiteral("1") + QChar(settings->decimalSeparator()));
                     }
                 }
             }
         }
     }
+}
+
+void TestEditorUi::keypad_decimal_uses_number_format_data()
+{
+    QTest::addColumn<int>("style");
+    QTest::addColumn<QString>("keys");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("reported-calculation") << int(Settings::NumberFormatSIDot)
+        << QStringLiteral("110,86*(1-0,731)") << QStringLiteral("29.82134");
+    QTest::newRow("period-key-with-decimal-comma") << int(Settings::NumberFormatThreeDigitDotComma)
+        << QStringLiteral("1.234*2") << QStringLiteral("2.468");
+    QTest::newRow("leading-decimal-comma-key") << int(Settings::NumberFormatSIDot)
+        << QStringLiteral(",731") << QStringLiteral("0.731");
+    QTest::newRow("decimal-period-key-after-operator") << int(Settings::NumberFormatThreeDigitDotComma)
+        << QStringLiteral("1+.234") << QStringLiteral("1.234");
+}
+
+void TestEditorUi::keypad_decimal_uses_number_format()
+{
+    QFETCH(int, style);
+    QFETCH(QString, keys);
+    QFETCH(QString, expected);
+    Settings* settings = Settings::instance();
+    settings->numberFormatStyle = static_cast<Settings::NumberFormatStyle>(style);
+    settings->applyNumberFormatStyle();
+    settings->automaticInputAdjustments = true;
+
+    Session session;
+    Editor editor;
+    editor.setSession(&session);
+    editor.setAutoCompletionEnabled(false);
+    editor.setAutoCalcEnabled(false);
+    for (QChar ch : keys) {
+        if (ch == QLatin1Char(',') || ch == QLatin1Char('.')) {
+            const auto key = ch == QLatin1Char(',') ? Qt::Key_Comma : Qt::Key_Period;
+            QKeyEvent event(QEvent::KeyPress, key, Qt::KeypadModifier, QString(ch));
+            QApplication::sendEvent(&editor, &event);
+        } else {
+            QTest::keyClicks(&editor, QString(ch));
+        }
+    }
+
+    session.evaluator()->setExpression(editor.text());
+    const Quantity result = session.evaluator()->evalNoAssign();
+    QVERIFY2(session.evaluator()->error().isEmpty(), qPrintable(session.evaluator()->error()));
+    QCOMPARE(DMath::format(result, Quantity::Format::Fixed()), expected);
+    QVERIFY(editor.text().contains(QChar(settings->decimalSeparator())));
 }
 
 void TestEditorUi::validated_number_format_examples_data()
