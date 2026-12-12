@@ -107,6 +107,7 @@ Calculus
       ``arctan(x)`` or ``ln(x)^2``, when the rest of the integral is
       supported.
     - An exponential times a sine or cosine, as in ``exp(-x)*sin(2*x)``.
+
     A polynomial times the exponential of a quadratic, such as
     ``x^2*exp(-x^2)``, gives the error function :func:`erf` if the
     quadratic opens downwards, or :func:`erfi` if it opens upwards.

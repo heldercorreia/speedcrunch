@@ -562,7 +562,7 @@ long to sample, Plots shows a message below the expression rows.
 .. _plot-tracing:
 
 Trace a Curve
-~~~~~~~~~~~~~
++++++++++++++
 
 Turn on :guilabel:`Trace`, then move the pointer near a curve. A ring shows
 where you can click to select it. Move the pointer along the curve to read
@@ -602,7 +602,7 @@ the parts of the curve that Plots was able to sample. It stops at gaps,
 open endpoints, and parts where it cannot find a valid mathematical point.
 
 Find Intersections
-~~~~~~~~~~~~~~~~~~
+++++++++++++++++++
 
 Turn on :guilabel:`Intersections` to mark where enabled curves meet in
 the visible chart. You can use Cartesian functions, equations, inequality
@@ -648,7 +648,7 @@ the marker. A limit message means that some intersections may be missing.
 .. _plot-parametric-curves:
 
 Parametric Curves
-~~~~~~~~~~~~~~~~~
++++++++++++++++++
 
 A parametric curve gives both coordinates of its points as expressions in
 the parameter ``t``. Write the two coordinates in parentheses, ``x`` first,
@@ -743,7 +743,7 @@ axis, with no line across the points that it cannot show.
 .. _plot-polar-curves:
 
 Polar Curves
-~~~~~~~~~~~~
+++++++++++++
 
 A polar curve gives the distance ``r`` of its points from the origin as an
 expression in the angle ``θ``. Write ``r =`` and the expression, and add the
@@ -826,7 +826,7 @@ on that axis. The scale applies to ``x`` and ``y``, never to ``r`` or ``θ``.
 .. _plot-polar-inequalities:
 
 Polar Inequalities
-~~~~~~~~~~~~~~~~~~
+++++++++++++++++++
 
 Enter an inequality with ``r``, ``θ``, or ``theta`` in a Plots expression
 row to shade a region. The examples below use radians.
@@ -899,7 +899,7 @@ setting up an integral. The shaded plot gives no area or integral value.
 .. _plot-polar-grid:
 
 Polar Grid
-~~~~~~~~~~
+++++++++++
 
 Click :guilabel:`Axes & grid...` and choose :guilabel:`Polar` in
 :guilabel:`Type` to draw circles around the origin of the plot, at whole
@@ -975,7 +975,7 @@ grid and says why, and the polar grid returns when both axes are linear again.
 .. _plot-fit-curves:
 
 Fit Curves
-~~~~~~~~~~
+++++++++++
 
 :guilabel:`Fit curves` finds a view based on the enabled expressions.
 :guilabel:`Reset view` starts from the default ranges. Both keep the
@@ -1013,7 +1013,7 @@ in progress.
 .. _plot-log-axes:
 
 Logarithmic Axes
-~~~~~~~~~~~~~~~~
+++++++++++++++++
 
 Each axis has its own scale, so a chart can be linear on both axes, have a
 logarithmic Y axis (semi-log Y), a logarithmic X axis (semi-log X), or be
