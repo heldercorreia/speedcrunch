@@ -127,9 +127,11 @@ private slots:
     void shiftBitsLeft();
     void shiftBitsRight();
     void resetBits();
+    void handleDockVisibilityChanged(bool visible);
 
 private:
     bool hasSetBits() const;
+    bool isBehindDockTab() const;
     void applyButtonSummaryPopupTheme();
     QString buttonSummaryText(const QObject* watched) const;
     void ensureButtonSummaryPopup();

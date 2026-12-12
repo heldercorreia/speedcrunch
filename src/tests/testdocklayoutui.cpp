@@ -184,6 +184,8 @@ private slots:
     void dock_sizes_survive_relaunch();
     void bitfield_height_survives_relaunch_data();
     void bitfield_height_survives_relaunch();
+    void expression_preview_height_survives_relaunch_data();
+    void expression_preview_height_survives_relaunch();
     void fullscreen_dock_widths_survive_relaunch_data();
     void fullscreen_dock_widths_survive_relaunch();
     void dock_list_selected_row_keeps_primary_fill_while_hovered();
@@ -1529,6 +1531,98 @@ void TestDockLayoutUi::bitfield_height_survives_relaunch()
     QCOMPARE(restored.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
     QTest::qWait(100);
     QCOMPARE(dock->height(), savedHeight);
+}
+
+void TestDockLayoutUi::expression_preview_height_survives_relaunch_data()
+{
+    QTest::addColumn<bool>("withBitfield");
+    QTest::addColumn<bool>("workspaceLayout");
+    QTest::newRow("alone-workspace") << false << true;
+    QTest::newRow("alone-settings") << false << false;
+    QTest::newRow("with-bitfield-workspace") << true << true;
+    QTest::newRow("with-bitfield-settings") << true << false;
+}
+
+void TestDockLayoutUi::expression_preview_height_survives_relaunch()
+{
+    QFETCH(bool, withBitfield);
+    QFETCH(bool, workspaceLayout);
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    guard.settings->windowPositionSave = true;
+    guard.settings->keypadMode = Settings::KeypadModeDisabled;
+    guard.settings->keypadVisible = false;
+    const QString dockName = QStringLiteral("ExpressionPreviewDock");
+    const QString bitfieldName = QStringLiteral("BitfieldDock");
+    int savedHeight = 0;
+    int bitfieldMinimumHeight = 0;
+    {
+        MainWindow window(false);
+        window.resize(740, 540);
+        window.showWhenReady();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        // The preview opens in a tab beside the bitfield and stays in front.
+        if (withBitfield)
+            window.m_controls->actions.viewBitfield->trigger();
+        window.m_controls->actions.viewExpressionPreview->trigger();
+        auto* dock = window.findChild<QDockWidget*>(dockName);
+        QVERIFY(dock);
+        QTRY_VERIFY(dock->isVisible());
+        QTest::qWait(100);
+        // With a tab bar, the group's height includes it.
+        window.resizeDocks({dock}, {260}, Qt::Vertical);
+        QTRY_VERIFY(dock->height() > 220);
+        if (withBitfield) {
+            auto* bitfield = window.findChild<QDockWidget*>(bitfieldName);
+            QVERIFY(bitfield);
+            QCOMPARE(window.tabifiedDockWidgets(dock), QList<QDockWidget*>({bitfield}));
+            bitfieldMinimumHeight = bitfield->minimumSizeHint().height();
+        }
+
+        // Drag the separator down as far as the docks let it go.
+        const int separatorTop = window.centralWidget()->geometry().bottom() + 1;
+        const QPoint start(dock->geometry().center().x(), (separatorTop + dock->y() - 1) / 2);
+        const QPoint end = start + QPoint(0, dock->height());
+        QWindow* handle = window.windowHandle();
+        QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(handle, start + QPoint(0, 10));
+        QTest::mouseMove(handle, end);
+        const bool resized = QTest::qWaitFor([&]() { return dock->height() < 200; });
+        QTest::mouseRelease(handle, Qt::LeftButton, Qt::NoModifier, end);
+        QVERIFY(resized);
+        QTest::qWait(100);
+        savedHeight = dock->height();
+        window.persistSessionAndSettingsForShutdown();
+    }
+
+    guard.settings->load();
+    if (!workspaceLayout)
+        guard.settings->sessionLayoutJson.clear();
+    MainWindow restored;
+    // Let the layout restore run while hidden, as it can during session I/O.
+    QTest::qWait(100);
+    restored.showWhenReady();
+    QTRY_VERIFY(restored.isVisible());
+    QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    auto* dock = restored.findChild<QDockWidget*>(dockName);
+    QVERIFY(dock);
+    QTRY_VERIFY(dock->isVisible());
+    QCOMPARE(restored.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
+    QTest::qWait(100);
+    // The bitfield behind the preview's tab must not make the group taller.
+    QCOMPARE(dock->height(), savedHeight);
+    if (!withBitfield)
+        return;
+
+    // Its bits get a layout for the real width once its tab is shown.
+    auto* bitfield = restored.findChild<QDockWidget*>(bitfieldName);
+    QVERIFY(bitfield);
+    QCOMPARE(restored.tabifiedDockWidgets(dock), QList<QDockWidget*>({bitfield}));
+    bitfield->raise();
+    QTRY_VERIFY(bitfield->geometry().right() >= 0 && bitfield->geometry().bottom() >= 0);
+    QTRY_COMPARE(bitfield->minimumSizeHint().height(), bitfieldMinimumHeight);
+    QCOMPARE(bitfield->width(), restored.width());
+    QCOMPARE(bitfield->height(), savedHeight);
 }
 
 void TestDockLayoutUi::fullscreen_dock_widths_survive_relaunch_data()

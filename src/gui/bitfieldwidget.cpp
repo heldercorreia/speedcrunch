@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QDockWidget>
 #include <QEnterEvent>
 #include <QFrame>
 #include <QGridLayout>
@@ -672,7 +673,33 @@ void BitFieldWidget::wheelEvent(QWheelEvent* we)
 
 void BitFieldWidget::resizeEvent(QResizeEvent*)
 {
+    // Behind another tab, the dock does not have the size of its tab group.
+    // A layout for that size can need a larger minimum height, and Qt would
+    // then make the whole group taller, as when it restores a saved layout.
+    // So lay out the bits once the dock is shown.
+    if (isBehindDockTab()) {
+        connect(qobject_cast<QDockWidget*>(parentWidget()), &QDockWidget::visibilityChanged,
+                this, &BitFieldWidget::handleDockVisibilityChanged, Qt::UniqueConnection);
+        return;
+    }
     updateFieldLayout(false);
+}
+
+void BitFieldWidget::handleDockVisibilityChanged(bool visible)
+{
+    // Showing a tab can move the dock without resizing it.
+    if (visible && !isBehindDockTab())
+        updateFieldLayout(false);
+}
+
+bool BitFieldWidget::isBehindDockTab() const
+{
+    // Qt moves the docks behind the shown tab above and left of the window.
+    const auto* dock = qobject_cast<const QDockWidget*>(parentWidget());
+    if (dock == nullptr || dock->isFloating())
+        return false;
+    const QRect geometry = dock->geometry();
+    return geometry.right() < 0 || geometry.bottom() < 0;
 }
 
 bool BitFieldWidget::eventFilter(QObject* watched, QEvent* event)
