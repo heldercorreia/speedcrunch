@@ -1,0 +1,215 @@
+// SPDX-FileCopyrightText: 2026 SpeedCrunch developers
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "gui/plottoolbar.h"
+
+#include "gui/oklchutils.h"
+#include "gui/plotcanvas.h"
+
+#include <QEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+#include <utility>
+
+namespace {
+
+constexpr int canvasInset = 7;
+constexpr int toolbarPadding = 5;
+constexpr int buttonWidth = 34;
+constexpr int buttonHeight = 29;
+constexpr int minimumButtonHeight = 24;
+constexpr int maximumIconExtent = 21;
+
+QColor withOpacity(QColor color, qreal opacity)
+{
+    color.setAlphaF(opacity);
+    return color;
+}
+
+void drawToolIcon(QPainter& painter, PlotToolbar::Tool tool)
+{
+    // All icons use the same 24-by-24 coordinate space, centered at (0, 0).
+    switch (tool) {
+    case PlotToolbar::FitCurves:
+        for (int corner = 0; corner < 4; ++corner) {
+            painter.drawLine(QPointF(3, 3), QPointF(8, 8));
+            painter.drawPolyline(QPolygonF({{3.5, 8}, {8, 8}, {8, 3.5}}));
+            painter.rotate(90);
+        }
+        break;
+    case PlotToolbar::ResetView:
+        painter.drawPolyline(QPolygonF({{-10, -1}, {0, -9}, {10, -1}}));
+        painter.drawPolyline(QPolygonF({{-8, -2.5}, {-8, 8}, {-2.5, 8}, {-2.5, 2.5},
+                                       {2.5, 2.5}, {2.5, 8}, {8, 8}, {8, -2.5}}));
+        break;
+    case PlotToolbar::EqualAxes:
+        painter.drawPolyline(QPolygonF({{-9, -3}, {-6, -6}, {-6, 6}}));
+        painter.drawPoint(QPointF(0, -2.5));
+        painter.drawPoint(QPointF(0, 2.5));
+        painter.drawPolyline(QPolygonF({{3, -3}, {6, -6}, {6, 6}}));
+        break;
+    case PlotToolbar::Trace: {
+        QPainterPath curve(QPointF(-9.5, 6));
+        curve.cubicTo(-6, 6, -7, -7, -3.5, -7);
+        curve.cubicTo(0.5, -7, -0.5, 7, 3.5, 7);
+        curve.cubicTo(7, 7, 6, -4.5, 9.5, -5.5);
+        painter.drawPath(curve);
+        painter.drawPolyline(QPolygonF({{5.5, -4}, {9.5, -5.5}, {10.5, -1.5}}));
+        break;
+    }
+    case PlotToolbar::Intersections:
+        for (qreal x : {-4.0, 4.0})
+            painter.drawEllipse(QPointF(x, 0), 6.5, 6.5);
+        break;
+    case PlotToolbar::AxesAndGrid:
+        painter.drawRoundedRect(QRectF(-8, -8, 16, 16), 1.8, 1.8);
+        for (qreal offset : {-2.67, 2.67}) {
+            painter.drawLine(QPointF(offset, -8), QPointF(offset, 8));
+            painter.drawLine(QPointF(-8, offset), QPointF(8, offset));
+        }
+        break;
+    }
+}
+
+class PlotToolButton : public QPushButton {
+public:
+    PlotToolButton(PlotToolbar::Tool tool, QWidget* parent)
+        : QPushButton(parent), m_tool(tool)
+    {
+        setFocusPolicy(Qt::StrongFocus);
+        setAttribute(Qt::WA_Hover);
+        setAttribute(Qt::WA_LayoutUsesWidgetRect);
+        setFixedWidth(buttonWidth);
+        setMinimumHeight(minimumButtonHeight);
+        setMaximumHeight(buttonHeight);
+    }
+
+    QSize sizeHint() const override { return {buttonWidth, buttonHeight}; }
+    QSize minimumSizeHint() const override { return {buttonWidth, minimumButtonHeight}; }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        const QPalette& colors = palette();
+        const QColor foreground = colors.color(QPalette::WindowText);
+        const QColor accent = colors.color(QPalette::Highlight);
+        const bool selected = isEnabled() && isChecked();
+        QColor ink = selected
+            ? legibleForegroundForBackground(accent, colors.color(QPalette::HighlightedText), 4.5)
+            : foreground;
+        if (!isEnabled())
+            ink = withOpacity(foreground, 0.38);
+
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF face = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        constexpr qreal radius = 8;
+        QPainterPath button;
+        button.addRoundedRect(face, radius, radius);
+        if (isChecked()) {
+            painter.fillPath(button, selected ? accent : withOpacity(foreground, 0.10));
+            painter.strokePath(button, QPen(withOpacity(ink, 0.35)));
+        }
+        if (isEnabled() && (isDown() || underMouse()))
+            painter.fillPath(button, withOpacity(ink, isDown() ? 0.20 : 0.10));
+        if (hasFocus()) {
+            const QColor ring = selected ? ink
+                : legibleForegroundForBackground(colors.color(QPalette::Window), accent, 3.0);
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(ring, 1, Qt::DashLine));
+            painter.drawRoundedRect(face.adjusted(2, 2, -2, -2), radius - 2, radius - 2);
+        }
+
+        const qreal scale = qMin(maximumIconExtent, height() - 6) / 24.0;
+        painter.translate(QRectF(rect()).center());
+        painter.scale(scale, scale);
+        painter.setPen(QPen(ink, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        drawToolIcon(painter, m_tool);
+    }
+
+private:
+    PlotToolbar::Tool m_tool;
+};
+
+} // namespace
+
+PlotToolbar::PlotToolbar(PlotCanvas* canvas)
+    : QWidget(canvas->parentWidget()), m_canvas(canvas)
+{
+    setObjectName(QStringLiteral("plotToolbar"));
+    setCursor(Qt::ArrowCursor);
+    setAttribute(Qt::WA_NoMousePropagation);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(toolbarPadding, toolbarPadding, toolbarPadding, toolbarPadding);
+    layout->setSpacing(2);
+    const std::pair<Tool, const char*> tools[] = {
+        {FitCurves, "plotFitCurves"},
+        {ResetView, "plotResetView"},
+        {EqualAxes, "plotEqualAxes"},
+        {Trace, "plotTrace"},
+        {Intersections, "plotIntersections"},
+        {AxesAndGrid, "plotAxisRange"}
+    };
+    for (const auto& [tool, name] : tools) {
+        auto* button = new PlotToolButton(tool, this);
+        button->setObjectName(QLatin1String(name));
+        m_buttons[tool] = button;
+        layout->addWidget(button);
+    }
+
+    canvas->setMinimumHeight(qMax(canvas->minimumHeight(), minimumSizeHint().height() + 2 * canvasInset));
+    canvas->installEventFilter(this);
+    connect(canvas, &PlotCanvas::viewChanged, this, &PlotToolbar::updatePosition);
+    connect(canvas, &PlotCanvas::graphSizeChanged, this, &PlotToolbar::updatePosition);
+}
+
+void PlotToolbar::updatePosition()
+{
+    const QRectF graph = m_canvas->graphRect();
+    const QRectF room = graph.isEmpty() ? QRectF(m_canvas->rect()) : graph;
+    const QSize preferred = sizeHint();
+    const int width = preferred.width();
+    const int height = qBound(minimumSizeHint().height(), qRound(room.height()) - 2 * canvasInset,
+                              preferred.height());
+    const int left = layoutDirection() == Qt::RightToLeft
+        ? qRound(room.left()) + canvasInset : qRound(room.right()) - canvasInset - width;
+    const int top = qRound(room.top()) + canvasInset;
+    // Keep every button reachable if there is less room inside the plot frame.
+    const int rightmost = qMax(canvasInset, m_canvas->width() - canvasInset - width);
+    const int lowest = qMax(canvasInset, m_canvas->height() - canvasInset - height);
+    const QRect rectOnCanvas(qBound(canvasInset, left, rightmost), qBound(canvasInset, top, lowest), width, height);
+    setGeometry(rectOnCanvas.translated(m_canvas->pos()));
+    m_canvas->setToolbarRect(rectOnCanvas);
+}
+
+void PlotToolbar::paintEvent(QPaintEvent*)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(palette().window());
+    painter.setPen(QPen(withOpacity(palette().windowText().color(), 0.30), 1.5));
+    painter.drawRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 13, 13);
+}
+
+void PlotToolbar::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    updatePosition();
+}
+
+void PlotToolbar::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::LayoutDirectionChange)
+        updatePosition();
+}
+
+bool PlotToolbar::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_canvas && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+        updatePosition();
+    return QWidget::eventFilter(watched, event);
+}

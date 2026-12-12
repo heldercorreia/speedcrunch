@@ -144,19 +144,23 @@ QRectF PlotCanvas::readoutRect(const QPointF& marker, const QString& lines, bool
     if (width > area.width() || height > area.height())
         return {};
 
+    const auto fits = [&](const QRectF& box) {
+        return area.contains(box) && !box.intersects(m_toolbarRect);
+    };
     const double top = qBound(area.top(), marker.y() - readoutGap - height, area.bottom() - height);
     for (double left : {marker.x() + readoutGap, marker.x() - readoutGap - width}) {
         const QRectF box(left, top, width, height);
-        if (area.contains(box))
+        if (fits(box))
             return box;
     }
     const double left = qBound(area.left(), marker.x() + readoutGap, area.right() - width);
     for (double y : {marker.y() - readoutGap - height, marker.y() + readoutGap}) {
         const QRectF box(left, y, width, height);
-        if (area.contains(box))
+        if (fits(box))
             return box;
     }
-    return allowOverlay ? QRectF(left, top, width, height) : QRectF();
+    const QRectF fallback(left, top, width, height);
+    return allowOverlay && fits(fallback) ? fallback : QRectF();
 }
 
 void PlotCanvas::paintTrace(QPainter& painter, const QRectF& graph) const

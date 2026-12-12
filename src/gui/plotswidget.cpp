@@ -16,6 +16,7 @@
 #include "gui/plotequation.h"
 #include "gui/plotfit.h"
 #include "gui/plotpolar.h"
+#include "gui/plottoolbar.h"
 #include "gui/plottransform.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
@@ -33,7 +34,6 @@
 #include <QDoubleValidator>
 #include <QElapsedTimer>
 #include <QEvent>
-#include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QIcon>
@@ -601,35 +601,6 @@ private:
     CurveContext m_curveContext;
 };
 
-class PlotIntersectionsButton : public QPushButton {
-public:
-    explicit PlotIntersectionsButton(QWidget* parent) : QPushButton(parent)
-    {
-        setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-    }
-
-    QSize minimumSizeHint() const override
-    {
-        QStyleOptionButton option;
-        initStyleOption(&option);
-        option.text = QString(UnicodeChars::Intersection);
-        const int border = style()->pixelMetric(QStyle::PM_ButtonMargin, &option, this)
-            + 2 * style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &option, this);
-        return {qMax(24, fontMetrics().horizontalAdvance(option.text) + border), sizeHint().height()};
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QStyleOptionButton option;
-        initStyleOption(&option);
-        if (width() < sizeHint().width())
-            option.text = QString(UnicodeChars::Intersection);
-        QStylePainter painter(this);
-        painter.drawControl(QStyle::CE_PushButton, option);
-    }
-};
-
 class PlotRowButton : public QToolButton {
 public:
     using QToolButton::QToolButton;
@@ -956,18 +927,19 @@ struct PlotsWidget::EvaluationState {
 PlotsWidget::PlotsWidget(QWidget* parent)
     : QWidget(parent)
     , m_canvas(new PlotCanvas(this))
+    , m_toolbar(new PlotToolbar(m_canvas))
     , m_functions(new QGroupBox(tr("Expressions"), this))
     , m_scroll(new QScrollArea(m_functions))
     , m_rows(new QWidget(m_scroll))
     , m_rowsLayout(new QVBoxLayout(m_rows))
     , m_dropIndicator(new PlotDropIndicator(m_rows))
     , m_add(new QPushButton(m_functions))
-    , m_fitCurves(new QPushButton(this))
-    , m_reset(new QPushButton(this))
-    , m_equalAxes(new QPushButton(this))
-    , m_trace(new QPushButton(this))
-    , m_intersectionButton(new PlotIntersectionsButton(this))
-    , m_axisRange(new QPushButton(this))
+    , m_fitCurves(m_toolbar->button(PlotToolbar::FitCurves))
+    , m_reset(m_toolbar->button(PlotToolbar::ResetView))
+    , m_equalAxes(m_toolbar->button(PlotToolbar::EqualAxes))
+    , m_trace(m_toolbar->button(PlotToolbar::Trace))
+    , m_intersectionButton(m_toolbar->button(PlotToolbar::Intersections))
+    , m_axisRange(m_toolbar->button(PlotToolbar::AxesAndGrid))
     , m_errorMessage(new QLabel(m_functions))
     , m_intersectionMessage(new QLabel(m_functions))
 {
@@ -1023,52 +995,15 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     messageArea->setFixedHeight(m_errorMessage->fontMetrics().lineSpacing());
     functionsLayout->addWidget(messageArea, 2, 0);
 
-    auto* viewActions = new QWidget(this);
-    auto* viewTools = new QHBoxLayout(viewActions);
-    viewTools->setContentsMargins(0, 0, 0, 0);
-    viewTools->addWidget(m_fitCurves);
-    viewTools->addWidget(m_reset);
-    viewTools->addWidget(m_equalAxes);
-    auto* axisTools = new QHBoxLayout;
-    // Keep the inspection tools usable in a narrow dock.
-    axisTools->setSpacing(3);
-    axisTools->addWidget(m_trace);
-    axisTools->addWidget(m_intersectionButton);
-    axisTools->addWidget(m_axisRange);
-    axisTools->addStretch();
-    auto* tools = new QFormLayout;
-    tools->setContentsMargins(0, 0, 0, 0);
-    tools->setLabelAlignment(Qt::AlignLeading | Qt::AlignVCenter);
-    tools->setFormAlignment(Qt::AlignLeading | Qt::AlignTop);
-    tools->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    tools->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    tools->addRow(viewActions, axisTools);
-    layout->addLayout(tools);
     m_add->setText(tr("Add Expression"));
     m_add->setObjectName(QStringLiteral("plotAddExpression"));
-    m_fitCurves->setText(tr("Fit Curves"));
-    m_fitCurves->setToolTip(tr("Adjust the view to fit the enabled expressions."));
-    m_fitCurves->setObjectName(QStringLiteral("plotFitCurves"));
-    m_reset->setText(tr("Reset View"));
-    m_reset->setObjectName(QStringLiteral("plotResetView"));
-    m_equalAxes->setText(tr("1:1"));
-    m_equalAxes->setToolTip(tr("Equal axis scaling"));
-    m_equalAxes->setAccessibleName(m_equalAxes->toolTip());
-    m_equalAxes->setObjectName(QStringLiteral("plotEqualAxes"));
+    retranslateToolbar();
     m_equalAxes->setCheckable(true);
     m_equalAxes->setChecked(true);
     m_canvas->setEqualAxes(true);
-    m_trace->setText(tr("Trace"));
-    m_trace->setToolTip(tr("Trace a curve to inspect its coordinates."));
-    m_trace->setObjectName(QStringLiteral("plotTrace"));
     m_trace->setCheckable(true);
     m_trace->setEnabled(false);
-    m_intersectionButton->setText(tr("Intersections"));
-    m_intersectionButton->setToolTip(tr("Show intersections between visible curves."));
-    m_intersectionButton->setObjectName(QStringLiteral("plotIntersections"));
     m_intersectionButton->setCheckable(true);
-    m_axisRange->setText(tr("Axes && Grid…"));
-    m_axisRange->setObjectName(QStringLiteral("plotAxisRange"));
     connect(m_add, &QPushButton::clicked, this, [this]() { addExpression(true); });
     connect(m_fitCurves, &QPushButton::clicked, this, &PlotsWidget::startFit);
     connect(qApp, &QApplication::focusChanged, this,
@@ -1208,6 +1143,7 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     const QSignalBlocker noSaveDuringRestore(m_canvas);
     const bool equalAxes = view.value(QStringLiteral("equalAxes")).toBool(true);
     m_canvas->restoreViewState(view, equalAxes);
+    m_toolbar->updatePosition();
     {
         const QSignalBlocker noToggle(m_equalAxes);
         m_equalAxes->setChecked(equalAxes);
@@ -1871,24 +1807,30 @@ void PlotsWidget::fitExpressionList()
     m_scroll->setFixedHeight(height);
 }
 
+void PlotsWidget::retranslateToolbar()
+{
+    const std::pair<QPushButton*, QString> labels[] = {
+        {m_fitCurves, tr("Fit curves")},
+        {m_reset, tr("Reset view")},
+        {m_equalAxes, tr("Equal axis scaling")},
+        {m_trace, tr("Trace")},
+        {m_intersectionButton, tr("Intersections")},
+        {m_axisRange, tr("Axes & grid...")}
+    };
+    for (const auto& [button, label] : labels) {
+        button->setToolTip(label);
+        button->setAccessibleName(label);
+    }
+}
+
 void PlotsWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::LanguageChange) {
         m_functions->setTitle(tr("Expressions"));
         m_add->setText(tr("Add Expression"));
-        m_fitCurves->setText(tr("Fit Curves"));
-        m_fitCurves->setToolTip(tr("Adjust the view to fit the enabled expressions."));
-        m_reset->setText(tr("Reset View"));
-        m_equalAxes->setText(tr("1:1"));
-        m_equalAxes->setToolTip(tr("Equal axis scaling"));
-        m_equalAxes->setAccessibleName(m_equalAxes->toolTip());
-        m_trace->setText(tr("Trace"));
-        m_trace->setToolTip(tr("Trace a curve to inspect its coordinates."));
-        m_intersectionButton->setText(tr("Intersections"));
-        m_intersectionButton->setToolTip(tr("Show intersections between visible curves."));
+        retranslateToolbar();
         updateIntersectionMessage();
-        m_axisRange->setText(tr("Axes && Grid…"));
         updateErrorMessage();
         // Cached evaluator errors are in the previous language.
         clearSampleCaches();

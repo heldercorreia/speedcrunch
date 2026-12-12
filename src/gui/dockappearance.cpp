@@ -14,6 +14,7 @@
 #include "gui/menustyleutils.h"
 #include "gui/oklchutils.h"
 #include "gui/plotswidget.h"
+#include "gui/plottoolbar.h"
 #include "gui/startupappearance.h"
 #include "gui/themeappearance.h"
 #include "gui/themedlineedit.h"
@@ -598,6 +599,10 @@ static void applyPlotButtonAppearance(const QList<QWidget*>& widgets, const Them
         .arg(UiConfig::ControlCornerRadius)
         .arg(surface.foreground.name(), surfaces.primary.background.name(), surfaces.primary.foreground.name());
     for (QWidget* widget : widgets) {
+        if (auto* toolbar = qobject_cast<PlotToolbar*>(widget->parentWidget())) {
+            setDockPaletteIfChanged(widget, toolbar->palette());
+            continue;
+        }
         const bool removeButton = qobject_cast<QToolButton*>(widget) != nullptr;
         if (removeButton || qobject_cast<QPushButton*>(widget)) {
             setDockPaletteIfChanged(widget, paletteForThemeSurface(widget->palette(),
@@ -664,6 +669,13 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
     for (QWidget* child : dockContent->findChildren<QWidget*>()) {
         if (child == plotGroup) {
             applyPlotGroupAppearance(plotGroup, dockSurface, dockHeader.background);
+            continue;
+        }
+        if (auto* toolbar = qobject_cast<PlotToolbar*>(child)) {
+            QPalette palette = paletteForThemeSurface(toolbar->palette(), dockSurface);
+            palette.setColor(QPalette::Highlight, surfaces.primary.background);
+            palette.setColor(QPalette::HighlightedText, surfaces.primary.foreground);
+            setDockPaletteIfChanged(toolbar, palette);
             continue;
         }
         applySurfaceToStructuralDockWidget(child, dockSurface);

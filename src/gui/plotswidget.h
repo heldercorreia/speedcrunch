@@ -24,6 +24,7 @@
 
 class Evaluator;
 class PlotFit;
+class PlotToolbar;
 class QCheckBox;
 class QGroupBox;
 class QLabel;
@@ -62,6 +63,8 @@ private:
     friend class TestPlotsUi;
 
     struct EvaluationState;
+
+    void retranslateToolbar();
 
     struct CachedSample {
         // NaN where the expression has no real value. For an equation, the
@@ -291,6 +294,7 @@ private:
     std::unique_ptr<Evaluator> m_evaluator;
     std::unique_ptr<EvaluationState> m_evaluationState;
     PlotCanvas* m_canvas;
+    PlotToolbar* m_toolbar;
     QGroupBox* m_functions;
     QScrollArea* m_scroll;
     QWidget* m_rows;

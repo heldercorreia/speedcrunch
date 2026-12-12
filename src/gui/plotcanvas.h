@@ -139,6 +139,8 @@ public:
     // Whether the polar grid is chosen, but not shown, since circles around
     // the origin need linear axes.
     bool polarGridSuspended() const { return m_grid == Settings::PlotsGridPolar && !m_scales.linear(); }
+    // The toolbar's bounds in canvas coordinates.
+    void setToolbarRect(const QRect& rect);
     void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
     void setTracing(bool enabled);
     struct IntersectionLabel {
@@ -207,7 +209,7 @@ private:
     // The lines and labels of the polar grid, ready to draw.
     struct PolarGridLayout;
     const PolarGridLayout& polarGridLayout(const QRectF& graph, double devicePixelRatio,
-                                           const QList<QRectF>& axisLabels);
+                                           const QList<QRectF>& occupied);
     void drawPolarGridLines(QPainter& painter, const QRectF& graph, const PolarGridLayout& layout) const;
     void drawPolarGridLabels(QPainter& painter, const PolarGridLayout& layout) const;
     bool equalAxesActive() const { return m_equalAxes && m_scales.canHaveEqualAxes(); }
@@ -324,6 +326,7 @@ private:
     std::optional<PlotTrace::Result> m_tracePoint;
     QColor m_traceColor;
     QString m_traceText;
+    QRect m_toolbarRect;
     // Trace updates repaint the overlay more often than the chart changes.
     QPixmap m_traceBackground;
     bool m_intersectionsEnabled = false;

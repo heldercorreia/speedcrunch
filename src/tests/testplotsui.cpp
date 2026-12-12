@@ -103,7 +103,8 @@ bool plotHasCurveAt(PlotCanvas* canvas, double y)
     return false;
 }
 
-bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, double y, int style = 0)
+bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, double y, int style = 0,
+                           int tolerance = 50)
 {
     const QPointF pixel = plotPixel(canvas, x, y);
     const double scale = image.devicePixelRatio();
@@ -114,7 +115,7 @@ bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, do
             const QColor pixel = image.pixelColor(point + QPoint(dx, dy));
             const int difference = qAbs(pixel.red() - pen.red()) + qAbs(pixel.green() - pen.green())
                 + qAbs(pixel.blue() - pen.blue());
-            if (difference < 50)
+            if (difference < tolerance)
                 return true;
         }
     }
@@ -2777,17 +2778,23 @@ void TestPlotsUi::plots_set_curve_line_thickness()
     auto* swatch = plots.findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
     QVERIFY(canvas && swatch);
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
-    // Pixels of the line across y = 1, in one column of the image.
+    const QColor base = canvas->palette().color(QPalette::Base);
+    const auto distanceFromBase = [&](const QColor& color) {
+        return qAbs(color.red() - base.red()) + qAbs(color.green() - base.green()) + qAbs(color.blue() - base.blue());
+    };
+    const int solidLine = distanceFromBase(pen);
+    QVERIFY(solidLine > 0);
+    // Include partial coverage when the line falls between pixel rows.
     const auto thickness = [&]() {
         const QImage image = canvas->grab().toImage();
         const QRectF graph = canvas->graphRect();
         const double scale = image.devicePixelRatio();
         const int column = qRound((graph.left() + graph.width() * 0.37) * scale);
         const double lineY = graph.top() + graph.height() * 3 / 8;
-        int count = 0;
+        int coverage = 0;
         for (int row = qRound((lineY - 10) * scale); row <= qRound((lineY + 10) * scale); ++row)
-            count += colorsMatch(image.pixelColor(column, row), pen, 60);
-        return count / scale;
+            coverage += distanceFromBase(image.pixelColor(column, row));
+        return coverage / (solidLine * scale);
     };
     QTRY_VERIFY(thickness() >= 1);
     const double normal = thickness();
@@ -4385,7 +4392,8 @@ void TestPlotsUi::fit_curves_combines_only_enabled_valid_rows()
     QVERIFY(canvas->view() == PlotRange{});
     plots.resize(360, 650);
     canvas->setRange({-8, 8, -8, 8});
-    QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0, 5), QColor("#47b6d2")));
+    const auto horizontal = plotLine(canvas, {-4, 5}, {4, 5});
+    QTRY_VERIFY(plotImageShareAlong(canvas, canvas->grab().toImage(), horizontal, QColor("#47b6d2")) > 0.9);
     QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 2, -2.75, 5));
     fit->click();
     QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
@@ -4604,6 +4612,9 @@ void TestPlotsUi::plots_draw_relations_on_logarithmic_axes()
         {QStringLiteral("1 = 0"), logLog, logLogRange, {}, {}, {{0.02, 0.02}, {1, 1}, {50, 50}}, {}, {}, noSolution},
     };
 
+    // An isolated point can cover just part of each pixel it touches.
+    const int pointTolerance = (qAbs(pen.red() - base.red()) + qAbs(pen.green() - base.green())
+                                + qAbs(pen.blue() - base.blue())) / 3;
     for (const Case& test : cases) {
         const char* name = qPrintable(test.expression);
         plots.restoreState(plotRows({test.expression}), independentPlotView(test.range.xMin, test.range.xMax,
@@ -4612,8 +4623,9 @@ void TestPlotsUi::plots_draw_relations_on_logarithmic_axes()
         QString problem;
         const auto matches = [&](const QImage& image) {
             problem.clear();
+            const int tolerance = test.curve.size() == 1 ? pointTolerance : 50;
             for (const QPointF& point : test.curve) {
-                if (!plotImageHasCurveNear(canvas, image, point.x(), point.y()))
+                if (!plotImageHasCurveNear(canvas, image, point.x(), point.y(), 0, tolerance))
                     problem = QStringLiteral("no curve at %1, %2").arg(point.x()).arg(point.y());
             }
             for (const QPointF& point : test.filled) {
@@ -4867,14 +4879,8 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
     auto* canvas = plots.findChild<PlotCanvas*>();
     auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
-    QVERIFY(canvas && axes);
-    QCOMPARE(axes->text(), QStringLiteral("Axes && Grid…"));
-    QPushButton* reset = nullptr;
-    for (QPushButton* button : plots.findChildren<QPushButton*>()) {
-        if (button->text() == QLatin1String("Reset View"))
-            reset = button;
-    }
-    QVERIFY(reset);
+    auto* reset = plots.findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    QVERIFY(canvas && axes && reset);
     useIndependentAxes(plots);
     reset->click();
 

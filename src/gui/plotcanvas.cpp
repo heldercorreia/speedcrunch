@@ -540,7 +540,7 @@ struct PlotCanvas::PolarGridLayout {
     char angleUnit;
     char radix;
     QFont font;
-    QList<QRectF> axisLabels;
+    QList<QRectF> occupied;
 
     // Lines along the axes, drawn as sharp as those of a Cartesian grid,
     // parts of rays that fade in, the faintest first, and other lines.
@@ -1153,7 +1153,7 @@ void PlotCanvas::setAngleUnit(char angleUnit)
 }
 
 const PlotCanvas::PolarGridLayout& PlotCanvas::polarGridLayout(const QRectF& graph, double devicePixelRatio,
-                                                               const QList<QRectF>& axisLabels)
+                                                               const QList<QRectF>& occupied)
 {
     // Colors are no part of it, since they only matter while drawing.
     const char radix = Settings::instance()->radixCharacter();
@@ -1161,11 +1161,11 @@ const PlotCanvas::PolarGridLayout& PlotCanvas::polarGridLayout(const QRectF& gra
         && m_polarGridLayout->devicePixelRatio == devicePixelRatio
         && m_polarGridLayout->settings == m_polarGridSettings && m_polarGridLayout->angleUnit == m_angleUnit
         && m_polarGridLayout->radix == radix && m_polarGridLayout->font == font()
-        && m_polarGridLayout->axisLabels == axisLabels) {
+        && m_polarGridLayout->occupied == occupied) {
         return *m_polarGridLayout;
     }
     auto layout = std::make_unique<PolarGridLayout>(PolarGridLayout{
-        m_view, graph, devicePixelRatio, m_polarGridSettings, m_angleUnit, radix, font(), axisLabels, {}, {}, {}, {}});
+        m_view, graph, devicePixelRatio, m_polarGridSettings, m_angleUnit, radix, font(), occupied, {}, {}, {}, {}});
     const PlotPolarGrid grid(m_polarGridSettings, m_view, graph, devicePixelRatio);
     if (m_polarGridSettings.rays) {
         // The axes through zero show in their own color instead.
@@ -1200,7 +1200,7 @@ const PlotCanvas::PolarGridLayout& PlotCanvas::polarGridLayout(const QRectF& gra
             }
         }
     }
-    layout->labels = PlotPolarLabels::place(grid, m_polarGridSettings, m_angleUnit, font(), this, axisLabels);
+    layout->labels = PlotPolarLabels::place(grid, m_polarGridSettings, m_angleUnit, font(), this, occupied);
     m_polarGridLayout = std::move(layout);
     return *m_polarGridLayout;
 }
@@ -1242,6 +1242,14 @@ void PlotCanvas::drawPolarGridLabels(QPainter& painter, const PolarGridLayout& l
         else
             painter.drawText(label.origin, label.text);
     }
+}
+
+void PlotCanvas::setToolbarRect(const QRect& rect)
+{
+    if (m_toolbarRect == rect)
+        return;
+    m_toolbarRect = rect;
+    updatePlot();
 }
 
 void PlotCanvas::updatePlot()
@@ -1317,9 +1325,11 @@ void PlotCanvas::paintPlot(QPainter& painter, bool onScreen)
     const PolarGridLayout* polarGrid = nullptr;
     if (m_grid == Settings::PlotsGridPolar && !polarGridSuspended()) {
         QList<QRectF> occupied;
-        occupied.reserve(tickLabels.size());
+        occupied.reserve(tickLabels.size() + 1);
         for (const AxisLabel& label : tickLabels)
             occupied.append(label.rect);
+        if (!m_toolbarRect.isEmpty())
+            occupied.append(m_toolbarRect);
         // The painter knows its device pixels also where it draws elsewhere
         // than on the screen of this widget.
         polarGrid = &polarGridLayout(graph, std::abs(painter.deviceTransform().m11()), occupied);
