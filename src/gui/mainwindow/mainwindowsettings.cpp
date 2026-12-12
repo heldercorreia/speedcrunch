@@ -6,6 +6,7 @@
 #include "gui/mainwindow/mainwindowdocklayout.h"
 #include "gui/mainwindow/mainwindowworkspace.h"
 
+#include "base/multiplicationsign.h"
 #include "core/evaluator/evaluator.h"
 #include "core/help/manualserver.h"
 #include "core/session/userdefinitions.h"
@@ -466,9 +467,30 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
             && Settings::isSpaceDigitGrouping(numberFormats.at(index).first);
     };
 
+    static const QList<char> multiplicationSigns = {
+        MultiplicationSign::Auto, MultiplicationSign::Dot, MultiplicationSign::Cross
+    };
+    Option multiplicationSign;
+    multiplicationSign.kind = Kind::Choice;
+    multiplicationSign.id = QStringLiteral("multiplicationSign");
+    multiplicationSign.label = tr("Multiplication sign");
+    multiplicationSign.toolTip = tr("The sign for multiplication in input, expressions and results. "
+                                    "Auto shows × between two numbers, as in 2 × 3, and · "
+                                    "elsewhere, as in 2 · x. Units always use ·.");
+    multiplicationSign.choices = {tr("Auto"), QString(MathDsl::MulDotOp),
+                                  QString(MathDsl::MulCrossOp)};
+    multiplicationSign.value = [this]() {
+        return QVariant(qMax(0, int(multiplicationSigns.indexOf(m_settings->multiplicationSign))));
+    };
+    multiplicationSign.apply = [this](const QVariant& value) {
+        const int index = value.toInt();
+        if (index >= 0 && index < multiplicationSigns.size())
+            setMultiplicationSign(multiplicationSigns.at(index));
+    };
+
     // These settings change how numbers are read and written.
     const QString numbersTitle = tr("Numbers & Angles");
-    const Page numbersPage{numbersTitle, {numberFormat, groupSpacing, angle}};
+    const Page numbersPage{numbersTitle, {numberFormat, groupSpacing, multiplicationSign, angle}};
 
     // User definitions
 

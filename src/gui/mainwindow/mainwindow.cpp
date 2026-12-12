@@ -18,6 +18,7 @@
 #include "core/evaluator/evaluator.h"
 #include "core/evaluator/functions.h"
 #include "core/format/numberformatter.h"
+#include "base/multiplicationsign.h"
 #include "base/regexpatterns.h"
 #include "core/settings/settings.h"
 #include "core/session/session.h"
@@ -7424,6 +7425,16 @@ void MainWindow::setDigitGroupSpacing(Settings::DigitGroupSpacing spacing)
         emit window->syntaxHighlightingChanged();
         window->refreshStateResult();
     }
+}
+
+void MainWindow::setMultiplicationSign(char style)
+{
+    if (!MultiplicationSign::isValidStyle(style) || m_settings->multiplicationSign == style)
+        return;
+
+    m_settings->multiplicationSign = style;
+    MultiplicationSign::setRuntimeStyle(style);
+    refreshLivePreviewsInAllWindows();
 }
 
 void MainWindow::increaseDisplayFontPointSize()

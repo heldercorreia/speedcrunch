@@ -5,6 +5,7 @@
 #include "gui/editor/editorutils.h"
 
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 #include "base/unicodechars.h"
 
 #include <QRegularExpression>
@@ -964,10 +965,9 @@ QString adjustedTypedTextForImplicitMultiplicationAfterDigit(
                || MathDsl::isMultiplicationOperatorAlias(typed, true)) {
         if (!leftNonSpaceSupportsOperatorInsertion())
             return typedText;
-        const bool useDotSign = typed == MathDsl::MulDotOp;
-        const QChar sign = useDotSign ? MathDsl::MulDotOp : MathDsl::MulCrossOp;
-        const QChar space = useDotSign ? MathDsl::MulDotWrapSp : MathDsl::MulCrossWrapSp;
-        operatorPrefix = MathDsl::buildWrappedToken(sign, space);
+        const QChar sign = MultiplicationSign::sign(
+            typed == MathDsl::MulDotOp ? MathDsl::MulDotOp : MathDsl::MulCrossOp);
+        operatorPrefix = MathDsl::buildWrappedToken(sign, MultiplicationSign::wrapSpace(sign));
     } else if (typed == MathDsl::Equals) {
         if (!leftNonSpaceSupportsOperatorInsertion())
             return typedText;
@@ -1010,13 +1010,15 @@ QString adjustedTypedTextForImplicitMultiplicationAfterDigit(
                 numericLeftTerm = baseIndex >= 0 && text.at(baseIndex).isDigit();
             }
             if (numericLeftTerm) {
-                return MathDsl::buildWrappedToken(MathDsl::MulCrossOp, MathDsl::MulCrossWrapSp)
+                const QChar sign = MultiplicationSign::sign(MathDsl::MulCrossOp);
+                return MathDsl::buildWrappedToken(sign, MultiplicationSign::wrapSpace(sign))
                        + typedText;
             }
         }
     }
 
-    return MathDsl::buildWrappedToken(MathDsl::MulDotOp, MathDsl::MulDotWrapSp)
+    const QChar sign = MultiplicationSign::sign(MathDsl::MulDotOp);
+    return MathDsl::buildWrappedToken(sign, MultiplicationSign::wrapSpace(sign))
            + typedText;
 }
 

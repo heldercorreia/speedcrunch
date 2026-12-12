@@ -236,6 +236,7 @@ public:
     bool autoCompletionUserVariables;
     UpDownArrowBehavior upDownArrowBehavior;
     DigitGroupSpacing digitGroupSpacing;
+    char multiplicationSign; // MultiplicationSign::Style; display only.
     bool digitGroupingIntegerPartOnly;
     NumberFormatStyle numberFormatStyle;
     bool leaveLastExpression;

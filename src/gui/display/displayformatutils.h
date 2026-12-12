@@ -43,6 +43,9 @@ namespace DisplayFormatUtils {
  */
 QString applyDigitGroupingForDisplay(const QString& input);
 QString applyOperatorSpacingForDisplay(const QString& input);
+// Gives each multiplication outside units the sign of the multiplication
+// sign setting. In Auto it returns the input.
+QString applyMultiplicationSignForDisplay(const QString& input);
 QString applyValueUnitSpacingForDisplay(const QString& input);
 QString preserveConversionTargetBracketsForDisplay(const QString& displayedInterpreted,
                                                    const QString& sourceExpression);

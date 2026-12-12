@@ -839,6 +839,29 @@ to ``123``. With ``1234567,12345`` selected, the same input is shown as
 ``0,123`` and evaluates to ``0,123``. Scientific notation keeps its exponent
 in the interpreted expression, using the selected decimal and grouping marks.
 
+.. _multiplication_sign:
+
+Multiplication Sign
++++++++++++++++++++
+
+Choose the sign that SpeedCrunch shows for multiplication via
+:menuselection:`Settings... --> Numbers & Angles --> Multiplication sign`:
+
+* :guilabel:`Auto`, the default, shows ``×`` between two numbers, as in
+  ``2 × 3`` and ``1.5 × 10³``, and ``·`` elsewhere, as in ``2 · x``.
+* :guilabel:`·` always shows the dot, as in ``2 · 3``.
+* :guilabel:`×` always shows the cross, as in ``2 × x``.
+
+The setting applies to the interpreted and simplified expressions, results,
+the live preview, and LaTeX and MathML export. When
+:menuselection:`Settings... --> Editing --> Input --> Automatic input adjustments`
+is on, a ``*``, ``·`` or ``×`` that you type also becomes the chosen sign.
+Units always keep the dot, as in ``m·s⁻¹``. Both signs mean the same, so the
+setting never changes a value. Changing it changes new results and editor
+previews; the history keeps the lines that each calculation was saved with.
+
+.. versionadded:: 1.3
+
 History Size Limit
 ++++++++++++++++++
 

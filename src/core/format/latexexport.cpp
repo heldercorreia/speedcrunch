@@ -5,6 +5,7 @@
 
 #include "core/evaluator/evaluator.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 #include "core/format/mathpreviewexpression.h"
 #include "base/regexpatterns.h"
 #include "base/unicodechars.h"
@@ -18,6 +19,12 @@
 namespace {
 
 using namespace MathPreview;
+
+// The LaTeX command for a multiplication sign.
+QString latexSign(QChar sign)
+{
+    return sign == MathDsl::MulCrossOp ? QStringLiteral("\\times") : QStringLiteral("\\cdot");
+}
 
 bool isAsciiLetter(QChar ch)
 {
@@ -429,7 +436,9 @@ private:
         QString exponent = match.captured(2).mid(1);
         if (MathDsl::isSubtractionOperator(exponent.front()))
             exponent.replace(0, 1, QStringLiteral("-"));
-        return digits(match.captured(1).trimmed()) + QStringLiteral(" \\times 10^") + group(exponent);
+        return digits(match.captured(1).trimmed()) + QStringLiteral(" ")
+            + latexSign(MultiplicationSign::sign(MathDsl::MulCrossOp)) + QStringLiteral(" 10^")
+            + group(exponent);
     }
 
     QString identifier(const QString& name) const
@@ -511,8 +520,8 @@ private:
         else if (operation == Token::Division)
             symbol = QString(MathDsl::DivOp);
         else if (operation == Token::Multiplication)
-            symbol = left.kind == Expression::Number && right.kind == Expression::Number
-                ? QStringLiteral("\\times") : QStringLiteral("\\cdot");
+            symbol = latexSign(MultiplicationSign::signForOperands(
+                left.kind == Expression::Number && right.kind == Expression::Number));
         else
             symbol = operatorSymbol(operatorText(expr));
         const QString space(UnicodeChars::Space);

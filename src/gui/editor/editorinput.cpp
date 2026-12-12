@@ -6,6 +6,7 @@
 
 #include "core/evaluator/evaluator.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 #include "base/regexpatterns.h"
 #include "core/settings/settings.h"
 #include "base/unicodechars.h"
@@ -790,7 +791,8 @@ void Editor::keyPressEvent(QKeyEvent* event)
             if (prev == MathDsl::GroupEnd
                 || prev == MathDsl::UnitEnd
                 || prev.isLetter()) {
-                QString prefix = MathDsl::buildWrappedToken(MathDsl::MulCrossOp, MathDsl::MulCrossWrapSp);
+                const QChar sign = MultiplicationSign::sign(MathDsl::MulCrossOp);
+                QString prefix = MathDsl::buildWrappedToken(sign, MultiplicationSign::wrapSpace(sign));
                 const int pos = textCursor().position();
                 if (pos > 0 && text().at(pos - 1).isSpace() && !prefix.isEmpty() && prefix.at(0).isSpace())
                     prefix.remove(0, 1);
@@ -1193,7 +1195,9 @@ void Editor::keyPressEvent(QKeyEvent* event)
               return;
           }
         }
-        if (op == MathDsl::MulOpAl1 || op == MathDsl::MulCrossOp) {
+        // The sign that a typed '*' gives can be a dot.
+        if (op == MathDsl::MulOpAl1 || op == MathDsl::MulCrossOp
+            || op == MultiplicationSign::sign(MathDsl::MulCrossOp)) {
           const int beforeOpIndex = previousNonSpaceIndex(text(), opIndex);
           if (beforeOpIndex >= 0
               && MathDsl::isSuperscriptPowerChar(text().at(beforeOpIndex))) {

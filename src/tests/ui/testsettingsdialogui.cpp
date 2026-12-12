@@ -3,6 +3,7 @@
 
 #include "tests/ui/mainwindowtesthelpers.h"
 #include "tests/cases/numberformatcases.h"
+#include "base/multiplicationsign.h"
 #include "core/format/numberformatter.h"
 #include "gui/display/displayformatutils.h"
 #include "gui/settings/keybindingspage.h"
@@ -229,6 +230,8 @@ private slots:
     void number_format_is_shared_and_refreshes_all_input_panes();
     void digit_group_spacing_follows_number_format_and_applies_everywhere();
     void digit_group_spacing_survives_settings_reload();
+    void multiplication_sign_applies_to_typed_input();
+    void multiplication_sign_survives_settings_reload();
     void style_presets_and_window_parts_follow_each_other();
     void plots_follow_dock_style();
     void keypad_section_changes_the_window_keypad();
@@ -449,11 +452,13 @@ void TestSettingsDialogUi::number_options_start_with_number_format()
     sections->setCurrentItem(matches.constFirst());
     QComboBox* numberFormat = comboForLabel(dialog, QStringLiteral("Number format"));
     QComboBox* spacing = comboForLabel(dialog, QStringLiteral("Digit group spacing"));
+    QComboBox* sign = comboForLabel(dialog, QStringLiteral("Multiplication sign"));
     QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
-    QVERIFY(numberFormat && spacing && angle);
-    QVERIFY(numberFormat->isVisible() && spacing->isVisible() && angle->isVisible());
+    QVERIFY(numberFormat && spacing && sign && angle);
+    QVERIFY(numberFormat->isVisible() && spacing->isVisible() && sign->isVisible() && angle->isVisible());
     QVERIFY(numberFormat->mapTo(dialog, QPoint()).y() < spacing->mapTo(dialog, QPoint()).y());
-    QVERIFY(spacing->mapTo(dialog, QPoint()).y() < angle->mapTo(dialog, QPoint()).y());
+    QVERIFY(spacing->mapTo(dialog, QPoint()).y() < sign->mapTo(dialog, QPoint()).y());
+    QVERIFY(sign->mapTo(dialog, QPoint()).y() < angle->mapTo(dialog, QPoint()).y());
 }
 
 void TestSettingsDialogUi::changes_wait_for_apply_and_cancel_drops_them()
@@ -764,6 +769,94 @@ void TestSettingsDialogUi::digit_group_spacing_survives_settings_reload()
     settings->digitGroupSpacing = Settings::DigitGroupSpacingLarge;
     QVERIFY(settings->resetToDefaults());
     QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingMedium);
+}
+
+void TestSettingsDialogUi::multiplication_sign_applies_to_typed_input()
+{
+    PrivateSessionStorage storage;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    Editor* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+
+    QPointer<SettingsDialog> dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([&dialog]() {
+        if (dialog && dialog->isVisible())
+            dialog->reject();
+    });
+    QComboBox* sign = comboForLabel(dialog, QStringLiteral("Multiplication sign"));
+    QPushButton* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(sign && apply);
+    QStringList choices;
+    for (int index = 0; index < sign->count(); ++index)
+        choices.append(sign->itemText(index));
+    QCOMPARE(choices, (QStringList{QStringLiteral("Auto"), QString::fromUtf8("·"),
+                                   QString::fromUtf8("×")}));
+    QCOMPARE(sign->currentIndex(), 0);
+
+    const auto typed = [editor](const QString& keys) {
+        editor->clear();
+        editor->setFocus();
+        QTest::keyClicks(editor, keys);
+        return editor->text();
+    };
+    QCOMPARE(typed(QStringLiteral("2*3")), QString::fromUtf8("2 × 3"));
+    QCOMPARE(typed(QStringLiteral("x*2")), QString::fromUtf8("x × 2"));
+    const QString power = typed(QStringLiteral("2**3"));
+    QCOMPARE(power, QString::fromUtf8("2³"));
+
+    sign->setCurrentIndex(1);
+    // The setting waits for Apply.
+    QCOMPARE(settings->multiplicationSign, char(MultiplicationSign::Auto));
+    apply->click();
+    QCOMPARE(settings->multiplicationSign, char(MultiplicationSign::Dot));
+    QCOMPARE(MultiplicationSign::runtimeStyle(), char(MultiplicationSign::Dot));
+    QCOMPARE(typed(QStringLiteral("2*3")), QString::fromUtf8("2 · 3"));
+    // Two signs still make a power.
+    QCOMPARE(typed(QStringLiteral("2**3")), power);
+
+    sign->setCurrentIndex(2);
+    apply->click();
+    QCOMPARE(settings->multiplicationSign, char(MultiplicationSign::Cross));
+    QCOMPARE(typed(QString::fromUtf8("2·3")), QString::fromUtf8("2 × 3"));
+
+    sign->setCurrentIndex(0);
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QCOMPARE(settings->multiplicationSign, char(MultiplicationSign::Cross));
+}
+
+void TestSettingsDialogUi::multiplication_sign_survives_settings_reload()
+{
+    Settings* settings = Settings::instance();
+    QCOMPARE(settings->multiplicationSign, char(MultiplicationSign::Auto));
+    for (char style : {MultiplicationSign::Dot, MultiplicationSign::Cross, MultiplicationSign::Auto}) {
+        settings->multiplicationSign = style;
+        settings->save();
+        settings->multiplicationSign = MultiplicationSign::Auto;
+        MultiplicationSign::setRuntimeStyle(MultiplicationSign::Auto);
+        settings->load();
+        QCOMPARE(settings->multiplicationSign, style);
+        QCOMPARE(MultiplicationSign::runtimeStyle(), style);
+    }
+
+    // Bad values read as Auto.
+    const QString key = QStringLiteral("SpeedCrunch/General/MultiplicationSign");
+    QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"), QSettings::IniFormat);
+    for (const QVariant& value : {QVariant(0), QVariant(QStringLiteral("x")), QVariant(QStringLiteral("dc"))}) {
+        settings->multiplicationSign = MultiplicationSign::Dot;
+        persisted.setValue(key, value);
+        persisted.sync();
+        settings->load();
+        QCOMPARE(settings->multiplicationSign, char(MultiplicationSign::Auto));
+    }
+    settings->multiplicationSign = MultiplicationSign::Cross;
+    MultiplicationSign::setRuntimeStyle(MultiplicationSign::Cross);
+    QVERIFY(settings->resetToDefaults());
+    QCOMPARE(settings->multiplicationSign, char(MultiplicationSign::Auto));
+    QCOMPARE(MultiplicationSign::runtimeStyle(), char(MultiplicationSign::Auto));
 }
 
 void TestSettingsDialogUi::style_presets_and_window_parts_follow_each_other()

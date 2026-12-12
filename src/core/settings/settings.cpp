@@ -10,6 +10,7 @@
 #include "base/complexform.h"
 #include "math/floatnum/floatconfig.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 
 #include <QLocale>
 #include <QSettings>
@@ -233,6 +234,7 @@ Settings::Settings()
     inlineResults = false;
     commentsAbove = false;
     digitGroupSpacing = DigitGroupSpacingMedium;
+    multiplicationSign = MultiplicationSign::Auto;
     digitGroupingIntegerPartOnly = true;
     numberFormatStyle = NumberFormatNoGroupingDot;
     simplifyResultExpressions = true;
@@ -276,6 +278,7 @@ Settings::Settings()
     pdfResolution = 300;
 
     setRuntimeUnitNegativeExponentStyle(unitNegativeExponentStyle);
+    MultiplicationSign::setRuntimeStyle(multiplicationSign);
     setRuntimeAutoScaleUnitPrefixes(autoScaleUnitPrefixes);
     setRuntimeResultUnits(resultUnits);
     setRuntimeResultRoundingMode(resultRoundingMode);
@@ -376,6 +379,12 @@ void Settings::load()
     const int spacing = settings->value(key + QLatin1String("DigitGrouping"), 0).toInt();
     digitGroupSpacing = spacing >= DigitGroupSpacingSmall && spacing <= DigitGroupSpacingLarge
         ? static_cast<DigitGroupSpacing>(spacing) : DigitGroupSpacingMedium;
+    const QString multiplicationSignText = settings->value(
+        key + QLatin1String("MultiplicationSign")).toString();
+    multiplicationSign = multiplicationSignText.size() == 1
+            && MultiplicationSign::isValidStyle(multiplicationSignText.at(0).toLatin1())
+        ? multiplicationSignText.at(0).toLatin1() : char(MultiplicationSign::Auto);
+    MultiplicationSign::setRuntimeStyle(multiplicationSign);
     digitGroupingIntegerPartOnly = settings->value(
         key + QLatin1String("DigitGroupingIntegerPartOnly"), true).toBool();
     const int numberFormatStyleValue = settings->value(
@@ -707,6 +716,8 @@ void Settings::save()
     settings->setValue(key + QLatin1String("EscapeClearsEditor"), escapeClearsEditor);
     settings->setValue(key + QLatin1String("HoverHighlightResults"), hoverHighlightResults);
     settings->setValue(key + QLatin1String("DigitGrouping"), static_cast<int>(digitGroupSpacing));
+    settings->setValue(key + QLatin1String("MultiplicationSign"),
+        QString(QLatin1Char(multiplicationSign)));
     settings->setValue(key + QLatin1String("DigitGroupingIntegerPartOnly"), digitGroupingIntegerPartOnly);
     settings->setValue(key + QLatin1String("NumberFormatStyle"), static_cast<int>(numberFormatStyle));
     settings->setValue(key + QLatin1String("AutoResultToClipboard"), autoResultToClipboard);

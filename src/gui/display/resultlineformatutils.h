@@ -7,6 +7,7 @@
 
 #include "core/evaluator/evaluator.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 #include "core/format/numberformatter.h"
 #include "base/regexpatterns.h"
 #include "core/settings/settings.h"
@@ -684,12 +685,9 @@ inline QString foldRepeatedAdditiveTermsForDisplay(const QString& text)
 
         QString term = base;
         if (std::abs(magnitude - 1.0) >= 1e-12) {
-            const QChar mulOp = isNumericLiteralOrPowerLiteral(base)
-                ? MathDsl::MulCrossOp
-                : MathDsl::MulDotOp;
-            const QChar mulWrap = (mulOp == MathDsl::MulCrossOp)
-                ? MathDsl::MulCrossWrapSp
-                : MathDsl::MulDotWrapSp;
+            const QChar mulOp =
+                MultiplicationSign::signForOperands(isNumericLiteralOrPowerLiteral(base));
+            const QChar mulWrap = MultiplicationSign::wrapSpace(mulOp);
             // Keep coefficient*term rendering on the same DSL-wrapped spacing
             // path used by display formatting, so mixed-alias inputs do not
             // regress to compact "4·x" while other paths show "4 · x".
@@ -1490,7 +1488,11 @@ inline QString formatNumericResultLine(const Quantity& value,
     // Rewrite decimal exponents while each hex literal still has its 0x prefix.
     formattedText = NumberFormatter::rewriteScientificNotationForDisplay(formattedText);
     formattedText = DisplayFormatUtils::applyDigitGroupingForDisplay(formattedText);
-    formattedText.replace(QString::fromUtf8(" × 10⁰"), QString());
+    // The sign before 10⁰ follows the multiplication sign setting.
+    const QChar tenSign = MultiplicationSign::sign(MathDsl::MulCrossOp);
+    formattedText.replace(MathDsl::buildWrappedToken(tenSign, MultiplicationSign::wrapSpace(tenSign))
+                              + QString::fromUtf8("10⁰"),
+                          QString());
     if (!geometryResult && !value.isApproximate()) {
         formattedText = appendAngleModeSuffixIfNeeded(
             formattedText, sourceExpression, interpretedExpression, value, resultFormat, settings, evaluator);

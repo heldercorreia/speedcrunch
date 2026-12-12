@@ -5,6 +5,7 @@
 
 #include "core/evaluator/evaluator.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 #include "core/format/mathpreviewexpression.h"
 #include "base/regexpatterns.h"
 #include "base/unicodechars.h"
@@ -558,7 +559,7 @@ private:
         exponent.replace(MathDsl::SubOpAl1, MathDsl::SubOp);
         Box out = text(match.captured(1), style);
         const qreal gap = em(style) * 0.17;
-        out.add(text(QString(MathDsl::MulCrossOp), style), out.width + gap);
+        out.add(text(QString(MultiplicationSign::sign(MathDsl::MulCrossOp)), style), out.width + gap);
         out.add(scripts(text(QStringLiteral("10"), style), text(exponent, style.scriptStyle()), {}, style),
                 out.width + gap);
         return out;
@@ -722,8 +723,8 @@ private:
         if (expr.text.isEmpty())
             gap = em(style) * 0.09;
         else if (op == Token::Multiplication) {
-            symbol = left.kind == Expression::Number && right.kind == Expression::Number
-                ? QString(MathDsl::MulCrossOp) : QString(MathDsl::MulDotOp);
+            symbol = MultiplicationSign::signForOperands(
+                left.kind == Expression::Number && right.kind == Expression::Number);
             gap = em(style) * 0.13;
         }
         return join(render(left, style), symbol, render(right, style), gap, style);

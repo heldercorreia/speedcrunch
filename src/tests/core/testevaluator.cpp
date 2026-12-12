@@ -20,6 +20,8 @@
 #include "math/cmath.h"
 #include "math/floatnum/floatconfig.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
+#include "base/regexpatterns.h"
 #include "math/units/units.h"
 #include "math/units/unitdisplayformat.h"
 #include "math/units/unitprovenance.h"
@@ -38,6 +40,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMouseEvent>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QTextBlock>
 #include <QTextLayout>
@@ -6758,6 +6761,129 @@ void test_number_format_styles_matrix()
     settings->numberFormatStyle = oldNumberFormatStyle;
     settings->applyNumberFormatStyle();
     settings->digitGroupingIntegerPartOnly = oldDigitGroupingIntegerPartOnly;
+}
+
+void test_multiplication_sign_setting()
+{
+    Settings* settings = Settings::instance();
+    const char oldStyle = MultiplicationSign::runtimeStyle();
+    const auto restore = qScopeGuard([oldStyle]() { MultiplicationSign::setRuntimeStyle(oldStyle); });
+    Evaluator* evaluator = Evaluator::instance();
+
+    const auto check = [](const char* what, char style, const QString& result, const QString& expected) {
+        ++eval_total_tests;
+        if (result == expected)
+            return;
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "\tmultiplication sign '" << style << "': " << what << "\t[NEW]" << endl
+             << "\tResult   : " << result.toUtf8().constData() << endl
+             << "\tExpected : " << expected.toUtf8().constData() << endl;
+    };
+    const auto checkTrue = [&check](const char* what, char style, bool condition) {
+        check(what, style, condition ? QStringLiteral("true") : QStringLiteral("false"),
+              QStringLiteral("true"));
+    };
+
+    // The default is Auto, and a bad value changes nothing.
+    check("default", 'a', QString(QLatin1Char(settings->multiplicationSign)), QStringLiteral("a"));
+    MultiplicationSign::setRuntimeStyle(MultiplicationSign::Dot);
+    MultiplicationSign::setRuntimeStyle('x');
+    check("bad style", 'x', QString(QLatin1Char(MultiplicationSign::runtimeStyle())), QStringLiteral("d"));
+
+    struct Case {
+        char style;
+        QString numbers; // 2 × 3 or 2*3
+        QString symbol; // 2·x
+        QString typed; // '*' after a digit
+        QString groupAfterDigit; // '(' after a digit
+        QString groupAfterName; // '(' after a name
+        QString mathMlNumbers;
+        QString mathMlSymbol;
+    };
+    const QString cross = QString(MathDsl::MulCrossOp);
+    const QString dot = QString(MathDsl::MulDotOp);
+    const QList<Case> cases = {
+        {MultiplicationSign::Auto, cross, dot, cross, cross, dot,
+         QStringLiteral("&#xD7;"), QStringLiteral("&#xB7;")},
+        {MultiplicationSign::Dot, dot, dot, dot, dot, dot,
+         QStringLiteral("&#xB7;"), QStringLiteral("&#xB7;")},
+        {MultiplicationSign::Cross, cross, cross, cross, cross, cross,
+         QStringLiteral("&#xD7;"), QStringLiteral("&#xD7;")},
+    };
+    for (const Case& item : cases) {
+        MultiplicationSign::setRuntimeStyle(item.style);
+        const char style = item.style;
+        const auto spaced = [](const QString& sign) { return QStringLiteral(" ") + sign + QStringLiteral(" "); };
+
+        // Expressions and result lines.
+        check("number times number", style,
+              DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromUtf8("2×3")),
+              QStringLiteral("2") + spaced(item.numbers) + QStringLiteral("3"));
+        check("asterisk", style,
+              DisplayFormatUtils::applyDigitGroupingForDisplay(QStringLiteral("2*3")),
+              QStringLiteral("2") + spaced(item.numbers) + QStringLiteral("3"));
+        check("number times name", style,
+              DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromUtf8("2·x")),
+              QStringLiteral("2") + spaced(item.symbol) + QStringLiteral("x"));
+        check("symbolic result", style,
+              DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromUtf8("3 · cos(pi)")),
+              QStringLiteral("3") + spaced(item.symbol) + QString::fromUtf8("cos(π)"));
+        check("scientific notation", style,
+              DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromUtf8("1.5 × 10³")),
+              QStringLiteral("1.5") + spaced(item.numbers) + QString::fromUtf8("10³"));
+        check("spaced symbolic result", style,
+              DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromUtf8("2 · pi")),
+              QStringLiteral("2") + spaced(item.symbol) + QString::fromUtf8("π"));
+        // Unit products keep the dot.
+        checkTrue("spaced unit product has no cross", style,
+                  !DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromUtf8("3 × 2 [m·s]"))
+                       .contains(QString::fromUtf8("m×s")));
+        checkTrue("unit product has no cross", style,
+                  !DisplayFormatUtils::applyDigitGroupingForDisplay(QString::fromUtf8("2[m·s]")).contains(cross));
+
+        // Scientific notation in results.
+        checkTrue("scientific notation tail", style,
+                  RegExpPatterns::trailingPowerOfTenScientificNotation()
+                      .match(QStringLiteral("1.5") + spaced(item.numbers) + QString::fromUtf8("10³"))
+                      .hasMatch());
+
+        // Typed signs in the editor.
+        check("typed asterisk", style,
+              EditorUtils::adjustedTypedTextForImplicitMultiplicationAfterDigit(
+                  QStringLiteral("2"), 1, cross),
+              spaced(item.typed));
+        check("typed dot", style,
+              EditorUtils::adjustedTypedTextForImplicitMultiplicationAfterDigit(
+                  QStringLiteral("2"), 1, dot),
+              spaced(item.symbol));
+        check("group after digit", style,
+              EditorUtils::adjustedTypedTextForImplicitMultiplicationAfterDigit(
+                  QStringLiteral("2"), 1, QStringLiteral("(")),
+              spaced(item.groupAfterDigit) + QStringLiteral("("));
+        check("group after name", style,
+              EditorUtils::adjustedTypedTextForImplicitMultiplicationAfterDigit(
+                  QStringLiteral("x"), 1, QStringLiteral("(")),
+              spaced(item.groupAfterName) + QStringLiteral("("));
+
+        // Exports.
+        checkTrue("MathML numbers", style,
+                  MathExport::expressionMathMl({QStringLiteral("2*3")}, *evaluator).contains(item.mathMlNumbers));
+        checkTrue("LaTeX numbers", style,
+                  MathExport::expressionLatex({QStringLiteral("2*3")}, *evaluator)
+                      .contains(item.numbers == cross ? QStringLiteral("\\times") : QStringLiteral("\\cdot")));
+        checkTrue("LaTeX symbol", style,
+                  MathExport::expressionLatex({QStringLiteral("2*x")}, *evaluator)
+                      .contains(item.symbol == cross ? QStringLiteral("\\times") : QStringLiteral("\\cdot")));
+        checkTrue("MathML symbol", style,
+                  MathExport::expressionMathMl({QStringLiteral("2*x")}, *evaluator).contains(item.mathMlSymbol));
+
+        // The sign never changes a value.
+        evaluator->setExpression(QStringLiteral("2") + item.symbol + QStringLiteral("3")
+                                 + item.numbers + QStringLiteral("4"));
+        check("value", style, NumberFormatter::format(evaluator->evalNoAssign()), QStringLiteral("24"));
+    }
+
 }
 
 void test_digit_group_spaces()
@@ -18447,6 +18573,7 @@ int main(int argc, char* argv[])
     test_number_format_decimal_separator();
     test_number_format_styles_matrix();
     test_digit_group_spaces();
+    test_multiplication_sign_setting();
     test_tolerant_number_input_with_dot_style();
     test_number_format_style_behavior_all_supported_styles();
     test_tolerant_number_input_all_styles();

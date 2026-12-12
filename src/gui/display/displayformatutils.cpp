@@ -9,6 +9,7 @@
 #include "base/regexpatterns.h"
 #include "base/unicodechars.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 
 namespace DisplayFormatUtils {
 
@@ -82,9 +83,9 @@ QString spacingForBinaryOperator(const Token& token, const QString& operatorText
     case Token::Multiplication: {
         const bool useCrossSign = operatorText == QString(MathDsl::MulCrossOp)
             || operatorText == QStringLiteral("*");
-        const QChar sign = useCrossSign ? MathDsl::MulCrossOp : MathDsl::MulDotOp;
-        const QChar space = useCrossSign ? MathDsl::MulCrossWrapSp : MathDsl::MulDotWrapSp;
-        return MathDsl::buildWrappedToken(sign, space);
+        const QChar sign = MultiplicationSign::sign(
+            useCrossSign ? MathDsl::MulCrossOp : MathDsl::MulDotOp);
+        return MathDsl::buildWrappedToken(sign, MultiplicationSign::wrapSpace(sign));
     }
     default:
         return token.text();
@@ -330,6 +331,50 @@ QString applyOperatorSpacingForDisplay(const QString& input)
     return output;
 }
 
+// Gives each multiplication outside units the sign that the setting asks
+// for. It changes one character for another, so it also works on text that
+// already has spaces, which applyOperatorSpacingForDisplay() keeps as it is.
+QString applyMultiplicationSignForDisplay(const QString& input)
+{
+    if (MultiplicationSign::runtimeStyle() == MultiplicationSign::Auto)
+        return input;
+    const Tokens tokens = Evaluator::instance()->scan(input);
+    if (!tokens.valid())
+        return input;
+
+    const QChar sign = MultiplicationSign::sign(MathDsl::MulCrossOp);
+    QString output = input;
+    int unitBracketDepth = 0;
+    for (int i = 0; i < tokens.size(); ++i) {
+        const Token& token = tokens.at(i);
+        if (token.pos() < 0 || token.size() < 0 || token.pos() + token.size() > input.size())
+            return input;
+        const QString text = input.mid(token.pos(), token.size()).trimmed();
+        const Token::Operator op = token.asOperator();
+        if (op == Token::AssociationStart && text == QString(MathDsl::UnitStart)) {
+            ++unitBracketDepth;
+            continue;
+        }
+        if (op == Token::AssociationEnd && text == QString(MathDsl::UnitEnd)) {
+            unitBracketDepth = qMax(0, unitBracketDepth - 1);
+            continue;
+        }
+        if (op != Token::Multiplication || unitBracketDepth > 0 || text.size() != 1
+            || !MathDsl::isMultiplicationOperator(text.at(0))) {
+            continue;
+        }
+        // Unit products, as in m·s, keep the dot.
+        if (i > 0 && i + 1 < tokens.size() && tokens.at(i - 1).isUnitIdentifier()
+            && tokens.at(i + 1).isUnitIdentifier()) {
+            continue;
+        }
+        const int at = input.indexOf(text.at(0), token.pos());
+        if (at >= 0 && at < token.pos() + token.size())
+            output[at] = sign;
+    }
+    return output;
+}
+
 QString applyValueUnitSpacingForDisplay(const QString& input)
 {
     QString output;
@@ -376,7 +421,7 @@ QString applyDigitGroupingForDisplay(const QString& input)
     output = applyOperatorSpacingForDisplay(output);
     output = compactCompositeUnitSpacing(output);
     output = collapseValueUnitMultiplicationSpacing(output);
-    return applyValueUnitSpacingForDisplay(output);
+    return applyMultiplicationSignForDisplay(applyValueUnitSpacingForDisplay(output));
 }
 
 QString preserveConversionTargetBracketsForDisplay(const QString& displayedInterpreted,

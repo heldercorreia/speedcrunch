@@ -5,6 +5,7 @@
 
 #include "core/evaluator/evaluator.h"
 #include "base/mathdsl.h"
+#include "base/multiplicationsign.h"
 #include "core/format/mathpreviewexpression.h"
 #include "base/regexpatterns.h"
 #include "base/unicodechars.h"
@@ -165,7 +166,7 @@ private:
         }
         start("mrow");
         token("mn", match.captured(1));
-        op(QString(MathDsl::MulCrossOp));
+        op(QString(MultiplicationSign::sign(MathDsl::MulCrossOp)));
         start("msup");
         token("mn", QStringLiteral("10"));
         start("mrow");
@@ -276,8 +277,8 @@ private:
         else if (operation == Token::Division)
             symbol = QString(MathDsl::DivOp);
         else if (operation == Token::Multiplication)
-            symbol = QString(left.kind == Expression::Number && right.kind == Expression::Number
-                                 ? MathDsl::MulCrossOp : MathDsl::MulDotOp);
+            symbol = MultiplicationSign::signForOperands(
+                left.kind == Expression::Number && right.kind == Expression::Number);
         op(symbol);
         render(right);
         end();

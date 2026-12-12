@@ -291,12 +291,13 @@ inline const QRegularExpression& valueTimesBracketedUnit()
 }
 
 // Matches text ending in power-of-ten scientific notation:
-// "*10^n", "× 10^n", or "× 10ⁿ".
+// "*10^n", "× 10^n", or "× 10ⁿ", or with '·' for the multiplication sign
+// setting.
 // Example input/output: "1.2 × 10⁻³" -> match; "1.2e-3" -> no match.
 inline const QRegularExpression& trailingPowerOfTenScientificNotation()
 {
     static const QRegularExpression pattern(
-        QStringLiteral(R"(.*(?:\*|×)\s*10(?:\^[−-]?\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+)$)"));
+        QStringLiteral(R"(.*(?:\*|×|·)\s*10(?:\^[−-]?\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+)$)"));
     return pattern;
 }
 
