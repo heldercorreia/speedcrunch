@@ -997,6 +997,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
 
     m_add->setText(tr("Add Expression"));
     m_add->setObjectName(QStringLiteral("plotAddExpression"));
+    // Keep the expression focused during a mouse click and allow Tab to reach the button.
+    m_add->setFocusPolicy(Qt::TabFocus);
     retranslateToolbar();
     m_equalAxes->setCheckable(true);
     m_equalAxes->setChecked(true);
@@ -1004,7 +1006,13 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_trace->setCheckable(true);
     m_trace->setEnabled(false);
     m_intersectionButton->setCheckable(true);
-    connect(m_add, &QPushButton::clicked, this, [this]() { addExpression(true); });
+    connect(m_add, &QPushButton::clicked, this, [this]() {
+        const QWidget* focus = QApplication::focusWidget();
+        const auto row = std::find_if(m_expressions.cbegin(), m_expressions.cend(),
+                                      [focus](const Row& row) { return row.expression == focus; });
+        const int index = row == m_expressions.cend() ? m_expressions.size() : row - m_expressions.cbegin() + 1;
+        addExpression(true, {}, true, index);
+    });
     connect(m_fitCurves, &QPushButton::clicked, this, &PlotsWidget::startFit);
     connect(qApp, &QApplication::focusChanged, this,
             [this](QWidget*, QWidget* focus) { selectCurve(focus); });
@@ -1084,6 +1092,11 @@ PlotsWidget::~PlotsWidget()
 {
     // Destroying the focused child can emit focusChanged after our rows are gone.
     QObject::disconnect(qApp, &QApplication::focusChanged, this, nullptr);
+}
+
+bool PlotsWidget::preservesFocusOnClick(const QWidget* widget) const
+{
+    return widget == m_add;
 }
 
 QJsonArray PlotsWidget::expressions() const
@@ -1272,8 +1285,13 @@ void PlotsWidget::resumeSampling()
         m_intersectionTimer.start(0);
 }
 
-void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
+void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, int index)
 {
+    if (index < 0)
+        index = m_expressions.size();
+    const bool appending = index == m_expressions.size();
+    const bool restartSampling = !appending && m_evaluator && samplingPending();
+
     auto* widget = new QWidget(m_rows);
     auto* layout = new QGridLayout(widget);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -1351,13 +1369,17 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     layout->addWidget(remove, 0, 4);
     layout->setColumnStretch(3, 1);
 
-    m_rowsLayout->addWidget(widget);
-    m_expressions.append({widget, handle, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
+    m_rowsLayout->insertWidget(index, widget);
+    m_expressions.insert(index, {widget, handle, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
     invalidateFit();
-    setRowTabOrder(m_expressions.size() - 1);
-    setTabOrder(remove, m_add);
+    setRowTabOrder(index);
+    if (appending)
+        setTabOrder(remove, m_add);
     m_expressions.first().handle->setEnabled(m_expressions.size() > 1);
-    configureRow(m_expressions.last());
+    configureRow(m_expressions[index]);
+    // Inserting before an existing row can shift the indices in the current sampling pass.
+    if (restartSampling)
+        scheduleSampling(0);
     fitExpressionList();
     emit expressionRowAdded();
 
@@ -1447,11 +1469,9 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled)
     if (focus) {
         expression->setFocus();
         if (m_expressions.size() > visibleFunctionRows) {
-            QTimer::singleShot(0, widget, [this]() {
-                // Commit the new content height before scrolling to its last row.
+            QTimer::singleShot(0, widget, [this, widget]() {
                 m_rowsLayout->activate();
-                QScrollBar* bar = m_scroll->verticalScrollBar();
-                bar->setValue(bar->maximum());
+                m_scroll->ensureWidgetVisible(widget, 0, 0);
             });
         }
     }

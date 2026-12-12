@@ -511,6 +511,8 @@ private slots:
     void plots_restore_hidden_expressions_after_relaunch();
     void plots_render_saved_erfi_at_launch();
     void plots_expression_list_grows_before_scrolling();
+    void plots_add_expression_below_focused_row_data();
+    void plots_add_expression_below_focused_row();
     void plots_move_expression_rows();
     void plots_scroll_while_dragging_expressions();
     void plots_draw_functions_on_logarithmic_axes();
@@ -4174,6 +4176,90 @@ void TestPlotsUi::plots_expression_list_grows_before_scrolling()
     QCOMPARE(rows.size(), 6);
     QTRY_VERIFY(scroll->viewport()->rect().contains(
         QRect(rows.last()->mapTo(scroll->viewport(), QPoint()), rows.last()->size())));
+}
+
+void TestPlotsUi::plots_add_expression_below_focused_row_data()
+{
+    QTest::addColumn<bool>("floating");
+    QTest::newRow("docked") << false;
+    QTest::newRow("floating") << true;
+}
+
+void TestPlotsUi::plots_add_expression_below_focused_row()
+{
+    QFETCH(bool, floating);
+
+    MainWindowStateGuard guard;
+    MainWindow window;
+    window.resize(980, 740);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true)));
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    dock->setFloating(floating);
+    if (floating)
+        dock->resize(600, 480);
+    auto* plots = dock->findChild<PlotsWidget*>();
+    QVERIFY(plots);
+    QStringList expressions{QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("3"),
+                            QStringLiteral("4"), QStringLiteral("5"), QStringLiteral("6")};
+    plots->restoreState(plotRows(expressions), {});
+    QWidget* host = plots->window();
+    QVERIFY(QTest::qWaitForWindowExposed(host));
+    QVERIFY(UiTestFixture::activateWindow(host));
+
+    auto* add = plots->findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
+    auto* canvas = plots->findChild<PlotCanvas*>();
+    auto* group = plots->findChild<QGroupBox*>();
+    auto* scroll = plots->findChild<QScrollArea*>();
+    const auto inputs = plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(add && canvas && group && scroll);
+    QCOMPARE(inputs.size(), expressions.size());
+    const auto click = [host](QWidget* widget, const QPoint& position) {
+        QTest::mouseClick(host->windowHandle(), Qt::LeftButton, Qt::NoModifier, widget->mapTo(host, position));
+    };
+    const auto inputInView = [scroll](QLineEdit* input) {
+        return scroll->viewport()->rect().contains(
+            QRect(input->mapTo(scroll->viewport(), QPoint()), input->size()));
+    };
+
+    // Click the dock body first so the main window runs its dock focus handling.
+    click(group, QPoint(2, 2));
+    QTest::qWait(60);
+    click(inputs.at(1), inputs.at(1)->rect().center());
+    QTRY_VERIFY(inputs.at(1)->hasFocus());
+    click(add, add->rect().center());
+    const auto afterInsert = plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QCOMPARE(afterInsert.size(), inputs.size() + 1);
+    auto* inserted = afterInsert.last();
+    QVERIFY(inserted->text().isEmpty());
+    QTRY_VERIFY(inputInView(inserted));
+    QVERIFY(inputs.at(1)->mapTo(scroll->widget(), QPoint()).y()
+            < inserted->mapTo(scroll->widget(), QPoint()).y());
+    QVERIFY(inserted->mapTo(scroll->widget(), QPoint()).y()
+            < inputs.at(2)->mapTo(scroll->widget(), QPoint()).y());
+    QTest::qWait(60); // The workspace can replay a dock click's focus after 50 ms.
+    QVERIFY(inserted->hasFocus());
+    QTest::keyClicks(inserted, "7");
+    expressions.insert(2, QStringLiteral("7"));
+    QCOMPARE(plots->expressions(), plotRows(expressions));
+
+    click(canvas, canvas->graphRect().center().toPoint());
+    QTRY_VERIFY(canvas->hasFocus());
+    click(add, add->rect().center());
+    const auto afterAppend = plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QCOMPARE(afterAppend.size(), inputs.size() + 2);
+    auto* appended = afterAppend.last();
+    QVERIFY(appended->text().isEmpty());
+    QTRY_VERIFY(inputInView(appended));
+    QVERIFY(inputs.last()->mapTo(scroll->widget(), QPoint()).y()
+            < appended->mapTo(scroll->widget(), QPoint()).y());
+    QTest::qWait(60);
+    QVERIFY(appended->hasFocus());
+    QTest::keyClicks(appended, "8");
+    expressions.append(QStringLiteral("8"));
+    QCOMPARE(plots->expressions(), plotRows(expressions));
 }
 
 void TestPlotsUi::plots_move_expression_rows()

@@ -14,6 +14,7 @@
 #include "gui/mainwindowregistry.h"
 #include "gui/menustyleutils.h"
 #include "gui/plotcanvas.h"
+#include "gui/plotswidget.h"
 #include "gui/resultdisplay.h"
 #include "gui/sessionpanewidgets.h"
 #include "gui/splittertreeutils.h"
@@ -826,6 +827,13 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
         if (QWidget* widget = qobject_cast<QWidget*>(o)) {
             QDockWidget* dock = m_window.dockWidgetForDescendant(widget);
             if (dock != nullptr) {
+                const auto* plots = qobject_cast<const PlotsWidget*>(dock->widget());
+                if (plots && plots->preservesFocusOnClick(widget)) {
+                    // Add Expression needs the current focus and then focuses the new input.
+                    windowFocus().setPendingDockFocusTarget(nullptr);
+                    windowFocus().setPendingDockTextInputFocusTarget(nullptr);
+                    return false;
+                }
                 QWidget* focusTarget = dock;
                 if (auto* canvas = qobject_cast<PlotCanvas*>(widget)) {
                     focusTarget = canvas;
@@ -833,7 +841,9 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
                     view->setFocusPolicy(Qt::StrongFocus);
                     focusTarget = view;
                 } else {
-                    dock->setFocusPolicy(Qt::StrongFocus);
+                    // Let the workspace handle mouse focus in Plots. Qt can otherwise
+                    // focus the dock on behalf of its Add Expression button.
+                    dock->setFocusPolicy(plots ? Qt::TabFocus : Qt::StrongFocus);
                 }
                 const int focusGeneration = windowFocus().setPendingDockFocusTarget(focusTarget);
                 m_window.deactivateActiveEditorForTextInputFocus();

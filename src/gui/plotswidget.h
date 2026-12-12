@@ -46,6 +46,7 @@ public:
     void restoreState(const QJsonArray& expressions, const QJsonObject& view);
     QJsonArray expressions() const;
     QJsonObject viewState() const;
+    bool preservesFocusOnClick(const QWidget* widget) const;
 
 signals:
     void expressionRowAdded();
@@ -160,7 +161,7 @@ private:
         bool usesLegacyBindings(const QString& text) const { return !restoredPolarRegion && text == restoredText; }
     };
 
-    void addExpression(bool focus, const QString& text = {}, bool enabled = true);
+    void addExpression(bool focus, const QString& text = {}, bool enabled = true, int index = -1);
     void removeExpression(QWidget* widget);
     void moveExpression(int from, int to);
     void setRowTabOrder(int index);
