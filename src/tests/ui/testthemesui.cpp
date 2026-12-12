@@ -4,7 +4,11 @@
 #include "tests/ui/mainwindowtesthelpers.h"
 #include "base/startupdiagnostics.h"
 #include "gui/settings/settingsdialog.h"
+#include "gui/display/mathpreviewlayout.h"
+#include "gui/text/fontsmoothing.h"
+#include "gui/text/uilanguagefont.h"
 
+#include <QSet>
 #include <QTemporaryDir>
 
 namespace {
@@ -53,6 +57,9 @@ private slots:
     void constant_popup_clear_button_matches_dock_search();
     void dock_tab_scroll_buttons_use_theme_colors_data();
     void dock_tab_scroll_buttons_use_theme_colors();
+    void font_smoothing_maps_system_settings();
+    void font_smoothing_reaches_all_fonts();
+    void font_smoothing_draws_math_glyphs_without_antialiasing();
 };
 
 void TestThemesUi::dock_tab_scroll_buttons_use_theme_colors_data()
@@ -2380,6 +2387,199 @@ void TestThemesUi::repeated_theme_refresh_keeps_structural_styles()
         QVERIFY(QMetaObject::invokeMethod(&window, "colorSchemeChanged", Qt::DirectConnection));
     QCoreApplication::processEvents();
     QCOMPARE(counter.changes, 0);
+}
+
+void TestThemesUi::font_smoothing_maps_system_settings()
+{
+#ifdef Q_OS_WIN
+    using FontSmoothing::Mode;
+    // Values of SPI_GETFONTSMOOTHING and SPI_GETFONTSMOOTHINGTYPE.
+    QCOMPARE(FontSmoothing::modeFor(false, 2), Mode::Off);
+    QCOMPARE(FontSmoothing::modeFor(false, 1), Mode::Off);
+    QCOMPARE(FontSmoothing::modeFor(true, 2), Mode::ClearType);
+    QCOMPARE(FontSmoothing::modeFor(true, 1), Mode::Grayscale);
+    QCOMPARE(FontSmoothing::modeFor(true, 0), Mode::Grayscale);
+
+    // Only the antialiasing flags change. PreferAntialias would force
+    // antialiasing, so it goes too.
+    const auto strategy = [](int flags) { return QFont::StyleStrategy(flags); };
+    const int other = QFont::PreferDefault | QFont::PreferQuality | QFont::NoFontMerging;
+    const int all = other | QFont::NoAntialias | QFont::NoSubpixelAntialias | QFont::PreferAntialias;
+    QCOMPARE(int(FontSmoothing::strategyFor(Mode::Off, strategy(other))), other | QFont::NoAntialias);
+    QCOMPARE(int(FontSmoothing::strategyFor(Mode::Grayscale, strategy(other))),
+             other | QFont::NoSubpixelAntialias);
+    QCOMPARE(int(FontSmoothing::strategyFor(Mode::Off, strategy(all))), other | QFont::NoAntialias);
+    QCOMPARE(int(FontSmoothing::strategyFor(Mode::Grayscale, strategy(all))),
+             other | QFont::NoSubpixelAntialias);
+    QCOMPARE(int(FontSmoothing::strategyFor(Mode::ClearType, strategy(all))), other);
+    QCOMPARE(int(FontSmoothing::strategyFor(Mode::Platform, strategy(all))), other);
+
+    // The flags are values, not choices of the font, so a font resolved
+    // against another one takes the flags of that one.
+    const QFont off = FontSmoothing::withMode(QFont(QStringLiteral("Serif"), 12), Mode::Off);
+    QVERIFY(off.styleStrategy() & QFont::NoAntialias);
+    QVERIFY(!(off.resolveMask() & QFont::StyleStrategyResolved));
+    QFont grayscaleParent;
+    grayscaleParent.setStyleStrategy(QFont::NoSubpixelAntialias);
+    QCOMPARE(off.resolve(grayscaleParent).styleStrategy(), QFont::NoSubpixelAntialias);
+
+    // A saved display font names a strategy. The app font decides it instead.
+    QFont saved;
+    QVERIFY(saved.fromString(FontSmoothing::withMode(QFont(QStringLiteral("Serif"), 12), Mode::Off)
+                                 .toString()));
+    QVERIFY(saved.resolveMask() & QFont::StyleStrategyResolved);
+    QVERIFY(saved.styleStrategy() & QFont::NoAntialias);
+    const QFont following = FontSmoothing::followingSystem(saved);
+    QVERIFY(!(following.styleStrategy() & QFont::NoAntialias));
+    QVERIFY(!(following.resolveMask() & QFont::StyleStrategyResolved));
+    QCOMPARE(following.family(), saved.family());
+    QCOMPARE(following.pointSizeF(), saved.pointSizeF());
+    QFont offParent;
+    offParent.setStyleStrategy(QFont::NoAntialias);
+    QCOMPARE(following.resolve(offParent).styleStrategy(), QFont::NoAntialias);
+#else
+    QSKIP("Only Windows applies its font smoothing setting to the app");
+#endif
+}
+
+void TestThemesUi::font_smoothing_reaches_all_fonts()
+{
+#ifdef Q_OS_WIN
+    using FontSmoothing::Mode;
+    MainWindowStateGuard guard;
+    const QFont originalFont = QApplication::font();
+    const QFont originalMenuFont = QApplication::font("QMenu");
+    const QString originalDisplayFont = Settings::instance()->displayFont;
+    const Mode originalMode = FontSmoothing::appliedMode();
+    const auto restore = qScopeGuard([&]() {
+        FontSmoothing::applyToApplication(originalMode);
+        Settings::instance()->displayFont = originalDisplayFont;
+    });
+
+    // A display font saved with its own antialiasing still follows the app.
+    QFont savedDisplay(QStringLiteral("Courier"), 15);
+    savedDisplay.setStyleStrategy(QFont::PreferAntialias);
+    Settings::instance()->displayFont = savedDisplay.toString();
+
+    MainWindow window(false);
+    window.show();
+    QCoreApplication::processEvents();
+    auto* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display);
+    Editor* editor = editorForDisplay(display);
+    QVERIFY(editor);
+    QMenu* menu = window.menuBar()->actions().constFirst()->menu();
+    QVERIFY(menu);
+    QLabel copied;
+    QFont copiedFont = QApplication::font();
+    copiedFont.setBold(true);
+    copied.setFont(copiedFont);
+
+    const auto flags = [](const QFont& font) {
+        return font.styleStrategy()
+            & (QFont::NoAntialias | QFont::NoSubpixelAntialias | QFont::PreferAntialias);
+    };
+    const auto paintedFlags = [&](const QFont& font) {
+        QImage image(4, 4, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        painter.setFont(font);
+        return flags(painter.font());
+    };
+    const auto check = [&](int expected) {
+        QCOMPARE(flags(QApplication::font()), expected);
+        QCOMPARE(flags(QApplication::font("QMenu")), expected);
+        QCOMPARE(flags(QApplication::font("QTipLabel")), expected);
+        QCOMPARE(flags(window.font()), expected);
+        QCOMPARE(flags(window.menuBar()->font()), expected);
+        QCOMPARE(flags(menu->font()), expected);
+        QCOMPARE(flags(display->font()), expected);
+        QCOMPARE(flags(editor->font()), expected);
+        QCOMPARE(flags(copied.font()), expected);
+        QCOMPARE(flags(QFont()), expected);
+        QCOMPARE(paintedFlags(QFont(QStringLiteral("Serif"), 11)), expected);
+    };
+
+    // When the setting cannot be read, the fonts stay as they are.
+    if (originalMode == Mode::Platform) {
+        const QFont before = QApplication::font();
+        QVERIFY(!FontSmoothing::applyToApplication(Mode::Platform));
+        QVERIFY(QApplication::font().isCopyOf(before));
+    }
+
+    QVERIFY(FontSmoothing::applyToApplication(Mode::Off));
+    QCOMPARE(FontSmoothing::appliedMode(), Mode::Off);
+    check(QFont::NoAntialias);
+    // Only the strategy changes.
+    QCOMPARE(QApplication::font().family(), originalFont.family());
+    QCOMPARE(QApplication::font("QMenu").pointSizeF(), originalMenuFont.pointSizeF());
+    QCOMPARE(display->font().pointSizeF(), 15.0);
+    QVERIFY(FontSmoothing::diagnostics().contains(QStringLiteral("Font antialiasing: none\n")));
+    // Applying the same mode again changes nothing.
+    QVERIFY(!FontSmoothing::applyToApplication(Mode::Off));
+
+    // A later change reaches the same fonts.
+    QVERIFY(FontSmoothing::applyToApplication(Mode::Grayscale));
+    check(QFont::NoSubpixelAntialias);
+    QVERIFY(FontSmoothing::diagnostics().contains(QStringLiteral("Font antialiasing: grayscale\n")));
+
+    // A new display font follows the system too, and is saved without it.
+    QFont chosen(QStringLiteral("Courier"), 17);
+    chosen.setStyleStrategy(QFont::PreferAntialias);
+    window.setDisplayFont(chosen);
+    QCOMPARE(flags(display->font()), int(QFont::NoSubpixelAntialias));
+    QFont saved;
+    QVERIFY(saved.fromString(Settings::instance()->displayFont));
+    QCOMPARE(flags(saved), 0);
+
+    // A style change rebuilds the class fonts. They keep the mode.
+    QVERIFY(FontSmoothing::applyToApplication(Mode::Off));
+    UiLanguageFont::reapplyAfterStyleChange();
+    check(QFont::NoAntialias);
+
+    QVERIFY(FontSmoothing::applyToApplication(Mode::ClearType));
+    check(0);
+    QVERIFY(FontSmoothing::diagnostics().contains(QStringLiteral("Font antialiasing: default\n")));
+#else
+    QSKIP("Only Windows applies its font smoothing setting to the app");
+#endif
+}
+
+void TestThemesUi::font_smoothing_draws_math_glyphs_without_antialiasing()
+{
+#ifdef Q_OS_WIN
+    if (!MathPreview::hasMathFont())
+        QSKIP("STIX Two Math is not available");
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    // Count the shades of gray in the drawn text. Text without antialiasing
+    // is only black and white. Roots, big operators and brackets come from
+    // the math font's own glyphs, not from the fallback font.
+    const auto shades = [&evaluator](const QString& input, QFont::StyleStrategy strategy) {
+        QFont fallback(QApplication::font());
+        fallback.setStyleStrategy(strategy);
+        const MathPreview::Layout layout({input}, evaluator, fallback, 40);
+        const QSize size = layout.size().toSize() + QSize(8, 8);
+        QImage image(size, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        painter.setPen(Qt::black);
+        layout.paint(painter, QPointF(4, 4));
+        painter.end();
+        QSet<QRgb> colors;
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x)
+                colors.insert(image.pixel(x, y));
+        }
+        return colors.size();
+    };
+    for (const QString& input : {QStringLiteral("sqrt(x)"), QStringLiteral("sum(n; 1; 3; n)"),
+                                 QStringLiteral("abs(x)"), QStringLiteral("x·y")}) {
+        QVERIFY2(shades(input, QFont::PreferDefault) > 2, qPrintable(input));
+        QVERIFY2(shades(input, QFont::NoAntialias) == 2, qPrintable(input));
+    }
+#else
+    QSKIP("Only Windows applies its font smoothing setting to the app");
+#endif
 }
 
 int main(int argc, char** argv)

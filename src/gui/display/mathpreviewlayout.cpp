@@ -277,6 +277,20 @@ public:
             font.setHintingPreference(QFont::PreferNoHinting);
             m_textFonts[level] = font;
             QRawFont raw = m_face.raw;
+#ifdef Q_OS_WIN
+            // A raw font loaded from the file always draws antialiased. When
+            // the fallback font follows Windows and turns antialiasing down,
+            // take the math glyphs from a font that keeps its strategy.
+            const bool customAntialiasing
+                = fallback.styleStrategy() & (QFont::NoAntialias | QFont::NoSubpixelAntialias);
+            if (raw.isValid() && customAntialiasing && !m_face.family.isEmpty()) {
+                QFont mathFont = font;
+                mathFont.setFamilies({m_face.family});
+                const QRawFont fromFont = QRawFont::fromFont(mathFont);
+                if (fromFont.isValid() && fromFont.familyName() == m_face.raw.familyName())
+                    raw = fromFont;
+            }
+#endif
             if (raw.isValid())
                 raw.setPixelSize(size);
             else

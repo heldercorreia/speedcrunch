@@ -6,6 +6,7 @@
 #include "base/processlaunch.h"
 #include "core/settings/settings.h"
 #include "base/startupdiagnostics.h"
+#include "gui/text/fontsmoothing.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -156,6 +157,9 @@ QString appDiagnosticsReport(const QString& workload)
                                    : platformStyle->objectName()) << '\n'
         << "CPU threads available: " << QThread::idealThreadCount() << '\n'
         << "Font families: " << QFontDatabase::families().size() << '\n';
+#ifdef Q_OS_WIN
+    out << FontSmoothing::diagnostics();
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     const Qt::ColorScheme scheme = QGuiApplication::styleHints()->colorScheme();
     out << "Effective Qt color scheme: " << (scheme == Qt::ColorScheme::Light ? "Light"

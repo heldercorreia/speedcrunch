@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "gui/settings/fontdialogstyles.h"
+#include "gui/text/fontsmoothing.h"
 
 #include <QFontDatabase>
 #include <QFontDialog>
@@ -192,6 +193,10 @@ void syncSynthesizedStyle(DialogState& state)
     }
     font.setStrikeOut(sample.strikeOut());
     font.setUnderline(sample.underline());
+#ifdef Q_OS_WIN
+    // The sample shows the antialiasing of the app. Compare without it.
+    font = FontSmoothing::withMode(font, FontSmoothing::appliedMode());
+#endif
     if (font != sample) {
         state.sampleEdit->setFont(font);
         emit state.dialog->currentFontChanged(font);

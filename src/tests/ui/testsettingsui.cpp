@@ -1091,6 +1091,15 @@ void TestSettingsUi::diagnostics_reports_process_launch_and_fonts()
     const int families = lineStartingWith(QStringLiteral("Font families: ")).toInt(&ok);
     QVERIFY(ok);
     QCOMPARE(families, QFontDatabase::families().size());
+#ifdef Q_OS_WIN
+    const QString antialiasing = lineStartingWith(QStringLiteral("Font antialiasing: "));
+    QVERIFY2(QStringList({QStringLiteral("default"), QStringLiteral("grayscale"), QStringLiteral("none")})
+                 .contains(antialiasing),
+             qPrintable(antialiasing));
+    QVERIFY(!lineStartingWith(QStringLiteral("Font smoothing (system / at launch): ")).isEmpty());
+#else
+    QVERIFY(lineStartingWith(QStringLiteral("Font antialiasing: ")).isEmpty());
+#endif
 }
 
 void TestSettingsUi::update_checks_follow_build_option()

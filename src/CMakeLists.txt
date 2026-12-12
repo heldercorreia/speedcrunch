@@ -182,6 +182,11 @@ target_link_libraries(speedcrunch_color PUBLIC Qt6::Gui)
 
 add_library(speedcrunch_widgets STATIC ${speedcrunch_WIDGET_SOURCES})
 target_link_libraries(speedcrunch_widgets PUBLIC speedcrunch_core speedcrunch_color)
+if(WIN32)
+    # Only Windows needs the app to apply its font smoothing setting.
+    target_sources(speedcrunch_widgets PRIVATE gui/text/fontsmoothing.cpp)
+    target_link_libraries(speedcrunch_widgets PUBLIC user32)
+endif()
 
 add_library(speedcrunch_window STATIC ${speedcrunch_WINDOW_SOURCES})
 target_link_libraries(speedcrunch_window PUBLIC speedcrunch_widgets)

@@ -70,6 +70,7 @@
 #include "gui/theme/maclineeditstyle.h"
 #include "gui/theme/tooltipstyleutils.h"
 #include "gui/theme/uiconfig.h"
+#include "gui/text/fontsmoothing.h"
 #include "gui/text/uilanguagefont.h"
 #include "math/cmath.h"
 #include "math/floatnum/floatconfig.h"
@@ -2310,6 +2311,10 @@ void MainWindow::applySettings(bool initializing)
 
     QFont font;
     font.fromString(m_settings->displayFont);
+#ifdef Q_OS_WIN
+    // The saved font names its own antialiasing. Follow the system instead.
+    font = FontSmoothing::followingSystem(font);
+#endif
     for (ResultDisplay* display : m_workspace->splitPaneDisplays())
         display->setFont(font);
     for (Editor* editor : m_workspace->splitPaneEditors())
@@ -2590,8 +2595,13 @@ void MainWindow::saveSettings()
     m_settings->keypadZoomPercent = defaultWindow->m_keypadZoomPercent;
     if (m_widgets.manual)
         m_settings->manualWindowGeometry = m_settings->windowPositionSave ? m_widgets.manual->saveGeometry() : QByteArray();
-    if (m_workspace->activeDisplay != nullptr)
+    if (m_workspace->activeDisplay != nullptr) {
+#ifdef Q_OS_WIN
+        m_settings->displayFont = FontSmoothing::followingSystem(m_workspace->activeDisplay->font()).toString();
+#else
         m_settings->displayFont = m_workspace->activeDisplay->font().toString();
+#endif
+    }
 
     m_settings->save();
 }
@@ -3002,7 +3012,12 @@ void MainWindow::restoreEditorTextFromCurrentSession()
 void MainWindow::initializeApplicationStyle()
 {
     StartupDiagnostics::AppearanceContext context("Initialize application style");
-    // Set the application style before any main-window widgets are created.
+    // Set the application style and fonts before any main-window widgets are
+    // created.
+#ifdef Q_OS_WIN
+    FontSmoothing::applyToApplication();
+    FontSmoothing::followSystemChanges();
+#endif
     applySystemColorMode(Settings::instance()->systemColorMode);
     DockChrome::install();
 }
@@ -4904,8 +4919,14 @@ void MainWindow::showFontDialog()
         setDisplayFont(font);
 }
 
-void MainWindow::setDisplayFont(const QFont& font)
+void MainWindow::setDisplayFont(const QFont& chosenFont)
 {
+#ifdef Q_OS_WIN
+    // The chosen font names its own antialiasing. Follow the system instead.
+    const QFont font = FontSmoothing::followingSystem(chosenFont);
+#else
+    const QFont& font = chosenFont;
+#endif
     // New windows read the shared preference. Existing tabs share the editor
     // and result display in their pane, so updating every pane covers them too.
     m_settings->displayFont = font.toString();

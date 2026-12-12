@@ -7,6 +7,7 @@
 #include "gui/editor/editor.h"
 #include "gui/mainwindow/mainwindow.h"
 #include "gui/editor/syntaxhighlighter.h"
+#include "gui/text/fontsmoothing.h"
 #include "gui/theme/themeappearance.h"
 
 #include <QColorDialog>
@@ -291,6 +292,9 @@ void ThemeSettingsPage::updateFromDialog(const SettingsDialog& dialog)
     m_previewFontText = fontText;
     QFont font;
     font.fromString(fontText);
+#ifdef Q_OS_WIN
+    font = FontSmoothing::followingSystem(font);
+#endif
     m_preview->setFont(font);
     m_editorPreview->setFont(font);
     m_editorPreview->setFixedHeight(QFontMetrics(font).lineSpacing() + m_metrics.editorPadding);

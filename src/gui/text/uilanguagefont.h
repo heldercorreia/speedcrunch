@@ -4,6 +4,8 @@
 #ifndef GUI_UILANGUAGEFONT_H
 #define GUI_UILANGUAGEFONT_H
 
+#include "gui/text/fontsmoothing.h"
+
 #include <QApplication>
 #include <QByteArray>
 #include <QCoreApplication>
@@ -168,6 +170,8 @@ inline void apply(const QString& languageCode)
         return;
     s.family = family;
     Detail::applyFamily(family);
+    // The restored system fonts may have older antialiasing flags.
+    FontSmoothing::applyToApplication(FontSmoothing::appliedMode());
 #else
     Q_UNUSED(languageCode);
 #endif
@@ -181,6 +185,8 @@ inline void reapplyAfterStyleChange()
     const QString family = Detail::state().family;
     if (!family.isEmpty())
         Detail::applyFamily(family);
+    // The style also restores the antialiasing flags of the class fonts.
+    FontSmoothing::applyToApplication(FontSmoothing::appliedMode());
 #endif
 }
 

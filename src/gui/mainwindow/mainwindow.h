@@ -322,6 +322,7 @@ private:
     friend class StartupLoadTest;
     friend class TestDockLayoutUi;
     friend class TestPlotsUi;
+    friend class TestThemesUi;
     Q_DISABLE_COPY(MainWindow)
 
     enum class DocumentExport { Html, MathMlPrint, MathMlTheme, Latex, Pdf };
@@ -378,7 +379,7 @@ private:
     void setLanguage(const QString& language);
     void setNumberFormatStyle(Settings::NumberFormatStyle style);
     void setDigitGroupSpacing(Settings::DigitGroupSpacing spacing);
-    void setDisplayFont(const QFont& font);
+    void setDisplayFont(const QFont& chosenFont);
     void applyEditorDisplayStyle();
     void applyResultAlignment();
     void applyInlineResults();
