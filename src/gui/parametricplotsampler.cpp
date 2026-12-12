@@ -146,14 +146,27 @@ void ParametricPlotSampler::start(const Viewport& view, const Domain& domain, co
     m_phase = Phase::Grid;
 }
 
-void ParametricPlotSampler::startRestricted(const Viewport& view, const Domain& domain,
+void ParametricPlotSampler::startRestricted(const Viewport& view, double searchHalfWidth,
                                            const QVector<Domain>& pieces, const Limits& limits)
 {
-    start(view, domain, limits);
-    const double span = domain.last() / 2 - domain.first() / 2;
+    start(view, {}, limits);
+    double gridHalfWidth = searchHalfWidth;
+    if (pieces.size() > 1 && limits.gridIntervals > 0) {
+        const double hullHalfWidth = pieces.last().last() / 2 - pieces.first().first() / 2;
+        // Keep the ordinary grid density when each continuous piece gets
+        // its minimum from it. A remote piece can make the hull so wide
+        // that this grid would give almost no samples to the actual curve.
+        const double minimumWidth = (hullHalfWidth / limits.gridIntervals) * 2;
+        if (hullHalfWidth > gridHalfWidth && std::all_of(pieces.cbegin(), pieces.cend(), [&](const Domain& piece) {
+                return piece.first() == piece.last() || piece.last() / 2 - piece.first() / 2 >= minimumWidth;
+            })) {
+            gridHalfWidth = hullHalfWidth;
+        }
+    }
     qsizetype remaining = limits.maxSamples;
     for (const Domain& piece : pieces) {
-        const double share = span > 0 ? (piece.last() / 2 - piece.first() / 2) / span : 0;
+        const double width = piece.last() / 2 - piece.first() / 2;
+        const double share = gridHalfWidth > 0 ? qMin(1.0, width / gridHalfWidth) : 0;
         const int intervals = piece.first() < piece.last() ? qMax(2, int(limits.gridIntervals * share)) : 0;
         if (remaining < qsizetype(intervals) + 1) {
             m_limited = true;
@@ -165,6 +178,7 @@ void ParametricPlotSampler::startRestricted(const Viewport& view, const Domain& 
     if (m_grids.isEmpty()) {
         m_phase = Phase::Done;
     } else {
+        m_nodes.reserve(2 * qMax(qsizetype(limits.gridIntervals) + 1, limits.maxSamples - remaining));
         m_domain = m_grids.first().domain;
         m_limits.gridIntervals = m_grids.first().intervals;
     }

@@ -14,7 +14,6 @@
 #include "math/quantity.h"
 
 #include <QTextDocumentFragment>
-#include <QHash>
 
 #include <algorithm>
 #include <charconv>
@@ -117,79 +116,6 @@ PlotParametric failed(Error error)
     return curve;
 }
 
-// Only comparisons reachable through conjunctions can bound the whole
-// search. Leave the comparisons in the predicate, including any extra bounds.
-void inferDomain(const PlotEquation& condition, const Evaluator& evaluator, PlotParametric& curve)
-{
-    QVector<bool> unconditional(condition.comparisons.size(), false);
-    QVector<int> pending{int(condition.logic.nodes.size() - 1)};
-    while (!pending.isEmpty()) {
-        const auto& node = condition.logic.nodes.at(pending.takeLast());
-        if (node.op == PlotLogic::Op::And) {
-            pending.append(node.first);
-            pending.append(node.second);
-        } else if (node.op == PlotLogic::Op::Comparison) {
-            unconditional[node.first] = true;
-        }
-    }
-    struct Bound { QString text; bool included = true; int parameter = -1; };
-    Bound lower;
-    Bound upper;
-    QHash<int, Bound> lowers;
-    QHash<int, Bound> uppers;
-    for (qsizetype k = 0; k < condition.comparisons.size(); ++k) {
-        const auto& comparison = condition.comparisons.at(k);
-        if (!unconditional.at(k) || comparison.relation == PlotEquation::Relation::Equal)
-            continue;
-        const bool reversed = PlotEquation::reversed(comparison.relation);
-        const int left = reversed ? comparison.right : comparison.left;
-        const int right = reversed ? comparison.left : comparison.right;
-        const auto bound = [&](int sideIndex, int parameter) -> Bound {
-            const QString& side = condition.operands.at(sideIndex);
-            if (!isParameter(condition.operands.at(parameter), curve, evaluator)
-                || PlotParametric::usesName(side, curve.parameter(), evaluator)
-                || Evaluator::expressionUsesRandomFunction(side, &evaluator)) {
-                return {};
-            }
-            const Tokens tokens = evaluator.scan(side);
-            if (std::any_of(tokens.cbegin(), tokens.cend(), [&](const Token& token) {
-                    return isNameToken(token) && evaluator.hasUserFunction(nameOf(token));
-                })) {
-                return {};
-            }
-            return {side, !PlotEquation::strict(comparison.relation), parameter};
-        };
-        const Bound low = bound(left, right);
-        const Bound high = bound(right, left);
-        if (low.parameter >= 0) {
-            lowers.insert(low.parameter, low);
-            if (lower.parameter < 0)
-                lower = low;
-            if (const auto other = uppers.constFind(low.parameter); other != uppers.constEnd()) {
-                lower = low;
-                upper = *other;
-                break;
-            }
-        }
-        if (high.parameter >= 0) {
-            uppers.insert(high.parameter, high);
-            if (upper.parameter < 0)
-                upper = high;
-            if (const auto other = lowers.constFind(high.parameter); other != lowers.constEnd()) {
-                lower = *other;
-                upper = high;
-                break;
-            }
-        }
-    }
-    if (!lower.text.isEmpty() && !upper.text.isEmpty()) {
-        curve.explicitDomain = true;
-        curve.lower = lower.text;
-        curve.upper = upper.text;
-        curve.lowerIncluded = lower.included;
-        curve.upperIncluded = upper.included;
-    }
-}
 
 }
 
@@ -372,7 +298,6 @@ std::optional<PlotParametric> PlotParametric::parse(const QString& source, const
             auto condition = PlotEquation::parameterCondition(domain);
             if (condition.error != PlotEquation::Error::None || condition.logic.isEmpty())
                 return failed(Error::DomainFormat);
-            inferDomain(condition, evaluator, curve);
             curve.restriction = std::make_shared<const PlotEquation>(std::move(condition));
         }
     }

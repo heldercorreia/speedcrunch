@@ -20,13 +20,25 @@ public:
         std::optional<Boundary> start;
         std::optional<Boundary> end;
     };
+    enum class SearchDomain { Default, Finite, Empty };
+    struct SearchInterval {
+        Boundary start;
+        Boundary end;
+    };
     struct Result {
+        SearchDomain searchDomain = SearchDomain::Default;
+        // The inferred search range, including the default turn when needed.
+        QVector<SearchInterval> searchIntervals;
         QVector<Piece> pieces;
         // An isolated root, or an included boundary, can have a calculator
         // parameter between two doubles. Its double is the geometry's key.
         QHash<double, HNumber> anchors;
         QString error;
         bool limited = false;
+        // Counts search cells and boundary windows left unresolved.
+        qsizetype unresolvedIntervals = 0;
+        // Add half widths so even a range across the double limits fits.
+        double searchHalfWidth = 0;
         qsizetype samplingCost = 0;
 
         QVector<PlotParametric::Domain> domains() const;
@@ -39,10 +51,11 @@ public:
                     const QStringList& allowedFunctions, char angleUnit);
     ~PlotRestriction();
 
-    // Each call compiles an operand, checks a parameter interval, or
-    // resolves one boundary. The owner can stop between calls.
+    // Each step handles an operand, condition node, interval or boundary.
+    // The owner can stop between steps and keep the proved parts.
     bool step(QDeadlineTimer deadline);
     bool atEnd() const;
+    void finishPartial();
     Result takeResult();
 
 private:

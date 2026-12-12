@@ -2511,7 +2511,7 @@ bool PlotsWidget::beginSampling(Row& row)
         const char angle = m_evaluationState->context.angle;
         std::array<HNumber, 2> bounds;
         const auto domain = parametric.domain(*m_evaluator, angle, parametric.restriction ? &bounds : nullptr);
-        if (parametric.explicitDomain) {
+        if (parametric.explicitDomain || parametric.restriction) {
             setRowDomainHint(row, {});
         } else if (polar) {
             //: %1 is an interval such as 0 ≤ θ ≤ 2π.
@@ -2535,9 +2535,9 @@ bool PlotsWidget::beginSampling(Row& row)
         if (row.restriction) {
             ParametricPlotSampler::Limits limits;
             limits.maxSamples -= row.restriction->samplingCost;
-            m_parametricSampler.startRestricted(view, domain.domain, row.restriction->domains(), limits);
+            m_parametricSampler.startRestricted(view, row.restriction->searchHalfWidth, row.restriction->domains(),
+                                                limits);
         } else if (parametric.restriction) {
-            m_parametricDomain = domain.domain;
             m_parametricView = view;
             m_restriction = std::make_unique<PlotRestriction>(parametric, domain.domain, bounds, *m_evaluator,
                                                                allowedPlotFunctions(), angle);
@@ -2845,14 +2845,16 @@ bool PlotsWidget::advanceRestriction(Row& row)
     time.start();
     const bool advanced = m_restriction->step(QDeadlineTimer(sampleTimeLimitMs));
     m_sampleTimeNs += time.nsecsElapsed();
-    if (!advanced || m_sampleTimeNs / 1000000 >= parametricTimeLimitMs)
-        return false;
+    // Leave time in the existing row budget to draw the parts already proved.
+    if (!advanced || m_sampleTimeNs / 1000000 >= 3 * parametricTimeLimitMs / 4)
+        m_restriction->finishPartial();
     if (m_restriction->atEnd()) {
         row.restriction = std::make_shared<const PlotRestriction::Result>(m_restriction->takeResult());
         m_restriction.reset();
         ParametricPlotSampler::Limits limits;
         limits.maxSamples -= row.restriction->samplingCost;
-        m_parametricSampler.startRestricted(m_parametricView, m_parametricDomain, row.restriction->domains(), limits);
+        m_parametricSampler.startRestricted(m_parametricView, row.restriction->searchHalfWidth,
+                                            row.restriction->domains(), limits);
     }
     return true;
 }
@@ -3475,10 +3477,21 @@ void PlotsWidget::showParametricCurve(Row& row)
 
 void PlotsWidget::finishParametricSampling(Row& row)
 {
-    if (!m_hasValue && row.restriction && !row.restriction->error.isEmpty()) {
-        finishSampling(row, QTextDocumentFragment::fromHtml(row.restriction->error).toPlainText());
-    } else if (row.restriction && row.restriction->limited && !m_hasShownValue) {
-        finishSampling(row, tr("Sampling limit reached. Some curve details may be missing."));
+    if (row.restriction && row.restriction->searchDomain == PlotRestriction::SearchDomain::Default) {
+        const char angle = m_evaluationState->context.angle;
+        //: %1 is an interval such as 0 ≤ t ≤ 2π.
+        setRowDomainHint(row, tr("Without an interval of its own, t runs over %1, one full turn of the angle unit.")
+                                  .arg(PlotParametric::fullTurnText(angle)));
+    }
+    if (row.restriction && !row.restriction->error.isEmpty()) {
+        finishSampling(row, QTextDocumentFragment::fromHtml(row.restriction->error).toPlainText(),
+                       m_hasShownValue ? Shown::Found : Shown::None);
+    } else if (row.restriction && row.restriction->limited) {
+        if (m_hasShownValue) {
+            finishSampling(row, tr("Some parts of the condition could not be resolved."), Shown::Found);
+        } else {
+            finishSampling(row, tr("The condition could not be resolved in the parameter interval."));
+        }
     } else if (row.restriction && row.restriction->pieces.isEmpty()) {
         finishSampling(row, tr("The condition includes no points in the parameter interval."));
     } else if (!m_hasValue) {
@@ -3493,7 +3506,7 @@ void PlotsWidget::finishParametricSampling(Row& row)
                                           : tr("The logarithmic Y axis shows only values above 0."));
     } else if (m_parametricSampler.precisionLimited() || m_restrictionPrecisionLimited) {
         finishSampling(row, tr("Plotting precision limits the detail in this view."), Shown::Found);
-    } else if (m_parametricSampler.limited() || (row.restriction && row.restriction->limited)) {
+    } else if (m_parametricSampler.limited()) {
         finishSampling(row, tr("Sampling limit reached. Some curve details may be missing."), Shown::Found);
     } else {
         finishSampling(row);

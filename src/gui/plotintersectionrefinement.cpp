@@ -818,10 +818,10 @@ struct Refinement::Probes {
     std::optional<Evaluated> point(const Model& model, const HNumber& t)
     {
         const bool parametric = model.curve.equation.curve();
-        if (parametric && (t < model.bounds[0] || t > model.bounds[1]
+        if (model.curve.restriction ? !model.curve.restriction->contains(t)
+            : parametric && (t < model.bounds[0] || t > model.bounds[1]
             || (t == model.bounds[0] && !model.domain.lowerIncluded)
-            || (t == model.bounds[1] && !model.domain.upperIncluded)
-            || (model.curve.restriction && !model.curve.restriction->contains(t)))) {
+            || (t == model.bounds[1] && !model.domain.upperIncluded))) {
             return std::nullopt;
         }
         const std::tuple key{model.curve.id, t};

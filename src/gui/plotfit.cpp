@@ -1081,21 +1081,25 @@ void PlotFit::State::startCurvePilot()
             probes.append(i == intervals ? high : std::clamp(t, low, high));
         }
     };
-    const int intervals = first < last ? curvePilotIntervals : 0;
+    const double halfWidth = restriction ? restriction->searchHalfWidth : last / 2 - first / 2;
+    const int intervals = restriction ? (halfWidth > 0 ? curvePilotIntervals : 0)
+                                      : (first < last ? curvePilotIntervals : 0);
     if (restriction) {
         uncertain |= restriction->limited;
-        const double span = last / 2 - first / 2;
         for (const auto& piece : restriction->pieces) {
-            if (probes.size() >= maxCurveSamples / 2)
+            if (probes.size() >= maxCurveSamples / 2) {
+                uncertain = true;
                 break;
-            const double share = span > 0 ? (piece.domain.last() / 2 - piece.domain.first() / 2) / span : 0;
+            }
+            const double width = piece.domain.last() / 2 - piece.domain.first() / 2;
+            const double share = halfWidth > 0 ? qMin(1.0, width / halfWidth) : 0;
             append(piece.domain, piece.domain.first() < piece.domain.last() ? qMax(1, int(intervals * share)) : 0);
         }
     } else {
         append(curveDomain, intervals);
     }
     probes.erase(std::unique(probes.begin(), probes.end()), probes.end());
-    curveStep = intervals > 0 ? (last - first) / intervals : 0;
+    curveStep = intervals > 0 ? (halfWidth / intervals) * 2 : 0;
     probeIndex = 0;
     phase = probes.isEmpty() ? Phase::Done : Phase::CurvePilot;
 }
@@ -1165,7 +1169,7 @@ void PlotFit::State::startCurveSample()
         PlotAxis::sampleResolution(PlotAxis::limits(scales.y), y.low, y.high)};
     const ParametricPlotSampler::Limits limits{curvePilotIntervals, maxCurveSamples};
     if (restriction)
-        curveSampler.startRestricted(sampleView, curveDomain, restriction->domains(), limits);
+        curveSampler.startRestricted(sampleView, restriction->searchHalfWidth, restriction->domains(), limits);
     else
         curveSampler.start(sampleView, curveDomain, limits);
     phase = Phase::CurveSample;
@@ -1173,6 +1177,8 @@ void PlotFit::State::startCurveSample()
 
 void PlotFit::State::startCurveExtrema()
 {
+    if (restriction)
+        uncertain |= curveSampler.limited() || curveSampler.precisionLimited();
     const QVector<ParametricPlotSampler::Sample> samples = curveSampler.samples();
     const auto definedEnd = [&](qsizetype index) {
         const QPointF point = samples.at(index).point;

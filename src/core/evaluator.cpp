@@ -5398,7 +5398,8 @@ bool Evaluator::isIdentifierContinueChar(const QChar& ch)
 
 bool Evaluator::isNameError(const QString& error)
 {
-    return error.endsWith(tr("unknown function or variable")) || error.endsWith(tr("unknown unit"));
+    return error.endsWith(tr("unknown function or variable")) || error.endsWith(tr("unknown variable"))
+        || error.endsWith(tr("unknown unit"));
 }
 
 bool Evaluator::isUnavailableFunctionError(const QString& error)

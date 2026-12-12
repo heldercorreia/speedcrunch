@@ -124,7 +124,7 @@ public:
     void start(const Viewport& view, const Domain& domain, const Limits& limits);
     // Sample the accepted parts of a parameter domain in one pass. Each
     // piece starts a new polyline even if the two ends lie at the same point.
-    void startRestricted(const Viewport& view, const Domain& domain, const QVector<Domain>& pieces,
+    void startRestricted(const Viewport& view, double searchHalfWidth, const QVector<Domain>& pieces,
                          const Limits& limits);
     bool atEnd() const { return m_phase == Phase::Done; }
     // Evaluates the next value of t. Returns false if the function stopped.

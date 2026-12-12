@@ -38,6 +38,8 @@ public:
     // Candidates for a root of a simple comparison, including tangencies
     // at powers, absolute values and trig extrema.
     QVector<double> rootHints(int left, int right, double first, double last) const;
+    // At most one zero of sin or cos against 0 or ±1 fits in this window.
+    bool uniqueWaveRoot(int left, int right) const;
     QVector<HNumber> jumpHints(int operand, double first, double last) const;
 
 private:

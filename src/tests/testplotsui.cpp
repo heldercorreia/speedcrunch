@@ -601,6 +601,8 @@ private slots:
     void plots_trace_scales_and_formats();
     void plots_polar_regions_find_thin_boundaries();
     void plots_restricted_trace_intersections_and_fit();
+    void plots_restricted_outside_the_default_turn();
+    void plots_restricted_empty_and_unresolved();
     void plots_restricted_endpoints_and_persistence();
     void plots_cancel_restricted_sampling();
     void plots_polar_regions_trace_and_intersect();
@@ -9125,6 +9127,62 @@ void TestPlotsUi::plots_restricted_endpoints_and_persistence()
     restored.canvas->render(&dense);
     QVERIFY(markers(restored.canvas, dense));
     QVERIFY(restored.canvas->m_curves.first().directionArrows);
+}
+
+void TestPlotsUi::plots_restricted_outside_the_default_turn()
+{
+    const QString expression = QStringLiteral("(t; t); (10 < t <= 11) or (20 < t <= 22) or t = 26");
+    const QStringList rows{expression, QStringLiteral("y = 11"), QStringLiteral("y = 20"), QStringLiteral("y = 26")};
+    TracePlot plots(rows, AngleMode::Radian, {8, 28, 8, 28});
+    auto* canvas = plots.canvas;
+    QTRY_VERIFY(!plots.samplingPending());
+    QVERIFY(plotHasCurveNear(canvas, 10.5, 10.5));
+    QVERIFY(plotHasCurveNear(canvas, 21, 21));
+    QVERIFY(!plotHasCurveNear(canvas, 16, 16));
+    plots.toggle->setChecked(true);
+    plots.click(10.5, 10.5);
+    for (int i = 0; i < 80; ++i)
+        QTest::keyClick(canvas, Qt::Key_Right);
+    QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->parameter);
+    QVERIFY(*canvas->m_tracePoint->parameter <= 11 && *canvas->m_tracePoint->parameter > 10.9);
+    plots.click(21, 21);
+    QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->parameter);
+    QVERIFY(std::abs(*canvas->m_tracePoint->parameter - 21) < 1e-4);
+    plots.toggle->setChecked(false);
+
+    auto* intersections = plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"));
+    QVERIFY(intersections);
+    intersections->setChecked(true);
+    QTRY_VERIFY(!plots.m_intersectionSearch);
+    QCOMPARE(canvas->m_intersections.size(), 2);
+    for (const auto& point : std::as_const(canvas->m_intersections))
+        QVERIFY(point.coordinates == QPointF(11, 11) || point.coordinates == QPointF(26, 26));
+
+    plots.restoreState(plotRows({expression}), independentPlotView(-2, 2, -2, 2));
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QTRY_VERIFY(fit && fit->isEnabled());
+    fit->click();
+    QTRY_VERIFY(!plots.m_fit && !plots.samplingPending());
+    const auto fitted = canvas->range();
+    QVERIFY(fitted.xMin < 10 && fitted.xMax > 26 && fitted.width() < 19);
+    QVERIFY(fitted.yMin < 10 && fitted.yMax > 26 && fitted.height() < 19);
+}
+
+void TestPlotsUi::plots_restricted_empty_and_unresolved()
+{
+    TracePlot plots({QStringLiteral("(t; t); -5 <= t <= -2 and 2 <= t <= 5")});
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.m_expressions.first().error, QStringLiteral("The condition includes no points in the parameter interval."));
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(input);
+    input->setText(QStringLiteral("(t; t); 0 <= t <= 2 and gamma(t) > 0"));
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.m_expressions.first().error, QStringLiteral("The condition could not be resolved in the parameter interval."));
+    input->setText(QStringLiteral("(t; t); 0 <= t <= 2 and (t < 1 or gamma(t) > 0)"));
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.m_expressions.first().note, QStringLiteral("Some parts of the condition could not be resolved."));
+    QVERIFY(plotHasCurveNear(plots.canvas, 0.5, 0.5));
+    QVERIFY(!plotHasCurveNear(plots.canvas, 1.5, 1.5));
 }
 
 void TestPlotsUi::plots_cancel_restricted_sampling()

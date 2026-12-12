@@ -389,7 +389,6 @@ private:
     ParametricPlotSampler m_parametricSampler;
     std::unique_ptr<PlotParametricCurve> m_parametricCurve;
     std::unique_ptr<PlotRestriction> m_restriction;
-    PlotParametric::Domain m_parametricDomain;
     PlotSampler::Viewport m_parametricView;
     qsizetype m_restrictionEndpoint = 0;
     bool m_restrictionPrecisionLimited = false;

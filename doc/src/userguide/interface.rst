@@ -685,6 +685,29 @@ tooltip of the field shows the interval. An interval you write stays as you
 wrote it: ``0 <= t <= 90`` is a quarter turn in degrees, but about 14 turns in
 radians.
 
+A condition after the coordinate pair can select several parts of a curve.
+For example, ``(t; t^2); (10 <= t <= 12) or (20 <= t <= 22)`` draws two
+separate arcs. Use ``and`` for conditions that must both hold, ``or`` for
+either, ``xor`` for exactly one, and ``not`` to reverse a condition. An
+equality such as ``t = 2`` can select a single point.
+
+Plots uses direct comparisons between ``t`` and fixed numbers to find
+possible intervals. It combines all the bounds in the condition. If every
+possible interval has finite bounds, Plots searches each interval, even
+outside the default turn. If Plots cannot establish a finite search range,
+it searches one full turn in the active angle unit. For example,
+``(cos(t); sin(t)); sin(t) > 0.5`` searches the default turn and draws its
+upper arc.
+
+The whole condition decides which parts of those intervals to draw. A
+comparison without a real value cannot select a point on its own. Another
+comparison can still decide the result, as in
+``t < 0 or sqrt(t) > 0.5``, which is true for negative ``t``. Plots says
+when the condition includes no points in the search range. If it cannot
+check part of the range, it leaves that part out and shows a separate
+message. Set the start and end markers to see which ends of the drawn
+parts are included.
+
 ``t`` belongs to the curve. It hides a global variable named ``t`` and never
 changes it, and other global variables keep working. When one of them
 changes, the curve follows. ``x`` and ``y`` are the coordinates of the curve,

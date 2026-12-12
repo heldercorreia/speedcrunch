@@ -31,6 +31,8 @@ bool agree(double a, double b, double error)
 
 bool agree(const Parameter& a, const Parameter& b)
 {
+    if (a.uncertainty == 0 && b.uncertainty == 0)
+        return a.value == b.value;
     return agree(PlotSampler::valueOf(Quantity(a.value)), PlotSampler::valueOf(Quantity(b.value)),
                  a.uncertainty + b.uncertainty);
 }
@@ -154,7 +156,7 @@ struct Search::State {
     {
         if (row.expression)
             return true;
-        if (row.curve.equation.curve()) {
+        if (row.curve.equation.curve() && !row.curve.restriction) {
             Evaluator evaluator(functions);
             evaluator.copyGlobalSymbolContextFrom(source);
             const auto result = row.curve.equation.parametric.domain(evaluator, angleUnit, &row.bounds, deadline);

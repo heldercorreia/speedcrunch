@@ -47,12 +47,12 @@ const QStringList& plotFunctions()
 // The plots evaluate with the settings of a session, and so do these tests.
 class EvaluationScope {
 public:
-    explicit EvaluationScope(char angle = 'r')
+    explicit EvaluationScope(char angle = 'r', bool complex = false)
         : m_scope(*Settings::instance())
     {
         EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
         context.angle = angle;
-        context.complexOn = false;
+        context.complexOn = complex;
         m_scope.apply(context);
     }
 
@@ -968,6 +968,7 @@ private slots:
     void conditional_angle_units_data();
     void conditional_angle_units();
     void conditional_endpoints_and_gaps();
+    void conditional_inferred_domains_and_diagnostics();
     void conditional_oscillation_and_cancellation();
     void conditional_global_names_and_functions();
     void conditional_random_intervals();
@@ -2088,13 +2089,33 @@ void TestParametricPlot::conditional_domains_data()
     circle("logarithm domain", "ln(sin(t)) < -1", {{0, std::asin(std::exp(-1))}, {pi - std::asin(std::exp(-1)), pi}});
     circle("later revolution", "0 <= t <= 4*pi and t > 2*pi", {{2 * pi, 4 * pi}});
     circle("first revolution", "0 <= t <= 4*pi and t < 2*pi", {{0, 2 * pi}});
-    parabola("or does not narrow domain", "(0 <= t <= 1) or (2 <= t <= 3)", {{0, 1}, {2, 3}});
+    parabola("disjoint intervals", "(0 <= t <= 1) or (2 <= t <= 3)", {{0, 1}, {2, 3}});
     parabola("not does not narrow domain", "not (1 <= t <= 2)", {{0, 1}, {2, 2 * pi}});
     parabola("explicit outside not", "0 <= t <= 5 and not (1 <= t <= 2)", {{0, 1}, {2, 5}});
     parabola("separate bounds past default", "t >= 11 and t <= 12", {{11, 12}});
     parabola("explicit interval after an extra bound", "t > 12 and 0 <= t <= 2", {});
     parabola("undefined stays undefined under not", "0 <= t <= 1 and not (sqrt(-t) < 0)", {{0, 0}});
     parabola("true or undefined", "0 <= t <= 1 and (t >= 0 or sqrt(-t-1) = 0)", {{0, 1}});
+    parabola("intersect chains", "-5 <= t <= 5 and -2 <= t <= 2", {{-2, 2}});
+    parabola("intersect swapped chains", "-2 <= t <= 2 and -5 <= t <= 5", {{-2, 2}});
+    parabola("intersect separate bounds", "t >= -5 and t <= 5 and t >= -2 and t <= 2", {{-2, 2}});
+    parabola("parenthesized sides", "(-2) <= (t) and ((2) >= t)", {{-2, 2}});
+    parabola("disjoint outside default", "(10 <= t <= 12) or (20 <= t <= 22)", {{10, 12}, {20, 22}});
+    parabola("overlap joins once", "(0 <= t <= 2) or (1 <= t <= 3)", {{0, 3}});
+    parabola("both sides of zero", "(-20 <= t <= -10) or (10 <= t <= 20)", {{-20, -10}, {10, 20}});
+    parabola("wide gap", "(0 <= t <= 1) or (1e9 <= t <= 1e9 + 1)", {{0, 1}, {1e9, 1e9 + 1}});
+    parabola("negated disjunction", "not (t < -2 or t > 2)", {{-2, 2}});
+    parabola("negated conjunction", "not (t >= -2 and t <= 2)", {{2, 2 * pi}});
+    parabola("nested with hole", "-10 <= t <= 10 and (t < -2 or t > 2)", {{-10, -2}, {2, 10}});
+    parabola("nested with nonlinear bound", "(-10 <= t <= -5 or 5 <= t <= 10) and t^2 < 64",
+              {{-8, -5}, {5, 8}});
+    parabola("overlapping xor", "(0 <= t <= 5) xor (3 <= t <= 8)", {{0, 3}, {5, 8}});
+    parabola("undefined or left", "-2 <= t <= 2 and (t < 0 or sqrt(t) > 0.5)", {{-2, 0}, {0.25, 2}});
+    parabola("undefined or right", "(sqrt(t) > 0.5 or t < 0) and -2 <= t <= 2", {{-2, 0}, {0.25, 2}});
+    parabola("undefined and", "-2 <= t <= 2 and (sqrt(t) > 0.5 and t >= 0)", {{0.25, 2}});
+    parabola("undefined under negation", "-2 <= t <= 2 and not (sqrt(t) > 0.5)", {{0, 0.25}});
+    parabola("contradictory chains", "-5 <= t <= -2 and 2 <= t <= 5", {});
+    parabola("contradictory strict comparisons", "t > 5 and t < 2", {});
 }
 
 void TestParametricPlot::conditional_domains()
@@ -2166,7 +2187,7 @@ void TestParametricPlot::conditional_endpoints_and_gaps()
     QVERIFY(result.contains(HNumber(3)));
 
     ParametricPlotSampler sampler;
-    sampler.startRestricted(viewport({-5, 5, -1, 10}), restricted->domain, result.domains(), {});
+    sampler.startRestricted(viewport({-5, 5, -1, 10}), result.searchHalfWidth, result.domains(), {});
     while (!sampler.atEnd())
         QVERIFY(sampler.step([](double t) { return std::optional(QPointF(t, t * t)); }));
     QVector<double> parameters;
@@ -2228,6 +2249,53 @@ void TestParametricPlot::conditional_oscillation_and_cancellation()
             QVERIFY2(std::sin(1 / t) >= -1e-9, qPrintable(QString::number(t, 'g', 17)));
         }
     }
+}
+
+void TestParametricPlot::conditional_inferred_domains_and_diagnostics()
+{
+    EvaluationScope scope('r', true);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    using Kind = PlotRestriction::SearchDomain;
+    const auto empty = restrictCurve(QStringLiteral("(t; t); 1 <= t and t < 1"), evaluator);
+    QVERIFY(empty && empty->result.searchDomain == Kind::Empty);
+    QVERIFY(!empty->result.limited && empty->result.pieces.isEmpty() && empty->result.error.isEmpty());
+    QCOMPARE(domainOf(QStringLiteral("(t; t); 1 < t <= 1")).error, DomainError::Empty);
+
+    const auto finite = restrictCurve(QStringLiteral("(t; t); (0 <= t <= 1) or (1e9 <= t <= 1e9 + 1)"),
+                                      evaluator);
+    QVERIFY(finite && finite->result.searchDomain == Kind::Finite);
+    QCOMPARE(finite->result.searchIntervals.size(), 2);
+    QCOMPARE(finite->result.searchHalfWidth, 1.0);
+    QVERIFY(finite->result.contains(HNumber("1000000000.5")));
+    QVERIFY(!finite->result.contains(HNumber(10)));
+
+    const auto bound = restrictCurve(QStringLiteral("(t; t); t >= 0.3 and t < 1"), evaluator);
+    QVERIFY(bound && bound->result.contains(HNumber("0.3")));
+    QVERIFY(!bound->result.contains(HNumber("0.29999999999999999")));
+    QVERIFY(!bound->result.contains(HNumber(1)));
+    const auto fallback = restrictCurve(QStringLiteral("(t; t); 1 = 1"), evaluator);
+    QVERIFY(fallback && fallback->result.searchDomain == Kind::Default);
+    QVERIFY(fallback->result.contains(HMath::pi() * HNumber(2)));
+
+    const auto unsupported = restrictCurve(QStringLiteral("(t; t); 1 <= t <= 2 and ((-t)^0.5)^2 < 0"),
+                                           evaluator);
+    QVERIFY(unsupported && unsupported->result.limited && unsupported->result.pieces.isEmpty());
+    QVERIFY(unsupported->result.unresolvedIntervals > 0);
+    const auto partial = restrictCurve(QStringLiteral("(t; t); 1 <= t <= 3 and (t < 2 or gamma(t) > 0)"),
+                                       evaluator);
+    QVERIFY(partial && partial->result.limited && partial->result.contains(HNumber("1.5")));
+    QVERIFY(!partial->result.contains(HNumber("2.5")));
+    QVERIFY(partial->result.pieces.last().end == std::nullopt);
+    const auto invalid = restrictCurve(QStringLiteral("(t; t); @missing > 0"), evaluator);
+    QVERIFY(invalid && !invalid->result.error.isEmpty());
+
+    const auto close = restrictCurve(QStringLiteral("(t; t); 0 <= t <= 1 and "
+        "(t-0.25)*(t-0.25000000001)*(t-0.25000000002) < 0"), evaluator);
+    QVERIFY(close && close->result.limited);
+    QVERIFY(!close->result.contains(HNumber("0.250000000005")));
+    const auto collapsed = restrictCurve(QStringLiteral("(t; t); t > 10 and t < 10 + 3e-15"), evaluator);
+    QVERIFY(collapsed && collapsed->result.limited);
 }
 
 void TestParametricPlot::conditional_global_names_and_functions()

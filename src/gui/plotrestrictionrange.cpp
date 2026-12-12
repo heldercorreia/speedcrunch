@@ -100,7 +100,12 @@ Range power(Range a, Range b)
         // For a positive base, the extrema are at the corners of the box
         // in (log(base), exponent). A negative base can require exact
         // arithmetic on the exponent, such as a fraction with odd denominator.
-        if (a.low < 0 || (a.low == 0 && b.low <= 0))
+        if (a.low < 0) {
+            // A mixed-sign base may narrow to a supported positive range.
+            // Preserve the possible complex output until then.
+            return a.high >= 0 ? Range{-infinity, infinity, true, false, true, true} : Range{};
+        }
+        if (a.low == 0 && b.low <= 0)
             return {-infinity, infinity, true, false, true};
         const std::array values{std::pow(a.low, b.low), std::pow(a.low, b.high),
                                 std::pow(a.high, b.low), std::pow(a.high, b.high)};
@@ -313,7 +318,7 @@ PlotRestrictionRange::Range PlotRestrictionRange::apply(const Node& node) const
     if (a.maybeComplex || b.maybeComplex) {
         // A non-real intermediate may become real again. Until the real
         // range can be isolated, this operation cannot decide membership.
-        return {-infinity, infinity, true, false, true, true};
+        return {};
     }
     if (a.empty() || (node.right >= 0 && b.empty()))
         return empty();
@@ -497,6 +502,8 @@ void PlotRestrictionRange::appendHints(QVector<double>& hints, int expression, d
     const Node& n = m_nodes.at(expression);
     if (n.line) {
         appendAffine(hints, *n.line, target, first, last);
+    } else if (n.op == Op::Sqrt && target >= 0) {
+        appendHints(hints, n.left, target * target, first, last, depth + 1);
     } else if (target == 0 && (n.op == Op::Abs || (n.op == Op::Power && value(n.right).low > 0))) {
         appendHints(hints, n.left, 0, first, last, depth + 1);
     } else if (target == 0 && n.op == Op::Multiply) {
@@ -536,6 +543,26 @@ QVector<double> PlotRestrictionRange::rootHints(int left, int right, double firs
     return hints;
 }
 
+bool PlotRestrictionRange::uniqueWaveRoot(int left, int right) const
+{
+    const auto unique = [this](int wave, int constant) {
+        const Node& n = m_nodes.at(wave);
+        const auto& target = m_nodes.at(constant).exact;
+        if ((n.op != Op::Sin && n.op != Op::Cos) || !target
+            || (*target != HNumber(0) && *target != HNumber(1) && *target != HNumber(-1))) {
+            return false;
+        }
+        const auto& line = m_nodes.at(n.left).line;
+        const Range input = value(n.left);
+        // Consecutive roots are at least half a turn apart. Leave margin
+        // for the conversion to radians at both ends.
+        return line && std::isfinite(line->slope) && line->slope != 0 && std::isfinite(line->offset)
+            && input.continuous && !input.maybeUndefined
+            && (input.high - input.low) * m_toRadians < pi / 2;
+    };
+    return left >= 0 && right >= 0 && (unique(left, right) || unique(right, left));
+}
+
 HNumber PlotRestrictionRange::linearAt(int expression, const HNumber& t) const
 {
     QVector<HNumber> values(expression + 1, HMath::nan());
@@ -571,7 +598,8 @@ QVector<HNumber> PlotRestrictionRange::jumpHints(int operand, double first, doub
         return {};
     const Node& n = m_nodes.at(operand);
     switch (n.op) {
-    case Op::Floor: case Op::Ceil: case Op::Trunc: case Op::Round: case Op::RoundEven: case Op::Frac: case Op::Sign:
+    case Op::Floor: case Op::Ceil: case Op::Trunc: case Op::Round: case Op::RoundEven:
+    case Op::Frac: case Op::Sign: case Op::Sqrt:
         break;
     default:
         return {};
@@ -583,11 +611,12 @@ QVector<HNumber> PlotRestrictionRange::jumpHints(int operand, double first, doub
     if (!std::isfinite(center))
         return {};
     const double shift = n.op == Op::Round || n.op == Op::RoundEven ? 0.5 : 0;
-    const double knot = std::round(center - shift) + shift;
+    const bool atZero = n.op == Op::Sign || n.op == Op::Sqrt;
+    const double knot = atZero ? 0 : std::round(center - shift) + shift;
     QVector<HNumber> points;
     QVector<double> hints;
     for (double value : {knot - 1, knot, knot + 1}) {
-        if (n.op == Op::Sign && value != 0)
+        if (atZero && value != 0)
             continue;
         if (!appendAffine(hints, *line, value, first, last))
             continue;
