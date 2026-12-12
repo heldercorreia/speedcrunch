@@ -28,6 +28,9 @@
 #include <QStringView>
 #include <QVector>
 
+#include <atomic>
+#include <functional>
+
 class Token {
 public:
     enum Operator {
@@ -212,8 +215,21 @@ public:
     // Live results set a time limit, so a slow calculation cannot block typing.
     // Slow code asks shouldStopForTimeLimit() and gives up when it says yes.
     void setTimeLimit(QDeadlineTimer deadline);
+    QDeadlineTimer timeLimit() const { return m_timeLimit; }
     bool shouldStopForTimeLimit() const;
     bool stoppedForTimeLimit() const;
+
+    // Runs slow algebra work, such as factor(). The task checks the flag
+    // often and stops soon after it is set. The GUI can install a runner
+    // that keeps the window responsive and lets the user cancel. Without a
+    // runner, or with a time limit set, the task runs on this thread.
+    using LongTask = std::function<void(const std::atomic<bool>& cancel)>;
+    using LongTaskRunner = std::function<void(const LongTask& task)>;
+    static void setLongTaskRunner(LongTaskRunner runner);
+    void runLongTask(const LongTask& task) const;
+    // While a runner waits for a task, its event loop can fire timers. This
+    // evaluator then ignores new expressions until the task ends.
+    bool isRunningLongTask() const { return m_runningLongTask; }
 
     Variable getVariable(const QString&) const;
     QList<Variable> getVariables() const;
@@ -308,6 +324,7 @@ private:
     // only after a session is restored).
     bool m_skipUserFunctionDryRun;
     QDeadlineTimer m_timeLimit{QDeadlineTimer::Forever};
+    mutable bool m_runningLongTask = false;
     mutable bool m_stoppedForTimeLimit = false;
     const Quantity& checkOperatorResult(const Quantity&);
     static QString stringFromFunctionError(Function*);

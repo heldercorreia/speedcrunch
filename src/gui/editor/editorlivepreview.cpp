@@ -193,7 +193,7 @@ void Editor::checkSelectionAutoCalc()
 
 void Editor::autoCalc()
 {
-    if (!m_livePreview->enabled)
+    if (!m_livePreview->enabled || m_evaluator->isRunningLongTask())
         return;
 
     const auto str = m_evaluator->autoFix(text());
@@ -291,7 +291,7 @@ void Editor::autoCalc()
 
 void Editor::autoCalcSelection(const QString& custom)
 {
-    if (!m_livePreview->enabled)
+    if (!m_livePreview->enabled || m_evaluator->isRunningLongTask())
         return;
 
     const QString rawSelection = custom.isNull() ? textCursor().selectedText() : custom;

@@ -8,6 +8,7 @@
 #include "math/units/units.h"
 #include "math/units/unitprovenance.h"
 #include "math/quantity.h"
+#include "math/algebra/factoredform.h"
 #include "tests/testcommon.h"
 
 #include <cstdlib>
@@ -304,6 +305,33 @@ int main(int, char**)
     CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":2}", "0.5");
     CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":\"2.5e-1\",\"val_imag_digits\":\"x\"}", "0.5");
     CHECK_DESER_QUANTITY("{\"val\":\"0.5\",\"val_digits\":\"2.5e-1\",\"val_imag_digits\":\"-1.e0\"}", "0.25-1j");
+
+    // A factorization keeps its factors and their status.
+    {
+        using F = FactoredForm;
+        Quantity factored(HNumber(-24));
+        factored.setFactoredForm(std::make_shared<const F>(
+            F::Domain::Integer, QStringLiteral("-1"),
+            QVector<F::Factor>{{QStringLiteral("2"), 3, F::Status::Prime}, {QStringLiteral("3"), 1, F::Status::Prime}}));
+        CHECK_SER(factored, "{\"factored\":{\"domain\":\"integer\",\"factors\":[{\"base\":\"2\",\"exponent\":3,\"status\":\"prime\"},{\"base\":\"3\",\"exponent\":1,\"status\":\"prime\"}],\"unit\":\"-1\"},\"val\":\"-24.000000000000000000000000000000000000000000000000000000000000000000000000000000\"}");
+        QJsonObject json;
+        factored.serialize(json);
+        const Quantity restored = Quantity::deSerialize(json);
+        ++ser_total_tests;
+        if (!restored.factoredForm() || restored.factoredForm()->expression() != QStringLiteral("-1*2^3*3")) {
+            ++ser_failed_tests;
+            ++ser_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\tfactored form round trip [NEW]" << endl;
+        }
+        // Damaged factor data is dropped; the value stays.
+        json[QStringLiteral("factored")] = QJsonObject{{QStringLiteral("domain"), QStringLiteral("gaussian")}};
+        ++ser_total_tests;
+        if (Quantity::deSerialize(json).factoredForm()) {
+            ++ser_failed_tests;
+            ++ser_new_failed_tests;
+            cerr << __FILE__ << "[" << __LINE__ << "]\tdamaged factored form [NEW]" << endl;
+        }
+    }
 
 
     /* Output test satistics */

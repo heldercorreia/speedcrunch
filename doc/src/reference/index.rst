@@ -18,6 +18,7 @@ Built-in Functions
 
    basic
    calculus
+   factorization
    geometry
    integer
    statistical

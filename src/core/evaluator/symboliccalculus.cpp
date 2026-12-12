@@ -765,7 +765,7 @@ private:
             const Opcode& opcode = m_opcodes.at(pc);
             if (opcode.type == Opcode::Nop || opcode.type == Opcode::SummationTerm)
                 continue;
-            if (opcode.isCalculus()) {
+            if (opcode.isSymbolicCall()) {
                 const int close = callEnd(pc, end);
                 arguments.append({pc, close + 1});
                 pc = close;
@@ -7470,7 +7470,7 @@ std::optional<Quantity> Calculus::product(int first, int end, const Quantity& lo
 void Calculus::refineExactPower(const Quantity& exponent, Quantity& result)
 {
     if (m_opcodes.size() > MaxScalarOpcodes
-        || std::any_of(m_opcodes.cbegin(), m_opcodes.cend(), [](const Opcode& opcode) { return opcode.isCalculus(); })) {
+        || std::any_of(m_opcodes.cbegin(), m_opcodes.cend(), [](const Opcode& opcode) { return opcode.isSymbolicCall(); })) {
         return;
     }
     const Expr base = simplify(readExpression({0, int(m_opcodes.size())}, 0));
@@ -7819,7 +7819,7 @@ static int scalarOperandStart(const QVector<Opcode>& opcodes, int end)
     int operands = 1;
     for (int i = end - 1; i >= 0 && end - i <= MaxScalarOpcodes; --i) {
         const Opcode& opcode = opcodes.at(i);
-        if (opcode.isCalculus() || opcode.type == Opcode::SummationTerm)
+        if (opcode.isSymbolicCall() || opcode.type == Opcode::SummationTerm)
             break;
         if (opcode.type == Opcode::Nop)
             continue;

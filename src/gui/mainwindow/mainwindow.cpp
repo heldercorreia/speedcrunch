@@ -17,7 +17,10 @@
 #include "core/evaluator/constants.h"
 #include "core/evaluator/evaluator.h"
 #include "core/evaluator/functions.h"
+#include "core/format/factoredformformat.h"
+#include "gui/mainwindow/longtaskrunner.h"
 #include "core/format/numberformatter.h"
+#include "math/algebra/factoredform.h"
 #include "base/multiplicationsign.h"
 #include "base/regexpatterns.h"
 #include "core/settings/settings.h"
@@ -2978,6 +2981,7 @@ MainWindow::MainWindow(bool restorePreviousSession)
     timing.next("Load constants repository");
     m_constants = Constants::instance();
     m_evaluator = m_workspace->activeSession->evaluator();
+    LongTaskRunner::install();
     timing.next("Load functions repository");
     m_functions = FunctionRepo::instance();
     m_evaluator->initializeBuiltInVariables();
@@ -4149,7 +4153,9 @@ void MainWindow::copyResultToClipboard()
 {
     QClipboard* cb = QApplication::clipboard();
     Quantity q = m_evaluator->getVariable(QLatin1String("ans")).value();
-    QString strToCopy(NumberFormatter::format(q));
+    // The factored form as shown is valid input.
+    QString strToCopy = q.factoredForm() ? FactoredFormFormat::text(*q.factoredForm(), m_evaluator)
+                                         : NumberFormatter::format(q);
     strToCopy.replace(UnicodeChars::MinusSign, MathDsl::SubOpAl1);
     cb->setText(strToCopy, QClipboard::Clipboard);
 }

@@ -13,7 +13,10 @@
 #include <QSharedData>
 #include <QVector>
 
+#include <memory>
+
 class CNumber;
+class FactoredForm;
 class HNumber;
 class QJsonObject;
 class QString;
@@ -80,6 +83,10 @@ public:
     void setExactExpression(const QString& expression);
     bool isApproximate() const { return m_approximate; }
     void markApproximate();
+    // The factored form that factor() gives. Display code shows it in place
+    // of the value. Changing the value or its format drops it.
+    const FactoredForm* factoredForm() const { return m_factoredForm.get(); }
+    void setFactoredForm(std::shared_ptr<const FactoredForm> form) { m_factoredForm = std::move(form); }
     bool isNan() const;
     bool isZero() const;
     bool isReal() const;
@@ -202,6 +209,7 @@ private:
     QVector<QVector<Quantity>> m_matrix;
     QString m_symbolicExpression;
     QString m_exactExpression;
+    std::shared_ptr<const FactoredForm> m_factoredForm;
     QExplicitlySharedDataPointer<const UnitProvenance> m_typedUnit;
     bool m_collectionIsMatrix;
     bool m_approximate = false;

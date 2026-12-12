@@ -13,10 +13,11 @@ class Opcode
 public:
     enum  Type { Nop, Load, Ref, Function, List, Add, Sub, Neg, BNot, Mul, Div, Pow,
            Fact, Modulo, IntDiv, LSh, RSh, BAnd, BOr, Conv, Percent, Phasor,
-           UnitRef, Unit, DivUnit, Diff, Integrate, Limit, SummationTerm };
+           UnitRef, Unit, DivUnit, Diff, Integrate, Limit, SummationTerm, Factor };
 
     Type type;
-    // Calculus and SummationTerm opcodes point to the closing Function opcode.
+    // Symbolic calls and SummationTerm opcodes point to the closing Function
+    // opcode.
     // SummationTerm marks the expression of an indexed sum or prod call.
     // DivUnit uses index to record whether the divisor is negated.
     unsigned index;
@@ -30,12 +31,15 @@ public:
     Opcode(Type t, unsigned i): type(t), index(i) {}
 
     bool isCalculus() const { return type == Diff || type == Integrate || type == Limit; }
+    // A call whose arguments are read as symbolic expressions instead of
+    // being evaluated first: the calculus functions and factor().
+    bool isSymbolicCall() const { return isCalculus() || type == Factor; }
 
     int operandCount() const
     {
         switch (type) {
         case Nop: case Load: case Ref: case UnitRef: case Diff: case Integrate: case Limit:
-        case SummationTerm:
+        case SummationTerm: case Factor:
             return 0;
         case Neg: case BNot: case Fact: case Percent:
             return 1;

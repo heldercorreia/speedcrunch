@@ -9,6 +9,7 @@
 #include "base/unicodechars.h"
 #include "base/mathdsl.h"
 #include "base/regexpatterns.h"
+#include "math/algebra/factoredform.h"
 #include "math/floatnum/floatconfig.h"
 #include "math/units/unitdisplayoptions.h"
 #include "math/units/unitdisplayformat.h"
@@ -1386,6 +1387,7 @@ Quantity::Quantity(const Quantity& other)
     , m_matrix(other.m_matrix)
     , m_symbolicExpression(other.m_symbolicExpression)
     , m_exactExpression(other.m_exactExpression)
+    , m_factoredForm(other.m_factoredForm)
     , m_typedUnit(other.m_typedUnit)
     , m_collectionIsMatrix(other.m_collectionIsMatrix)
     , m_approximate(other.m_approximate)
@@ -1409,6 +1411,7 @@ Quantity::Quantity(Quantity&& other) noexcept
     , m_matrix(std::move(other.m_matrix))
     , m_symbolicExpression(std::move(other.m_symbolicExpression))
     , m_exactExpression(std::move(other.m_exactExpression))
+    , m_factoredForm(std::move(other.m_factoredForm))
     , m_typedUnit(std::move(other.m_typedUnit))
     , m_collectionIsMatrix(other.m_collectionIsMatrix)
     , m_approximate(other.m_approximate)
@@ -1486,6 +1489,7 @@ void Quantity::setExactExpression(const QString& expression)
 void Quantity::markApproximate()
 {
     m_exactExpression.clear();
+    m_factoredForm.reset();
     m_approximate = true;
 }
 
@@ -1688,6 +1692,7 @@ void Quantity::setNumericValue(const CNumber& value)
 {
     m_numericValue = value;
     m_exactExpression.clear();
+    m_factoredForm.reset();
 }
 
 Quantity& Quantity::setDisplayUnit(const CNumber unit, const QString& name)
@@ -1721,6 +1726,8 @@ Quantity& Quantity::setAnglePerSecondDisplayUnit(const Quantity& angle)
 Quantity& Quantity::setFormat(Format c)
 {
     m_format = c;
+    if (!c.isNull())
+        m_factoredForm.reset();
     return *this;
 }
 
@@ -1952,6 +1959,8 @@ void Quantity::serialize(QJsonObject& json) const
         json["symbolic"] = m_symbolicExpression;
     if (!m_exactExpression.isEmpty())
         json["exact_expression"] = m_exactExpression;
+    if (m_factoredForm)
+        json["factored"] = m_factoredForm->serialize();
     if (m_approximate)
         json["approximate"] = true;
 
@@ -2067,6 +2076,8 @@ Quantity Quantity::deSerialize(const QJsonObject& json)
     }
     if (!result.isApproximate() && result.isReal())
         result.m_exactExpression = json.value(QLatin1String("exact_expression")).toString();
+    if (json.value(QLatin1String("factored")).isObject())
+        result.m_factoredForm = FactoredForm::deSerialize(json.value(QLatin1String("factored")).toObject());
     // A typed unit that is not valid, or has another dimension, is dropped;
     // the quantity itself stays as saved.
     const QString typedState = json.value(QLatin1String("typed_unit_state")).toString();
@@ -2124,6 +2135,7 @@ Quantity& Quantity::operator=(const Quantity& other)
         m_unitOrigin = other.m_unitOrigin;
     }
     m_exactExpression = other.m_exactExpression;
+    m_factoredForm = other.m_factoredForm;
     cleanDimension();
     return *this;
 }
@@ -2149,6 +2161,7 @@ Quantity& Quantity::operator=(Quantity&& other) noexcept
         m_unitOrigin = other.m_unitOrigin;
     }
     m_exactExpression = std::move(other.m_exactExpression);
+    m_factoredForm = std::move(other.m_factoredForm);
     cleanDimension();
     return *this;
 }

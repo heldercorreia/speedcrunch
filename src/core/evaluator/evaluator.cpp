@@ -13,6 +13,7 @@
 #include "base/unicodechars.h"
 #include "base/mathdsl.h"
 #include "core/format/numberformatter.h"
+#include "core/evaluator/factorize.h"
 #include "core/evaluator/symboliccalculus.h"
 #include "math/rational.h"
 #include "math/units/units.h"
@@ -23,6 +24,7 @@
 #include <QStack>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #define ALLOW_IMPLICIT_MULT
 
@@ -5741,6 +5743,8 @@ void Evaluator::initializeAngleUnits()
 
 void Evaluator::setExpression(const QString& expr)
 {
+    if (m_runningLongTask)
+        return;
     m_expression = expandListBraces(expr);
     m_dirty = true;
     m_valid = false;
@@ -6376,6 +6380,8 @@ static Opcode::Type calculusOpcode(const QString& name)
         return Opcode::Integrate;
     if (identifier == QLatin1String("lim"))
         return Opcode::Limit;
+    if (identifier == QLatin1String("factorize"))
+        return Opcode::Factor;
     return Opcode::Ref;
 }
 
@@ -6385,6 +6391,7 @@ static QString calculusName(Opcode::Type type)
     case Opcode::Diff: return QStringLiteral("diff");
     case Opcode::Integrate: return QStringLiteral("integrate");
     case Opcode::Limit: return QStringLiteral("lim");
+    case Opcode::Factor: return QStringLiteral("factorize");
     default: return {};
     }
 }
@@ -6486,6 +6493,8 @@ void Evaluator::compileUnitSyntax(const Tokens& tokens, const QString& source, b
             Opcode& start = m_codes[*ref];
             start.type = calculusOpcode(id.text());
             start.index = m_codes.size();
+            if (start.type == Opcode::Factor)
+                start.text = id.text();
             if (start.type == Opcode::Diff && call.index > 1 && args.pos() >= 0 && args.size() > 0
                 && args.size() <= SymbolicCalculus::MaxSourceLength
                 && savedDiffTextLength + args.size() <= 2 * SymbolicCalculus::MaxSourceLength) {
@@ -7521,9 +7530,12 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
         case Opcode::Diff:
         case Opcode::Integrate:
         case Opcode::Limit:
+        case Opcode::Factor:
         case Opcode::UnitRef: {
-            const QString identifier = opcode.isCalculus() ? calculusName(opcode.type)
-                                                          : m_identifiers.value(opcode.index);
+            // factor() keeps the name as typed: factorize or its alias.
+            const QString identifier = opcode.type == Opcode::Factor && !opcode.text.isEmpty()
+                ? opcode.text
+                : opcode.isSymbolicCall() ? calculusName(opcode.type) : m_identifiers.value(opcode.index);
             const bool isUnitReference = opcode.type == Opcode::UnitRef;
             const bool explicitVariable = opcode.type == Opcode::Ref
                 && opcode.text == QString(MathDsl::VariablePrefix);
@@ -7881,6 +7893,8 @@ int Evaluator::functionAssignmentBody(const Tokens& tokens, QStringList* argumen
 
 Quantity Evaluator::evalNoAssign(const QHash<QString, Quantity>* localBindings)
 {
+    if (m_runningLongTask)
+        return CMath::nan();
     Quantity result;
     m_unresolvedBareUnits.clear();
 
@@ -8282,6 +8296,44 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         lookupUnit, lookupVariable, &calculusError);
                     if (!calculusError.isEmpty()) {
                         m_error = QStringLiteral("<b>%1</b>: ").arg(calculusName(opcode.type)) + calculusError;
+                        return CMath::nan();
+                    }
+                    pushStackValue(result);
+                }
+                pc = index;
+                break;
+            }
+
+            case Opcode::Factor: {
+                if (index <= pc || index >= opcodes.size()
+                    || opcodes.at(index).type != Opcode::Function) {
+                    m_error = tr("invalid expression");
+                    return CMath::nan();
+                }
+                if (m_assignFunc) {
+                    pushDeferredValue();
+                } else {
+                    // Evaluates a part of an argument that has no symbols.
+                    const auto evaluateSpan = [&](int first, int count) {
+                        const QString previousError = m_error;
+                        m_error.clear();
+                        // Nested calls point to their closing opcode by position.
+                        QVector<Opcode> span = opcodes.sliced(first, count);
+                        for (Opcode& code : span) {
+                            if (code.isSymbolicCall() || code.type == Opcode::SummationTerm)
+                                code.index -= unsigned(first);
+                        }
+                        const Quantity value = exec(span, constants, identifiers, parameters, localBindings);
+                        const Quantity checked = !m_error.isEmpty() ? DMath::nan() : value;
+                        m_error = previousError;
+                        return checked;
+                    };
+                    QString factorError;
+                    const Quantity result = Factorize::evaluate(*this, opcodes, pc, constants, identifiers,
+                                                                parameters, evaluateSpan, &factorError);
+                    if (!factorError.isEmpty()) {
+                        const QString name = opcode.text.isEmpty() ? calculusName(opcode.type) : opcode.text;
+                        m_error = QStringLiteral("<b>%1</b>: ").arg(name.toHtmlEscaped()) + factorError;
                         return CMath::nan();
                     }
                     pushStackValue(result);
@@ -9050,6 +9102,37 @@ bool Evaluator::isUserVariableAssign() const
     return !m_assignId.isEmpty() && !m_assignFunc && !m_assignUnit;
 }
 
+namespace {
+Evaluator::LongTaskRunner& longTaskRunner()
+{
+    static Evaluator::LongTaskRunner runner;
+    return runner;
+}
+}
+
+void Evaluator::setLongTaskRunner(LongTaskRunner runner)
+{
+    longTaskRunner() = std::move(runner);
+}
+
+void Evaluator::runLongTask(const LongTask& task) const
+{
+    // A time limit means a live result or a plot: keep them on this thread.
+    static const std::atomic<bool> neverCancelled{false};
+    if (!m_timeLimit.isForever() || !longTaskRunner()) {
+        task(neverCancelled);
+        return;
+    }
+    const bool wasRunning = std::exchange(m_runningLongTask, true);
+    try {
+        longTaskRunner()(task);
+    } catch (...) {
+        m_runningLongTask = wasRunning;
+        throw;
+    }
+    m_runningLongTask = wasRunning;
+}
+
 void Evaluator::setTimeLimit(QDeadlineTimer deadline)
 {
     m_timeLimit = deadline;
@@ -9083,6 +9166,8 @@ bool Evaluator::isBuiltInVariable(const QString& id) const
 
 Quantity Evaluator::eval()
 {
+    if (m_runningLongTask)
+        return CMath::nan();
     Quantity result = evalNoAssign(); // This sets m_assignId.
 
     if (!m_error.isEmpty())
@@ -9203,6 +9288,8 @@ Quantity Evaluator::eval()
 
 Quantity Evaluator::evalUpdateAns()
 {
+    if (m_runningLongTask)
+        return CMath::nan();
     auto result = eval();
     if (m_error.isEmpty() && !m_assignFunc && !m_assignUnit && !m_deleteStatement
         && !isCommentOnlyExpression(m_expression))
@@ -10244,6 +10331,9 @@ QString Evaluator::dump()
                 break;
             case Opcode::Limit:
                 code = QString("Limit (end %1)").arg(m_codes.at(i).index);
+                break;
+            case Opcode::Factor:
+                code = QString("Factor (end %1)").arg(m_codes.at(i).index);
                 break;
             case Opcode::SummationTerm:
                 code = QString("SummationTerm (end %1)").arg(m_codes.at(i).index);

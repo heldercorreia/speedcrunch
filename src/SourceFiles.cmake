@@ -28,6 +28,11 @@ set(speedcrunch_MATH_SOURCES
     math/rational.cpp
     math/quantity.cpp
     math/zeta.cpp
+    math/algebra/bigint.cpp
+    math/algebra/bigrational.cpp
+    math/algebra/factoredform.cpp
+    math/algebra/integerfactorization.cpp
+    math/algebra/montgomery.cpp
     math/units/units.cpp
     math/units/unitdisplayformat.cpp
     math/units/unitprefixes.cpp
@@ -43,6 +48,7 @@ set(speedcrunch_CORE_SOURCES
     core/evaluator/evaluatorunits.cpp
     core/evaluator/evaluatordelete.cpp
     core/evaluator/symboliccalculus.cpp
+    core/evaluator/factorize.cpp
     core/evaluator/numericalintegration.cpp
     core/evaluator/functions.cpp
     core/evaluator/geometrycoordinates.cpp
@@ -53,6 +59,7 @@ set(speedcrunch_CORE_SOURCES
     core/format/mathpreviewexpression.cpp
     core/help/manualserver.cpp
     core/format/numberformatter.cpp
+    core/format/factoredformformat.cpp
     core/help/pageserver.cpp
     core/settings/settings.cpp
     app/singleinstance.cpp
@@ -153,6 +160,7 @@ set(speedcrunch_WINDOW_SOURCES
     gui/settings/keybindingspage.cpp
     gui/docks/dockappearance.cpp
     gui/docks/dockchrome.cpp
+    gui/mainwindow/longtaskrunner.cpp
     gui/mainwindow/mainwindow.cpp
     gui/mainwindow/mainwindowactions.cpp
     gui/mainwindow/mainwindowdocklayout.cpp

@@ -8,6 +8,7 @@
 #include "core/evaluator/evaluator.h"
 #include "base/mathdsl.h"
 #include "base/multiplicationsign.h"
+#include "core/format/factoredformformat.h"
 #include "core/format/numberformatter.h"
 #include "base/regexpatterns.h"
 #include "core/settings/settings.h"
@@ -17,6 +18,7 @@
 #include "math/units/units.h"
 #include "gui/display/displayformatutils.h"
 #include "gui/display/simplifiedexpressionutils.h"
+#include "math/algebra/factoredform.h"
 #include "math/rational.h"
 
 #include <QRegularExpression>
@@ -1546,6 +1548,12 @@ inline QStringList formatResultLinesForDisplay(const QString& commentedSourceExp
         }
         return lines;
     };
+    // A factorization is exact even when its value has too many digits.
+    if (const FactoredForm* form = value.factoredForm()) {
+        appendUniqueLine(exactPrefix + formatSymbolicRootsForDisplay(FactoredFormFormat::text(*form, evaluator)));
+        appendUniqueLine(FactoredFormFormat::note(*form));
+        return lines;
+    }
     if (value.isSymbolic()) {
         appendUniqueLine(resultPrefix + formatSymbolicRootsForDisplay(
             Evaluator::formatInterpretedExpressionForDisplay(value.symbolicExpression(), evaluator)));

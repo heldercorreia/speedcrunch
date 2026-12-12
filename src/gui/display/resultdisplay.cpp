@@ -21,6 +21,8 @@
 #include "base/unicodechars.h"
 #include "base/mathdsl.h"
 #include "gui/editor/syntaxhighlighter.h"
+#include "core/format/factoredformformat.h"
+#include "math/algebra/factoredform.h"
 #include "gui/theme/tooltipstyleutils.h"
 #include "gui/theme/uiconfig.h"
 #include "math/cmath.h"
@@ -217,6 +219,9 @@ void cloneMenuActions(const QMenu* sourceMenu, QMenu* targetMenu)
 
 QString formatResultForClipboard(const Quantity& value)
 {
+    // The factored form as shown is valid input.
+    if (const FactoredForm* form = value.factoredForm())
+        return FactoredFormFormat::text(*form, nullptr).replace(UnicodeChars::MinusSign, MathDsl::SubOpAl1);
     QString textToCopy = NumberFormatter::format(value);
     textToCopy.replace(
         RegExpPatterns::missingQuantSpBeforeUnit(),

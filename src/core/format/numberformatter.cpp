@@ -4,6 +4,8 @@
 
 #include "core/format/numberformatter.h"
 
+#include "math/algebra/factoredform.h"
+
 #include "base/complexform.h"
 #include "base/regexpatterns.h"
 #include "math/units/unitdisplayformat.h"
@@ -731,6 +733,8 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
         *info = {q.isApproximate(), false};
     if (q.isSymbolic())
         return q.symbolicExpression();
+    if (const FactoredForm* form = q.factoredForm())
+        return form->expression();
 
     Settings* settings = Settings::instance();
     CMath::setImaginaryUnitSymbol(settings->imaginaryUnit);

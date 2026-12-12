@@ -2084,6 +2084,7 @@ static constexpr struct {
     const char* canonicalName;
 } s_wordAliases[] = {
     {"derivative", "diff"},
+    {"factor", "factorize"},
     {"im", "imag"},
     {"integral", "integrate"},
     {"limit", "lim"},
@@ -2098,6 +2099,8 @@ void FunctionRepo::createFunctions()
     insert(new Function(QStringLiteral("diff"), nullptr, FunctionDomain::Calculus, this));
     insert(new Function(QStringLiteral("integrate"), nullptr, FunctionDomain::Calculus, this));
     insert(new Function(QStringLiteral("lim"), nullptr, FunctionDomain::Calculus, this));
+    // The evaluator also reads the factorize() arguments unevaluated.
+    insert(new Function(QStringLiteral("factorize"), nullptr, FunctionDomain::IntegerArithmetic, this));
     // The evaluator handles del(...), which takes names instead of values.
     insert(new Function(MathDsl::DeleteStatement, nullptr, FunctionDomain::UserDefinitions, this));
 
@@ -2612,6 +2615,7 @@ void FunctionRepo::setTranslatableFunctionUsages()
     FUNCTION_USAGE_TR(datetime, tr("unix_timestamp; x hours offset to GMT"));
     FUNCTION_USAGE_TR(del, tr("name<sub>1</sub>; name<sub>2</sub>; ..."));
     FUNCTION_USAGE_TR(diff, tr("expression [; variable or order] [; order]"));
+    FUNCTION_USAGE_TR(factorize, tr("n"));
     FUNCTION_USAGE_TR(epoch, tr("yyyymmdd.hhmmss; x hours offset to GMT"));
     FUNCTION_USAGE_TR(hypercdf, tr("max; total; hits; trials"));
     FUNCTION_USAGE_TR(hypermean, tr("total; hits; trials"));
@@ -2697,6 +2701,10 @@ void FunctionRepo::setFunctionNames()
     find(QStringLiteral("eta"))->setDescription(
         tr("The alternating zeta function, 1 - 1/2^s + 1/3^s - ..., defined for all s."));
     FUNCTION_NAME(exp, tr("Exponential"));
+    FUNCTION_NAME(factorize, tr("Factorization"));
+    find(QStringLiteral("factorize"))->setDescription(
+        tr("Splits a nonzero integer into prime powers, such as 2^3*3^2*5 for 360. "
+           "You can also use factor()."));
     FUNCTION_NAME(expform, tr("Convert to Exponential Complex Form"));
     FUNCTION_NAME(floor, tr("Round Down (Floor)"));
     FUNCTION_NAME(flatten, tr("Flatten Matrix"));
