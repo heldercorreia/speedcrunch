@@ -45,7 +45,7 @@
 #include "gui/docks/userunitlistwidget.h"
 #include "gui/docks/variablelistwidget.h"
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
-#include "app/versioncheck.h"
+#include "gui/help/versioncheck.h"
 #endif
 #include "gui/editor/editor.h"
 #include "gui/docks/expressionpreviewdock.h"
@@ -56,7 +56,7 @@
 #include "gui/settings/notationandprecisiondialog.h"
 #include "gui/theme/oklchutils.h"
 #include "gui/export/pdfsessionexport.h"
-#include "app/platformactivation.h"
+#include "gui/mainwindow/windowplatform.h"
 #include "gui/docks/splittertreeutils.h"
 #include "core/help/manualserver.h"
 #include "gui/display/resultdisplay.h"

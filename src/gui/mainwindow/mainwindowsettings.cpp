@@ -15,7 +15,7 @@
 #include "gui/settings/keybindingspage.h"
 #include "gui/mainwindow/mainwindowregistry.h"
 #include "gui/export/pdfsessionexport.h"
-#include "app/platformactivation.h"
+#include "gui/mainwindow/windowplatform.h"
 #include "gui/display/resultdisplay.h"
 #include "gui/settings/resultslotspage.h"
 #include "gui/settings/settingsdialog.h"

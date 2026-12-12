@@ -69,13 +69,6 @@ void activateX11Window(QWidget* window, const QByteArray& startupId)
 }
 #endif
 
-bool isWaylandPlatform()
-{
-    const auto platform = QGuiApplication::platformName();
-    const bool isWayland = (platform == "wayland");
-    return isWayland;
-}
-
 void activateLaunchWindow(QWidget* window, const LaunchRequest& request)
 {
     if (!window)

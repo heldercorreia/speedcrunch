@@ -3,7 +3,7 @@
 
 #include "gui/help/diagnosticsdialog.h"
 #include "buildversion.h"
-#include "app/processlaunch.h"
+#include "base/processlaunch.h"
 #include "core/settings/settings.h"
 #include "base/startupdiagnostics.h"
 

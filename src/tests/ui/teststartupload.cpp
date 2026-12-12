@@ -3,6 +3,7 @@
 
 #include "tests/ui/startuploadtest.h"
 #include "tests/ui/startuploadstatistics.h"
+#include "app/startuphooks.h"
 #include "core/session/session.h"
 #include "core/session/sessionjsonkeys.h"
 #include "core/settings/settings.h"
@@ -351,6 +352,12 @@ QString averagesReport(const QJsonObject& summary)
 }
 
 } // namespace
+
+// Runs before main(), so the app calls watch() once its first window is ready.
+[[maybe_unused]] static const bool s_watchRegistered = [] {
+    StartupHooks::mainWindowReady = &StartupLoadTest::watch;
+    return true;
+}();
 
 void StartupLoadTest::watch(MainWindow& window)
 {

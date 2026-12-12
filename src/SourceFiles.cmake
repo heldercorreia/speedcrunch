@@ -56,7 +56,7 @@ set(speedcrunch_CORE_SOURCES
     core/help/pageserver.cpp
     core/settings/settings.cpp
     app/singleinstance.cpp
-    app/processlaunch.cpp
+    base/processlaunch.cpp
     core/session/session.cpp
     core/session/sessionstore.cpp
     core/session/sessionhistory.cpp
@@ -182,7 +182,7 @@ if(APPLE)
         gui/help/machelpmenu.mm app/maclaunchhandler.mm gui/theme/maclineeditstyle.mm)
 endif()
 if(ENABLE_UPDATE_CHECKS)
-    list(APPEND speedcrunch_WINDOW_SOURCES app/versioncheck.cpp)
+    list(APPEND speedcrunch_WINDOW_SOURCES gui/help/versioncheck.cpp)
 endif()
 
 set(speedcrunch_RESOURCE_SOURCES

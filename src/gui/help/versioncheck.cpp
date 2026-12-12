@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 
-#include "app/versioncheck.h"
+#include "gui/help/versioncheck.h"
 #include "base/startupdiagnostics.h"
 #include "core/settings/settings.h"
 

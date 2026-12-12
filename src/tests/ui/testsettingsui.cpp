@@ -5,7 +5,7 @@
 #include "gui/settings/settingsdialog.h"
 #include "core/format/numberformatter.h"
 #include "base/mathdsl.h"
-#include "app/processlaunch.h"
+#include "base/processlaunch.h"
 #include "core/session/userdefinitions.h"
 #include "gui/help/diagnosticsdialog.h"
 #include "gui/settings/fontdialogstyles.h"

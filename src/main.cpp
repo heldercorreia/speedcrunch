@@ -5,14 +5,12 @@
 #include "gui/mainwindow/mainwindow.h"
 #include "app/diagnosticapplication.h"
 #include "gui/text/startupfontpreparation.h"
-#include "app/processlaunch.h"
+#include "base/processlaunch.h"
 #include "core/settings/settings.h"
 #include "base/startupdiagnostics.h"
 #include "app/singleinstance.h"
 #include "app/launchcontroller.h"
-#ifdef SPEEDCRUNCH_STARTUP_LOAD_TEST
-#include "tests/ui/startuploadtest.h"
-#endif
+#include "app/startuphooks.h"
 
 #include <QCoreApplication>
 #include <QApplication>
@@ -303,9 +301,8 @@ int main(int argc, char* argv[])
     });
 
     timing.finish();
-#ifdef SPEEDCRUNCH_STARTUP_LOAD_TEST
-    StartupLoadTest::watch(*window);
-#endif
+    if (StartupHooks::mainWindowReady)
+        StartupHooks::mainWindowReady(*window);
     g_eventLoopRunning.store(true);
     const int result = application.exec();
     g_eventLoopRunning.store(false);

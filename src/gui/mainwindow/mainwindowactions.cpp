@@ -15,7 +15,7 @@
 #include "gui/docks/expressionpreviewdock.h"
 #include "gui/docks/genericdock.h"
 #include "gui/mainwindow/mainwindowregistry.h"
-#include "app/platformactivation.h"
+#include "gui/mainwindow/windowplatform.h"
 #include "gui/theme/themeappearance.h"
 
 #include <QAction>
