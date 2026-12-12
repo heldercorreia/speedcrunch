@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "tests/testgroups.h"
 #include "tests/ui/mainwindowtesthelpers.h"
 #include "base/mathdsl.h"
 #include "core/session/sessionstore.h"
@@ -450,59 +451,59 @@ private slots:
     void plots_accept_microscopic_axis_bounds();
     void plots_show_both_boundaries_in_a_microscopic_view();
     void plots_keep_dense_curve_on_reactivation();
-    void plots_keep_poles_stable_when_panning();
-    void plots_draw_jumps_without_vertical_lines();
-    void plots_extend_pole_branches_to_the_edges();
-    void plots_clip_steep_lines_at_the_edges();
-    void plots_draw_contours_in_any_direction();
-    void plots_draw_equations_in_x_and_y();
-    void plots_draw_equations_without_false_lines();
-    void plots_keep_axis_scales_for_equations();
-    void plots_explain_equations_without_points();
-    void plots_fill_areas_where_equations_always_hold();
-    void plots_finish_slow_equations_with_bigger_cells();
-    void plots_note_when_equations_reach_the_sampling_limit();
-    void plots_fill_inequalities_with_dashed_or_solid_boundaries();
-    void plots_fill_inequalities_only_where_defined();
-    void plots_draw_several_inequalities();
-    void plots_fill_inequality_chains();
-    void plots_keep_narrow_boundaries_during_navigation();
-    void plots_use_coverage_for_narrow_regions_and_overlapping_strokes();
-    void plots_draw_several_inequality_chains();
-    void plots_fill_joined_conditions();
-    void plots_explain_wrong_joined_conditions();
-    void plots_draw_solution_sets_of_any_kind();
-    void plots_keep_the_domain_of_identical_sides();
+    SC_TEST_GROUP(equations) void plots_keep_poles_stable_when_panning();
+    SC_TEST_GROUP(equations) void plots_draw_jumps_without_vertical_lines();
+    SC_TEST_GROUP(equations) void plots_extend_pole_branches_to_the_edges();
+    SC_TEST_GROUP(equations) void plots_clip_steep_lines_at_the_edges();
+    SC_TEST_GROUP(equations) void plots_draw_contours_in_any_direction();
+    SC_TEST_GROUP(equations) void plots_draw_equations_in_x_and_y();
+    SC_TEST_GROUP(equations) void plots_draw_equations_without_false_lines();
+    SC_TEST_GROUP(equations) void plots_keep_axis_scales_for_equations();
+    SC_TEST_GROUP(equations) void plots_explain_equations_without_points();
+    SC_TEST_GROUP(equations) void plots_fill_areas_where_equations_always_hold();
+    SC_TEST_GROUP(equations) void plots_finish_slow_equations_with_bigger_cells();
+    SC_TEST_GROUP(equations) void plots_note_when_equations_reach_the_sampling_limit();
+    SC_TEST_GROUP(regions) void plots_fill_inequalities_with_dashed_or_solid_boundaries();
+    SC_TEST_GROUP(regions) void plots_fill_inequalities_only_where_defined();
+    SC_TEST_GROUP(regions) void plots_draw_several_inequalities();
+    SC_TEST_GROUP(regions) void plots_fill_inequality_chains();
+    SC_TEST_GROUP(regions) void plots_keep_narrow_boundaries_during_navigation();
+    SC_TEST_GROUP(regions) void plots_use_coverage_for_narrow_regions_and_overlapping_strokes();
+    SC_TEST_GROUP(regions) void plots_draw_several_inequality_chains();
+    SC_TEST_GROUP(regions) void plots_fill_joined_conditions();
+    SC_TEST_GROUP(regions) void plots_explain_wrong_joined_conditions();
+    SC_TEST_GROUP(regions) void plots_draw_solution_sets_of_any_kind();
+    SC_TEST_GROUP(regions) void plots_keep_the_domain_of_identical_sides();
     void plots_set_curve_color_and_fill_opacity();
     void plots_show_only_smooth_boundaries_at_no_opacity();
     void plots_keep_curve_colors_when_the_dock_opens_again();
     void plots_keep_their_own_state_in_each_window();
     void plots_set_curve_line_thickness();
     void plots_keep_global_y_for_functions();
-    void plots_reuse_samples_only_for_the_same_settings();
-    void plots_preview_only_curves_the_rough_grid_follows();
+    SC_TEST_GROUP(equations) void plots_reuse_samples_only_for_the_same_settings();
+    SC_TEST_GROUP(equations) void plots_preview_only_curves_the_rough_grid_follows();
     void plots_show_focus_frame_only_for_keyboard_focus();
     void plots_accept_keyboard_on_focus();
     void plots_tooltip_uses_tooltip_appearance();
     void plots_toolbar_tooltip_follows_appearance_and_pointer();
-    void plots_toolbar_background_shows_chart();
-    void plots_limit_navigation();
-    void plots_keyboard_zoom_keeps_center();
-    void plots_toggle_equal_axes();
-    void plots_navigate_equal_axes();
-    void plots_keep_equal_scaling_near_precision_limits();
-    void plots_resize_equal_axes();
+    SC_TEST_GROUP(axes) void plots_toolbar_background_shows_chart();
+    SC_TEST_GROUP(axes) void plots_limit_navigation();
+    SC_TEST_GROUP(axes) void plots_keyboard_zoom_keeps_center();
+    SC_TEST_GROUP(axes) void plots_toggle_equal_axes();
+    SC_TEST_GROUP(axes) void plots_navigate_equal_axes();
+    SC_TEST_GROUP(axes) void plots_keep_equal_scaling_near_precision_limits();
+    SC_TEST_GROUP(axes) void plots_resize_equal_axes();
     void plots_edit_one_equal_axis();
-    void plots_fit_and_reset_equal_axes();
-    void plots_suspend_equal_axes_for_mixed_scales();
+    SC_TEST_GROUP(axes) void plots_fit_and_reset_equal_axes();
+    SC_TEST_GROUP(axes) void plots_suspend_equal_axes_for_mixed_scales();
     void plots_keep_equal_axes_after_relaunch_data();
     void plots_keep_equal_axes_after_relaunch();
     void plots_keep_the_view_through_relaunches();
-    void plots_fit_a_restored_view_after_layout();
+    SC_TEST_GROUP(axes) void plots_fit_a_restored_view_after_layout();
     void plots_render_equal_axis_geometry_data();
-    void plots_render_equal_axis_geometry();
+    SC_TEST_GROUP(axes) void plots_render_equal_axis_geometry();
     void plots_clear_highlight_when_expression_loses_focus();
-    void plots_support_requested_functions();
+    SC_TEST_GROUP(equations) void plots_support_requested_functions();
     void plots_complete_supported_functions_only();
     void plots_use_editor_power_entry_and_show_focus();
     void plots_turn_typed_relations_into_signs();
@@ -515,110 +516,110 @@ private slots:
     void plots_add_expression_below_focused_row();
     void plots_move_expression_rows();
     void plots_scroll_while_dragging_expressions();
-    void plots_draw_functions_on_logarithmic_axes();
-    void plots_draw_relations_on_logarithmic_axes();
-    void plots_draw_logarithmic_grids();
-    void plots_navigate_logarithmic_axes();
+    SC_TEST_GROUP(axes) void plots_draw_functions_on_logarithmic_axes();
+    SC_TEST_GROUP(axes) void plots_draw_relations_on_logarithmic_axes();
+    SC_TEST_GROUP(axes) void plots_draw_logarithmic_grids();
+    SC_TEST_GROUP(axes) void plots_navigate_logarithmic_axes();
     void plots_switch_axis_scales_in_the_axes_dialog();
     void plots_keep_axis_scales_after_relaunch();
-    void plots_restore_invalid_axis_scales_safely();
+    SC_TEST_GROUP(axes) void plots_restore_invalid_axis_scales_safely();
     void plots_keep_the_view_when_axes_are_accepted_unchanged();
-    void plots_lay_out_axis_labels_without_overlaps();
-    void plots_draw_geometry_near_the_coordinate_limits();
-    void plots_explain_only_values_a_logarithmic_axis_cannot_show();
-    void plots_change_one_axis_scale_at_a_time();
-    void plots_draw_cartesian_grids_on_every_scale();
-    void plots_label_logarithmic_axes_with_powers_of_ten();
-    void plots_share_a_power_of_ten_within_a_decade();
+    SC_TEST_GROUP(axes) void plots_lay_out_axis_labels_without_overlaps();
+    SC_TEST_GROUP(axes) void plots_draw_geometry_near_the_coordinate_limits();
+    SC_TEST_GROUP(axes) void plots_explain_only_values_a_logarithmic_axis_cannot_show();
+    SC_TEST_GROUP(axes) void plots_change_one_axis_scale_at_a_time();
+    SC_TEST_GROUP(axes) void plots_draw_cartesian_grids_on_every_scale();
+    SC_TEST_GROUP(axes) void plots_label_logarithmic_axes_with_powers_of_ten();
+    SC_TEST_GROUP(axes) void plots_share_a_power_of_ten_within_a_decade();
     void fit_curves_on_linear_axes_data();
-    void fit_curves_on_linear_axes();
+    SC_TEST_GROUP(axes) void fit_curves_on_linear_axes();
     void fit_curves_on_logarithmic_axes_data();
-    void fit_curves_on_logarithmic_axes();
-    void fit_curves_combines_only_enabled_valid_rows();
-    void fit_curves_can_be_cancelled();
-    void plots_draw_parametric_curves();
-    void plots_draw_parametric_curves_without_false_lines();
+    SC_TEST_GROUP(axes) void fit_curves_on_logarithmic_axes();
+    SC_TEST_GROUP(axes) void fit_curves_combines_only_enabled_valid_rows();
+    SC_TEST_GROUP(axes) void fit_curves_can_be_cancelled();
+    SC_TEST_GROUP(curves) void plots_draw_parametric_curves();
+    SC_TEST_GROUP(curves) void plots_draw_parametric_curves_without_false_lines();
     void plots_mix_parametric_curves_with_other_expressions();
-    void plots_explain_wrong_parametric_curves();
+    SC_TEST_GROUP(curves) void plots_explain_wrong_parametric_curves();
     void plots_complete_the_curve_parameter();
     void plots_show_parametric_endpoints_and_arrows();
     void plots_keep_parametric_curves_after_relaunch();
-    void plots_follow_the_angle_unit_for_parametric_curves();
-    void plots_keep_the_curve_parameter_local();
-    void plots_navigate_parametric_curves();
-    void plots_draw_endless_turns_without_false_lines();
+    SC_TEST_GROUP(curves) void plots_follow_the_angle_unit_for_parametric_curves();
+    SC_TEST_GROUP(curves) void plots_keep_the_curve_parameter_local();
+    SC_TEST_GROUP(curves) void plots_navigate_parametric_curves();
+    SC_TEST_GROUP(curves) void plots_draw_endless_turns_without_false_lines();
     void fit_curves_with_parametric_curves_data();
-    void fit_curves_with_parametric_curves();
-    void plots_draw_polar_curves();
+    SC_TEST_GROUP(curves) void fit_curves_with_parametric_curves();
+    SC_TEST_GROUP(curves) void plots_draw_polar_curves();
     void plots_mix_polar_curves_with_other_expressions();
-    void plots_explain_wrong_polar_curves();
+    SC_TEST_GROUP(curves) void plots_explain_wrong_polar_curves();
     void plots_complete_polar_names();
     void plots_turn_typed_theta_into_unicode();
     void plots_show_polar_endpoints_and_arrows();
     void plots_keep_polar_curves_after_relaunch();
-    void plots_follow_the_angle_unit_for_polar_curves();
-    void plots_keep_the_polar_angle_local();
-    void plots_navigate_polar_curves();
-    void plots_note_the_sampling_limit_of_polar_curves();
-    void plots_draw_tangent_polar_curves_without_false_notes();
+    SC_TEST_GROUP(curves) void plots_follow_the_angle_unit_for_polar_curves();
+    SC_TEST_GROUP(curves) void plots_keep_the_polar_angle_local();
+    SC_TEST_GROUP(curves) void plots_navigate_polar_curves();
+    SC_TEST_GROUP(curves) void plots_note_the_sampling_limit_of_polar_curves();
+    SC_TEST_GROUP(curves) void plots_draw_tangent_polar_curves_without_false_notes();
     void fit_curves_with_polar_curves_data();
-    void fit_curves_with_polar_curves();
+    SC_TEST_GROUP(curves) void fit_curves_with_polar_curves();
     void plots_choose_polar_grids();
     void plots_keep_curves_on_every_grid_data();
-    void plots_keep_curves_on_every_grid();
+    SC_TEST_GROUP(curves) void plots_keep_curves_on_every_grid();
     void plots_draw_polar_grids_data();
-    void plots_draw_polar_grids();
+    SC_TEST_GROUP(curves) void plots_draw_polar_grids();
     void plots_draw_polar_grids_in_contrast_data();
-    void plots_draw_polar_grids_in_contrast();
-    void plots_lay_out_polar_grids_only_after_changes();
+    SC_TEST_GROUP(curves) void plots_draw_polar_grids_in_contrast();
+    SC_TEST_GROUP(curves) void plots_lay_out_polar_grids_only_after_changes();
     void plots_label_polar_grids_in_pi();
     void plots_suspend_polar_grids_on_logarithmic_axes();
     void plots_keep_polar_grids_after_relaunch();
-    void plots_restore_polar_grids_safely();
+    SC_TEST_GROUP(curves) void plots_restore_polar_grids_safely();
     void plots_edit_polar_grids_in_the_axes_dialog();
     void plots_show_axes_and_grid_changes_at_once();
     void plots_revert_axes_and_grid_changes_data();
     void plots_revert_axes_and_grid_changes();
     void plots_keep_a_fitted_view_when_axes_changes_are_canceled();
     void plots_follow_the_angle_unit_in_polar_grids();
-    void plots_navigate_polar_grids();
+    SC_TEST_GROUP(curves) void plots_navigate_polar_grids();
     void plots_intersections_inspect_and_copy();
-    void plots_intersections_recalculate();
-    void plots_intersections_navigation_and_state();
-    void plots_intersections_overlap_and_dismiss();
-    void plots_intersections_cancel();
+    SC_TEST_GROUP(intersections) void plots_intersections_recalculate();
+    SC_TEST_GROUP(intersections) void plots_intersections_navigation_and_state();
+    SC_TEST_GROUP(intersections) void plots_intersections_overlap_and_dismiss();
+    SC_TEST_GROUP(intersections) void plots_intersections_cancel();
     void plots_intersections_format_small_numbers();
-    void plots_intersections_follow_overlap_changes();
-    void plots_intersections_survive_rapid_changes();
-    void plots_intersections_publish_only_changes();
+    SC_TEST_GROUP(intersections) void plots_intersections_follow_overlap_changes();
+    SC_TEST_GROUP(intersections) void plots_intersections_survive_rapid_changes();
+    SC_TEST_GROUP(intersections) void plots_intersections_publish_only_changes();
     void plots_trace_values_data();
     void plots_trace_values();
-    void plots_trace_selection_and_navigation();
+    SC_TEST_GROUP(intersections) void plots_trace_selection_and_navigation();
     void plots_trace_copy_and_expression_changes();
     void plots_trace_copies_parameters();
-    void plots_trace_preserves_parameter_branches();
-    void plots_trace_skips_gaps_and_filled_regions();
-    void plots_trace_scales_and_formats();
-    void plots_polar_regions_find_thin_boundaries();
-    void plots_restricted_trace_intersections_and_fit();
-    void plots_restricted_outside_the_default_turn();
-    void plots_restricted_empty_and_unresolved();
-    void plots_restricted_endpoints_and_persistence();
-    void plots_cancel_restricted_sampling();
-    void plots_polar_regions_trace_and_intersect();
+    SC_TEST_GROUP(intersections) void plots_trace_preserves_parameter_branches();
+    SC_TEST_GROUP(intersections) void plots_trace_skips_gaps_and_filled_regions();
+    SC_TEST_GROUP(intersections) void plots_trace_scales_and_formats();
+    SC_TEST_GROUP(intersections) void plots_polar_regions_find_thin_boundaries();
+    SC_TEST_GROUP(intersections) void plots_restricted_trace_intersections_and_fit();
+    SC_TEST_GROUP(intersections) void plots_restricted_outside_the_default_turn();
+    SC_TEST_GROUP(intersections) void plots_restricted_empty_and_unresolved();
+    SC_TEST_GROUP(intersections) void plots_restricted_endpoints_and_persistence();
+    SC_TEST_GROUP(intersections) void plots_cancel_restricted_sampling();
+    SC_TEST_GROUP(intersections) void plots_polar_regions_trace_and_intersect();
     void plots_polar_region_trace_reference_data();
-    void plots_polar_region_trace_reference();
-    void plots_polar_region_intersections_keep_boundary_status();
-    void plots_polar_regions_keep_saved_globals_and_appearance();
-    void plots_polar_regions_follow_high_frequency_boundaries();
+    SC_TEST_GROUP(intersections) void plots_polar_region_trace_reference();
+    SC_TEST_GROUP(intersections) void plots_polar_region_intersections_keep_boundary_status();
+    SC_TEST_GROUP(intersections) void plots_polar_regions_keep_saved_globals_and_appearance();
+    SC_TEST_GROUP(intersections) void plots_polar_regions_follow_high_frequency_boundaries();
     void plots_polar_regions_leave_unresolved_parts_open_data();
-    void plots_polar_regions_leave_unresolved_parts_open();
+    SC_TEST_GROUP(polarRegions) void plots_polar_regions_leave_unresolved_parts_open();
     void fit_curves_shows_whole_polar_regions_data();
-    void fit_curves_shows_whole_polar_regions();
+    SC_TEST_GROUP(polarRegions) void fit_curves_shows_whole_polar_regions();
     void plots_fill_large_paths_in_strips_data();
-    void plots_fill_large_paths_in_strips();
-    void plots_navigate_dense_regions_smoothly();
-    void plots_spread_the_dashes_of_crowded_lobes();
+    SC_TEST_GROUP(intersections) void plots_fill_large_paths_in_strips();
+    SC_TEST_GROUP(intersections) void plots_navigate_dense_regions_smoothly();
+    SC_TEST_GROUP(intersections) void plots_spread_the_dashes_of_crowded_lobes();
 
 #ifdef Q_OS_MACOS
 private:
@@ -1231,9 +1232,10 @@ void TestPlotsUi::plots_keep_poles_stable_when_panning()
     QVERIFY(hasCurveNear(otherPole, 80));
     QVERIFY(hasCurveNear(otherPole, -80));
 
+    const quint32 pass = plots.m_samplingPass;
     canvas->setRange({-55.875, 45.125, -100, 100});
-    // Wait for the new samples so the assertions cover the recalculated curve.
-    QTest::qWait(750);
+    QVERIFY(plots.m_samplingPass != pass);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(hasCurveNear(0, 80));
     QVERIFY(hasCurveNear(0, -80));
     QVERIFY(hasCurveNear(otherPole, 80));
@@ -1262,14 +1264,14 @@ void TestPlotsUi::plots_draw_jumps_without_vertical_lines()
     // The steps meet the grid points at whole numbers, where one side has the value.
     canvas->setRange({-0.75, 3.25, -1.5, 4.5});
     QTRY_VERIFY(hasCurveNear(0.5, 0) && hasCurveNear(1.5, 1) && hasCurveNear(2.5, 2));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(hasCurveNear(0.5, 0) && hasCurveNear(1.5, 1) && hasCurveNear(2.5, 2));
     QVERIFY(!hasCurveNear(1, 0.5));
     QVERIFY(!hasCurveNear(2, 1.5));
 
     input->setText(QStringLiteral("ceil(x)"));
     QTRY_VERIFY(hasCurveNear(0.5, 1) && hasCurveNear(1.5, 2) && !hasCurveNear(1.5, 1));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(hasCurveNear(0.5, 1) && hasCurveNear(1.5, 2));
     QVERIFY(!hasCurveNear(1, 1.5));
     QVERIFY(!hasCurveNear(2, 2.5));
@@ -1277,7 +1279,7 @@ void TestPlotsUi::plots_draw_jumps_without_vertical_lines()
     // A jump between grid points, after a slope.
     input->setText(QStringLiteral("frac(x+0.3)"));
     QTRY_VERIFY(hasCurveNear(0.2, 0.5) && hasCurveNear(1.2, 0.5) && !hasCurveNear(1.5, 2));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(hasCurveNear(0.2, 0.5) && hasCurveNear(1.2, 0.5));
     QVERIFY(!hasCurveNear(0.7, 0.5));
     QVERIFY(!hasCurveNear(1.7, 0.5));
@@ -1286,7 +1288,7 @@ void TestPlotsUi::plots_draw_jumps_without_vertical_lines()
     input->setText(QStringLiteral("cbrt(x)"));
     canvas->setRange({-0.01, 0.01, -0.01, 0.01});
     QTRY_VERIFY(hasCurveNear(0, 0.006) && hasCurveNear(0, -0.006));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(hasCurveNear(0, 0.006) && hasCurveNear(0, -0.006));
     QVERIFY(hasCurveNear(0, 0.001));
     QVERIFY(hasCurveNear(0, 0));
@@ -1320,7 +1322,7 @@ void TestPlotsUi::plots_extend_pole_branches_to_the_edges()
             && plotHasCurveNear(canvas, pi / 2 + std::atan(1 / 9.5), -9.5);
     };
     QTRY_VERIFY(branchesNearPole());
-    QTest::qWait(750); // Wait for the full pass, which replaces the preview.
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(branchesNearPole());
     QVERIFY(!plotHasCurveNear(canvas, pi / 2, 0));
 
@@ -1340,19 +1342,19 @@ void TestPlotsUi::plots_extend_pole_branches_to_the_edges()
     };
     canvas->setRange({-100, 100, -100, 100});
     QTRY_VERIFY(branchesReachEdges());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(branchesReachEdges());
 
     // Sampling follows the Y range...
     canvas->setRange({-100, 100, -40, 160});
     QTRY_VERIFY(branchesReachEdges());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(branchesReachEdges());
 
     // ...and the size of the chart.
     plots.resize(420, 520);
     QTRY_VERIFY(branchesReachEdges());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(branchesReachEdges());
 }
 
@@ -1441,7 +1443,7 @@ void TestPlotsUi::plots_draw_equations_in_x_and_y()
     };
     QTRY_VERIFY(drawn());
     // Wait for the full pass, which replaces the preview.
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(drawn());
     const QImage image = canvas->grab().toImage();
     QVERIFY(!plotImageHasCurveNear(canvas, image, 0, 0));
@@ -1476,7 +1478,7 @@ void TestPlotsUi::plots_draw_equations_without_false_lines()
             && hasCurveNear(0, 0) && hasCurveNear(pi, 0);
     };
     QTRY_VERIFY(branches());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(branches());
     QVERIFY(!hasCurveNear(pi / 2, 0));
     QVERIFY(!hasCurveNear(pi / 2, 5));
@@ -1487,7 +1489,7 @@ void TestPlotsUi::plots_draw_equations_without_false_lines()
     input->setText(QStringLiteral("floor(x) - y = 0"));
     const auto steps = [&]() { return hasCurveNear(0.5, 0) && hasCurveNear(1.5, 1) && hasCurveNear(2.5, 2); };
     QTRY_VERIFY(steps());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(steps());
     QVERIFY(!hasCurveNear(1, 0.5));
     QVERIFY(!hasCurveNear(2, 1.5));
@@ -1500,7 +1502,7 @@ void TestPlotsUi::plots_draw_equations_without_false_lines()
             && hasCurveNear(-1, -1);
     };
     QTRY_VERIFY(crossing());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(crossing());
     QVERIFY(!hasCurveNear(1, 0));
     QVERIFY(!hasCurveNear(0, 1));
@@ -1511,7 +1513,7 @@ void TestPlotsUi::plots_draw_equations_without_false_lines()
         return hasCurveNear(1, 0) && hasCurveNear(0, 1) && hasCurveNear(-1, 0) && hasCurveNear(0, -1);
     };
     QTRY_VERIFY(circle());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(circle());
     QVERIFY(!hasCurveNear(0, 0));
     QVERIFY(input->accessibleDescription().isEmpty());
@@ -1537,7 +1539,7 @@ void TestPlotsUi::plots_keep_axis_scales_for_equations()
             && plotImageHasCurveNear(canvas, image, 1.5, std::sqrt(3.0));
     };
     QTRY_VERIFY(ellipse());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(ellipse());
     QVERIFY(!plotHasCurveNear(canvas, 1.5, 1));
     QVERIFY(!plotHasCurveNear(canvas, 2, 2));
@@ -1545,7 +1547,7 @@ void TestPlotsUi::plots_keep_axis_scales_for_equations()
     // The same equation in a view with the other scale.
     canvas->setRange({-8, 8, -2.1, 2.1});
     QTRY_VERIFY(plotHasCurveNear(canvas, 0, 2) && plotHasCurveNear(canvas, 3, 0));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(plotHasCurveNear(canvas, 0, 2) && plotHasCurveNear(canvas, 3, 0) && plotHasCurveNear(canvas, -3, 0));
     QVERIFY(!plotHasCurveNear(canvas, 0, 1));
 }
@@ -1637,7 +1639,7 @@ void TestPlotsUi::plots_fill_areas_where_equations_always_hold()
     };
     QTRY_VERIFY(drawn(canvas->grab().toImage()));
     // Wait for the full pass, which replaces the preview.
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     image = canvas->grab().toImage();
     QVERIFY(drawn(image));
     QVERIFY(error->text().isEmpty());
@@ -1683,7 +1685,7 @@ void TestPlotsUi::plots_finish_slow_equations_with_bigger_cells()
     QTRY_VERIFY_WITH_TIMEOUT(drawn(), 10000);
     // The full pass ends within its time limit of 4 seconds, with bigger
     // cells and a note instead of an error.
-    QTest::qWait(5000);
+    QVERIFY(QTest::qWaitFor([&]() { return !plots.samplingPending(); }, 5000));
     QVERIFY(drawn());
     QCOMPARE(error->text(), QStringLiteral("Sampling limit reached. Some curve details may be missing."));
 }
@@ -1759,7 +1761,7 @@ void TestPlotsUi::plots_fill_inequalities_with_dashed_or_solid_boundaries()
     // The region of a strict inequality has a dashed boundary, which is not
     // part of it.
     QTRY_VERIFY(filled(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QImage image = canvas->grab().toImage();
     QVERIFY(filled(image));
     const double dashed = plotImageShareAlongX(canvas, image, 1, -3.3, 3.3, pen);
@@ -1782,7 +1784,7 @@ void TestPlotsUi::plots_fill_inequalities_with_dashed_or_solid_boundaries()
     // all of the region is a dot.
     input->setText(QStringLiteral("x^2 + y^2 > 0"));
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), fill));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     image = canvas->grab().toImage();
     // The ring has a radius of 3 pixels.
     const double unitsPerPixel = canvas->range().width() / canvas->graphRect().width();
@@ -1817,7 +1819,7 @@ void TestPlotsUi::plots_fill_inequalities_only_where_defined()
     const QColor fill = blended(base, PlotCanvas::curvePen(0, canvas->palette()).color(), PlotCanvas::defaultFillOpacity);
     // sqrt(x) has no value left of the Y axis, so neither has the region.
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 2.37, -2.13), fill));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QImage image = canvas->grab().toImage();
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0.13, -0.53), fill));
     for (const QPointF& point : {QPointF(-2.37, -2.13), QPointF(-0.13, -3.53), QPointF(-3.21, 1.13)})
@@ -1828,7 +1830,7 @@ void TestPlotsUi::plots_fill_inequalities_only_where_defined()
     // line where the region changes there, since the pole has no value.
     input->setText(QStringLiteral("y > 1/x"));
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0.21, 3.71), base));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     image = canvas->grab().toImage();
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -0.07, 3.71), fill));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0.07, -3.71), base));
@@ -1918,7 +1920,7 @@ void TestPlotsUi::plots_fill_inequality_chains()
         return dashed > 0.3 && dashed < 0.8 && boundary(1) > 0.9;
     };
     QTRY_VERIFY(strip(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QImage image = canvas->grab().toImage();
     QVERIFY(strip(image));
     QVERIFY(styled(image));
@@ -1954,7 +1956,7 @@ void TestPlotsUi::plots_fill_inequality_chains()
             && colorsMatch(at(image, 2.03, 2.03), base);
     };
     QTRY_VERIFY(annulus(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     image = canvas->grab().toImage();
     QVERIFY(annulus(image));
     QVERIFY2(shareAlongCircle(image, 1) > 0.9, qPrintable(QString::number(shareAlongCircle(image, 1))));
@@ -1964,7 +1966,7 @@ void TestPlotsUi::plots_fill_inequality_chains()
     // Only the parts that bound the region show: here x > 0 alone.
     input->setText(QStringLiteral("0 < x > -1"));
     QTRY_VERIFY(colorsMatch(at(canvas->grab().toImage(), -0.53, 1.31), base));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     image = canvas->grab().toImage();
     QVERIFY(colorsMatch(at(image, 0.53, 1.31), fill));
     QVERIFY(!plotImageHasCurveNear(canvas, image, -1, 0.5) && !plotImageHasCurveNear(canvas, image, -1, -2.5));
@@ -2013,7 +2015,7 @@ void TestPlotsUi::plots_fill_inequality_chains()
             && dashedAlong(image, {0, 0.3}, {0, 3.3});
     };
     QTRY_VERIFY(quadrant(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(quadrant(canvas->grab().toImage()));
     QVERIFY(message->text().isEmpty());
 
@@ -2054,7 +2056,7 @@ void TestPlotsUi::plots_fill_joined_conditions()
             && colorsMatch(at(image, -1.37, 1.31), base) && colorsMatch(at(image, 1.37, -1.31), base);
     };
     QTRY_VERIFY(quadrants(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(quadrants(canvas->grab().toImage()));
     QVERIFY(message->text().isEmpty());
 
@@ -2065,7 +2067,7 @@ void TestPlotsUi::plots_fill_joined_conditions()
             && colorsMatch(at(image, 3.03, 3.03), base) && colorsMatch(at(image, -0.37, -2.03), fill);
     };
     QTRY_VERIFY(holed(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QImage image = canvas->grab().toImage();
     QVERIFY(holed(image));
     QVERIFY(plotImageShareAlongX(canvas, image, 1, -0.8, 0.8, pen) > 0.9);
@@ -2080,7 +2082,7 @@ void TestPlotsUi::plots_fill_joined_conditions()
             && colorsMatch(at(image, 0.37, 0.41), base);
     };
     QTRY_VERIFY(arcs(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(arcs(canvas->grab().toImage()));
     QVERIFY(message->text().isEmpty());
 
@@ -2096,7 +2098,7 @@ void TestPlotsUi::plots_fill_joined_conditions()
     // Two curves that only cross.
     input->setText(QStringLiteral("x^2 + y^2 = 4 and y = x"));
     QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), root, root));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     image = canvas->grab().toImage();
     QVERIFY(plotImageHasCurveNear(canvas, image, -root, -root));
     QVERIFY(!plotImageHasCurveNear(canvas, image, 0, 2) && !plotImageHasCurveNear(canvas, image, 0.5, 0.5));
@@ -2170,7 +2172,8 @@ void TestPlotsUi::plots_draw_solution_sets_of_any_kind()
     const auto settled = [&](const std::function<bool(const QImage&)>& check) {
         if (!QTest::qWaitFor([&]() { return check(canvas->grab().toImage()); }, 5000))
             return false;
-        QTest::qWait(750);
+        if (!QTest::qWaitFor([&]() { return !plots.samplingPending(); }))
+            return false;
         return check(canvas->grab().toImage());
     };
 
@@ -2401,7 +2404,7 @@ void TestPlotsUi::plots_draw_several_inequality_chains()
             && colorsMatch(plotImageColorAt(canvas, image, -3.63, 0.31), blended(base, blue, 0.2));
     };
     QTRY_VERIFY(colored());
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(colored());
     QVERIFY(message->text().isEmpty());
     // The solid line y = 3 is about twice as thick as the solid line x = 1.
@@ -2455,7 +2458,7 @@ void TestPlotsUi::plots_keep_the_domain_of_identical_sides()
     for (const char* text : {"sqrt(x) <= sqrt(x)", "ln(x) <= ln(x)", "sqrt(x) = sqrt(x)"}) {
         input->setText(QString::fromUtf8(text));
         QTRY_VERIFY2(rightHalf(canvas->grab().toImage()), text);
-        QTest::qWait(750);
+        QTRY_VERIFY(!plots.samplingPending());
         QVERIFY2(rightHalf(canvas->grab().toImage()), text);
         QVERIFY2(message->text().isEmpty(), text);
     }
@@ -2465,7 +2468,7 @@ void TestPlotsUi::plots_keep_the_domain_of_identical_sides()
         return colorsMatch(at(image, 1.37, 1.31), fill) && colorsMatch(at(image, -1.37, 1.31), fill);
     };
     QTRY_VERIFY(bothHalves(canvas->grab().toImage()));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(bothHalves(canvas->grab().toImage()));
     // In a chain, the same holds, with a solid edge where sqrt(x) = 2.
     input->setText(QStringLiteral("sqrt(x) <= sqrt(x) <= 2"));
@@ -2583,7 +2586,7 @@ void TestPlotsUi::plots_show_only_smooth_boundaries_at_no_opacity()
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     // The boundary shows, and the region below it has no fill.
     QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 1.5, 0.5));
-    QTest::qWait(750);
+    QTRY_VERIFY(!plots.samplingPending());
     const QImage image = canvas->grab().toImage();
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 2.37, -2.31), base));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -1.37, -2.31), base));
@@ -2887,8 +2890,10 @@ void TestPlotsUi::plots_keep_global_y_for_functions()
     };
     QTRY_VERIFY(drawn());
     // Sample both again after the equation set its own y.
+    const quint32 pass = plots->m_samplingPass;
     canvas->setRange({-4.5, 3.5, -4, 4});
-    QTest::qWait(750);
+    QVERIFY(plots->m_samplingPass != pass);
+    QTRY_VERIFY(!plots->samplingPending());
     QVERIFY(drawn());
     QVERIFY(!plotHasCurveNear(canvas, 1, 1));
     const auto* evaluator = window.findChild<ResultDisplay*>()->session()->evaluator();
@@ -4662,7 +4667,7 @@ void TestPlotsUi::plots_draw_functions_on_logarithmic_axes()
         return !plotImageHasCurveNear(canvas, image, 3, 1, 0) && !plotImageHasCurveNear(canvas, image, 0.3, 10, 1);
     };
     QTRY_VERIFY(drawn());
-    QTest::qWait(500);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(drawn());
     QVERIFY(message->text().isEmpty());
 
@@ -4682,7 +4687,7 @@ void TestPlotsUi::plots_draw_functions_on_logarithmic_axes()
             && plotImageHasCurveNear(canvas, image, -3 * std::acos(-1.0) / 2, 1, 1);
     };
     QTRY_VERIFY(branches());
-    QTest::qWait(500);
+    QTRY_VERIFY(!plots.samplingPending());
     const QImage image = canvas->grab().toImage();
     QVERIFY(branches());
     // Where sin(x) is negative, nothing shows: no absolute values, no line
@@ -4843,7 +4848,7 @@ void TestPlotsUi::plots_draw_relations_on_logarithmic_axes()
         };
         QTRY_VERIFY2(matches(canvas->grab().toImage()), qPrintable(test.expression + QStringLiteral(": ") + problem));
         // The full pass keeps what the first one showed.
-        QTest::qWait(400);
+        QTRY_VERIFY(!plots.samplingPending());
         QVERIFY2(matches(canvas->grab().toImage()), qPrintable(test.expression + QStringLiteral(": ") + problem));
         Q_UNUSED(name);
     }
@@ -5625,7 +5630,7 @@ void TestPlotsUi::plots_draw_geometry_near_the_coordinate_limits()
         const QString name = test.expression + QStringLiteral(" from %1").arg(test.range.xMin);
         QVERIFY2((canvas->range() == test.range), qPrintable(name));
         QTRY_VERIFY2(matches(test), qPrintable(name + QStringLiteral(": ") + problem));
-        QTest::qWait(400);
+        QTRY_VERIFY(!plots.samplingPending());
         QVERIFY2(matches(test), qPrintable(name + QStringLiteral(": ") + problem));
         QVERIFY2(labelsInPlace(), qPrintable(name));
         QStringList labels;
@@ -5711,7 +5716,7 @@ void TestPlotsUi::plots_explain_only_values_a_logarithmic_axis_cannot_show()
     // A value above zero too small for a double lies below the view, without
     // a message.
     show(QStringLiteral("exp(-1000)"));
-    QTest::qWait(500);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(message->text().isEmpty());
     QVERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage()));
     // A function with some values above zero shows them.
@@ -6086,7 +6091,7 @@ void TestPlotsUi::plots_draw_parametric_curves_without_false_lines()
         return hasCurveNear(0.5, 2) && hasCurveNear(-0.5, -2) && hasCurveNear(0.125, 8) && hasCurveNear(-0.125, -8);
     };
     QTRY_VERIFY(branches());
-    QTest::qWait(500);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(branches());
     QVERIFY(shareAlong({0, -6}, {0, 6}) < 0.05);
 
@@ -6098,10 +6103,9 @@ void TestPlotsUi::plots_draw_parametric_curves_without_false_lines()
     for (const auto& [text, range] : cases) {
         canvas->setRange(range);
         input->setText(text);
-        QTest::qWait(100);
         QTRY_VERIFY2(input->accessibleDescription().isEmpty() && plotImageHasPenColor(canvas, canvas->grab().toImage()),
                      qPrintable(text + QStringLiteral(" → ") + input->accessibleDescription()));
-        QTest::qWait(500);
+        QTRY_VERIFY(!plots.samplingPending());
     }
     // The last case: steps without lines across the jumps.
     QTRY_VERIFY(hasCurveNear(-2, -1.5) && hasCurveNear(0, 0.5) && hasCurveNear(2, 2.5));
@@ -6113,7 +6117,7 @@ void TestPlotsUi::plots_draw_parametric_curves_without_false_lines()
     input->setText(QStringLiteral("(tan(t); t); -pi <= t <= pi"));
     const double pi = std::acos(-1.0);
     QTRY_VERIFY(hasCurveNear(5, std::atan(5.0)) && hasCurveNear(-5, -std::atan(5.0)));
-    QTest::qWait(500);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(shareAlong({-8, pi / 2}, {8, pi / 2}) < 0.2);
     QVERIFY(shareAlong({-8, -pi / 2}, {8, -pi / 2}) < 0.2);
 
@@ -6340,7 +6344,7 @@ void TestPlotsUi::plots_show_parametric_endpoints_and_arrows()
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     const QColor base = canvas->palette().color(QPalette::Base);
     QTRY_VERIFY(plotHasCurveNear(canvas, 0, 0));
-    QTest::qWait(300);
+    QTRY_VERIFY(!plots.samplingPending());
     const QImage plain = canvas->grab().toImage();
     QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("startPoint")));
 
@@ -6381,7 +6385,7 @@ void TestPlotsUi::plots_show_parametric_endpoints_and_arrows()
     plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))
         ->setText(QStringLiteral("(sin(t); 0.5*sin(2*t)); 0 < t < 2*pi"));
     QTRY_VERIFY(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, -1, 0));
-    QTest::qWait(300);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0, 0), pen));
 
     // Reset to Defaults turns all of them off.
@@ -6487,7 +6491,7 @@ void TestPlotsUi::plots_follow_the_angle_unit_for_parametric_curves()
         if (angle == 'd') {
             // Its own interval of 90 is a quarter turn in degrees.
             QTRY_VERIFY(arcShare(0.1, pi / 2 - 0.1) > 0.9);
-            QTest::qWait(300);
+            QTRY_VERIFY(!plots.samplingPending());
             QVERIFY(arcShare(pi / 2 + 0.2, 2 * pi - 0.2) < 0.1);
         } else if (angle == 'r') {
             // The same 90 is about 14 turns in radians, never converted.
@@ -6529,7 +6533,7 @@ void TestPlotsUi::plots_keep_the_curve_parameter_local()
     evaluator.setVariable(QStringLiteral("radius"), Quantity(2));
     plots.setEvaluator(&evaluator, 'r');
     QTRY_VERIFY(circle(2));
-    QTest::qWait(300);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(!circle(1));
     QCOMPARE(evaluator.getVariable(QStringLiteral("t")).value(), Quantity(3));
 }
@@ -6712,7 +6716,7 @@ void TestPlotsUi::plots_draw_endless_turns_without_false_lines()
         QVERIFY2(problem.isEmpty(), qPrintable(QStringLiteral("%1 to %2: ").arg(range.xMin).arg(range.xMax) + problem));
     }
     // After the last pass, too.
-    QTest::qWait(3000);
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), 20000);
     const QImage final = canvas->grab().toImage();
     QVERIFY2(offCircle(final).isEmpty(), qPrintable(offCircle(final)));
     QVERIFY(around(final) >= 0.95);
@@ -7164,18 +7168,13 @@ void TestPlotsUi::plots_turn_typed_theta_into_unicode()
     QCOMPARE(typed(QStringLiteral("r = sin(theta); 0 <= theta <= 2*pi")),
              QStringLiteral("r = sin(theta); 0 <= theta <= 2*pi"));
     canvas->setRange({-1, 1, -0.5, 1.5});
-    const auto settled = [&]() {
-        QElapsedTimer waited;
-        waited.start();
-        while (!plotImageHasPenColor(canvas, canvas->grab().toImage()) && waited.elapsed() < 10000)
-            QTest::qWait(20);
-        QTest::qWait(400);
-        return canvas->grab().toImage();
-    };
-    const QImage ascii = settled();
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), 10000);
+    const QImage ascii = canvas->grab().toImage();
+    QVERIFY(plotImageHasPenColor(canvas, ascii));
     QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
     input->setText(QStringLiteral("r = sin(θ); 0 <= θ <= 2*pi"));
-    QCOMPARE(settled(), ascii);
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), 10000);
+    QCOMPARE(canvas->grab().toImage(), ascii);
 
     // Restored text keeps its spelling too.
     guard.settings->automaticInputAdjustments = true;
@@ -7221,7 +7220,7 @@ void TestPlotsUi::plots_show_polar_endpoints_and_arrows()
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     const QColor base = canvas->palette().color(QPalette::Base);
     QTRY_VERIFY(plotHasCurveNear(canvas, 0, 2));
-    QTest::qWait(300);
+    QTRY_VERIFY(!plots.samplingPending());
     const QImage plain = canvas->grab().toImage();
     // A filled start at θ = 0, (2, 0), and an open end at θ = π, (-2, 0).
     start->trigger();
@@ -7349,7 +7348,7 @@ void TestPlotsUi::plots_follow_the_angle_unit_for_polar_curves()
         if (angle == 'd') {
             // Its own interval of 90 is a quarter turn in degrees.
             QTRY_VERIFY(share(1, [](double) { return 2.0; }, 0.1, pi / 2 - 0.1) > 0.9);
-            QTest::qWait(300);
+            QTRY_VERIFY(!plots.samplingPending());
             QVERIFY(share(1, [](double) { return 2.0; }, pi / 2 + 0.2, 2 * pi - 0.2) < 0.1);
         } else if (angle == 'r') {
             // The same 90 is about 14 turns in radians, never converted.
@@ -7405,7 +7404,7 @@ void TestPlotsUi::plots_keep_the_polar_angle_local()
     evaluator.setVariable(QStringLiteral("radius"), Quantity(2));
     plots.setEvaluator(&evaluator, 'r');
     QTRY_VERIFY(circle(2));
-    QTest::qWait(300);
+    QTRY_VERIFY(!plots.samplingPending());
     QVERIFY(!circle(1));
     QCOMPARE(evaluator.getVariable(QStringLiteral("θ")).value(), Quantity(3));
 }
@@ -7574,7 +7573,7 @@ void TestPlotsUi::plots_draw_tangent_polar_curves_without_false_notes()
                 const double y = std::sin(view.angle) * std::tan(view.angle);
                 QTRY_VERIFY2(plotHasCurveNear(canvas, x, y) && plotHasCurveNear(canvas, -x, y), qPrintable(label));
                 // Wait past the end of the pass, where its note would show.
-                QTest::qWait(400);
+                QTRY_VERIFY(!plots.samplingPending());
                 QVERIFY2(message->text().isEmpty(), qPrintable(label + QStringLiteral(": ") + message->text()));
                 QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(label));
                 // No line along the top or the bottom edge across a pole.
@@ -7665,8 +7664,8 @@ void TestPlotsUi::plots_choose_polar_grids()
     QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridNone));
     QTRY_COMPARE_WITH_TIMEOUT(canvas->m_curves.size(), 5, 10000);
     QTRY_VERIFY_WITH_TIMEOUT(plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"))->isEnabled(), 10000);
-    // Until every pass is over.
-    QTest::qWait(500);
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), 10000);
+    const quint32 pass = plots.m_samplingPass;
 
     const PlotRange view = canvas->view();
     const QJsonArray expressions = plots.expressions();
@@ -7695,7 +7694,7 @@ void TestPlotsUi::plots_choose_polar_grids()
         }
     }
     // The curves are the very same samples, so nothing sampled them again.
-    QTest::qWait(300);
+    QCOMPARE(plots.m_samplingPass, pass);
     QCOMPARE(canvas->m_curves.size(), samples.size());
     for (qsizetype k = 0; k < samples.size(); ++k)
         QVERIFY(canvas->m_curves.at(k).samples.constData() == samples.at(k));
@@ -7707,7 +7706,7 @@ void TestPlotsUi::plots_choose_polar_grids()
     QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridPolar));
     chooseGrid(plots, Settings::PlotsGridCartesian);
     inputs.last()->setText(QStringLiteral("r = θ"));
-    QTest::qWait(100);
+    QTRY_VERIFY(!plots.samplingPending());
     QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridCartesian));
 }
 
@@ -7743,10 +7742,9 @@ void TestPlotsUi::plots_keep_curves_on_every_grid()
         plots.show();
         auto* canvas = plots.findChild<PlotCanvas*>();
         auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
-        const bool ready = QTest::qWaitFor([&]() { return canvas->m_curves.size() == expressions.size() && fit->isEnabled(); },
-                                           15000);
-        // Until every pass is over.
-        QTest::qWait(300);
+        const bool ready = QTest::qWaitFor([&]() {
+            return !plots.samplingPending() && canvas->m_curves.size() == expressions.size() && fit->isEnabled();
+        }, 15000);
         if (ready) {
             for (const PlotCanvas::Curve& curve : std::as_const(canvas->m_curves))
                 result.append({curve.samples, curve.dashedSamples, curve.areas, curve.polygons});
@@ -8175,7 +8173,7 @@ void TestPlotsUi::plots_suspend_polar_grids_on_logarithmic_axes()
         QVERIFY(canvas->scales() == scales);
         // Polar curves still draw where the scales show them.
         QTRY_VERIFY(plotHasCurveNear(canvas, 3, 4));
-        QTest::qWait(200);
+        QTRY_VERIFY(!plots.samplingPending());
         const QImage suspended = canvas->grab().toImage();
         canvas->setGrid(Settings::PlotsGridNone);
         QCOMPARE(canvas->grab().toImage(), suspended);

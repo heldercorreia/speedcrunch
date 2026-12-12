@@ -91,6 +91,24 @@ When adding a component suite, put it in `tests/ui/`, add the target to
 `ui/UiTestGroups.cmake`. Use Cocoa for cases
 that depend on desktop focus, the native clipboard, window management, or
 native styles. In a mixed suite, name the offscreen functions in
-`UiTestGroups.cmake`. Qt Test runs all data rows of each selected function.
+`UiTestGroups.cmake` unless the suite uses `GROUPS`.
 Run both modes and compare the results by function and data row before moving
 existing coverage offscreen.
+
+### Grouping long suites
+
+For suites that use `tests/testgroups.h`, put the group on the test slot.
+Leave its `_data` slot unchanged. All rows run together.
+
+```cpp
+SC_TEST_GROUP(axes) void plots_draw_logarithmic_grids();
+```
+
+In `testplotsui` and `testdocklayoutui`, an untagged function runs on Cocoa
+when parallel UI tests are enabled. Add a tag only after checking that the
+function works offscreen. The available groups are listed after `GROUPS` in
+`ui/UiTestGroups.cmake`.
+
+For the non-UI plot suites, the first group in `add_speedcrunch_test_groups`
+in `src/CMakeLists.txt` also runs untagged functions. An unknown tag or
+an empty group fails the run.

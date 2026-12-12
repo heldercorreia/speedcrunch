@@ -22,6 +22,18 @@ Run native UI tests one at a time so focus and the clipboard cannot interfere
 between suites. CI jobs explicitly enable `BUILD_TESTING`, including the Windows
 and macOS packaging jobs.
 
+### Plot test groups
+
+CTest runs `testimplicitplotsampler`, `testpolarplot`, and
+`testplotintersections` in smaller groups. Each group uses the same executable
+and runs all data rows of its test functions. To run every group of one suite,
+match its name and any group suffix.
+
+    ctest --test-dir build -C Release -R '^testimplicitplotsampler(-|$)' --parallel 4 --output-on-failure
+
+Running a test executable directly still runs the whole suite by default.
+Pass a Qt Test function name to run just that function.
+
 ### Parallel UI tests on macOS
 
 Configure with `-DSPEEDCRUNCH_PARALLEL_UI_TESTS=ON` to run verified cases on
@@ -32,7 +44,13 @@ Run from an active desktop session.
     ctest --test-dir build -C Release -L '^ui$' -LE '^startup-load$' --parallel 6 --output-on-failure
 
 All UI suites still use the `ui` label. Select `ui-offscreen` or `ui-native`
-to run one group. For an all-native comparison, configure with
+to run one group. For example, `testplotsui` runs the Cocoa cases and six
+other jobs run the offscreen cases. This command runs both parts of the
+plot and dock layout suites together.
+
+    ctest --test-dir build -C Release -R '^(testplotsui|testdocklayoutui)(-|$)' --parallel 6 --output-on-failure
+
+For an all-native comparison, configure with
 `-DSPEEDCRUNCH_PARALLEL_UI_TESTS=OFF` and run the UI pass with
 `QT_QPA_PLATFORM=cocoa` and `--parallel 1`. The macOS Debug workflow offers
 `parallel_ui_tests` for comparing the two modes on GitHub Actions.

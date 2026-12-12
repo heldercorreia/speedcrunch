@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "tests/testgroups.h"
 #include "tests/ui/mainwindowtesthelpers.h"
 #include "gui/docks/dockappearance.h"
 #include "gui/mainwindow/mainwindowcontrols.h"
@@ -167,13 +168,13 @@ private slots:
 #ifdef Q_OS_MACOS
     void cleanup();
 #endif
-    void lazy_docks_stay_uncreated_until_opened();
+    SC_TEST_GROUP(offscreen) void lazy_docks_stay_uncreated_until_opened();
     void expression_preview_follows_active_editor();
-    void expression_preview_stacks_math();
-    void expression_preview_typesets_hypot();
-    void expression_preview_typesets_sums_and_products();
+    SC_TEST_GROUP(offscreen) void expression_preview_stacks_math();
+    SC_TEST_GROUP(offscreen) void expression_preview_typesets_hypot();
+    SC_TEST_GROUP(offscreen) void expression_preview_typesets_sums_and_products();
     void expression_preview_copies_mathml_and_latex();
-    void expression_preview_scales_to_fit_view();
+    SC_TEST_GROUP(offscreen) void expression_preview_scales_to_fit_view();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -189,40 +190,40 @@ private slots:
     void fullscreen_dock_widths_survive_relaunch_data();
     void fullscreen_dock_widths_survive_relaunch();
     void dock_list_selected_row_keeps_primary_fill_while_hovered();
-    void functions_dock_filters_by_translated_domain();
-    void functions_dock_finds_geometry_by_name();
+    SC_TEST_GROUP(offscreen) void functions_dock_filters_by_translated_domain();
+    SC_TEST_GROUP(offscreen) void functions_dock_finds_geometry_by_name();
     void side_docks_keep_full_height_data();
     void side_docks_keep_full_height();
     void dock_search_rows_use_configured_vertical_padding_data();
-    void dock_search_rows_use_configured_vertical_padding();
+    SC_TEST_GROUP(offscreen) void dock_search_rows_use_configured_vertical_padding();
     void themed_dock_controls_have_equal_visible_gaps_data();
-    void themed_dock_controls_have_equal_visible_gaps();
+    SC_TEST_GROUP(offscreen) void themed_dock_controls_have_equal_visible_gaps();
     void themed_dock_lists_use_compact_spacing_data();
-    void themed_dock_lists_use_compact_spacing();
+    SC_TEST_GROUP(offscreen) void themed_dock_lists_use_compact_spacing();
 #ifdef Q_OS_WIN
     void dock_list_rows_match_tree_rows_data();
     void dock_list_rows_match_tree_rows();
 #endif
     void dock_first_control_matches_shared_vertical_spacing_data();
-    void dock_first_control_matches_shared_vertical_spacing();
+    SC_TEST_GROUP(offscreen) void dock_first_control_matches_shared_vertical_spacing();
     void formula_book_text_scales_with_zoom_data();
-    void formula_book_text_scales_with_zoom();
+    SC_TEST_GROUP(offscreen) void formula_book_text_scales_with_zoom();
     void formula_book_links_follow_dock_appearance_data();
     void formula_book_links_follow_dock_appearance();
     void formula_book_ignores_repeated_appearance_events_data();
-    void formula_book_ignores_repeated_appearance_events();
-    void formula_book_combines_palette_changes();
-    void formula_book_text_requests_single_font_family();
-    void formula_book_covers_geometry_catalog();
+    SC_TEST_GROUP(offscreen) void formula_book_ignores_repeated_appearance_events();
+    SC_TEST_GROUP(offscreen) void formula_book_combines_palette_changes();
+    SC_TEST_GROUP(offscreen) void formula_book_text_requests_single_font_family();
+    SC_TEST_GROUP(offscreen) void formula_book_covers_geometry_catalog();
     void formula_book_inserts_geometry_function_calls();
     void formula_book_tooltip_follows_hover_and_appearance();
-    void formula_book_searches_across_pages();
-    void formula_book_search_matches_functions_spacing();
-    void functions_dock_lists_cbrt_without_its_symbol();
-    void startup_styling_keeps_formula_book_document();
-    void formula_book_retranslation_refreshes_cached_page();
-    void restored_constants_dock_empty_filter_fills_header();
-    void restored_dock_search_text_shows_clear_button();
+    SC_TEST_GROUP(offscreen) void formula_book_searches_across_pages();
+    SC_TEST_GROUP(offscreen) void formula_book_search_matches_functions_spacing();
+    SC_TEST_GROUP(offscreen) void functions_dock_lists_cbrt_without_its_symbol();
+    SC_TEST_GROUP(offscreen) void startup_styling_keeps_formula_book_document();
+    SC_TEST_GROUP(offscreen) void formula_book_retranslation_refreshes_cached_page();
+    SC_TEST_GROUP(offscreen) void restored_constants_dock_empty_filter_fills_header();
+    SC_TEST_GROUP(offscreen) void restored_dock_search_text_shows_clear_button();
     void dock_scroll_corner_uses_scrollbar_track_fill();
     void dock_separator_style_uses_primary_while_hovered_or_dragged();
     void constants_dock_uses_configured_narrow_minimum_width();
@@ -236,18 +237,18 @@ private slots:
     void view_dock_menu_tracks_and_changes_only_active_window();
     void closing_and_reopening_docks_keeps_attached_widgets();
     void dock_column_orders_survive_relaunch_data();
-    void dock_column_orders_survive_relaunch();
+    SC_TEST_GROUP(offscreen) void dock_column_orders_survive_relaunch();
     void dock_column_orders_are_per_window();
     void invalid_dock_column_orders_use_defaults_data();
-    void invalid_dock_column_orders_use_defaults();
+    SC_TEST_GROUP(offscreen) void invalid_dock_column_orders_use_defaults();
     void dock_lists_wait_until_exposed_data();
-    void dock_lists_wait_until_exposed();
-    void covered_functions_keep_pending_filters_and_language();
-    void covered_history_keeps_pending_session_and_format();
+    SC_TEST_GROUP(offscreen) void dock_lists_wait_until_exposed();
+    SC_TEST_GROUP(offscreen) void covered_functions_keep_pending_filters_and_language();
+    SC_TEST_GROUP(offscreen) void covered_history_keeps_pending_session_and_format();
     void restored_dock_lists_wait_behind_tabs_data();
-    void restored_dock_lists_wait_behind_tabs();
+    SC_TEST_GROUP(offscreen) void restored_dock_lists_wait_behind_tabs();
     void reopened_dock_lists_refresh_with_retained_geometry_data();
-    void reopened_dock_lists_refresh_with_retained_geometry();
+    SC_TEST_GROUP(offscreen) void reopened_dock_lists_refresh_with_retained_geometry();
 
 #ifdef Q_OS_MACOS
 private:
@@ -1520,8 +1521,10 @@ void TestDockLayoutUi::bitfield_height_survives_relaunch()
     if (!workspaceLayout)
         guard.settings->sessionLayoutJson.clear();
     MainWindow restored;
-    // Let the layout restore run while hidden, as it can during session I/O.
-    QTest::qWait(100);
+    // Finish restoring the layout while hidden, as can happen during session I/O.
+    QTRY_VERIFY(!restored.m_sessionRestorePending);
+    if (restored.m_savedWindowGeometryRestored)
+        QTRY_VERIFY(restored.m_dockLayout->layoutAwaitingFinalGeometry.isEmpty());
     restored.showWhenReady();
     QTRY_VERIFY(restored.isVisible());
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
@@ -1529,8 +1532,7 @@ void TestDockLayoutUi::bitfield_height_survives_relaunch()
     QVERIFY(dock);
     QTRY_VERIFY(dock->isVisible());
     QCOMPARE(restored.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
-    QTest::qWait(100);
-    QCOMPARE(dock->height(), savedHeight);
+    QTRY_COMPARE(dock->height(), savedHeight);
 }
 
 void TestDockLayoutUi::expression_preview_height_survives_relaunch_data()
@@ -1599,8 +1601,10 @@ void TestDockLayoutUi::expression_preview_height_survives_relaunch()
     if (!workspaceLayout)
         guard.settings->sessionLayoutJson.clear();
     MainWindow restored;
-    // Let the layout restore run while hidden, as it can during session I/O.
-    QTest::qWait(100);
+    // Finish restoring the layout while hidden, as can happen during session I/O.
+    QTRY_VERIFY(!restored.m_sessionRestorePending);
+    if (restored.m_savedWindowGeometryRestored)
+        QTRY_VERIFY(restored.m_dockLayout->layoutAwaitingFinalGeometry.isEmpty());
     restored.showWhenReady();
     QTRY_VERIFY(restored.isVisible());
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
@@ -1608,9 +1612,8 @@ void TestDockLayoutUi::expression_preview_height_survives_relaunch()
     QVERIFY(dock);
     QTRY_VERIFY(dock->isVisible());
     QCOMPARE(restored.dockWidgetArea(dock), Qt::BottomDockWidgetArea);
-    QTest::qWait(100);
     // The bitfield behind the preview's tab must not make the group taller.
-    QCOMPARE(dock->height(), savedHeight);
+    QTRY_COMPARE(dock->height(), savedHeight);
     if (!withBitfield)
         return;
 

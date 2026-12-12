@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "tests/testgroups.h"
 #include "core/evaluator/evaluator.h"
 #include "base/mathdsl.h"
 #include "core/session/sessionhistory.h"
@@ -793,51 +794,51 @@ class TestImplicitPlotSampler : public QObject {
     Q_OBJECT
 
 private slots:
-    void equations_split_at_the_relation();
-    void chains_split_at_each_relation();
-    void chains_combine_their_comparisons();
-    void chains_keep_what_holds_when_normalized();
+    SC_TEST_GROUP(equations) void equations_split_at_the_relation();
+    SC_TEST_GROUP(equations) void chains_split_at_each_relation();
+    SC_TEST_GROUP(equations) void chains_combine_their_comparisons();
+    SC_TEST_GROUP(equations) void chains_keep_what_holds_when_normalized();
     void requested_equations_data() { addEquationRows(requestedEquations()); }
-    void requested_equations();
+    SC_TEST_GROUP(equations) void requested_equations();
     void other_equations_data() { addEquationRows(otherEquations()); }
-    void other_equations();
+    SC_TEST_GROUP(equations) void other_equations();
     void equations_evaluate_like_the_plots_data();
-    void equations_evaluate_like_the_plots();
-    void closed_curves_stay_closed();
+    SC_TEST_GROUP(equations) void equations_evaluate_like_the_plots();
+    SC_TEST_GROUP(equations) void closed_curves_stay_closed();
     void areas_fill_where_f_is_always_zero_data();
-    void areas_fill_where_f_is_always_zero();
-    void crossings_stay_joined_in_bigger_cells();
-    void evaluation_limits_end_with_bigger_cells();
-    void zeros_do_not_depend_on_scale();
+    SC_TEST_GROUP(equations) void areas_fill_where_f_is_always_zero();
+    SC_TEST_GROUP(equations) void crossings_stay_joined_in_bigger_cells();
+    SC_TEST_GROUP(equations) void evaluation_limits_end_with_bigger_cells();
+    SC_TEST_GROUP(equations) void zeros_do_not_depend_on_scale();
     void inequalities_fill_their_regions_data();
-    void inequalities_fill_their_regions();
+    SC_TEST_GROUP(equations) void inequalities_fill_their_regions();
     void uneven_cells_fill_only_what_their_samples_tell_data();
-    void uneven_cells_fill_only_what_their_samples_tell();
+    SC_TEST_GROUP(equations) void uneven_cells_fill_only_what_their_samples_tell();
     void smooth_cells_need_no_check_data();
-    void smooth_cells_need_no_check();
-    void values_too_large_draw_no_false_lines();
+    SC_TEST_GROUP(equations) void smooth_cells_need_no_check();
+    SC_TEST_GROUP(equations) void values_too_large_draw_no_false_lines();
     void inequalities_follow_their_relation_data();
-    void inequalities_follow_their_relation();
-    void equivalent_relations_draw_the_same();
-    void small_values_are_no_solutions();
-    void rough_passes_follow_the_curve();
-    void dense_curves_stay_within_limits();
-    void sampling_stops_with_the_function();
-    void views_reuse_grid_points();
+    SC_TEST_GROUP(equations) void inequalities_follow_their_relation();
+    SC_TEST_GROUP(equations) void equivalent_relations_draw_the_same();
+    SC_TEST_GROUP(equations) void small_values_are_no_solutions();
+    SC_TEST_GROUP(equations) void rough_passes_follow_the_curve();
+    SC_TEST_GROUP(chains) void dense_curves_stay_within_limits();
+    SC_TEST_GROUP(chains) void sampling_stops_with_the_function();
+    SC_TEST_GROUP(chains) void views_reuse_grid_points();
     void chains_hold_where_every_comparison_holds_data();
-    void chains_hold_where_every_comparison_holds();
-    void chains_draw_like_their_equivalents();
-    void chains_stay_within_evaluation_limits();
-    void boundary_lines_stay_whole();
+    SC_TEST_GROUP(chains) void chains_hold_where_every_comparison_holds();
+    SC_TEST_GROUP(chains) void chains_draw_like_their_equivalents();
+    SC_TEST_GROUP(chains) void chains_stay_within_evaluation_limits();
+    SC_TEST_GROUP(chains) void boundary_lines_stay_whole();
     void identical_sides_keep_their_domain_data();
-    void identical_sides_keep_their_domain();
+    SC_TEST_GROUP(chains) void identical_sides_keep_their_domain();
     void conditions_split_at_and_or_xor_and_not();
     void conditions_nest_at_any_depth();
     void logic_values_match_the_truth_of_the_expression();
     void conditions_hold_where_the_expression_holds_data();
     void conditions_hold_where_the_expression_holds();
     void narrow_chains_reach_the_viewport_edges_data();
-    void narrow_chains_reach_the_viewport_edges();
+    SC_TEST_GROUP(chains) void narrow_chains_reach_the_viewport_edges();
     void narrow_closed_region_between_samples();
     void narrow_boundaries_report_evaluation_limits();
     void narrow_boolean_regions_keep_only_their_boundaries();
@@ -846,7 +847,7 @@ private slots:
     void equations_intersect_in_a_microscopic_view();
     void conditions_stay_within_evaluation_limits();
     void solution_sets_draw_across_views_data();
-    void solution_sets_draw_across_views();
+    SC_TEST_GROUP(solutions) void solution_sets_draw_across_views();
     void unknown_memberships_draw_no_line_data();
     void unknown_memberships_draw_no_line();
     void three_valued_logic_decides_with_undefined_operands();
@@ -4137,7 +4138,7 @@ int main(int argc, char** argv)
     settings->angleUnit = 'r';
     settings->complexNumbers = false;
     TestImplicitPlotSampler test;
-    return QTest::qExec(&test, argc, argv);
+    return TestGroups::run(test, app.arguments());
 }
 
 #include "testimplicitplotsampler.moc"

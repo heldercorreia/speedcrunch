@@ -381,11 +381,30 @@ if(BUILD_TESTING)
     endforeach()
 
     foreach(test IN ITEMS testhmath testevaluator testfloatnum testcmath testdmath testserial testoklch
-            testplotsampler testimplicitplotsampler testplotaxis testparametricplot testpolarplot
-            testplotpolargrid testplotintersections)
+            testplotsampler testplotaxis testparametricplot testplotpolargrid)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()
 
+    # The first group also runs new, untagged test functions.
+    function(add_speedcrunch_test_groups target)
+        foreach(group IN LISTS ARGN)
+            set(job "${target}-${group}")
+            if(group STREQUAL "native")
+                set(job "${target}")
+            endif()
+            add_test(NAME ${job} COMMAND ${target} --test-group ${group} ${ARGN})
+        endforeach()
+    endfunction()
+
+    add_speedcrunch_test_groups(testimplicitplotsampler logic equations chains solutions)
+    add_speedcrunch_test_groups(testpolarplot curves regions)
+    add_speedcrunch_test_groups(testplotintersections nearby search)
+
+    set_tests_properties(testimplicitplotsampler-solutions PROPERTIES COST 38)
+    set_tests_properties(testimplicitplotsampler-equations testimplicitplotsampler-chains
+        testimplicitplotsampler-logic PROPERTIES COST 30)
+    set_tests_properties(testpolarplot-curves testpolarplot-regions PROPERTIES COST 19)
+    set_tests_properties(testplotintersections-nearby testplotintersections-search PROPERTIES COST 14)
     set_tests_properties(testfloatnum PROPERTIES COST 10)
 
     add_library(mainwindowuitest OBJECT tests/ui/mainwindowtesthelpers.cpp)
@@ -454,7 +473,11 @@ if(BUILD_TESTING)
     target_link_libraries(testkeybindingsui PRIVATE mainwindowuitest)
     include(tests/ui/UiTestGroups.cmake)
     if(SPEEDCRUNCH_PARALLEL_UI_TESTS AND APPLE)
-        set_tests_properties(testdocklayoutui PROPERTIES COST 40)
+        # Keep a Cocoa job running alongside the longer offscreen jobs.
+        set_tests_properties(testplotsui testdocklayoutui PROPERTIES COST 50)
+        set_tests_properties(testplotsui-polarRegions testplotsui-curves testplotsui-intersections
+            PROPERTIES COST 40)
+        set_tests_properties(testplotsui-equations testplotsui-regions testplotsui-axes PROPERTIES COST 30)
         set_tests_properties(testdockappearanceui PROPERTIES COST 25)
         set_tests_properties(testeditorui-offscreen PROPERTIES COST 10)
     endif()

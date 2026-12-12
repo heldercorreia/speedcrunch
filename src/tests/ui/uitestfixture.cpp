@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "tests/ui/uitestfixture.h"
+#include "tests/testgroups.h"
 
 #include <QDir>
 #include <QElapsedTimer>
 #include <QKeyEvent>
 #include <QMap>
-#include <QMetaMethod>
 #include <QSet>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -116,18 +116,9 @@ int runSelected(QObject& test, const QStringList& arguments, bool offscreen)
         return 1;
     }
 
-    const QMetaObject* meta = test.metaObject();
     QStringList group {arguments.first()};
-    for (int i = meta->methodOffset(); i < meta->methodCount(); ++i) {
-        const QMetaMethod method = meta->method(i);
-        if (method.methodType() != QMetaMethod::Slot || method.access() != QMetaMethod::Private
-            || method.parameterCount() != 0 || method.returnType() != QMetaType::Void)
-            continue;
-        const QByteArray name = method.name();
-        if (name.endsWith("_data") || name == "init" || name == "cleanup"
-            || name == "initTestCase" || name == "cleanupTestCase")
-            continue;
-        const QString function = QString::fromLatin1(name);
+    for (const QMetaMethod& method : TestGroups::testMethods(test)) {
+        const QString function = QString::fromLatin1(method.name());
         const bool runsOffscreen = selected.remove(function);
         if (runsOffscreen == offscreen)
             group.append(function);
@@ -191,7 +182,14 @@ int runTestObject(QObject& test, const QStringList& arguments)
         }
         return runSelected(test, arguments, offscreen);
     }
-    return QTest::qExec(&test, arguments);
+    if (mode == QLatin1String("--test-group")) {
+        const bool native = arguments.value(2) == QLatin1String("native");
+        if (QGuiApplication::platformName() != (native ? QLatin1String("cocoa") : QLatin1String("offscreen"))) {
+            qCritical("UI test group is running on the wrong platform plugin.");
+            return 1;
+        }
+    }
+    return TestGroups::run(test, arguments);
 }
 
 } // namespace UiTestFixture

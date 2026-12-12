@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "tests/testgroups.h"
 #include "core/evaluator/evaluator.h"
 #include "core/session/sessionhistory.h"
 #include "core/settings/settings.h"
@@ -775,37 +776,37 @@ class TestPolarPlot : public QObject {
 
 private slots:
     void parse_polar_curves_data();
-    void parse_polar_curves();
+    SC_TEST_GROUP(regions) void parse_polar_curves();
     void parse_rejects_malformed_polar_curves_data();
-    void parse_rejects_malformed_polar_curves();
+    SC_TEST_GROUP(regions) void parse_rejects_malformed_polar_curves();
     void parse_leaves_other_expressions_data();
-    void parse_leaves_other_expressions();
-    void polar_region_membership();
-    void polar_region_scope();
-    void polar_region_dependencies_and_reuse();
-    void fit_uses_the_extent_of_polar_regions();
+    SC_TEST_GROUP(regions) void parse_leaves_other_expressions();
+    SC_TEST_GROUP(regions) void polar_region_membership();
+    SC_TEST_GROUP(regions) void polar_region_scope();
+    SC_TEST_GROUP(regions) void polar_region_dependencies_and_reuse();
+    SC_TEST_GROUP(regions) void fit_uses_the_extent_of_polar_regions();
     void fit_finds_bounded_polar_regions_from_any_view_data();
-    void fit_finds_bounded_polar_regions_from_any_view();
-    void fit_keeps_the_view_rules_of_unbounded_polar_regions();
+    SC_TEST_GROUP(regions) void fit_finds_bounded_polar_regions_from_any_view();
+    SC_TEST_GROUP(regions) void fit_keeps_the_view_rules_of_unbounded_polar_regions();
     void rays_tell_how_far_conditions_hold_data();
-    void rays_tell_how_far_conditions_hold();
-    void polar_comparisons_match_other_comparisons();
+    SC_TEST_GROUP(regions) void rays_tell_how_far_conditions_hold();
+    SC_TEST_GROUP(regions) void polar_comparisons_match_other_comparisons();
     void trace_angles_stay_below_a_full_turn_data();
-    void trace_angles_stay_below_a_full_turn();
-    void ascii_and_unicode_angles_are_the_same();
+    SC_TEST_GROUP(regions) void trace_angles_stay_below_a_full_turn();
+    SC_TEST_GROUP(regions) void ascii_and_unicode_angles_are_the_same();
     void default_domain_follows_the_angle_unit_data();
-    void default_domain_follows_the_angle_unit();
+    SC_TEST_GROUP(regions) void default_domain_follows_the_angle_unit();
     void domain_bounds_are_calculated_data();
-    void domain_bounds_are_calculated();
+    SC_TEST_GROUP(regions) void domain_bounds_are_calculated();
     void domain_bounds_are_checked_data();
-    void domain_bounds_are_checked();
-    void angle_is_local_to_the_curve();
-    void polar_and_parametric_curves_keep_their_own_parameters();
-    void radius_is_no_variable();
+    SC_TEST_GROUP(regions) void domain_bounds_are_checked();
+    SC_TEST_GROUP(regions) void angle_is_local_to_the_curve();
+    SC_TEST_GROUP(regions) void polar_and_parametric_curves_keep_their_own_parameters();
+    SC_TEST_GROUP(regions) void radius_is_no_variable();
     void directions_follow_the_angle_unit_data();
-    void directions_follow_the_angle_unit();
-    void radius_values_and_errors();
-    void radius_is_evaluated_once_per_angle();
+    SC_TEST_GROUP(regions) void directions_follow_the_angle_unit();
+    SC_TEST_GROUP(regions) void radius_values_and_errors();
+    SC_TEST_GROUP(regions) void radius_is_evaluated_once_per_angle();
     void basic_geometry_data() { addCaseRows(basicCases()); }
     void basic_geometry();
     void circles_on_other_views_data();
@@ -821,7 +822,7 @@ private slots:
     void discontinuities_have_no_false_lines_data() { addCaseRows(discontinuousCases()); }
     void discontinuities_have_no_false_lines();
     void extreme_oscillation_data();
-    void extreme_oscillation();
+    SC_TEST_GROUP(regions) void extreme_oscillation();
     void angle_units_draw_the_same_rose_data();
     void angle_units_draw_the_same_rose();
     void polar_matches_parametric_data();
@@ -841,7 +842,7 @@ private slots:
     void angles_next_to_poles_give_one_point();
     void tangent_has_no_false_notes_while_zooming_and_panning();
     void genuine_precision_limits_are_still_reported();
-    void sampling_budget_exhaustion_is_still_reported();
+    SC_TEST_GROUP(regions) void sampling_budget_exhaustion_is_still_reported();
     void undefined_and_infinite_radii_keep_their_diagnostics();
 };
 
@@ -2893,7 +2894,7 @@ int main(int argc, char** argv)
     settings->angleUnit = 'r';
     settings->complexNumbers = false;
     TestPolarPlot test;
-    return QTest::qExec(&test, argc, argv);
+    return TestGroups::run(test, app.arguments());
 }
 
 #include "testpolarplot.moc"

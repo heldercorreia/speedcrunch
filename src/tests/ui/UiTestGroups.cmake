@@ -10,7 +10,15 @@ function(add_speedcrunch_ui_test target)
             LABELS "ui;ui-offscreen"
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     else()
-        if(ARGN)
+        if(ARGV1 STREQUAL "GROUPS")
+            list(REMOVE_AT ARGN 0)
+            add_speedcrunch_test_groups(${target} native ${ARGN})
+            foreach(group IN LISTS ARGN)
+                set_tests_properties(${target}-${group} PROPERTIES
+                    LABELS "ui;ui-offscreen"
+                    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+            endforeach()
+        elseif(ARGN)
             add_test(NAME ${target}-offscreen COMMAND ${target} --offscreen-cases ${ARGN})
             set_tests_properties(${target}-offscreen PROPERTIES
                 LABELS "ui;ui-offscreen"
@@ -65,7 +73,7 @@ foreach(ui_test IN ITEMS testthemesui teststatusbarui testkeypadui)
 endforeach()
 foreach(ui_test IN ITEMS
         testfocusui testeditorfocusui testprivatesessionsui testeditorappearanceui
-        testsettingsdialogui testmenusui testbitfieldui testdisplayui testlaunchui testplotsui)
+        testsettingsdialogui testmenusui testbitfieldui testdisplayui testlaunchui)
     add_speedcrunch_ui_test(${ui_test})
 endforeach()
 add_speedcrunch_ui_test(teststartupfocusui startup_focuses_editor_with_visible_dock_input)
@@ -78,27 +86,8 @@ add_speedcrunch_ui_test(testdockappearanceui
     docks_behind_tabs_are_styled_when_selected
     dock_header_buttons_render_full_size
     dock_header_buttons_stay_centered_in_title_bar)
-add_speedcrunch_ui_test(testdocklayoutui
-    expression_preview_stacks_math
-    expression_preview_typesets_hypot
-    expression_preview_typesets_sums_and_products
-    expression_preview_scales_to_fit_view
-    functions_dock_filters_by_translated_domain
-    functions_dock_finds_geometry_by_name
-    dock_search_rows_use_configured_vertical_padding
-    themed_dock_controls_have_equal_visible_gaps
-    themed_dock_lists_use_compact_spacing
-    dock_first_control_matches_shared_vertical_spacing
-    formula_book_text_scales_with_zoom
-    formula_book_ignores_repeated_appearance_events
-    formula_book_combines_palette_changes
-    formula_book_text_requests_single_font_family
-    formula_book_covers_geometry_catalog
-    formula_book_searches_across_pages
-    formula_book_search_matches_functions_spacing
-    functions_dock_lists_cbrt_without_its_symbol
-    formula_book_retranslation_refreshes_cached_page
-    invalid_dock_column_orders_use_defaults)
+add_speedcrunch_ui_test(testdocklayoutui GROUPS offscreen)
+add_speedcrunch_ui_test(testplotsui GROUPS equations regions axes curves intersections polarRegions)
 add_speedcrunch_ui_test(testsettingsui
     loading_current_settings_does_not_rewrite_storage
     trailing_zeroes_formatting

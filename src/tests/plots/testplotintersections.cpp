@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "tests/testgroups.h"
 #include "tests/cases/plotintersectioncases.h"
 
 #include "core/evaluator/evaluator.h"
@@ -175,11 +176,11 @@ class TestPlotIntersections : public QObject {
 
 private slots:
     void intersections_data();
-    void intersections();
-    void boundedSearch();
+    SC_TEST_GROUP(search) void intersections();
+    SC_TEST_GROUP(search) void boundedSearch();
     void difficultSearch_data();
-    void difficultSearch();
-    void skipsUnresolvedGeometry();
+    SC_TEST_GROUP(search) void difficultSearch();
+    SC_TEST_GROUP(search) void skipsUnresolvedGeometry();
     void nearbyCurves_data();
     void nearbyCurves();
     void nearbyCrossings_data();
@@ -191,7 +192,7 @@ private slots:
     void interruptedSearch_data();
     void interruptedSearch();
     void rowOrder_data();
-    void rowOrder();
+    SC_TEST_GROUP(search) void rowOrder();
     void separatePairs();
     void overlapEvidence();
 };
@@ -638,5 +639,10 @@ void TestPlotIntersections::overlapEvidence()
     QVERIFY(!overlaps.covers(0.5, 5));
 }
 
-QTEST_GUILESS_MAIN(TestPlotIntersections)
+int main(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    TestPlotIntersections test;
+    return TestGroups::run(test, app.arguments());
+}
 #include "testplotintersections.moc"
