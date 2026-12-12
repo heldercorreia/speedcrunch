@@ -2,20 +2,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 
-#include "gui/customkeypaddialog.h"
+#include "gui/customkeypadpage.h"
 #include "gui/keypad.h"
 
 #include <QComboBox>
-#include <QDialogButtonBox>
-#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStyle>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
+
+#include <utility>
 
 namespace {
 const int ColumnIndexRow = 0;
@@ -24,6 +27,7 @@ const int ColumnIndexLabel = 2;
 const int ColumnIndexAction = 3;
 const int ColumnIndexText = 4;
 const int TableColumns = 5;
+const int MaximumGridSize = 20;
 
 QString actionText(Settings::CustomKeypadButtonAction action)
 {
@@ -63,59 +67,64 @@ Settings::CustomKeypad presetKeypad(int layout)
 
     return keypad;
 }
+
+bool sameKeypad(const Settings::CustomKeypad& first, const Settings::CustomKeypad& second)
+{
+    if (first.rows != second.rows || first.columns != second.columns
+            || first.buttons.size() != second.buttons.size()) {
+        return false;
+    }
+    for (int index = 0; index < first.buttons.size(); ++index) {
+        const Settings::CustomKeypadButton& a = first.buttons.at(index);
+        const Settings::CustomKeypadButton& b = second.buttons.at(index);
+        if (a.row != b.row || a.column != b.column || a.label != b.label || a.text != b.text
+                || a.action != b.action) {
+            return false;
+        }
+    }
+    return true;
+}
 }
 
-CustomKeypadDialog::CustomKeypadDialog(const Settings::CustomKeypad& keypad, QWidget* parent)
-    : QDialog(parent)
+CustomKeypadPage::CustomKeypadPage(QWidget* parent)
+    : SettingsPageWidget(parent)
     , m_rowsSpin(new QSpinBox(this))
     , m_columnsSpin(new QSpinBox(this))
+    , m_presetCombo(new QComboBox(this))
     , m_table(new QTableWidget(this))
-    , m_currentRows(1)
-    , m_currentColumns(1)
 {
-    setWindowTitle(tr("Custom Keypad"));
-    resize(860, 520);
-
+    setObjectName(QStringLiteral("CustomKeypadPage"));
     m_rowsSpin->setObjectName(QStringLiteral("CustomKeypadRows"));
     m_columnsSpin->setObjectName(QStringLiteral("CustomKeypadColumns"));
+    m_presetCombo->setObjectName(QStringLiteral("CustomKeypadPreset"));
     m_table->setObjectName(QStringLiteral("CustomKeypadTable"));
-    m_rowsSpin->setRange(1, 20);
-    m_columnsSpin->setRange(1, 20);
+    m_rowsSpin->setRange(1, MaximumGridSize);
+    m_columnsSpin->setRange(1, MaximumGridSize);
 
-    const int initialRows = qBound(1, keypad.rows, 20);
-    const int initialColumns = qBound(1, keypad.columns, 20);
-    m_currentRows = initialRows;
-    m_currentColumns = initialColumns;
-    m_rowsSpin->setValue(initialRows);
-    m_columnsSpin->setValue(initialColumns);
-
-    m_cells = QList<Cell>(initialRows * initialColumns);
-    for (const auto& button : keypad.buttons) {
-        if (button.row < 0 || button.row >= initialRows || button.column < 0 || button.column >= initialColumns)
-            continue;
-        const int index = cellIndex(button.row, button.column);
-        m_cells[index].label = button.label;
-        m_cells[index].text = button.text;
-        m_cells[index].action = button.action;
-    }
-
-    QGridLayout* topControlsLayout = new QGridLayout;
-    topControlsLayout->addWidget(new QLabel(tr("Rows:"), this), 0, 0);
-    topControlsLayout->addWidget(m_rowsSpin, 0, 1);
-    topControlsLayout->addWidget(new QLabel(tr("Columns:"), this), 0, 2);
-    topControlsLayout->addWidget(m_columnsSpin, 0, 3);
-    topControlsLayout->addWidget(new QLabel(tr("Preset:"), this), 0, 4);
-    QComboBox* presetCombo = new QComboBox(this);
-    presetCombo->setObjectName(QStringLiteral("CustomKeypadPreset"));
-    presetCombo->addItem(tr("Basic"), PresetLayoutBasicWide);
-    presetCombo->addItem(tr("Scientific (wide)"), PresetLayoutScientificWide);
-    presetCombo->addItem(tr("Scientific (narrow)"), PresetLayoutScientificNarrow);
-    topControlsLayout->addWidget(presetCombo, 0, 5);
+    auto* rowsLabel = new QLabel(tr("Rows:"), this);
+    rowsLabel->setBuddy(m_rowsSpin);
+    auto* columnsLabel = new QLabel(tr("Columns:"), this);
+    columnsLabel->setBuddy(m_columnsSpin);
+    auto* presetLabel = new QLabel(tr("Preset:"), this);
+    presetLabel->setBuddy(m_presetCombo);
+    m_presetCombo->addItem(tr("Basic"), PresetLayoutBasicWide);
+    m_presetCombo->addItem(tr("Scientific (wide)"), PresetLayoutScientificWide);
+    m_presetCombo->addItem(tr("Scientific (narrow)"), PresetLayoutScientificNarrow);
     auto* presetApplyButton = new QPushButton(tr("Copy Preset"), this);
     presetApplyButton->setObjectName(QStringLiteral("CopyKeypadPreset"));
     presetApplyButton->setAutoDefault(false);
-    topControlsLayout->addWidget(presetApplyButton, 0, 6);
-    topControlsLayout->setColumnStretch(7, 1);
+
+    auto* topControlsLayout = new QHBoxLayout;
+    topControlsLayout->addWidget(rowsLabel);
+    topControlsLayout->addWidget(m_rowsSpin);
+    topControlsLayout->addSpacing(style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing));
+    topControlsLayout->addWidget(columnsLabel);
+    topControlsLayout->addWidget(m_columnsSpin);
+    topControlsLayout->addSpacing(style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing));
+    topControlsLayout->addWidget(presetLabel);
+    topControlsLayout->addWidget(m_presetCombo);
+    topControlsLayout->addWidget(presetApplyButton);
+    topControlsLayout->addStretch();
 
     m_table->setColumnCount(TableColumns);
     m_table->setAlternatingRowColors(true);
@@ -135,15 +144,13 @@ CustomKeypadDialog::CustomKeypadDialog(const Settings::CustomKeypad& keypad, QWi
     QStringList labels;
     labels << tr("Row") << tr("Column") << tr("Label") << tr("Behavior") << tr("Text");
     m_table->setHorizontalHeaderLabels(labels);
-    connect(m_table, &QTableWidget::itemChanged, this, [](QTableWidgetItem* item) {
-        if ((item->column() == ColumnIndexLabel || item->column() == ColumnIndexText)
-                && item->toolTip() != item->text())
+    connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
+        if (item->column() != ColumnIndexLabel && item->column() != ColumnIndexText)
+            return;
+        if (item->toolTip() != item->text())
             item->setToolTip(item->text());
+        emit pendingChangesChanged();
     });
-
-    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     connect(m_rowsSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
         rebuildCellStorage(value, m_columnsSpin->value());
@@ -151,26 +158,29 @@ CustomKeypadDialog::CustomKeypadDialog(const Settings::CustomKeypad& keypad, QWi
     connect(m_columnsSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
         rebuildCellStorage(m_rowsSpin->value(), value);
     });
-    connect(presetApplyButton, &QPushButton::clicked, this, [this, presetCombo]() {
-        applyPresetLayout(static_cast<PresetLayout>(presetCombo->currentData().toInt()));
+    connect(presetApplyButton, &QPushButton::clicked, this, [this]() {
+        applyPresetLayout(static_cast<PresetLayout>(m_presetCombo->currentData().toInt()));
     });
 
-    QVBoxLayout* rootLayout = new QVBoxLayout(this);
+    auto* rootLayout = new QVBoxLayout(this);
+    rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->addLayout(topControlsLayout);
-    auto* presetHint = new QLabel(tr("Click Copy Preset to replace the table with the selected layout."), this);
-    presetHint->setWordWrap(true);
-    rootLayout->addWidget(presetHint);
-    rootLayout->addWidget(m_table);
-    auto* editingHint = new QLabel(tr("Double-click a Label or Text cell to edit it. Label is shown on the button. "
-                                     "Text is inserted into the expression."), this);
-    editingHint->setWordWrap(true);
-    rootLayout->addWidget(editingHint);
-    rootLayout->addWidget(buttons);
+    rootLayout->addWidget(SettingsDialog::createFootnote(
+        tr("Click Copy Preset to replace the table with the selected layout."), this));
+    rootLayout->addWidget(m_table, 1);
+    rootLayout->addWidget(SettingsDialog::createFootnote(
+        tr("Double-click a Label or Text cell to edit it. Label is shown on the button. "
+           "Text is inserted into the expression."), this));
 
-    buildTableFromCells();
+    load(Settings::instance()->customKeypad);
 }
 
-Settings::CustomKeypad CustomKeypadDialog::customKeypad() const
+void CustomKeypadPage::setApply(std::function<void(const Settings::CustomKeypad&)> apply)
+{
+    m_apply = std::move(apply);
+}
+
+Settings::CustomKeypad CustomKeypadPage::customKeypad() const
 {
     Settings::CustomKeypad keypad;
     keypad.rows = m_rowsSpin->value();
@@ -196,17 +206,110 @@ Settings::CustomKeypad CustomKeypadDialog::customKeypad() const
     return keypad;
 }
 
-int CustomKeypadDialog::cellIndex(int row, int column) const
+bool CustomKeypadPage::hasPendingChanges() const
+{
+    return !sameKeypad(customKeypad(), m_loaded);
+}
+
+bool CustomKeypadPage::applyChanges()
+{
+    const Settings::CustomKeypad keypad = customKeypad();
+    if (m_apply)
+        m_apply(keypad);
+    else
+        Settings::instance()->customKeypad = keypad;
+    m_saved = Settings::instance()->customKeypad;
+    m_loaded = keypad;
+    emit pendingChangesChanged();
+    return true;
+}
+
+void CustomKeypadPage::discardChanges()
+{
+    load(Settings::instance()->customKeypad);
+    emit pendingChangesChanged();
+}
+
+void CustomKeypadPage::refresh()
+{
+    // Follow a layout changed elsewhere, such as by Reset All Settings.
+    if (hasPendingChanges())
+        return;
+    const Settings::CustomKeypad& saved = Settings::instance()->customKeypad;
+    if (!sameKeypad(saved, m_saved))
+        load(saved);
+}
+
+bool CustomKeypadPage::search(const QStringList& words, const QString& context)
+{
+    QStringList texts;
+    // The dialog shows the page in a group with the name of the custom keypad.
+    if (const auto* group = qobject_cast<const QGroupBox*>(parentWidget()))
+        texts.append(group->title());
+    for (const QLabel* label : findChildren<QLabel*>())
+        texts.append(label->text());
+    for (const QPushButton* button : findChildren<QPushButton*>(Qt::FindDirectChildrenOnly))
+        texts.append(button->text());
+    for (int index = 0; index < m_presetCombo->count(); ++index)
+        texts.append(m_presetCombo->itemText(index));
+    for (int column = 0; column < m_table->columnCount(); ++column) {
+        if (const QTableWidgetItem* item = m_table->horizontalHeaderItem(column))
+            texts.append(item->text());
+    }
+    return matchesSearch(SettingsDialog::plainText(texts.join(QLatin1Char(' '))), words, context);
+}
+
+void CustomKeypadPage::focusFirstMatch()
+{
+    m_table->setFocus(Qt::OtherFocusReason);
+}
+
+void CustomKeypadPage::load(const Settings::CustomKeypad& keypad)
+{
+    m_saved = keypad;
+    setCells(keypad);
+    buildTableFromCells();
+    // Compare with what the table shows. It drops buttons outside the grid.
+    m_loaded = customKeypad();
+}
+
+void CustomKeypadPage::setCells(const Settings::CustomKeypad& keypad)
+{
+    const int rows = qBound(1, keypad.rows, MaximumGridSize);
+    const int columns = qBound(1, keypad.columns, MaximumGridSize);
+    {
+        const QSignalBlocker rowBlocker(m_rowsSpin);
+        const QSignalBlocker columnBlocker(m_columnsSpin);
+        m_rowsSpin->setValue(rows);
+        m_columnsSpin->setValue(columns);
+    }
+
+    m_currentRows = rows;
+    m_currentColumns = columns;
+    m_cells = QList<Cell>(rows * columns);
+    for (const auto& button : keypad.buttons) {
+        if (button.row < 0 || button.row >= rows || button.column < 0 || button.column >= columns)
+            continue;
+        const int index = cellIndex(button.row, button.column);
+        m_cells[index].label = button.label;
+        m_cells[index].text = button.text;
+        m_cells[index].action = button.action;
+    }
+}
+
+int CustomKeypadPage::cellIndex(int row, int column) const
 {
     return row * m_currentColumns + column;
 }
 
-void CustomKeypadDialog::buildTableFromCells()
+void CustomKeypadPage::buildTableFromCells()
 {
     const int rows = m_rowsSpin->value();
     const int columns = m_columnsSpin->value();
     const int entries = rows * columns;
 
+    // Building the table changes every item. Only the user's changes count.
+    const QSignalBlocker tableBlocker(m_table);
     m_table->setRowCount(entries);
 
     for (int row = 0; row < rows; ++row) {
@@ -222,7 +325,9 @@ void CustomKeypadDialog::buildTableFromCells()
             columnItem->setFlags(columnItem->flags() & ~Qt::ItemIsEditable);
             m_table->setItem(index, ColumnIndexColumn, columnItem);
 
-            m_table->setItem(index, ColumnIndexLabel, new QTableWidgetItem(cell.label));
+            auto* labelItem = new QTableWidgetItem(cell.label);
+            labelItem->setToolTip(cell.label);
+            m_table->setItem(index, ColumnIndexLabel, labelItem);
 
             QComboBox* actionCombo = new QComboBox(m_table);
             actionCombo->addItem(actionText(Settings::CustomKeypadActionInsertText), Settings::CustomKeypadActionInsertText);
@@ -234,27 +339,28 @@ void CustomKeypadDialog::buildTableFromCells()
             m_table->setCellWidget(index, ColumnIndexAction, actionCombo);
 
             auto* textItem = new QTableWidgetItem(cell.text);
+            textItem->setToolTip(cell.text);
             if (cell.action != Settings::CustomKeypadActionInsertText)
                 textItem->setFlags(textItem->flags() & ~Qt::ItemIsEditable);
             m_table->setItem(index, ColumnIndexText, textItem);
 
             connect(actionCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this, index, actionCombo]() {
-                QTableWidgetItem* textItem = m_table->item(index, ColumnIndexText);
-                if (!textItem)
-                    return;
-                const auto action = static_cast<Settings::CustomKeypadButtonAction>(actionCombo->currentData().toInt());
-                Qt::ItemFlags flags = textItem->flags();
-                if (action == Settings::CustomKeypadActionInsertText)
-                    flags |= Qt::ItemIsEditable;
-                else
-                    flags &= ~Qt::ItemIsEditable;
-                textItem->setFlags(flags);
+                if (QTableWidgetItem* textItem = m_table->item(index, ColumnIndexText)) {
+                    const auto action = static_cast<Settings::CustomKeypadButtonAction>(actionCombo->currentData().toInt());
+                    Qt::ItemFlags flags = textItem->flags();
+                    if (action == Settings::CustomKeypadActionInsertText)
+                        flags |= Qt::ItemIsEditable;
+                    else
+                        flags &= ~Qt::ItemIsEditable;
+                    textItem->setFlags(flags);
+                }
+                emit pendingChangesChanged();
             });
         }
     }
 }
 
-void CustomKeypadDialog::rebuildCellStorage(int rows, int columns)
+void CustomKeypadPage::rebuildCellStorage(int rows, int columns)
 {
     const QList<Cell> oldCells = readCellsFromTable();
     const int oldRows = m_currentRows;
@@ -272,34 +378,17 @@ void CustomKeypadDialog::rebuildCellStorage(int rows, int columns)
     m_currentRows = rows;
     m_currentColumns = columns;
     buildTableFromCells();
+    emit pendingChangesChanged();
 }
 
-void CustomKeypadDialog::applyPresetLayout(CustomKeypadDialog::PresetLayout presetLayout)
+void CustomKeypadPage::applyPresetLayout(CustomKeypadPage::PresetLayout presetLayout)
 {
-    const Settings::CustomKeypad preset = presetKeypad(static_cast<int>(presetLayout));
-    {
-        const QSignalBlocker rowBlocker(m_rowsSpin);
-        const QSignalBlocker columnBlocker(m_columnsSpin);
-        m_rowsSpin->setValue(preset.rows);
-        m_columnsSpin->setValue(preset.columns);
-    }
-
-    m_currentRows = preset.rows;
-    m_currentColumns = preset.columns;
-    m_cells = QList<Cell>(preset.rows * preset.columns);
-    for (const auto& button : preset.buttons) {
-        if (button.row < 0 || button.row >= preset.rows || button.column < 0 || button.column >= preset.columns)
-            continue;
-        const int index = cellIndex(button.row, button.column);
-        m_cells[index].label = button.label;
-        m_cells[index].text = button.text;
-        m_cells[index].action = button.action;
-    }
-
+    setCells(presetKeypad(static_cast<int>(presetLayout)));
     buildTableFromCells();
+    emit pendingChangesChanged();
 }
 
-QList<CustomKeypadDialog::Cell> CustomKeypadDialog::readCellsFromTable() const
+QList<CustomKeypadPage::Cell> CustomKeypadPage::readCellsFromTable() const
 {
     // A spin box can already show the new size while the table still holds the old grid.
     const int entries = m_currentRows * m_currentColumns;

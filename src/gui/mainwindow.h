@@ -371,6 +371,8 @@ private:
     // must not keep a window, which can close while the Settings dialog stays.
     static void applyColorSchemeToAllWindows();
     static void applyKeyBindingsToAllWindows(const KeyBindings::Overrides& overrides);
+    // Saves the custom keypad from the Settings dialog and shows it here.
+    void applyCustomKeypad(const Settings::CustomKeypad& keypad);
     QWidget* dialogParent();
     bool confirmAndResetAllSettings();
     void setLanguage(const QString& language);

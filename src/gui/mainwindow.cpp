@@ -33,7 +33,6 @@
 #include "gui/bookdock.h"
 #include "gui/genericdock.h"
 #include "gui/constantswidget.h"
-#include "gui/customkeypaddialog.h"
 #include "gui/dockappearance.h"
 #include "gui/dockchrome.h"
 #include "gui/dockcomboboxchevron.h"
@@ -5407,11 +5406,22 @@ void MainWindow::setKeypadZoom(QAction* action)
 
 void MainWindow::editCustomKeypad()
 {
-    CustomKeypadDialog dialog(m_settings->customKeypad, dialogParent());
-    if (dialog.exec() != QDialog::Accepted)
-        return;
+    showSettingsPage(QStringLiteral("keypad"));
+}
 
-    m_settings->customKeypad = dialog.customKeypad();
+void MainWindow::applyCustomKeypad(const Settings::CustomKeypad& keypad)
+{
+    m_settings->customKeypad = keypad;
+    // All windows share the custom keypad.
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (window == nullptr || window == this || window->m_keypadMode != Settings::KeypadModeCustom
+                || !window->m_widgets.keypad) {
+            continue;
+        }
+        window->m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
+        window->deleteKeypad();
+        window->createKeypad();
+    }
     m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
     if (m_keypadMode == Settings::KeypadModeCustom) {
         deleteKeypad();

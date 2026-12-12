@@ -9,6 +9,7 @@
 #include "core/evaluator.h"
 #include "core/manualserver.h"
 #include "core/userdefinitions.h"
+#include "gui/customkeypadpage.h"
 #include "gui/editor.h"
 #include "gui/fontdialogstyles.h"
 #include "gui/keybindingspage.h"
@@ -650,13 +651,18 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         syncViewMenuActionState();
     };
 
-    Option customKeypad = command(QStringLiteral("settingsCustomKeypad"), QString(),
-                                  KeyBindings::plainText(m_controls->actions.settingsCustomKeypad->text()),
-                                  [this]() { editCustomKeypad(); });
-    customKeypad.startsGroup = true;
-
     const QString keypadTitle = tr("Keypad");
-    const Page keypadPage{keypadTitle, {keypadZoom, customKeypad}};
+    Page keypadPage{keypadTitle, {keypadZoom}};
+    keypadPage.id = QStringLiteral("keypad");
+    keypadPage.widgetGroupTitle = tr("Custom Keypad");
+    // The table scrolls itself and should fill the page.
+    keypadPage.scrolls = false;
+    keypadPage.widget = []() -> SettingsPageWidget* { return new CustomKeypadPage; };
+    keypadPage.bind = [this](SettingsPageWidget* widget) {
+        static_cast<CustomKeypadPage*>(widget)->setApply([this](const Settings::CustomKeypad& keypad) {
+            applyCustomKeypad(keypad);
+        });
+    };
 
     // Appearance
 

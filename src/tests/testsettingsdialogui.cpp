@@ -953,7 +953,10 @@ void TestSettingsDialogUi::keypad_section_changes_the_window_keypad()
     QVERIFY(!labelWithText(dialog, QStringLiteral("Layout")));
     QComboBox* zoom = comboForLabel(dialog, QStringLiteral("Zoom"));
     QVERIFY(zoom);
-    QVERIFY(pushButtonWithText(dialog, QStringLiteral("Edit Custom Keypad...")));
+    // The custom keypad is edited on the page itself, not in a dialog of its own.
+    QVERIFY(!pushButtonWithText(dialog, QStringLiteral("Edit Custom Keypad...")));
+    QWidget* customKeypad = dialog->findChild<QWidget*>(QStringLiteral("CustomKeypadPage"));
+    QVERIFY(customKeypad && customKeypad->isVisible());
     // A hidden keypad keeps its zoom for the next time it shows.
     QVERIFY(zoom->isEnabled());
     zoom->setCurrentIndex(zoom->findText(QStringLiteral("150%")));
@@ -1175,7 +1178,9 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     // Only the main line belongs to the window. A footnote under the table
     // says so, instead of a hint on the row.
     QVERIFY(editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint")).isEmpty());
-    const QList<QLabel*> footnotes = dialog->findChildren<QLabel*>(QStringLiteral("SettingsFootnote"));
+    // Other pages, such as the custom keypad, have footnotes of their own.
+    const QList<QLabel*> footnotes =
+        currentTabs(dialog)->currentWidget()->findChildren<QLabel*>(QStringLiteral("SettingsFootnote"));
     QCOMPARE(footnotes.size(), 1);
     QCOMPARE(footnotes.constFirst()->text(), QStringLiteral("* ") + SettingsDialog::currentWindowExplanation());
     QVERIFY(top(editor) < top(footnotes.constFirst()));
@@ -1663,6 +1668,14 @@ void TestSettingsDialogUi::search_finds_shortcuts_and_themes()
     search->clear();
     for (int row = 0; row < darkList->count(); ++row)
         QVERIFY(!darkList->item(row)->isHidden());
+
+    // So do the parts of the custom keypad editor.
+    for (const QString& text : {QStringLiteral("custom keypad"), QStringLiteral("copy preset"),
+                                QStringLiteral("keypad columns")}) {
+        search->setText(text);
+        QVERIFY2(visibleSections(dialog).contains(QStringLiteral("Keypad")), qPrintable(text));
+    }
+    search->clear();
 }
 
 void TestSettingsDialogUi::escape_clears_the_search_before_it_cancels()

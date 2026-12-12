@@ -103,8 +103,8 @@ column order between launches, including for panels that are hidden.
     Each window keeps its own layout.
 
     :guilabel:`Custom` selects your saved custom layout. To create or edit
-    that layout, choose :menuselection:`Settings... --> Keypad --> Edit Custom Keypad...`.
-    You can open the editor while any keypad layout is selected, even when
+    that layout, use :menuselection:`Settings... --> Keypad --> Custom Keypad`.
+    You can edit it while any keypad layout is selected, even when
     the keypad is disabled.
 
     ``DEL`` deletes the character before the cursor. Both scientific layouts
@@ -141,8 +141,8 @@ column order between launches, including for panels that are hidden.
     and the keypad uses it when it shows again.
     You can also right-click the keypad and choose :menuselection:`Zoom`.
 
-    :menuselection:`Settings... --> Keypad --> Edit Custom Keypad...` opens a dialog where you
-    can set the number of rows and columns and configure each button.
+    The :guilabel:`Custom Keypad` group in :menuselection:`Settings... --> Keypad`
+    sets the number of rows and columns and configures each button.
     For each position in the grid, you can set:
 
     * The button label shown in the keypad
@@ -160,15 +160,18 @@ column order between launches, including for panels that are hidden.
     Hover over a cell to see its full value, or open it for editing.
     Resizing the grid keeps buttons at positions that still fit. Positions
     outside the new grid are removed, and new positions start empty.
-    Click :guilabel:`OK` to save the layout and select :guilabel:`Custom` in
-    the active window. :guilabel:`Cancel` discards the changes made in the
-    dialog and leaves the current layout selected.
+    Like other settings, your changes wait until you click :guilabel:`Apply`
+    or :guilabel:`OK`. Then SpeedCrunch saves the layout and selects
+    :guilabel:`Custom` in the active window. Other windows that show the custom
+    layout show the new one too. :guilabel:`Cancel` discards the changes and
+    leaves the current layout selected.
 
     Custom keypad settings are saved and restored automatically.
     Unicode labels and inserted text are preserved.
 
     You can also right-click directly on the keypad to choose a layout,
-    open :guilabel:`Edit Custom Keypad`, or change the zoom level.
+    change the zoom level, or choose :guilabel:`Edit Custom Keypad` to open
+    the custom keypad settings.
 
     .. versionadded:: 1.0
 
@@ -1427,12 +1430,11 @@ name. Press :kbd:`Enter` to move to the first match, and :kbd:`Esc` to clear
 the search.
 
 Changes wait until you click :guilabel:`Apply` or :guilabel:`OK`. This includes
-a new theme and new keyboard shortcuts. :guilabel:`Cancel` and :kbd:`Esc` drop
-the changes made since the last click on :guilabel:`Apply`. If you close the
+a new theme, new keyboard shortcuts, and changes to the custom keypad.
+:guilabel:`Cancel` and :kbd:`Esc` drop the changes made since the last click on
+:guilabel:`Apply`. If you close the
 window in another way, for example with :kbd:`Ctrl+W` (:kbd:`Cmd+W` on macOS),
 SpeedCrunch asks whether to apply the waiting changes first.
-:guilabel:`Edit Custom Keypad...` opens its own dialog, which saves its changes
-when you close it with :guilabel:`OK`.
 
 Most settings apply to all windows. Settings marked
 :guilabel:`Current window only`, such as :guilabel:`Angle mode` and the keypad
@@ -1446,8 +1448,8 @@ still shows the other window.
 
 .. versionadded:: 1.3
    The Settings dialog. The settings were in submenus of the
-   :menuselection:`Settings` menu before, and the theme and the keyboard
-   shortcuts had dialogs of their own.
+   :menuselection:`Settings` menu before, and the theme, the keyboard
+   shortcuts and the custom keypad had dialogs of their own.
 
 Resetting Settings
 ++++++++++++++++++

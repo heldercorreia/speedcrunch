@@ -2,11 +2,45 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "mainwindowtesthelpers.h"
-#include "gui/customkeypaddialog.h"
+#include "gui/customkeypadpage.h"
+#include "gui/settingsdialog.h"
 
+#include <QDialogButtonBox>
+#include <QGroupBox>
 #include <QTableWidget>
 
 using namespace MainWindowTestHelpers;
+
+namespace {
+
+SettingsDialog* visibleSettingsDialog()
+{
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        auto* dialog = qobject_cast<SettingsDialog*>(widget);
+        if (dialog != nullptr && dialog->isVisible())
+            return dialog;
+    }
+    return nullptr;
+}
+
+QPushButton* dialogButton(SettingsDialog* dialog, QDialogButtonBox::StandardButton button)
+{
+    auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+    return buttons ? buttons->button(button) : nullptr;
+}
+
+// Shows the custom keypad page of the Settings dialog, as Edit Custom Keypad does.
+CustomKeypadPage* openCustomKeypadPage(MainWindow& window, SettingsDialog** dialog)
+{
+    auto* edit = window.findChild<QAction*>(QStringLiteral("EditCustomKeypadAction"));
+    if (edit == nullptr)
+        return nullptr;
+    edit->trigger();
+    *dialog = visibleSettingsDialog();
+    return *dialog ? (*dialog)->findChild<CustomKeypadPage*>() : nullptr;
+}
+
+} // namespace
 
 class TestKeypadUi : public QObject {
     Q_OBJECT
@@ -21,8 +55,9 @@ private slots:
     void custom_keypad_action_stays_checked_after_dialog_accepts();
     void custom_keypad_editor_has_a_separate_settings_action();
     void custom_keypad_selection_does_not_open_the_editor();
-    void custom_keypad_editor_accept_and_cancel_data();
-    void custom_keypad_editor_accept_and_cancel();
+    void custom_keypad_editor_apply_and_cancel_data();
+    void custom_keypad_editor_apply_and_cancel();
+    void custom_keypad_apply_updates_other_custom_keypads();
     void custom_keypad_context_menu_offers_the_editor();
     void custom_keypad_resize_preserves_cells_data();
     void custom_keypad_resize_preserves_cells();
@@ -346,19 +381,10 @@ void TestKeypadUi::custom_keypad_selection_does_not_open_the_editor()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto* custom = keypadModeAction(&window, Settings::KeypadModeCustom);
     QVERIFY(custom);
-    bool openedEditor = false;
-    QTimer dialogWatchdog;
-    connect(&dialogWatchdog, &QTimer::timeout, &window, [&]() {
-        if (auto* dialog = qobject_cast<CustomKeypadDialog*>(QApplication::activeModalWidget())) {
-            openedEditor = true;
-            dialog->reject();
-        }
-    });
-    dialogWatchdog.start(0);
     custom->trigger();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QCoreApplication::processEvents();
-    QVERIFY(!openedEditor);
+    QVERIFY(!visibleSettingsDialog());
     QVERIFY(custom->isChecked());
     auto* keypad = window.findChild<Keypad*>();
     QVERIFY(keypad);
@@ -366,12 +392,12 @@ void TestKeypadUi::custom_keypad_selection_does_not_open_the_editor()
 
     custom->trigger();
     QCoreApplication::processEvents();
-    QVERIFY(!openedEditor);
+    QVERIFY(!visibleSettingsDialog());
     QCOMPARE(window.findChild<Keypad*>(), keypad);
     QCOMPARE(guard.settings->customKeypad.buttons.first().text, QStringLiteral("42"));
 }
 
-void TestKeypadUi::custom_keypad_editor_accept_and_cancel_data()
+void TestKeypadUi::custom_keypad_editor_apply_and_cancel_data()
 {
     QTest::addColumn<int>("mode");
     QTest::addColumn<bool>("accept");
@@ -384,7 +410,7 @@ void TestKeypadUi::custom_keypad_editor_accept_and_cancel_data()
     }
 }
 
-void TestKeypadUi::custom_keypad_editor_accept_and_cancel()
+void TestKeypadUi::custom_keypad_editor_apply_and_cancel()
 {
     QFETCH(int, mode);
     QFETCH(bool, accept);
@@ -397,27 +423,32 @@ void TestKeypadUi::custom_keypad_editor_accept_and_cancel()
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QPointer<Keypad> previous = window.findChild<Keypad*>();
-    auto* edit = window.findChild<QAction*>(QStringLiteral("EditCustomKeypadAction"));
-    QVERIFY(edit);
-    bool openedEditor = false;
-    QTimer::singleShot(0, &window, [&]() {
-        auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-        const auto close = qScopeGuard([&]() { if (modal && modal->isVisible()) modal->reject(); });
-        auto* dialog = qobject_cast<CustomKeypadDialog*>(modal);
-        QVERIFY(dialog);
-        openedEditor = true;
-        QCOMPARE(dialog->parentWidget(), &window);
-        auto* table = dialog->findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
-        QVERIFY(table);
-        QCOMPARE(table->item(0, 2)->text(), QStringLiteral("Saved"));
-        table->item(0, 2)->setText(QStringLiteral("Edited"));
-        table->item(0, 4)->setText(QStringLiteral("6*7"));
-        if (accept)
-            dialog->accept();
-    });
-    edit->trigger();
+    SettingsDialog* openedDialog = nullptr;
+    CustomKeypadPage* page = openCustomKeypadPage(window, &openedDialog);
+    QPointer<SettingsDialog> dialog = openedDialog;
+    const auto close = qScopeGuard([&]() { if (dialog) dialog->reject(); });
+    QVERIFY(dialog);
+    QVERIFY(page);
+    // The editor is part of the Keypad page, below the zoom.
+    QVERIFY(page->isVisible());
+    auto* group = qobject_cast<QGroupBox*>(page->parentWidget());
+    QVERIFY(group);
+    QCOMPARE(group->title(), QStringLiteral("Custom Keypad"));
+    QVERIFY(!dialog->hasPendingChanges());
+    auto* table = page->findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
+    QVERIFY(table);
+    QCOMPARE(table->item(0, 2)->text(), QStringLiteral("Saved"));
+    table->item(0, 2)->setText(QStringLiteral("Edited"));
+    table->item(0, 4)->setText(QStringLiteral("6*7"));
+    // Like the other settings, the new layout waits for OK or Apply.
+    QVERIFY(dialog->hasPendingChanges());
+    QVERIFY(dialogButton(dialog, QDialogButtonBox::Apply)->isEnabled());
+    QCOMPARE(guard.settings->customKeypad.buttons.first().label, QStringLiteral("Saved"));
+    QCOMPARE(window.findChild<Keypad*>(), previous.data());
+
+    dialogButton(dialog, accept ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    QVERIFY(openedEditor);
+    QVERIFY(!dialog || !dialog->isVisible());
     const auto selectedMode = accept ? Settings::KeypadModeCustom : static_cast<Settings::KeypadMode>(mode);
     QVERIFY(keypadModeAction(&window, selectedMode)->isChecked());
     QCOMPARE(guard.settings->keypadMode, selectedMode);
@@ -432,6 +463,71 @@ void TestKeypadUi::custom_keypad_editor_accept_and_cancel()
     } else {
         QCOMPARE(window.findChild<Keypad*>(), previous.data());
     }
+
+    // The next time, the editor shows the saved layout.
+    page = openCustomKeypadPage(window, &openedDialog);
+    dialog = openedDialog;
+    QVERIFY(dialog);
+    QVERIFY(page);
+    table = page->findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
+    QVERIFY(table);
+    QCOMPARE(table->item(0, 2)->text(), saved.label);
+    QVERIFY(!dialog->hasPendingChanges());
+}
+
+void TestKeypadUi::custom_keypad_apply_updates_other_custom_keypads()
+{
+    MainWindowStateGuard guard;
+    guard.settings->sessionLayoutJson.clear();
+    guard.settings->windowState.clear();
+    guard.settings->windowGeometry.clear();
+    guard.settings->keypadMode = Settings::KeypadModeCustom;
+    guard.settings->keypadVisible = true;
+    guard.settings->customKeypad = {1, 1, {{0, 0, QStringLiteral("Saved"), QStringLiteral("42"),
+        Settings::CustomKeypadActionInsertText}}};
+    MainWindow first;
+    first.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&first));
+    MainWindow second;
+    second.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&second));
+    MainWindow basic;
+    basic.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&basic));
+    keypadModeAction(&basic, Settings::KeypadModeBasicWide)->trigger();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!keypadButtonWithText(basic.findChild<Keypad*>(), QStringLiteral("Saved")));
+    QVERIFY(keypadButtonWithText(second.findChild<Keypad*>(), QStringLiteral("Saved")));
+
+    // The dialog shows the active window, which then selects the custom layout.
+    if (!UiTestFixture::activateWindow(&first))
+        return;
+    QTRY_COMPARE(QApplication::activeWindow(), &first);
+    SettingsDialog* openedDialog = nullptr;
+    CustomKeypadPage* page = openCustomKeypadPage(first, &openedDialog);
+    QPointer<SettingsDialog> dialog = openedDialog;
+    const auto close = qScopeGuard([&]() { if (dialog) dialog->reject(); });
+    QVERIFY(dialog);
+    QVERIFY(page);
+    auto* table = page->findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
+    QVERIFY(table);
+    table->item(0, 2)->setText(QStringLiteral("Edited"));
+    QPointer<Keypad> basicKeypad = basic.findChild<Keypad*>();
+    QVERIFY(basicKeypad);
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!dialog->hasPendingChanges());
+
+    // All windows share the layout. A window with another layout keeps it. The
+    // menus show the active window, so look at the keypads themselves.
+    for (MainWindow* window : {&first, &second}) {
+        Keypad* keypad = window->findChild<Keypad*>();
+        QVERIFY(keypad);
+        QVERIFY(keypadButtonWithText(keypad, QStringLiteral("Edited")));
+        QVERIFY(!keypadButtonWithText(keypad, QStringLiteral("Saved")));
+    }
+    QCOMPARE(basic.findChild<Keypad*>(), basicKeypad.data());
+    QVERIFY(!keypadButtonWithText(basicKeypad, QStringLiteral("Edited")));
 }
 
 void TestKeypadUi::custom_keypad_context_menu_offers_the_editor()
@@ -476,10 +572,11 @@ void TestKeypadUi::custom_keypad_resize_preserves_cells()
     QFETCH(int, rows);
     QFETCH(int, columns);
     auto original = Settings::defaultCustomKeypad();
-    CustomKeypadDialog dialog(original);
-    auto* table = dialog.findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
-    auto* rowCount = dialog.findChild<QSpinBox*>(QStringLiteral("CustomKeypadRows"));
-    auto* columnCount = dialog.findChild<QSpinBox*>(QStringLiteral("CustomKeypadColumns"));
+    Settings::instance()->customKeypad = original;
+    CustomKeypadPage page;
+    auto* table = page.findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
+    auto* rowCount = page.findChild<QSpinBox*>(QStringLiteral("CustomKeypadRows"));
+    auto* columnCount = page.findChild<QSpinBox*>(QStringLiteral("CustomKeypadColumns"));
     QVERIFY(table);
     QVERIFY(rowCount);
     QVERIFY(columnCount);
@@ -496,7 +593,7 @@ void TestKeypadUi::custom_keypad_resize_preserves_cells()
 
     columnCount->setValue(columns);
     rowCount->setValue(rows);
-    const auto resized = dialog.customKeypad();
+    const auto resized = page.customKeypad();
     QCOMPARE(resized.rows, rows);
     QCOMPARE(resized.columns, columns);
     QCOMPARE(table->rowCount(), rows * columns);
@@ -517,7 +614,7 @@ void TestKeypadUi::custom_keypad_resize_preserves_cells()
 
     columnCount->setValue(columns + 1);
     columnCount->setValue(columns);
-    QCOMPARE(dialog.customKeypad().buttons.size(), kept);
+    QCOMPARE(page.customKeypad().buttons.size(), kept);
 }
 
 void TestKeypadUi::custom_keypad_long_values_keep_columns_visible_data()
@@ -539,14 +636,23 @@ void TestKeypadUi::custom_keypad_long_values_keep_columns_visible()
     const QString longText = QStringLiteral("sqrt(123456789)").repeated(500);
     keypad.buttons.first().label = longLabel;
     keypad.buttons.first().text = longText;
-    CustomKeypadDialog dialog(keypad);
-    dialog.setLayoutDirection(rightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
-    QFont font = dialog.font();
+    MainWindowStateGuard guard;
+    guard.settings->customKeypad = keypad;
+    MainWindow window(false);
+    SettingsDialog* openedDialog = nullptr;
+    CustomKeypadPage* page = openCustomKeypadPage(window, &openedDialog);
+    QPointer<SettingsDialog> dialog = openedDialog;
+    const auto close = qScopeGuard([&]() { if (dialog) dialog->reject(); });
+    QVERIFY(dialog);
+    QVERIFY(page);
+    // The Settings dialog opens at its own size.
+    dialog->setLayoutDirection(rightToLeft ? Qt::RightToLeft : Qt::LeftToRight);
+    QFont font = dialog->font();
     font.setPointSizeF(font.pointSizeF() * fontScale);
-    dialog.setFont(font);
-    dialog.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
-    auto* table = dialog.findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
+    dialog->setFont(font);
+    QVERIFY(QTest::qWaitForWindowExposed(dialog));
+    QCoreApplication::processEvents();
+    auto* table = page->findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
     QVERIFY(table);
     for (int column = 0; column < table->columnCount(); ++column) {
         const QRect cell = table->visualRect(table->model()->index(0, column));
@@ -559,11 +665,11 @@ void TestKeypadUi::custom_keypad_long_values_keep_columns_visible()
     const QString edited = longText + QStringLiteral("+1");
     table->item(0, 4)->setText(edited);
     QCOMPARE(table->item(0, 4)->toolTip(), edited);
-    QCOMPARE(dialog.customKeypad().buttons.first().label, longLabel);
-    QCOMPARE(dialog.customKeypad().buttons.first().text, edited);
+    QCOMPARE(page->customKeypad().buttons.first().label, longLabel);
+    QCOMPARE(page->customKeypad().buttons.first().text, edited);
 
     const int labelWidth = table->columnWidth(2);
-    dialog.findChild<QSpinBox*>(QStringLiteral("CustomKeypadColumns"))->setValue(4);
+    page->findChild<QSpinBox*>(QStringLiteral("CustomKeypadColumns"))->setValue(4);
     QCOMPARE(table->columnWidth(2), labelWidth);
 }
 
@@ -585,26 +691,29 @@ void TestKeypadUi::custom_keypad_copy_preset_requires_explicit_click()
     keypad.columns = 1;
     keypad.buttons = {{0, 0, QStringLiteral("Saved"), QStringLiteral("1"),
                       Settings::CustomKeypadActionInsertText}};
-    CustomKeypadDialog dialog(keypad);
-    auto* preset = dialog.findChild<QComboBox*>(QStringLiteral("CustomKeypadPreset"));
-    auto* copy = dialog.findChild<QPushButton*>(QStringLiteral("CopyKeypadPreset"));
-    auto* table = dialog.findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
+    Settings::instance()->customKeypad = keypad;
+    CustomKeypadPage page;
+    auto* preset = page.findChild<QComboBox*>(QStringLiteral("CustomKeypadPreset"));
+    auto* copy = page.findChild<QPushButton*>(QStringLiteral("CopyKeypadPreset"));
+    auto* table = page.findChild<QTableWidget*>(QStringLiteral("CustomKeypadTable"));
     QVERIFY(preset);
     QVERIFY(copy);
     QVERIFY(table);
     QVERIFY(!copy->autoDefault());
+    QVERIFY(!page.hasPendingChanges());
     table->item(0, 2)->setText(QStringLiteral("Edited"));
+    QVERIFY(page.hasPendingChanges());
     preset->setCurrentIndex(presetIndex);
-    QCOMPARE(dialog.customKeypad().rows, 1);
-    QCOMPARE(dialog.customKeypad().columns, 1);
-    QCOMPARE(dialog.customKeypad().buttons.first().label, QStringLiteral("Edited"));
+    QCOMPARE(page.customKeypad().rows, 1);
+    QCOMPARE(page.customKeypad().columns, 1);
+    QCOMPARE(page.customKeypad().buttons.first().label, QStringLiteral("Edited"));
 
     copy->click();
     int rows = 0;
     int columns = 0;
     const auto expected = Keypad::presetCustomButtons(static_cast<Keypad::LayoutMode>(layoutMode),
         Settings::instance()->radixCharacter(), &rows, &columns);
-    const auto copied = dialog.customKeypad();
+    const auto copied = page.customKeypad();
     QCOMPARE(copied.rows, rows);
     QCOMPARE(copied.columns, columns);
     QCOMPARE(copied.buttons.size(), expected.size());
@@ -617,6 +726,15 @@ void TestKeypadUi::custom_keypad_copy_preset_requires_explicit_click()
         QCOMPARE(actual.text, button.text);
         QCOMPARE(int(actual.action), button.action);
     }
+
+    // The copy waits for Apply like other changes, and Cancel drops it.
+    QVERIFY(page.hasPendingChanges());
+    QCOMPARE(Settings::instance()->customKeypad.buttons.first().label, QStringLiteral("Saved"));
+    page.discardChanges();
+    QVERIFY(!page.hasPendingChanges());
+    QCOMPARE(page.customKeypad().rows, 1);
+    QCOMPARE(page.customKeypad().columns, 1);
+    QCOMPARE(page.customKeypad().buttons.first().label, QStringLiteral("Saved"));
 }
 
 void TestKeypadUi::keypad_power_button_uses_exponent_label_but_inserts_caret()

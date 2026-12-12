@@ -133,7 +133,7 @@ set(speedcrunch_WINDOW_SOURCES
     gui/bitfieldwidget.cpp
     gui/bookdock.cpp
     gui/bookgeometrydiagrams.cpp
-    gui/customkeypaddialog.cpp
+    gui/customkeypadpage.cpp
     gui/dockwidget.h
     gui/expressionpreviewdock.cpp
     gui/plotcanvas.cpp
