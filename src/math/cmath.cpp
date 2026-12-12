@@ -4,10 +4,10 @@
 
 #include "cmath.h"
 
-#include "core/anglemode.h"
-#include "core/symbolicnumberformat.h"
-#include "core/unicodechars.h"
-#include "core/mathdsl.h"
+#include "base/anglemode.h"
+#include "math/symbolicnumberformat.h"
+#include "base/unicodechars.h"
+#include "base/mathdsl.h"
 #include "cnumberparser.h"
 #include "floatnum/floatconvert.h"
 #include "hmath.h"

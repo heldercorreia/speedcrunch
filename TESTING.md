@@ -86,7 +86,7 @@ launch. The tests verify that the application recognizes the selected preset.
 The session data and saved layout are the same for both presets.
 
 The fixtures are generated on the fly by `prepareWorkload()` and `savedWindow()`
-in [src/tests/teststartupload.cpp](src/tests/teststartupload.cpp), rather than
+in [src/tests/ui/teststartupload.cpp](src/tests/ui/teststartupload.cpp), rather than
 stored as predefined configuration files. Generation is deterministic: each
 workload and preset produces the same session data and configured settings.
 Window geometry adapts to the available screen and the controls' minimum sizes.

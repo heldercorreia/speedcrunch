@@ -3,14 +3,14 @@
 
 
 #include "hmath.h"
-#include "core/startupdiagnostics.h"
+#include "base/startupdiagnostics.h"
 
 #include "floatnum/floatcommon.h"
 #include "floatnum/floatconst.h"
 #include "floatnum/floatconvert.h"
 #include "floatnum/floathmath.h"
 #include "rational.h"
-#include "core/mathdsl.h"
+#include "base/mathdsl.h"
 
 #include <QMap>
 #include <QString>

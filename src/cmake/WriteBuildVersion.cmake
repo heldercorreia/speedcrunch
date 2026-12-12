@@ -34,7 +34,7 @@ else()
     string(SUBSTRING "${speedcrunch_source_revision}" 0 8 speedcrunch_source_revision_short)
 endif()
 
-file(READ "${CMAKE_CURRENT_LIST_DIR}/../core/buildversion.h.in" version_template)
+file(READ "${CMAKE_CURRENT_LIST_DIR}/buildversion.h.in" version_template)
 string(CONFIGURE "${version_template}" version_header @ONLY)
 if(EXISTS "${BUILDVERSION_HEADER}")
     file(READ "${BUILDVERSION_HEADER}" previous_header)

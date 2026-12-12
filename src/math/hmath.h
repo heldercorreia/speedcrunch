@@ -5,7 +5,7 @@
 #ifndef MATH_HMATH_H
 #define MATH_HMATH_H
 
-#include "core/errors.h"
+#include "base/errors.h"
 
 #include <QJsonObject>
 #include <QString>

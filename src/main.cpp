@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 
-#include "gui/mainwindow.h"
-#include "gui/diagnosticapplication.h"
-#include "gui/startupfontpreparation.h"
-#include "core/processlaunch.h"
-#include "core/settings.h"
-#include "core/startupdiagnostics.h"
-#include "core/singleinstance.h"
-#include "gui/launchcontroller.h"
+#include "gui/mainwindow/mainwindow.h"
+#include "app/diagnosticapplication.h"
+#include "gui/text/startupfontpreparation.h"
+#include "app/processlaunch.h"
+#include "core/settings/settings.h"
+#include "base/startupdiagnostics.h"
+#include "app/singleinstance.h"
+#include "app/launchcontroller.h"
 #ifdef SPEEDCRUNCH_STARTUP_LOAD_TEST
-#include "tests/startuploadtest.h"
+#include "tests/ui/startuploadtest.h"
 #endif
 
 #include <QCoreApplication>

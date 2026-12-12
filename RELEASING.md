@@ -43,7 +43,7 @@ releases there.
   represent the application. Update desktop-entry text and its translations
   only when that content changes.
 - [ ] Add the release notes to `CHANGELOG.md`, covering the changes since the
-  previous release. Check contributor credits in `src/gui/aboutbox.cpp`.
+  previous release. Check contributor credits in `src/gui/help/aboutbox.cpp`.
 - [ ] Update the manual's RST sources for changed behavior and use the new
   version for new `versionadded` markers. Keep historical markers unchanged.
 - [ ] Refresh and check the bundled manual through the maintainer documentation

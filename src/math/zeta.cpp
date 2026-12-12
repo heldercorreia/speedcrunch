@@ -3,8 +3,8 @@
 
 #include "math/zeta.h"
 
-#include "core/mathdsl.h"
-#include "core/unicodechars.h"
+#include "base/mathdsl.h"
+#include "base/unicodechars.h"
 #include "math/cmath.h"
 #include "math/exactinteger.h"
 

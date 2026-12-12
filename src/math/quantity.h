@@ -7,7 +7,7 @@
 
 #include "cmath.h"
 #include "hmath.h"
-#include "core/errors.h"
+#include "base/errors.h"
 
 #include <QMap>
 #include <QSharedData>

@@ -5,17 +5,17 @@
 
 #include "quantity.h"
 
-#include "core/complexform.h"
-#include "core/unicodechars.h"
-#include "core/mathdsl.h"
-#include "core/regexpatterns.h"
-#include "core/settings.h"
-#include "core/unitdisplayformat.h"
-#include "core/unitprefixes.h"
-#include "core/unitprovenance.h"
+#include "base/complexform.h"
+#include "base/unicodechars.h"
+#include "base/mathdsl.h"
+#include "base/regexpatterns.h"
+#include "core/settings/settings.h"
+#include "math/units/unitdisplayformat.h"
+#include "math/units/unitprefixes.h"
+#include "math/units/unitprovenance.h"
 #include "rational.h"
 #include "zeta.h"
-#include "core/units.h"
+#include "math/units/units.h"
 
 #include <QMutex>
 #include <QRegularExpression>

@@ -116,7 +116,7 @@ add_custom_target(speedcrunch_buildversion
 include(SourceFiles.cmake)
 
 if(BUILD_TESTING AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-    set_source_files_properties(tests/testfloatnum.c PROPERTIES
+    set_source_files_properties(tests/math/testfloatnum.c PROPERTIES
         COMPILE_OPTIONS "-Wno-strict-prototypes")
 endif()
 
@@ -165,7 +165,7 @@ option(SPEEDCRUNCH_BUNDLE_MATH_FONT "Embed the STIX Two Math font in the app" ON
 if(SPEEDCRUNCH_BUNDLE_MATH_FONT)
     list(APPEND speedcrunch_RESOURCE_SOURCES resources/mathfont.qrc)
 else()
-    set_property(SOURCE gui/mathpreviewlayout.cpp APPEND PROPERTY
+    set_property(SOURCE gui/display/mathpreviewlayout.cpp APPEND PROPERTY
         COMPILE_DEFINITIONS SPEEDCRUNCH_SYSTEM_MATH_FONT)
 endif()
 
@@ -214,14 +214,14 @@ set(speedcrunch_RELEASE_LOGGING
     $<$<NOT:$<CONFIG:Debug>>:QT_NO_DEBUG_OUTPUT>
     $<$<NOT:$<CONFIG:Debug>>:QT_NO_INFO_OUTPUT>
     $<$<NOT:$<CONFIG:Debug>>:QT_NO_WARNING_OUTPUT>)
-add_speedcrunch_policy(speedcrunch_storage core/settingsstorage.cpp)
-add_speedcrunch_policy(speedcrunch_app_logging core/applicationlogging.cpp ${speedcrunch_RELEASE_LOGGING})
+add_speedcrunch_policy(speedcrunch_storage core/settings/settingsstorage.cpp)
+add_speedcrunch_policy(speedcrunch_app_logging base/applicationlogging.cpp ${speedcrunch_RELEASE_LOGGING})
 if(ENABLE_STARTUP_DIAGNOSTICS OR BUILD_TESTING)
-    add_speedcrunch_policy(speedcrunch_startup_recording core/startupdiagnostics.cpp
+    add_speedcrunch_policy(speedcrunch_startup_recording base/startupdiagnostics.cpp
         SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS)
 endif()
 if(NOT ENABLE_STARTUP_DIAGNOSTICS OR BUILD_TESTING)
-    add_speedcrunch_policy(speedcrunch_startup_disabled core/startupdiagnostics.cpp)
+    add_speedcrunch_policy(speedcrunch_startup_disabled base/startupdiagnostics.cpp)
 endif()
 if(ENABLE_STARTUP_DIAGNOSTICS)
     set(speedcrunch_APP_STARTUP speedcrunch_startup_recording)
@@ -268,7 +268,7 @@ file(GLOB speedcrunch_TS_SOURCES CONFIGURE_DEPENDS
 qt_add_translations(${APPLICATION_NAME}
     TS_FILES ${speedcrunch_TS_SOURCES}
     SOURCES main.cpp ${speedcrunch_MATH_SOURCES} ${speedcrunch_CORE_SOURCES} ${speedcrunch_COLOR_SOURCES}
-        ${speedcrunch_WIDGET_SOURCES} ${speedcrunch_WINDOW_SOURCES} core/settingsstorage.cpp
+        ${speedcrunch_WIDGET_SOURCES} ${speedcrunch_WINDOW_SOURCES} core/settings/settingsstorage.cpp
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}"
     LUPDATE_OPTIONS -no-obsolete
     QM_FILES_OUTPUT_VARIABLE speedcrunch_QM_FILES
@@ -307,69 +307,69 @@ if(BUILD_TESTING)
         endforeach()
     endforeach()
 
-    qt_add_executable(testtranslations tests/testtranslations.cpp)
+    qt_add_executable(testtranslations tests/translations/testtranslations.cpp)
     target_link_libraries(testtranslations PRIVATE Qt6::Test)
     target_compile_definitions(testtranslations PRIVATE
         SPEEDCRUNCH_TS_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/resources/locale")
     add_test(NAME testtranslations COMMAND testtranslations)
     list(APPEND speedcrunch_TRANSLATION_TARGETS testtranslations)
 
-    add_speedcrunch_policy(speedcrunch_test_logging core/applicationlogging.cpp)
-    add_speedcrunch_policy(speedcrunch_ui_test_storage core/settingsstorage.cpp SPEEDCRUNCH_UI_TEST)
+    add_speedcrunch_policy(speedcrunch_test_logging base/applicationlogging.cpp)
+    add_speedcrunch_policy(speedcrunch_ui_test_storage core/settings/settingsstorage.cpp SPEEDCRUNCH_UI_TEST)
 
     foreach(math_test IN ITEMS testhmath testcmath testdmath)
-        add_executable(${math_test} tests/${math_test}.cpp)
+        add_executable(${math_test} tests/math/${math_test}.cpp)
         target_link_libraries(${math_test} PRIVATE speedcrunch_math speedcrunch_startup_disabled)
     endforeach()
 
-    add_executable(testfloatnum tests/testfloatnum.c ${speedcrunch_FLOAT_SOURCES})
+    add_executable(testfloatnum tests/math/testfloatnum.c ${speedcrunch_FLOAT_SOURCES})
     target_compile_definitions(testfloatnum PRIVATE _FLOATNUMTEST)
 
-    add_executable(testevaluator tests/testevaluator.cpp)
+    add_executable(testevaluator tests/core/testevaluator.cpp)
     target_link_libraries(testevaluator PRIVATE speedcrunch_widgets
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testplotsampler tests/testplotsampler.cpp)
+    add_executable(testplotsampler tests/plots/testplotsampler.cpp)
     target_link_libraries(testplotsampler PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    qt_add_executable(testplotintersections tests/testplotintersections.cpp)
+    qt_add_executable(testplotintersections tests/plots/testplotintersections.cpp)
     target_link_libraries(testplotintersections PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testplotaxis tests/testplotaxis.cpp)
+    add_executable(testplotaxis tests/plots/testplotaxis.cpp)
     target_link_libraries(testplotaxis PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testimplicitplotsampler tests/testimplicitplotsampler.cpp)
+    add_executable(testimplicitplotsampler tests/plots/testimplicitplotsampler.cpp)
     target_link_libraries(testimplicitplotsampler PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testparametricplot tests/testparametricplot.cpp)
+    add_executable(testparametricplot tests/plots/testparametricplot.cpp)
     target_link_libraries(testparametricplot PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testpolarplot tests/testpolarplot.cpp)
+    add_executable(testpolarplot tests/plots/testpolarplot.cpp)
     target_link_libraries(testpolarplot PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testplotpolargrid tests/testplotpolargrid.cpp)
+    add_executable(testplotpolargrid tests/plots/testplotpolargrid.cpp)
     target_link_libraries(testplotpolargrid PRIVATE speedcrunch_widgets Qt6::Test
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testserial tests/testserial.cpp)
+    add_executable(testserial tests/core/testserial.cpp)
     target_link_libraries(testserial PRIVATE speedcrunch_core
         speedcrunch_storage speedcrunch_startup_disabled speedcrunch_test_logging)
 
-    add_executable(testoklch tests/testoklch.cpp)
+    add_executable(testoklch tests/theme/testoklch.cpp)
     target_link_libraries(testoklch PRIVATE speedcrunch_color Qt6::Test)
 
-    add_library(speedcrunch_ui_fixture OBJECT tests/uitestfixture.cpp)
+    add_library(speedcrunch_ui_fixture OBJECT tests/ui/uitestfixture.cpp)
     target_link_libraries(speedcrunch_ui_fixture PRIVATE Qt6::Widgets Qt6::Test)
     target_compile_definitions(speedcrunch_ui_fixture PRIVATE SPEEDCRUNCH_UI_TEST)
 
     foreach(ui_test IN ITEMS testeditorui testdocksui)
-        add_executable(${ui_test} tests/${ui_test}.cpp)
+        add_executable(${ui_test} tests/ui/${ui_test}.cpp)
         target_link_libraries(${ui_test} PRIVATE speedcrunch_widgets Qt6::Test
             speedcrunch_ui_fixture speedcrunch_ui_test_storage
             speedcrunch_startup_disabled speedcrunch_test_logging)
@@ -383,7 +383,7 @@ if(BUILD_TESTING)
 
     set_tests_properties(testfloatnum PROPERTIES COST 10)
 
-    add_library(mainwindowuitest OBJECT tests/mainwindowtesthelpers.cpp)
+    add_library(mainwindowuitest OBJECT tests/ui/mainwindowtesthelpers.cpp)
     target_sources(mainwindowuitest INTERFACE
         $<TARGET_OBJECTS:speedcrunch_ui_fixture>
         $<TARGET_OBJECTS:speedcrunch_resources>
@@ -397,7 +397,7 @@ if(BUILD_TESTING)
         # fresh process. Fixture generation stays outside the startup recording.
         qt_add_executable(teststartupload
             main.cpp
-            tests/teststartupload.cpp)
+            tests/ui/teststartupload.cpp)
         target_link_libraries(teststartupload PRIVATE mainwindowuitest speedcrunch_manual)
         target_compile_definitions(teststartupload PRIVATE
             SPEEDCRUNCH_STARTUP_LOAD_TEST SPEEDCRUNCH_ENABLE_STARTUP_DIAGNOSTICS)
@@ -438,25 +438,25 @@ if(BUILD_TESTING)
         testlaunchui
     )
     foreach(ui_test IN LISTS mainwindow_ui_tests)
-        add_executable(${ui_test} tests/${ui_test}.cpp)
+        add_executable(${ui_test} tests/ui/${ui_test}.cpp)
         target_link_libraries(${ui_test} PRIVATE mainwindowuitest)
     endforeach()
     add_dependencies(testsettingsui speedcrunch_buildversion)
     list(APPEND speedcrunch_TRANSLATION_TARGETS testsettingsui)
     target_link_libraries(testmenusui PRIVATE speedcrunch_manual)
     target_link_libraries(testsettingsui PRIVATE speedcrunch_manual)
-    qt_add_executable(testkeybindingsui tests/testkeybindingsui.cpp)
+    qt_add_executable(testkeybindingsui tests/ui/testkeybindingsui.cpp)
     target_link_libraries(testkeybindingsui PRIVATE mainwindowuitest)
-    include(tests/UiTestGroups.cmake)
+    include(tests/ui/UiTestGroups.cmake)
     if(SPEEDCRUNCH_PARALLEL_UI_TESTS AND APPLE)
         set_tests_properties(testdocklayoutui PROPERTIES COST 40)
         set_tests_properties(testdockappearanceui PROPERTIES COST 25)
         set_tests_properties(testeditorui-offscreen PROPERTIES COST 10)
     endif()
     if(APPLE)
-        target_sources(testdocklayoutui PRIVATE tests/macdocklayouttesthelpers.mm)
-        target_sources(testplotsui PRIVATE tests/macdocklayouttesthelpers.mm)
-        target_sources(testlaunchui PRIVATE tests/maclaunchtesthelpers.mm)
+        target_sources(testdocklayoutui PRIVATE tests/ui/macdocklayouttesthelpers.mm)
+        target_sources(testplotsui PRIVATE tests/ui/macdocklayouttesthelpers.mm)
+        target_sources(testlaunchui PRIVATE tests/ui/maclaunchtesthelpers.mm)
         target_link_libraries(testlaunchui PRIVATE "-framework Carbon")
     endif()
     foreach(ui_test IN ITEMS testeditorui testdocksui)
@@ -466,7 +466,7 @@ if(BUILD_TESTING)
     if(WIN32)
         # Windows 10 defaults to the Vista style and Windows 11 to its own. The
         # styles give dark mode different palettes, so test both on any Windows.
-        add_executable(testwindowframeui tests/testwindowframeui.cpp)
+        add_executable(testwindowframeui tests/ui/testwindowframeui.cpp)
         target_link_libraries(testwindowframeui PRIVATE mainwindowuitest dwmapi)
         foreach(style IN ITEMS windowsvista windows11)
             add_test(NAME testwindowframeui-${style} COMMAND testwindowframeui)
@@ -507,7 +507,7 @@ foreach(translation_target IN LISTS speedcrunch_TRANSLATION_TARGETS)
     )
 endforeach()
 
-include_directories("${CMAKE_CURRENT_BINARY_DIR}" thirdparty core gui math)
+include_directories("${CMAKE_CURRENT_BINARY_DIR}" thirdparty)
 
 ################################# INSTALL ######################################
 
