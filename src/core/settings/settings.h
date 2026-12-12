@@ -13,6 +13,7 @@
 
 #include "base/complexform.h"
 #include "math/floatnum/floatconvert.h"
+#include "math/units/unitdisplayoptions.h"
 
 class Settings {
 public:
@@ -120,17 +121,19 @@ public:
         DigitGroupSpacingLarge = 3
     };
 
+    // The values come from math/units/unitdisplayoptions.h, which the unit
+    // formatting code reads.
     enum UnitNegativeExponentStyle : char {
-        UnitNegativeExponentSuperscript = 's',
-        UnitNegativeExponentFraction = 'f'
+        UnitNegativeExponentSuperscript = UnitDisplay::NegativeExponentSuperscript,
+        UnitNegativeExponentFraction = UnitDisplay::NegativeExponentFraction
     };
 
     // Which unit results show: the SI form, the unit as typed, or the unit
     // as typed with the SI form on another line.
     enum ResultUnits : char {
-        ResultUnitsSi = 's',
-        ResultUnitsTyped = 't',
-        ResultUnitsBoth = 'b'
+        ResultUnitsSi = UnitDisplay::ResultUnitsSi,
+        ResultUnitsTyped = UnitDisplay::ResultUnitsTyped,
+        ResultUnitsBoth = UnitDisplay::ResultUnitsBoth
     };
 
     enum ResultRoundingMode : char {
@@ -322,66 +325,8 @@ private:
     Q_DISABLE_COPY(Settings)
 };
 
-inline char g_runtimeUnitNegativeExponentStyle =
-    Settings::UnitNegativeExponentSuperscript;
 inline char g_runtimeResultRoundingMode =
     Settings::ResultRoundingHalfAwayFromZero;
-
-inline bool isValidUnitNegativeExponentStyle(char style)
-{
-    if (style != Settings::UnitNegativeExponentSuperscript
-        && style != Settings::UnitNegativeExponentFraction) {
-        return false;
-    }
-    return true;
-}
-
-inline void setRuntimeUnitNegativeExponentStyle(char style)
-{
-    if (!isValidUnitNegativeExponentStyle(style))
-        return;
-    g_runtimeUnitNegativeExponentStyle = style;
-}
-
-inline char runtimeUnitNegativeExponentStyle()
-{
-    return g_runtimeUnitNegativeExponentStyle;
-}
-
-// Whether the formatter picks readable SI prefixes, as in 2000 W -> 2 kW. It
-// changes display only, never the unit that calculations use.
-inline bool g_runtimeAutoScaleUnitPrefixes = true;
-
-inline void setRuntimeAutoScaleUnitPrefixes(bool enabled)
-{
-    g_runtimeAutoScaleUnitPrefixes = enabled;
-}
-
-inline bool runtimeAutoScaleUnitPrefixes()
-{
-    return g_runtimeAutoScaleUnitPrefixes;
-}
-
-inline bool isValidResultUnits(char mode)
-{
-    return mode == Settings::ResultUnitsSi || mode == Settings::ResultUnitsTyped
-        || mode == Settings::ResultUnitsBoth;
-}
-
-// Which unit results show (Settings::ResultUnits). It changes display only,
-// never a value or the unit that calculations use.
-inline char g_runtimeResultUnits = Settings::ResultUnitsBoth;
-
-inline void setRuntimeResultUnits(char mode)
-{
-    if (isValidResultUnits(mode))
-        g_runtimeResultUnits = mode;
-}
-
-inline char runtimeResultUnits()
-{
-    return g_runtimeResultUnits;
-}
 
 inline bool isValidResultRoundingMode(char mode)
 {

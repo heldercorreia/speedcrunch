@@ -9,7 +9,8 @@
 #include "base/unicodechars.h"
 #include "base/mathdsl.h"
 #include "base/regexpatterns.h"
-#include "core/settings/settings.h"
+#include "math/floatnum/floatconfig.h"
+#include "math/units/unitdisplayoptions.h"
 #include "math/units/unitdisplayformat.h"
 #include "math/units/unitprefixes.h"
 #include "math/units/unitprovenance.h"
@@ -1039,7 +1040,7 @@ QString composeQuotientUnitName(const QString& numerator, const QString& denomin
 QString composeAnglePerSecondUnitName(const QString& angleUnitName)
 {
     const QString secondName = ::unitName(UnitId::Second);
-    if (runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript) {
+    if (runtimeUnitNegativeExponentStyle() == UnitDisplay::NegativeExponentSuperscript) {
         return composeProductUnitName(
             angleUnitName,
             secondName + QString(MathDsl::PowNeg) + QString(MathDsl::Pow1));
@@ -2494,7 +2495,7 @@ void applySemanticFamilyRules(Quantity& result, const Quantity& left, const Quan
         return;
     }
     const QString name = TypedUnits::displayName(
-        combined, runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
+        combined, runtimeUnitNegativeExponentStyle() == UnitDisplay::NegativeExponentSuperscript);
     result.setDisplayUnit(TypedUnits::scale(combined), name);
 }
 
@@ -2514,7 +2515,7 @@ bool raiseUnitFactors(const Quantity& base, const Rational& exponent, Quantity* 
     if (!TypedUnits::power(factors, exponent, &powered) || powered.isEmpty())
         return false;
     const QString name = TypedUnits::displayName(
-        powered, runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
+        powered, runtimeUnitNegativeExponentStyle() == UnitDisplay::NegativeExponentSuperscript);
     result->setDisplayUnit(TypedUnits::scale(powered), name);
     // A power of a typed unit or of a kept name such as N·m keeps that origin.
     const UnitOrigin origin = base.unitOrigin();
@@ -3849,7 +3850,7 @@ bool DMath::showTypedUnit(Quantity* q, const Quantity::Format& format)
 {
     if (q->m_typedUnitState != TypedUnitState::Present)
         return false;
-    if (runtimeResultUnits() == Settings::ResultUnitsSi) {
+    if (runtimeResultUnits() == UnitDisplay::ResultUnitsSi) {
         q->setTypedUnitState(TypedUnitState::Absent);
         return false;
     }
@@ -3873,7 +3874,7 @@ bool DMath::showTypedUnit(Quantity* q, const Quantity::Format& format)
     if (scale.isNan() || scale.isZero())
         return false;
     const QString name = TypedUnits::displayName(
-        factors, runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript);
+        factors, runtimeUnitNegativeExponentStyle() == UnitDisplay::NegativeExponentSuperscript);
     // The same unit stays as it is, so an exact form of the value is kept.
     if (q->hasUnit() && q->unit() == scale && q->unitName() == name)
         return true;
@@ -3884,7 +3885,7 @@ bool DMath::showTypedUnit(Quantity* q, const Quantity::Format& format)
 
 bool DMath::needsSiLine(const Quantity& q)
 {
-    if (runtimeResultUnits() != Settings::ResultUnitsBoth || q.isCollection()
+    if (runtimeResultUnits() != UnitDisplay::ResultUnitsBoth || q.isCollection()
         || q.m_typedUnitState != TypedUnitState::Present)
     {
         return false;

@@ -8,7 +8,7 @@
 #include "math/units/unitprovenance.h"
 
 #include "base/unicodechars.h"
-#include "core/settings/settings.h"
+#include "math/units/unitdisplayoptions.h"
 #include "math/hmath.h"
 #include "base/mathdsl.h"
 #include "math/quantity.h"
@@ -407,7 +407,7 @@ char s_runtimeAngleModeForUnits = 'r';
 QString composeAnglePerSecondUnitName(const QString& angleUnitName)
 {
     const QString secondName = unitName(UnitId::Second);
-    if (runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript) {
+    if (runtimeUnitNegativeExponentStyle() == UnitDisplay::NegativeExponentSuperscript) {
         return angleUnitName + QLatin1Char(' ')
                + secondName
                + QString(MathDsl::PowNeg)
@@ -2121,7 +2121,7 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
         && !denyAutoCanonicalization(m_matchLookup.value(dim).name, dim);
     if (useMatchedName) {
         Unit temp(m_matchLookup[dim]);
-        if (runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript)
+        if (runtimeUnitNegativeExponentStyle() == UnitDisplay::NegativeExponentSuperscript)
             temp.name = applySuperscriptStyleToUnitName(temp.name);
         q.setDisplayUnit(temp.value.numericValue(), temp.name);
     } else {
@@ -2396,7 +2396,7 @@ void Units::findUnit(Quantity& q, bool chooseReadablePrefix)
             }
         }
 
-        if (runtimeUnitNegativeExponentStyle() == Settings::UnitNegativeExponentSuperscript) {
+        if (runtimeUnitNegativeExponentStyle() == UnitDisplay::NegativeExponentSuperscript) {
             QStringList terms;
             for (const UnitFactor& factor : factors)
                 terms << (factor.name + superscriptFromExponent(factor.exponent));

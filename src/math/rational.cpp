@@ -4,7 +4,6 @@
 
 #include "rational.h"
 #include "math/hmath.h"
-#include "core/format/numberformatter.h"
 
 #include <cmath>
 #include <QString>
