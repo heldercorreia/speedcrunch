@@ -452,13 +452,11 @@ void TestSettingsDialogUi::number_options_start_with_number_format()
     sections->setCurrentItem(matches.constFirst());
     QComboBox* numberFormat = comboForLabel(dialog, QStringLiteral("Number format"));
     QComboBox* spacing = comboForLabel(dialog, QStringLiteral("Digit group spacing"));
-    QComboBox* sign = comboForLabel(dialog, QStringLiteral("Multiplication sign"));
     QComboBox* angle = comboForLabel(dialog, QStringLiteral("Angle mode"));
-    QVERIFY(numberFormat && spacing && sign && angle);
-    QVERIFY(numberFormat->isVisible() && spacing->isVisible() && sign->isVisible() && angle->isVisible());
+    QVERIFY(numberFormat && spacing && angle);
+    QVERIFY(numberFormat->isVisible() && spacing->isVisible() && angle->isVisible());
     QVERIFY(numberFormat->mapTo(dialog, QPoint()).y() < spacing->mapTo(dialog, QPoint()).y());
-    QVERIFY(spacing->mapTo(dialog, QPoint()).y() < sign->mapTo(dialog, QPoint()).y());
-    QVERIFY(sign->mapTo(dialog, QPoint()).y() < angle->mapTo(dialog, QPoint()).y());
+    QVERIFY(spacing->mapTo(dialog, QPoint()).y() < angle->mapTo(dialog, QPoint()).y());
 }
 
 void TestSettingsDialogUi::changes_wait_for_apply_and_cancel_drops_them()
@@ -1263,9 +1261,17 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     const auto top = [dialog](QWidget* widget) { return widget->mapTo(dialog, QPoint()).y(); };
     QLabel* rounding = labelWithText(dialog, QStringLiteral("Rounding mode"));
     QCheckBox* zeroes = checkBoxWithText(dialog, QStringLiteral("Remove trailing zeroes"));
-    QVERIFY(rounding && zeroes);
+    QLabel* sign = labelWithText(dialog, QStringLiteral("Multiplication sign"));
+    QVERIFY(rounding && zeroes && sign);
     QVERIFY(top(editor) < top(rounding));
     QVERIFY(top(rounding) < top(zeroes));
+    // The multiplication sign has a group of its own, below the Rounding group.
+    QVERIFY(sign->isVisible());
+    QVERIFY(top(zeroes) < top(sign));
+    auto* signGroup = qobject_cast<QGroupBox*>(sign->parentWidget());
+    QVERIFY(signGroup);
+    QCOMPARE(signGroup->title(), QStringLiteral("Signs"));
+    QVERIFY(!zeroes->isAncestorOf(sign) && !signGroup->isAncestorOf(zeroes));
     QCOMPARE(currentTabs(dialog)->tabText(1), QStringLiteral("Units"));
     QVERIFY(!labelWithText(dialog, QStringLiteral("Unit notation"))->isVisible());
     // Only the main line belongs to the window. A footnote under the table

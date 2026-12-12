@@ -845,7 +845,7 @@ Multiplication Sign
 +++++++++++++++++++
 
 Choose the sign that SpeedCrunch shows for multiplication via
-:menuselection:`Settings... --> Numbers & Angles --> Multiplication sign`:
+:menuselection:`Settings... --> Results --> Format --> Multiplication sign`:
 
 * :guilabel:`Auto`, the default, shows ``×`` between two numbers, as in
   ``2 × 3`` and ``1.5 × 10³``, and ``·`` elsewhere, as in ``2 · x``.

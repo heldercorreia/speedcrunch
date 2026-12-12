@@ -474,6 +474,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
     multiplicationSign.kind = Kind::Choice;
     multiplicationSign.id = QStringLiteral("multiplicationSign");
     multiplicationSign.label = tr("Multiplication sign");
+    multiplicationSign.groupTitle = tr("Signs");
     multiplicationSign.toolTip = tr("The sign for multiplication in input, expressions and results. "
                                     "Auto shows × between two numbers, as in 2 × 3, and · "
                                     "elsewhere, as in 2 · x. Units always use ·.");
@@ -490,7 +491,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
 
     // These settings change how numbers are read and written.
     const QString numbersTitle = tr("Numbers & Angles");
-    const Page numbersPage{numbersTitle, {numberFormat, groupSpacing, multiplicationSign, angle}};
+    const Page numbersPage{numbersTitle, {numberFormat, groupSpacing, angle}};
 
     // User definitions
 
@@ -544,7 +545,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                                     [this]() { return int(m_settings->resultUnits); });
     resultUnits.toolTip = tr("Show results in SI units, in the units that you typed, "
                              "or in the typed units with the SI form on the next line.");
-    Page formatPage{tr("Format"), {roundingMode, trailingZeroes}};
+    Page formatPage{tr("Format"), {roundingMode, trailingZeroes, multiplicationSign}};
     formatPage.id = QStringLiteral("format");
     formatPage.widgetFirst = true;
     formatPage.widgetGroupTitle = tr("Result Lines");
