@@ -8868,6 +8868,8 @@ void test_function_basic()
 
     CHECK_EVAL("molmass(H)", u8"1.008 g·mol⁻¹");
     CHECK_EVAL("molmass(He)", u8"4.0026 g·mol⁻¹");
+    // Re is rhenium here, not the real part function.
+    CHECK_EVAL("molmass(Re)", u8"186.21 g·mol⁻¹");
     CHECK_EVAL("molmass(C6H12O6)", u8"180.156 g·mol⁻¹");
     CHECK_EVAL(QString::fromUtf8("molmass(H₂O)"), u8"18.015 g·mol⁻¹");
     CHECK_EVAL(QString::fromUtf8("molmass(NaCl)"), u8"58.44 g·mol⁻¹");
@@ -11322,6 +11324,17 @@ void test_complex()
     CHECK_EVAL("(1+1j)*(1-1j)", "2");
     CHECK_EVAL("(1+1j)*(1+1j)", "2i");
 
+    // re and im are aliases of real and imag, so they cannot name variables
+    // or user functions.
+    CHECK_EVAL("real(3-4j)", "3");
+    CHECK_EVAL("imag(3-4j)", "-4");
+    CHECK_EVAL("re(3-4j)", "3");
+    CHECK_EVAL("im(3-4j)", "-4");
+    CHECK_EVAL("Re(2+5j) + IM(2+5j)", "7");
+    CHECK_EVAL("re({1+2j; 3-4j})", "{1; 3}");
+    CHECK_EVAL("im({1+2j; 3-4j})", "{2; -4}");
+    CHECK_EVAL_FAIL("re = 5");
+    CHECK_EVAL_FAIL("im(x) = x");
 
     CHECK_EVAL("VARP(1j;-1j)", "1");
     CHECK_EVAL("VARS(1j;-1j)", "2");

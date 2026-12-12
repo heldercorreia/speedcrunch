@@ -642,7 +642,7 @@ private:
         QString name;
         if (type == CallType::Function) {
             const QChar letter = functionSymbol(expr);
-            name = letter.isNull() ? functionName(expr.text) : symbol(letter);
+            name = letter.isNull() ? functionName(typesetFunctionName(expr)) : symbol(letter);
         }
         else if (type == CallType::ListSum || type == CallType::ListProduct)
             name = symbol(largeOperatorSymbol(type));

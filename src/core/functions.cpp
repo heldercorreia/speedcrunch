@@ -2084,10 +2084,12 @@ static constexpr struct {
     const char* canonicalName;
 } s_wordAliases[] = {
     {"derivative", "diff"},
+    {"im", "imag"},
     {"integral", "integrate"},
     {"limit", "lim"},
     {"ratio", "rat"},
     {"rational", "rat"},
+    {"re", "real"},
 };
 
 void FunctionRepo::createFunctions()

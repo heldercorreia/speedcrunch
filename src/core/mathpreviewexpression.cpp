@@ -459,6 +459,20 @@ QChar functionSymbol(const Expression& call)
     return QChar();
 }
 
+QString typesetFunctionName(const Expression& call)
+{
+    // The lookup ignores case and finds aliases, so REAL(z) and re(z) are
+    // both Re(z).
+    const Function* function = FunctionRepo::instance()->find(call.text);
+    if (!function)
+        return call.text;
+    if (function->identifier() == QLatin1String("real"))
+        return QStringLiteral("Re");
+    if (function->identifier() == QLatin1String("imag"))
+        return QStringLiteral("Im");
+    return call.text;
+}
+
 bool isLargeOperator(const Expression& expr)
 {
     if (expr.kind != Expression::Call)

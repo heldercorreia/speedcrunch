@@ -833,16 +833,20 @@ of ``pi`` symbolically, for example ``cis(pi / 2)``, ``exp(i · pi / 2)``, or
 form continues to use radians.
 
 .. function:: real(x)
+              re(x)
 
     Return the real part of a complex number ``x``.
 
-    The argument may have a dimension.
+    The argument may have a dimension. The Expression Preview and the
+    MathML, LaTeX and PDF exports show both names as an upright Re.
 
 .. function:: imag(x)
+              im(x)
 
     Return the imaginary part of a complex number ``x``.
 
-    The argument may have a dimension.
+    The argument may have a dimension. The Expression Preview and the
+    MathML, LaTeX and PDF exports show both names as an upright Im.
 
 .. function:: conj(x)
 

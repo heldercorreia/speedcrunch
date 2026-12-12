@@ -73,6 +73,7 @@ private slots:
     void pdf_session_export_writes_typeset_pages();
     void math_export_stacks_expression_lines();
     void zeta_and_eta_print_as_greek_letters();
+    void real_and_imag_print_as_re_and_im();
     void sums_and_products_are_displayed_and_exported();
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
@@ -257,6 +258,11 @@ void TestDisplayUi::latex_export_typesets_math_data()
     row("zeta", "zeta(2)", R"(\zeta(2))");
     row("eta", "eta(1/2)", R"(\eta\left( \frac{1}{2} \right))");
     row("zeta-expression", "zeta(s)*(1 - 2^(1-s))", R"(\zeta(s) \cdot (1 - 2^{1 - s}))");
+    row("real-part", "real(z)", R"(\operatorname{Re}(z))");
+    row("imaginary-part", "imag(z)", R"(\operatorname{Im}(z))");
+    row("real-part-alias", "re(z)", R"(\operatorname{Re}(z))");
+    row("imaginary-part-alias", "IM(z)", R"(\operatorname{Im}(z))");
+    row("real-part-prefix", "reals(z)", R"(\operatorname{reals}(z))");
     row("user-function", "f(x) = x^2", R"(\operatorname{f}(x) = x^{2})");
     row("matrix", "{{1;2};{3;4}}", R"(\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix})");
     row("unit", "3[m/s^2]", R"(3\,\left[ \frac{\mathrm{m}}{\mathrm{s}^{2}} \right])");
@@ -599,6 +605,50 @@ void TestDisplayUi::zeta_and_eta_print_as_greek_letters()
     };
     QVERIFY(width(QStringLiteral("zeta(2)")) < width(QStringLiteral("erf(2)")));
     QVERIFY(width(QStringLiteral("eta(2)")) < width(QStringLiteral("erf(2)")));
+}
+
+void TestDisplayUi::real_and_imag_print_as_re_and_im()
+{
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    // Plain MathML, as copied to other programs. Function names ignore case,
+    // and the aliases print the same.
+    const auto checkMathMl = [&evaluator](const QString& input, const QString& name) {
+        const QString mathMl = MathExport::expressionMathMl({input}, evaluator);
+        return mathMl.contains(QStringLiteral("<mi mathvariant=\"normal\">%1</mi>").arg(name));
+    };
+    for (const QString& input : {QStringLiteral("real(z)"), QStringLiteral("REAL(z)"), QStringLiteral("re(z)")})
+        QVERIFY2(checkMathMl(input, QStringLiteral("Re")), qPrintable(input));
+    for (const QString& input : {QStringLiteral("imag(z)"), QStringLiteral("im(z)"), QStringLiteral("Im(z)")})
+        QVERIFY2(checkMathMl(input, QStringLiteral("Im")), qPrintable(input));
+
+    // The result display keeps the typed names, and the MathML export
+    // shows them as Re and Im.
+    MainWindow window;
+    Editor* editor = window.findChild<Editor*>();
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(editor);
+    QVERIFY(display && display->session());
+    editor->setText(QStringLiteral("real(3+4i) + im(3+4i)"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+    const QString displayed = QString(display->toPlainText()).remove(QLatin1Char(' '));
+    QVERIFY2(displayed.contains(QStringLiteral("real(3+4i)+im(3+4i)")), qPrintable(displayed));
+    const QString html = display->exportMathMl(false);
+    for (const QString& name : {QStringLiteral("Re"), QStringLiteral("Im")}) {
+        QVERIFY2(html.contains(QStringLiteral("<mi mathvariant=\"normal\" class=\"function\">%1</mi>").arg(name)),
+                 qPrintable(html));
+    }
+    QVERIFY(!html.contains(QStringLiteral(">real<")) && !html.contains(QStringLiteral(">im<")));
+
+    // The typeset preview and the PDF export draw the same names.
+    QVERIFY(MathPreview::hasMathFont());
+    const auto width = [&evaluator](const QString& line) {
+        return MathPreview::Layout({line}, evaluator, QFont(), 32).size().width();
+    };
+    for (const QString& input : {QStringLiteral("real(2)"), QStringLiteral("re(2)")})
+        QCOMPARE(width(input), width(QStringLiteral("Re(2)")));
+    for (const QString& input : {QStringLiteral("IMAG(2)"), QStringLiteral("im(2)")})
+        QCOMPARE(width(input), width(QStringLiteral("Im(2)")));
 }
 
 void TestDisplayUi::sums_and_products_are_displayed_and_exported()

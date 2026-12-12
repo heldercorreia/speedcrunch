@@ -902,7 +902,7 @@ private:
         }
 
         const QChar letter = functionSymbol(expr);
-        Box head = text(letter.isNull() ? expr.text : mathItalic(QString(letter)), style);
+        Box head = text(letter.isNull() ? typesetFunctionName(expr) : mathItalic(QString(letter)), style);
         int firstArgument = 0;
         qreal gap = em(style) * 0.04;
         if (type == CallType::ListSum || type == CallType::ListProduct) {

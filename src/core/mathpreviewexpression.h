@@ -68,6 +68,10 @@ CallType callType(const Expression&);
 // The Greek letter that names a built-in function in print, as ζ for zeta,
 // or a null character.
 QChar functionSymbol(const Expression& call);
+// The name of a call in print. real and imag, and their aliases re and im,
+// print as the upright names Re and Im. Other names keep the spelling of the
+// input.
+QString typesetFunctionName(const Expression& call);
 bool isLargeOperator(const Expression&);
 Expression hypotRadicand(const QList<Expression>& args);
 

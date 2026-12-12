@@ -474,7 +474,7 @@ private:
         if (type == CallType::Function) {
             const QChar letter = functionSymbol(expr);
             if (letter.isNull()) {
-                identifier(expr.text, "function");
+                identifier(typesetFunctionName(expr), "function");
             } else {
                 // A single letter is italic, as \zeta is in LaTeX.
                 start("mi");

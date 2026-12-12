@@ -5369,6 +5369,10 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units_data()
                 << QStringLiteral("rati") << QStringLiteral("ratio()") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "rational-alias").constData())
                 << QStringLiteral("ration") << QStringLiteral("rational()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "re-alias").constData())
+                << QStringLiteral("re") << QStringLiteral("re()") << inputAdjustments << key;
+            QTest::newRow(QByteArray(prefix + "im-alias").constData())
+                << QStringLiteral("im") << QStringLiteral("im()") << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "built-in-variable-case").constData())
                 << QStringLiteral("PI") << QString(UnicodeChars::Pi) << inputAdjustments << key;
             QTest::newRow(QByteArray(prefix + "user-variable-substring").constData())
