@@ -14,7 +14,7 @@
       <td width="60%">
         <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">User Guide</a>
       </td>
-      <td width="40%" align="right"><a href="interface.html" title="User Interface">&#8249; Previous</a>&#160;&#160;&#160;<a href="theme_json_schema.html" title="Theme JSON Schema">Next &#8250;</a>&#160;&#160;&#160;
+      <td width="40%" align="right"><a href="plots.html" title="Plots">&#8249; Previous</a>&#160;&#160;&#160;<a href="theme_json_schema.html" title="Theme JSON Schema">Next &#8250;</a>&#160;&#160;&#160;
         <a href="../genindex.html">Index</a>
       </td>
     </tr>
@@ -108,7 +108,7 @@ SpeedCrunch can associate them with the current SpeedCrunch session format.</p>
 <span class="w">        </span><span class="s2">"ctx"</span><span class="p">,</span>
 <span class="w">        </span><span class="s2">"edt"</span>
 <span class="w">      </span><span class="p">],</span>
-<span class="w">      </span><span class="nt">"additionalProperties"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"additionalProperties"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 <span class="w">      </span><span class="nt">"properties"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="nt">"xpr"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
@@ -146,7 +146,7 @@ SpeedCrunch can associate them with the current SpeedCrunch session format.</p>
 <span class="w">        </span><span class="s2">"uxp"</span><span class="p">,</span>
 <span class="w">        </span><span class="s2">"rnd"</span>
 <span class="w">      </span><span class="p">],</span>
-<span class="w">      </span><span class="nt">"additionalProperties"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"additionalProperties"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
 <span class="w">      </span><span class="nt">"properties"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="nt">"lns"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"object"</span><span class="p">,</span>
@@ -343,6 +343,12 @@ SpeedCrunch can associate them with the current SpeedCrunch session format.</p>
 <span class="w">        </span><span class="nt">"symbolic"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
 <span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"val_digits"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"val_imag_digits"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
+<span class="w">        </span><span class="p">},</span>
 <span class="w">        </span><span class="nt">"exact_expression"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
 <span class="w">        </span><span class="p">},</span>
@@ -362,9 +368,62 @@ SpeedCrunch can associate them with the current SpeedCrunch session format.</p>
 <span class="w">        </span><span class="nt">"unit_name"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
 <span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"unit_explicit"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"boolean"</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"unit_origin"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"enum"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">            </span><span class="s2">"unknown"</span><span class="p">,</span>
+<span class="w">            </span><span class="s2">"derived"</span><span class="p">,</span>
+<span class="w">            </span><span class="s2">"typed"</span><span class="p">,</span>
+<span class="w">            </span><span class="s2">"semantic"</span><span class="p">,</span>
+<span class="w">            </span><span class="s2">"explicit"</span><span class="p">,</span>
+<span class="w">            </span><span class="s2">"legacy"</span>
+<span class="w">          </span><span class="p">]</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"typed_unit"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"array"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"minItems"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"maxItems"</span><span class="p">:</span><span class="w"> </span><span class="mi">4</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="nt">"$ref"</span><span class="p">:</span><span class="w"> </span><span class="s2">"#/$defs/typedUnitFactor"</span>
+<span class="w">          </span><span class="p">}</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"typed_unit_state"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"enum"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">            </span><span class="s2">"discarded"</span><span class="p">,</span>
+<span class="w">            </span><span class="s2">"unsupported"</span>
+<span class="w">          </span><span class="p">]</span>
+<span class="w">        </span><span class="p">},</span>
 <span class="w">        </span><span class="nt">"format"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"object"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"additionalProperties"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"typedUnitFactor"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"object"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"required"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="s2">"unit"</span><span class="p">,</span>
+<span class="w">        </span><span class="s2">"exp"</span>
+<span class="w">      </span><span class="p">],</span>
+<span class="w">      </span><span class="nt">"additionalProperties"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"properties"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">"unit"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"prefix"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span>
+<span class="w">        </span><span class="p">},</span>
+<span class="w">        </span><span class="nt">"exp"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"integer"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"minimum"</span><span class="p">:</span><span class="w"> </span><span class="mi">-9</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"maximum"</span><span class="p">:</span><span class="w"> </span><span class="mi">9</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"not"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="nt">"const"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span>
+<span class="w">          </span><span class="p">}</span>
 <span class="w">        </span><span class="p">}</span>
 <span class="w">      </span><span class="p">}</span>
 <span class="w">    </span><span class="p">},</span>
@@ -391,7 +450,11 @@ SpeedCrunch can associate them with the current SpeedCrunch session format.</p>
 SpeedCrunch session files use
 <code class="docutils literal notranslate"><span class="pre">https://json-schema.org/draft/2020-12/schema</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">$id</span></code> identifies the SpeedCrunch JSON Schema for the session format:
-<code class="docutils literal notranslate"><span class="pre">https://speedcrunch.org/schemas/session-v1.schema.json</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">https://speedcrunch.org/schemas/session-v1.schema.json</span></code>. Newer versions
+of SpeedCrunch can add optional keys to history entries, evaluation contexts
+and quantities without a new <code class="docutils literal notranslate"><span class="pre">$id</span></code>, so older versions can still open the
+file. A reader must ignore keys that it does not know, and must give a
+missing optional key its default value.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">session</span></code> stores the session name. Empty names are normalized to <code class="docutils literal notranslate"><span class="pre">main</span></code>
 by SpeedCrunch.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">limit</span></code> stores the calculation history limit for the session. A value of
@@ -399,6 +462,56 @@ by SpeedCrunch.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">history</span></code> stores saved calculations. The compact field names preserve the
 existing session file format: for example <code class="docutils literal notranslate"><span class="pre">xpr</span></code> is the expression, <code class="docutils literal notranslate"><span class="pre">rst</span></code>
 is the result quantity, and <code class="docutils literal notranslate"><span class="pre">ctx</span></code> is the evaluation context.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">prt</span></code> stores the lines that a calculation showed when it was calculated.
+SpeedCrunch shows them again exactly as saved, whatever the current
+settings, and calculates or formats nothing again. Only an entry without
+<code class="docutils literal notranslate"><span class="pre">prt</span></code>, from a very old file, is formatted from its result.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">val</span></code> in a quantity stores its value with a fixed number of decimals.
+When that loses digits, as for 3 km/h in m/s or for a very small number,
+<code class="docutils literal notranslate"><span class="pre">val_digits</span></code> stores every digit of the value in scientific form, such as
+<code class="docutils literal notranslate"><span class="pre">8.3333e-1</span></code>, and <code class="docutils literal notranslate"><span class="pre">val_imag_digits</span></code> the imaginary part when it is not
+zero. SpeedCrunch then reads the value from these keys, so it shows the
+same results again. A reader that does not know them reads <code class="docutils literal notranslate"><span class="pre">val</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">unit_explicit</span></code> in a quantity is <code class="docutils literal notranslate"><span class="pre">true</span></code> when its unit came from an
+explicit conversion target such as <code class="docutils literal notranslate"><span class="pre">-&gt;</span> <span class="pre">W</span></code>. SpeedCrunch then shows that
+unit as written. Quantities saved by older versions have no
+<code class="docutils literal notranslate"><span class="pre">unit_explicit</span></code> field and keep showing their stored unit. In history,
+such a result keeps its unit only when a conversion target in its
+expression gives that same unit, as in <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">*</span> <span class="pre">(2000</span> <span class="pre">W</span> <span class="pre">-&gt;</span> <span class="pre">W)</span></code>. A conversion
+elsewhere in the expression does not keep another unit, as in
+<code class="docutils literal notranslate"><span class="pre">(2000</span> <span class="pre">W</span> <span class="pre">-&gt;</span> <span class="pre">W)</span> <span class="pre">/</span> <span class="pre">1</span> <span class="pre">V</span></code> or <code class="docutils literal notranslate"><span class="pre">(1</span> <span class="pre">km</span> <span class="pre">-&gt;</span> <span class="pre">m)^2</span></code>. SpeedCrunch can only guess
+this from the saved text, so when it is not sure, the result follows the
+display settings.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">unit_origin</span></code> in a quantity records where its unit came from:
+<code class="docutils literal notranslate"><span class="pre">typed</span></code> for a unit as typed, <code class="docutils literal notranslate"><span class="pre">derived</span></code> for one made by a calculation,
+<code class="docutils literal notranslate"><span class="pre">semantic</span></code> for a kept name such as N·m or an approved simplification such
+as A for V/Ω or VA/V, <code class="docutils literal notranslate"><span class="pre">explicit</span></code> for a conversion target, <code class="docutils literal notranslate"><span class="pre">unknown</span></code> when
+that is not known, and <code class="docutils literal notranslate"><span class="pre">legacy</span></code> for a quantity saved by an older version,
+which is shown as stored. A unit made of several units with <code class="docutils literal notranslate"><span class="pre">VA</span></code> or
+<code class="docutils literal notranslate"><span class="pre">var</span></code>, or with <code class="docutils literal notranslate"><span class="pre">Hz</span></code> and <code class="docutils literal notranslate"><span class="pre">Bq</span></code> or <code class="docutils literal notranslate"><span class="pre">Gy</span></code> and <code class="docutils literal notranslate"><span class="pre">Sv</span></code>, such as <code class="docutils literal notranslate"><span class="pre">W·VA⁻¹</span></code>
+or <code class="docutils literal notranslate"><span class="pre">Hz·Bq⁻¹</span></code>, is saved in <code class="docutils literal notranslate"><span class="pre">unit_name</span></code> with the origin <code class="docutils literal notranslate"><span class="pre">derived</span></code> and
+read back unchanged. When <code class="docutils literal notranslate"><span class="pre">unit_origin</span></code> and
+<code class="docutils literal notranslate"><span class="pre">unit_explicit</span></code> disagree, <code class="docutils literal notranslate"><span class="pre">unit_origin</span></code> wins. Without <code class="docutils literal notranslate"><span class="pre">unit_origin</span></code>,
+<code class="docutils literal notranslate"><span class="pre">unit_explicit</span></code> gives <code class="docutils literal notranslate"><span class="pre">explicit</span></code> or <code class="docutils literal notranslate"><span class="pre">unknown</span></code>; without either, the
+origin is <code class="docutils literal notranslate"><span class="pre">legacy</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">typed_unit</span></code> in a quantity stores the unit that its value was typed in,
+such as km/h for <code class="docutils literal notranslate"><span class="pre">23324</span> <span class="pre">km</span> <span class="pre">/</span> <span class="pre">h</span></code>, as a list of units with an optional
+prefix and a whole exponent: for example
+<code class="docutils literal notranslate"><span class="pre">[{&quot;unit&quot;:</span> <span class="pre">&quot;metre&quot;,</span> <span class="pre">&quot;prefix&quot;:</span> <span class="pre">&quot;kilo&quot;,</span> <span class="pre">&quot;exp&quot;:</span> <span class="pre">1},</span> <span class="pre">{&quot;unit&quot;:</span> <span class="pre">&quot;hour&quot;,</span> <span class="pre">&quot;exp&quot;:</span> <span class="pre">-1}]</span></code>.
+The names are the registry names of units and prefixes, which do not change
+between releases. Kilowatt hours are saved as <code class="docutils literal notranslate"><span class="pre">watt_hour</span></code> with <code class="docutils literal notranslate"><span class="pre">kilo</span></code>;
+the older <code class="docutils literal notranslate"><span class="pre">kilowatt_hour</span></code> is still read. Either way the result shows in
+<code class="docutils literal notranslate"><span class="pre">kWh</span></code>, which never takes another prefix automatically, as for the unit
+name <code class="docutils literal notranslate"><span class="pre">kWh</span></code>. It is only used to show results and never changes a value.
+<code class="docutils literal notranslate"><span class="pre">typed_unit_state</span></code> is <code class="docutils literal notranslate"><span class="pre">discarded</span></code> when the typed unit grew past four
+units or an exponent past 9, and <code class="docutils literal notranslate"><span class="pre">unsupported</span></code> when it cannot be stored,
+for example for angles, °C or user units. A quantity with the origin
+<code class="docutils literal notranslate"><span class="pre">explicit</span></code> and an <code class="docutils literal notranslate"><span class="pre">unsupported</span></code> typed unit, such as one converted to a
+user unit, is never taken for a built-in unit with the same name. A
+<code class="docutils literal notranslate"><span class="pre">typed_unit</span></code> with an unknown unit or prefix, a prefix the unit does not
+take, an exponent that is not a whole number from -9 to 9, more than four
+units, or another dimension than the quantity is read as <code class="docutils literal notranslate"><span class="pre">unsupported</span></code>;
+the quantity itself is still read.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">variables</span></code>, <code class="docutils literal notranslate"><span class="pre">functions</span></code>, and <code class="docutils literal notranslate"><span class="pre">units</span></code> store session-local user
 definitions. Definitions from global startup user definitions are stored in
 <code class="docutils literal notranslate"><span class="pre">globals</span></code> instead.</p></li>
@@ -416,7 +529,7 @@ definitions. Definitions from global startup user definitions are stored in
     <tr>
       <td width="50%" valign="top">
         <span class="sc-pager-label">&#8249; Previous</span><br/>
-        <a href="interface.html">User Interface</a>
+        <a href="plots.html">Plots</a>
       </td>
       <td width="50%" align="right" valign="top">
         <span class="sc-pager-label">Next &#8250;</span><br/>

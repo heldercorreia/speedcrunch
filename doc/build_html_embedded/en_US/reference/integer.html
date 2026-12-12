@@ -193,7 +193,8 @@ angles and dimensionless values display as degrees, minutes, and seconds.</p>
 <span class="nf">eng</span><span class="p">(</span><span class="mf">123456789.123456789</span><span class="pm">;</span> <span class="mi">1e-6</span><span class="p">)</span>
 <span class="ge">= 123456789123456.789e-6</span></pre></div>
 </div>
-</td></tr></tbody></table></dd></dl>
+</td></tr></tbody></table><p>To show a result in SI units, use <a class="reference internal" href="units.html#sc.si" title="si"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">si()</span></code></a>.</p>
+</dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.rat">
@@ -255,8 +256,8 @@ If <code class="docutils literal notranslate"><span class="pre">bits</span></cod
 <dt class="sig sig-object sc" id="sc.ceil">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">ceil</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> upward to the least integer value greater than or equal to
-<code class="docutils literal notranslate"><span class="pre">x</span></code>. For quantities with dimensions, the numeric value is rounded and the
-original dimensions are preserved.</p>
+<code class="docutils literal notranslate"><span class="pre">x</span></code>. For quantities with dimensions, the numeric value is rounded in the
+unit that <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> uses, and the original dimensions are preserved.</p>
 <p>This is the expression-level counterpart to the <code class="docutils literal notranslate"><span class="pre">Round</span> <span class="pre">Up</span> <span class="pre">(ceil)</span></code>
 rounding mode. Only real arguments are allowed.</p>
 </dd></dl>
@@ -265,8 +266,8 @@ rounding mode. Only real arguments are allowed.</p>
 <dt class="sig sig-object sc" id="sc.floor">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">floor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> downward to the greatest integer value less than or equal to
-<code class="docutils literal notranslate"><span class="pre">x</span></code>. For quantities with dimensions, the numeric value is rounded and the
-original dimensions are preserved.</p>
+<code class="docutils literal notranslate"><span class="pre">x</span></code>. For quantities with dimensions, the numeric value is rounded in the
+unit that <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> uses, and the original dimensions are preserved.</p>
 <p>This is the expression-level counterpart to the <code class="docutils literal notranslate"><span class="pre">Round</span> <span class="pre">Down</span> <span class="pre">(floor)</span></code>
 rounding mode. Only real arguments are allowed.</p>
 </dd></dl>
@@ -278,8 +279,10 @@ rounding mode. Only real arguments are allowed.</p>
 half-away-from-zero rounding; <code class="docutils literal notranslate"><span class="pre">n</span></code> may be omitted, in which case <code class="docutils literal notranslate"><span class="pre">x</span></code> is
 rounded to the closest integer. When a value is exactly halfway between two
 candidates, the result with the larger absolute value is chosen.</p>
-<p>For quantities with dimensions, the numeric value is rounded and the
-original dimensions are preserved.</p>
+<p>For quantities with dimensions, the numeric value is rounded in the
+unit that <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> uses, and the original dimensions are preserved.</p>
+<p>A prefix picked only for display does not change the result:
+<code class="docutils literal notranslate"><span class="pre">round(1234.5</span> <span class="pre">[W])</span></code> is <code class="docutils literal notranslate"><span class="pre">1235</span> <span class="pre">W</span></code>, shown as <code class="docutils literal notranslate"><span class="pre">1.235</span> <span class="pre">kW</span></code>.</p>
 <p>This is the expression-level counterpart to the <code class="docutils literal notranslate"><span class="pre">Nearest,</span> <span class="pre">Half</span> <span class="pre">Away</span>
 <span class="pre">(round)</span></code> rounding mode. It does not depend on the global rounding mode.</p>
 <p>Example:</p>
@@ -307,8 +310,8 @@ original dimensions are preserved.</p>
 <dd><p>Round <code class="docutils literal notranslate"><span class="pre">x</span></code> to the nearest value with <code class="docutils literal notranslate"><span class="pre">n</span></code> fractional digits using
 half-even, also known as banker’s rounding; <code class="docutils literal notranslate"><span class="pre">n</span></code> may be omitted, in which
 case <code class="docutils literal notranslate"><span class="pre">x</span></code> is rounded to the closest integer.</p>
-<p>For quantities with dimensions, the numeric value is rounded and the
-original dimensions are preserved.</p>
+<p>For quantities with dimensions, the numeric value is rounded in the
+unit that <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> uses, and the original dimensions are preserved.</p>
 <p>Ties are rounded to the value whose last kept digit is even. This is the
 expression-level counterpart to the <code class="docutils literal notranslate"><span class="pre">Nearest,</span> <span class="pre">Half</span> <span class="pre">Even</span> <span class="pre">(roundeven)</span></code>
 rounding mode. This strategy is commonly known as Banker’s rounding. It
@@ -335,8 +338,8 @@ does not depend on the global rounding mode.</p>
 <dd><p>Truncate <code class="docutils literal notranslate"><span class="pre">x</span></code> toward zero to the next value with <code class="docutils literal notranslate"><span class="pre">n</span></code> fractional digits;
 <code class="docutils literal notranslate"><span class="pre">n</span></code> may be omitted, in which case <code class="docutils literal notranslate"><span class="pre">x</span></code> is rounded to an integer. This
 discards extra digits without increasing the absolute value.</p>
-<p>For quantities with dimensions, the numeric value is rounded and the
-original dimensions are preserved.</p>
+<p>For quantities with dimensions, the numeric value is rounded in the
+unit that <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> uses, and the original dimensions are preserved.</p>
 <p>This is the expression-level counterpart to the <code class="docutils literal notranslate"><span class="pre">Toward</span> <span class="pre">Zero</span> <span class="pre">(trunc)</span></code>
 rounding mode. <code class="docutils literal notranslate"><span class="pre">x</span></code> must be real. <code class="docutils literal notranslate"><span class="pre">n</span></code> must be a real, dimensionless
 integer.</p>

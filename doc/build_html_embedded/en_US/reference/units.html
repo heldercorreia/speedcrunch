@@ -86,7 +86,7 @@ still resolves to inches because the variable has no length unit.
 variable and gives a conversion error because the source has no length unit.</p>
 </section>
 <section id="display-policy">
-<h2>Display Policy</h2>
+<span id="unit-display-policy"></span><h2>Display Policy</h2>
 <p>The formatter prefers meaningful derived units over full SI base expansion when
 that improves readability. For example:</p>
 <ul class="simple">
@@ -94,11 +94,16 @@ that improves readability. For example:</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">[kg*m^2*s^(-2)]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">[J]</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">[kg*m^(-1)*s^(-2)]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">[Pa]</span></code></p></li>
 </ul>
+<p>A quotient that gives a current displays in amperes, with a readable prefix:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">12[V]</span> <span class="pre">/</span> <span class="pre">4[ohm]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">3[A]</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">1[W]</span> <span class="pre">/</span> <span class="pre">2[V]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">500[mA]</span></code></p></li>
+</ul>
 <p>When a result is already expressed in a useful derived form, it is preserved:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">12[J]</span></code> stays <code class="docutils literal notranslate"><span class="pre">12[J]</span></code> (not <code class="docutils literal notranslate"><span class="pre">12[N⋅m]</span></code>)</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">2[J]</span> <span class="pre">+</span> <span class="pre">3[J]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">5[J]</span></code></p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">2[W*h]</span></code> stays in <code class="docutils literal notranslate"><span class="pre">W⋅h</span></code> context instead of being expanded unnecessarily</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">2[W*h]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">2[Wh]</span></code>, not in joules</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">1[Btu]</span></code> stays <code class="docutils literal notranslate"><span class="pre">1[Btu]</span></code> instead of being converted to joules</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">1[in]</span></code> stays <code class="docutils literal notranslate"><span class="pre">1[in]</span></code> instead of being converted to metres</p></li>
 </ul>
@@ -113,9 +118,58 @@ render denominator form for readability:</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">C⁴⋅m⁴⋅J⁻³</span></code> may display as <code class="docutils literal notranslate"><span class="pre">C⁴⋅m⁴</span> <span class="pre">/</span> <span class="pre">J³</span></code></p></li>
 </ul>
 </section>
+<section id="watt-hours-ampere-hours-volt-amperes-and-vars">
+<span id="power-energy-units"></span><h2>Watt Hours, Ampere Hours, Volt-amperes and Vars</h2>
+<p><code class="docutils literal notranslate"><span class="pre">Wh</span></code> (exactly 3600 J), <code class="docutils literal notranslate"><span class="pre">Ah</span></code> (exactly 3600 C), <code class="docutils literal notranslate"><span class="pre">VA</span></code> and <code class="docutils literal notranslate"><span class="pre">var</span></code> take
+every decimal SI prefix, as in <code class="docutils literal notranslate"><span class="pre">mAh</span></code>, <code class="docutils literal notranslate"><span class="pre">MWh</span></code>, <code class="docutils literal notranslate"><span class="pre">kVA</span></code> and <code class="docutils literal notranslate"><span class="pre">kvar</span></code>. The
+existing <code class="docutils literal notranslate"><span class="pre">kWh</span></code> is the same unit as before, so its names and saved sessions
+do not change.</p>
+<ul class="simple">
+<li><p>A product of watts and hours is in watt hours, and of amperes and hours in
+ampere hours, with the prefix of the W or A: <code class="docutils literal notranslate"><span class="pre">12[W]</span> <span class="pre">*</span> <span class="pre">2[h]</span></code> is
+<code class="docutils literal notranslate"><span class="pre">24</span> <span class="pre">Wh</span></code>, <code class="docutils literal notranslate"><span class="pre">2[kW]</span> <span class="pre">*</span> <span class="pre">3[h]</span></code> is <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">kWh</span></code> and <code class="docutils literal notranslate"><span class="pre">2[A]</span> <span class="pre">*</span> <span class="pre">3[h]</span></code> is <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">Ah</span></code>.
+This holds in every result unit mode. The long name <code class="docutils literal notranslate"><span class="pre">hour</span></code> stays in
+seconds, as <code class="docutils literal notranslate"><span class="pre">minute</span></code> does, so <code class="docutils literal notranslate"><span class="pre">12[W]</span> <span class="pre">*</span> <span class="pre">2[hour]</span></code> is <code class="docutils literal notranslate"><span class="pre">86400</span> <span class="pre">W⋅s</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">VA</span></code> and <code class="docutils literal notranslate"><span class="pre">var</span></code> have the dimension and scale of watts, but they are
+other quantities. A result shows them only when they were used, and never
+turns them into <code class="docutils literal notranslate"><span class="pre">W</span></code> or into each other: <code class="docutils literal notranslate"><span class="pre">(3[var])^2</span> <span class="pre">/</span> <span class="pre">[var]</span></code> is
+<code class="docutils literal notranslate"><span class="pre">9</span> <span class="pre">var</span></code>, and <code class="docutils literal notranslate"><span class="pre">[VA]</span> <span class="pre">*</span> <span class="pre">[h]</span></code> is <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">VA⋅h</span></code>, not <code class="docutils literal notranslate"><span class="pre">Wh</span></code>. <code class="docutils literal notranslate"><span class="pre">12[V]</span> <span class="pre">*</span> <span class="pre">2[A]</span></code>
+stays <code class="docutils literal notranslate"><span class="pre">24</span> <span class="pre">W</span></code>.</p></li>
+<li><p>A product or quotient with <code class="docutils literal notranslate"><span class="pre">VA</span></code> or <code class="docutils literal notranslate"><span class="pre">var</span></code> never simplifies only because
+the dimensions match. It keeps all its units: <code class="docutils literal notranslate"><span class="pre">(3[var])^2</span> <span class="pre">/</span> <span class="pre">[VA]</span></code> is
+<code class="docutils literal notranslate"><span class="pre">9</span> <span class="pre">var²⋅VA⁻¹</span></code>, <code class="docutils literal notranslate"><span class="pre">[kWh]</span> <span class="pre">/</span> <span class="pre">[kVA]</span></code> is <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">kWh⋅kVA⁻¹</span></code> and <code class="docutils literal notranslate"><span class="pre">[W]</span> <span class="pre">/</span> <span class="pre">[VA]</span></code>
+is <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">W⋅VA⁻¹</span></code>. Only the same unit cancels, with any prefix: <code class="docutils literal notranslate"><span class="pre">[VA]</span> <span class="pre">/</span>
+<span class="pre">[VA]</span></code> is <code class="docutils literal notranslate"><span class="pre">1</span></code> and <code class="docutils literal notranslate"><span class="pre">[kVA]</span> <span class="pre">/</span> <span class="pre">[VA]</span></code> is <code class="docutils literal notranslate"><span class="pre">1000</span></code>. Volt-amperes divided by
+volts give amperes, and divided by amperes give volts, with any prefixes:
+<code class="docutils literal notranslate"><span class="pre">2[VA]</span> <span class="pre">/</span> <span class="pre">[V]</span></code> is <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">A</span></code> and <code class="docutils literal notranslate"><span class="pre">2[kVA]</span> <span class="pre">/</span> <span class="pre">[A]</span></code> is <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">kV</span></code>. Vars never
+take these two rules: <code class="docutils literal notranslate"><span class="pre">2[var]</span> <span class="pre">/</span> <span class="pre">[A]</span></code> is <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">var⋅A⁻¹</span></code>. These rules hold
+in every result unit mode.</p></li>
+<li><p>Watts, volt-amperes and vars cannot be added to or subtracted from each
+other, with any prefixes, as <code class="docutils literal notranslate"><span class="pre">1[kW]</span> <span class="pre">+</span> <span class="pre">1[kVA]</span></code> would mix two quantities.
+The same holds for <code class="docutils literal notranslate"><span class="pre">Hz</span></code> and <code class="docutils literal notranslate"><span class="pre">Bq</span></code>, and for <code class="docutils literal notranslate"><span class="pre">Gy</span></code> and <code class="docutils literal notranslate"><span class="pre">Sv</span></code>:
+<code class="docutils literal notranslate"><span class="pre">1[kHz]</span> <span class="pre">+</span> <span class="pre">1[kBq]</span></code> and <code class="docutils literal notranslate"><span class="pre">1[mGy]</span> <span class="pre">-</span> <span class="pre">1[mSv]</span></code> are errors, while <code class="docutils literal notranslate"><span class="pre">1[Hz]</span> <span class="pre">+</span>
+<span class="pre">1[kHz]</span></code> is <code class="docutils literal notranslate"><span class="pre">1.001</span> <span class="pre">kHz</span></code>. Use an explicit conversion, such as <code class="docutils literal notranslate"><span class="pre">1[var]</span> <span class="pre">-&gt;</span>
+<span class="pre">[W]</span></code> or <code class="docutils literal notranslate"><span class="pre">1[kVA]</span> <span class="pre">-&gt;</span> <span class="pre">[kvar]</span></code>, to change from one to another.</p></li>
+<li><p>Automatic SI prefixes apply as for other units: <code class="docutils literal notranslate"><span class="pre">2500[mAh]</span></code> shows as
+<code class="docutils literal notranslate"><span class="pre">2.5</span> <span class="pre">Ah</span></code>, <code class="docutils literal notranslate"><span class="pre">1500[Wh]</span></code> as <code class="docutils literal notranslate"><span class="pre">1.5</span> <span class="pre">kWh</span></code> and <code class="docutils literal notranslate"><span class="pre">1000[VA]</span></code> as <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">kVA</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">kWh</span></code> is the one exception: it is a unit of its own and never takes
+another prefix automatically, so <code class="docutils literal notranslate"><span class="pre">6000[kWh]</span></code> and <code class="docutils literal notranslate"><span class="pre">2000[kW]</span> <span class="pre">*</span> <span class="pre">3[h]</span></code>
+show as <code class="docutils literal notranslate"><span class="pre">6000</span> <span class="pre">kWh</span></code>, and <code class="docutils literal notranslate"><span class="pre">0.5[kWh]</span></code> stays <code class="docutils literal notranslate"><span class="pre">0.5</span> <span class="pre">kWh</span></code>. This holds in
+every result unit mode and in saved sessions. Use a conversion such as
+<code class="docutils literal notranslate"><span class="pre">6000[kWh]</span> <span class="pre">-&gt;</span> <span class="pre">[MWh]</span></code> to show another prefix.</p></li>
+<li><p>A user unit saved in an older session with one of these names, such as
+<code class="docutils literal notranslate"><span class="pre">VA</span></code>, keeps its own definition and wins over the built-in unit in that
+session. A result converted to it, as <code class="docutils literal notranslate"><span class="pre">1[kW]</span> <span class="pre">-&gt;</span> <span class="pre">VA</span></code>, is never taken for
+the built-in unit, even when the user unit has exactly the same scale; a
+prefixed name such as <code class="docutils literal notranslate"><span class="pre">kVA</span></code> still means the built-in unit.</p></li>
+</ul>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.2.</span></p>
+</div>
+</section>
 <section id="unit-notation">
 <h2>Unit Notation</h2>
-<p>In <span class="menuselection">Settings… ‣ Results ‣ Format</span>, the
+<p>In <span class="menuselection">Settings… ‣ Results ‣ Units</span>, the
 <code class="docutils literal notranslate"><span class="pre">Unit</span> <span class="pre">Notation</span></code> setting has two display styles:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">Exponential</span> <span class="pre">(m·s⁻¹)</span></code> (default): keeps products with signed exponents,
@@ -124,6 +178,98 @@ such as <code class="docutils literal notranslate"><span class="pre">kg⋅m²⋅
 is at least one positive exponent, such as <code class="docutils literal notranslate"><span class="pre">kg⋅m²</span> <span class="pre">/</span> <span class="pre">s³</span></code>.</p></li>
 </ul>
 <p>This is a display preference only; numeric values and dimensions are unchanged.</p>
+</section>
+<section id="result-units">
+<span id="id2"></span><h2>Result Units</h2>
+<p>In <span class="menuselection">Settings… ‣ Results ‣ Units</span>, the
+<code class="docutils literal notranslate"><span class="pre">Result</span> <span class="pre">units</span></code> setting chooses the unit that results show:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">SI</span></code>: the unit used for calculations, as in earlier versions. For example,
+<code class="docutils literal notranslate"><span class="pre">23324[km]</span> <span class="pre">/</span> <span class="pre">[h]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">6478.89</span> <span class="pre">m⋅s⁻¹</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">As</span> <span class="pre">typed</span></code>: the units that you typed. <code class="docutils literal notranslate"><span class="pre">23324[km]</span> <span class="pre">/</span> <span class="pre">[h]</span></code> shows as
+<code class="docutils literal notranslate"><span class="pre">23324</span> <span class="pre">km⋅h⁻¹</span></code>, <code class="docutils literal notranslate"><span class="pre">2[km]</span> <span class="pre">*</span> <span class="pre">3[m]</span></code> as <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">km⋅m</span></code> and <code class="docutils literal notranslate"><span class="pre">2[h]</span> <span class="pre">*</span> <span class="pre">3[min]</span></code> as
+<code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">h⋅min</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">As</span> <span class="pre">typed</span> <span class="pre">and</span> <span class="pre">SI</span></code> (default): the units that you typed, with the SI form on the next
+line when it is a different unit. <code class="docutils literal notranslate"><span class="pre">23324[km]</span> <span class="pre">/</span> <span class="pre">[h]</span></code> shows
+<code class="docutils literal notranslate"><span class="pre">23324</span> <span class="pre">km⋅h⁻¹</span></code> and then <code class="docutils literal notranslate"><span class="pre">6478.89</span> <span class="pre">m⋅s⁻¹</span></code>. Units that differ only in
+their prefixes need no second line: <code class="docutils literal notranslate"><span class="pre">2[km]</span> <span class="pre">*</span> <span class="pre">3[m]</span></code> shows only
+<code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">km⋅m</span></code>, not also <code class="docutils literal notranslate"><span class="pre">6000</span> <span class="pre">m²</span></code>. The same holds for registered units:
+<code class="docutils literal notranslate"><span class="pre">1[mi]</span> <span class="pre">/</span> <span class="pre">[h]</span></code> shows only <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">mi⋅h⁻¹</span></code>, as <code class="docutils literal notranslate"><span class="pre">mph</span></code> is the same unit. An
+explicit conversion target never gets a second line.</p></li>
+</ul>
+<p>Copying a result copies the first form. Extra result lines, such as a
+hexadecimal line, use the first form too, with their own notation. Exports
+show the same lines as the history.</p>
+<p>These rules apply to <code class="docutils literal notranslate"><span class="pre">As</span> <span class="pre">typed</span></code> and <code class="docutils literal notranslate"><span class="pre">As</span> <span class="pre">typed</span> <span class="pre">and</span> <span class="pre">SI</span></code>:</p>
+<ul class="simple">
+<li><p>Units of the same kind cancel, whatever their order: <code class="docutils literal notranslate"><span class="pre">60[km]</span> <span class="pre">/</span> <span class="pre">[h]</span> <span class="pre">*</span>
+<span class="pre">30[min]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">30</span> <span class="pre">km</span></code>, and <code class="docutils literal notranslate"><span class="pre">[km]</span> <span class="pre">*</span> <span class="pre">[m]</span> <span class="pre">/</span> <span class="pre">[cm]</span></code> as <code class="docutils literal notranslate"><span class="pre">100</span> <span class="pre">km</span></code>.
+Registered units such as kph, mph, kn, Wh and Ah are split only to cancel:
+<code class="docutils literal notranslate"><span class="pre">36[kph]</span> <span class="pre">*</span> <span class="pre">2[h]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">72</span> <span class="pre">km</span></code>.</p></li>
+<li><p>A unit that you did not type is never chosen: <code class="docutils literal notranslate"><span class="pre">36[km]</span> <span class="pre">/</span> <span class="pre">[h]</span></code> shows as
+<code class="docutils literal notranslate"><span class="pre">36</span> <span class="pre">km⋅h⁻¹</span></code>, never as <code class="docutils literal notranslate"><span class="pre">36</span> <span class="pre">kph</span></code>. Sexagesimal input such as <code class="docutils literal notranslate"><span class="pre">12:34</span></code>
+shows as before in every mode, as its unit was not typed.</p></li>
+<li><p>Hertz cancels with seconds: <code class="docutils literal notranslate"><span class="pre">2[Hz]</span> <span class="pre">*</span> <span class="pre">3[s]</span> <span class="pre">*</span> <span class="pre">[kg]</span></code> shows in <code class="docutils literal notranslate"><span class="pre">kg</span></code>. Units
+with the same dimension but another meaning, such as <code class="docutils literal notranslate"><span class="pre">Hz</span></code> and <code class="docutils literal notranslate"><span class="pre">Bq</span></code>,
+<code class="docutils literal notranslate"><span class="pre">Gy</span></code> and <code class="docutils literal notranslate"><span class="pre">Sv</span></code>, or <code class="docutils literal notranslate"><span class="pre">J</span></code> and <code class="docutils literal notranslate"><span class="pre">N⋅m</span></code>, never cancel each other.</p></li>
+<li><p>Some units win in every mode: an explicit conversion target such as
+<code class="docutils literal notranslate"><span class="pre">-&gt;</span> <span class="pre">[km/h]</span></code>, a kept name such as <code class="docutils literal notranslate"><span class="pre">N⋅m</span></code> or <code class="docutils literal notranslate"><span class="pre">W⋅s</span></code>, an approved
+simplification such as <code class="docutils literal notranslate"><span class="pre">A</span></code> for <code class="docutils literal notranslate"><span class="pre">[V]</span> <span class="pre">/</span> <span class="pre">[ohm]</span></code> or <code class="docutils literal notranslate"><span class="pre">V</span></code> for <code class="docutils literal notranslate"><span class="pre">[kΩ]</span> <span class="pre">*</span>
+<span class="pre">[mA]</span></code>, a unit that a function picks, such as <code class="docutils literal notranslate"><span class="pre">mol/L</span></code>, and temperatures in
+°C or °F and angles.</p></li>
+<li><p>A unit typed only as SI units without a prefix shows as in <code class="docutils literal notranslate"><span class="pre">SI</span></code>, with its
+named units and readable prefixes: <code class="docutils literal notranslate"><span class="pre">0.1[m]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">100</span> <span class="pre">mm</span></code> and
+<code class="docutils literal notranslate"><span class="pre">1[J]</span> <span class="pre">/</span> <span class="pre">1[W]</span></code> as <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">s</span></code>. A result made only of SI units with prefixes
+shows the named SI unit when there is one: <code class="docutils literal notranslate"><span class="pre">6[mJ]</span> <span class="pre">/</span> <span class="pre">2[W]</span></code> shows as
+<code class="docutils literal notranslate"><span class="pre">3</span> <span class="pre">ms</span></code>.</p></li>
+<li><p>Automatic SI prefixes and the notation still apply after this. A single
+typed unit such as <code class="docutils literal notranslate"><span class="pre">km</span></code> can take another prefix when the number is too
+large or small; a unit made of several units keeps its prefixes.</p></li>
+<li><p>A typed unit of more than four units, or with an exponent past 9, shows as
+in <code class="docutils literal notranslate"><span class="pre">SI</span></code>, and so do user units and powers that are not whole, such as
+<code class="docutils literal notranslate"><span class="pre">(1[km])^0.5</span></code>.</p></li>
+</ul>
+<p>The setting changes the display only: <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a>, <a class="reference internal" href="integer.html#sc.round" title="round"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">round()</span></code></a> and later
+calculations are the same in every mode.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.2.</span></p>
+</div>
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.si">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">si</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.2.</span></p>
+</div>
+<p>Show <code class="docutils literal notranslate"><span class="pre">x</span></code> in SI units, whatever the <code class="docutils literal notranslate"><span class="pre">Result</span> <span class="pre">units</span></code> setting, without
+changing the setting. Units that are not SI units, such as <code class="docutils literal notranslate"><span class="pre">mi</span></code>,
+<code class="docutils literal notranslate"><span class="pre">kph</span></code>, <code class="docutils literal notranslate"><span class="pre">h</span></code>, <code class="docutils literal notranslate"><span class="pre">L</span></code>, <code class="docutils literal notranslate"><span class="pre">Btu</span></code>, <code class="docutils literal notranslate"><span class="pre">eV</span></code>, <code class="docutils literal notranslate"><span class="pre">°C</span></code> or <code class="docutils literal notranslate"><span class="pre">°</span></code>, give way to the SI
+unit of the dimension, with named units such as <code class="docutils literal notranslate"><span class="pre">J</span></code> and <code class="docutils literal notranslate"><span class="pre">Pa</span></code>:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">si</span><span class="p">(</span><span class="mi">1</span><span class="nx">[mi]</span><span class="p">)</span>
+<span class="ge">= 1.609344 km</span>
+
+<span class="nf">si</span><span class="p">(</span><span class="mi">36</span><span class="nx">[kph]</span><span class="p">)</span>
+<span class="ge">= 10 m⋅s⁻¹</span>
+
+<span class="nf">si</span><span class="p">(</span><span class="mi">1</span><span class="nx">[Btu]</span><span class="p">)</span>
+<span class="ge">= 1.05505585262 kJ</span></pre></div>
+</div>
+</td></tr></tbody></table><p>Rules:</p>
+<ul class="simple">
+<li><p>SI units stay, also with a prefix or a kept name: <code class="docutils literal notranslate"><span class="pre">si(2[N]</span> <span class="pre">*</span> <span class="pre">3[m])</span></code>
+shows <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">N⋅m</span></code>, never <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">J</span></code>.</p></li>
+<li><p>Readable prefixes follow the <code class="docutils literal notranslate"><span class="pre">Automatically</span> <span class="pre">scale</span> <span class="pre">SI</span> <span class="pre">prefixes</span></code>
+setting. With it off, <code class="docutils literal notranslate"><span class="pre">si(1[mi])</span></code> shows <code class="docutils literal notranslate"><span class="pre">1609.344</span> <span class="pre">m</span></code>.</p></li>
+<li><p>Plain numbers, and units with no SI unit, such as <code class="docutils literal notranslate"><span class="pre">KiB</span></code>, do not
+change.</p></li>
+<li><p>The value stays the same, but <code class="docutils literal notranslate"><span class="pre">si</span></code> works like a conversion to the
+SI unit: <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> gives the value in that unit, so
+<code class="docutils literal notranslate"><span class="pre">numval(si(1[mi]))</span></code> is <code class="docutils literal notranslate"><span class="pre">1609.344</span></code>, and later steps build on it. A
+later conversion such as <code class="docutils literal notranslate"><span class="pre">si(1[mi])</span> <span class="pre">-&gt;</span> <span class="pre">[ft]</span></code> still wins.</p></li>
+<li><p>Notations and the other format functions still apply, as in
+<code class="docutils literal notranslate"><span class="pre">eng(si(1[mi]))</span></code>.</p></li>
+</ul>
+</dd></dl>
+
 </section>
 <section id="authored-units">
 <h2>Authored Units</h2>
@@ -148,20 +294,41 @@ the requested target:</p>
 <p>Time units are handled specially because they also participate in
 sexagesimal/time display. Use an explicit conversion target when you want a
 particular time unit display.</p>
-<p>When adding or subtracting compatible units, SpeedCrunch may choose a more
-readable display unit for the result instead of blindly keeping the first
-operand’s unit. For example, a tiny tonne value added to kilogram and gram
-values can display in kilograms:</p>
+<p>A unit you type is the unit SpeedCrunch uses for later calculations, such as
+<a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> and <a class="reference internal" href="integer.html#sc.round" title="round"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">round()</span></code></a>. <code class="docutils literal notranslate"><span class="pre">0.5[km]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">500</span> <span class="pre">m</span></code>, but its
+numerical value stays <code class="docutils literal notranslate"><span class="pre">0.5</span></code>. A new unit built from two units, such as
+<code class="docutils literal notranslate"><span class="pre">23324[km]</span> <span class="pre">/</span> <span class="pre">[h]</span></code>, uses SI units for calculations; see
+<a class="reference internal" href="#result-units"><span class="std std-ref">Result Units</span></a> for how it is shown.</p>
+<p>A whole power of a typed unit keeps that unit: <code class="docutils literal notranslate"><span class="pre">(2[km])^2</span></code> is <code class="docutils literal notranslate"><span class="pre">4</span> <span class="pre">km²</span></code> and
+<code class="docutils literal notranslate"><span class="pre">sqrt(4[km²])</span></code> is <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">km</span></code>. A whole power of a unit made of several units
+raises each of them, in every result unit mode: <code class="docutils literal notranslate"><span class="pre">(2[N]</span> <span class="pre">*</span> <span class="pre">3[m])^2</span></code> is
+<code class="docutils literal notranslate"><span class="pre">36</span> <span class="pre">N²⋅m²</span></code>, <code class="docutils literal notranslate"><span class="pre">(2[W]</span> <span class="pre">*</span> <span class="pre">3[s])^2</span></code> is <code class="docutils literal notranslate"><span class="pre">36</span> <span class="pre">W²⋅s²</span></code> and
+<code class="docutils literal notranslate"><span class="pre">sqrt((1[W])^2</span> <span class="pre">/</span> <span class="pre">(1[VA])^2)</span></code> is <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">W⋅VA⁻¹</span></code>. Other powers, such as
+<code class="docutils literal notranslate"><span class="pre">(1[km])^0.5</span></code>, use SI units. A typed cubic length such as <code class="docutils literal notranslate"><span class="pre">1000[cm³]</span></code>
+stays in <code class="docutils literal notranslate"><span class="pre">cm³</span></code>; use <code class="docutils literal notranslate"><span class="pre">-&gt;</span> <span class="pre">[mL]</span></code> or <code class="docutils literal notranslate"><span class="pre">-&gt;</span> <span class="pre">[L]</span></code> for litres.</p>
+<p>A computed volume without a unit of its own shows in these units:</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">0.00000001[t]</span> <span class="pre">+</span> <span class="pre">3.2[kg]</span> <span class="pre">+</span> <span class="pre">2342.7[g]</span></code> displays as
-<code class="docutils literal notranslate"><span class="pre">5.54271</span> <span class="pre">kilogram</span></code></p></li>
+<li><p>below <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">µL</span></code>: <code class="docutils literal notranslate"><span class="pre">m³</span></code></p></li>
+<li><p>from <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">µL</span></code> up to but not including <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">m³</span></code>: litres with a prefix, as in
+<code class="docutils literal notranslate"><span class="pre">0.5[m^3]</span></code>, which shows as <code class="docutils literal notranslate"><span class="pre">500</span> <span class="pre">L</span></code></p></li>
+<li><p>from <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">m³</span></code> up to but not including <code class="docutils literal notranslate"><span class="pre">1000</span> <span class="pre">m³</span></code>: <code class="docutils literal notranslate"><span class="pre">m³</span></code> (never <code class="docutils literal notranslate"><span class="pre">kL</span></code>)</p></li>
+<li><p>from <code class="docutils literal notranslate"><span class="pre">1000</span> <span class="pre">m³</span></code> up to but not including <code class="docutils literal notranslate"><span class="pre">10⁶</span> <span class="pre">m³</span></code>: <code class="docutils literal notranslate"><span class="pre">ML</span></code></p></li>
+<li><p>from <code class="docutils literal notranslate"><span class="pre">10⁶</span> <span class="pre">m³</span></code>: <code class="docutils literal notranslate"><span class="pre">m³</span></code></p></li>
 </ul>
-<p>Larger mass results can still remain in tonnes when that is the more readable
-display. Explicit conversion remains the way to force a target unit.</p>
-<p>Time sums use the same readability principle for explicit time units. Results
-of at least one hour display in hours; results below one hour but at least one
-minute display in minutes; smaller results display in seconds. Sexagesimal
-expressions keep their dedicated sexagesimal display behavior.</p>
+<p>When adding or subtracting compatible units, the result keeps the coarsest
+unit of the operands, whatever the size of the result. An operand without a
+unit counts as its SI unit. This keeps later calculations independent of the
+result’s size:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">0.001[km]</span> <span class="pre">+</span> <span class="pre">300[m]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">301</span> <span class="pre">m</span></code>, but its numerical value is
+<code class="docutils literal notranslate"><span class="pre">0.301</span></code> and <code class="docutils literal notranslate"><span class="pre">round(0.001[km]</span> <span class="pre">+</span> <span class="pre">300[m])</span></code> is <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">km</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0.00000001[t]</span> <span class="pre">+</span> <span class="pre">3.2[kg]</span> <span class="pre">+</span> <span class="pre">2342.7[g]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">0.00554271</span> <span class="pre">t</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">30[min]</span> <span class="pre">+</span> <span class="pre">45[min]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">75</span> <span class="pre">min</span></code>, and <code class="docutils literal notranslate"><span class="pre">0.5[h]</span> <span class="pre">+</span> <span class="pre">20[min]</span></code> as
+<code class="docutils literal notranslate"><span class="pre">0.8333…</span> <span class="pre">h</span></code></p></li>
+</ul>
+<p>Use an explicit conversion, such as <code class="docutils literal notranslate"><span class="pre">-&gt;</span> <span class="pre">[kg]</span></code> or <code class="docutils literal notranslate"><span class="pre">-&gt;</span> <span class="pre">[min]</span></code>, to work in
+another unit. Sexagesimal expressions keep their dedicated sexagesimal display
+behavior. Temperatures, angles and information units keep their own rules.</p>
 <p>For units that support SI prefixes, SpeedCrunch also uses a best-fit
 engineering prefix when the unprefixed unit would make the displayed number
 unnecessarily large or small. The chosen prefix aims to keep the numeric part
@@ -182,16 +349,51 @@ in a readable range, typically from <code class="docutils literal notranslate"><
 <li><p><code class="docutils literal notranslate"><span class="pre">0.1[Pa]</span></code> displays as <code class="docutils literal notranslate"><span class="pre">100</span> <span class="pre">mPa</span></code></p></li>
 </ul>
 <p>This prefix selection is not limited to time units. It applies to supported
-SI-prefixable units across dimensions, while still respecting special display
-rules such as hours/minutes/seconds for ordinary time sums and explicit
+SI-prefixable units across dimensions, while still respecting explicit
 conversion targets requested with <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">in</span></code>. The small SI prefixes
 <code class="docutils literal notranslate"><span class="pre">d</span></code>, <code class="docutils literal notranslate"><span class="pre">c</span></code>, <code class="docutils literal notranslate"><span class="pre">da</span></code> and <code class="docutils literal notranslate"><span class="pre">h</span></code> are accepted for input where supported, but
-SpeedCrunch does not choose them automatically for result display.</p>
-<p>In scientific notation mode, SpeedCrunch keeps the power of ten in the numeric
-part and displays a single SI-prefixable unit with its unprefixed base symbol:</p>
+SpeedCrunch does not choose them automatically for result display. When you
+type one of them, it is never replaced: <code class="docutils literal notranslate"><span class="pre">250[cm]</span></code> stays <code class="docutils literal notranslate"><span class="pre">250</span> <span class="pre">cm</span></code> and
+<code class="docutils literal notranslate"><span class="pre">1013.25[hPa]</span></code> stays <code class="docutils literal notranslate"><span class="pre">1013.25</span> <span class="pre">hPa</span></code>. Other typed prefixes stay while the
+value is in range and give way otherwise, as in <code class="docutils literal notranslate"><span class="pre">2000[mA]</span></code>, which shows as
+<code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">A</span></code>.</p>
+<p>The chosen prefix is for display only. A product with a plain number keeps
+its unit for later calculations, so <code class="docutils literal notranslate"><span class="pre">2000[W]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">kW</span></code> while
+<a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> and <a class="reference internal" href="integer.html#sc.round" title="round"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">round()</span></code></a> still work in watts. A unit requested with
+<code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">in</span></code> is shown as written, also after multiplying by a number.</p>
+<p><code class="docutils literal notranslate"><span class="pre">1[mol]</span> <span class="pre">/</span> <span class="pre">1[s]</span></code> stays in moles per second; SpeedCrunch does not pick the
+katal for it. A typed <code class="docutils literal notranslate"><span class="pre">kat</span></code>, <code class="docutils literal notranslate"><span class="pre">Gy</span></code> or <code class="docutils literal notranslate"><span class="pre">Sv</span></code> keeps its name.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">Automatically</span> <span class="pre">scale</span> <span class="pre">SI</span> <span class="pre">prefixes</span></code> setting in
+<span class="menuselection">Settings… ‣ Results ‣ Units</span> turns this prefix
+selection on or off. It is on by default. It changes only the display. With it off,
+a typed unit shows as typed and other results use the SI unit without a
+prefix. More rules:</p>
+<ul class="simple">
+<li><p>Mass never goes above <code class="docutils literal notranslate"><span class="pre">kg</span></code> automatically: <code class="docutils literal notranslate"><span class="pre">2000[kg]</span></code> stays
+<code class="docutils literal notranslate"><span class="pre">2000</span> <span class="pre">kg</span></code>. A typed larger prefix is still valid and stays while its value
+is in range: <code class="docutils literal notranslate"><span class="pre">2[Mg]</span></code> stays <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">Mg</span></code>, but <code class="docutils literal notranslate"><span class="pre">2000[Mg]</span></code> shows as
+<code class="docutils literal notranslate"><span class="pre">2000000</span> <span class="pre">kg</span></code>. Powers of mass, such as <code class="docutils literal notranslate"><span class="pre">kg²</span></code>, keep their unit. The same
+holds for other limits: SpeedCrunch never picks <code class="docutils literal notranslate"><span class="pre">ks</span></code>, or a litre prefix
+below <code class="docutils literal notranslate"><span class="pre">µL</span></code> or above <code class="docutils literal notranslate"><span class="pre">ML</span></code>, on its own, but a typed <code class="docutils literal notranslate"><span class="pre">2[ks]</span></code> stays.</p></li>
+<li><p>Areas also use <code class="docutils literal notranslate"><span class="pre">c</span></code> and <code class="docutils literal notranslate"><span class="pre">d</span></code>, and their prefixes scale by the power:
+<code class="docutils literal notranslate"><span class="pre">0.002[m^2]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">20</span> <span class="pre">cm²</span></code> and <code class="docutils literal notranslate"><span class="pre">5000000[m^2]</span></code> as <code class="docutils literal notranslate"><span class="pre">5</span> <span class="pre">km²</span></code>.
+Volumes keep the ranges listed above.</p></li>
+<li><p>A value that rounds up on screen moves to the next prefix. At three
+decimal places, <code class="docutils literal notranslate"><span class="pre">999.9996[mA]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">1.000</span> <span class="pre">A</span></code>, not
+<code class="docutils literal notranslate"><span class="pre">1000.000</span> <span class="pre">mA</span></code>.</p></li>
+<li><p>Past the largest or below the smallest prefix, the unit has no prefix.</p></li>
+<li><p>Complex values use their magnitude, with one prefix for both parts. At a
+prefix boundary, the size of the parts as shown on screen decides.</p></li>
+<li><p>Hexadecimal, octal, binary, sexagesimal and rational results never pick a
+prefix. A typed prefix stays. Extra result lines share the unit, and each
+picks its prefix by these rules for its own format.</p></li>
+</ul>
+<p>Prefix selection comes before the notation. In scientific notation mode, the
+number then gets its power of ten:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">0.0000000001234234235234[m]</span></code> displays as
-<code class="docutils literal notranslate"><span class="pre">1.234234235234</span> <span class="pre">×</span> <span class="pre">10⁻¹⁰</span> <span class="pre">m</span></code>, not <code class="docutils literal notranslate"><span class="pre">1.234234235234</span> <span class="pre">×</span> <span class="pre">10²</span> <span class="pre">pm</span></code></p></li>
+<code class="docutils literal notranslate"><span class="pre">1.234234235234</span> <span class="pre">×</span> <span class="pre">10²</span> <span class="pre">pm</span></code>; with automatic prefix scaling off, it displays
+as <code class="docutils literal notranslate"><span class="pre">1.234234235234</span> <span class="pre">×</span> <span class="pre">10⁻¹⁰</span> <span class="pre">m</span></code></p></li>
 </ul>
 <p>Scientific notation displayed with a multiplication sign and superscript
 exponent can be reused in unit expressions. For example,
@@ -233,6 +435,8 @@ possible, unless a clear canonical derived target is recognized.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">V*s</span> <span class="pre">-&gt;</span> <span class="pre">Wb</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">T*m^2</span> <span class="pre">-&gt;</span> <span class="pre">Wb</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Pa*m^2</span> <span class="pre">-&gt;</span> <span class="pre">N</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Pa*m^3</span> <span class="pre">-&gt;</span> <span class="pre">J</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">C*V</span> <span class="pre">-&gt;</span> <span class="pre">J</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">J/s</span> <span class="pre">-&gt;</span> <span class="pre">W</span></code></p></li>
 </ul>
 <p>Quotients that reduce to a duration use a time unit. For example,
@@ -241,7 +445,10 @@ possible, unless a clear canonical derived target is recognized.</p>
 the prefixes and conversion factors from both operands. For example,
 <code class="docutils literal notranslate"><span class="pre">150[MJ]</span> <span class="pre">/</span> <span class="pre">1[s]</span></code> gives <code class="docutils literal notranslate"><span class="pre">150000000</span> <span class="pre">W</span></code>, and <code class="docutils literal notranslate"><span class="pre">2[kV]</span> <span class="pre">*</span> <span class="pre">3[A]</span></code> gives <code class="docutils literal notranslate"><span class="pre">6000</span> <span class="pre">W</span></code>.
 The same rule applies to preserved SI forms such as <code class="docutils literal notranslate"><span class="pre">N⋅m</span></code> and <code class="docutils literal notranslate"><span class="pre">W⋅s</span></code>:
-<code class="docutils literal notranslate"><span class="pre">2[kW]</span> <span class="pre">*</span> <span class="pre">3[ms]</span></code> gives <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">W⋅s</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">2[kW]</span> <span class="pre">*</span> <span class="pre">3[ms]</span></code> gives <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">W⋅s</span></code>. These rules do not depend on the prefixes
+of the units: <code class="docutils literal notranslate"><span class="pre">2[kW]</span> <span class="pre">*</span> <span class="pre">3[s]</span></code> gives <code class="docutils literal notranslate"><span class="pre">6000</span> <span class="pre">W⋅s</span></code>, which takes no automatic
+prefix, and <code class="docutils literal notranslate"><span class="pre">2[kPa]</span> <span class="pre">*</span> <span class="pre">3[cm^3]</span></code> gives <code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">mJ</span></code>, as <code class="docutils literal notranslate"><span class="pre">2[MPa]</span> <span class="pre">*</span> <span class="pre">3[L]</span></code> gives
+<code class="docutils literal notranslate"><span class="pre">6</span> <span class="pre">kJ</span></code>.</p>
 <p>Unit symbols keep their case when shortened. For example, <code class="docutils literal notranslate"><span class="pre">kT</span></code> (kilotesla)
 stays distinct from <code class="docutils literal notranslate"><span class="pre">kt</span></code> (knot), and <code class="docutils literal notranslate"><span class="pre">fT</span></code> (femtotesla) from <code class="docutils literal notranslate"><span class="pre">ft</span></code> (foot).</p>
 <p>Examples that preserve composite intent:</p>
@@ -268,6 +475,12 @@ whether a quantity is a frequency (<code class="docutils literal notranslate"><s
 Likewise, <code class="docutils literal notranslate"><span class="pre">1[W]</span> <span class="pre">*</span> <span class="pre">1[s]</span></code> stays <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">W⋅s</span></code> to retain the power-over-time form.
 Use <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">(10[ms])</span> <span class="pre">-&gt;</span> <span class="pre">[Hz]</span></code> or <code class="docutils literal notranslate"><span class="pre">1[W]</span> <span class="pre">*</span> <span class="pre">1[s]</span> <span class="pre">-&gt;</span> <span class="pre">[J]</span></code> to request those
 specific units.</p>
+<p>Units of two kinds with the same dimension keep both units when they meet,
+even when the result has no dimension: <code class="docutils literal notranslate"><span class="pre">[Hz]</span> <span class="pre">/</span> <span class="pre">[Bq]</span></code> gives <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">Hz⋅Bq⁻¹</span></code>
+and <code class="docutils literal notranslate"><span class="pre">[Gy]</span> <span class="pre">/</span> <span class="pre">[Sv]</span></code> gives <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">Gy⋅Sv⁻¹</span></code>. The same unit still cancels, with
+any prefix: <code class="docutils literal notranslate"><span class="pre">[kHz]</span> <span class="pre">/</span> <span class="pre">[Hz]</span></code> gives <code class="docutils literal notranslate"><span class="pre">1000</span></code>. Such a result keeps its unit in
+later calculations, powers and saved sessions, and its value is the same
+plain number: <a class="reference internal" href="basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a> of <code class="docutils literal notranslate"><span class="pre">2[Hz]</span> <span class="pre">/</span> <span class="pre">[Bq]</span></code> is <code class="docutils literal notranslate"><span class="pre">2</span></code>.</p>
 <p>Angular rates expressed per second also include the input time unit’s
 conversion factor. For example, <code class="docutils literal notranslate"><span class="pre">120[rad]</span> <span class="pre">/</span> <span class="pre">2[min]</span></code> gives <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">rad⋅s⁻¹</span></code>.</p>
 <p>Dividing energy by area or volume keeps the <code class="docutils literal notranslate"><span class="pre">J/m²</span></code> or <code class="docutils literal notranslate"><span class="pre">J/m³</span></code> form.
@@ -522,19 +735,23 @@ Rational mode can show these results as fractions.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">A</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">coulomb</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ampere_hour</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Ah</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">coulomb</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">C</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ohm</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ohm</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">Ω</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">siemens</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">siemens</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">S</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">volt</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">volt</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">V</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
@@ -587,6 +804,10 @@ Rational mode can show these results as fractions.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">quad</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">watt_hour</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Wh</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
+</tr>
 </tbody>
 </table>
 </section>
@@ -632,7 +853,7 @@ Rational mode can show these results as fractions.</p>
 </tbody>
 </table>
 </section>
-<section id="id2">
+<section id="id3">
 <h4>Fuel economy and consumption</h4>
 <table class="docutils align-default">
 <thead>
@@ -1029,6 +1250,14 @@ Rational mode can show these results as fractions.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">horsepower</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">hp</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">volt_ampere</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">VA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">volt_ampere_reactive</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">var</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">—</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">watt</span></code></p></td>

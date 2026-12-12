@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+
+<html lang="en-US" data-content_root="../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta content="Draw functions, equations, inequalities, parametric and polar curves in SpeedCrunch, trace curves, and set axes, grids and logarithmic scales." name="description" />
+<title>Plots</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
+  </head><body>
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">User Guide</a>
+      </td>
+      <td width="40%" align="right"><a href="interface.html" title="User Interface">&#8249; Previous</a>&#160;&#160;&#160;<a href="session_json_schema.html" title="Session JSON Schema">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
+  </table>
+
+    <div class="document">
+      <div class="documentwrapper">
+          <div class="body" role="main">
+            
+  <section id="plots">
+<span id="id1"></span><h1>Plots</h1>
+<p>Choose <span class="menuselection">View ‣ Plots</span> and enter an expression in <code class="docutils literal notranslate"><span class="pre">x</span></code>, an
+equation or inequality in <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code>, a parametric curve in <code class="docutils literal notranslate"><span class="pre">t</span></code>, or a
+polar curve in <code class="docutils literal notranslate"><span class="pre">θ</span></code> in the field. For example, enter <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>, then use
+<span class="guilabel">Add Expression</span> to add <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">1</span></code>, <code class="docutils literal notranslate"><span class="pre">(cos(t);</span> <span class="pre">sin(t))</span></code>
+and <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">cos(θ)</span></code> to the same chart. Plots recognizes the kind of each expression from what you
+type, so all kinds share one chart, its axes and its controls. Each row has a
+color dot that matches its curve. Click the dot to choose <span class="guilabel">Color…</span>
+for the curve, set the <span class="guilabel">Fill Opacity</span> of its regions, 30% at first,
+or set its <span class="guilabel">Line Thickness</span>, 2 px at first. For a parametric or
+polar curve, the menu has <span class="guilabel">Show Direction Arrows</span>,
+<span class="guilabel">Show Start Point</span> and <span class="guilabel">Show End Point</span> instead of
+<span class="guilabel">Fill Opacity</span>, all off at first (see <a class="reference internal" href="#plot-parametric-curves"><span class="std std-ref">Parametric Curves</span></a>
+and <a class="reference internal" href="#plot-polar-curves"><span class="std std-ref">Polar Curves</span></a>). <span class="guilabel">Reset to Defaults</span> brings
+back the default appearance.
+At 0%, a region shows only its boundary. Clear the checkbox to hide a curve, or use the cross at the end of
+the row to remove the expression. Focusing a field highlights its curve
+when several curves are visible.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">x</span></code> for the horizontal coordinate. An expression without <code class="docutils literal notranslate"><span class="pre">=</span></code>, such
+as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>, draws the curve <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">sin(x)</span></code>. Writing <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">sin(x)</span></code> gives
+the same curve. Plots use the angle unit from the session used to evaluate
+the plot. Moving focus to another session pane by itself keeps the current
+curves in view. Call functions with an argument, such as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>.
+Plots can use global user variables and units from
+<span class="menuselection">Settings… ‣ User Definitions</span>. Variables, functions, and
+units defined only in a session, and <code class="docutils literal notranslate"><span class="pre">ans</span></code>, are not available in Plots,
+because the plot expressions are shared by all sessions. Add a value to the
+global user definitions to plot it.</p>
+<p>An equation with one <code class="docutils literal notranslate"><span class="pre">=</span></code> draws all the points where both sides are equal,
+also where neither <code class="docutils literal notranslate"><span class="pre">x</span></code> nor <code class="docutils literal notranslate"><span class="pre">y</span></code> is alone on one side. Examples:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">1</span></code> and <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">/</span> <span class="pre">9</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">/</span> <span class="pre">4</span> <span class="pre">=</span> <span class="pre">1</span></code> draw closed curves.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">1</span></code> and <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">*</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">1</span></code> draw curves in two parts.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">3</span></code> draws a vertical line.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sin(x)</span> <span class="pre">+</span> <span class="pre">sin(y)</span> <span class="pre">=</span> <span class="pre">0</span></code> draws lines that cross each other.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">0</span></code> draws a single point, and <code class="docutils literal notranslate"><span class="pre">(y</span> <span class="pre">-</span> <span class="pre">x)^2</span> <span class="pre">=</span> <span class="pre">0</span></code> draws a line,
+even though the two sides never change order there.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">=</span> <span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> fill the whole chart with a light shade of the
+curve color, without lines, because every point solves them, while
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code> has no solution.</p></li>
+<li><p>An equation that holds on a whole area fills it and draws its edges as an
+inequality does: solid where the points on the edge solve the equation,
+and dashed where they do not. <code class="docutils literal notranslate"><span class="pre">floor(x)</span> <span class="pre">=</span> <span class="pre">0</span></code> fills the strip from
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> to <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code>, with a solid edge at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code>, where <code class="docutils literal notranslate"><span class="pre">floor(x)</span></code>
+is 0, and a dashed edge at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code>, where it is 1. <code class="docutils literal notranslate"><span class="pre">x/x</span> <span class="pre">=</span> <span class="pre">1</span></code> fills the
+whole chart except the dashed line <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code>, where <code class="docutils literal notranslate"><span class="pre">x/x</span></code> has no value.
+<code class="docutils literal notranslate"><span class="pre">ln(4</span> <span class="pre">-</span> <span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">y^2)</span> <span class="pre">=</span> <span class="pre">ln(4</span> <span class="pre">-</span> <span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">y^2)</span></code> fills the same disk as
+<code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span></code>, with a dashed circle, because <code class="docutils literal notranslate"><span class="pre">ln(0)</span></code> has no value,
+and <code class="docutils literal notranslate"><span class="pre">sqrt(x)</span> <span class="pre">=</span> <span class="pre">sqrt(x)</span></code> fills the same region as <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;=</span> <span class="pre">0</span></code>, with a solid
+edge, because <code class="docutils literal notranslate"><span class="pre">sqrt(0)</span></code> is 0.</p></li>
+</ul>
+<p>An inequality with one of <code class="docutils literal notranslate"><span class="pre">&lt;</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code>, <code class="docutils literal notranslate"><span class="pre">&gt;</span></code>, or <code class="docutils literal notranslate"><span class="pre">&gt;=</span></code> fills the region
+where it holds. <code class="docutils literal notranslate"><span class="pre">≤</span></code> and <code class="docutils literal notranslate"><span class="pre">≥</span></code> work as well. The boundary is dashed where
+it is not part of the region, as for <code class="docutils literal notranslate"><span class="pre">&lt;</span></code> and <code class="docutils literal notranslate"><span class="pre">&gt;</span></code>, and solid where it
+is, as for <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code> and <code class="docutils literal notranslate"><span class="pre">&gt;=</span></code>. Examples:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span></code> fills the inside of a circle, with a dashed boundary.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">&gt;=</span> <span class="pre">sin(x)</span></code> fills everything above the sine curve, with a solid
+boundary.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">*</span> <span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">1</span></code> fills two regions, one for each part of the hyperbola.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">sqrt(x)</span></code> fills only where <code class="docutils literal notranslate"><span class="pre">x</span></code> is not negative, because
+<code class="docutils literal notranslate"><span class="pre">sqrt(x)</span></code> has no value there. A region never covers points where one of
+the sides has no value. Each side needs a real value on its own, so
+<code class="docutils literal notranslate"><span class="pre">sqrt(x)</span> <span class="pre">&lt;=</span> <span class="pre">sqrt(x)</span></code> fills only where <code class="docutils literal notranslate"><span class="pre">x</span></code> is not negative too, also
+with complex numbers, where the two sides would cancel.</p></li>
+<li><p>Where a region ends because the values end, that edge is part of its
+boundary. It is solid where the points on it are part of the region, as
+at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> below the origin for <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">sqrt(x)</span></code>, because <code class="docutils literal notranslate"><span class="pre">sqrt(0)</span></code> has
+a value, and dashed where they are not, as at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> for
+<code class="docutils literal notranslate"><span class="pre">ln(x)</span> <span class="pre">&lt;=</span> <span class="pre">ln(x)</span></code>, because <code class="docutils literal notranslate"><span class="pre">ln(0)</span></code> has none. Between the samples of the
+chart, as on the circle of <code class="docutils literal notranslate"><span class="pre">ln(4</span> <span class="pre">-</span> <span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">y^2)</span> <span class="pre">&lt;=</span> <span class="pre">ln(4</span> <span class="pre">-</span> <span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">y^2)</span></code>, an
+edge is dashed where the sides seem to grow without bound toward it, as
+<code class="docutils literal notranslate"><span class="pre">ln</span></code> does. Where they settle at a value instead, the edge itself could
+still have no value, so it shows no line. A line without values inside a region,
+as <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> for <code class="docutils literal notranslate"><span class="pre">x/x</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>, is left out of it and shows dashed.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> fills the whole chart except the origin, which shows as
+an open circle. <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code> shows only the origin, as a dot.</p></li>
+<li><p>A line where both sides are equal is a boundary only where the solutions
+change there. <code class="docutils literal notranslate"><span class="pre">-(y</span> <span class="pre">-</span> <span class="pre">x)^2</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">(y</span> <span class="pre">-</span> <span class="pre">x)^2</span> <span class="pre">&gt;=</span> <span class="pre">0</span></code> fill the whole
+chart without a line, <code class="docutils literal notranslate"><span class="pre">(y</span> <span class="pre">-</span> <span class="pre">x)^2</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> fills it with the dashed line
+<code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">x</span></code> left out, and <code class="docutils literal notranslate"><span class="pre">(y</span> <span class="pre">-</span> <span class="pre">x)^2</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code> draws only that line, solid.</p></li>
+</ul>
+<p>Inequalities can form a chain of any length, such as <code class="docutils literal notranslate"><span class="pre">-1</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span></code> or
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">+</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">5</span></code>. A chain fills the region where each operand
+compares with the next one as the sign between them says, so
+<code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">&lt;</span> <span class="pre">b</span> <span class="pre">&lt;=</span> <span class="pre">c</span> <span class="pre">&gt;</span> <span class="pre">d</span></code> means <code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">&lt;</span> <span class="pre">b</span></code> and <code class="docutils literal notranslate"><span class="pre">b</span> <span class="pre">&lt;=</span> <span class="pre">c</span></code> and <code class="docutils literal notranslate"><span class="pre">c</span> <span class="pre">&gt;</span> <span class="pre">d</span></code>. A chain can
+mix <code class="docutils literal notranslate"><span class="pre">&lt;</span></code> with <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code> with <code class="docutils literal notranslate"><span class="pre">≤</span></code>, and signs that point either way.
+Only the parts of the boundaries that bound the region show. Each part is
+dashed where the region leaves it out and solid where the region includes
+it. Where a strict and an inclusive comparison share a boundary, the
+boundary is dashed, and the points on it are left out. Examples:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">-1</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">1</span></code> fills a vertical strip, with a dashed left side and a
+solid right side.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">≤</span> <span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span></code> fills a ring with a solid inner circle and a dashed
+outer circle.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">2</span></code> fills a triangle.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">-1</span></code> fills the same region as <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>, without a line at
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">-1</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">-1</span> <span class="pre">&lt;</span> <span class="pre">1/x</span> <span class="pre">&lt;</span> <span class="pre">1</span></code> fills two regions, left of <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">-1</span></code> and right of
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code>, without a line at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">1</span></code> draws the line <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code>, and <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">y</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code>
+draws only the origin. <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">1</span></code> and <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span></code> have no solution.</p></li>
+<li><p>A comparison that never changes holds everywhere or nowhere. So
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span> <span class="pre">&lt;</span> <span class="pre">2</span></code> fills the same strip as <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span> <span class="pre">&gt;</span> <span class="pre">2</span></code> has no solution. <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">x</span></code> always holds and <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">x</span></code>
+never does, so <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span></code> fills that strip too, and
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span></code> has no solution.</p></li>
+</ul>
+<p>A comparison counts as one that never changes only when neither side uses
+<code class="docutils literal notranslate"><span class="pre">x</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code>, or when both sides are written the same way, as in
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">x</span></code>. Values that are only the same at the points the chart samples do
+not count. A comparison that is zero everywhere in another way, as in
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">x</span> <span class="pre">-</span> <span class="pre">1</span> <span class="pre">&lt;</span> <span class="pre">1</span></code>, is sampled like any other: the region is still
+right away from its edges, but those edges may not show, and the fill may
+stop a few pixels short of them.</p>
+<p>A chain that holds only at single points shows such a point where it lies
+on a sample of the chart, as the origin does for <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">y</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code>.
+A point between the samples can go unnoticed when the chain pins <code class="docutils literal notranslate"><span class="pre">x</span></code> and
+<code class="docutils literal notranslate"><span class="pre">y</span></code> with separate comparisons, as <code class="docutils literal notranslate"><span class="pre">0.3</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">0.3</span> <span class="pre">&lt;=</span> <span class="pre">y</span> <span class="pre">&lt;=</span> <span class="pre">0.3</span></code> does,
+because the chart cannot follow the sharp corner there along both axes at
+once. Lines between the samples, such as for <code class="docutils literal notranslate"><span class="pre">1.3</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">1.3</span></code>, show.</p>
+<p>A comparison has a value only where both of its sides have a real value. An
+infinite value is not one, while a value too large for the chart keeps its
+sign. A chain holds only where all of its comparisons hold, so a point is
+part of its region only where every operand has a real value. <code class="docutils literal notranslate"><span class="pre">=</span></code> does not form chains, so <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">1</span></code> and <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code> show
+an error, and so does a sign without an expression on each side.</p>
+<p>Equations, inequalities and chains can be joined with <code class="docutils literal notranslate"><span class="pre">and</span></code>, <code class="docutils literal notranslate"><span class="pre">or</span></code> and
+<code class="docutils literal notranslate"><span class="pre">xor</span></code>, and turned around with <code class="docutils literal notranslate"><span class="pre">not</span></code>. <code class="docutils literal notranslate"><span class="pre">∧</span></code>, <code class="docutils literal notranslate"><span class="pre">∨</span></code>, <code class="docutils literal notranslate"><span class="pre">⊻</span></code> and <code class="docutils literal notranslate"><span class="pre">¬</span></code> work as
+well. <code class="docutils literal notranslate"><span class="pre">not</span></code> binds tightest, then <code class="docutils literal notranslate"><span class="pre">and</span></code>, then <code class="docutils literal notranslate"><span class="pre">xor</span></code>, then <code class="docutils literal notranslate"><span class="pre">or</span></code>, and
+every sign such as <code class="docutils literal notranslate"><span class="pre">&lt;</span></code> binds tighter than all of them. So
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">or</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">-1</span></code> means <code class="docutils literal notranslate"><span class="pre">(x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">0)</span> <span class="pre">or</span> <span class="pre">(x</span> <span class="pre">&lt;</span> <span class="pre">-1)</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> means <code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">(x</span> <span class="pre">&gt;</span> <span class="pre">0)</span></code>. Use parentheses, nested as deep as you
+like, to choose another order. The plot fills the region where the whole
+expression holds, and draws only the boundaries of that region: dashed where
+the region leaves them out and solid where it keeps them. Examples:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">0)</span> <span class="pre">or</span> <span class="pre">(x</span> <span class="pre">&lt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">0)</span></code> fills two opposite quadrants.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">9</span> <span class="pre">and</span> <span class="pre">not</span> <span class="pre">(-1</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span> <span class="pre">and</span> <span class="pre">-1</span> <span class="pre">&lt;</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">1)</span></code> fills a disk with a
+square hole. The edge of the hole is solid, because <code class="docutils literal notranslate"><span class="pre">not</span></code> keeps it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">((x</span> <span class="pre">-</span> <span class="pre">2)^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span> <span class="pre">or</span> <span class="pre">(x</span> <span class="pre">+</span> <span class="pre">2)^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4)</span> <span class="pre">and</span> <span class="pre">-1</span> <span class="pre">&lt;</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">1</span></code> fills the
+parts of two disks inside a strip.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">or</span> <span class="pre">(x</span> <span class="pre">&gt;</span> <span class="pre">1</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">1)</span></code> fills <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> only, without lines at
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">1</span></code>, because they lie inside the region.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span> <span class="pre">or</span> <span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">1</span></code> fills the whole chart except the dashed line <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code>,
+while <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">1</span> <span class="pre">or</span> <span class="pre">x</span> <span class="pre">&gt;=</span> <span class="pre">1</span></code> fills all of it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">(not</span> <span class="pre">(x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4))</span></code> fills the same disk as <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span></code>.</p></li>
+</ul>
+<p>An equation in such an expression draws the parts of its curve that count:
+solid where the expression holds on the curve but not next to it, and dashed
+where it holds next to the curve but not on it. Examples:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">4</span> <span class="pre">and</span> <span class="pre">((x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">0)</span> <span class="pre">or</span> <span class="pre">(x</span> <span class="pre">&lt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">0))</span></code> draws two
+arcs of the circle.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span> <span class="pre">and</span> <span class="pre">not</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">0</span></code> fills a disk with a dashed line left out
+along <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">0</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">4</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">x</span></code> shows only the two points where the circle and
+the line cross, as dots, and <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">4</span> <span class="pre">and</span> <span class="pre">not</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">x</span></code> shows the
+circle with an open circle at each of those points.</p></li>
+</ul>
+<p>An equation can stand for a point, a curve, an area, the whole plane or
+nothing, in such an expression too. <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">-</span> <span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span></code> fills
+the disk with its dashed circle, and <code class="docutils literal notranslate"><span class="pre">floor(x)</span> <span class="pre">=</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">2</span></code> fills the
+rectangle from <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> to <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code>, with a solid left side, where
+<code class="docutils literal notranslate"><span class="pre">floor(x)</span></code> is 0, and dashed other sides.</p>
+<p>A comparison without a value, because one of its sides has none, is
+undefined, neither true nor false. <code class="docutils literal notranslate"><span class="pre">and</span></code> is false where one side is false,
+also where the other is undefined, <code class="docutils literal notranslate"><span class="pre">or</span></code> is true where one side is true,
+<code class="docutils literal notranslate"><span class="pre">not</span></code> keeps undefined undefined, and <code class="docutils literal notranslate"><span class="pre">xor</span></code> is undefined where a side is.
+Only points where the whole expression is true are solutions. So
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">0</span> <span class="pre">or</span> <span class="pre">sqrt(x)</span> <span class="pre">&gt;</span> <span class="pre">2</span></code> fills <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">4</span></code>, both with dashed
+edges, <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">0</span> <span class="pre">or</span> <span class="pre">sqrt(x)</span> <span class="pre">&gt;=</span> <span class="pre">0</span></code> fills the whole chart without inner lines,
+<code class="docutils literal notranslate"><span class="pre">not</span> <span class="pre">(sqrt(x)</span> <span class="pre">&gt;</span> <span class="pre">2)</span></code> fills <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">4</span></code> with two solid edges,
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;=</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">sqrt(x)</span> <span class="pre">&lt;</span> <span class="pre">2</span></code> fills <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">4</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">sqrt(x)</span> <span class="pre">&gt;</span> <span class="pre">2</span></code> has no solution. <code class="docutils literal notranslate"><span class="pre">not</span></code> never adds points where
+a value is missing. A name that does not exist, as in <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">or</span> <span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">z</span></code>
+without a <code class="docutils literal notranslate"><span class="pre">z</span></code>, shows an error instead. An <code class="docutils literal notranslate"><span class="pre">and</span></code>,
+<code class="docutils literal notranslate"><span class="pre">or</span></code> or <code class="docutils literal notranslate"><span class="pre">xor</span></code> needs an equation or inequality on each side, and <code class="docutils literal notranslate"><span class="pre">not</span></code>
+needs one after it. <code class="docutils literal notranslate"><span class="pre">(x</span> <span class="pre">&gt;</span> <span class="pre">0)</span> <span class="pre">(y</span> <span class="pre">&gt;</span> <span class="pre">0)</span></code>, <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span></code> and <code class="docutils literal notranslate"><span class="pre">sin(x</span> <span class="pre">&gt;</span> <span class="pre">0)</span> <span class="pre">&lt;</span> <span class="pre">1</span></code>
+show an error, because a condition cannot be part of a calculation. The
+words <code class="docutils literal notranslate"><span class="pre">and</span></code>, <code class="docutils literal notranslate"><span class="pre">or</span></code>, <code class="docutils literal notranslate"><span class="pre">xor</span></code> and <code class="docutils literal notranslate"><span class="pre">not</span></code> always join conditions in Plots,
+which have no functions of these names.</p>
+<p>Each inequality has its own color, so several of them can overlap. The
+shift operators <code class="docutils literal notranslate"><span class="pre">&lt;&lt;</span></code> and <code class="docutils literal notranslate"><span class="pre">&gt;&gt;</span></code> and the conversion arrow <code class="docutils literal notranslate"><span class="pre">-&gt;</span></code> are not
+inequalities.</p>
+<p>The style of every boundary comes from the solutions alone, whatever makes
+it: a sign, <code class="docutils literal notranslate"><span class="pre">and</span></code>, <code class="docutils literal notranslate"><span class="pre">or</span></code>, <code class="docutils literal notranslate"><span class="pre">xor</span></code>, <code class="docutils literal notranslate"><span class="pre">not</span></code>, a pole, a jump or the end of the
+values. A boundary is solid where its points are solutions, dashed where
+they are not, and missing where the solutions do not change across it. A
+pole or a jump bounds a region only where the region changes there. <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">&lt;</span>
+<span class="pre">1/x</span></code> has a dashed line at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> as well as along the curve, because the
+region changes across the pole and <code class="docutils literal notranslate"><span class="pre">1/0</span></code> has no value, while <code class="docutils literal notranslate"><span class="pre">-1</span> <span class="pre">&lt;</span> <span class="pre">1/x</span> <span class="pre">&lt;</span>
+<span class="pre">1</span></code> has no line there. The points on the sides of the steps of <code class="docutils literal notranslate"><span class="pre">floor(x)</span></code>
+take the value of the next step, so those sides are solid for
+<code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">&lt;</span> <span class="pre">floor(x)</span></code> and dashed for <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">floor(x)</span></code>.</p>
+<p>The chart finds the style of a boundary from samples near it, and some
+boundaries need more than that:</p>
+<ul class="simple">
+<li><p>A jump of a side between the samples, such as at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1.3</span></code> for
+<code class="docutils literal notranslate"><span class="pre">floor(x</span> <span class="pre">-</span> <span class="pre">0.3)</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code>, could have either value at the jump itself, and
+the samples cannot tell which. Such a part of the boundary shows no line,
+rather than a wrong style. A jump on a line of the chart’s samples, as at
+whole <code class="docutils literal notranslate"><span class="pre">x</span></code> for <code class="docutils literal notranslate"><span class="pre">floor(x)</span></code>, shows with its style.</p></li>
+<li><p>An edge between the samples is dashed where the sides seem to grow
+without bound toward it. The chart judges this from a few samples near
+the edge, so it is a rule of thumb, not a proof: sides that grow fast but
+stop just short of the edge look the same.</p></li>
+<li><p>At the end of the values between the samples, sides that settle at a
+value say nothing about the edge itself: <code class="docutils literal notranslate"><span class="pre">sqrt(x</span> <span class="pre">-</span> <span class="pre">0.3)</span></code> has a value at
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0.3</span></code>, but <code class="docutils literal notranslate"><span class="pre">sqrt(x</span> <span class="pre">-</span> <span class="pre">0.3)/sqrt(x</span> <span class="pre">-</span> <span class="pre">0.3)</span></code> has none. Such an edge
+shows no line. So <code class="docutils literal notranslate"><span class="pre">sqrt(x</span> <span class="pre">-</span> <span class="pre">0.3)</span> <span class="pre">=</span> <span class="pre">sqrt(x</span> <span class="pre">-</span> <span class="pre">0.3)</span></code>, which includes
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0.3</span></code>, and <code class="docutils literal notranslate"><span class="pre">sqrt(x</span> <span class="pre">-</span> <span class="pre">0.3)/sqrt(x</span> <span class="pre">-</span> <span class="pre">0.3)</span> <span class="pre">=</span> <span class="pre">1</span></code>, which does not, look
+the same, though their solutions differ. The circle of
+<code class="docutils literal notranslate"><span class="pre">sqrt(4</span> <span class="pre">-</span> <span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">y^2)</span> <span class="pre">=</span> <span class="pre">sqrt(4</span> <span class="pre">-</span> <span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">y^2)</span></code> has no line either, apart
+from where it meets the samples, as on the axes. An edge on a line of the
+chart’s samples, as at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> for <code class="docutils literal notranslate"><span class="pre">sqrt(x)</span> <span class="pre">=</span> <span class="pre">sqrt(x)</span></code>, shows with its
+style.</p></li>
+<li><p>A line or a point without values between the samples, as <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0.3</span></code> for
+<code class="docutils literal notranslate"><span class="pre">(x</span> <span class="pre">-</span> <span class="pre">0.3)/(x</span> <span class="pre">-</span> <span class="pre">0.3)</span> <span class="pre">=</span> <span class="pre">1</span></code>, can go unnoticed, so it shows no gap and no
+line.</p></li>
+</ul>
+<p>In an equation or inequality, <code class="docutils literal notranslate"><span class="pre">y</span></code> is the vertical coordinate, like <code class="docutils literal notranslate"><span class="pre">x</span></code>.
+It replaces a global user variable named <code class="docutils literal notranslate"><span class="pre">y</span></code>, while expressions without a
+relation still use that variable. If the samples find no solution in the visible range, Plots
+shows a message below the expression rows. A solution that lies between the
+samples can still go unnoticed, so the message is not a proof that there is
+none.</p>
+<p>Only exact zeros of the difference between the two sides count as solutions.
+Multiplying both sides by a number other than zero, as in
+<code class="docutils literal notranslate"><span class="pre">1e400</span> <span class="pre">*</span> <span class="pre">(x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">=</span> <span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">1e-400</span> <span class="pre">*</span> <span class="pre">(x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">=</span> <span class="pre">0</span></code>, draws
+the same curve as <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">1</span></code>, even past the range of the numbers that
+the chart works with. For an inequality, a negative factor turns the
+relation, so <code class="docutils literal notranslate"><span class="pre">-2</span> <span class="pre">*</span> <span class="pre">(x^2</span> <span class="pre">+</span> <span class="pre">y^2)</span> <span class="pre">&gt;</span> <span class="pre">-2</span></code> fills the same disk as
+<code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">1</span></code>. In a chain, each comparison counts at its own scale, so
+<code class="docutils literal notranslate"><span class="pre">-1e400</span> <span class="pre">&lt;</span> <span class="pre">1e400</span> <span class="pre">*</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1e400</span></code> fills the same strip as <code class="docutils literal notranslate"><span class="pre">-1</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1</span></code>, and
+a steep comparison next to a flat one, as in <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1e10</span> <span class="pre">*</span> <span class="pre">y</span></code> or
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;</span> <span class="pre">1e400</span> <span class="pre">*</span> <span class="pre">y</span></code>, still shows all of its boundary. Each comparison
+measures its values against its own first value, so values more than about
+300 powers of ten apart within one comparison keep only their sign, while
+two comparisons can differ in size as much as they like.
+A small value is not zero: <code class="docutils literal notranslate"><span class="pre">1e-30</span> <span class="pre">=</span> <span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">+</span> <span class="pre">1e-30</span> <span class="pre">=</span> <span class="pre">0</span></code> have
+no solution, and neither does <code class="docutils literal notranslate"><span class="pre">exp(-1000)</span> <span class="pre">=</span> <span class="pre">0</span></code>, although its left side is
+too small for the 32 digits of the samples to show. In each view, the chart
+measures values against the first value other than zero that it finds.
+Values more than about 300 powers of ten above or below that one keep only
+their sign. So the loss depends on where that first value lies, not only on
+how far apart the largest and smallest values are: values that span less
+than 600 powers of ten can still lose their size when the first one lies
+near one end, and a pan or zoom can change the first value. Where values
+lose their size, as in <code class="docutils literal notranslate"><span class="pre">exp(1000</span> <span class="pre">*</span> <span class="pre">x)</span> <span class="pre">*</span> <span class="pre">(x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">=</span> <span class="pre">0</span></code>, Plots cannot
+always tell where they change sign, and it says that some values are too
+large.</p>
+<p>Plots accept only the built-in functions listed below.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">abs</span></code>, <code class="docutils literal notranslate"><span class="pre">cbrt</span></code>, <code class="docutils literal notranslate"><span class="pre">ceil</span></code>, <code class="docutils literal notranslate"><span class="pre">floor</span></code>, <code class="docutils literal notranslate"><span class="pre">frac</span></code>, <code class="docutils literal notranslate"><span class="pre">int</span></code>, <code class="docutils literal notranslate"><span class="pre">sgn</span></code>,
+<code class="docutils literal notranslate"><span class="pre">sqrt</span></code>, <code class="docutils literal notranslate"><span class="pre">round</span></code>, <code class="docutils literal notranslate"><span class="pre">roundeven</span></code>, and <code class="docutils literal notranslate"><span class="pre">trunc</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">max</span></code> and <code class="docutils literal notranslate"><span class="pre">min</span></code>, as in <code class="docutils literal notranslate"><span class="pre">max(x;</span> <span class="pre">0)</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">exp</span></code>, <code class="docutils literal notranslate"><span class="pre">ln</span></code>, <code class="docutils literal notranslate"><span class="pre">log10</span></code>, and <code class="docutils literal notranslate"><span class="pre">log2</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">sin</span></code>, <code class="docutils literal notranslate"><span class="pre">cos</span></code>, <code class="docutils literal notranslate"><span class="pre">tan</span></code>, <code class="docutils literal notranslate"><span class="pre">cot</span></code>, <code class="docutils literal notranslate"><span class="pre">sec</span></code>, <code class="docutils literal notranslate"><span class="pre">csc</span></code>, <code class="docutils literal notranslate"><span class="pre">arcsin</span></code>,
+<code class="docutils literal notranslate"><span class="pre">arccos</span></code>, <code class="docutils literal notranslate"><span class="pre">arctan</span></code>, and <code class="docutils literal notranslate"><span class="pre">arctan2</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">erf</span></code>, <code class="docutils literal notranslate"><span class="pre">erfc</span></code>, <code class="docutils literal notranslate"><span class="pre">erfi</span></code>, <code class="docutils literal notranslate"><span class="pre">gamma</span></code>, and <code class="docutils literal notranslate"><span class="pre">lngamma</span></code></p></li>
+</ul>
+<p>Plots suggest these functions when autocomplete and <span class="guilabel">Built-in functions</span>
+are enabled under <span class="menuselection">Settings… ‣ Editing ‣ Autocomplete</span>,
+as well as <code class="docutils literal notranslate"><span class="pre">t</span></code> in a parametric curve, <code class="docutils literal notranslate"><span class="pre">θ</span></code> in a polar curve, and <code class="docutils literal notranslate"><span class="pre">r</span></code> at
+the start of an expression.
+Press <kbd class="kbd docutils literal notranslate">Tab</kbd> or <kbd class="kbd docutils literal notranslate">Enter</kbd> to accept a suggestion. The cursor moves
+inside the parentheses so you can enter the argument. Press <kbd class="kbd docutils literal notranslate">Escape</kbd>
+to dismiss the list. With <span class="guilabel">Automatic input adjustments</span> enabled
+under <span class="menuselection">Settings… ‣ Editing ‣ Input</span>, typing <code class="docutils literal notranslate"><span class="pre">x*2</span></code>
+changes it to <code class="docutils literal notranslate"><span class="pre">x×2</span></code>, typing <code class="docutils literal notranslate"><span class="pre">x**2</span></code> gives <code class="docutils literal notranslate"><span class="pre">x²</span></code>, and typing <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code> or
+<code class="docutils literal notranslate"><span class="pre">&gt;=</span></code> gives <code class="docutils literal notranslate"><span class="pre">≤</span></code> or <code class="docutils literal notranslate"><span class="pre">≥</span></code>. In a polar curve, typing <code class="docutils literal notranslate"><span class="pre">theta</span></code> gives <code class="docutils literal notranslate"><span class="pre">θ</span></code>
+as soon as you type the next character, such as <code class="docutils literal notranslate"><span class="pre">)</span></code>, <code class="docutils literal notranslate"><span class="pre">;</span></code> or a space.</p>
+<p>The floating toolbar in the upper-right corner of the chart holds the view
+and inspection tools. Hover over a button to see its name.</p>
+<p>To move around the chart:</p>
+<ul class="simple">
+<li><p>Drag inside the chart to pan. Scroll inside the chart to zoom around the
+pointer.</p></li>
+<li><p><span class="guilabel">1:1</span> (<span class="guilabel">Equal axis scaling</span>) gives one unit the same
+length on both axes. With two logarithmic axes, it gives each decade the
+same length. It is on by default, and Plots saves your choice. When the
+axes use different scales, the button is disabled until both use the
+same scale again.</p></li>
+<li><p>With <span class="guilabel">1:1</span> off or disabled, scroll over the bottom labels to zoom
+on X only or over the left labels to zoom on Y only. Inside the chart, hold
+<kbd class="kbd docutils literal notranslate">Shift</kbd> while scrolling for X or <kbd class="kbd docutils literal notranslate">Alt</kbd> (<kbd class="kbd docutils literal notranslate">Option</kbd> on macOS)
+for Y.</p></li>
+<li><p>Click the chart or reach it with <kbd class="kbd docutils literal notranslate">F6</kbd> (<span class="guilabel">Focus Next Control</span>
+by default), then use the arrow keys to pan and <kbd class="kbd docutils literal notranslate">+</kbd> or <kbd class="kbd docutils literal notranslate">-</kbd>
+to zoom.</p></li>
+<li><p>Use <span class="guilabel">Axes &amp; grid…</span> to choose the <span class="guilabel">Scale</span> of each axis,
+<span class="guilabel">Linear</span> or <span class="guilabel">Logarithmic</span>, and to enter its minimum and
+maximum. Both fields accept scientific notation, such as <code class="docutils literal notranslate"><span class="pre">1e-12</span></code>.
+The smallest span depends on how closely the plot can sample at those
+coordinates. For example, an axis can show a much smaller span near zero
+than near <code class="docutils literal notranslate"><span class="pre">1e12</span></code>. See <a class="reference internal" href="#plot-log-axes"><span class="std std-ref">Logarithmic Axes</span></a> for the limits of a logarithmic
+axis. The dialog explains invalid bounds so you can correct them. With
+<span class="guilabel">1:1</span> on, changing the range of one axis adjusts the other.
+<span class="guilabel">Restore Defaults</span> sets the fields to linear scales with bounds
+from −10 through 10, no grid, and the polar grid to its defaults. The chart
+shows each change as you make it. <span class="guilabel">Cancel</span> takes them all back.</p></li>
+<li><p>Use <span class="guilabel">Reset view</span> to restore the default view. It starts with
+−10 through 10 on a linear axis and 0.01 through 100 on a logarithmic one.</p></li>
+<li><p>Use <span class="guilabel">Fit curves</span> to fit the enabled expressions. The view adds
+5% space on each side where the axis limits allow it. See <a class="reference internal" href="#plot-fit-curves"><span class="std std-ref">Fit Curves</span></a>.</p></li>
+<li><p>Use <span class="guilabel">Type</span> in the <span class="guilabel">Grid</span> group of
+<span class="guilabel">Axes &amp; grid…</span> to choose the grid behind the curves:
+<span class="guilabel">None</span> (the default), <span class="guilabel">Cartesian</span>, which draws lines at
+the axis labels, or <span class="guilabel">Polar</span>, which draws circles around the origin
+and rays from it (see <a class="reference internal" href="#plot-polar-grid"><span class="std std-ref">Polar Grid</span></a>). On a logarithmic axis, a
+Cartesian grid also has a line at each decade and, where there is room,
+fainter lines between them.</p></li>
+</ul>
+<p>Plots draws real numbers without units. Values that are undefined or
+complex leave gaps. Values too large for the chart lie past its edge, and
+values too small to tell from zero count as zero: they lie on the X axis,
+and a logarithmic Y axis does not show them. Random functions are
+rejected. The chart samples expressions at points
+across the visible range, and adds points where the curve bends, near poles
+and jumps, and where the function stops having values. It samples again
+after each pan, zoom, or resize. Very fast oscillations may still need a
+closer view. At a pole, such as <code class="docutils literal notranslate"><span class="pre">1/x</span></code> at zero or <code class="docutils literal notranslate"><span class="pre">tan(x)</span></code>, each side of
+the curve runs to the edge of the chart, and no line joins the two sides.
+Jumps, such as the steps of <code class="docutils literal notranslate"><span class="pre">floor</span></code> and <code class="docutils literal notranslate"><span class="pre">ceil</span></code>, have no vertical line
+between the two sides either, because the function has no values there.
+Steep curves without a jump, such as <code class="docutils literal notranslate"><span class="pre">arctan(1000*x)</span></code>, stay joined. Plots
+uses 32 significant digits for sample calculations.</p>
+<p>Equations are sampled on a grid of small cells, which get smaller near the
+curve until they are about one pixel across, and points of the curve are
+found on their edges. The grid follows the size of the chart and the scale
+of each axis. A sign change across a pole or a jump, such as in
+<code class="docutils literal notranslate"><span class="pre">tan(x)</span> <span class="pre">-</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">floor(x)</span> <span class="pre">-</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">0</span></code>, gives no line. Very long curves,
+such as <code class="docutils literal notranslate"><span class="pre">sin(x)</span> <span class="pre">+</span> <span class="pre">sin(y)</span> <span class="pre">=</span> <span class="pre">0</span></code> in the widest view, use bigger cells, so a
+closer view shows more detail. Bigger cells check their edges for places
+where a curve crosses itself, so its branches still meet there. Where the
+crossings lie closer together than the cells, some can still show as small
+loops, so zoom in to see them clearly. Equations that take long to calculate
+also get bigger cells, so that the chart is ready within a few seconds.
+Where the cells stay much bigger than a pixel, a note below the expression
+rows says that sampling reached its limit and that some details of the curve
+may be missing. If an equation still runs out of time, Plots keeps the curve
+that it shows and says that the curve is not complete.
+Subtracting nearly equal large values can lose detail even when the
+result is small enough to fit in the chart. If an expression takes too
+long to sample, Plots shows a message below the expression rows.</p>
+<section id="trace-a-curve">
+<span id="plot-tracing"></span><h2>Trace a Curve</h2>
+<p>Turn on <span class="guilabel">Trace</span>, then move the pointer near a curve. A ring shows
+where you can click to select it. Move the pointer along the curve to read
+its coordinates. Click another curve to switch, or click empty space to
+clear the selection. If curves overlap, open the color menu on the expression
+row and choose <span class="guilabel">Trace Curve</span>.</p>
+<p>With the chart focused, press <kbd class="kbd docutils literal notranslate">Left</kbd> or <kbd class="kbd docutils literal notranslate">Right</kbd> to move along the
+curve. Hold <kbd class="kbd docutils literal notranslate">Shift</kbd> for a larger step. A function moves along <code class="docutils literal notranslate"><span class="pre">x</span></code>,
+and a parametric or polar curve moves along its original parameter. An
+implicit curve follows the current contour and stops at breaks or junctions
+where the chart cannot tell which way to continue. Press <kbd class="kbd docutils literal notranslate">Escape</kbd> in
+the chart or turn off <span class="guilabel">Trace</span> to leave this mode.</p>
+<p>The readout shows <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code> in Cartesian coordinates with any grid.
+It also shows <code class="docutils literal notranslate"><span class="pre">t</span></code> for parametric curves and <code class="docutils literal notranslate"><span class="pre">θ</span></code> and <code class="docutils literal notranslate"><span class="pre">r</span></code> for polar
+curves and polar inequality boundaries. The angle uses the current angle
+unit. A polar curve keeps the sign of its radius. A polar inequality uses
+a nonnegative radius, and its angle is undefined at the origin. The dashed
+guides point toward zero on each linear axis.</p>
+<p>Right-click the marker or readout to copy a value, or choose
+<span class="guilabel">Copy Coordinates</span> to copy the pair <code class="docutils literal notranslate"><span class="pre">(x;</span> <span class="pre">y)</span></code>. You can also
+press <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">F10</kbd> while the chart has focus. Values in the
+readout are rounded. Copied values keep more digits, and the traced position
+is still a numerical result.</p>
+<p>For inequalities, trace the outline of the region. A dashed boundary has
+points that the inequality excludes. The readout marks these as excluded.
+Trace checks where the sides of a comparison are equal. It also checks
+whether the positive X axis forms a boundary of a polar inequality. Other
+domain edges can have no trace point. The filled interior has no trace point.</p>
+<p>Drag to pan or scroll to zoom while tracing. If the point goes off the
+chart, its marker hides until the point comes back into view. Trace uses
+the parts of the curve that Plots was able to sample. It stops at gaps,
+open endpoints, and parts where it cannot find a valid mathematical point.</p>
+</section>
+<section id="find-intersections">
+<h2>Find Intersections</h2>
+<p>Turn on <span class="guilabel">Intersections</span> to mark where enabled curves meet in
+the visible chart. You can use Cartesian functions, equations, inequality
+boundaries, parametric curves, and polar curves together. The chart can
+show points where curves cross or just touch. It also checks included
+endpoints and curves that reduce to a single point. Plots saves your
+choice and lets you use <span class="guilabel">Trace</span> at the same time.</p>
+<p>Hover over a marker to read its coordinates. Click it to keep the readout
+open. The readout shows the row number and color of each curve. For
+parametric and polar curves, it also shows the original parameter when
+available. Polar angles use the current angle unit, and the radius keeps
+its sign. If two markers cover each other, click again to cycle through
+them. With the chart focused, use <kbd class="kbd docutils literal notranslate">Space</kbd> or <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">Space</kbd> to
+move between markers. Press <kbd class="kbd docutils literal notranslate">Escape</kbd> or click empty space to clear
+the readout.</p>
+<p>Right-click a marker or its readout, or press <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">F10</kbd> in the
+chart. Choose <span class="guilabel">Copy Coordinates</span> for <code class="docutils literal notranslate"><span class="pre">(x;</span> <span class="pre">y)</span></code>, or copy one
+coordinate, a parameter, or all values. Copied numbers may keep more
+digits than the readout. The coordinates are numerical estimates.</p>
+<p>For an inequality, the markers show where its outline meets another
+curve. The outline can follow an equation, a jump, or the edge of a
+function’s domain. The readout shows whether the complete expression
+includes or excludes the point, or has no value there. For example,
+the boundary of <code class="docutils literal notranslate"><span class="pre">floor(x)</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> includes <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code>. An equation that
+fills an area, such as <code class="docutils literal notranslate"><span class="pre">floor(x)</span> <span class="pre">=</span> <span class="pre">0</span></code>, does not give isolated
+intersection markers for that area.</p>
+<p>When curves follow the same path for part of the view, Plots can report
+an overlap and still mark isolated intersections elsewhere.</p>
+<p>Plots updates intersections as you edit expressions or change the view.
+A selected point hides when it leaves the chart and returns when it is
+visible again. Plots uses the parts of curves it can sample and checks
+possible intersections against the original expressions. Sampling limits
+and numerical precision can hide points, especially close to a gap or
+where curves nearly touch. A jump or domain edge may have no marker if
+Plots cannot tell which side contains the point. If Plots cannot verify a point, it leaves out
+the marker. A limit message means that some intersections may be missing.</p>
+</section>
+<section id="parametric-curves">
+<span id="plot-parametric-curves"></span><h2>Parametric Curves</h2>
+<p>A parametric curve gives both coordinates of its points as expressions in
+the parameter <code class="docutils literal notranslate"><span class="pre">t</span></code>. Write the two coordinates in parentheses, <code class="docutils literal notranslate"><span class="pre">x</span></code> first,
+separated by <code class="docutils literal notranslate"><span class="pre">;</span></code>, and add the interval of <code class="docutils literal notranslate"><span class="pre">t</span></code> after another <code class="docutils literal notranslate"><span class="pre">;</span></code> if you
+like:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">(cos(t);</span> <span class="pre">sin(t))</span></code> draws the unit circle.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(3*cos(t);</span> <span class="pre">2*sin(t))</span></code> draws an ellipse.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(t*cos(t);</span> <span class="pre">t*sin(t));</span> <span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">6*pi</span></code> draws a spiral of three turns.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(t;</span> <span class="pre">t^2);</span> <span class="pre">-5</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">5</span></code> draws a part of a parabola.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">(2;</span> <span class="pre">t);</span> <span class="pre">-5</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">5</span></code> draws a vertical line, and <code class="docutils literal notranslate"><span class="pre">(2;</span> <span class="pre">3)</span></code> draws a
+single point.</p></li>
+</ul>
+<p>A coordinate can call functions with several arguments, as in
+<code class="docutils literal notranslate"><span class="pre">(max(t;</span> <span class="pre">0);</span> <span class="pre">sin(t));</span> <span class="pre">-pi</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">pi</span></code>. Only the <code class="docutils literal notranslate"><span class="pre">;</span></code> outside the
+parentheses of the coordinates separates them. Plots has no <code class="docutils literal notranslate"><span class="pre">param()</span></code>
+function: the pair itself makes a curve. The pair must start the expression,
+so <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">*</span> <span class="pre">(t;</span> <span class="pre">t)</span></code> is not a curve.</p>
+<p>The interval has <code class="docutils literal notranslate"><span class="pre">t</span></code> alone between two bounds, with <code class="docutils literal notranslate"><span class="pre">&lt;</span></code> or <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code> on each
+side, as in <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;</span> <span class="pre">2*pi</span></code>, or with both signs turned around, as in
+<code class="docutils literal notranslate"><span class="pre">5</span> <span class="pre">&gt;=</span> <span class="pre">t</span> <span class="pre">&gt;</span> <span class="pre">-5</span></code>. <code class="docutils literal notranslate"><span class="pre">≤</span></code> and <code class="docutils literal notranslate"><span class="pre">≥</span></code> work as well, and so does <code class="docutils literal notranslate"><span class="pre">π</span></code>, as in
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">t</span> <span class="pre">≤</span> <span class="pre">2π</span></code>. The bounds can be any calculation with constants and global
+variables, such as <code class="docutils literal notranslate"><span class="pre">-pi</span></code>, <code class="docutils literal notranslate"><span class="pre">1e-12</span></code> or <code class="docutils literal notranslate"><span class="pre">2*a</span></code>, but not with <code class="docutils literal notranslate"><span class="pre">t</span></code>. They
+must be finite real numbers without units, with the lower bound first. Equal
+bounds draw one point, when both signs are <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code>. The interval belongs to the
+curve: zooming, panning and <span class="guilabel">Fit curves</span> never change it.</p>
+<p>Without an interval, <code class="docutils literal notranslate"><span class="pre">t</span></code> runs over one full turn of the angle unit:
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">t</span> <span class="pre">≤</span> <span class="pre">2π</span></code> in radians, <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">t</span> <span class="pre">≤</span> <span class="pre">360</span></code> in degrees, <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">t</span> <span class="pre">≤</span> <span class="pre">400</span></code> in
+gradians, and <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">t</span> <span class="pre">≤</span> <span class="pre">1</span></code> in turns. So <code class="docutils literal notranslate"><span class="pre">(cos(t);</span> <span class="pre">sin(t))</span></code> draws a full
+circle in every angle unit, and it follows a change of the angle unit. The
+tooltip of the field shows the interval. An interval you write stays as you
+wrote it: <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">90</span></code> is a quarter turn in degrees, but about 14 turns in
+radians.</p>
+<p>A condition after the coordinate pair can select several parts of a curve.
+For example, <code class="docutils literal notranslate"><span class="pre">(t;</span> <span class="pre">t^2);</span> <span class="pre">(10</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">12)</span> <span class="pre">or</span> <span class="pre">(20</span> <span class="pre">&lt;=</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">22)</span></code> draws two
+separate arcs. Use <code class="docutils literal notranslate"><span class="pre">and</span></code> for conditions that must both hold, <code class="docutils literal notranslate"><span class="pre">or</span></code> for
+either, <code class="docutils literal notranslate"><span class="pre">xor</span></code> for exactly one, and <code class="docutils literal notranslate"><span class="pre">not</span></code> to reverse a condition. An
+equality such as <code class="docutils literal notranslate"><span class="pre">t</span> <span class="pre">=</span> <span class="pre">2</span></code> can select a single point.</p>
+<p>Plots uses direct comparisons between <code class="docutils literal notranslate"><span class="pre">t</span></code> and fixed numbers to find
+possible intervals. It combines all the bounds in the condition. If every
+possible interval has finite bounds, Plots searches each interval, even
+outside the default turn. If Plots cannot establish a finite search range,
+it searches one full turn in the active angle unit. For example,
+<code class="docutils literal notranslate"><span class="pre">(cos(t);</span> <span class="pre">sin(t));</span> <span class="pre">sin(t)</span> <span class="pre">&gt;</span> <span class="pre">0.5</span></code> searches the default turn and draws its
+upper arc.</p>
+<p>The whole condition decides which parts of those intervals to draw. A
+comparison without a real value cannot select a point on its own. Another
+comparison can still decide the result, as in
+<code class="docutils literal notranslate"><span class="pre">t</span> <span class="pre">&lt;</span> <span class="pre">0</span> <span class="pre">or</span> <span class="pre">sqrt(t)</span> <span class="pre">&gt;</span> <span class="pre">0.5</span></code>, which is true for negative <code class="docutils literal notranslate"><span class="pre">t</span></code>. Plots says
+when the condition includes no points in the search range. If it cannot
+check part of the range, it leaves that part out and shows a separate
+message. Set the start and end markers to see which ends of the drawn
+parts are included.</p>
+<p><code class="docutils literal notranslate"><span class="pre">t</span></code> belongs to the curve. It hides a global variable named <code class="docutils literal notranslate"><span class="pre">t</span></code> and never
+changes it, and other global variables keep working. When one of them
+changes, the curve follows. <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code> are the coordinates of the curve,
+so a curve cannot use them. Outside a curve, <code class="docutils literal notranslate"><span class="pre">t</span></code> is only a global variable.</p>
+<p>Plots samples a curve over its interval of <code class="docutils literal notranslate"><span class="pre">t</span></code>, not over the visible range,
+and adds samples where the curve turns, loops, jumps or runs off toward a
+pole, until the line is within half a pixel of the curve. Each sample of
+<code class="docutils literal notranslate"><span class="pre">t</span></code> gives one point, in the order of <code class="docutils literal notranslate"><span class="pre">t</span></code>. No line joins points across a
+value of <code class="docutils literal notranslate"><span class="pre">t</span></code> without a point, such as <code class="docutils literal notranslate"><span class="pre">t</span> <span class="pre">=</span> <span class="pre">0</span></code> for <code class="docutils literal notranslate"><span class="pre">(t;</span> <span class="pre">1/t)</span></code>, across a
+jump, as for <code class="docutils literal notranslate"><span class="pre">(floor(t);</span> <span class="pre">t)</span></code>, or across a pole, as for <code class="docutils literal notranslate"><span class="pre">(tan(t);</span> <span class="pre">t)</span></code>, and
+the last point never joins the first one. Very fast curves, such as
+<code class="docutils literal notranslate"><span class="pre">(cos(1000*t);</span> <span class="pre">sin(1000*t))</span></code>, and curves that turn without end, such as
+<code class="docutils literal notranslate"><span class="pre">(sin(1/t);</span> <span class="pre">cos(1/t));</span> <span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">t</span> <span class="pre">&lt;=</span> <span class="pre">1</span></code> as <code class="docutils literal notranslate"><span class="pre">t</span></code> gets close to 0, can need more
+samples than one pass allows. Plots then leaves out the parts that it could
+not follow, rather than join their points with lines that the curve may never
+take, and says below the expression rows that sampling reached its limit and
+that some details may be missing. Like any sampling, it can miss a detail that
+lies between its samples.</p>
+<p><span class="guilabel">Show Direction Arrows</span> adds arrows that point the way <code class="docutils literal notranslate"><span class="pre">t</span></code> grows,
+spread evenly along the curve on the screen. <span class="guilabel">Show Start Point</span> and
+<span class="guilabel">Show End Point</span> mark the ends of the curve: a filled dot where the
+interval includes the end, as for <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code>, and an open circle where it does not,
+as for <code class="docutils literal notranslate"><span class="pre">&lt;</span></code>. An end without a point has no mark. An open circle only leaves
+out that value of <code class="docutils literal notranslate"><span class="pre">t</span></code>: where the curve passes the same point at another
+<code class="docutils literal notranslate"><span class="pre">t</span></code>, the curve still shows inside the circle. Arrows and marks keep their
+size when you zoom.</p>
+<p>On a logarithmic axis, a curve shows only its points above zero on that
+axis, with no line across the points that it cannot show.</p>
+</section>
+<section id="polar-curves">
+<span id="plot-polar-curves"></span><h2>Polar Curves</h2>
+<p>A polar curve gives the distance <code class="docutils literal notranslate"><span class="pre">r</span></code> of its points from the origin as an
+expression in the angle <code class="docutils literal notranslate"><span class="pre">θ</span></code>. Write <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span></code> and the expression, and add the
+interval of <code class="docutils literal notranslate"><span class="pre">θ</span></code> after a <code class="docutils literal notranslate"><span class="pre">;</span></code> if you like:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">2</span></code> draws a circle of radius 2 around the origin.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">2*cos(θ)</span></code> draws a circle of radius 1 through the origin, around
+<code class="docutils literal notranslate"><span class="pre">(1;</span> <span class="pre">0)</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">sin(3*θ)</span></code> draws a rose of three petals, and <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">sin(2*θ)</span></code> one of
+four.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">cos(θ)</span></code> draws a cardioid, and <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">2*cos(θ)</span></code> a limaçon
+with an inner loop.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">θ;</span> <span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">6*pi</span></code> draws a spiral of three turns, and
+<code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">exp(0.1*θ);</span> <span class="pre">-4*pi</span> <span class="pre">&lt;=</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">4*pi</span></code> a logarithmic spiral.</p></li>
+</ul>
+<p>The point of the curve at <code class="docutils literal notranslate"><span class="pre">θ</span></code> is <code class="docutils literal notranslate"><span class="pre">(r</span> <span class="pre">cos(θ);</span> <span class="pre">r</span> <span class="pre">sin(θ))</span></code>. An angle of 0
+points along the positive X axis, and larger angles turn counterclockwise.
+The angle follows the angle unit, both in the expression for <code class="docutils literal notranslate"><span class="pre">r</span></code> and in
+where the point lies. A negative <code class="docutils literal notranslate"><span class="pre">r</span></code> puts the point on the other side of
+the origin, so <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">-2</span></code> draws the same circle as <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">2</span></code>, and <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">θ;</span>
+<span class="pre">-2*pi</span> <span class="pre">&lt;=</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">2*pi</span></code> draws a spiral on both sides. Where <code class="docutils literal notranslate"><span class="pre">r</span></code> is 0, the
+curve passes through the origin without a break, and <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">0</span></code> draws a single
+point there.</p>
+<p><code class="docutils literal notranslate"><span class="pre">θ</span></code> and <code class="docutils literal notranslate"><span class="pre">theta</span></code> are the same angle, and both can appear in one curve. With
+automatic input adjustments on, a typed <code class="docutils literal notranslate"><span class="pre">theta</span></code> becomes <code class="docutils literal notranslate"><span class="pre">θ</span></code> when you type
+the next character. Pasted text and saved expressions keep their spelling.
+Names that only contain <code class="docutils literal notranslate"><span class="pre">theta</span></code>, such as <code class="docutils literal notranslate"><span class="pre">theta1</span></code> or <code class="docutils literal notranslate"><span class="pre">mytheta</span></code>, stay as
+they are. A standalone expression that starts with <code class="docutils literal notranslate"><span class="pre">r</span></code> and <code class="docutils literal notranslate"><span class="pre">=</span></code> is a polar
+curve, including <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">2</span></code>, which does not use <code class="docutils literal notranslate"><span class="pre">θ</span></code>. Use the form
+<code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">f(θ)</span></code> for a curve. Use a <a class="reference internal" href="#plot-polar-inequalities"><span class="std std-ref">polar inequality</span></a>
+to shade a region.</p>
+<p>The interval works as for a parametric curve, with <code class="docutils literal notranslate"><span class="pre">θ</span></code> in place of <code class="docutils literal notranslate"><span class="pre">t</span></code>:
+<code class="docutils literal notranslate"><span class="pre">θ</span></code> alone between two bounds, as in <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">4*pi</span></code>, <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">θ</span> <span class="pre">≤</span> <span class="pre">4π</span></code>,
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">pi</span></code> or <code class="docutils literal notranslate"><span class="pre">4*pi</span> <span class="pre">&gt;=</span> <span class="pre">θ</span> <span class="pre">&gt;=</span> <span class="pre">0</span></code>. The bounds can use constants and global
+variables, but not <code class="docutils literal notranslate"><span class="pre">θ</span></code>, and must be finite real numbers without units, with
+the lower bound first. Equal bounds draw a single point when both signs are
+<code class="docutils literal notranslate"><span class="pre">&lt;=</span></code>, and nothing when either sign is <code class="docutils literal notranslate"><span class="pre">&lt;</span></code>. Intervals can cover negative
+angles and many turns, as in <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">20*pi</span></code>. Without an interval, <code class="docutils literal notranslate"><span class="pre">θ</span></code>
+runs over one full turn of the angle unit: <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">θ</span> <span class="pre">≤</span> <span class="pre">2π</span></code> in radians,
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">θ</span> <span class="pre">≤</span> <span class="pre">360</span></code> in degrees, <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">θ</span> <span class="pre">≤</span> <span class="pre">400</span></code> in gradians, and <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">≤</span> <span class="pre">θ</span> <span class="pre">≤</span> <span class="pre">1</span></code> in
+turns. So <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">cos(3*θ)</span></code> draws the same rose in every angle unit, and it
+follows a change of the angle unit. The tooltip of the field shows the
+interval. Bounds you write keep their values in every angle unit, so
+<code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">&lt;=</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">90</span></code> is a quarter turn in degrees but about 14 turns in radians.</p>
+<p><code class="docutils literal notranslate"><span class="pre">θ</span></code> belongs to the curve. It hides global variables named <code class="docutils literal notranslate"><span class="pre">θ</span></code> or
+<code class="docutils literal notranslate"><span class="pre">theta</span></code> and never changes them, and other global variables keep working.
+When one of them changes, the curve follows. <code class="docutils literal notranslate"><span class="pre">r</span></code> is the radius that the
+curve gives, not a variable. A polar curve cannot use <code class="docutils literal notranslate"><span class="pre">r</span></code> after its <code class="docutils literal notranslate"><span class="pre">=</span></code>,
+not even a global variable named <code class="docutils literal notranslate"><span class="pre">r</span></code>, so give such a variable another name
+to use it in a polar curve. Other kinds of expressions can still use it.
+<code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code> are the coordinates of the curve, so a polar curve cannot use
+them either.</p>
+<p>Polar curves share the chart with the other expressions: its axes, grid,
+<span class="guilabel">1:1</span> setting and view. A polar curve never turns on <span class="guilabel">1:1</span>
+or changes the grid, so a circle looks round only when <span class="guilabel">1:1</span> is on.
+To see distances and angles behind any curves, choose the <a class="reference internal" href="#plot-polar-grid"><span class="std std-ref">polar grid</span></a>. Plots samples a polar curve over its interval of <code class="docutils literal notranslate"><span class="pre">θ</span></code>
+exactly as it samples a parametric curve, with the same limits and safeguards
+(see <a class="reference internal" href="#plot-parametric-curves"><span class="std std-ref">Parametric Curves</span></a>). Each sample computes <code class="docutils literal notranslate"><span class="pre">r</span></code> once. No line
+joins points across angles without a point, as for <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">sqrt(cos(θ))</span></code>, across
+a pole, as for <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1/θ</span></code> at <code class="docutils literal notranslate"><span class="pre">θ</span> <span class="pre">=</span> <span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">tan(θ)</span></code>, or across a jump, as
+for <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">floor(θ)</span></code>. Very fast curves, such as <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">sin(4096*θ)</span></code>, and curves
+that oscillate without end, such as <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">sin(1/θ);</span> <span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">1</span></code>, can need more
+samples than one pass allows. Plots then leaves out the parts it could not
+follow, and says below the expression rows that sampling reached its limit and
+that some details may be missing.</p>
+<p><span class="guilabel">Show Direction Arrows</span> points the way <code class="docutils literal notranslate"><span class="pre">θ</span></code> grows, also where <code class="docutils literal notranslate"><span class="pre">r</span></code>
+is negative. <span class="guilabel">Show Start Point</span> and <span class="guilabel">Show End Point</span> mark
+the ends of the interval, as for a parametric curve: a filled dot for <code class="docutils literal notranslate"><span class="pre">&lt;=</span></code>,
+an open circle for <code class="docutils literal notranslate"><span class="pre">&lt;</span></code>, and no mark where the curve has no point, as at
+the start of <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1/θ;</span> <span class="pre">0</span> <span class="pre">&lt;</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">8*pi</span></code>, which runs off past the edge of the
+chart. On a logarithmic axis, a polar curve shows only its points above zero
+on that axis. The scale applies to <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code>, never to <code class="docutils literal notranslate"><span class="pre">r</span></code> or <code class="docutils literal notranslate"><span class="pre">θ</span></code>.</p>
+</section>
+<section id="polar-inequalities">
+<span id="plot-polar-inequalities"></span><h2>Polar Inequalities</h2>
+<p>Enter an inequality with <code class="docutils literal notranslate"><span class="pre">r</span></code>, <code class="docutils literal notranslate"><span class="pre">θ</span></code>, or <code class="docutils literal notranslate"><span class="pre">theta</span></code> in a Plots expression
+row to shade a region. The examples below use radians.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">2</span></code> shades a disc with a dashed outline. <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">&gt;=</span> <span class="pre">r</span></code> includes the
+outline and draws it solid.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">&lt;</span> <span class="pre">r</span> <span class="pre">&lt;=</span> <span class="pre">3</span></code> shades an annulus. Its inner circle is dashed and its
+outer circle is solid.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">pi/4</span></code> shades a 45-degree sector. Use
+<code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">&lt;</span> <span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">3</span> <span class="pre">and</span> <span class="pre">pi/4</span> <span class="pre">&lt;</span> <span class="pre">θ</span> <span class="pre">&lt;</span> <span class="pre">pi/2</span></code> for an annular sector.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">cos(θ)</span></code> fills a cardioid. <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;=</span> <span class="pre">abs(sin(4*θ))</span></code> fills
+an eight-petal rose. <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;=</span> <span class="pre">cos(3*θ)</span></code> shades only the three lobes where
+the bound is nonnegative.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">1</span> <span class="pre">or</span> <span class="pre">2</span> <span class="pre">&lt;</span> <span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">3</span></code> shades a disc and a separate annulus.
+<code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">3</span> <span class="pre">and</span> <span class="pre">not</span> <span class="pre">(r</span> <span class="pre">&lt;</span> <span class="pre">1)</span></code> includes the inner circle.</p></li>
+</ul>
+<p>Both coordinates can appear anywhere in a calculation, as in
+<code class="docutils literal notranslate"><span class="pre">r^2</span> <span class="pre">+</span> <span class="pre">θ^2</span> <span class="pre">&lt;</span> <span class="pre">4</span></code>. Comparisons, chains, parentheses, and the Boolean
+operators <code class="docutils literal notranslate"><span class="pre">not</span></code>, <code class="docutils literal notranslate"><span class="pre">and</span></code>, <code class="docutils literal notranslate"><span class="pre">xor</span></code>, and <code class="docutils literal notranslate"><span class="pre">or</span></code> work as in Cartesian
+inequalities. A joined condition can contain an equality, as in
+<code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">2</span> <span class="pre">and</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">pi/2</span></code>, which gives an arc. Standalone polar equations
+use the curve form <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">f(θ)</span></code>. With automatic input adjustments on,
+the editor can replace a typed <code class="docutils literal notranslate"><span class="pre">theta</span></code> with <code class="docutils literal notranslate"><span class="pre">θ</span></code>. Pasted text keeps
+its spelling.</p>
+<p><strong>The radius of a region point is always nonnegative.</strong> It is the distance
+from the origin, calculated from the point’s Cartesian coordinates. Thus
+<code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">-2</span></code> shades nothing. A polar curve can use a negative radius, so
+<code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">-2</span></code> still draws a circle of radius 2.</p>
+<p>The angle starts at zero on the positive X axis and increases
+counterclockwise. Its interval includes zero and ends just before one full
+turn. A full turn is <code class="docutils literal notranslate"><span class="pre">2*pi</span></code> radians, <code class="docutils literal notranslate"><span class="pre">360</span></code> degrees, <code class="docutils literal notranslate"><span class="pre">400</span></code> gradians,
+or <code class="docutils literal notranslate"><span class="pre">1</span></code> in turns or revolutions. Bounds keep their written values when
+you change angle units. To cross zero, use
+<code class="docutils literal notranslate"><span class="pre">θ</span> <span class="pre">&gt;=</span> <span class="pre">7*pi/4</span> <span class="pre">or</span> <span class="pre">θ</span> <span class="pre">&lt;=</span> <span class="pre">pi/4</span></code>. The chain <code class="docutils literal notranslate"><span class="pre">7*pi/4</span> <span class="pre">&lt;</span> <span class="pre">θ</span> <span class="pre">&lt;</span> <span class="pre">pi/4</span></code> is empty,
+and <code class="docutils literal notranslate"><span class="pre">θ</span> <span class="pre">&lt;</span> <span class="pre">4*pi</span></code> includes every defined angle.</p>
+<p>At the origin, <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">0</span></code> and the angle is undefined. So <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code>
+includes just the origin. An angular comparison there has no value.
+A Boolean condition can still decide if the point belongs, as in
+<code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">0</span> <span class="pre">or</span> <span class="pre">θ</span> <span class="pre">&lt;</span> <span class="pre">pi/4</span></code>, which includes the origin.</p>
+<p>A condition that uses bare <code class="docutils literal notranslate"><span class="pre">x</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code> stays Cartesian. In it, any
+bare polar name must be a defined global variable. In a polar condition,
+bare <code class="docutils literal notranslate"><span class="pre">r</span></code>, <code class="docutils literal notranslate"><span class="pre">θ</span></code>, and <code class="docutils literal notranslate"><span class="pre">theta</span></code> are local to the plot. Prefix a name
+with <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> to use the global variable instead. Older saved conditions
+that used these names only as global constants keep that meaning, even
+if a global name is later deleted. Editing the condition applies the plot
+rules above. Undo restores the bindings of the saved text.</p>
+<p>The chart uses the same region with any grid, any axis scale, and either
+setting of <span class="guilabel">1:1</span>. A logarithmic axis shows the part of the region
+with positive coordinates on that axis. <span class="guilabel">Fit curves</span> uses the
+region’s Cartesian extent, from any view. <span class="guilabel">Trace</span> and <span class="guilabel">Intersections</span>
+work on the sampled outline. A line along the positive X axis appears only
+where the region has a boundary there.</p>
+<p>Plots checks how far the boundary of a region like <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">&lt;</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">cos(θ)</span></code>
+extends along rays and tests how much the outline bends on screen. For
+other regions or when this check cannot confirm an outline, Plots samples
+points across the chart. Either method can miss detail in very thin regions,
+near singularities, or where values change very fast. Where the samples
+cannot tell what belongs to the region, Plots leaves that part blank. A
+sampling limit message means some detail may be missing. Zoom in to inspect
+fine detail.
+You can shade an integration domain to check its bounds and shape before
+setting up an integral. The shaded plot gives no area or integral value.</p>
+</section>
+<section id="polar-grid">
+<span id="plot-polar-grid"></span><h2>Polar Grid</h2>
+<p>Click <span class="guilabel">Axes &amp; grid…</span> and choose <span class="guilabel">Polar</span> in
+<span class="guilabel">Type</span> to draw circles around the origin of the plot, at whole
+multiples of one distance, and rays from the origin, at whole multiples of one
+angle. The ray at 0 points along the positive X axis, and angles grow
+counterclockwise. The labels show the distances in the units of the axes and
+the angles in the angle unit.</p>
+<p>The grid works with every kind of expression: functions, equations,
+inequalities, parametric curves and polar curves. Choosing a grid never changes
+the expressions, their curves or the view, and entering a polar curve never
+chooses a grid.</p>
+<p>With <span class="guilabel">1:1</span> on, the circles look round and the rays have their true
+angles on the screen. With it off, the axes can have different scales. The
+grid then stays true to the numbers on the axes: the circles look like
+ellipses, and each ray still passes through the points at its angle. Turn
+<span class="guilabel">1:1</span> on yourself if you want round circles. The polar grid does not
+change it.</p>
+<p>The grid belongs to the origin, not to the middle of the chart. When you move
+the view away from the origin, you see the parts of the circles and rays that
+cross it.</p>
+<p>The <span class="guilabel">Polar Grid</span> section of <span class="guilabel">Axes &amp; grid…</span> has its settings.
+It shows while <span class="guilabel">Type</span> is <span class="guilabel">Polar</span>:</p>
+<ul class="simple">
+<li><p><span class="guilabel">Radial spacing</span> sets the distance between circles.
+<span class="guilabel">Automatic</span> chooses 1, 2 or 5 times a power of ten that suits the
+zoom and the size of the chart. <span class="guilabel">Custom</span> keeps the distance in
+<span class="guilabel">Value</span> at every zoom. It can be a calculation, such as <code class="docutils literal notranslate"><span class="pre">0.5</span></code>,
+<code class="docutils literal notranslate"><span class="pre">π</span></code>, <code class="docutils literal notranslate"><span class="pre">1/3</span></code> or <code class="docutils literal notranslate"><span class="pre">1e-12</span></code>, and must be above 0.</p></li>
+<li><p><span class="guilabel">Angular spacing</span> sets the angle between rays.
+<span class="guilabel">Automatic</span> uses 30 degrees around the origin, or more in a small
+chart, and smaller angles in views away from it. <span class="guilabel">Custom</span> keeps
+the angle in <span class="guilabel">Value</span>. It is in the current angle unit, such as
+<code class="docutils literal notranslate"><span class="pre">π/8</span></code> in radians, <code class="docutils literal notranslate"><span class="pre">22.5</span></code> in degrees, <code class="docutils literal notranslate"><span class="pre">25</span></code> in gradians or <code class="docutils literal notranslate"><span class="pre">1/16</span></code> in
+turns, and must be above 0 and at most one full turn. An angle that does not
+divide a full turn keeps its own multiples: 100 degrees gives rays at 0,
+100, 200 and 300 degrees.</p></li>
+<li><p><span class="guilabel">Radial circles</span>, <span class="guilabel">Angular rays</span>,
+<span class="guilabel">Radial labels</span> and <span class="guilabel">Angular labels</span> show or hide each
+part. Labels show only with their lines: without <span class="guilabel">Radial circles</span>,
+<span class="guilabel">Radial labels</span> is off, and without <span class="guilabel">Angular rays</span>,
+<span class="guilabel">Angular labels</span> is off. Each keeps its choice for when its lines
+show again.</p></li>
+</ul>
+<p>When you change the angle unit, the rays stay where they are. Their labels, and
+the custom angle in <span class="guilabel">Axes &amp; grid…</span>, show the same angles in the new
+unit: 30 in degrees becomes π/6 in radians. Angles in radians show as parts of
+π where they are simple ones, and angles in turns as fractions.</p>
+<p>Distances are labeled along the positive X axis where the view shows it, and
+along another line from the origin where it does not. Circles that do not cross
+that line in view have no label. Very large and very small
+distances show as powers of ten, such as 2 × 10⁻¹². When you type
+<span class="guilabel">Radial spacing</span> as a part of π, such as <code class="docutils literal notranslate"><span class="pre">π/2</span></code>, the labels show
+parts of π too, in every angle unit: π/2, π, 3π/2. A decimal number, such as
+<code class="docutils literal notranslate"><span class="pre">3.14159</span></code>, keeps decimal labels. Labels that would cover each other, or the
+numbers on the axes, are left out. Where a ray lies on the X or Y axis of the
+chart, you see the axis instead of the ray.</p>
+<p>When custom spacing would draw lines too close together, the chart shows only
+some of them, such as every tenth. Zooming in shows more circles. Rays always
+meet at the origin, so only some of them start there: the others fade in
+farther out, where there is room between them. Very large charts leave more
+room between lines, so that they stay fast. Your setting stays as it is, and a
+line always lies at a multiple of it.</p>
+<p>The polar grid needs linear axes. With a logarithmic axis, the chart shows no
+grid and says why, and the polar grid returns when both axes are linear again.</p>
+</section>
+<section id="fit-curves">
+<span id="plot-fit-curves"></span><h2>Fit Curves</h2>
+<p><span class="guilabel">Fit curves</span> finds a view based on the enabled expressions.
+<span class="guilabel">Reset view</span> starts from the default ranges. Both keep the
+current scales and can expand the view to match <span class="guilabel">1:1</span>.</p>
+<ul class="simple">
+<li><p>A function with a detected finite domain can fit both axes. Most other
+functions keep the current X range and fit Y. For simple periodic
+functions such as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>, Plots tries to show one or two full periods
+near zero in the current angle unit. Near a pole, it may leave extreme
+values outside the view so the rest of the curve is easier to see.</p></li>
+<li><p>For a parametric curve, Plots samples its whole interval of <code class="docutils literal notranslate"><span class="pre">t</span></code> and fits
+both axes to the points it finds, including the turns of each coordinate
+between samples. Near a pole, it leaves the extreme values outside the view,
+as for a function. A polar curve fits the same way, over its interval of
+<code class="docutils literal notranslate"><span class="pre">θ</span></code>. The view fits the points of the curve, not its radius or its angles,
+so <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">2</span></code> fits from −2 to 2 on both axes, and an interval of several
+turns fits the points of all of them.</p></li>
+<li><p>For equations and inequalities, Plots checks several ranges, including
+beyond the current view. It fits the closed curves and regions it finds,
+including separate parts. If a curve keeps going, the view shows a
+section of it. For an open region such as <code class="docutils literal notranslate"><span class="pre">x^2+y^2&gt;4</span></code>, the view fits its
+boundary. If the search finds no useful bounds, the view stays as it is.</p></li>
+<li><p>On a logarithmic axis, only values above zero count. The extra space
+is measured in powers of ten. For example, a fitted range that spans
+two decades gets one tenth of a decade on each side, where limits allow.
+When more than 12 decades are needed, the axis can show only part of
+that range. The fit favors the upper end unless the current range has
+to be kept for another curve.</p></li>
+</ul>
+<p>The search uses a limited number of samples. It can miss small, distant,
+or fast-changing parts. A fit shows the parts the search found, and other
+solutions may exist. Changing an expression or moving the view stops a fit
+in progress.</p>
+</section>
+<section id="logarithmic-axes">
+<span id="plot-log-axes"></span><h2>Logarithmic Axes</h2>
+<p>Each axis has its own scale, so a chart can be linear on both axes, have a
+logarithmic Y axis (semi-log Y), a logarithmic X axis (semi-log X), or be
+logarithmic on both axes (log-log). Both axes are linear at first. Choose
+the scale of each axis in <span class="guilabel">Axes &amp; grid…</span>.</p>
+<p>A logarithmic axis uses base 10. Each power of ten, such as 0.01, 0.1, 1, 10
+and 100, takes the same distance on the screen. The scale changes only where
+the chart places points. Expressions still get and give the same values as
+on a linear axis, so <code class="docutils literal notranslate"><span class="pre">x^2</span></code> means the same on every scale, and the axis
+labels show those values, not their logarithms. Some curves become straight
+lines:</p>
+<ul class="simple">
+<li><p>On log-log axes, a power such as <code class="docutils literal notranslate"><span class="pre">x^2</span></code>, <code class="docutils literal notranslate"><span class="pre">x^3</span></code>, <code class="docutils literal notranslate"><span class="pre">1/x</span></code> or <code class="docutils literal notranslate"><span class="pre">sqrt(x)</span></code>
+is a straight line whose slope is its exponent, and <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">*</span> <span class="pre">y</span> <span class="pre">=</span> <span class="pre">1</span></code> is a
+falling line.</p></li>
+<li><p>With a logarithmic Y axis, <code class="docutils literal notranslate"><span class="pre">10^x</span></code> and <code class="docutils literal notranslate"><span class="pre">exp(x)</span></code> are straight lines.</p></li>
+<li><p>With a logarithmic X axis, <code class="docutils literal notranslate"><span class="pre">log10(x)</span></code> and <code class="docutils literal notranslate"><span class="pre">ln(x)</span></code> are straight lines.</p></li>
+</ul>
+<p>A logarithmic axis shows only values above zero. Zero, negative values and
+values without a real value have no place on it. The chart never takes the
+absolute value of a coordinate, never moves it to a small value above zero,
+and never changes an expression to fit the scale. So:</p>
+<ul class="simple">
+<li><p>A curve shows only its parts with values above zero, and no line joins
+them. With a logarithmic Y axis, <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code> shows only the arcs above zero,
+<code class="docutils literal notranslate"><span class="pre">abs(x)</span></code> and <code class="docutils literal notranslate"><span class="pre">x^2</span></code> show two separate branches, each running down past
+the bottom edge as the value gets close to zero, and <code class="docutils literal notranslate"><span class="pre">-x</span></code> or <code class="docutils literal notranslate"><span class="pre">0</span></code> show
+nothing. When a function has values in view but none of them is above
+zero, a message below the expression rows says that the axis shows only
+values above 0. Other problems keep their own messages: a function with no
+real values at all, a name that does not exist, or a function that takes
+too long. A value above zero that is too small for the chart, as for
+<code class="docutils literal notranslate"><span class="pre">exp(-1000)</span></code>, lies far below the view, so it shows nothing and gives no
+message.</p></li>
+<li><p>An equation or inequality uses <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code> with the values they have,
+and fills only the part of the region that the axes can show. On log-log
+axes, <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">&lt;</span> <span class="pre">4</span></code> fills the part of the disk above zero on both axes,
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&gt;</span> <span class="pre">0</span> <span class="pre">and</span> <span class="pre">y</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">=</span> <span class="pre">0</span></code> fill the whole chart, and <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">0</span></code> has
+no solution in view. <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">-1</span></code> draw nothing on a logarithmic
+X axis.</p></li>
+<li><p>Where a region reaches the edge of the chart, or the values close to zero
+that the axis cannot show, it has no line there. Real boundaries keep their
+styles: <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">&lt;</span> <span class="pre">x</span> <span class="pre">&lt;=</span> <span class="pre">100</span></code> has a dashed edge at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">1</span></code> and a solid one at
+<code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">100</span></code>.</p></li>
+<li><p>The axis through zero shows only where the other axis can show zero. With
+a logarithmic X axis, the horizontal axis at <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">0</span></code> can show, but no
+vertical axis at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code>. On log-log axes, neither shows. The labels at
+the left and bottom edges always show.</p></li>
+</ul>
+<p>A logarithmic axis shows values from 1e-100 to 1e100 and up to 12 decades at
+a time. A decade is the step from one power of ten to the next. The default
+range of 0.01 through 100 spans four decades, and 1e-6 through 1e6 is the
+widest view centered at 1. In <span class="guilabel">Axes &amp; grid…</span>, both bounds must be
+positive and the maximum must be greater than the minimum. The smallest
+span depends on the precision of the logarithmic scale at those bounds.
+The arrows of a field change a logarithmic bound by a decade. The fields
+keep the precision of the bounds, so <span class="guilabel">OK</span> without a change keeps
+the view as it is.</p>
+<p>Zooming and panning work in decades on a logarithmic axis. Zooming keeps the
+value under the pointer in place and changes how many decades the axis shows.
+Panning multiplies both bounds by the same factor, so the axis keeps the same
+number of decades. Both stop at the limits without a jump, and keep the
+number of decades there. Each axis keeps its own limits, so a chart with one
+linear and one logarithmic axis stops each axis at its own limits.</p>
+<p>When you change an axis to a logarithmic scale, the other axis stays as it
+is. An axis whose bounds are both above zero, and suit the limits, keeps
+them. Otherwise it shows the part of its view above zero, at most 12 decades
+below its maximum, or four decades below the maximum when the view reached
+zero. So −10 through 10 becomes 0.001 through 10. If no part of the view is
+above zero, the axis shows 0.01 through 100. When you change an axis back to
+a linear scale, it keeps its bounds if they suit a linear axis, and otherwise
+takes the nearest view that does.</p>
+<p>The grid choices <span class="guilabel">None</span> and <span class="guilabel">Cartesian</span> work with every
+combination of scales. The <a class="reference internal" href="#plot-polar-grid"><span class="std std-ref">polar grid</span></a> needs two linear
+axes. The Cartesian grid of a logarithmic axis has a line at each power of ten.
+Where there is room, fainter lines mark 2 to 9 times each power of ten. Labels
+show powers of ten, skipping some decades where they would be too close, or
+also 2 and 5, or 2 to 9, times each power of ten where there is room. When the
+axis shows less than a decade, the labels go at even steps, as on a linear
+axis, with at least two labels.</p>
+<p>The labels of a logarithmic axis write every value as a power of ten, with a
+raised exponent: 10<sup>−3</sup>, 10<sup>−2</sup>, 10<sup>−1</sup>, 1,
+10<sup>1</sup>, 10<sup>2</sup> and so on, from 10<sup>−100</sup> to
+10<sup>100</sup>. Only 10<sup>0</sup> shows as 1. A label between the powers of
+ten puts a number from 1 to 10 in front of the power, as in
+2 × 10<sup>−3</sup> for 0.002, 5 × 10<sup>1</sup> for 50 and
+2.5 × 10<sup>3</sup> for 2500. It leaves out a factor of 1, so 1000 shows as
+10<sup>3</sup>, and the power where the exponent is 0, so 2 shows as 2.</p>
+<p>When a logarithmic axis shows less than a decade, its labels share one power
+of ten, which the axis shows once as a multiplier, such as ×10<sup>100</sup>.
+Each label is then a number to multiply by it: 0.998, 0.999 and 1 with
+×10<sup>100</sup> mean 9.98 × 10<sup>99</sup>, 9.99 × 10<sup>99</sup> and
+10<sup>100</sup>. The power is the one nearest to the middle of the view, on
+the logarithmic scale, so the numbers stay between 0.1 and 10. Around 1 the
+power is 10<sup>0</sup>, so the axis shows no multiplier, and the labels are
+the values themselves, such as 0.998, 1, 1.002 and 1.004. The labels have
+just enough digits to tell neighbors apart, with no extra zeros at the end,
+and none is ever rounded to 0. The multiplier of the X axis is right of the
+end of the axis, and that of the Y axis at the top of its labels. A view
+always gets the same labels and multipliers, however you reached it. While
+you pan, the multiplier changes only where the middle of the view passes
+halfway between two powers of ten, as at about 3.16 or 31.6. Over a decade
+or more, the labels show powers of ten again. When the X axis shows less
+than a decade, the chart leaves room for its multiplier right of the graph.</p>
+<p>A label that does not fit beside the chart, or would overlap another one or
+a multiplier, is left out rather than cut short. The labels of a logarithmic
+Y axis can take up to half of a narrow chart, so that they show in full. A
+linear axis keeps its usual labels.</p>
+<p>Labels use the radix character of the app settings. They have a notation of
+their own, which the result format settings do not change. The bounds in
+<span class="guilabel">Axes &amp; grid…</span> and in the saved settings are always the values
+themselves, in their usual decimal or scientific notation, such as <code class="docutils literal notranslate"><span class="pre">0.001</span></code>
+or <code class="docutils literal notranslate"><span class="pre">1e-50</span></code>, never numbers to multiply by a power of ten.</p>
+<p>The chart samples a logarithmic axis evenly in decades, so a wide view gets
+as many samples in its smallest decade as in its largest. Each sample is a
+power of ten, and the chart passes it to the expression with 17 significant
+digits, as on a linear axis. Equations and inequalities compare their two
+sides as they are, not their logarithms, so their limits on large and small
+values stay the same as on a linear axis.</p>
+<p>SpeedCrunch saves the expressions, their visibility, colors, fill
+opacities, and line thicknesses, the axis scales and ranges, the grid
+choice, and the polar grid settings in app settings between launches.
+The chart, controls, and autocomplete follow
+<span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Docks</span>. The chart’s
+help popup follows <span class="guilabel">Tooltips</span> on the same tab.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <table class="sc-pager" width="100%" cellspacing="0">
+    <tr>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="interface.html">User Interface</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="session_json_schema.html">Session JSON Schema</a>
+      </td>
+    </tr>
+  </table>
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
+  </body>
+</html>

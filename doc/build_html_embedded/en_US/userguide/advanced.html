@@ -170,8 +170,8 @@ family:</p>
 </td></tr></tbody></table></section>
 <section id="result-unit-selection">
 <h3>Result unit selection</h3>
-<p>For sums inside the same family, the displayed result keeps the coarsest unit used
-in the expression:</p>
+<p>For sums, the result keeps the coarsest unit used in the expression, whatever
+the size of the result:</p>
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">2</span><span class="nx">[MB]</span> <span class="o">+</span> <span class="mi">3</span><span class="nx">[PB]</span> <span class="o">+</span> <span class="mi">4</span><span class="nx">[TB]</span>
 <span class="ge">= 3.004000002 [PB]</span></pre></div>
 </div>
@@ -256,6 +256,33 @@ Common examples include <code class="docutils literal notranslate"><span class="
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nx">[cm_s]</span> <span class="o">=</span> <span class="nx">[cm/s]</span> <span class="c">? centimeters per second</span></pre></div>
 </div>
 </td></tr></tbody></table><p>Like user variables and functions, comments are shown in the corresponding dock widget and in autocomplete suggestions.</p>
+</section>
+<section id="deleting-user-definitions">
+<span id="id5"></span><h2>Deleting User Definitions</h2>
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.del">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">del</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">name1</span></em>; <em class="sig-param"><span class="pre">name2</span></em>; <em class="sig-param"><span class="pre">...</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Deletes one or more user functions, user variables and user units:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">x</span> <span class="o">=</span> <span class="mi">5</span>
+<span class="nf">f</span><span class="p">(</span><span class="n">t</span><span class="p">)</span> <span class="o">=</span> <span class="mi">2</span><span class="o">*</span><span class="n">t</span>
+<span class="nx">[ten_metres]</span> <span class="o">=</span> <span class="mi">10</span><span class="nx">[m]</span>
+<span class="nf">del</span><span class="p">(</span><span class="n">x</span><span class="pm">;</span> <span class="n">f</span><span class="pm">;</span> <span class="nx">[ten_metres]</span><span class="p">)</span></pre></div>
+</div>
+</td></tr></tbody></table><p>The parentheses are optional. Without them, separate the names with spaces or semicolons,
+as in <code class="docutils literal notranslate"><span class="pre">del</span> <span class="pre">x</span> <span class="pre">f</span> <span class="pre">ten_metres</span></code> or <code class="docutils literal notranslate"><span class="pre">del</span> <span class="pre">x;</span> <span class="pre">f</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">del</span></code> has no result. When it succeeds, nothing is added to the history and <code class="docutils literal notranslate"><span class="pre">ans</span></code> does not change.</p>
+<p>Give each name without arguments or a value. A unit name does not need square brackets.
+If a user variable and a user unit have the same name, <code class="docutils literal notranslate"><span class="pre">del(name)</span></code> gives an error.
+Write <code class="docutils literal notranslate"><span class="pre">&#64;name</span></code> to delete the variable or <code class="docutils literal notranslate"><span class="pre">[name]</span></code> to delete the unit.</p>
+<p><code class="docutils literal notranslate"><span class="pre">del</span></code> must be the whole expression. Expressions such as <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">+</span> <span class="pre">del(x)</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">del(x)</span></code>
+give an error. If a name is not a user definition, SpeedCrunch shows an error and deletes
+nothing. Built-in names, such as <code class="docutils literal notranslate"><span class="pre">pi</span></code> or <code class="docutils literal notranslate"><span class="pre">[m]</span></code>, cannot be deleted. Neither can global user
+definitions. Change those in <span class="menuselection">Settings… ‣ User Definitions</span>.</p>
+</dd></dl>
+
 <p>Some of the built-in functions are able to handle arguments with a dimension. Refer to the documentation of a particular function for more information.</p>
 </section>
 </section>

@@ -181,9 +181,14 @@ workers take 6 hours at the same rate, 8 workers take 3 hours.</p>
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">numval</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return the numerical value of quantity <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
 <p>For unitless values, this returns the value unchanged. For quantities with
-units, it returns the numerical value in SI/base units by default.</p>
+units, it returns the numerical value in the unit you typed, such as
+<code class="docutils literal notranslate"><span class="pre">km</span></code> or <code class="docutils literal notranslate"><span class="pre">kW</span></code>. A new unit built from two units, such as <code class="docutils literal notranslate"><span class="pre">km/s</span></code>, uses
+SI/base units, and a sum uses the coarsest unit of its operands.</p>
 <p>If <code class="docutils literal notranslate"><span class="pre">x</span></code> includes an explicit conversion target (<code class="docutils literal notranslate"><span class="pre">-&gt;</span> <span class="pre">[unit]</span></code>), it returns
 the numerical value in that target unit.</p>
+<p>A prefix that SpeedCrunch picks only to make a result easier to read is
+never used: <code class="docutils literal notranslate"><span class="pre">2000</span> <span class="pre">[W]</span></code> shows as <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">kW</span></code>, but its numerical value stays
+<code class="docutils literal notranslate"><span class="pre">2000</span></code>.</p>
 <p>Example:</p>
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">numval</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
 <span class="ge">= 3</span>
@@ -195,7 +200,16 @@ the numerical value in that target unit.</p>
 <span class="ge">= 3000</span>
 
 <span class="nf">numval</span><span class="p">(</span><span class="mi">3 </span><span class="nx">[km/s]</span> <span class="o">-&gt;</span> <span class="nx">[cm/s]</span><span class="p">)</span>
-<span class="ge">= 300000</span></pre></div>
+<span class="ge">= 300000</span>
+
+<span class="nf">numval</span><span class="p">(</span><span class="mi">2000 </span><span class="nx">[W]</span><span class="p">)</span>
+<span class="ge">= 2000</span>
+
+<span class="nf">numval</span><span class="p">(</span><span class="mi">2 </span><span class="nx">[kW]</span><span class="p">)</span>
+<span class="ge">= 2</span>
+
+<span class="nf">numval</span><span class="p">(</span><span class="mf">0.5 </span><span class="nx">[km]</span><span class="p">)</span>
+<span class="ge">= 0.5</span></pre></div>
 </div>
 </td></tr></tbody></table></dd></dl>
 
@@ -333,6 +347,21 @@ division are not supported:</p>
 
 {{<span class="mi">1</span>}<span class="pm">;</span> {<span class="mi">2</span>}<span class="pm">;</span> {<span class="mi">3</span>}} <span class="o">*</span> {<span class="mi">4</span><span class="pm">;</span> <span class="mi">5</span><span class="pm">;</span> <span class="mi">6</span>}
 <span class="ge">= {{4; 5; 6}; {8; 10; 12}; {12; 15; 18}}</span></pre></div>
+</div>
+</td></tr></tbody></table><p>Functions of one value accept a list or matrix and apply to each element. The
+result has the same shape. This covers the arithmetic, rounding, exponential,
+logarithmic, trigonometric, hyperbolic, angle conversion, special, complex
+number, number format, base conversion, bitwise and IEEE 754 functions of one
+value. Any other arguments, like the precision of <a class="reference internal" href="integer.html#sc.round" title="round"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">round()</span></code></a>, apply to every
+element. If one element gives an error, the whole call fails:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">sqrt</span><span class="p">(</span>{<span class="mi">1</span><span class="pm">;</span> <span class="mi">4</span><span class="pm">;</span> <span class="mi">9</span>}<span class="p">)</span>
+<span class="ge">= {1; 2; 3}</span>
+
+<span class="nf">round</span><span class="p">(</span>{<span class="mf">1.25</span><span class="pm">;</span> <span class="mf">3.14159</span>}<span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>
+<span class="ge">= {1.3; 3.1}</span>
+
+<span class="nf">hex</span><span class="p">(</span>{{<span class="mi">255</span><span class="pm">;</span> <span class="mi">16</span>}}<span class="p">)</span>
+<span class="ge">= {{0xFF; 0x10}}</span></pre></div>
 </div>
 </td></tr></tbody></table><p>The aggregation and statistics functions <a class="reference internal" href="statistical.html#sc.count" title="count"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">count()</span></code></a>, <a class="reference internal" href="statistical.html#sc.sum" title="sum"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sum()</span></code></a>,
 <a class="reference internal" href="statistical.html#sc.prod" title="prod"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">prod()</span></code></a>, <a class="reference internal" href="statistical.html#sc.min" title="min"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">min()</span></code></a>, <a class="reference internal" href="statistical.html#sc.max" title="max"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">max()</span></code></a>, <a class="reference internal" href="statistical.html#sc.average" title="average"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">average()</span></code></a>, <a class="reference internal" href="statistical.html#sc.mean" title="mean"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">mean()</span></code></a>, <a class="reference internal" href="statistical.html#sc.median" title="median"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">median()</span></code></a>,
@@ -498,13 +527,29 @@ columns are variables. This is derived from <a class="reference internal" href="
 (<code class="docutils literal notranslate"><span class="pre">rad</span></code>, <code class="docutils literal notranslate"><span class="pre">degree</span></code>, <code class="docutils literal notranslate"><span class="pre">gradian</span></code>/<code class="docutils literal notranslate"><span class="pre">grad</span></code>/<code class="docutils literal notranslate"><span class="pre">gon</span></code>, <code class="docutils literal notranslate"><span class="pre">turn</span></code>, <code class="docutils literal notranslate"><span class="pre">arcminute</span></code>,
 <code class="docutils literal notranslate"><span class="pre">arcsecond</span></code>) override the global angle mode. Unitless values follow the
 current angle mode.</p>
+<p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, SpeedCrunch removes whole
+quarter turns from the argument without rounding before it computes the
+function. Arguments of any size keep all their digits, as in
+<code class="docutils literal notranslate"><span class="pre">sin(1e100)</span> <span class="pre">=</span> <span class="pre">-sin(80)</span></code> in degrees, and multiples of a quarter turn give
+exact results: <code class="docutils literal notranslate"><span class="pre">sin(180)</span> <span class="pre">=</span> <span class="pre">0</span></code>, while <code class="docutils literal notranslate"><span class="pre">tan(90)</span></code> gives a division by zero
+error. An argument with an explicit angle unit counts in that unit, such as
+<code class="docutils literal notranslate"><span class="pre">sin(1e76[deg])</span></code> in degrees mode. An explicit unit that differs from the
+angle mode is converted when SpeedCrunch reads it. The conversion is exact
+between degrees, gradians, turns, arcminutes, and arcseconds, as long as
+the result is a terminating decimal, as in <code class="docutils literal notranslate"><span class="pre">1[gon]</span> <span class="pre">=</span> <span class="pre">0.9</span></code> degrees. A
+conversion to or from radians involves π and keeps the working precision
+relative to the size of the angle, so <code class="docutils literal notranslate"><span class="pre">sin(1e76[deg])</span></code> in radians mode
+has only a few correct digits.</p>
+<p>In <em>radians</em> mode, the periodicity is used up to about
+|x|&lt;10<sup>77</sup>. Larger real arguments give an error, because
+π is only known to a limited number of digits.</p>
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.sin">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">sin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Returns the sine of <code class="docutils literal notranslate"><span class="pre">x</span></code>. The behavior depends on both the angle mode setting and on whether complex numbers are enabled.</p>
 <p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, the argument is assumed to be expressed in such that <a class="reference internal" href="#sc.sin" title="sin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sin()</span></code></a> is periodic with a period of 360 degrees, 400 gradians, or 1 turn, respectively: <em>sin(x) = sin(x+360)</em>, <em>sin(x) = sin(x+400)</em>, or <em>sin(x) = sin(x+1)</em>. Complex arguments are allowed only in <em>radians</em> mode, regardless of the corresponding setting.</p>
 <p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.sin" title="sin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sin()</span></code></a> will be 2π-periodic. The argument may be complex.</p>
-<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup>, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.</p>
+<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup> in <em>radians</em> mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. The other angle modes have no such limit.</p>
 <p>The argument of <a class="reference internal" href="#sc.sin" title="sin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sin()</span></code></a> must be dimensionless.</p>
 <p>The inverse function is <a class="reference internal" href="#sc.arcsin" title="arcsin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arcsin()</span></code></a>.</p>
 <table class="sc-box sc-note sc-note-seealso" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition seealso">
@@ -524,7 +569,7 @@ current angle mode.</p>
 <dd><p>Returns the cosine of <code class="docutils literal notranslate"><span class="pre">x</span></code>. The behavior depends on both the angle mode setting and on whether complex numbers are enabled.</p>
 <p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, the argument is assumed to be expressed in such that <a class="reference internal" href="#sc.cos" title="cos"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cos()</span></code></a> is periodic with a period of 360 degrees, 400 gradians, or 1 turn, respectively: <em>cos(x) = cos(x+360)</em>, <em>cos(x) = cos(x+400)</em>, or <em>cos(x) = cos(x+1)</em>. Complex arguments are allowed only in <em>radians</em> mode, regardless of the corresponding setting.</p>
 <p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.cos" title="cos"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cos()</span></code></a> will be 2π-periodic. The argument may be complex.</p>
-<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup>, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.</p>
+<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup> in <em>radians</em> mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. The other angle modes have no such limit.</p>
 <p>The argument of <a class="reference internal" href="#sc.cos" title="cos"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cos()</span></code></a> must be dimensionless.</p>
 <p>The inverse function is <a class="reference internal" href="#sc.arccos" title="arccos"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arccos()</span></code></a>.</p>
 <table class="sc-box sc-note sc-note-seealso" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition seealso">
@@ -548,7 +593,8 @@ current angle mode.</p>
 <code class="docutils literal notranslate"><span class="pre">arcminute</span></code>, <code class="docutils literal notranslate"><span class="pre">arcsecond</span></code>) override the global angle mode. Unitless
 values follow the current angle mode.</p>
 <p>Complex arguments are allowed only in <em>radians</em> mode. The argument must be
-dimensionless.</p>
+dimensionless. As for <a class="reference internal" href="#sc.sin" title="sin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sin()</span></code></a> and <a class="reference internal" href="#sc.cos" title="cos"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cos()</span></code></a>, real arguments from
+about 10<sup>77</sup> give an error in <em>radians</em> mode only.</p>
 <table class="sc-box sc-note sc-note-seealso" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition seealso">
 <p class="admonition-title">See also</p>
 <div class="line-block">
@@ -564,6 +610,7 @@ dimensionless.</p>
 <dd><p>Returns the tangent of <code class="docutils literal notranslate"><span class="pre">x</span></code>. The behavior depends on both the angle mode setting and on whether complex numbers are enabled.</p>
 <p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, the argument is assumed to be expressed in such that <a class="reference internal" href="#sc.tan" title="tan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">tan()</span></code></a> is periodic with a period of 360 degrees, 400 gradians, or 1 turn, respectively: <em>tan(x) = tan(x+360)</em>, <em>tan(x) = tan(x+400)</em>, or <em>tan(x) = tan(x+1)</em>. Complex arguments are allowed only in <em>radians</em> mode, regardless of the corresponding setting.</p>
 <p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.tan" title="tan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">tan()</span></code></a> will be π-periodic. The argument may be complex.</p>
+<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup> in <em>radians</em> mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. At the poles, such as <code class="docutils literal notranslate"><span class="pre">tan(90)</span></code> in degrees, it gives a division by zero error. In radians, π/2 is rounded, so <code class="docutils literal notranslate"><span class="pre">tan(pi/2)</span></code> gives an error for numerical instability.</p>
 <p>The argument of <a class="reference internal" href="#sc.tan" title="tan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">tan()</span></code></a> must be dimensionless.</p>
 <p>The inverse function is <a class="reference internal" href="#sc.arctan" title="arctan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arctan()</span></code></a>.</p>
 <table class="sc-box sc-note sc-note-seealso" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition seealso">
@@ -582,6 +629,7 @@ dimensionless.</p>
 <dd><p>Returns the cotangent of <code class="docutils literal notranslate"><span class="pre">x</span></code>. The behavior depends on both the angle mode setting and on whether complex numbers are enabled.</p>
 <p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, the argument is assumed to be expressed in such that <a class="reference internal" href="#sc.cot" title="cot"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cot()</span></code></a> is periodic with a period of 360 degrees, 400 gradians, or 1 turn, respectively: <em>cot(x) = cot(x+360)</em>, <em>cot(x) = cot(x+400)</em>, or <em>cot(x) = cot(x+1)</em>. Complex arguments are allowed only in <em>radians</em> mode, regardless of the corresponding setting.</p>
 <p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.cot" title="cot"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cot()</span></code></a> will be π-periodic. The argument may be complex.</p>
+<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup> in <em>radians</em> mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error. At the poles, such as <code class="docutils literal notranslate"><span class="pre">cot(0)</span></code> or <code class="docutils literal notranslate"><span class="pre">cot(180)</span></code> in degrees, it gives a division by zero error.</p>
 <p>The argument of <a class="reference internal" href="#sc.cot" title="cot"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cot()</span></code></a> must be dimensionless.</p>
 <table class="sc-box sc-note sc-note-seealso" width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-note-td"><div class="admonition seealso">
 <p class="admonition-title">See also</p>
@@ -599,7 +647,7 @@ dimensionless.</p>
 <dd><p>Returns the secant of <code class="docutils literal notranslate"><span class="pre">x</span></code>, defined as the reciprocal cosine of <code class="docutils literal notranslate"><span class="pre">x</span></code>: <em>sec(x) = 1/cos(x)</em>. The behavior depends on both the angle mode setting and on whether complex numbers are enabled.</p>
 <p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, the argument is assumed to be expressed in such that <a class="reference internal" href="#sc.sec" title="sec"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sec()</span></code></a> is periodic with a period of 360 degrees, 400 gradians, or 1 turn, respectively: <em>sec(x) = sec(x+360)</em>, <em>sec(x) = sec(x+400)</em>, or <em>sec(x) = sec(x+1)</em>. Complex arguments are allowed only in <em>radians</em> mode, regardless of the corresponding setting.</p>
 <p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.sec" title="sec"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sec()</span></code></a> will be 2π-periodic. The argument may be complex.</p>
-<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup>, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.</p>
+<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup> in <em>radians</em> mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.</p>
 <p>The argument of <a class="reference internal" href="#sc.sec" title="sec"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sec()</span></code></a> must be dimensionless.</p>
 </dd></dl>
 
@@ -609,7 +657,7 @@ dimensionless.</p>
 <dd><p>Returns the cosecant of <code class="docutils literal notranslate"><span class="pre">x</span></code>, defined as the reciprocal sine of <code class="docutils literal notranslate"><span class="pre">x</span></code>: <em>csc(x) = 1/sin(x)</em>. The behavior depends on both the angle mode setting and on whether complex numbers are enabled.</p>
 <p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, the argument is assumed to be expressed in such that <a class="reference internal" href="#sc.csc" title="csc"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">csc()</span></code></a> is periodic with a period of 360 degrees, 400 gradians, or 1 turn, respectively: <em>csc(x) = csc(x+360)</em>, <em>csc(x) = csc(x+400)</em>, or <em>csc(x) = csc(x+1)</em>. Complex arguments are allowed only in <em>radians</em> mode, regardless of the corresponding setting.</p>
 <p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.csc" title="csc"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">csc()</span></code></a> will be 2π-periodic. The argument may be complex.</p>
-<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup>, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.</p>
+<p>For real arguments beyond approx. |x|&gt;10<sup>77</sup> in <em>radians</em> mode, SpeedCrunch no longer recognizes the periodicity of the function and issues an error.</p>
 <p>The argument of <a class="reference internal" href="#sc.csc" title="csc"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">csc()</span></code></a> must be dimensionless.</p>
 </dd></dl>
 
@@ -628,8 +676,8 @@ dimensionless.</p>
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">arcsin</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Returns the inverse sine of <code class="docutils literal notranslate"><span class="pre">x</span></code>, such that <em>sin(arcsin(x)) = x</em>. The behavior of the function depends on the angle mode setting.</p>
 <p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, <a class="reference internal" href="#sc.arcsin" title="arcsin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arcsin()</span></code></a> takes a real argument from <em>[-1, 1]</em>, and the return value is in the range <em>[-90, 90]</em>, <em>[-100, 100]</em>, or <em>[-0.25, 0.25]</em>, respectively. Real arguments outside <em>[-1, 1]</em> and complex numbers are allowed only in <em>radians</em> mode.</p>
-<p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.arcsin" title="arcsin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arcsin()</span></code></a> maps an element from <em>[-1, 1]</em> to a value in <em>[-π/2, π/2]</em> and may take any argument from the complex plane. <em>arcsin(-1) = π/2</em> and <em>arcsin(1) = π/2</em> match the real-valued results.</p>
-<p>The argument of <a class="reference internal" href="#sc.arccos" title="arccos"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arccos()</span></code></a> must be dimensionless.</p>
+<p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.arcsin" title="arcsin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arcsin()</span></code></a> maps an element from <em>[-1, 1]</em> to a value in <em>[-π/2, π/2]</em> and may take any argument from the complex plane. <em>arcsin(-1) = -π/2</em> and <em>arcsin(1) = π/2</em> match the real-valued results.</p>
+<p>The argument of <a class="reference internal" href="#sc.arcsin" title="arcsin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arcsin()</span></code></a> must be dimensionless.</p>
 <p>The inverse function is <a class="reference internal" href="#sc.sin" title="sin"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sin()</span></code></a>.</p>
 </dd></dl>
 
@@ -637,7 +685,7 @@ dimensionless.</p>
 <dt class="sig sig-object sc" id="sc.arctan">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">arctan</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Returns the inverse tangent of <code class="docutils literal notranslate"><span class="pre">x</span></code>, such that <em>tan(arctan(x)) = x</em>. The behavior of the function depends on the angle mode setting.</p>
-<p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, <a class="reference internal" href="#sc.arctan" title="arctan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arctan()</span></code></a> takes a real argument from <em>[-1, 1]</em>, and the return value is in the range <em>[-90, 90]</em>, <em>[-100, 100]</em>, or <em>[-0.25, 0.25]</em>, respectively. Real arguments outside <em>[-1, 1]</em> and complex numbers are allowed only in <em>radians</em> mode.</p>
+<p>In <em>degrees</em>, <em>gradians</em>, or <em>turns</em> modes, <a class="reference internal" href="#sc.arctan" title="arctan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arctan()</span></code></a> takes any real argument, and the return value is in the range <em>[-90, 90]</em>, <em>[-100, 100]</em>, or <em>[-0.25, 0.25]</em>, respectively. Complex numbers are allowed only in <em>radians</em> mode.</p>
 <p>When <em>radians</em> are set as the angle mode, <a class="reference internal" href="#sc.arctan" title="arctan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arctan()</span></code></a> maps a real number to a value in <em>[-π/2, π/2]</em> and may take any argument from the complex plane, except for <em>+j</em> and <em>-j</em>.</p>
 <p>The argument of <a class="reference internal" href="#sc.arctan" title="arctan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arctan()</span></code></a> must be dimensionless.</p>
 <p>The inverse function is <a class="reference internal" href="#sc.tan" title="tan"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">tan()</span></code></a>.</p>
@@ -659,7 +707,9 @@ dimensionless.</p>
 <dt class="sig sig-object sc" id="sc.sinh">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">sinh</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return the hyperbolic sine of <code class="docutils literal notranslate"><span class="pre">x</span></code>. Any complex number may be used as the argument.</p>
-<p>The argument must be dimensionless.</p>
+<p>The argument must be dimensionless. Real results stay in range for
+|x| up to about 1.2·10<sup>9</sup>. Larger arguments give an overflow
+error.</p>
 <p>The inverse function is <a class="reference internal" href="#sc.arsinh" title="arsinh"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arsinh()</span></code></a>.</p>
 </dd></dl>
 
@@ -667,7 +717,8 @@ dimensionless.</p>
 <dt class="sig sig-object sc" id="sc.cosh">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">cosh</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return the hyperbolic cosine of <code class="docutils literal notranslate"><span class="pre">x</span></code>. Any complex number may be used as the argument.</p>
-<p>The argument must be dimensionless.</p>
+<p>The argument must be dimensionless. As for <a class="reference internal" href="#sc.sinh" title="sinh"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sinh()</span></code></a>, larger real
+arguments than about 1.2·10<sup>9</sup> give an overflow error.</p>
 <p>The inverse function is <a class="reference internal" href="#sc.arcosh" title="arcosh"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">arcosh()</span></code></a>.</p>
 </dd></dl>
 
@@ -684,7 +735,7 @@ to <code class="docutils literal notranslate"><span class="pre">1</span></code> 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.arsinh">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">arsinh</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
-<dd><p>Compute the area hyperbolic sine of <code class="docutils literal notranslate"><span class="pre">x</span></code>, the inverse function to <a class="reference internal" href="#sc.sinh" title="sinh"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sinh()</span></code></a>. <em>arsinh(x)</em> is the only solution to <em>cosh(y) = x</em>.</p>
+<dd><p>Compute the area hyperbolic sine of <code class="docutils literal notranslate"><span class="pre">x</span></code>, the inverse function to <a class="reference internal" href="#sc.sinh" title="sinh"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sinh()</span></code></a>. <em>arsinh(x)</em> is the only solution to <em>sinh(y) = x</em>.</p>
 <p>The function is defined for any complex <code class="docutils literal notranslate"><span class="pre">z</span></code> as <em>arsinh(z) = ln[z + (z</em> <sup>2</sup> <em>+1)</em> <sup>1/2</sup> <em>]</em>.</p>
 <p>The function only accepts dimensionless arguments.</p>
 </dd></dl>
@@ -693,7 +744,7 @@ to <code class="docutils literal notranslate"><span class="pre">1</span></code> 
 <dt class="sig sig-object sc" id="sc.arcosh">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">arcosh</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Compute the area hyperbolic cosine of <code class="docutils literal notranslate"><span class="pre">x</span></code>, the inverse function to <a class="reference internal" href="#sc.cosh" title="cosh"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">cosh()</span></code></a>. <em>arcosh(x)</em> is the positive solution to <em>cosh(y) = x</em>. Except for <em>x=1</em>, the second solution to this equation will be given by <em>-arcosh(x)</em>.</p>
-<p>The function is defined for any complex <code class="docutils literal notranslate"><span class="pre">z</span></code> as <em>arcosh(z) = ln[z + (z</em> <sup>2</sup> <em>-1)</em> <sup>2</sup> <em>]</em>.</p>
+<p>The function is defined for any complex <code class="docutils literal notranslate"><span class="pre">z</span></code> as <em>arcosh(z) = ln[z + (z</em> <sup>2</sup> <em>-1)</em> <sup>1/2</sup> <em>]</em>. For a real <code class="docutils literal notranslate"><span class="pre">x</span></code> from -1 to 1, the result is the purely imaginary <em>i·arccos(x)</em>, which needs complex numbers to be enabled.</p>
 <p>The function only accepts dimensionless arguments.</p>
 </dd></dl>
 
@@ -701,7 +752,7 @@ to <code class="docutils literal notranslate"><span class="pre">1</span></code> 
 <dt class="sig sig-object sc" id="sc.artanh">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">artanh</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Compute the area hyperbolic tangent of <code class="docutils literal notranslate"><span class="pre">x</span></code>, the inverse function to <a class="reference internal" href="#sc.tanh" title="tanh"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">tanh()</span></code></a>. <em>artanh(x)</em> is the only solution to <em>tanh(y) = x</em>.</p>
-<p>This function accepts any argument except for -1 and +1. In the complex plane, it is defined as <em>artanh(z) = 1/2 * ln[(z+1)/(z-1)]</em>.</p>
+<p>This function accepts any argument except for -1 and +1. In the complex plane, it is defined as <em>artanh(z) = 1/2 * ln[(1+z)/(1-z)]</em>.</p>
 <p>The function only accepts dimensionless arguments.</p>
 </dd></dl>
 
@@ -713,6 +764,8 @@ to <code class="docutils literal notranslate"><span class="pre">1</span></code> 
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">erf</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Compute the error function, evaluated in <code class="docutils literal notranslate"><span class="pre">x</span></code>. The error function is closely related to the Gaussian cumulative density function.</p>
 <p>Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.</p>
+<p>For |x| above about 13.3, the result differs from 1 or -1 only beyond
+the 78 digits of the working precision, so it shows as exactly 1 or -1.</p>
 </dd></dl>
 
 <dl class="sc function">
@@ -720,13 +773,34 @@ to <code class="docutils literal notranslate"><span class="pre">1</span></code> 
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">erfc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Compute the complementary error function, evaluated in <code class="docutils literal notranslate"><span class="pre">x</span></code>. The complementary error function is defined by <code class="docutils literal notranslate"><span class="pre">erfc(x)</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">-</span> <span class="pre">erf(x)</span></code>.</p>
 <p>Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.</p>
+<p>Unlike <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">-</span> <span class="pre">erf(x)</span></code>, <a class="reference internal" href="#sc.erfc" title="erfc"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">erfc()</span></code></a> keeps all its digits for large
+<code class="docutils literal notranslate"><span class="pre">x</span></code>, where it falls like <code class="docutils literal notranslate"><span class="pre">exp(-x^2)</span></code>. Results for <code class="docutils literal notranslate"><span class="pre">x</span></code> above about
+35150 are out of range and give an underflow error. For negative <code class="docutils literal notranslate"><span class="pre">x</span></code>
+below about -13.3, the result shows as exactly 2.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.erfi">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">erfi</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
-<dd><p>Compute the imaginary error function, evaluated in <code class="docutils literal notranslate"><span class="pre">x</span></code>. It is defined by <code class="docutils literal notranslate"><span class="pre">erfi(x)</span> <span class="pre">=</span> <span class="pre">-i*erf(i*x)</span></code>, and it grows like <code class="docutils literal notranslate"><span class="pre">exp(x^2)</span></code>. Results for <code class="docutils literal notranslate"><span class="pre">x</span></code> above about 35000 are out of range and give an overflow error.</p>
+<dd><p>Compute the imaginary error function, evaluated in <code class="docutils literal notranslate"><span class="pre">x</span></code>. It is defined by <code class="docutils literal notranslate"><span class="pre">erfi(x)</span> <span class="pre">=</span> <span class="pre">-i*erf(i*x)</span></code>, and it grows like <code class="docutils literal notranslate"><span class="pre">exp(x^2)</span></code>. Results for |x| above about 35150 are out of range and give an overflow error.</p>
 <p>Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.</p>
+</dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.eta">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">eta</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">s</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><p>Evaluates the Dirichlet eta function, often written <em>η(s)</em>. It is the
+alternating series <code class="docutils literal notranslate"><span class="pre">eta(s)</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">-</span> <span class="pre">1/2^s</span> <span class="pre">+</span> <span class="pre">1/3^s</span> <span class="pre">-</span> <span class="pre">1/4^s</span> <span class="pre">+</span> <span class="pre">...</span></code>, and it
+is defined for every real and complex <code class="docutils literal notranslate"><span class="pre">s</span></code>, also where the series
+diverges. It is related to the Riemann zeta function by
+<code class="docutils literal notranslate"><span class="pre">eta(s)</span> <span class="pre">=</span> <span class="pre">(1</span> <span class="pre">-</span> <span class="pre">2^(1-s))*zeta(s)</span></code>, but unlike <a class="reference internal" href="#sc.zeta" title="zeta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">zeta()</span></code></a> it has no
+pole: <code class="docutils literal notranslate"><span class="pre">eta(1)</span></code> is <code class="docutils literal notranslate"><span class="pre">ln(2)</span></code>. Near <code class="docutils literal notranslate"><span class="pre">s</span> <span class="pre">=</span> <span class="pre">1</span></code> and near the other zeros of
+<code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">-</span> <span class="pre">2^(1-s)</span></code>, at <code class="docutils literal notranslate"><span class="pre">s</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">2*pi*i*k/ln(2)</span></code>, the result keeps its
+digits.</p>
+<p>At integers with a closed form, the result is exact, for example
+<code class="docutils literal notranslate"><span class="pre">eta(2)</span> <span class="pre">=</span> <span class="pre">π²/12</span></code>, <code class="docutils literal notranslate"><span class="pre">eta(-3)</span> <span class="pre">=</span> <span class="pre">-1/8</span></code>, and <code class="docutils literal notranslate"><span class="pre">eta(-2)</span> <span class="pre">=</span> <span class="pre">0</span></code>. See
+<a class="reference internal" href="#sc.zeta" title="zeta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">zeta()</span></code></a> for how these are shown.</p>
+<p>The function only accepts dimensionless arguments.</p>
 </dd></dl>
 
 <dl class="sc function">
@@ -734,6 +808,11 @@ to <code class="docutils literal notranslate"><span class="pre">1</span></code> 
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">gamma</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Evaluates the gamma function (frequently denoted by the Greek letter Γ). The gamma function is an analytic extension to the factorial operation which is defined on real numbers as well. The relation between factorial and the gamma function is given by <em>Γ(n) = (n - 1)!</em>.</p>
 <p>Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.</p>
+<p>The function is undefined at zero and the negative integers, which give
+an error. Results are out of range for <code class="docutils literal notranslate"><span class="pre">x</span></code> above about 7.2·10<sup>7</sup>,
+which gives an overflow error, and for negative <code class="docutils literal notranslate"><span class="pre">x</span></code> below about
+-7.2·10<sup>7</sup>, which gives an underflow error. Use <a class="reference internal" href="#sc.lngamma" title="lngamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">lngamma()</span></code></a>
+for larger arguments.</p>
 <p>The computation of the factorial operation is in fact implemented via <a class="reference internal" href="#sc.gamma" title="gamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">gamma()</span></code></a>. This means that in SpeedCrunch, factorials of non-integer numbers are allowed.</p>
 </dd></dl>
 
@@ -742,6 +821,39 @@ to <code class="docutils literal notranslate"><span class="pre">1</span></code> 
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">lngamma</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Computes <code class="docutils literal notranslate"><span class="pre">ln(abs(gamma(x)))</span></code>. As the gamma function grows extremely quickly, it is sometimes easier to work with its logarithm instead. <a class="reference internal" href="#sc.lngamma" title="lngamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">lngamma()</span></code></a> allows much larger arguments that would otherwise overflow <a class="reference internal" href="#sc.gamma" title="gamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">gamma()</span></code></a>.</p>
 <p>Note that currently only real arguments are allowed. Furthermore, the function only accepts dimensionless arguments.</p>
+</dd></dl>
+
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.zeta">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">zeta</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">s</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><p>Evaluates the Riemann zeta function, often written <em>ζ(s)</em>. For a real
+part of <code class="docutils literal notranslate"><span class="pre">s</span></code> above 1, it is the sum <code class="docutils literal notranslate"><span class="pre">zeta(s)</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">1/2^s</span> <span class="pre">+</span> <span class="pre">1/3^s</span> <span class="pre">+</span> <span class="pre">...</span></code>,
+and it extends to every other real and complex <code class="docutils literal notranslate"><span class="pre">s</span></code> except <code class="docutils literal notranslate"><span class="pre">s</span> <span class="pre">=</span> <span class="pre">1</span></code>,
+where it has a pole and gives a division by zero error. Close to the pole,
+<code class="docutils literal notranslate"><span class="pre">zeta(s)</span></code> behaves like <em>1/(s-1)</em>. The function is zero at the negative
+even integers, and its other zeros lie in the strip where the real part of
+<code class="docutils literal notranslate"><span class="pre">s</span></code> is from 0 to 1.</p>
+<p>At integers with a closed form, the result is exact:</p>
+<ul class="simple">
+<li><p>the positive even integers give a rational multiple of a power of π,
+such as <code class="docutils literal notranslate"><span class="pre">zeta(2)</span> <span class="pre">=</span> <span class="pre">π²/6</span></code> and <code class="docutils literal notranslate"><span class="pre">zeta(4)</span> <span class="pre">=</span> <span class="pre">π⁴/90</span></code>,</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">zeta(0)</span> <span class="pre">=</span> <span class="pre">-1/2</span></code>, the negative odd integers give fractions, such as
+<code class="docutils literal notranslate"><span class="pre">zeta(-1)</span> <span class="pre">=</span> <span class="pre">-1/12</span></code> and <code class="docutils literal notranslate"><span class="pre">zeta(-3)</span> <span class="pre">=</span> <span class="pre">1/120</span></code>,</p></li>
+<li><p>the negative even integers give exactly 0.</p></li>
+</ul>
+<p>These values come from the Bernoulli numbers. An exact result shows its
+closed form on a line of its own above the decimal value, and a fraction
+shows in the <em>Rational</em> result format. Closed forms with more digits than
+a result shows, and further arithmetic on an exact result, give decimal
+values. The positive odd integers, such as <code class="docutils literal notranslate"><span class="pre">zeta(3)</span></code>, have no known
+closed form.</p>
+<p>All results use the full working precision. The cost grows with the
+imaginary part of <code class="docutils literal notranslate"><span class="pre">s</span></code>: arguments with an imaginary part above about
+10<sup>5</sup> give an error because the calculation would take too long.
+For a real part of <code class="docutils literal notranslate"><span class="pre">s</span></code> above about 10<sup>10</sup>, the result is 1. For
+large negative real parts, the result quickly grows beyond the number
+range and gives an overflow error.</p>
+<p>The function only accepts dimensionless arguments.</p>
 </dd></dl>
 
 </section>
@@ -762,15 +874,21 @@ form continues to use radians.</p>
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.real">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">real</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dt class="sig sig-object sc" id="sc.re">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">re</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return the real part of a complex number <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
-<p>The argument may have a dimension.</p>
+<p>The argument may have a dimension. The Expression Preview and the
+MathML, LaTeX and PDF exports show both names as an upright Re.</p>
 </dd></dl>
 
 <dl class="sc function">
 <dt class="sig sig-object sc" id="sc.imag">
 <table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">imag</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dt class="sig sig-object sc" id="sc.im">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">im</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">x</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
 <dd><p>Return the imaginary part of a complex number <code class="docutils literal notranslate"><span class="pre">x</span></code>.</p>
-<p>The argument may have a dimension.</p>
+<p>The argument may have a dimension. The Expression Preview and the
+MathML, LaTeX and PDF exports show both names as an upright Im.</p>
 </dd></dl>
 
 <dl class="sc function">

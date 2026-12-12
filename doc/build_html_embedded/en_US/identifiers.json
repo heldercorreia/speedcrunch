@@ -110,6 +110,7 @@
   "function.datetime": "reference/basic.html#sc.datetime",
   "function.dec": "reference/integer.html#sc.dec",
   "function.degrees": "reference/basic.html#sc.degrees",
+  "function.del": "userguide/advanced.html#sc.del",
   "function.det": "reference/basic.html#sc.det",
   "function.diff": "reference/calculus.html#sc.diff",
   "function.dms": "reference/integer.html#sc.dms",
@@ -120,6 +121,7 @@
   "function.erf": "reference/basic.html#sc.erf",
   "function.erfc": "reference/basic.html#sc.erfc",
   "function.erfi": "reference/basic.html#sc.erfi",
+  "function.eta": "reference/basic.html#sc.eta",
   "function.exp": "reference/basic.html#sc.exp",
   "function.expform": "reference/basic.html#sc.expform",
   "function.flatten": "reference/basic.html#sc.flatten",
@@ -155,6 +157,7 @@
   "function.ieee754_round_quad": "reference/ieee754.html#sc.ieee754_round_quad",
   "function.ieee754_single_decode": "reference/ieee754.html#sc.ieee754_single_decode",
   "function.ieee754_single_encode": "reference/ieee754.html#sc.ieee754_single_encode",
+  "function.im": "reference/basic.html#sc.im",
   "function.imag": "reference/basic.html#sc.imag",
   "function.int": "reference/basic.html#sc.int",
   "function.integrate": "reference/calculus.html#sc.integrate",
@@ -223,6 +226,7 @@
   "function.rat": "reference/integer.html#sc.rat",
   "function.ratio": "reference/integer.html#sc.ratio",
   "function.rational": "reference/integer.html#sc.rational",
+  "function.re": "reference/basic.html#sc.re",
   "function.real": "reference/basic.html#sc.real",
   "function.rectform": "reference/basic.html#sc.rectform",
   "function.root": "reference/basic.html#sc.root",
@@ -236,6 +240,7 @@
   "function.shape": "reference/basic.html#sc.shape",
   "function.shl": "reference/integer.html#sc.shl",
   "function.shr": "reference/integer.html#sc.shr",
+  "function.si": "reference/units.html#sc.si",
   "function.sin": "reference/basic.html#sc.sin",
   "function.sinh": "reference/basic.html#sc.sinh",
   "function.sqrt": "reference/basic.html#sc.sqrt",
@@ -286,5 +291,6 @@
   "function.volume_tetrahedron": "reference/geometry.html#sc.volume_tetrahedron",
   "function.volume_torus": "reference/geometry.html#sc.volume_torus",
   "function.volume_triangular_prism": "reference/geometry.html#sc.volume_triangular_prism",
-  "function.xor": "reference/integer.html#sc.xor"
+  "function.xor": "reference/integer.html#sc.xor",
+  "function.zeta": "reference/basic.html#sc.zeta"
 }

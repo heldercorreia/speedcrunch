@@ -39,7 +39,8 @@
 <p><span class="versionmodified added">Added in version 1.3.</span></p>
 </div>
 <p>Computes the symbolic derivative of an expression with respect to a
-variable, optionally to a specified order.</p>
+variable, optionally to a specified order. You can also use
+<code class="docutils literal notranslate"><span class="pre">derivative()</span></code> with the same arguments.</p>
 <p>With no variable given, SpeedCrunch uses the only variable in the
 expression. A supported expression with no variables gives zero.
 If there is more than one variable, give the name of the one to use.
@@ -107,7 +108,8 @@ nesting, or work limits give an error.</p>
 <p><span class="versionmodified added">Added in version 1.3.</span></p>
 </div>
 <p>Computes the indefinite or definite integral of an expression with
-respect to a variable.</p>
+respect to a variable. You can also use <code class="docutils literal notranslate"><span class="pre">integral()</span></code> with the same
+arguments.</p>
 <p>With no variable given, SpeedCrunch uses the only variable in the
 expression, or <code class="docutils literal notranslate"><span class="pre">x</span></code> if there are none. Give the variable name if the
 expression has more than one. The other names act as constants.
@@ -116,10 +118,20 @@ As with <a class="reference internal" href="#sc.diff" title="diff"><code class="
 <code class="docutils literal notranslate"><span class="pre">ans</span></code> can supply a unitless number.</p>
 <p>Without bounds, the result is one antiderivative. The general solution
 is that expression plus any constant. SpeedCrunch supports powers,
-polynomials, simple rational functions, and some combinations of
-exponential, logarithmic, trigonometric, and hyperbolic functions.
-This includes some forms that need substitution or integration by parts.
-A polynomial times the exponential of a quadratic, such as
+polynomials, and some combinations of exponential, logarithmic,
+trigonometric, and hyperbolic functions. This includes some forms that
+need substitution or integration by parts:</p>
+<ul class="simple">
+<li><p>A polynomial over a linear or quadratic polynomial with numbers as
+coefficients, as in <code class="docutils literal notranslate"><span class="pre">1/(x^2-4)</span></code> or <code class="docutils literal notranslate"><span class="pre">(5*x-1)/(3*x^2+x+2)</span></code>. The
+result uses logarithms and arctangents.</p></li>
+<li><p>A polynomial times a logarithm, an inverse trigonometric or inverse
+hyperbolic function, or a whole power of one, as in <code class="docutils literal notranslate"><span class="pre">x^3*ln(x)</span></code>,
+<code class="docutils literal notranslate"><span class="pre">arctan(x)</span></code> or <code class="docutils literal notranslate"><span class="pre">ln(x)^2</span></code>, when the rest of the integral is
+supported.</p></li>
+<li><p>An exponential times a sine or cosine, as in <code class="docutils literal notranslate"><span class="pre">exp(-x)*sin(2*x)</span></code>.</p></li>
+</ul>
+<p>A polynomial times the exponential of a quadratic, such as
 <code class="docutils literal notranslate"><span class="pre">x^2*exp(-x^2)</span></code>, gives the error function <a class="reference internal" href="basic.html#sc.erf" title="erf"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">erf()</span></code></a> if the
 quadratic opens downwards, or <a class="reference internal" href="basic.html#sc.erfi" title="erfi"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">erfi()</span></code></a> if it opens upwards.
 A polynomial times an error function is also supported.
@@ -131,6 +143,11 @@ If there is no supported rule, the calculation gives an error.</p>
 with units only works with numerical integration over finite bounds.</p></li>
 <li><p>A polynomial can have a degree up to 24, or up to 23 next to an
 error function.</p></li>
+<li><p>Denominators of degree 3 or more, as in <code class="docutils literal notranslate"><span class="pre">1/(x^3+1)</span></code>, powers of
+trigonometric functions, as in <code class="docutils literal notranslate"><span class="pre">sin(x)^2</span></code>, square roots of
+quadratics, as in <code class="docutils literal notranslate"><span class="pre">sqrt(1-x^2)</span></code>, and <a class="reference internal" href="basic.html#sc.sec" title="sec"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">sec()</span></code></a>, <a class="reference internal" href="basic.html#sc.csc" title="csc"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">csc()</span></code></a>,
+<a class="reference internal" href="basic.html#sc.gamma" title="gamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">gamma()</span></code></a>, <a class="reference internal" href="basic.html#sc.lngamma" title="lngamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">lngamma()</span></code></a>, <a class="reference internal" href="basic.html#sc.zeta" title="zeta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">zeta()</span></code></a> and <a class="reference internal" href="basic.html#sc.eta" title="eta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">eta()</span></code></a> have
+no supported rule.</p></li>
 <li><p>Other products with error functions, such as <code class="docutils literal notranslate"><span class="pre">x*exp(-x^2)*erf(x)</span></code>,
 and exponentials that cancel, such as <code class="docutils literal notranslate"><span class="pre">exp(x^2)*exp(-x^2)</span></code>, are not
 supported.</p></li>
@@ -146,7 +163,14 @@ defined there.</p>
 can try adaptive numerical integration with real bounds and a real
 integrand. The <code class="docutils literal notranslate"><span class="pre">≈</span></code> sign marks an approximation. SpeedCrunch estimates
 the error using the calculator’s precision and gives an error if the
-calculation cannot reach its target.</p>
+calculation cannot reach its target. The target covers every displayed
+digit, up to the highest result precision. An integrand with an
+infinite slope at a bound, as <code class="docutils literal notranslate"><span class="pre">sqrt(1-x^2)</span></code> from 0 to 1, gets a
+double exponential rule, which handles such ends. Numerical integration
+cannot evaluate <a class="reference internal" href="basic.html#sc.gamma" title="gamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">gamma()</span></code></a>, <a class="reference internal" href="basic.html#sc.lngamma" title="lngamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">lngamma()</span></code></a>, <a class="reference internal" href="basic.html#sc.zeta" title="zeta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">zeta()</span></code></a> or
+<a class="reference internal" href="basic.html#sc.eta" title="eta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">eta()</span></code></a>, and some integrable singularities inside a product, as in
+<code class="docutils literal notranslate"><span class="pre">ln(x)*exp(x)</span></code> from 0, give an error because SpeedCrunch cannot verify
+that the integral converges.</p>
 <p>Some improper integrals are supported, such as <code class="docutils literal notranslate"><span class="pre">1/sqrt(x)</span></code> or
 <code class="docutils literal notranslate"><span class="pre">ln(x)</span></code> at zero, and a decaying exponential or a Gaussian over an
 infinite interval. Over an infinite interval, the error function
@@ -193,7 +217,7 @@ multiplied by the integration variable’s dimensions.</p>
 <p><span class="versionmodified added">Added in version 1.3.</span></p>
 </div>
 <p>Computes the limit of an expression as a variable approaches a
-specified value.</p>
+specified value. You can also use <code class="docutils literal notranslate"><span class="pre">limit()</span></code> with the same arguments.</p>
 <p>If the expression has one variable, SpeedCrunch can infer it. Give a
 variable name if the expression has several. The other variables stay
 symbolic and act as real parameters, even if they have saved values.
@@ -215,6 +239,11 @@ establish that the requested approach fails, such as when the two
 sides disagree. It reports that it is unable to determine the limit
 when the rules or numerical estimates are inconclusive, including
 cases that need more information about a parameter.</p>
+<p>A numerical estimate has at most about 32 significant digits, whatever
+the result precision. At higher precisions, the digits after these are
+zeros. The rules do not cover <a class="reference internal" href="basic.html#sc.lngamma" title="lngamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">lngamma()</span></code></a>, <a class="reference internal" href="basic.html#sc.zeta" title="zeta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">zeta()</span></code></a>,
+<a class="reference internal" href="basic.html#sc.eta" title="eta"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">eta()</span></code></a>, the poles of <a class="reference internal" href="basic.html#sc.gamma" title="gamma"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">gamma()</span></code></a>, as in <code class="docutils literal notranslate"><span class="pre">lim(gamma(x);</span> <span class="pre">0;</span> <span class="pre">1)</span></code>,
+or some forms such as <code class="docutils literal notranslate"><span class="pre">lim(ln(x)^(1/x);</span> <span class="pre">inf)</span></code>, which give an error.</p>
 <p>Limits follow real paths and the real domains of the functions in the
 expression. The expression can be undefined at the point itself.</p>
 <p>Examples in radians:</p>

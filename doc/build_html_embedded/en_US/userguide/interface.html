@@ -14,7 +14,7 @@
       <td width="60%">
         <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">User Guide</a>
       </td>
-      <td width="40%" align="right"><a href="advanced.html" title="User-Defined Variables, Functions and Units">&#8249; Previous</a>&#160;&#160;&#160;<a href="session_json_schema.html" title="Session JSON Schema">Next &#8250;</a>&#160;&#160;&#160;
+      <td width="40%" align="right"><a href="advanced.html" title="User-Defined Variables, Functions and Units">&#8249; Previous</a>&#160;&#160;&#160;<a href="plots.html" title="Plots">Next &#8250;</a>&#160;&#160;&#160;
         <a href="../genindex.html">Index</a>
       </td>
     </tr>
@@ -53,6 +53,14 @@ calculus, units, and matrices as you type. Empty boxes mark missing parts.
 Comments are skipped. Right-click the preview and choose
 <span class="guilabel">Copy as MathML</span> or <span class="guilabel">Copy as LaTeX</span> to copy the
 formatted expression for a document or another program.</p>
+</dd>
+</dl>
+</li>
+<li><dl class="simple">
+<dt>Plots</dt><dd><p>Open <span class="menuselection">View ‣ Plots</span> to draw functions of <code class="docutils literal notranslate"><span class="pre">x</span></code>,
+equations and inequalities in <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code>, parametric curves in
+<code class="docutils literal notranslate"><span class="pre">t</span></code>, and polar curves in <code class="docutils literal notranslate"><span class="pre">θ</span></code>. See <a class="reference internal" href="plots.html#plots"><span class="std std-ref">Plots</span></a> for the plot controls
+and limits.</p>
 </dd>
 </dl>
 </li>
@@ -124,8 +132,8 @@ readability or touch area on touchscreens. For fast and full-featured input, Spe
 </ul>
 <p>Each window keeps its own layout.</p>
 <p><span class="guilabel">Custom</span> selects your saved custom layout. To create or edit
-that layout, choose <span class="menuselection">Settings… ‣ Keypad ‣ Edit Custom Keypad…</span>.
-You can open the editor while any keypad layout is selected, even when
+that layout, use <span class="menuselection">Settings… ‣ Keypad ‣ Custom Keypad</span>.
+You can edit it while any keypad layout is selected, even when
 the keypad is disabled.</p>
 <p><code class="docutils literal notranslate"><span class="pre">DEL</span></code> deletes the character before the cursor. Both scientific layouts
 also include <code class="docutils literal notranslate"><span class="pre">C</span></code>, which clears the expression. Custom layouts saved with
@@ -156,8 +164,8 @@ trigonometric function with its inverse.</p>
 keeps its own zoom level. You can change it while the keypad is disabled,
 and the keypad uses it when it shows again.
 You can also right-click the keypad and choose <span class="menuselection">Zoom</span>.</p>
-<p><span class="menuselection">Settings… ‣ Keypad ‣ Edit Custom Keypad…</span> opens a dialog where you
-can set the number of rows and columns and configure each button.
+<p>The <span class="guilabel">Custom Keypad</span> group in <span class="menuselection">Settings… ‣ Keypad</span>
+sets the number of rows and columns and configures each button.
 For each position in the grid, you can set:</p>
 <ul class="simple">
 <li><p>The button label shown in the keypad</p></li>
@@ -174,13 +182,16 @@ inserts into the expression. Long values are shortened in the table.
 Hover over a cell to see its full value, or open it for editing.
 Resizing the grid keeps buttons at positions that still fit. Positions
 outside the new grid are removed, and new positions start empty.
-Click <span class="guilabel">OK</span> to save the layout and select <span class="guilabel">Custom</span> in
-the active window. <span class="guilabel">Cancel</span> discards the changes made in the
-dialog and leaves the current layout selected.</p>
+Like other settings, your changes wait until you click <span class="guilabel">Apply</span>
+or <span class="guilabel">OK</span>. Then SpeedCrunch saves the layout and selects
+<span class="guilabel">Custom</span> in the active window. Other windows that show the custom
+layout show the new one too. <span class="guilabel">Cancel</span> discards the changes and
+leaves the current layout selected.</p>
 <p>Custom keypad settings are saved and restored automatically.
 Unicode labels and inserted text are preserved.</p>
 <p>You can also right-click directly on the keypad to choose a layout,
-open <span class="guilabel">Edit Custom Keypad</span>, or change the zoom level.</p>
+change the zoom level, or choose <span class="guilabel">Edit Custom Keypad</span> to open
+the custom keypad settings.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
 </div>
@@ -342,6 +353,10 @@ Choosing a standalone unit inserts it in square brackets.
 Autocomplete ignores case. With two or more characters, it can match
 anywhere in a name. Names that start with what you typed come first.
 Within each group, suggestions with matching case rank higher.</p>
+<p>With two or more characters, you can also match the start of any word
+in a built-in function’s description in the current language. In Portuguese,
+typing <code class="docutils literal notranslate"><span class="pre">quadra</span></code> suggests <code class="docutils literal notranslate"><span class="pre">sqrt</span></code> (Raiz quadrada).
+Name matches appear first, and accepting a suggestion inserts the function name.</p>
 <p>The popup appears below the editor, aligned with the start of the name
 being completed. It appears above the editor when there is insufficient
 space below and shifts horizontally to stay on screen.
@@ -418,7 +433,7 @@ uncommon symbols or in some alphabets may need XeLaTeX or LuaLaTeX.</p>
 <p><span class="menuselection">Session ‣ Export ‣ PDF</span> saves the full calculation history
 as a PDF document, ready to print or share. The math uses the STIX Two Math
 font, like the Expression Preview dock. The font goes into the file. Choose
-the paper size and resolution in the <span class="guilabel">PDF</span> group under
+the paper size, orientation and resolution in the <span class="guilabel">PDF</span> group under
 <span class="menuselection">Settings… ‣ Export ‣ Layout</span>. Some Linux distributions build
 SpeedCrunch to use the STIX Two Math font of the system. If that font is not
 installed, SpeedCrunch says so and does not export.</p>
@@ -486,24 +501,24 @@ highlighted in bold. The search also finds keyboard shortcuts and themes by
 name. Press <kbd class="kbd docutils literal notranslate">Enter</kbd> to move to the first match, and <kbd class="kbd docutils literal notranslate">Esc</kbd> to clear
 the search.</p>
 <p>Changes wait until you click <span class="guilabel">Apply</span> or <span class="guilabel">OK</span>. This includes
-a new theme and new keyboard shortcuts. <span class="guilabel">Cancel</span> and <kbd class="kbd docutils literal notranslate">Esc</kbd> drop
-the changes made since the last click on <span class="guilabel">Apply</span>. If you close the
+a new theme, new keyboard shortcuts, and changes to the custom keypad.
+<span class="guilabel">Cancel</span> and <kbd class="kbd docutils literal notranslate">Esc</kbd> drop the changes made since the last click on
+<span class="guilabel">Apply</span>. If you close the
 window in another way, for example with <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">W</kbd> (<kbd class="kbd docutils literal notranslate">Cmd</kbd>+<kbd class="kbd docutils literal notranslate">W</kbd> on macOS),
-SpeedCrunch asks whether to apply the waiting changes first.
-<span class="guilabel">Edit Custom Keypad…</span> opens its own dialog, which saves its changes
-when you close it with <span class="guilabel">OK</span>.</p>
+SpeedCrunch asks whether to apply the waiting changes first.</p>
 <p>Most settings apply to all windows. Settings marked
-<span class="guilabel">Current window only</span>, such as <span class="guilabel">Angle mode</span>, the keypad
-<span class="guilabel">Zoom</span>, and the main result line on the <span class="guilabel">Format</span> tab, belong
-to each window. The dialog can
+<span class="guilabel">Current window only</span>, such as <span class="guilabel">Angle mode</span> and the keypad
+<span class="guilabel">Zoom</span>, belong to each window. So does the main result line on the
+<span class="guilabel">Format</span> tab, marked with an asterisk that points to the note
+under its table. The dialog can
 stay open while you work. It always shows the settings of the window you used
 last. A change to one of these settings stays with its window until you apply it
 or cancel it, even if you move to another window. The dialog then says that it
 still shows the other window.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.3: </span>The Settings dialog. The settings were in submenus of the
-<span class="menuselection">Settings</span> menu before, and the theme and the keyboard
-shortcuts had dialogs of their own.</p>
+<span class="menuselection">Settings</span> menu before, and the theme, the keyboard
+shortcuts and the custom keypad had dialogs of their own.</p>
 </div>
 </section>
 <section id="resetting-settings">
@@ -805,6 +820,17 @@ marks in the input field, even with this default format selected.</p>
 </ul>
 <p>Some options include grouped fractional digits; those are separate explicit
 choices.</p>
+<p>For number formats that group digits with spaces, choose a small, medium, or
+large space in
+<span class="menuselection">Settings… ‣ Numbers &amp; Angles ‣ Digit group spacing</span>.
+A medium space has the width of a normal space. The choice changes the input
+field, the live preview, and all results in the history that contain grouped
+digits. It only affects how numbers look, so copied text keeps normal spaces.
+With any other number format selected, the option is not available, and
+earlier results that contain spaces show them at their normal width.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3: </span>The <span class="guilabel">Digit group spacing</span> option.</p>
+</div>
 <p>The apostrophe (<code class="docutils literal notranslate"><span class="pre">'</span></code>), commonly used as a thousands separator in some
 locales and contexts (for example Switzerland, Liechtenstein, and some
 technical writing in Austria/Germany), is intentionally not offered because
@@ -940,8 +966,13 @@ sessions.</p>
 <section id="results">
 <h3>Results</h3>
 <p>These settings are in <span class="menuselection">Settings… ‣ Results</span>, on the
-<span class="guilabel">Format</span>, <span class="guilabel">Complex Numbers</span> and <span class="guilabel">Behavior</span> tabs.
-They control result output and post-evaluation behavior.</p>
+<span class="guilabel">Format</span>, <span class="guilabel">Units</span>, <span class="guilabel">Complex Numbers</span> and
+<span class="guilabel">Behavior</span> tabs. They control result output and post-evaluation
+behavior. On the <span class="guilabel">Format</span> tab, the <span class="guilabel">Result Lines</span> group
+holds the notation and precision of each line, and the <span class="guilabel">Rounding</span>
+group holds <span class="guilabel">Rounding mode</span> and <span class="guilabel">Remove trailing zeroes</span>.
+The <span class="guilabel">Units</span> tab holds <span class="guilabel">Unit notation</span>,
+<span class="guilabel">Result units</span> and <span class="guilabel">Automatically scale SI prefixes</span>.</p>
 <ul>
 <li><dl class="simple">
 <dt><span class="guilabel">Show live result preview</span></dt><dd><p>If set, SpeedCrunch will display partial results as you type your expression as well
@@ -950,7 +981,7 @@ as results when selecting a partial expression in the editor.</p>
 </dl>
 </li>
 <li><dl>
-<dt>Notation and precision</dt><dd><p>The table at the top of the <span class="guilabel">Format</span> tab has one mandatory
+<dt>Notation and precision</dt><dd><p>The table in the <span class="guilabel">Result Lines</span> group has one mandatory
 <code class="docutils literal notranslate"><span class="pre">Main</span> <span class="pre">Line</span></code> row and four optional extra result-line rows. Each row has
 columns for enabling the line, notation, and decimal places. Extra lines
 are ignored unless their row is enabled.</p>
@@ -965,8 +996,9 @@ without rewriting already displayed calculation history.</p>
 <dt><span class="guilabel">Remove trailing zeroes</span></dt><dd><p>Hide trailing fractional zeroes after rounding to the selected decimal
 places. For example, at three decimal places, <code class="docutils literal notranslate"><span class="pre">3.140</span></code> becomes <code class="docutils literal notranslate"><span class="pre">3.14</span></code>
 and <code class="docutils literal notranslate"><span class="pre">12.000</span></code> becomes <code class="docutils literal notranslate"><span class="pre">12</span></code>. This option is off by default and applies
-to the main and extra result lines. Changing it refreshes editor previews
-without rewriting displayed history.</p>
+to the main and extra result lines. Changing it changes new results and
+editor previews; the history keeps the lines that each calculation was
+saved with.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
 </div>
@@ -1024,9 +1056,9 @@ Example at 1 fractional digit: <code class="docutils literal notranslate"><span 
 </ul>
 <p>This setting affects result formatting (including live previews), not the
 numeric value of expressions. Use the named function in parentheses when a
-calculation must apply the same rounding strategy explicitly. Like other
-result-format settings, changes apply to subsequent calculations and
-previews; already stored history entries keep their original display.</p>
+calculation must apply the same rounding strategy explicitly. Changing it
+changes new results and editor previews; the history keeps the lines that
+each calculation was saved with.</p>
 </dd>
 </dl>
 </li>
@@ -1037,7 +1069,38 @@ previews; already stored history entries keep their original display.</p>
 </li>
 <li><dl class="simple">
 <dt><span class="guilabel">Unit notation</span></dt><dd><p>Configure whether unit results use exponential notation, such as
-<code class="docutils literal notranslate"><span class="pre">m·s⁻¹</span></code>, or fractional notation, such as <code class="docutils literal notranslate"><span class="pre">m/s</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">m·s⁻¹</span></code>, or fractional notation, such as <code class="docutils literal notranslate"><span class="pre">m/s</span></code>. The default is
+exponential. Changing it changes new results and editor previews; the
+history keeps the lines that each calculation was saved with.</p>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="guilabel">Result units</span></dt><dd><p>Choose the unit that results show: <span class="guilabel">SI</span> for the unit used for
+calculations, <span class="guilabel">As typed</span> for the units that you typed, such as
+<code class="docutils literal notranslate"><span class="pre">23324</span> <span class="pre">km⋅h⁻¹</span></code> for <code class="docutils literal notranslate"><span class="pre">23324[km]</span> <span class="pre">/</span> <span class="pre">[h]</span></code>, or
+<span class="guilabel">As typed and SI</span>, the default, which adds the SI form on the
+next line when it is a different unit. It changes only the display, never
+a value or later calculations. Changing it changes new results and editor
+previews; the history keeps the lines that each calculation was saved
+with. See <a class="reference internal" href="../reference/units.html#result-units"><span class="std std-ref">Result Units</span></a> for the rules.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.2.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="guilabel">Automatically scale SI prefixes</span></dt><dd><p>Show unit results with a readable SI prefix, such as <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">kW</span></code> for
+<code class="docutils literal notranslate"><span class="pre">2000[W]</span></code>. This option is on by default. It changes only the display:
+<a class="reference internal" href="../reference/basic.html#sc.numval" title="numval"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">numval()</span></code></a>, <a class="reference internal" href="../reference/integer.html#sc.round" title="round"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">round()</span></code></a> and later calculations use the same unit
+either way. Turn it off to see the typed unit, or the SI unit without a
+prefix. Changing it changes new results and editor previews; the history
+keeps the lines that each calculation was saved with.
+See <a class="reference internal" href="../reference/units.html#unit-display-policy"><span class="std std-ref">Display Policy</span></a> for the rules.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.2.</span></p>
+</div>
 </dd>
 </dl>
 </li>
@@ -1063,7 +1126,9 @@ terms, also inside parentheses, and folding simple constant terms). For
 example, <code class="docutils literal notranslate"><span class="pre">(2</span> <span class="pre">cos(pi)</span> <span class="pre">+</span> <span class="pre">4</span> <span class="pre">cos(pi))</span> <span class="pre">/</span> <span class="pre">2</span></code> simplifies to <code class="docutils literal notranslate"><span class="pre">3</span> <span class="pre">·</span> <span class="pre">cos(π)</span></code>.
 This interpreted line also makes implicit-multiplication
 association explicit. Disable this option to keep only the unsimplified
-interpreted expression and numeric results.</p>
+interpreted expression and numeric results. Changing it changes new
+results and editor previews; the history keeps the lines that each
+calculation was saved with.</p>
 <p>An extra line appears only when there is a useful reduction. For example,
 <code class="docutils literal notranslate"><span class="pre">ans</span> <span class="pre">/</span> <span class="pre">9</span></code> stays as written instead of becoming <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">9</span> <span class="pre">·</span> <span class="pre">ans</span></code>.</p>
 <p>Entering the expression <code class="docutils literal notranslate"><span class="pre">2.1</span> <span class="pre">−</span> <span class="pre">1</span> <span class="pre">cos(pi)^2</span> <span class="pre">cos(pi)</span> <span class="pre">5</span> <span class="pre">cos</span> <span class="pre">pi</span>&#160; <span class="pre">/</span> <span class="pre">−cos^2(pi)</span> <span class="pre">+</span> <span class="pre">3.4</span></code>
@@ -1096,6 +1161,8 @@ Invalid expressions can be entered, but still report an error when evaluated.</p
 <p>This option is enabled by default. Changes apply to all open
 editors and are saved between launches. Switching modes leaves existing
 text unchanged.</p>
+<p>The <a class="reference internal" href="plots.html#plots"><span class="std std-ref">Plots dock</span></a> uses this option for typed operators and
+superscript powers.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
 </div>
@@ -1271,15 +1338,16 @@ For the full schema, see <a class="reference internal" href="theme_json_schema.h
 <dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Style preset</span></dt><dd><p>Apply a set of appearance choices in one step:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Classic</span> uses the system appearance for menus, docks, the
-status bar, and tooltips, with Classic input, results, and keypad styles.
+user manual, the status bar, and tooltips, with Classic input, results,
+and keypad styles.
 It gives SpeedCrunch an appearance similar to version 0.12.</p></li>
 <li><p><span class="guilabel">Modern</span> uses the SpeedCrunch theme for menus, docks, the
-status bar, and tooltips, with Modern input, results, and keypad styles.</p></li>
-<li><p><span class="guilabel">Hybrid</span> matches <span class="guilabel">Classic</span>, except that docks use the
-SpeedCrunch theme.</p></li>
+user manual, the status bar, and tooltips, with Modern input, results,
+and keypad styles.</p></li>
+<li><p><span class="guilabel">Hybrid</span> matches <span class="guilabel">Classic</span>, except that docks and the
+user manual use the SpeedCrunch theme.</p></li>
 </ul>
-<p>The list shows which preset matches these six settings, which are on the
-<span class="guilabel">Window Parts</span> and <span class="guilabel">Keypad</span> tabs. It shows
+<p>The list shows which preset matches the individual style settings. It shows
 <span class="guilabel">Custom</span> when no preset matches. <span class="guilabel">Custom</span> is an
 indicator, not a selectable preset. Changing an individual setting updates
 the preset automatically, including when you restore a matching
@@ -1363,10 +1431,10 @@ selection colors, with a separate hover color for off bits.</p></li>
 theme for dock content, title bars, and tabs, including list selections and
 search fields.</p></li>
 </ul>
-<p>The choice applies to all SpeedCrunch windows and is saved
-between launches. With <span class="guilabel">Follow System</span> selected under
-<span class="menuselection">System Color Mode</span>, system colors follow changes to the
-system theme while SpeedCrunch is running.</p>
+<p>The Plots chart and controls follow this setting. The choice applies to all
+SpeedCrunch windows and is saved between launches. With <span class="guilabel">Follow System</span>
+selected under <span class="menuselection">System Color Mode</span>, system colors follow changes
+to the system theme while SpeedCrunch is running.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
 </div>
@@ -1484,12 +1552,13 @@ is full, it scrolls as usual. The option is off by default.</p>
 </dl>
 </li>
 <li><dl>
-<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Inline results</span></dt><dd><p>Show each calculation on one row, for example <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span> <span class="pre">=</span> <span class="pre">15</span></code>. All
-results follow the expression, and a comment moves to the end of the row,
-unless <span class="menuselection">Comments Above Calculations</span> is on. A blank line
-still separates the calculations, and a long row wraps like any other
-line. Double-click a part of the row to use it, as you would double-click
-a line. <span class="menuselection">Copy ‣ Calculation</span> in the context menu and the
+<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Show results on one line</span></dt><dd><p>In history, show the expression and all result formats on the same line,
+for example <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span> <span class="pre">=</span> <span class="pre">15</span></code>. Live previews also show all result formats
+on one line. Long lines still wrap. In history, a comment moves to the end
+of the row unless <span class="menuselection">Comments Above Calculations</span> is on.
+A blank line still separates the calculations. Double-click a part of the
+row to use it, as you would double-click a line.
+<span class="menuselection">Copy ‣ Calculation</span> in the context menu and the
 HTML and plain text exports use the rows. Saved sessions and the MathML,
 LaTeX and PDF exports do not change. The option is off by default.</p>
 <div class="versionadded">
@@ -1502,12 +1571,13 @@ LaTeX and PDF exports do not change. The option is off by default.</p>
 <dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Comments above calculations</span></dt><dd><p>Show the comment of an expression on its own line above the calculation,
 so it reads like a heading. For example, <code class="docutils literal notranslate"><span class="pre">120/8</span> <span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> shows
 <code class="docutils literal notranslate"><span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> on the first line and <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span></code> below it. This
-works with and without <span class="menuselection">Inline Results</span>. A calculation
-that is only a comment does not change. Double-click the comment line to
-use the whole expression with its comment, as you would double-click the
-expression. <span class="menuselection">Copy ‣ Calculation</span> and the HTML and plain
-text exports include the comment line. Saved sessions and the MathML,
-LaTeX and PDF exports do not change. The option is off by default.</p>
+works with and without <span class="menuselection">Show results on one line</span>.
+A calculation that is only a comment does not change. Double-click the
+comment line to use the whole expression with its comment, as you would
+double-click the expression. <span class="menuselection">Copy ‣ Calculation</span> and
+the HTML and plain text exports include the comment line. Saved sessions
+and the MathML, LaTeX and PDF exports do not change. The option is off by
+default.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.3.</span></p>
 </div>
@@ -1538,12 +1608,22 @@ It is on by default.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.3.</span></p>
 </div>
-<p>The <span class="guilabel">PDF</span> group on the <span class="guilabel">Layout</span> tab has two settings.</p>
+<p>The <span class="guilabel">PDF</span> group on the <span class="guilabel">Layout</span> tab has three settings.</p>
 <ul>
 <li><dl>
 <dt><span class="guilabel">Paper size</span></dt><dd><p>The paper size of the PDF: A3, A4, A5, Letter, Legal or Tabloid. By
 default, SpeedCrunch uses Letter when the system uses US units, and A4
 in other places.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="guilabel">Orientation</span></dt><dd><p><span class="guilabel">Portrait</span> pages are taller than they are wide.
+<span class="guilabel">Landscape</span> pages are wider than they are tall, so long
+calculations have more room. The default is <span class="guilabel">Portrait</span>.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.3.</span></p>
 </div>
@@ -1956,7 +2036,7 @@ versions used a simple custom text format.</p>
       </td>
       <td width="50%" align="right" valign="top">
         <span class="sc-pager-label">Next &#8250;</span><br/>
-        <a href="session_json_schema.html">Session JSON Schema</a>
+        <a href="plots.html">Plots</a>
       </td>
     </tr>
   </table>
