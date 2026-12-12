@@ -7,6 +7,8 @@
 #include "gui/plotcanvas.h"
 
 #include <QEvent>
+#include <QFrame>
+#include <QHelpEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -156,9 +158,13 @@ PlotToolbar::PlotToolbar(PlotCanvas* canvas)
     for (const auto& [tool, name] : tools) {
         auto* button = new PlotToolButton(tool, this);
         button->setObjectName(QLatin1String(name));
+        button->installEventFilter(this);
         m_buttons[tool] = button;
         layout->addWidget(button);
     }
+
+    m_toolTipTimer.setSingleShot(true);
+    connect(&m_toolTipTimer, &QTimer::timeout, this, &PlotToolbar::hideButtonToolTip);
 
     canvas->setMinimumHeight(qMax(canvas->minimumHeight(), minimumSizeHint().height() + 2 * canvasInset));
     canvas->installEventFilter(this);
@@ -207,9 +213,65 @@ void PlotToolbar::changeEvent(QEvent* event)
         updatePosition();
 }
 
+void PlotToolbar::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
+{
+    m_toolTipTheme = theme;
+    ToolTipStyleUtils::applyPopupTheme(m_toolTipPopup, m_toolTipLabel, this, m_toolTipTheme);
+}
+
+void PlotToolbar::showButtonToolTip(QWidget* button, const QPoint& globalPosition)
+{
+    const QString text = button->toolTip();
+    if (text.isEmpty())
+        return;
+    if (!m_toolTipPopup) {
+        m_toolTipPopup = ToolTipStyleUtils::createPopup(this, QStringLiteral("plotToolbarToolTip"),
+                                                      QStringLiteral("plotToolbarToolTipLabel"),
+                                                      Qt::PlainText, &m_toolTipLabel, true);
+        ToolTipStyleUtils::applyPopupTheme(m_toolTipPopup, m_toolTipLabel, this, m_toolTipTheme);
+    }
+    ToolTipStyleUtils::showPopup(m_toolTipPopup, m_toolTipLabel, text, button, globalPosition,
+                                m_toolTipTheme.cornerRadius);
+    const int duration = button->toolTipDuration();
+    m_toolTipTimer.start(duration < 0 ? 10000 : duration);
+}
+
+void PlotToolbar::hideButtonToolTip()
+{
+    m_toolTipTimer.stop();
+    if (m_toolTipPopup)
+        m_toolTipPopup->hide();
+}
+
+bool PlotToolbar::event(QEvent* event)
+{
+    if (event->type() == QEvent::Hide || event->type() == QEvent::Move
+        || event->type() == QEvent::WindowDeactivate) {
+        hideButtonToolTip();
+    }
+    return QWidget::event(event);
+}
+
 bool PlotToolbar::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_canvas && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
-        updatePosition();
+    if (watched == m_canvas) {
+        if (event->type() == QEvent::Move || event->type() == QEvent::Resize)
+            updatePosition();
+    } else {
+        switch (event->type()) {
+        case QEvent::ToolTip:
+            showButtonToolTip(static_cast<QWidget*>(watched), static_cast<QHelpEvent*>(event)->globalPos());
+            return true;
+        case QEvent::Leave:
+        case QEvent::Hide:
+        case QEvent::MouseButtonPress:
+        case QEvent::KeyPress:
+        case QEvent::Wheel:
+            hideButtonToolTip();
+            break;
+        default:
+            break;
+        }
+    }
     return QWidget::eventFilter(watched, event);
 }

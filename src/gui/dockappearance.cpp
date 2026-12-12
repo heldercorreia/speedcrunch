@@ -109,6 +109,8 @@ void applyDockToolTipAppearance(QDockWidget* dock, const GeneratedThemeSurfaces&
         book->setToolTipTheme(theme);
     if (auto* canvas = dockContent ? dockContent->findChild<PlotCanvas*>() : nullptr)
         canvas->setToolTipTheme(theme);
+    if (auto* toolbar = dockContent ? dockContent->findChild<PlotToolbar*>() : nullptr)
+        toolbar->setToolTipTheme(theme);
 }
 
 static void saveNativeDockSurface(QWidget* widget);

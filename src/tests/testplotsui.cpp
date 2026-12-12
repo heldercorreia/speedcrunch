@@ -482,6 +482,7 @@ private slots:
     void plots_show_focus_frame_only_for_keyboard_focus();
     void plots_accept_keyboard_on_focus();
     void plots_tooltip_uses_tooltip_appearance();
+    void plots_toolbar_tooltip_follows_appearance_and_pointer();
     void plots_limit_navigation();
     void plots_keyboard_zoom_keeps_center();
     void plots_toggle_equal_axes();
@@ -3048,6 +3049,54 @@ void TestPlotsUi::plots_tooltip_uses_tooltip_appearance()
     QVERIFY(popup->isVisible());
     QCOMPARE(popup->palette().color(QPalette::Inactive, QPalette::Window).rgba(),
              ToolTipStyleUtils::nativeToolTipPalette().color(QPalette::Inactive, QPalette::Window).rgba());
+}
+
+void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
+{
+    MainWindowStateGuard guard;
+    guard.settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
+    guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSpeedCrunch;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.setPlotsDockVisible(true);
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
+    QVERIFY(dock);
+    auto* reset = dock->findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    auto* equal = dock->findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(reset && equal);
+
+    const auto requestToolTip = [](QPushButton* button) {
+        const QPoint point = button->rect().center();
+        const QPoint cursor = button->mapToGlobal(point);
+        QHelpEvent help(QEvent::ToolTip, point, cursor);
+        QCoreApplication::sendEvent(button, &help);
+        return cursor;
+    };
+    const QPoint cursor = requestToolTip(reset);
+    auto* popup = dock->findChild<QFrame*>(QStringLiteral("plotToolbarToolTip"));
+    auto* label = dock->findChild<QLabel*>(QStringLiteral("plotToolbarToolTipLabel"));
+    QVERIFY(popup && popup->isVisible() && label);
+    QCOMPARE(label->text(), reset->toolTip());
+    const auto surfaces = ThemeAppearance::generatedSurfaceColors(guard.settings);
+    QCOMPARE(popup->palette().color(QPalette::Window).rgba(),
+             ThemeAppearance::popupToolTipTheme(surfaces).background.rgba());
+    QVERIFY(!popup->frameGeometry().contains(cursor));
+
+    QEvent leave(QEvent::Leave);
+    QCoreApplication::sendEvent(reset, &leave);
+    QVERIFY(!popup->isVisible());
+
+    guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSystem;
+    DockAppearance::applyDockToolTipAppearance(dock, surfaces);
+    const QPoint equalCursor = requestToolTip(equal);
+    QVERIFY(popup->isVisible());
+    QCOMPARE(label->text(), equal->toolTip());
+    QCOMPARE(popup->palette().color(QPalette::Inactive, QPalette::Window).rgba(),
+             ToolTipStyleUtils::nativeToolTipPalette().color(QPalette::Inactive, QPalette::Window).rgba());
+    QVERIFY(!popup->frameGeometry().contains(equalCursor));
+    QTest::mouseClick(equal, Qt::LeftButton);
+    QVERIFY(!popup->isVisible());
 }
 
 void TestPlotsUi::plots_keyboard_zoom_keeps_center()
