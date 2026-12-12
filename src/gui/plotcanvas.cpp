@@ -17,6 +17,7 @@
 #include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QFrame>
+#include <QHash>
 #include <QHelpEvent>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -452,12 +453,17 @@ struct Arrow {
 // Places arrows one spacing apart along the drawn runs of a curve, measured
 // on screen, so that they spread evenly however fast the parameter moves
 // the curve, and never more than a few on a very long curve.
-QVector<Arrow> arrowsAlong(const QList<QPolygonF>& runs, double spacing, int maxArrows)
+QVector<Arrow> arrowsAlong(const QList<QPolygonF>& runs, double spacing, int maxArrows, double endMargin)
 {
     double total = 0;
+    QVector<double> lengths;
+    lengths.reserve(runs.size());
     for (const QPolygonF& run : runs) {
+        double length = 0;
         for (qsizetype k = 1; k < run.size(); ++k)
-            total += QLineF(run.at(k - 1), run.at(k)).length();
+            length += QLineF(run.at(k - 1), run.at(k)).length();
+        lengths.append(length);
+        total += length;
     }
     if (!(total > 0))
         return {};
@@ -465,15 +471,20 @@ QVector<Arrow> arrowsAlong(const QList<QPolygonF>& runs, double spacing, int max
     QVector<Arrow> arrows;
     double next = spacing / 2;
     double travelled = 0;
-    for (const QPolygonF& run : runs) {
+    for (qsizetype index = 0; index < runs.size(); ++index) {
+        const QPolygonF& run = runs.at(index);
+        const double first = travelled + endMargin;
+        const double last = travelled + lengths.at(index) - endMargin;
         for (qsizetype k = 1; k < run.size(); ++k) {
             const QPointF a = run.at(k - 1);
             const QPointF b = run.at(k);
             const double length = QLineF(a, b).length();
             if (!(length > 0))
                 continue;
-            for (; next <= travelled + length; next += spacing)
-                arrows.append({a + (b - a) * ((next - travelled) / length), (b - a) / length});
+            for (; next <= travelled + length; next += spacing) {
+                if (endMargin == 0 || (next >= first && next <= last))
+                    arrows.append({a + (b - a) * ((next - travelled) / length), (b - a) / length});
+            }
             travelled += length;
         }
     }
@@ -1519,9 +1530,9 @@ std::vector<PlotCanvas::CurveJob> PlotCanvas::curveJobs(const QRectF& graph, con
     };
     // Arrows and end markers of a parametric curve keep their size on screen
     // at every zoom.
-    const auto drawArrows = [&](const CurveGeometry& geometry, const QPen& pen) {
+    const auto drawArrows = [&](const CurveGeometry& geometry, const QPen& pen, bool restricted) {
         const double size = 3 * pen.widthF() + 5;
-        const QVector<Arrow> arrows = arrowsAlong(geometry.runs, qMax(110.0, 12 * size), 64);
+        const QVector<Arrow> arrows = arrowsAlong(geometry.runs, qMax(110.0, 12 * size), 64, restricted ? size / 2 : 0);
         if (arrows.isEmpty())
             return;
         paintsOn(graph);
@@ -1536,28 +1547,67 @@ std::vector<PlotCanvas::CurveJob> PlotCanvas::curveJobs(const QRectF& graph, con
     };
     const auto drawEndpoints = [&](const Curve& curve, const CurveGeometry& geometry, QPen pen) {
         const double radius = qMax(3.5, 1.5 * pen.widthF() + 1.5);
-        const auto center = [&](const std::optional<Endpoint>& end) -> std::optional<QPointF> {
-            if (!end)
-                return std::nullopt;
-            const QPointF point(transform.x(end->point.x()), transform.y(end->point.y()));
-            return graph.adjusted(-radius, -radius, radius, radius).contains(point) ? std::optional(point)
-                                                                                     : std::nullopt;
+        struct Marker { QPointF center; bool included; };
+        QVector<Marker> markers;
+        QMultiHash<QPoint, qsizetype> centers;
+        const auto nearby = [&](const QPointF& point) -> qsizetype {
+            const QPoint key = point.toPoint();
+            for (int x = -1; x <= 1; ++x) {
+                for (int y = -1; y <= 1; ++y) {
+                    const auto [first, last] = centers.equal_range(key + QPoint(x, y));
+                    for (auto item = first; item != last; ++item) {
+                        if (QLineF(markers.at(*item).center, point).length() <= 0.75)
+                            return *item;
+                    }
+                }
+            }
+            return -1;
         };
-        const std::optional<QPointF> start = center(curve.startPoint);
-        const std::optional<QPointF> end = center(curve.endPoint);
-        if (!start && !end)
+        const QRectF markerView = graph.adjusted(-radius, -radius, radius, radius);
+        const auto append = [&](const Endpoint& endpoint) {
+            const QPointF point = transform.toScreen(endpoint.point);
+            if (!markerView.contains(point))
+                return;
+            const qsizetype index = nearby(point);
+            if (index >= 0) {
+                markers[index].included |= endpoint.included;
+            } else {
+                centers.insert(point.toPoint(), markers.size());
+                markers.append({point, endpoint.included});
+            }
+        };
+        if (curve.startPoint)
+            append(*curve.startPoint);
+        if (curve.endPoint)
+            append(*curve.endPoint);
+        for (const Endpoint& endpoint : curve.componentStarts)
+            append(endpoint);
+        for (const Endpoint& endpoint : curve.componentEnds)
+            append(endpoint);
+        if (markers.isEmpty())
             return;
-        // An excluded end can lie where the curve passes at another value of
-        // the parameter. The parts of the curve other than its own ends
-        // still show inside the open marker there.
+
+        // An open end is hollow where its own run stops. A different part
+        // of a trajectory can pass through that same spot.
         QPainterPath others;
-        if ((curve.startPoint && !curve.startPoint->included) || (curve.endPoint && !curve.endPoint->included)) {
-            for (qsizetype k = 0; k < geometry.runs.size(); ++k) {
-                QPolygonF run = geometry.runs.at(k);
-                if (k == 0 && start)
+        const auto openEnd = [&](const QPointF& point) -> std::optional<QPointF> {
+            if (!markerView.contains(point))
+                return std::nullopt;
+            const qsizetype index = nearby(point);
+            if (index >= 0 && !markers.at(index).included)
+                return markers.at(index).center;
+            return std::nullopt;
+        };
+        if (std::any_of(markers.cbegin(), markers.cend(), [](const Marker& marker) { return !marker.included; })) {
+            for (QPolygonF run : geometry.runs) {
+                if (run.size() < 2)
+                    continue;
+                if (const auto start = openEnd(run.first()))
                     run = withoutStretchFrom(run, *start, radius);
-                if (k == geometry.runs.size() - 1 && end)
-                    run = reversed(withoutStretchFrom(reversed(run), *end, radius));
+                if (!run.isEmpty()) {
+                    if (const auto end = openEnd(run.last()))
+                        run = reversed(withoutStretchFrom(reversed(run), *end, radius));
+                }
                 if (run.size() >= 2)
                     others.addPolygon(run);
             }
@@ -1566,32 +1616,32 @@ std::vector<PlotCanvas::CurveJob> PlotCanvas::curveJobs(const QRectF& graph, con
         pen.setJoinStyle(Qt::RoundJoin);
         QPen ring = pen;
         ring.setWidthF(qMax(1.0, pen.widthF() * 0.75));
-        const std::array ends{std::pair(start, curve.startPoint), std::pair(end, curve.endPoint)};
         paintsOn(graph);
-        jobs.push_back([ends, pen, ring, radius, others, background](QPainter& painter) {
+        jobs.push_back([markers, pen, ring, radius, others, background](QPainter& painter) {
             painter.setRenderHint(QPainter::Antialiasing);
-            for (const auto& [point, marker] : ends) {
-                if (!point)
-                    continue;
-                if (marker->included) {
-                    painter.setPen(Qt::NoPen);
-                    painter.setBrush(pen.color());
-                    painter.drawEllipse(*point, radius, radius);
-                    continue;
+            QPainterPath inside;
+            inside.setFillRule(Qt::WindingFill);
+            painter.setPen(ring);
+            painter.setBrush(background);
+            for (const Marker& marker : markers) {
+                if (!marker.included) {
+                    painter.drawEllipse(marker.center, radius, radius);
+                    inside.addEllipse(marker.center, radius - ring.widthF() / 2, radius - ring.widthF() / 2);
                 }
-                painter.setPen(ring);
-                painter.setBrush(background);
-                painter.drawEllipse(*point, radius, radius);
-                if (!others.isEmpty()) {
-                    painter.save();
-                    QPainterPath inside;
-                    inside.addEllipse(*point, radius - ring.widthF() / 2, radius - ring.widthF() / 2);
-                    painter.setClipPath(inside, Qt::IntersectClip);
-                    painter.setPen(pen);
-                    painter.setBrush(Qt::NoBrush);
-                    painter.drawPath(others);
-                    painter.restore();
-                }
+            }
+            if (!others.isEmpty()) {
+                painter.save();
+                painter.setClipPath(inside, Qt::IntersectClip);
+                painter.setPen(pen);
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(others);
+                painter.restore();
+            }
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(pen.color());
+            for (const Marker& marker : markers) {
+                if (marker.included)
+                    painter.drawEllipse(marker.center, radius, radius);
             }
             painter.setBrush(Qt::NoBrush);
         });
@@ -1610,10 +1660,17 @@ std::vector<PlotCanvas::CurveJob> PlotCanvas::curveJobs(const QRectF& graph, con
             drawLines(curve.dashedSamples, true, true, pen, stroke, openPoints);
         // Paint overlapping contours once, including overlap between solid
         // and dashed strokes of the same expression.
+        // Isolated solutions need enough coverage to stay visible on an axis.
+        const double pointRadius = qMax(2.5, pen.widthF());
+        for (const QPointF& point : curve.isolatedPoints) {
+            const QPointF pixel = transform.toScreen(point);
+            if (part.adjusted(-pointRadius, -pointRadius, pointRadius, pointRadius).contains(pixel))
+                stroke.addEllipse(pixel, pointRadius, pointRadius);
+        }
         fillPath(stroke, pen.color());
         // Arrows mean little on a curve so dense that it fills the graph.
         if (curve.directionArrows && !geometry.dense)
-            drawArrows(geometry, pen);
+            drawArrows(geometry, pen, curve.restricted);
         drawEndpoints(curve, geometry, pen);
         if (!openPoints.isEmpty()) {
             // Open circles mark points left out of a region.

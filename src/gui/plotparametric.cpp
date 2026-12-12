@@ -14,6 +14,7 @@
 #include "math/quantity.h"
 
 #include <QTextDocumentFragment>
+#include <QHash>
 
 #include <algorithm>
 #include <charconv>
@@ -74,13 +75,13 @@ qsizetype characterOf(const Token& token)
 // than t by a large share, as 1.5707963267948968 does for the double next to
 // π/2, where they gave tan(θ) an eighth off and moved points of r = tan(θ)
 // sideways, far past the view.
-Quantity parameterValue(double t)
+HNumber plotParameter(double t)
 {
     static_assert(PlotSampler::workingPrecision < 36);
     char digits[64];
     char* const end = std::to_chars(digits, digits + sizeof digits - 1, t, std::chars_format::general, 36).ptr;
     *end = '\0';
-    return Quantity(HNumber(digits));
+    return HNumber(digits);
 }
 
 // Writes each name of the parameter as @ and its main name, the explicit
@@ -116,6 +117,80 @@ PlotParametric failed(Error error)
     return curve;
 }
 
+// Only comparisons reachable through conjunctions can bound the whole
+// search. Leave the comparisons in the predicate, including any extra bounds.
+void inferDomain(const PlotEquation& condition, const Evaluator& evaluator, PlotParametric& curve)
+{
+    QVector<bool> unconditional(condition.comparisons.size(), false);
+    QVector<int> pending{int(condition.logic.nodes.size() - 1)};
+    while (!pending.isEmpty()) {
+        const auto& node = condition.logic.nodes.at(pending.takeLast());
+        if (node.op == PlotLogic::Op::And) {
+            pending.append(node.first);
+            pending.append(node.second);
+        } else if (node.op == PlotLogic::Op::Comparison) {
+            unconditional[node.first] = true;
+        }
+    }
+    struct Bound { QString text; bool included = true; int parameter = -1; };
+    Bound lower;
+    Bound upper;
+    QHash<int, Bound> lowers;
+    QHash<int, Bound> uppers;
+    for (qsizetype k = 0; k < condition.comparisons.size(); ++k) {
+        const auto& comparison = condition.comparisons.at(k);
+        if (!unconditional.at(k) || comparison.relation == PlotEquation::Relation::Equal)
+            continue;
+        const bool reversed = PlotEquation::reversed(comparison.relation);
+        const int left = reversed ? comparison.right : comparison.left;
+        const int right = reversed ? comparison.left : comparison.right;
+        const auto bound = [&](int sideIndex, int parameter) -> Bound {
+            const QString& side = condition.operands.at(sideIndex);
+            if (!isParameter(condition.operands.at(parameter), curve, evaluator)
+                || PlotParametric::usesName(side, curve.parameter(), evaluator)
+                || Evaluator::expressionUsesRandomFunction(side, &evaluator)) {
+                return {};
+            }
+            const Tokens tokens = evaluator.scan(side);
+            if (std::any_of(tokens.cbegin(), tokens.cend(), [&](const Token& token) {
+                    return isNameToken(token) && evaluator.hasUserFunction(nameOf(token));
+                })) {
+                return {};
+            }
+            return {side, !PlotEquation::strict(comparison.relation), parameter};
+        };
+        const Bound low = bound(left, right);
+        const Bound high = bound(right, left);
+        if (low.parameter >= 0) {
+            lowers.insert(low.parameter, low);
+            if (lower.parameter < 0)
+                lower = low;
+            if (const auto other = uppers.constFind(low.parameter); other != uppers.constEnd()) {
+                lower = low;
+                upper = *other;
+                break;
+            }
+        }
+        if (high.parameter >= 0) {
+            uppers.insert(high.parameter, high);
+            if (upper.parameter < 0)
+                upper = high;
+            if (const auto other = lowers.constFind(high.parameter); other != lowers.constEnd()) {
+                lower = *other;
+                upper = high;
+                break;
+            }
+        }
+    }
+    if (!lower.text.isEmpty() && !upper.text.isEmpty()) {
+        curve.explicitDomain = true;
+        curve.lower = lower.text;
+        curve.upper = upper.text;
+        curve.lowerIncluded = lower.included;
+        curve.upperIncluded = upper.included;
+    }
+}
+
 }
 
 const QString& PlotParametric::parameterName()
@@ -144,6 +219,16 @@ bool PlotParametric::usesName(const QString& expression, const QString& name, co
     const Tokens tokens = evaluator.scan(expression);
     return std::any_of(tokens.cbegin(), tokens.cend(),
                        [&](const Token& token) { return isNameToken(token) && nameOf(token) == name; });
+}
+
+QString PlotParametric::bindParameter(const QString& expression, const Evaluator& evaluator) const
+{
+    return withExplicitParameter(expression, *this, evaluator);
+}
+
+HNumber PlotParametric::number(double parameter)
+{
+    return plotParameter(parameter);
 }
 
 // PlotEquation finds the relations of the interval, as for an inequality
@@ -274,10 +359,22 @@ std::optional<PlotParametric> PlotParametric::parse(const QString& source, const
         const QString domain = rest.mid(1).trimmed();
         if (domain.isEmpty())
             return failed(Error::MissingDomain);
-        curve.explicitDomain = true;
-        parseDomain(domain, evaluator, curve);
-        if (curve.error != Error::None)
-            return curve;
+        PlotParametric interval;
+        parseDomain(domain, evaluator, interval);
+        if (interval.error == Error::None || interval.error == Error::UsesCoordinateName) {
+            curve.explicitDomain = true;
+            curve.lower = interval.lower;
+            curve.upper = interval.upper;
+            curve.lowerIncluded = interval.lowerIncluded;
+            curve.upperIncluded = interval.upperIncluded;
+            curve.error = interval.error;
+        } else {
+            auto condition = PlotEquation::parameterCondition(domain);
+            if (condition.error != PlotEquation::Error::None || condition.logic.isEmpty())
+                return failed(Error::DomainFormat);
+            inferDomain(condition, evaluator, curve);
+            curve.restriction = std::make_shared<const PlotEquation>(std::move(condition));
+        }
     }
     // In a curve, x and y are the coordinates that the pair gives.
     for (const QString* coordinate : {&curve.x, &curve.y}) {
@@ -397,7 +494,7 @@ void PlotParametricCurve::setUp(const PlotParametric& curve, const Evaluator& ev
         Evaluator& expression = *m_evaluators[k];
         expression.copySymbolContextFrom(evaluator);
         expression.setVariable(curve.parameter(), Quantity(0), Variable::BuiltIn);
-        expression.setExpression(expression.autoFix(withExplicitParameter(expressions.at(k), curve, expression),
+        expression.setExpression(expression.autoFix(curve.bindParameter(expressions.at(k), expression),
                                                     Evaluator::ImplicitFunctionArgument::Disabled));
     }
 }
@@ -423,7 +520,7 @@ bool invalidValue(const Evaluator& evaluator, const QString& error, const Quanti
 std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluate(double t, QDeadlineTimer deadline,
                                                                       Numbers* numbers)
 {
-    const Quantity parameter = parameterValue(t);
+    const Quantity parameter(PlotParametric::number(t));
     return m_form == PlotParametric::Form::Polar ? evaluatePolar(parameter, t, deadline, numbers)
                                                  : evaluatePair(parameter, deadline, numbers);
 }
@@ -504,10 +601,8 @@ std::optional<PlotParametricCurve::Sample> PlotParametricCurve::evaluatePolar(co
         numbers->radius = exact;
         // Use the conversion's precision for Cartesian values. Retain a
         // nonzero product that rounded to zero in the plot's doubles.
-        numbers->x = sample.x == 0 ? exact * parameterValue(cosine).numericValue().real
-                                  : parameterValue(sample.x).numericValue().real;
-        numbers->y = sample.y == 0 ? exact * parameterValue(sine).numericValue().real
-                                  : parameterValue(sample.y).numericValue().real;
+        numbers->x = sample.x == 0 ? exact * PlotParametric::number(cosine) : PlotParametric::number(sample.x);
+        numbers->y = sample.y == 0 ? exact * PlotParametric::number(sine) : PlotParametric::number(sample.y);
     }
     const int radiusSign = radius != 0 ? (radius > 0 ? 1 : -1)
         : !value.isReal() || !value.isDimensionless() ? 0

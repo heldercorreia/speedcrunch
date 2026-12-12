@@ -6,6 +6,7 @@
 
 #include "gui/implicitplotsampler.h"
 #include "gui/plotequation.h"
+#include "gui/plotrestriction.h"
 #include "gui/plottransform.h"
 #include "math/hmath.h"
 
@@ -44,6 +45,7 @@ struct Geometry {
     const QVector<QPointF>& samples;
     const QVector<QPointF>& dashed;
     const QVector<double>& parameters;
+    const PlotRestriction::Result* restriction = nullptr;
 
     const QVector<QPointF>& points(bool excluded) const { return excluded ? dashed : samples; }
 };
@@ -74,6 +76,7 @@ struct Result {
     double pixelError = 0;
     double parameterError = 0;
     QPointF coordinateError = {};
+    std::optional<HNumber> preciseParameter;
 };
 
 // On a function, atPointerX limits hits to a segment spanning the pointer's

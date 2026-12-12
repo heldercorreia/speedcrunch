@@ -62,6 +62,12 @@ bool plainNumber(const Quantity& value)
         && value.isReal() && !value.numericValue().real.isNan();
 }
 
+bool realOperand(const Quantity& operand)
+{
+    return !operand.isCollection() && !operand.isSymbolic() && !operand.isInfinite() && !operand.isNan()
+        && operand.isReal();
+}
+
 }
 
 PlotChain::PlotChain(const QStringList& allowedFunctions)
@@ -483,10 +489,8 @@ QVector<ImplicitPlotSampler::WideValue> PlotChain::values(const QVector<Quantity
     // An infinite value is symbolic, so it has no real value either.
     QVector<bool> real;
     real.reserve(operands.size());
-    for (const Quantity& operand : operands) {
-        real.append(!operand.isCollection() && !operand.isSymbolic() && !operand.isInfinite() && !operand.isNan()
-                    && operand.isReal());
-    }
+    for (const Quantity& operand : operands)
+        real.append(realOperand(operand));
     QVector<ImplicitPlotSampler::WideValue> result;
     result.reserve(m_comparisons.size());
     for (const Comparison& comparison : m_comparisons) {
@@ -508,4 +512,16 @@ QVector<ImplicitPlotSampler::WideValue> PlotChain::values(const QVector<Quantity
         result.append(plainNumber(difference) ? ImplicitPlotSampler::wideValueOf(difference.numericValue().real) : none);
     }
     return result;
+}
+
+std::optional<HNumber> PlotChain::difference(const Quantity& lower, const Quantity& upper)
+{
+    if (!realOperand(lower) || !realOperand(upper))
+        return std::nullopt;
+    if (const auto* a = lower.unitlessReal()) {
+        if (const auto* b = upper.unitlessReal())
+            return *a - *b;
+    }
+    const Quantity difference = lower - upper;
+    return plainNumber(difference) ? std::optional(difference.numericValue().real) : std::nullopt;
 }

@@ -129,6 +129,9 @@ public:
     QVector<ImplicitPlotSampler::WideValue> values(const QVector<Quantity>& operands) const;
     // The size of the larger operand of each comparison.
     QVector<double> sizes(const QVector<Quantity>& operands) const;
+    // The unscaled comparison for a parameter boundary. The same real and
+    // dimension checks apply as for the implicit sampler.
+    static std::optional<HNumber> difference(const Quantity& lower, const Quantity& upper);
 
 private:
     friend class TestPolarPlot;

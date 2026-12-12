@@ -427,7 +427,13 @@ std::optional<Result> Expression::parametric(const Geometry& curve, const View& 
         if (deadline.hasExpired())
             return std::nullopt;
         const double t = fraction == 1 ? end : std::fma(fraction, end - start, start);
-        const auto sample = m_parametric->evaluate(t, deadline, numbers);
+        const auto sample = [&]() {
+            if (curve.restriction && curve.restriction->anchors.contains(t)) {
+                PlotParametricCurve::Numbers scratch;
+                return m_parametric->evaluate(curve.restriction->parameter(t), deadline, numbers ? *numbers : scratch);
+            }
+            return m_parametric->evaluate(t, deadline, numbers);
+        }();
         if (!sample || !PlotAxis::representable(view.scales.x, sample->x)
             || !PlotAxis::representable(view.scales.y, sample->y)) {
             return std::nullopt;
@@ -487,6 +493,8 @@ std::optional<Result> Expression::parametric(const Geometry& curve, const View& 
         return std::nullopt;
     Result result = resultAt(curve, hit, point->coordinates, std::move(numbers.x), std::move(numbers.y));
     result.parameter = point->t;
+    if (curve.restriction && curve.restriction->anchors.contains(point->t))
+        result.preciseParameter = curve.restriction->parameter(point->t);
     result.radius = std::move(numbers.radius);
     setPositionError(result, view, distance(a, b) * uncertainty);
     result.parameterError = (end - start) * uncertainty;

@@ -6,6 +6,7 @@
 
 #include "gui/plotaxis.h"
 #include "gui/plotchain.h"
+#include "gui/plotrestriction.h"
 
 #include <QPointF>
 
@@ -32,7 +33,8 @@ public:
             const QStringList& functions, qsizetype rowCount);
     ~PlotFit();
 
-    void startRow(const QString& text, bool legacyPolarGlobals = false);
+    void startRow(const QString& text, bool legacyPolarGlobals = false,
+                  std::shared_ptr<const PlotRestriction::Result> restriction = {});
     // At most one sample is requested. Returns false when the row is done.
     bool step(const Cache& cache);
     std::optional<PlotRange> fittedView() const;

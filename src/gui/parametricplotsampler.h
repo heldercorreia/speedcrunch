@@ -122,6 +122,10 @@ public:
 
     void start(const Viewport& view, const Domain& domain);
     void start(const Viewport& view, const Domain& domain, const Limits& limits);
+    // Sample the accepted parts of a parameter domain in one pass. Each
+    // piece starts a new polyline even if the two ends lie at the same point.
+    void startRestricted(const Viewport& view, const Domain& domain, const QVector<Domain>& pieces,
+                         const Limits& limits);
     bool atEnd() const { return m_phase == Phase::Done; }
     // Evaluates the next value of t. Returns false if the function stopped.
     bool step(const Function& function);
@@ -226,6 +230,12 @@ private:
     Limits m_limits{};
     Phase m_phase = Phase::Done;
     int m_gridIndex = 0;
+    struct Grid {
+        Domain domain;
+        int intervals;
+    };
+    QVector<Grid> m_grids;
+    qsizetype m_grid = 0;
     // All samples in the order they were taken, linked in the order of t.
     // The first one has the lowest value of t, and the last one of the grid
     // the highest.

@@ -44,6 +44,7 @@ struct Curve {
     QVector<double> parameters;
     PlotSampler::UnresolvedIntervals unresolved;
     bool equalityRegion = false;
+    std::shared_ptr<const PlotRestriction::Result> restriction;
 };
 
 struct Limits {

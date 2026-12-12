@@ -42,9 +42,10 @@ struct Found {
     qsizetype at;
     qsizetype length;
     Relation relation;
+    bool negated = false;
 };
 
-QVector<Found> findRelations(const QString& source)
+QVector<Found> findRelations(const QString& source, bool parameterCondition)
 {
     QVector<Found> relations;
     for (qsizetype k = 0; k < source.size(); ++k) {
@@ -68,6 +69,10 @@ QVector<Found> findRelations(const QString& source)
                               less ? (orEqual ? Relation::LessOrEqual : Relation::Less)
                                    : (orEqual ? Relation::GreaterOrEqual : Relation::Greater)});
             k += orEqual ? 1 : 0;
+        } else if (parameterCondition && ch == MathDsl::FactorOp && orEqual) {
+            relations.append({k++, 2, Relation::Equal, true});
+        } else if (parameterCondition && ch == MathDsl::NotEqualOp) {
+            relations.append({k, 1, Relation::Equal, true});
         } else if (ch == MathDsl::Equals) {
             relations.append({k, 1, Relation::Equal});
         } else if (ch == MathDsl::LessOrEqualOp) {
@@ -84,14 +89,15 @@ QVector<Found> findRelations(const QString& source)
 // parentheses can exhaust the call stack.
 class Parser {
 public:
-    Parser(const QString& source, PlotEquation& equation)
+    Parser(const QString& source, PlotEquation& equation, bool parameterCondition = false)
         : m_source(source)
         , m_size(source.size())
         , m_equation(equation)
-        , m_relations(findRelations(source))
+        , m_relations(findRelations(source, parameterCondition))
         , m_relationAt(source.size(), -1)
         , m_match(source.size(), -1)
         , m_hasRelation(source.size(), false)
+        , m_parameterCondition(parameterCondition)
     {
         for (qsizetype k = 0; k < m_relations.size(); ++k)
             m_relationAt[m_relations.at(k).at] = int(k);
@@ -160,6 +166,7 @@ private:
     QVector<qsizetype> m_match;
     // Whether parentheses that start at a place hold a relation.
     QVector<bool> m_hasRelation;
+    bool m_parameterCondition;
     // The nodes waiting for an operator, and the operators and open
     // parentheses waiting for their operands.
     QVector<int> m_operands;
@@ -254,7 +261,7 @@ bool Parser::addAtom(qsizetype start, qsizetype end)
     }
     m_equation.operands.append(m_source.mid(from, end - from).trimmed());
     m_equation.relations.append(relations);
-    if (relations.size() > 1 && relations.contains(Relation::Equal))
+    if (!m_parameterCondition && relations.size() > 1 && relations.contains(Relation::Equal))
         return fail(Error::ChainedEquation);
     for (qsizetype k = first; k < m_equation.operands.size(); ++k) {
         if (m_equation.operands.at(k).isEmpty())
@@ -268,6 +275,8 @@ bool Parser::addAtom(qsizetype start, qsizetype end)
         m_equation.comparisons.append({first + int(k), first + int(k) + 1, relations.at(k)});
         logic.relations.append(PlotEquation::logicRelation(relations.at(k)));
         logic.nodes.append({PlotLogic::Op::Comparison, comparison, -1});
+        if (found.at(k).negated)
+            logic.nodes.append({PlotLogic::Op::Not, int(logic.nodes.size() - 1), -1});
         if (node >= 0)
             logic.nodes.append({PlotLogic::Op::And, node, int(logic.nodes.size() - 1)});
         node = int(logic.nodes.size() - 1);
@@ -383,10 +392,19 @@ void Parser::run()
             apply(type);
     }
     // One condition, also in parentheses, is a relation or a chain.
-    if (!operators && m_atoms == 1)
+    if (!m_parameterCondition && !operators && m_atoms == 1)
         m_equation.logic = {};
 }
 
+}
+
+PlotEquation PlotEquation::parameterCondition(const QString& text)
+{
+    PlotEquation result;
+    result.kind = Kind::Implicit;
+    Parser parser(text, result, true);
+    parser.run();
+    return result;
 }
 
 PlotLogic::Relation PlotEquation::logicRelation(Relation relation)

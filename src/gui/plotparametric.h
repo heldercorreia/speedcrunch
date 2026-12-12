@@ -16,12 +16,14 @@
 
 class Evaluator;
 class Quantity;
+struct PlotEquation;
 
 // A parametric curve: a pair of coordinates in the parameter t, with an
-// optional interval for t after a semicolon.
+// optional interval or Boolean restriction for t after a semicolon.
 //
 //     (cos(t); sin(t))
 //     (t*cos(t); t*sin(t)); 0 <= t <= 6*pi
+//     (cos(t); sin(t)); sin(t) > 0.5
 //
 // The pair starts the text and has exactly one ; outside the parentheses of
 // its coordinates, so (max(t; 0); sin(t)) has the coordinates max(t; 0) and
@@ -124,6 +126,7 @@ struct PlotParametric {
     QString upper;
     bool lowerIncluded = true;
     bool upperIncluded = true;
+    std::shared_ptr<const PlotEquation> restriction;
 
     // The parameter of a pair, t.
     static const QString& parameterName();
@@ -144,6 +147,10 @@ struct PlotParametric {
     // Whether the expression uses the name, also written with @ or where a
     // unit of the same name could be meant, as t for tonne.
     static bool usesName(const QString& expression, const QString& name, const Evaluator& evaluator);
+    // The evaluator spelling of an expression that uses the local parameter.
+    QString bindParameter(const QString& expression, const Evaluator& evaluator) const;
+    // The binary parameter as a calculator number, keeping guard digits.
+    static HNumber number(double parameter);
     // One full turn of the angle unit, from 0, with both ends included.
     static Domain fullTurn(char angleUnit);
     // The interval of fullTurn() as it is written, such as 0 ≤ t ≤ 2π.

@@ -8,6 +8,7 @@
 #include "gui/plotaxis.h"
 #include "gui/plotequation.h"
 #include "gui/plotparametric.h"
+#include "gui/plotrestriction.h"
 #include "gui/plotsampler.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <random>
 #include <utility>
 
 namespace {
@@ -961,6 +963,14 @@ private slots:
     void domain_bounds_are_checked_data();
     void domain_bounds_are_checked();
     void parameter_is_local_to_the_curve();
+    void conditional_domains_data();
+    void conditional_domains();
+    void conditional_angle_units_data();
+    void conditional_angle_units();
+    void conditional_endpoints_and_gaps();
+    void conditional_oscillation_and_cancellation();
+    void conditional_global_names_and_functions();
+    void conditional_random_intervals();
     void coordinates_report_errors();
     void basic_curves_data() { addCurveRows(basicCurves()); }
     void basic_curves();
@@ -1089,14 +1099,11 @@ void TestParametricPlot::parse_rejects_malformed_curves_data()
     QTest::newRow("equation in a coordinate") << QStringLiteral("(t = 1; t)") << CurveError::RelationInPair;
     QTest::newRow("calculation") << QStringLiteral("(t; t) + 1") << CurveError::TrailingText;
     QTest::newRow("missing domain") << QStringLiteral("(t; t);") << CurveError::MissingDomain;
-    QTest::newRow("one bound") << QStringLiteral("(t; t); t >= 0") << CurveError::DomainFormat;
-    QTest::newRow("three bounds") << QStringLiteral("(t; t); 0 < t < 1 < 2") << CurveError::DomainFormat;
-    QTest::newRow("expression of t") << QStringLiteral("(t; t); 0 <= 2*t <= 1") << CurveError::DomainFormat;
-    QTest::newRow("equation") << QStringLiteral("(t; t); t = 1") << CurveError::DomainFormat;
-    QTest::newRow("joined conditions") << QStringLiteral("(t; t); t > 0 and t < 1") << CurveError::DomainFormat;
     QTest::newRow("no relation") << QStringLiteral("(t; t); 5") << CurveError::DomainFormat;
-    QTest::newRow("mixed directions") << QStringLiteral("(t; t); 0 < t > 1") << CurveError::DomainDirection;
-    QTest::newRow("bound uses t") << QStringLiteral("(t; t); 0 <= t <= t+1") << CurveError::BoundUsesParameter;
+    QTest::newRow("missing comparison operand") << QStringLiteral("(t; t); t >") << CurveError::DomainFormat;
+    QTest::newRow("missing Boolean operand") << QStringLiteral("(t; t); t > 0 or") << CurveError::DomainFormat;
+    QTest::newRow("condition inside a calculation") << QStringLiteral("(t; t); sin(t < 2) > 0")
+                                                    << CurveError::DomainFormat;
     QTest::newRow("coordinate uses x") << QStringLiteral("(x; t)") << CurveError::UsesCoordinateName;
     QTest::newRow("coordinate uses y") << QStringLiteral("(t; 2*y)") << CurveError::UsesCoordinateName;
     QTest::newRow("bound uses x") << QStringLiteral("(t; t); 0 <= t <= x") << CurveError::UsesCoordinateName;
@@ -1948,6 +1955,330 @@ void TestParametricPlot::full_turn_closes_the_circle_in_every_angle_unit()
              qsizetype(1));
 }
 
+
+namespace {
+
+struct Restricted {
+    Domain domain;
+    PlotRestriction::Result result;
+};
+
+std::optional<Restricted> restrictCurve(const QString& text, Evaluator& evaluator, char angle = 'r')
+{
+    const PlotEquation equation = PlotEquation::parse(text, evaluator);
+    if (equation.kind != PlotEquation::Kind::Parametric || equation.parametric.error != CurveError::None
+        || !equation.parametric.restriction) {
+        return std::nullopt;
+    }
+    std::array<HNumber, 2> bounds;
+    const auto domain = equation.parametric.domain(evaluator, angle, &bounds);
+    if (domain.error != DomainError::None)
+        return std::nullopt;
+    PlotRestriction restriction(equation.parametric, domain.domain, bounds, evaluator, plotFunctions(), angle);
+    while (!restriction.atEnd()) {
+        if (!restriction.step(QDeadlineTimer(100)))
+            return std::nullopt;
+    }
+    return Restricted{domain.domain, restriction.takeResult()};
+}
+
+bool accepts(const PlotRestriction::Result& result, double t)
+{
+    return std::any_of(result.pieces.cbegin(), result.pieces.cend(), [&](const auto& piece) {
+        return t >= piece.domain.first() && t <= piece.domain.last();
+    });
+}
+
+QString checkIntervals(const PlotRestriction::Result& result, const QList<QPointF>& exact, double tolerance)
+{
+    for (const auto& piece : result.pieces) {
+        const double lo = piece.domain.first();
+        const double hi = piece.domain.last();
+        if (std::none_of(exact.cbegin(), exact.cend(), [&](const QPointF& interval) {
+                return lo >= interval.x() - tolerance && hi <= interval.y() + tolerance;
+            })) {
+            return QStringLiteral("Unexpected interval [%1, %2]").arg(lo, 0, 'g', 17).arg(hi, 0, 'g', 17);
+        }
+    }
+    for (const QPointF& interval : exact) {
+        const double lo = interval.x();
+        const double hi = interval.y();
+        if (lo == hi) {
+            if (std::none_of(result.pieces.cbegin(), result.pieces.cend(), [&](const auto& piece) {
+                    return piece.domain.first() == piece.domain.last()
+                        && std::abs(piece.domain.first() - lo) <= tolerance;
+                })) {
+                return QStringLiteral("Missing point at %1").arg(lo, 0, 'g', 17);
+            }
+            continue;
+        }
+        for (int i = 1; i < 50; ++i) {
+            const double t = std::fma(hi - lo, double(i) / 50, lo);
+            if (!accepts(result, t))
+                return QStringLiteral("Missing parameter %1").arg(t, 0, 'g', 17);
+        }
+        const auto first = std::find_if(result.pieces.cbegin(), result.pieces.cend(), [&](const auto& piece) {
+            return std::abs(piece.domain.first() - lo) <= tolerance;
+        });
+        const auto last = std::find_if(result.pieces.cbegin(), result.pieces.cend(), [&](const auto& piece) {
+            return std::abs(piece.domain.last() - hi) <= tolerance;
+        });
+        if (first == result.pieces.cend() || last == result.pieces.cend())
+            return QStringLiteral("Missing boundary of [%1, %2]").arg(lo, 0, 'g', 17).arg(hi, 0, 'g', 17);
+    }
+    return {};
+}
+
+} // namespace
+
+void TestParametricPlot::conditional_domains_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QList<QPointF>>("expected");
+    const auto circle = [](const char* name, const char* predicate, QList<QPointF> expected) {
+        QTest::newRow(name) << (QStringLiteral("(cos(t); sin(t)); ") + QString::fromUtf8(predicate)) << expected;
+    };
+    const auto parabola = [](const char* name, const char* predicate, QList<QPointF> expected) {
+        QTest::newRow(name) << (QStringLiteral("(t; t^2); ") + QString::fromUtf8(predicate)) << expected;
+    };
+    circle("strict", "sin(t) > 0.5", {{pi / 6, 5 * pi / 6}});
+    circle("inclusive", "sin(t) >= 0.5", {{pi / 6, 5 * pi / 6}});
+    circle("compound", "cos(t) > 0 and sin(t) < 0.8", {{0, std::asin(0.8)}, {1.5 * pi, 2 * pi}});
+    circle("chain", "-0.5 < cos(t) < 0.5", {{pi / 3, 2 * pi / 3}, {4 * pi / 3, 5 * pi / 3}});
+    circle("or", "cos(t) > 0 or sin(t) > 0", {{0, pi}, {1.5 * pi, 2 * pi}});
+    circle("not", "not (sin(t) < 0)", {{0, pi}, {2 * pi, 2 * pi}});
+    circle("nested", "not (cos(t) > 0 and sin(t) > 0)", {{0, 0}, {pi / 2, 2 * pi}});
+    circle("product", "sin(t) * cos(t) > 0", {{0, pi / 2}, {pi, 3 * pi / 2}});
+    parabola("outside", "-5 <= t <= 5 and t^2 > 4", {{-5, -2}, {2, 5}});
+    parabola("inside", "-5 <= t <= 5 and t^2 <= 4", {{-2, 2}});
+    QTest::newRow("spiral") << QStringLiteral("(t*cos(t); t*sin(t)); 0 <= t <= 8*pi and cos(t) > 0")
+        << QList<QPointF>{{0, pi / 2}, {1.5 * pi, 2.5 * pi}, {3.5 * pi, 4.5 * pi},
+                          {5.5 * pi, 6.5 * pi}, {7.5 * pi, 8 * pi}};
+    circle("narrow peak", "sin(t) > 0.999999", {{std::asin(0.999999), pi - std::asin(0.999999)}});
+    circle("narrow chain", "0.1 < sin(t) < 0.100001",
+           {{std::asin(0.1), std::asin(0.100001)}, {pi - std::asin(0.100001), pi - std::asin(0.1)}});
+    parabola("narrow interior", "0 <= t <= 1 and abs(t - 0.5) < 1e-6", {{0.5 - 1e-6, 0.5 + 1e-6}});
+    parabola("narrow exclusion", "0 <= t <= 1 and abs(t - 0.5333) >= 1e-6", {{0, 0.533299}, {0.533301, 1}});
+    circle("equality", "sin(t) = 0", {{0, 0}, {pi, pi}, {2 * pi, 2 * pi}});
+    circle("tangential extremum", "sin(t) = 1", {{pi / 2, pi / 2}});
+    circle("two functions equal", "sin(t) = cos(t)", {{pi / 4, pi / 4}, {5 * pi / 4, 5 * pi / 4}});
+    parabola("squared equals constant", "-5 <= t <= 5 and t^2 = 4", {{-2, -2}, {2, 2}});
+    parabola("touching inequality", "-5 <= t <= 5 and (t - 1)^2 <= 0", {{1, 1}});
+    parabola("one-point hole", "0 <= t <= 2 and (t - 1)^2 > 0", {{0, 1}, {1, 2}});
+    parabola("no equality near miss", "0 <= t <= 2 and (t - 1)^2 + 1e-25 = 0", {});
+    circle("always true", "1 < 2", {{0, 2 * pi}});
+    circle("always false", "1 > 2", {});
+    circle("identity", "t - t = 0", {{0, 2 * pi}});
+    circle("negated identity", "t - t != 0", {});
+    parabola("continuous equality", "0 <= t <= 2 and floor(t) = 0", {{0, 1}});
+    parabola("round-even equality", "-2 <= t <= 2 and roundeven(t) = 0", {{-0.5, 0.5}});
+    parabola("variable real power", "1 <= t <= 3 and t^t >= 4", {{2, 3}});
+    parabola("unicode not equal", "0 <= t <= 2 and t \u2260 1", {{0, 1}, {1, 2}});
+    parabola("mixed comparison", "0 <= t = 0.4 < 1", {{0.4, 0.4}});
+    parabola("xor", "0 <= t <= 3 and ((t < 2) xor (t > 1))", {{0, 1}, {2, 3}});
+    for (int cycles : {20, 100, 200}) {
+        QList<QPointF> expected;
+        for (int k = 0; k < cycles; ++k)
+            expected.append({2 * pi * k / cycles, pi * (2 * k + 1) / cycles});
+        QTest::newRow(qPrintable(QStringLiteral("frequency-%1").arg(cycles)))
+            << QStringLiteral("(cos(t); sin(t)); sin(%1*t) > 0").arg(cycles) << expected;
+    }
+    circle("predicate pole", "1/sin(t) > 0", {{0, pi}});
+    circle("non-real predicate", "sqrt(sin(t)) > 0.5", {{std::asin(0.25), pi - std::asin(0.25)}});
+    circle("logarithm domain", "ln(sin(t)) < -1", {{0, std::asin(std::exp(-1))}, {pi - std::asin(std::exp(-1)), pi}});
+    circle("later revolution", "0 <= t <= 4*pi and t > 2*pi", {{2 * pi, 4 * pi}});
+    circle("first revolution", "0 <= t <= 4*pi and t < 2*pi", {{0, 2 * pi}});
+    parabola("or does not narrow domain", "(0 <= t <= 1) or (2 <= t <= 3)", {{0, 1}, {2, 3}});
+    parabola("not does not narrow domain", "not (1 <= t <= 2)", {{0, 1}, {2, 2 * pi}});
+    parabola("explicit outside not", "0 <= t <= 5 and not (1 <= t <= 2)", {{0, 1}, {2, 5}});
+    parabola("separate bounds past default", "t >= 11 and t <= 12", {{11, 12}});
+    parabola("explicit interval after an extra bound", "t > 12 and 0 <= t <= 2", {});
+    parabola("undefined stays undefined under not", "0 <= t <= 1 and not (sqrt(-t) < 0)", {{0, 0}});
+    parabola("true or undefined", "0 <= t <= 1 and (t >= 0 or sqrt(-t-1) = 0)", {{0, 1}});
+}
+
+void TestParametricPlot::conditional_domains()
+{
+    QFETCH(QString, text);
+    QFETCH(QList<QPointF>, expected);
+    EvaluationScope scope;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const auto restricted = restrictCurve(text, evaluator);
+    QVERIFY2(restricted, qPrintable(text));
+    const auto& result = restricted->result;
+    const QString problem = checkIntervals(result, expected, 3e-9);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    if (text.contains(QStringLiteral("sin(200*t)")) || text.contains(QStringLiteral("narrow")))
+        QVERIFY(!result.limited);
+    QVERIFY(result.error.isEmpty());
+}
+
+void TestParametricPlot::conditional_angle_units_data()
+{
+    QTest::addColumn<char>("angle");
+    QTest::addColumn<double>("fullTurn");
+    QTest::newRow("radians") << 'r' << 2 * pi;
+    QTest::newRow("degrees") << 'd' << 360.0;
+    QTest::newRow("gradians") << 'g' << 400.0;
+    QTest::newRow("turns") << 't' << 1.0;
+    QTest::newRow("revolutions") << 'v' << 1.0;
+}
+
+void TestParametricPlot::conditional_angle_units()
+{
+    QFETCH(char, angle);
+    QFETCH(double, fullTurn);
+    EvaluationScope scope(angle);
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const auto restricted = restrictCurve(QStringLiteral("(cos(t); sin(t)); sin(t) > 0.5"), evaluator, angle);
+    QVERIFY(restricted);
+    QCOMPARE(restricted->domain.upper, fullTurn);
+    const QString problem = checkIntervals(restricted->result, {{fullTurn / 12, 5 * fullTurn / 12}}, fullTurn * 1e-10);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+}
+
+void TestParametricPlot::conditional_endpoints_and_gaps()
+{
+    EvaluationScope scope;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const auto restricted = restrictCurve(QStringLiteral("(t; t^2); -4 <= t <= 4 and (-3 < t <= -2 or 2 < t <= 3)"),
+                                         evaluator);
+    QVERIFY(restricted);
+    const auto& result = restricted->result;
+    QList<QPointF> edges;
+    for (const auto& piece : result.pieces) {
+        if (piece.domain.first() == piece.domain.last())
+            continue;
+        QVERIFY(piece.start);
+        QVERIFY(piece.end);
+        QVERIFY(!piece.start->included);
+        QVERIFY(piece.end->included);
+        edges.append({PlotSampler::valueOf(Quantity(piece.start->parameter)),
+                      PlotSampler::valueOf(Quantity(piece.end->parameter))});
+    }
+    QCOMPARE(edges, (QList<QPointF>{{-3, -2}, {2, 3}}));
+    QVERIFY(!result.contains(HNumber(-3)));
+    QVERIFY(result.contains(HNumber(-2)));
+    QVERIFY(!result.contains(HNumber(2)));
+    QVERIFY(result.contains(HNumber(3)));
+
+    ParametricPlotSampler sampler;
+    sampler.startRestricted(viewport({-5, 5, -1, 10}), restricted->domain, result.domains(), {});
+    while (!sampler.atEnd())
+        QVERIFY(sampler.step([](double t) { return std::optional(QPointF(t, t * t)); }));
+    QVector<double> parameters;
+    const auto points = sampler.curve(&parameters);
+    QCOMPARE(points.size(), parameters.size());
+    for (qsizetype k = 1; k < parameters.size(); ++k) {
+        const double a = parameters.at(k - 1);
+        const double b = parameters.at(k);
+        if (std::isfinite(a) && std::isfinite(b))
+            QVERIFY((a > -3 && b <= -2) || (a > 2 && b <= 3));
+    }
+
+    const auto exact = restrictCurve(QStringLiteral("(t; t^2); t = 0.1"), evaluator);
+    QVERIFY(exact);
+    QCOMPARE(exact->result.pieces.size(), 1);
+    QVERIFY(exact->result.parameter(0.1) == HNumber("0.1"));
+    QVERIFY(exact->result.contains(HNumber("0.1")));
+    QVERIFY(!exact->result.contains(PlotParametric::number(0.1)));
+
+    const auto plateau = restrictCurve(QStringLiteral("(t; t^2); -1 <= t <= 2 and floor(t) = 0"), evaluator);
+    QVERIFY(plateau);
+    QVERIFY(!plateau->result.limited);
+    const auto span = std::find_if(plateau->result.pieces.cbegin(), plateau->result.pieces.cend(),
+                                   [](const auto& part) { return part.domain.first() < part.domain.last(); });
+    QVERIFY(span != plateau->result.pieces.cend());
+    QVERIFY(span->start && span->start->included && span->start->parameter == HNumber(0));
+    QVERIFY(span->end && !span->end->included && span->end->parameter == HNumber(1));
+    QVERIFY(!plateau->result.contains(HNumber(1)));
+}
+
+void TestParametricPlot::conditional_oscillation_and_cancellation()
+{
+    EvaluationScope scope;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    const QString text = QStringLiteral("(t; t^2); -1 <= t <= 1 and sin(1/t) > 0");
+    const auto equation = PlotEquation::parse(text, evaluator);
+    QVERIFY(equation.parametric.restriction);
+    const auto domain = equation.parametric.domain(evaluator, 'r').domain;
+    PlotRestriction incomplete(equation.parametric, domain, {HNumber(-1), HNumber(1)}, evaluator, plotFunctions(), 'r');
+    QVERIFY(!incomplete.step(QDeadlineTimer(0)));
+    QVERIFY(!incomplete.atEnd());
+    QVERIFY(incomplete.step(QDeadlineTimer(100)));
+    QVERIFY(!incomplete.atEnd());
+
+    const auto restricted = restrictCurve(text, evaluator);
+    QVERIFY(restricted);
+    const auto& result = restricted->result;
+    QVERIFY(result.limited);
+    QVERIFY(accepts(result, -0.25));
+    QVERIFY(accepts(result, 0.5));
+    QVERIFY(!accepts(result, 0));
+    for (const auto& piece : result.pieces) {
+        const double lo = piece.domain.first();
+        const double hi = piece.domain.last();
+        QVERIFY(lo * hi > 0);
+        for (int i = 1; i < 10; ++i) {
+            const double t = lo + (hi - lo) * i / 10;
+            QVERIFY2(std::sin(1 / t) >= -1e-9, qPrintable(QString::number(t, 'g', 17)));
+        }
+    }
+}
+
+void TestParametricPlot::conditional_global_names_and_functions()
+{
+    EvaluationScope scope;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    evaluator.setVariable(QStringLiteral("t"), Quantity(15));
+    evaluator.setVariable(QStringLiteral("shift"), Quantity(2));
+    evaluator.setExpression(QStringLiteral("plotmask(arg) = (arg - shift)^2"));
+    evaluator.eval();
+    QVERIFY2(evaluator.hasUserFunction(QStringLiteral("plotmask")), qPrintable(evaluator.error()));
+    const auto allowed = restrictCurve(QStringLiteral("(@t; t^2); 0 <= t <= 5 and plotmask(t) < 1"), evaluator);
+    QVERIFY(allowed);
+    const QString problem = checkIntervals(allowed->result, {{1, 3}}, 1e-9);
+    QVERIFY2(problem.isEmpty(), qPrintable(problem));
+    QCOMPARE(evaluator.getVariable(QStringLiteral("t")).value(), Quantity(15));
+
+    evaluator.setExpression(QStringLiteral("plotblocked(arg) = sum(1; 2; arg+n)"));
+    evaluator.eval();
+    QVERIFY2(evaluator.hasUserFunction(QStringLiteral("plotblocked")), qPrintable(evaluator.error()));
+    const auto rejected = restrictCurve(QStringLiteral("(t; t); plotblocked(t) > -10"), evaluator);
+    QVERIFY(rejected);
+    QVERIFY(rejected->result.pieces.isEmpty());
+    QVERIFY(rejected->result.error.contains(QStringLiteral("sum")));
+}
+
+void TestParametricPlot::conditional_random_intervals()
+{
+    EvaluationScope scope;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    std::mt19937 engine(17391);
+    std::uniform_int_distribution<int> offset(50000, 1950000);
+    std::uniform_int_distribution<int> radius(2, 30000);
+    for (int i = 0; i < 48; ++i) {
+        const int center = offset(engine);
+        const int half = radius(engine);
+        const bool inside = i % 2 == 0;
+        const QString expression = QStringLiteral("(t; t^2); 0 <= t <= 2 and abs(1000000*t - %1) %2 %3")
+            .arg(center).arg(inside ? QLatin1String("<") : QLatin1String(">")).arg(half);
+        const auto restricted = restrictCurve(expression, evaluator);
+        QVERIFY(restricted);
+        const double left = (center - half) / 1000000.0;
+        const double right = (center + half) / 1000000.0;
+        const QList<QPointF> expected = inside ? QList<QPointF>{{left, right}} : QList<QPointF>{{0, left}, {right, 2}};
+        const QString problem = checkIntervals(restricted->result, expected, 1e-9);
+        QVERIFY2(problem.isEmpty(), qPrintable(expression + QStringLiteral("   ") + problem));
+        QCOMPARE(accepts(restricted->result, center / 1000000.0), inside);
+    }
+}
 
 int main(int argc, char** argv)
 {

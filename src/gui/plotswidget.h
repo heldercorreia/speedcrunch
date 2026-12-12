@@ -7,6 +7,7 @@
 #include "core/variable.h"
 #include "gui/implicitplotsampler.h"
 #include "gui/parametricplotsampler.h"
+#include "gui/plotrestriction.h"
 #include "gui/plotcanvas.h"
 #include "gui/plotchain.h"
 #include "gui/plotlogicsampler.h"
@@ -138,10 +139,15 @@ private:
         // Points of a parametric curve by t. Its grid of t is the same in
         // every view, so a pan or zoom reuses them all.
         QHash<double, ParametricSample> parametricCache;
+        mutable std::optional<PlotEquation> restrictedEquation;
+        std::shared_ptr<const PlotRestriction::Result> restriction;
         // The ends of a parametric curve from its last pass, and whether the
         // curve shows them and arrows along it.
         std::optional<PlotCanvas::Endpoint> start;
         std::optional<PlotCanvas::Endpoint> end;
+        QVector<PlotCanvas::Endpoint> componentStarts;
+        QVector<PlotCanvas::Endpoint> componentEnds;
+        QVector<QPointF> isolatedPoints;
         // Pixels per unit of the view whose tests vouch for the lines of a
         // parametric curve, or empty while it shows none.
         QSizeF curveScale;
@@ -214,6 +220,8 @@ private:
     // The point of a parametric curve at t, transformed, with NaN in a
     // coordinate the axes cannot show.
     std::optional<QPointF> parametricSampleAt(double t);
+    bool advanceRestriction(Row& row);
+    void sampleRestrictedEndpoint(const Row& row);
     std::optional<QPointF> radialSampleAt(double turn, HNumber* precise = nullptr);
     // Starts sampling the outline of r < f(θ) along rays. With parts, it
     // draws what it can follow of an outline that it cannot follow all over.
@@ -380,6 +388,14 @@ private:
     QElapsedTimer m_curveProgressTime;
     ParametricPlotSampler m_parametricSampler;
     std::unique_ptr<PlotParametricCurve> m_parametricCurve;
+    std::unique_ptr<PlotRestriction> m_restriction;
+    PlotParametric::Domain m_parametricDomain;
+    PlotSampler::Viewport m_parametricView;
+    qsizetype m_restrictionEndpoint = 0;
+    bool m_restrictionPrecisionLimited = false;
+    QVector<PlotCanvas::Endpoint> m_componentStarts;
+    QVector<PlotCanvas::Endpoint> m_componentEnds;
+    QVector<QPointF> m_isolatedPoints;
     // Divides the values of an equation in this pass by one power of ten.
     ImplicitPlotSampler::Scale m_scale;
     // The same for each comparison of a chain, so that one far larger than

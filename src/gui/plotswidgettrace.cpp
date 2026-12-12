@@ -18,7 +18,8 @@ PlotTrace::View PlotsWidget::traceView() const
 
 PlotTrace::Geometry PlotsWidget::traceGeometry(const Row& row) const
 {
-    return {row.style, row.traceRevision, row.traceKind, row.samples, row.dashedSamples, row.traceParameters};
+    return {row.style, row.traceRevision, row.traceKind, row.samples, row.dashedSamples, row.traceParameters,
+            row.restriction.get()};
 }
 
 bool PlotsWidget::canTrace(const Row& row)

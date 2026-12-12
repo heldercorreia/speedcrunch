@@ -132,6 +132,9 @@ struct PlotEquation {
     // Older saved predicates keep their Cartesian bindings, including
     // when a referenced global variable is currently missing.
     static PlotEquation parse(const QString& text, const Evaluator& evaluator, bool legacyPolarGlobals = false);
+    // A parameter restriction uses the same Boolean grammar, with no axis
+    // bindings. It also accepts != and chains that include equality.
+    static PlotEquation parameterCondition(const QString& text);
     // Whether evaluation failed for a reason independent of x and y.
     static bool invalidEvaluation(const Evaluator& evaluator, const QString& error);
     // The expression that gives F from the two sides, each one already in

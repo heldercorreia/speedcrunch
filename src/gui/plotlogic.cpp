@@ -74,6 +74,14 @@ PlotLogic::Truth negation(PlotLogic::Truth a)
     return a == Truth::Undefined ? a : a == Truth::True ? Truth::False : Truth::True;
 }
 
+PlotLogic::Truth exclusive(PlotLogic::Truth a, PlotLogic::Truth b)
+{
+    using Truth = PlotLogic::Truth;
+    if (a == Truth::Undefined || b == Truth::Undefined)
+        return Truth::Undefined;
+    return a != b ? Truth::True : Truth::False;
+}
+
 }
 
 PlotLogic PlotLogic::allOf(const QVector<Relation>& relations)
@@ -167,15 +175,45 @@ PlotLogic::Truth PlotLogic::truth(const QVector<State>& states) const
         case Op::Or:
             result[k] = any(result.at(node.first), result.at(node.second));
             break;
-        case Op::Xor: {
-            const Truth a = result.at(node.first);
-            const Truth b = result.at(node.second);
-            result[k] = a == Truth::Undefined || b == Truth::Undefined ? Truth::Undefined
-                : (a == Truth::True) != (b == Truth::True)              ? Truth::True
-                                                                        : Truth::False;
+        case Op::Xor:
+            result[k] = exclusive(result.at(node.first), result.at(node.second));
             break;
         }
+    }
+    return result.last();
+}
+
+PlotLogic::Possibilities PlotLogic::possible(const QVector<Possibilities>& states) const
+{
+    if (nodes.isEmpty())
+        return bit(Truth::Undefined);
+    QVarLengthArray<Possibilities, 64> result(nodes.size());
+    for (qsizetype k = 0; k < nodes.size(); ++k) {
+        const Node& node = nodes.at(k);
+        Possibilities out = 0;
+        if (node.op == Op::Comparison) {
+            const auto mask = states.at(node.first);
+            for (const State state : {State::Below, State::On, State::Above, State::Undefined}) {
+                if (mask & bit(state))
+                    out |= bit(truth(relations.at(node.first), state));
+            }
+        } else {
+            const auto first = result.at(node.first);
+            const auto second = node.op == Op::Not ? 0 : result.at(node.second);
+            for (const Truth a : {Truth::False, Truth::True, Truth::Undefined}) {
+                if (!(first & bit(a)))
+                    continue;
+                if (node.op == Op::Not) {
+                    out |= bit(negation(a));
+                } else {
+                    for (const Truth b : {Truth::False, Truth::True, Truth::Undefined}) {
+                        if (second & bit(b))
+                            out |= bit(node.op == Op::And ? all(a, b) : node.op == Op::Or ? any(a, b) : exclusive(a, b));
+                    }
+                }
+            }
         }
+        result[k] = out;
     }
     return result.last();
 }

@@ -138,7 +138,8 @@ public:
 
     static Evaluator* instance();
     // An empty list allows all functions. Otherwise, list canonical built-in names.
-    explicit Evaluator(const QStringList& allowedFunctions = {});
+    enum class UserCalls { Default, CheckBody };
+    explicit Evaluator(const QStringList& allowedFunctions = {}, UserCalls userCalls = UserCalls::Default);
     void reset();
 
     static bool isSeparatorChar(const QChar&);
@@ -150,6 +151,7 @@ public:
     // Whether an error names a function, variable or unit that does not
     // exist, which no value of the variables can fix.
     static bool isNameError(const QString& error);
+    static bool isUnavailableFunctionError(const QString& error);
     static bool isCommentOnlyExpression(const QString&);
     static QString simplifyInterpretedExpression(const QString&);
     static QString formatInterpretedExpressionForDisplay(const QString&);
@@ -181,6 +183,14 @@ public:
     // Local bindings apply to bare references in this expression. Explicit
     // @ references still use the evaluator's symbol context.
     Quantity evalNoAssign(const QHash<QString, Quantity>* localBindings = nullptr);
+    // Read the instructions used by the last evaluation without parsing again.
+    // The references last until this evaluator compiles another expression.
+    struct CompiledExpression {
+        const QVector<Opcode>& instructions;
+        const QVector<Quantity>& constants;
+        const QStringList& identifiers;
+    };
+    std::optional<CompiledExpression> compiledExpression() const;
     Quantity evalUpdateAns();
     QString expression() const;
     bool hasImplicitMultiplication() const;
@@ -285,6 +295,7 @@ private:
     QSet<int> m_implicitMultiplicationOpcodeIndices;
     SymbolContext m_symbols;
     const QStringList m_allowedFunctions;
+    const UserCalls m_userCalls;
     QSet<QString> m_functionsInUse;
     bool m_hasImplicitMultiplication;
     // Temporary gate used by the User Definitions dialog import/apply path.

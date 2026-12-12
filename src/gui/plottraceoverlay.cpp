@@ -70,7 +70,8 @@ void PlotCanvas::refreshTraceText()
         const PlotTrace::Result& result = *m_tracePoint;
         QStringList lines;
         if (result.parameter) {
-            QString parameter = PlotTrace::formatNumber(PlotTrace::number(*result.parameter), result.parameterError);
+            QString parameter = PlotTrace::formatNumber(
+                result.preciseParameter.value_or(PlotTrace::number(*result.parameter)), result.parameterError);
             if (result.kind == PlotEquation::Kind::Polar) {
                 lines.append(approximate(QString(UnicodeChars::GreekSmallLetterTheta), polarParameter(parameter)));
             } else {
@@ -246,7 +247,7 @@ void PlotCanvas::contextMenuEvent(QContextMenuEvent* event)
     addCopyAction(menu, tr("Copy Coordinates"), coordinatePair(x, y));
     if (result.parameter) {
         addCopyAction(menu, result.radius ? tr("Copy Angle") : tr("Copy Parameter"),
-                      PlotTrace::copyNumber(PlotTrace::number(*result.parameter)));
+                      PlotTrace::copyNumber(result.preciseParameter.value_or(PlotTrace::number(*result.parameter))));
     }
     if (result.polarAngle)
         addCopyAction(menu, tr("Copy Angle"), PlotTrace::copyNumber(*result.polarAngle));

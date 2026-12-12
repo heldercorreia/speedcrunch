@@ -82,6 +82,10 @@ public:
         bool directionArrows = false;
         std::optional<Endpoint> startPoint;
         std::optional<Endpoint> endPoint;
+        QVector<Endpoint> componentStarts;
+        QVector<Endpoint> componentEnds;
+        bool restricted = false;
+        QVector<QPointF> isolatedPoints;
     };
 
     // What the axes show, to change it from there or to restore it.

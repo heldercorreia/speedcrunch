@@ -1232,6 +1232,9 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
             row.polygons.clear();
             row.start.reset();
             row.end.reset();
+            row.componentStarts.clear();
+            row.componentEnds.clear();
+            row.isolatedPoints.clear();
             row.error.clear();
             row.note.clear();
             row.domainHint.clear();
@@ -1396,9 +1399,14 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
                 row.polygons.clear();
                 row.start.reset();
                 row.end.reset();
+                row.componentStarts.clear();
+                row.componentEnds.clear();
+                row.isolatedPoints.clear();
                 row.cache.clear();
                 row.pointCache.clear();
                 row.parametricCache.clear();
+                row.restriction.reset();
+                row.restrictedEquation.reset();
                 row.fitEligible.reset();
                 setRowDomainHint(row, {});
                 break;
@@ -1750,8 +1758,13 @@ bool PlotsWidget::isPolar(const QString& text, int position) const
 
 PlotEquation PlotsWidget::parseRow(const Row& row) const
 {
+    if (row.restrictedEquation)
+        return *row.restrictedEquation;
     const QString text = row.expression->text();
-    return PlotEquation::parse(text.trimmed(), *m_evaluator, row.usesLegacyBindings(text));
+    auto equation = PlotEquation::parse(text.trimmed(), *m_evaluator, row.usesLegacyBindings(text));
+    if (equation.parametric.restriction)
+        row.restrictedEquation = equation;
+    return equation;
 }
 
 bool PlotsWidget::drawsSomething(const Row& row)
@@ -2261,7 +2274,7 @@ void PlotsWidget::fitNextBatch()
             const Row& row = m_expressions.at(m_fitRows.at(m_fitRow));
             if (!m_fitRowStarted) {
                 const QString text = row.expression->text();
-                m_fit->startRow(text.trimmed(), row.usesLegacyBindings(text));
+                m_fit->startRow(text.trimmed(), row.usesLegacyBindings(text), row.restriction);
                 m_fitRowStarted = true;
             }
             const PlotFit::Cache cache{
@@ -2321,6 +2334,7 @@ void PlotsWidget::scheduleSampling(int delayMs)
 {
     m_sampler.takeSamples();
     clearImplicitResults();
+    m_restriction.reset();
     m_samplingRow = false;
     m_rowIndex = 0;
     m_roughPhase = true;
@@ -2344,6 +2358,9 @@ void PlotsWidget::scheduleSampling(int delayMs)
             row.samples.clear();
             row.traceRevision = 0;
             row.traceParameters.clear();
+            row.componentStarts.clear();
+            row.componentEnds.clear();
+            row.isolatedPoints.clear();
             row.curveScale = {};
             dropped = true;
         }
@@ -2362,6 +2379,8 @@ void PlotsWidget::clearSampleCaches()
         row.cache.clear();
         row.pointCache.clear();
         row.parametricCache.clear();
+        row.restriction.reset();
+        row.restrictedEquation.reset();
     }
 }
 
@@ -2450,6 +2469,7 @@ bool PlotsWidget::beginSampling(Row& row)
     }
     // The texts that name variables.
     const QStringList parts = curve ? parametric.expressions() + QStringList{parametric.lower, parametric.upper}
+                                       + (parametric.restriction ? parametric.restriction->operands : QStringList())
         : m_implicitRow             ? equation.operands
                                     : QStringList{equation.function};
     const auto uses = [this, &parts](const QString& name) {
@@ -2483,8 +2503,14 @@ bool PlotsWidget::beginSampling(Row& row)
     m_polarRow = polar;
     if (curve) {
         restoreGlobalY();
+        // A predicate sees global names, even if an earlier row used the
+        // same names as Cartesian axes.
+        std::optional<QScopedValueRollback<SymbolContext>> symbols;
+        if (parametric.restriction)
+            symbols.emplace(m_evaluator->symbolContext(), m_evaluationState->symbols);
         const char angle = m_evaluationState->context.angle;
-        const PlotParametric::DomainResult domain = parametric.domain(*m_evaluator, angle);
+        std::array<HNumber, 2> bounds;
+        const auto domain = parametric.domain(*m_evaluator, angle, parametric.restriction ? &bounds : nullptr);
         if (parametric.explicitDomain) {
             setRowDomainHint(row, {});
         } else if (polar) {
@@ -2501,7 +2527,23 @@ bool PlotsWidget::beginSampling(Row& row)
         if (!m_parametricCurve)
             m_parametricCurve = std::make_unique<PlotParametricCurve>(allowedPlotFunctions());
         m_parametricCurve->setUp(parametric, *m_evaluator, angle);
-        m_parametricSampler.start(view, domain.domain);
+        m_componentStarts.clear();
+        m_componentEnds.clear();
+        m_isolatedPoints.clear();
+        m_restrictionEndpoint = 0;
+        m_restrictionPrecisionLimited = false;
+        if (row.restriction) {
+            ParametricPlotSampler::Limits limits;
+            limits.maxSamples -= row.restriction->samplingCost;
+            m_parametricSampler.startRestricted(view, domain.domain, row.restriction->domains(), limits);
+        } else if (parametric.restriction) {
+            m_parametricDomain = domain.domain;
+            m_parametricView = view;
+            m_restriction = std::make_unique<PlotRestriction>(parametric, domain.domain, bounds, *m_evaluator,
+                                                               allowedPlotFunctions(), angle);
+        } else {
+            m_parametricSampler.start(view, domain.domain);
+        }
         m_parametricRow = true;
         m_curveProgress = row.curveScale.isEmpty();
         m_curveProgressTime.invalidate();
@@ -2629,6 +2671,9 @@ void PlotsWidget::clearCurves()
         row.polygons.clear();
         row.start.reset();
         row.end.reset();
+        row.componentStarts.clear();
+        row.componentEnds.clear();
+        row.isolatedPoints.clear();
         row.curveScale = {};
     }
     updateCurves();
@@ -2750,6 +2795,11 @@ std::optional<QPointF> PlotsWidget::parametricSampleAt(double t)
         sampleTime.start();
         const std::optional<PlotParametricCurve::Sample> value = [&]() {
             const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+            if (row.restriction && row.restriction->anchors.contains(t)) {
+                PlotParametricCurve::Numbers numbers;
+                return m_parametricCurve->evaluate(row.restriction->parameter(t), QDeadlineTimer(sampleTimeLimitMs),
+                                                   numbers);
+            }
             return m_parametricCurve->evaluate(t, QDeadlineTimer(sampleTimeLimitMs));
         }();
         m_sampleTimeNs += sampleTime.nsecsElapsed();
@@ -2789,6 +2839,73 @@ std::optional<QPointF> PlotsWidget::parametricSampleAt(double t)
     return QPointF(x, y);
 }
 
+bool PlotsWidget::advanceRestriction(Row& row)
+{
+    QElapsedTimer time;
+    time.start();
+    const bool advanced = m_restriction->step(QDeadlineTimer(sampleTimeLimitMs));
+    m_sampleTimeNs += time.nsecsElapsed();
+    if (!advanced || m_sampleTimeNs / 1000000 >= parametricTimeLimitMs)
+        return false;
+    if (m_restriction->atEnd()) {
+        row.restriction = std::make_shared<const PlotRestriction::Result>(m_restriction->takeResult());
+        m_restriction.reset();
+        ParametricPlotSampler::Limits limits;
+        limits.maxSamples -= row.restriction->samplingCost;
+        m_parametricSampler.startRestricted(m_parametricView, m_parametricDomain, row.restriction->domains(), limits);
+    }
+    return true;
+}
+
+void PlotsWidget::sampleRestrictedEndpoint(const Row& row)
+{
+    const qsizetype index = m_restrictionEndpoint++;
+    const auto& piece = row.restriction->pieces.at(index / 2);
+    const auto& boundary = index % 2 == 0 ? piece.start : piece.end;
+    if (!boundary)
+        return;
+    const double t = index % 2 == 0 ? piece.domain.first() : piece.domain.last();
+    const auto sample = row.parametricCache.constFind(t);
+    if (sample == row.parametricCache.constEnd() || sample->pass != m_samplingPass
+        || !std::isfinite(sample->value.x) || !std::isfinite(sample->value.y)) {
+        return;
+    }
+    const auto value = [&]() -> std::optional<PlotParametricCurve::Sample> {
+        const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+        if (row.restriction->parameter(t) == boundary->parameter)
+            return sample->value;
+        QElapsedTimer time;
+        time.start();
+        PlotParametricCurve::Numbers numbers;
+        const auto evaluated = m_parametricCurve->evaluate(boundary->parameter, QDeadlineTimer(sampleTimeLimitMs), numbers);
+        m_sampleTimeNs += time.nsecsElapsed();
+        return evaluated;
+    }();
+    if (!value || !std::isfinite(value->x) || !std::isfinite(value->y))
+        return;
+    const QPointF point(transformedCoordinate(m_samplingScales.x, value->x, value->xBelowDoubleRange),
+                        transformedCoordinate(m_samplingScales.y, value->y, value->yBelowDoubleRange));
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y()))
+        return;
+    if (point.x() >= m_samplingView.xMin && point.x() <= m_samplingView.xMax
+        && point.y() >= m_samplingView.yMin && point.y() <= m_samplingView.yMax) {
+        const auto& nearby = sample->value;
+        const double x = transformedCoordinate(m_samplingScales.x, nearby.x, nearby.xBelowDoubleRange);
+        const double y = transformedCoordinate(m_samplingScales.y, nearby.y, nearby.yBelowDoubleRange);
+        const QSizeF scale = samplingScale();
+        const double distance = std::hypot((point.x() - x) * scale.width(), (point.y() - y) * scale.height());
+        if (distance > ParametricPlotSampler::tolerance) {
+            m_restrictionPrecisionLimited = true;
+            if (!boundary->included)
+                return;
+        }
+    }
+    auto& endpoints = index % 2 == 0 ? m_componentStarts : m_componentEnds;
+    endpoints.append({point, boundary->included});
+    if (index % 2 == 0 && piece.start && piece.end && boundary->included && piece.domain.first() == piece.domain.last())
+        m_isolatedPoints.append(point);
+}
+
 QString PlotsWidget::parametricError(const PlotParametric& curve) const
 {
     using Error = PlotParametric::Error;
@@ -2820,19 +2937,17 @@ QString PlotsWidget::parametricError(const PlotParametric& curve) const
     case Error::UnclosedPair:
         return tr("Close the pair of coordinates with ).");
     case Error::RelationInPair:
-        return tr("A coordinate cannot compare values. Use <, ≤, > and ≥ only in the interval for t, after the pair "
-                  "of coordinates.");
+        return tr("A coordinate cannot compare values. Put the condition for t after the pair.");
     case Error::CoordinateCount:
         return tr("Enter exactly two coordinates in the pair, separated by ;, as in (cos(t); sin(t)).");
     case Error::MissingCoordinate:
         return tr("Enter an expression for each coordinate of the pair, as in (cos(t); sin(t)).");
     case Error::TrailingText:
-        return tr("After the pair of coordinates, enter only ; and an interval for t, as in "
-                  "(cos(t); sin(t)); 0 ≤ t ≤ π.");
+        return tr("After the pair, use ; before an interval or a condition for t.");
     case Error::MissingDomain:
-        return tr("Enter an interval for t after the ;, such as 0 ≤ t ≤ π, or remove the ;.");
+        return tr("Enter an interval or a condition for t after the semicolon, or remove it.");
     case Error::DomainFormat:
-        return tr("Enter the interval for t as a ≤ t ≤ b, with < or ≤ on each side, such as 0 ≤ t ≤ π.");
+        return tr("Enter a complete condition after the semicolon, such as 0 ≤ t ≤ π or sin(t) > 0.");
     case Error::DomainDirection:
         return tr("Point both signs of the interval for t the same way, as in 0 ≤ t < π or π > t ≥ 0.");
     case Error::BoundUsesParameter:
@@ -3192,6 +3307,8 @@ void PlotsWidget::sampleNextBatch()
     };
     const ParametricPlotSampler::Function curve = [this](double t) { return parametricSampleAt(t); };
     const auto step = [&]() {
+        if (m_restriction)
+            return advanceRestriction(m_expressions[m_rowIndex]);
         if (m_parametricRow)
             return m_parametricSampler.step(curve);
         if (!m_implicitRow)
@@ -3234,13 +3351,21 @@ void PlotsWidget::sampleNextBatch()
                 finishSampling(row, m_nameError);
             continue;
         }
-        const bool sampled = m_parametricRow ? m_parametricSampler.atEnd()
+        const bool sampled = m_parametricRow ? !m_restriction && m_parametricSampler.atEnd()
             : m_implicitRow                  ? implicitAtEnd()
                                              : m_sampler.atEnd();
         if (m_roughPhase) {
             if (sampled || !step())
                 finishRoughSampling(row, sampled);
         } else if (sampled) {
+            if (m_parametricRow && row.restriction && m_restrictionEndpoint < 2 * row.restriction->pieces.size()) {
+                if (m_sampleTimeNs / 1000000 < parametricTimeLimitMs) {
+                    sampleRestrictedEndpoint(row);
+                    continue;
+                }
+                finishSampling(row, tr("This curve takes too long to plot in full."), Shown::Found);
+                continue;
+            }
             // Keep only the values this view used.
             const auto older = [pass = m_samplingPass](auto entry) { return entry->pass != pass; };
             row.cache.removeIf(older);
@@ -3290,6 +3415,7 @@ void PlotsWidget::sampleNextBatch()
             row.cache.clear();
             row.pointCache.clear();
             row.parametricCache.clear();
+            m_restriction.reset();
             // A curve shows the part of its interval sampled so far, and an
             // equation keeps what it shows, from its rough pass or from the
             // view before.
@@ -3304,7 +3430,7 @@ void PlotsWidget::sampleNextBatch()
 
     // A slow curve without lines for this view fills in as its pass goes,
     // with only lines that passed their tests.
-    if (m_curveProgress && m_samplingRow && m_parametricRow && m_rowIndex < m_expressions.size()
+    if (m_curveProgress && m_samplingRow && m_parametricRow && !m_restriction && m_rowIndex < m_expressions.size()
         && (!m_curveProgressTime.isValid() || m_curveProgressTime.elapsed() >= curveProgressMs)) {
         showParametricCurve(m_expressions[m_rowIndex]);
         updateCurves();
@@ -3332,16 +3458,30 @@ void PlotsWidget::showParametricCurve(Row& row)
     row.polygons.clear();
     // A curve is drawn as a contour, which keeps the order of t.
     row.contour = true;
-    const auto start = m_parametricSampler.startPoint();
-    const auto end = m_parametricSampler.endPoint();
-    row.start = start ? std::optional(canvasEndpoint(*start)) : std::nullopt;
-    row.end = end ? std::optional(canvasEndpoint(*end)) : std::nullopt;
+    if (row.restriction) {
+        row.start.reset();
+        row.end.reset();
+        row.componentStarts = m_componentStarts;
+        row.componentEnds = m_componentEnds;
+        row.isolatedPoints = m_isolatedPoints;
+    } else {
+        const auto start = m_parametricSampler.startPoint();
+        const auto end = m_parametricSampler.endPoint();
+        row.start = start ? std::optional(canvasEndpoint(*start)) : std::nullopt;
+        row.end = end ? std::optional(canvasEndpoint(*end)) : std::nullopt;
+    }
     row.curveScale = samplingScale();
 }
 
 void PlotsWidget::finishParametricSampling(Row& row)
 {
-    if (!m_hasValue) {
+    if (!m_hasValue && row.restriction && !row.restriction->error.isEmpty()) {
+        finishSampling(row, QTextDocumentFragment::fromHtml(row.restriction->error).toPlainText());
+    } else if (row.restriction && row.restriction->limited && !m_hasShownValue) {
+        finishSampling(row, tr("Sampling limit reached. Some curve details may be missing."));
+    } else if (row.restriction && row.restriction->pieces.isEmpty()) {
+        finishSampling(row, tr("The condition includes no points in the parameter interval."));
+    } else if (!m_hasValue) {
         finishSampling(row, !m_sampleError.isEmpty() ? m_sampleError
                            : m_polarRow ? tr("This curve has no finite real points for θ in its interval.")
                                         : tr("This curve has no finite real points for t in its interval."));
@@ -3351,9 +3491,9 @@ void PlotsWidget::finishParametricSampling(Row& row)
         finishSampling(row, logX && logY ? tr("The logarithmic axes show only values above 0.")
                            : logX         ? tr("The logarithmic X axis shows only values above 0.")
                                           : tr("The logarithmic Y axis shows only values above 0."));
-    } else if (m_parametricSampler.precisionLimited()) {
+    } else if (m_parametricSampler.precisionLimited() || m_restrictionPrecisionLimited) {
         finishSampling(row, tr("Plotting precision limits the detail in this view."), Shown::Found);
-    } else if (m_parametricSampler.limited()) {
+    } else if (m_parametricSampler.limited() || (row.restriction && row.restriction->limited)) {
         finishSampling(row, tr("Sampling limit reached. Some curve details may be missing."), Shown::Found);
     } else {
         finishSampling(row);
@@ -3451,6 +3591,9 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         row.traceParameters.clear();
         row.start.reset();
         row.end.reset();
+        row.componentStarts.clear();
+        row.componentEnds.clear();
+        row.isolatedPoints.clear();
         row.curveScale = {};
         break;
     }
@@ -3465,6 +3608,9 @@ void PlotsWidget::finishSampling(Row& row, QString message, Shown shown)
         row.polygons.clear();
         row.start.reset();
         row.end.reset();
+        row.componentStarts.clear();
+        row.componentEnds.clear();
+        row.isolatedPoints.clear();
         row.curveScale = {};
         break;
     }
@@ -3638,7 +3784,10 @@ void PlotsWidget::updateCurves()
         if (row.visible->isChecked() && drawsSomething(row)) {
             curves.append({row.style, row.samples, row.contour, row.areas, row.polygons, row.color, row.fillOpacity,
                            row.lineWidth, row.dashedSamples, row.directionArrows,
-                           row.startPoint ? row.start : std::nullopt, row.endPoint ? row.end : std::nullopt});
+                           row.startPoint ? row.start : std::nullopt, row.endPoint ? row.end : std::nullopt,
+                           row.startPoint ? row.componentStarts : QVector<PlotCanvas::Endpoint>(),
+                           row.endPoint ? row.componentEnds : QVector<PlotCanvas::Endpoint>(), bool(row.restriction),
+                           row.isolatedPoints});
         }
     }
     m_canvas->setCurves(std::move(curves), m_selectedStyle);
@@ -3681,7 +3830,7 @@ void PlotsWidget::startIntersections()
         const bool equalityRegion = equation.kind == PlotEquation::Kind::Implicit
             && !equation.inequality() && !equation.hasLogic() && (!row.areas.isEmpty() || !row.polygons.isEmpty());
         curves.append({row.style, equation, row.samples, row.dashedSamples, row.traceParameters,
-                       row.unresolved, equalityRegion});
+                       row.unresolved, equalityRegion, row.restriction});
     }
     if (curves.size() < 2)
         return;

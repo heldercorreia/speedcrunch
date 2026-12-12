@@ -5401,6 +5401,18 @@ bool Evaluator::isNameError(const QString& error)
     return error.endsWith(tr("unknown function or variable")) || error.endsWith(tr("unknown unit"));
 }
 
+bool Evaluator::isUnavailableFunctionError(const QString& error)
+{
+    if (error.isEmpty())
+        return false;
+    const QString message = tr("Function %1 is unavailable in this expression.");
+    const qsizetype parameter = message.indexOf(QStringLiteral("%1"));
+    if (parameter < 0)
+        return error.endsWith(message);
+    return error.contains(QStringView(message).first(parameter))
+        && error.endsWith(QStringView(message).sliced(parameter + 2));
+}
+
 // Helper function: return true for valid radix characters.
 bool Evaluator::isRadixChar(const QChar& ch)
 {
@@ -5683,8 +5695,9 @@ QStringList Evaluator::builtInUnitIdentifiers()
     return Units::builtInUnitIdentifiers();
 }
 
-Evaluator::Evaluator(const QStringList& allowedFunctions)
+Evaluator::Evaluator(const QStringList& allowedFunctions, UserCalls userCalls)
     : m_allowedFunctions(allowedFunctions)
+    , m_userCalls(userCalls)
 {
     reset();
 }
@@ -6458,7 +6471,9 @@ void Evaluator::compileUnitSyntax(const Tokens& tokens, const QString& source, b
     auto appendFunction = [&](const Token& id, Opcode call, const Token& args = Token()) {
         if (!m_allowedFunctions.isEmpty()) {
             const Function* function = FunctionRepo::instance()->find(id.text());
-            if (!function || !m_allowedFunctions.contains(function->identifier())) {
+            const bool allowed = function ? m_allowedFunctions.contains(function->identifier())
+                : m_userCalls == UserCalls::CheckBody && hasUserFunction(id.text());
+            if (!allowed) {
                 const QString name = function ? function->identifier() : id.text();
                 syntaxStack.setError(tr("Function %1 is unavailable in this expression.")
                                          .arg(name.toHtmlEscaped()));
@@ -8021,6 +8036,13 @@ Quantity Evaluator::evalNoAssign(const QHash<QString, Quantity>* localBindings)
     return result;
 }
 
+std::optional<Evaluator::CompiledExpression> Evaluator::compiledExpression() const
+{
+    if (!m_valid || m_codes.isEmpty() || !m_assignId.isEmpty())
+        return std::nullopt;
+    return CompiledExpression{m_codes, m_constants, m_identifiers};
+}
+
 Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                          const QVector<Quantity>& constants,
                          const QStringList& identifiers,
@@ -8644,6 +8666,12 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     // Function.
                     function = FunctionRepo::instance()->find(fname);
                     if (function) {
+                        if (m_userCalls == UserCalls::CheckBody && !m_allowedFunctions.isEmpty()
+                            && !m_allowedFunctions.contains(function->identifier())) {
+                            m_error = tr("Function %1 is unavailable in this expression.")
+                                          .arg(function->identifier().toHtmlEscaped());
+                            return CMath::nan();
+                        }
                         pushStackValue(CMath::nan());
                         refs.insert(stack.count(), {fname, pc});
                     } else if (m_assignFunc) {
@@ -8981,7 +9009,7 @@ Quantity Evaluator::execUserFunction(const UserFunction* function,
     Quantity result;
     if (function->usesBareUnits) {
         // Bare names are resolved against the variables at the time of the call.
-        Evaluator body;
+        Evaluator body(m_userCalls == UserCalls::CheckBody ? m_allowedFunctions : QStringList(), m_userCalls);
         body.copySymbolContextFrom(*this);
         body.m_functionsInUse = m_functionsInUse;
         body.setTimeLimit(m_timeLimit);

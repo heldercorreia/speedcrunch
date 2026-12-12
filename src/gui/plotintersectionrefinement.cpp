@@ -767,6 +767,8 @@ void boundUncertainty(Point& point, const Evaluated& low, const Evaluated& high)
 
 HNumber Model::parameter(double value) const
 {
+    if (curve.restriction)
+        return curve.restriction->parameter(value);
     if (curve.equation.curve()) {
         if (value == domain.lower && domain.lowerIncluded)
             return bounds[0];
@@ -818,7 +820,8 @@ struct Refinement::Probes {
         const bool parametric = model.curve.equation.curve();
         if (parametric && (t < model.bounds[0] || t > model.bounds[1]
             || (t == model.bounds[0] && !model.domain.lowerIncluded)
-            || (t == model.bounds[1] && !model.domain.upperIncluded))) {
+            || (t == model.bounds[1] && !model.domain.upperIncluded)
+            || (model.curve.restriction && !model.curve.restriction->contains(t)))) {
             return std::nullopt;
         }
         const std::tuple key{model.curve.id, t};

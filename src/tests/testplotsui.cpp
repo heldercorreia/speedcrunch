@@ -600,6 +600,9 @@ private slots:
     void plots_trace_skips_gaps_and_filled_regions();
     void plots_trace_scales_and_formats();
     void plots_polar_regions_find_thin_boundaries();
+    void plots_restricted_trace_intersections_and_fit();
+    void plots_restricted_endpoints_and_persistence();
+    void plots_cancel_restricted_sampling();
     void plots_polar_regions_trace_and_intersect();
     void plots_polar_region_trace_reference_data();
     void plots_polar_region_trace_reference();
@@ -6210,14 +6213,13 @@ void TestPlotsUi::plots_explain_wrong_parametric_curves()
         {QStringLiteral("(t;)"), QStringLiteral("for each coordinate")},
         {QStringLiteral("(;t)"), QStringLiteral("for each coordinate")},
         {QStringLiteral("(cos(t); sin(t)"), QStringLiteral("Close the pair")},
-        {QStringLiteral("(t; t < 1)"), QStringLiteral("only in the interval for t")},
-        {QStringLiteral("(t; t) + 1"), QStringLiteral("enter only ; and an interval")},
-        {QStringLiteral("(t; t);"), QStringLiteral("Enter an interval for t")},
-        {QStringLiteral("(t; t); t > 0"), QStringLiteral("as a ≤ t ≤ b")},
-        {QStringLiteral("(t; t); 0 < t > 1"), QStringLiteral("same way")},
+        {QStringLiteral("(t; t < 1)"), QStringLiteral("condition for t after the pair")},
+        {QStringLiteral("(t; t) + 1"), QStringLiteral("use ; before an interval or a condition")},
+        {QStringLiteral("(t; t);"), QStringLiteral("Enter an interval or a condition for t")},
+        {QStringLiteral("(t; t); t >"), QStringLiteral("complete condition")},
+        {QStringLiteral("(t; t); t > 1 and"), QStringLiteral("complete condition")},
         {QStringLiteral("(t; t); 5 <= t <= 0"), QStringLiteral("lower bound")},
         {QStringLiteral("(t; t); 0 < t < 0"), QStringLiteral("empty")},
-        {QStringLiteral("(t; t); 0 <= t <= t+1"), QStringLiteral("cannot use t")},
         {QStringLiteral("(t; t); 0 <= t <= inf"), QStringLiteral("has no value")},
         {QStringLiteral("(t; t); 0 <= t <= 1e400"), QStringLiteral("finite real numbers")},
         {QStringLiteral("(x; t)"), QStringLiteral("not x or y")},
@@ -9015,6 +9017,139 @@ struct TracePlot : PlotsWidget {
 };
 
 } // namespace
+
+void TestPlotsUi::plots_restricted_trace_intersections_and_fit()
+{
+    TracePlot plots({QStringLiteral("(t; t^2); -4 <= t <= 4 and 1 < t^2 <= 9"),
+                     QStringLiteral("y = 4"), QStringLiteral("y = 1")}, AngleMode::Radian, {-4, 4, -1, 11});
+    auto* canvas = plots.canvas;
+    QTRY_VERIFY(!plots.samplingPending());
+    QVERIFY(plots.toggle->isEnabled());
+    plots.toggle->setChecked(true);
+    plots.click(-1.5, 2.25);
+    QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->parameter);
+    QVERIFY(std::abs(*canvas->m_tracePoint->parameter + 1.5) < 1e-4);
+    for (int i = 0; i < 80; ++i) {
+        QTest::keyClick(canvas, Qt::Key_Right);
+        QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->parameter);
+        QVERIFY(*canvas->m_tracePoint->parameter < -1);
+    }
+    QVERIFY(*canvas->m_tracePoint->parameter > -1.02);
+    plots.toggle->setChecked(false);
+
+    auto* intersections = plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"));
+    QVERIFY(intersections);
+    intersections->setChecked(true);
+    QTRY_VERIFY(!plots.m_intersectionSearch);
+    QCOMPARE(canvas->m_intersections.size(), 2);
+    for (const auto& point : std::as_const(canvas->m_intersections)) {
+        QVERIFY(std::abs(std::abs(point.coordinates.x()) - 2) < 1e-7);
+        QVERIFY(std::abs(point.coordinates.y() - 4) < 1e-7);
+    }
+
+    auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
+    QVERIFY(fit);
+    plots.restoreState(plotRows({QStringLiteral("(t; t^2); -5 <= t <= 5 and t^2 = 4")}),
+                       independentPlotView(-6, 6, -2, 10));
+    QTRY_VERIFY(!plots.samplingPending());
+    QTRY_VERIFY(fit->isEnabled());
+    QVERIFY(plotHasCurveNear(canvas, -2, 4));
+    QVERIFY(plotHasCurveNear(canvas, 2, 4));
+    QVERIFY(!plotHasCurveNear(canvas, 0, 4));
+    plots.toggle->setChecked(true);
+    plots.click(2, 4);
+    QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->parameter);
+    QCOMPARE(*canvas->m_tracePoint->parameter, 2.0);
+    plots.toggle->setChecked(false);
+    fit->click();
+    QTRY_VERIFY(!plots.m_fit);
+    const PlotRange fitted = canvas->view();
+    QVERIFY(fitted.xMin < -2 && fitted.xMax > 2 && fitted.width() < 5);
+    QVERIFY(fitted.yMin < 4 && fitted.yMax > 4 && fitted.height() < 3);
+
+    plots.restoreState(plotRows({QStringLiteral("(cos(t); sin(t)); sin(t) = 0")}),
+                       independentPlotView(-2, 2, -2, 2));
+    QTRY_VERIFY(!plots.samplingPending());
+    QVERIFY(plotHasCurveNear(canvas, -1, 0));
+    QVERIFY(plotHasCurveNear(canvas, 1, 0));
+    QVERIFY(!plotHasCurveNear(canvas, 0.5, 0));
+    QVERIFY(plotImagePenPixels(canvas, canvas->grab().toImage()) > 16);
+}
+
+void TestPlotsUi::plots_restricted_endpoints_and_persistence()
+{
+    const QString expression = QStringLiteral("(t; t^2); -4 <= t <= 4 and (-3 < t <= -2 or 2 <= t < 3)");
+    TracePlot plots({expression}, AngleMode::Radian, {-4, 4, -1, 11});
+    auto* canvas = plots.canvas;
+    auto* swatch = plots.findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+    QVERIFY(swatch);
+    auto* menu = swatch->menu();
+    QVERIFY(menu);
+    auto* start = menu->findChild<QAction*>(QStringLiteral("plotStartPoint"));
+    auto* end = menu->findChild<QAction*>(QStringLiteral("plotEndPoint"));
+    auto* arrows = menu->findChild<QAction*>(QStringLiteral("plotDirectionArrows"));
+    QVERIFY(start && end && arrows);
+    QTRY_VERIFY(!plots.samplingPending());
+    emit menu->aboutToShow();
+    QVERIFY(!start->isChecked() && !end->isChecked());
+    QCOMPARE(canvas->m_curves.size(), 1);
+    QVERIFY(canvas->m_curves.first().componentStarts.isEmpty());
+    QVERIFY(canvas->m_curves.first().componentEnds.isEmpty());
+
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor base = canvas->palette().color(QPalette::Base);
+    QCOMPARE(canvas->m_curves.first().samples.count(QPointF(0, 0)), 0);
+    QVERIFY(!plotHasCurveNear(canvas, 0, 0));
+    const auto markers = [&](PlotCanvas* target, const QImage& image) {
+        return colorsMatch(plotImageColorAt(target, image, -3, 9), base)
+            && colorsMatch(plotImageColorAt(target, image, -2, 4), pen)
+            && colorsMatch(plotImageColorAt(target, image, 2, 4), pen)
+            && colorsMatch(plotImageColorAt(target, image, 3, 9), base);
+    };
+    start->trigger();
+    end->trigger();
+    QTRY_VERIFY(markers(canvas, canvas->grab().toImage()));
+    const int pixels = plotImagePenPixels(canvas, canvas->grab().toImage());
+    arrows->trigger();
+    QTRY_VERIFY(plotImagePenPixels(canvas, canvas->grab().toImage()) > pixels + 30);
+    QVERIFY(!plotHasCurveNear(canvas, 0, 4));
+
+    TracePlot restored({});
+    restored.restoreState(plots.expressions(), plots.viewState());
+    QTRY_VERIFY(!restored.samplingPending());
+    QCOMPARE(restored.expressions(), plots.expressions());
+    QCOMPARE(restored.canvas->m_curves.size(), 1);
+    QImage dense(restored.canvas->size() * 2, QImage::Format_ARGB32_Premultiplied);
+    dense.setDevicePixelRatio(2);
+    dense.fill(Qt::transparent);
+    restored.canvas->render(&dense);
+    QVERIFY(markers(restored.canvas, dense));
+    QVERIFY(restored.canvas->m_curves.first().directionArrows);
+}
+
+void TestPlotsUi::plots_cancel_restricted_sampling()
+{
+    TracePlot plots({QStringLiteral("(t; t^2); -1 <= t <= 1 and sin(1e14*t) > 0")},
+                    AngleMode::Radian, {-2, 2, -2, 2});
+    const quint32 generation = plots.m_samplingPass;
+    plots.sampleNextBatch();
+    auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(input);
+    input->setText(QStringLiteral("(cos(t); sin(t)); sin(t) > 0.5"));
+    plots.canvas->setRange({-1.2, 1.2, -1.2, 1.2});
+    QVERIFY(plots.m_samplingPass > generation);
+    QTRY_VERIFY(!plots.samplingPending());
+    QCOMPARE(plots.canvas->m_curves.size(), 1);
+    QVERIFY(plotHasCurveNear(plots.canvas, 0, 1));
+    QVERIFY(!plotHasCurveNear(plots.canvas, 0, 0));
+    const auto& points = plots.canvas->m_curves.first().samples;
+    for (const QPointF& point : points) {
+        if (std::isfinite(point.y())) {
+            QVERIFY(point.y() >= 0.5 - 1e-12);
+            QVERIFY(std::abs(std::hypot(point.x(), point.y()) - 1) < 1e-12);
+        }
+    }
+}
 
 void TestPlotsUi::plots_polar_regions_find_thin_boundaries()
 {

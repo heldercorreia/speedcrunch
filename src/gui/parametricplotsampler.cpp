@@ -131,6 +131,8 @@ void ParametricPlotSampler::start(const Viewport& view, const Domain& domain, co
     m_limits.maxSamples = qMax(qsizetype(m_limits.gridIntervals) + 1, limits.maxSamples);
     m_limits.maxDepth = qMax(0, limits.maxDepth);
     m_gridIndex = 0;
+    m_grids.clear();
+    m_grid = 0;
     m_nodes.clear();
     m_nodes.reserve(2 * qsizetype(m_limits.gridIntervals) + 2);
     m_last = -1;
@@ -142,6 +144,30 @@ void ParametricPlotSampler::start(const Viewport& view, const Domain& domain, co
     m_limited = false;
     m_precisionLimited = false;
     m_phase = Phase::Grid;
+}
+
+void ParametricPlotSampler::startRestricted(const Viewport& view, const Domain& domain,
+                                           const QVector<Domain>& pieces, const Limits& limits)
+{
+    start(view, domain, limits);
+    const double span = domain.last() / 2 - domain.first() / 2;
+    qsizetype remaining = limits.maxSamples;
+    for (const Domain& piece : pieces) {
+        const double share = span > 0 ? (piece.last() / 2 - piece.first() / 2) / span : 0;
+        const int intervals = piece.first() < piece.last() ? qMax(2, int(limits.gridIntervals * share)) : 0;
+        if (remaining < qsizetype(intervals) + 1) {
+            m_limited = true;
+            break;
+        }
+        remaining -= qsizetype(intervals) + 1;
+        m_grids.append({piece, intervals});
+    }
+    if (m_grids.isEmpty()) {
+        m_phase = Phase::Done;
+    } else {
+        m_domain = m_grids.first().domain;
+        m_limits.gridIntervals = m_grids.first().intervals;
+    }
 }
 
 double ParametricPlotSampler::gridValue(int index) const
@@ -447,6 +473,8 @@ void ParametricPlotSampler::finishGrid()
 {
     for (qsizetype i = m_nodes.isEmpty() ? -1 : 0; i >= 0 && m_nodes.at(i).next >= 0; i = m_nodes.at(i).next) {
         Node& left = m_nodes[i];
+        if (left.gap.broken)
+            continue;
         const Node& right = m_nodes.at(left.next);
         left.gap = freshGap(left, right, 0);
         schedule(i);
@@ -459,10 +487,20 @@ void ParametricPlotSampler::finishGrid()
 bool ParametricPlotSampler::step(const Function& function)
 {
     if (m_phase == Phase::Grid) {
-        while (m_gridIndex <= m_limits.gridIntervals) {
+        const auto nextGrid = [&]() {
+            if (m_grid + 1 >= m_grids.size())
+                return false;
+            const auto& grid = m_grids.at(++m_grid);
+            m_domain = grid.domain;
+            m_limits.gridIntervals = grid.intervals;
+            m_gridIndex = 0;
+            return true;
+        };
+        while (m_gridIndex <= m_limits.gridIntervals || nextGrid()) {
             const double t = gridValue(m_gridIndex);
+            const bool newPiece = m_gridIndex == 0 && m_grid > 0;
             // Values that round to the same double count once.
-            if (m_last >= 0 && !(t > m_nodes.at(m_last).t)) {
+            if (!newPiece && m_last >= 0 && !(t > m_nodes.at(m_last).t)) {
                 ++m_gridIndex;
                 continue;
             }
@@ -474,10 +512,12 @@ bool ParametricPlotSampler::step(const Function& function)
             m_nodes.append(node(t, *point));
             include(m_nodes.constLast());
             const qsizetype index = m_nodes.size() - 1;
-            if (m_last >= 0)
+            if (m_last >= 0) {
                 m_nodes[m_last].next = index;
+                m_nodes[m_last].gap.broken = newPiece;
+            }
             m_last = index;
-            if (m_gridIndex > m_limits.gridIntervals)
+            if (m_gridIndex > m_limits.gridIntervals && m_grid + 1 >= m_grids.size())
                 finishGrid();
             return true;
         }

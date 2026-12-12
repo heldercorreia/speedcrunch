@@ -103,6 +103,8 @@ set(speedcrunch_WIDGET_SOURCES
     gui/plotlogic.cpp
     gui/plotlogicsampler.cpp
     gui/plotparametric.cpp
+    gui/plotrestriction.cpp
+    gui/plotrestrictionrange.cpp
     gui/plotpolar.cpp
     gui/plotpolargrid.cpp
     gui/plotpolargridsettings.cpp

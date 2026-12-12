@@ -44,6 +44,9 @@ struct PlotLogic {
     // or positive, or nowhere, where it has no value.
     enum class State : quint8 { Below, On, Above, Undefined };
     enum class Truth : quint8 { False, True, Undefined };
+    using Possibilities = quint8;
+    static constexpr Possibilities bit(State state) { return 1 << unsigned(state); }
+    static constexpr Possibilities bit(Truth truth) { return 1 << unsigned(truth); }
 
     struct Node {
         Op op = Op::Comparison;
@@ -75,6 +78,9 @@ struct PlotLogic {
     // The truth of the expression where each comparison is in the given
     // state.
     Truth truth(const QVector<State>& states) const;
+    // The possible results when each comparison can have several states
+    // across an interval. Correlated states may leave extra possibilities.
+    Possibilities possible(const QVector<Possibilities>& states) const;
     bool holds(const QVector<State>& states) const { return truth(states) == Truth::True; }
 };
 

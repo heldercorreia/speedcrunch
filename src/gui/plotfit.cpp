@@ -379,13 +379,13 @@ PlotRange searchRange(const PlotScales& scales, double linear, double logarithmi
 
 struct PlotFit::State {
     enum class Phase {
-        Done, Constant, Domain, Pilot, Curve, Extrema, Plane, CurvePilot, CurveSample, CurveExtrema, Rays, Wedges,
+        Done, Constant, Domain, Pilot, Curve, Extrema, Plane, Restriction, CurvePilot, CurveSample, CurveExtrema, Rays, Wedges,
         RayExtrema, PolarPlane
     };
 
     State(const PlotRange& view, const PlotScales& scales, char angle, const Evaluator& source,
           const QStringList& functions, qsizetype rowCount)
-        : view(view), scales(scales), angle(angle), evaluator(functions), chain(functions),
+        : view(view), scales(scales), angle(angle), evaluator(functions), chain(functions), plotFunctions(functions),
           rowBudget(std::min(maxRowEvaluations, maxEvaluations / std::max(qsizetype(1), rowCount))),
           parametricCurve(functions)
     {
@@ -394,7 +394,7 @@ struct PlotFit::State {
         evaluator.setVariable(QStringLiteral("x"), Quantity(0), Variable::BuiltIn);
     }
 
-    void start(const QString& text, bool legacyPolarGlobals);
+    void start(const QString& text, bool legacyPolarGlobals, std::shared_ptr<const PlotRestriction::Result> restriction);
     bool step(const Cache& cache);
     std::optional<double> functionAt(double x, const Cache& cache);
     void startPilot();
@@ -408,6 +408,7 @@ struct PlotFit::State {
     void combinePlane();
     std::optional<ImplicitPlotSampler::Comparisons> relationAt(double x, double y, bool sizes, const Cache& cache);
     void startParametric();
+    void startCurvePilot();
     std::optional<QPointF> curveAt(double t, const Cache& cache);
     void startCurveSample();
     void startCurveExtrema();
@@ -433,6 +434,7 @@ struct PlotFit::State {
     Evaluator evaluator;
     SymbolContext globalSymbols;
     PlotChain chain;
+    QStringList plotFunctions;
     const qsizetype rowBudget;
     qsizetype remaining = 0;
     Phase phase = Phase::Done;
@@ -472,6 +474,8 @@ struct PlotFit::State {
     // NaN between parts that the curve does not join.
     PlotParametricCurve parametricCurve;
     PlotParametric::Domain curveDomain;
+    std::shared_ptr<const PlotRestriction::Result> restriction;
+    std::unique_ptr<PlotRestriction> restrictionSearch;
     ParametricPlotSampler curveSampler;
     QHash<double, QPointF> curvePoints;
     std::array<Extent, 2> curveTypical;
@@ -509,9 +513,12 @@ struct PlotFit::State {
     bool uncertain = false;
 };
 
-void PlotFit::State::start(const QString& text, bool legacyPolarGlobals)
+void PlotFit::State::start(const QString& text, bool legacyPolarGlobals,
+                           std::shared_ptr<const PlotRestriction::Result> cachedRestriction)
 {
     phase = Phase::Done;
+    restriction = std::move(cachedRestriction);
+    restrictionSearch.reset();
     if (rowBudget == 0)
         return;
     equation = PlotEquation::parse(text, evaluator, legacyPolarGlobals);
@@ -1041,22 +1048,56 @@ void PlotFit::State::startParametric()
     if (curve.error != PlotParametric::Error::None)
         return;
     // The interval belongs to the curve. The view never changes it.
-    const PlotParametric::DomainResult domain = curve.domain(evaluator, angle);
+    const QScopedValueRollback restore(evaluator.symbolContext());
+    if (curve.restriction)
+        evaluator.symbolContext() = globalSymbols;
+    std::array<HNumber, 2> bounds;
+    const auto domain = curve.domain(evaluator, angle, curve.restriction && !restriction ? &bounds : nullptr);
     if (domain.error != PlotParametric::DomainError::None)
         return;
     curveDomain = domain.domain;
     parametricCurve.setUp(curve, evaluator, angle);
+    if (curve.restriction && !restriction) {
+        restrictionSearch = std::make_unique<PlotRestriction>(curve, curveDomain, bounds, evaluator, plotFunctions, angle);
+        phase = Phase::Restriction;
+    } else {
+        startCurvePilot();
+    }
+}
+
+void PlotFit::State::startCurvePilot()
+{
     curvePoints.clear();
     probes.clear();
     const double first = curveDomain.first();
     const double last = curveDomain.last();
+    const auto append = [&](const PlotParametric::Domain& piece, int intervals) {
+        const double low = piece.first();
+        const double high = piece.last();
+        for (int i = 0; i <= intervals; ++i) {
+            const double fraction = intervals > 0 ? double(i) / intervals : 0;
+            const double t = std::isfinite(high - low) ? std::fma(high - low, fraction, low)
+                : low * (1 - fraction) + high * fraction;
+            probes.append(i == intervals ? high : std::clamp(t, low, high));
+        }
+    };
     const int intervals = first < last ? curvePilotIntervals : 0;
-    for (int i = 0; i <= intervals; ++i)
-        probes.append(i == intervals ? last : std::clamp(std::fma(last - first, double(i) / intervals, first), first, last));
+    if (restriction) {
+        uncertain |= restriction->limited;
+        const double span = last / 2 - first / 2;
+        for (const auto& piece : restriction->pieces) {
+            if (probes.size() >= maxCurveSamples / 2)
+                break;
+            const double share = span > 0 ? (piece.domain.last() / 2 - piece.domain.first() / 2) / span : 0;
+            append(piece.domain, piece.domain.first() < piece.domain.last() ? qMax(1, int(intervals * share)) : 0);
+        }
+    } else {
+        append(curveDomain, intervals);
+    }
     probes.erase(std::unique(probes.begin(), probes.end()), probes.end());
     curveStep = intervals > 0 ? (last - first) / intervals : 0;
     probeIndex = 0;
-    phase = Phase::CurvePilot;
+    phase = probes.isEmpty() ? Phase::Done : Phase::CurvePilot;
 }
 
 std::optional<QPointF> PlotFit::State::curveAt(double t, const Cache& cache)
@@ -1072,7 +1113,11 @@ std::optional<QPointF> PlotFit::State::curveAt(double t, const Cache& cache)
     if (const auto cached = cache.parametric ? cache.parametric(t) : std::nullopt) {
         original = *cached;
     } else {
-        const auto sample = parametricCurve.evaluate(t, QDeadlineTimer(sampleDeadlineMs));
+        PlotParametricCurve::Numbers numbers;
+        const QDeadlineTimer deadline(sampleDeadlineMs);
+        const auto sample = restriction && restriction->anchors.contains(t)
+            ? parametricCurve.evaluate(restriction->parameter(t), deadline, numbers)
+            : parametricCurve.evaluate(t, deadline);
         if (!sample)
             return std::nullopt;
         if (sample->invalidExpression) {
@@ -1115,10 +1160,14 @@ void PlotFit::State::startCurveSample()
     }
     const Extent& x = curveTypical[0];
     const Extent& y = curveTypical[1];
-    curveSampler.start({x.low, x.high, y.low, y.high, 384, 384,
-                        PlotAxis::sampleResolution(PlotAxis::limits(scales.x), x.low, x.high),
-                        PlotAxis::sampleResolution(PlotAxis::limits(scales.y), y.low, y.high)},
-                       curveDomain, {curvePilotIntervals, maxCurveSamples});
+    const PlotSampler::Viewport sampleView{x.low, x.high, y.low, y.high, 384, 384,
+        PlotAxis::sampleResolution(PlotAxis::limits(scales.x), x.low, x.high),
+        PlotAxis::sampleResolution(PlotAxis::limits(scales.y), y.low, y.high)};
+    const ParametricPlotSampler::Limits limits{curvePilotIntervals, maxCurveSamples};
+    if (restriction)
+        curveSampler.startRestricted(sampleView, curveDomain, restriction->domains(), limits);
+    else
+        curveSampler.start(sampleView, curveDomain, limits);
     phase = Phase::CurveSample;
 }
 
@@ -1578,6 +1627,15 @@ bool PlotFit::State::step(const Cache& cache)
     case Phase::Extrema:
         refineExtremum(cache);
         break;
+    case Phase::Restriction:
+        if (restrictionSearch->atEnd()) {
+            restriction = std::make_shared<const PlotRestriction::Result>(restrictionSearch->takeResult());
+            restrictionSearch.reset();
+            startCurvePilot();
+        } else if (!restrictionSearch->step(QDeadlineTimer(sampleDeadlineMs))) {
+            phase = Phase::Done;
+        }
+        break;
     case Phase::CurvePilot:
         if (!curveAt(probes.at(probeIndex++), cache))
             phase = Phase::Done;
@@ -1687,9 +1745,10 @@ PlotFit::PlotFit(const PlotRange& view, const PlotScales& scales, char angle, co
 
 PlotFit::~PlotFit() = default;
 
-void PlotFit::startRow(const QString& text, bool legacyPolarGlobals)
+void PlotFit::startRow(const QString& text, bool legacyPolarGlobals,
+                       std::shared_ptr<const PlotRestriction::Result> restriction)
 {
-    m_state->start(text, legacyPolarGlobals);
+    m_state->start(text, legacyPolarGlobals, std::move(restriction));
 }
 
 bool PlotFit::step(const Cache& cache)
