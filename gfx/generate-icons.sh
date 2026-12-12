@@ -5,10 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SVG_FILE="$ROOT_DIR/gfx/speedcrunch.svg"
 ICON_DIR="$ROOT_DIR/gfx/icons"
 RES_DIR="$ROOT_DIR/src/resources"
-DOC_DIR="$ROOT_DIR/doc/src"
 
 PNG_OUT="$RES_DIR/speedcrunch.png"
-DOC_LOGO_OUT="$DOC_DIR/logo.png"
 ICO_OUT="$RES_DIR/speedcrunch.ico"
 ICNS_OUT="$RES_DIR/speedcrunch.icns"
 
@@ -20,7 +18,6 @@ require_cmd() {
 }
 
 require_cmd rsvg-convert
-require_cmd sips
 require_cmd magick
 require_cmd xcrun
 
@@ -37,26 +34,35 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-MASTER_PNG="$TMP_DIR/speedcrunch-1024.png"
+# rsvg-convert draws the triangle pattern into a tile at the output size and
+# then stretches it, which blurs and blocks small renders. Render once at a
+# large size and downscale every bitmap from it for sharp results.
+MASTER_PNG="$TMP_DIR/speedcrunch-4096.png"
 
-echo "Rendering SVG -> 1024x1024 PNG..."
-rsvg-convert -w 1024 -h 1024 "$SVG_FILE" -o "$MASTER_PNG"
+echo "Rendering SVG -> 4096x4096 PNG..."
+rsvg-convert -w 4096 -h 4096 "$SVG_FILE" -o "$MASTER_PNG"
 
-echo "Generating Linux PNG (256x256)..."
-sips -z 256 256 "$MASTER_PNG" --out "$PNG_OUT" >/dev/null
-cp "$PNG_OUT" "$DOC_LOGO_OUT"
+# downscale SIZE OUTPUT
+downscale() {
+  magick "$MASTER_PNG" -filter Lanczos -resize "$1x$1" -strip \
+    -define png:exclude-chunks=date,time "PNG32:$2"
+}
 
 echo "Generating static Linux hicolor PNGs (16..256)..."
 for s in 16 22 24 32 48 64 128 256; do
   mkdir -p "$ICON_DIR/${s}x${s}"
-  rsvg-convert -w "$s" -h "$s" "$SVG_FILE" \
-    -o "$ICON_DIR/${s}x${s}/org.speedcrunch.SpeedCrunch.png"
+  downscale "$s" "$ICON_DIR/${s}x${s}/org.speedcrunch.SpeedCrunch.png"
 done
 
+echo "Generating application PNG (256x256)..."
+cp "$ICON_DIR/256x256/org.speedcrunch.SpeedCrunch.png" "$PNG_OUT"
+
 echo "Generating Windows ICO (16..256)..."
-magick "$MASTER_PNG" -background none \
-  -define icon:auto-resize=16,24,32,48,64,128,256 \
-  "$ICO_OUT"
+ico_inputs=()
+for s in 16 24 32 48 64 128 256; do
+  ico_inputs+=("$ICON_DIR/${s}x${s}/org.speedcrunch.SpeedCrunch.png")
+done
+magick "${ico_inputs[@]}" "$ICO_OUT"
 
 echo "Generating macOS ICNS..."
 ASSET_CATALOG_DIR="$TMP_DIR/SpeedCrunch.xcassets"
@@ -65,11 +71,8 @@ ACTOOL_OUT_DIR="$TMP_DIR/actool-output"
 mkdir -p "$APP_ICONSET_DIR" "$ACTOOL_OUT_DIR"
 
 for s in 16 32 128 256 512; do
-  retina_s=$((s * 2))
-  sips -z "$s" "$s" "$MASTER_PNG" \
-    --out "$APP_ICONSET_DIR/icon_${s}x${s}.png" >/dev/null
-  sips -z "$retina_s" "$retina_s" "$MASTER_PNG" \
-    --out "$APP_ICONSET_DIR/icon_${s}x${s}@2x.png" >/dev/null
+  downscale "$s" "$APP_ICONSET_DIR/icon_${s}x${s}.png"
+  downscale "$((s * 2))" "$APP_ICONSET_DIR/icon_${s}x${s}@2x.png"
 done
 
 cat > "$APP_ICONSET_DIR/Contents.json" <<'EOF'
@@ -100,4 +103,4 @@ xcrun actool \
 cp "$ACTOOL_OUT_DIR/speedcrunch.icns" "$ICNS_OUT"
 
 echo "Done."
-file "$PNG_OUT" "$DOC_LOGO_OUT" "$ICO_OUT" "$ICNS_OUT"
+file "$PNG_OUT" "$ICO_OUT" "$ICNS_OUT"
