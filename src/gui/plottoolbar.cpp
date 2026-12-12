@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <cmath>
 #include <utility>
 
 namespace {
@@ -26,6 +27,10 @@ constexpr int buttonWidth = 34;
 constexpr int buttonHeight = 29;
 constexpr int minimumButtonHeight = 24;
 constexpr int maximumIconExtent = 21;
+constexpr qreal toolbarOpacity = 0.90;
+constexpr qreal toolbarBorderWidth = 1.0;
+constexpr auto toolbarBorderColorRole = QPalette::WindowText;
+constexpr qreal toolbarBorderOpacity = 0.30;
 
 QColor withOpacity(QColor color, qreal opacity)
 {
@@ -61,13 +66,23 @@ void drawToolIcon(QPainter& painter, PlotToolbar::Tool tool)
         curve.cubicTo(0.5, -7, -0.5, 7, 3.5, 7);
         curve.cubicTo(7, 7, 6, -4.5, 9.5, -5.5);
         painter.drawPath(curve);
-        painter.drawPolyline(QPolygonF({{5.5, -4}, {9.5, -5.5}, {10.5, -1.5}}));
+        painter.setBrush(painter.pen().color());
+        painter.setPen(Qt::NoPen);
+        painter.drawEllipse(QPointF(0, 0), 2.6, 2.6);
         break;
     }
-    case PlotToolbar::Intersections:
-        for (qreal x : {-4.0, 4.0})
-            painter.drawEllipse(QPointF(x, 0), 6.5, 6.5);
+    case PlotToolbar::Intersections: {
+        constexpr qreal radius = 6.5;
+        constexpr qreal offset = 4;
+        for (qreal x : {-offset, offset})
+            painter.drawEllipse(QPointF(x, 0), radius, radius);
+        const qreal crossingHeight = std::sqrt(radius * radius - offset * offset);
+        painter.setBrush(painter.pen().color());
+        painter.setPen(Qt::NoPen);
+        for (qreal y : {-crossingHeight, crossingHeight})
+            painter.drawEllipse(QPointF(0, y), 2.15, 2.15);
         break;
+    }
     case PlotToolbar::AxesAndGrid:
         painter.drawRoundedRect(QRectF(-8, -8, 16, 16), 1.8, 1.8);
         for (qreal offset : {-2.67, 2.67}) {
@@ -197,9 +212,11 @@ void PlotToolbar::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setBrush(palette().window());
-    painter.setPen(QPen(withOpacity(palette().windowText().color(), 0.30), 1.5));
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 13, 13);
+    painter.setBrush(withOpacity(palette().window().color(), toolbarOpacity));
+    painter.setPen(QPen(withOpacity(palette().color(toolbarBorderColorRole), toolbarBorderOpacity),
+                        toolbarBorderWidth));
+    const qreal inset = toolbarBorderWidth / 2;
+    painter.drawRoundedRect(QRectF(rect()).adjusted(inset, inset, -inset, -inset), 13, 13);
 }
 
 void PlotToolbar::showEvent(QShowEvent* event)

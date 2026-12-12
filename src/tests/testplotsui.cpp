@@ -485,6 +485,7 @@ private slots:
     void plots_accept_keyboard_on_focus();
     void plots_tooltip_uses_tooltip_appearance();
     void plots_toolbar_tooltip_follows_appearance_and_pointer();
+    void plots_toolbar_background_shows_chart();
     void plots_limit_navigation();
     void plots_keyboard_zoom_keeps_center();
     void plots_toggle_equal_axes();
@@ -3105,6 +3106,35 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
     QVERIFY(!popup->frameGeometry().contains(equalCursor));
     QTest::mouseClick(equal, Qt::LeftButton);
     QVERIFY(!popup->isVisible());
+}
+
+void TestPlotsUi::plots_toolbar_background_shows_chart()
+{
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 450);
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    auto* toolbar = plots.findChild<QWidget*>(QStringLiteral("plotToolbar"));
+    QVERIFY(canvas && toolbar);
+
+    QPalette toolbarColors = toolbar->palette();
+    const QColor toolbarBackground(128, 128, 128);
+    toolbarColors.setColor(QPalette::Window, toolbarBackground);
+    toolbar->setPalette(toolbarColors);
+    const QPoint padding = toolbar->mapTo(&plots, QPoint(toolbar->width() / 2, 3));
+    const auto sampleOver = [&](const QColor& chartBackground) {
+        QPalette chartColors = canvas->palette();
+        chartColors.setColor(QPalette::Base, chartBackground);
+        canvas->setPalette(chartColors);
+        const QImage image = plots.grab().toImage();
+        return image.pixelColor(padding * image.devicePixelRatio()).lightness();
+    };
+
+    const int overDark = sampleOver(Qt::black);
+    const int overLight = sampleOver(Qt::white);
+    QVERIFY(overDark > 0 && overDark < toolbarBackground.lightness());
+    QVERIFY(overLight > toolbarBackground.lightness() && overLight < 255);
 }
 
 void TestPlotsUi::plots_keyboard_zoom_keeps_center()
