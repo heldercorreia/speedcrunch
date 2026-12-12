@@ -28,6 +28,8 @@
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QHelpEvent>
+#include <QEnterEvent>
+#include <QHoverEvent>
 #include <QWheelEvent>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -3066,14 +3068,14 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
     auto* equal = dock->findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
     QVERIFY(reset && equal);
 
-    const auto requestToolTip = [](QPushButton* button) {
+    const auto enterButton = [](QPushButton* button) {
         const QPoint point = button->rect().center();
         const QPoint cursor = button->mapToGlobal(point);
-        QHelpEvent help(QEvent::ToolTip, point, cursor);
-        QCoreApplication::sendEvent(button, &help);
+        QEnterEvent enter(point, button->mapTo(button->window(), point), cursor);
+        QCoreApplication::sendEvent(button, &enter);
         return cursor;
     };
-    const QPoint cursor = requestToolTip(reset);
+    const QPoint cursor = enterButton(reset);
     auto* popup = dock->findChild<QFrame*>(QStringLiteral("plotToolbarToolTip"));
     auto* label = dock->findChild<QLabel*>(QStringLiteral("plotToolbarToolTipLabel"));
     QVERIFY(popup && popup->isVisible() && label);
@@ -3083,13 +3085,19 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
              ThemeAppearance::popupToolTipTheme(surfaces).background.rgba());
     QVERIFY(!popup->frameGeometry().contains(cursor));
 
+    const QPoint moved = reset->rect().center() + QPoint(3, 2);
+    const QPoint movedCursor = reset->mapToGlobal(moved);
+    QHoverEvent hover(QEvent::HoverMove, moved, movedCursor, reset->rect().center());
+    QCoreApplication::sendEvent(reset, &hover);
+    QCOMPARE(popup->pos(), ToolTipStyleUtils::constrainedPopupPosition(reset, movedCursor, popup->size()));
+
     QEvent leave(QEvent::Leave);
     QCoreApplication::sendEvent(reset, &leave);
     QVERIFY(!popup->isVisible());
 
     guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSystem;
     DockAppearance::applyDockToolTipAppearance(dock, surfaces);
-    const QPoint equalCursor = requestToolTip(equal);
+    const QPoint equalCursor = enterButton(equal);
     QVERIFY(popup->isVisible());
     QCOMPARE(label->text(), equal->toolTip());
     QCOMPARE(popup->palette().color(QPalette::Inactive, QPalette::Window).rgba(),

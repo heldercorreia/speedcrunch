@@ -7,8 +7,10 @@
 #include "gui/plotcanvas.h"
 
 #include <QEvent>
+#include <QEnterEvent>
 #include <QFrame>
 #include <QHelpEvent>
+#include <QHoverEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -258,9 +260,16 @@ bool PlotToolbar::eventFilter(QObject* watched, QEvent* event)
         if (event->type() == QEvent::Move || event->type() == QEvent::Resize)
             updatePosition();
     } else {
+        auto* button = static_cast<QWidget*>(watched);
         switch (event->type()) {
+        case QEvent::Enter:
+            showButtonToolTip(button, static_cast<QEnterEvent*>(event)->globalPosition().toPoint());
+            break;
+        case QEvent::HoverMove:
+            showButtonToolTip(button, button->mapToGlobal(static_cast<QHoverEvent*>(event)->position().toPoint()));
+            break;
         case QEvent::ToolTip:
-            showButtonToolTip(static_cast<QWidget*>(watched), static_cast<QHelpEvent*>(event)->globalPos());
+            showButtonToolTip(button, static_cast<QHelpEvent*>(event)->globalPos());
             return true;
         case QEvent::Leave:
         case QEvent::Hide:
