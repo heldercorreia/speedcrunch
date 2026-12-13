@@ -22,7 +22,10 @@ and :ref:`plot-polar-curves`). :guilabel:`Reset to Defaults` brings
 back the default appearance.
 At 0%, a region shows only its boundary. Clear the checkbox to hide a curve, or use the cross at the end of
 the row to remove the expression. Focusing a field highlights its curve
-when several curves are visible.
+when several curves are visible. Press :kbd:`Up` or :kbd:`Down` to move the
+focus to the same control in the row above or below. With the drag handle
+focused, press :kbd:`Alt` (:kbd:`Option` on macOS) with :kbd:`Up` or
+:kbd:`Down` to move the row.
 
 Use ``x`` for the horizontal coordinate. An expression without ``=``, such
 as ``sin(x)``, draws the curve ``y = sin(x)``. Writing ``y = sin(x)`` gives

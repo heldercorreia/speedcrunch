@@ -28,6 +28,7 @@ class PlotFit;
 class PlotToolbar;
 class QCheckBox;
 class QGroupBox;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -179,6 +180,8 @@ private:
     void moveExpression(int from, int to);
     void setRowTabOrder(int index);
     bool filterMoveHandleEvent(QToolButton* handle, QEvent* event);
+    // Up and Down move the focus to the same control of the next row.
+    bool focusAdjacentRow(QObject* watched, const QKeyEvent* key);
     int expressionDropIndex(int from, const QPoint& globalPosition) const;
     void updateExpressionDrag();
     void cancelExpressionDrag();

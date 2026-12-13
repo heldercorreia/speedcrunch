@@ -22,7 +22,7 @@
 
 namespace {
 
-constexpr qreal toolbarScale = 0.70;
+constexpr qreal toolbarScale = 0.80;
 constexpr int scaled(int pixels) { return int(pixels * toolbarScale + 0.5); }
 
 constexpr int canvasInset = scaled(7);

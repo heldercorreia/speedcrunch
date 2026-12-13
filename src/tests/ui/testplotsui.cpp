@@ -528,6 +528,7 @@ private slots:
     void plots_add_expression_below_focused_row_data();
     void plots_add_expression_below_focused_row();
     void plots_move_expression_rows();
+    void plots_move_focus_between_rows_with_arrows();
     void plots_scroll_while_dragging_expressions();
     SC_TEST_GROUP(axes) void plots_draw_functions_on_logarithmic_axes();
     SC_TEST_GROUP(axes) void plots_draw_relations_on_logarithmic_axes();
@@ -3082,10 +3083,10 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
         const QJsonArray originalSecond = secondPlots->expressions();
         firstRows = {originalFirst.at(1), originalFirst.at(0)};
         secondRows = {originalSecond.at(1), originalSecond.at(0)};
-        QTest::keyClick(firstPlots->findChild<QToolButton*>(QStringLiteral("plotMoveExpression")), Qt::Key_Down);
+        QTest::keyClick(firstPlots->findChild<QToolButton*>(QStringLiteral("plotMoveExpression")), Qt::Key_Down, Qt::AltModifier);
         QCOMPARE(firstPlots->expressions(), firstRows);
         QCOMPARE(secondPlots->expressions(), originalSecond);
-        QTest::keyClick(secondPlots->findChildren<QToolButton*>(QStringLiteral("plotMoveExpression")).last(), Qt::Key_Up);
+        QTest::keyClick(secondPlots->findChildren<QToolButton*>(QStringLiteral("plotMoveExpression")).last(), Qt::Key_Up, Qt::AltModifier);
         QCOMPARE(secondPlots->expressions(), secondRows);
         QCOMPARE(firstPlots->expressions(), firstRows);
 
@@ -4750,11 +4751,60 @@ void TestPlotsUi::plots_move_expression_rows()
     QCOMPARE(plots.findChild<PlotCanvas*>()->nextInFocusChain(), second);
 
     second->setFocus(Qt::TabFocusReason);
-    QTest::keyClick(second, Qt::Key_Down);
+    QTest::keyClick(second, Qt::Key_Down, Qt::AltModifier);
     QCOMPARE(plots.expressions(), rows);
     QCOMPARE(changes.size(), 2);
     QVERIFY(handleY(first) < handleY(second) && handleY(second) < handleY(third));
     QCOMPARE(plots.findChild<PlotCanvas*>()->nextInFocusChain(), first);
+}
+
+void TestPlotsUi::plots_move_focus_between_rows_with_arrows()
+{
+    PlotsWidget plots(nullptr);
+    plots.resize(600, 560);
+    const QJsonArray rows = plotRows({QStringLiteral("x"), QStringLiteral("x + 1"), QStringLiteral("x + 2")});
+    plots.restoreState(rows, {});
+    plots.show();
+    QVERIFY(UiTestFixture::activateWindow(&plots));
+
+    for (const QString& name : {QStringLiteral("plotMoveExpression"), QStringLiteral("plotCurveVisible"),
+                                QStringLiteral("plotCurveColor"), QStringLiteral("plotExpression"),
+                                QStringLiteral("plotRemoveExpression")}) {
+        auto controls = plots.findChildren<QWidget*>(name);
+        QCOMPARE(controls.size(), 3);
+        std::sort(controls.begin(), controls.end(), [&plots](QWidget* a, QWidget* b) {
+            return a->mapTo(&plots, QPoint()).y() < b->mapTo(&plots, QPoint()).y();
+        });
+        controls.first()->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(controls.first()->hasFocus(), qPrintable(name));
+        // Down moves to the same control below, and stops at the last row.
+        QTest::keyClick(controls.first(), Qt::Key_Down);
+        QVERIFY2(controls.at(1)->hasFocus(), qPrintable(name));
+        QTest::keyClick(controls.at(1), Qt::Key_Down);
+        QVERIFY2(controls.at(2)->hasFocus(), qPrintable(name));
+        QTest::keyClick(controls.at(2), Qt::Key_Down);
+        QVERIFY2(controls.at(2)->hasFocus(), qPrintable(name));
+        QTest::keyClick(controls.at(2), Qt::Key_Up);
+        QVERIFY2(controls.at(1)->hasFocus(), qPrintable(name));
+        QTest::keyClick(controls.at(1), Qt::Key_Up);
+        QVERIFY2(controls.first()->hasFocus(), qPrintable(name));
+        QTest::keyClick(controls.first(), Qt::Key_Up);
+        QVERIFY2(controls.first()->hasFocus(), qPrintable(name));
+    }
+    // Moving the focus changes no row.
+    QCOMPARE(plots.expressions(), rows);
+
+    // A field keeps its cursor and text.
+    auto* field = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).first();
+    field->setFocus();
+    QTRY_VERIFY(field->hasFocus());
+    field->setCursorPosition(1);
+    QTest::keyClick(field, Qt::Key_Down);
+    QVERIFY(!field->hasFocus());
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Up);
+    QVERIFY(field->hasFocus());
+    QCOMPARE(field->cursorPosition(), 1);
+    QVERIFY(!field->hasSelectedText());
 }
 
 void TestPlotsUi::plots_scroll_while_dragging_expressions()
@@ -6608,8 +6658,8 @@ void TestPlotsUi::plots_mix_parametric_curves_with_other_expressions()
     const auto handles = plots.findChildren<QToolButton*>(QStringLiteral("plotMoveExpression"));
     QToolButton* handle = handles.at(3);
     handle->setFocus();
-    QTest::keyClick(handle, Qt::Key_Up);
-    QTest::keyClick(handle, Qt::Key_Up);
+    QTest::keyClick(handle, Qt::Key_Up, Qt::AltModifier);
+    QTest::keyClick(handle, Qt::Key_Up, Qt::AltModifier);
     QTRY_VERIFY(drawn(1));
     QCOMPARE(plots.expressions().at(1).toObject().value(QStringLiteral("expression")).toString(),
              QStringLiteral("(cos(t); sin(t))"));
@@ -7312,7 +7362,7 @@ void TestPlotsUi::plots_mix_polar_curves_with_other_expressions()
     QTRY_VERIFY(drawn(5));
     const auto handles = plots.findChildren<QToolButton*>(QStringLiteral("plotMoveExpression"));
     handles.at(5)->setFocus();
-    QTest::keyClick(handles.at(5), Qt::Key_Up);
+    QTest::keyClick(handles.at(5), Qt::Key_Up, Qt::AltModifier);
     QCOMPARE(plots.expressions().at(4).toObject().value(QStringLiteral("expression")).toString(),
              QStringLiteral("r = 1 + cos(θ)"));
     QTRY_VERIFY(drawn(5));
@@ -10671,7 +10721,7 @@ void TestPlotsUi::plots_trace_copy_and_expression_changes()
     menu->hide();
 
     const auto handles = plots.findChildren<QToolButton*>(QStringLiteral("plotMoveExpression"));
-    QTest::keyClick(handles.last(), Qt::Key_Up);
+    QTest::keyClick(handles.last(), Qt::Key_Up, Qt::AltModifier);
     QCOMPARE(canvas->m_tracePoint->id, 0);
     plots.setEvaluator(&plots.calculator, AngleMode::Degree);
     QTRY_VERIFY(canvas->m_tracePoint && std::abs(canvas->m_tracePoint->coordinates.y() - std::sin(1.2 * std::acos(-1.0)/180)) < 1e-13);

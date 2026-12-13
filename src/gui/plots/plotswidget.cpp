@@ -1411,6 +1411,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
                                               : Curve::None;
     });
     auto* remove = new PlotRowButton(widget);
+    remove->setObjectName(QStringLiteral("plotRemoveExpression"));
     remove->setAutoRaise(true);
     remove->setText(QStringLiteral("×"));
     layout->addWidget(handle, 0, 0);
@@ -1419,6 +1420,10 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
     layout->addWidget(expression, 0, 3);
     layout->addWidget(remove, 0, 4);
     layout->setColumnStretch(3, 1);
+
+    for (QWidget* control : {static_cast<QWidget*>(visible), static_cast<QWidget*>(swatch),
+                             static_cast<QWidget*>(expression), static_cast<QWidget*>(remove)})
+        control->installEventFilter(this);
 
     m_rowsLayout->insertWidget(index, widget);
     m_expressions.insert(index, {widget, handle, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
@@ -1646,7 +1651,9 @@ bool PlotsWidget::filterMoveHandleEvent(QToolButton* handle, QEvent* event)
             cancelExpressionDrag();
             return true;
         }
-        if (!m_pressedHandle && handle->isEnabled() && key->modifiers() == Qt::NoModifier
+        // Plain arrows move the focus between rows, so Alt moves the row.
+        if (!m_pressedHandle && handle->isEnabled()
+            && (key->modifiers() & ~Qt::KeypadModifier) == Qt::AltModifier
             && (key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)) {
             const int from = m_rowsLayout->indexOf(handle->parentWidget());
             moveExpression(from, from + (key->key() == Qt::Key_Up ? -1 : 1));
@@ -1938,6 +1945,8 @@ void PlotsWidget::changeEvent(QEvent* event)
 
 bool PlotsWidget::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::KeyPress && focusAdjacentRow(watched, static_cast<QKeyEvent*>(event)))
+        return true;
     if (watched == m_rows && event->type() == QEvent::LayoutRequest)
         fitExpressionList();
     if (auto* handle = qobject_cast<QToolButton*>(watched)) {
@@ -1945,6 +1954,48 @@ bool PlotsWidget::eventFilter(QObject* watched, QEvent* event)
             return true;
     }
     return QWidget::eventFilter(watched, event);
+}
+
+bool PlotsWidget::focusAdjacentRow(QObject* watched, const QKeyEvent* key)
+{
+    if ((key->modifiers() & ~Qt::KeypadModifier) != Qt::NoModifier
+        || (key->key() != Qt::Key_Up && key->key() != Qt::Key_Down)) {
+        return false;
+    }
+    // The same control in the row above or below.
+    using Control = QWidget* (*)(const Row&);
+    static constexpr Control controls[] = {
+        [](const Row& row) -> QWidget* { return row.handle; },
+        [](const Row& row) -> QWidget* { return row.visible; },
+        [](const Row& row) -> QWidget* { return row.swatch; },
+        [](const Row& row) -> QWidget* { return row.expression; },
+        [](const Row& row) -> QWidget* { return row.remove; },
+    };
+    for (int i = 0; i < m_expressions.size(); ++i) {
+        const Row& row = m_expressions.at(i);
+        for (Control control : controls) {
+            if (control(row) != watched)
+                continue;
+            // Arrows choose a suggestion while the completion list is open.
+            const auto* completer = row.expression->findChild<QCompleter*>();
+            if (watched == row.expression && completer && completer->popup()->isVisible())
+                return false;
+            // Without a row there, the field keeps its own keys. Buttons
+            // ignore them, so that they do not move to another control.
+            const bool field = watched == row.expression;
+            const int target = i + (key->key() == Qt::Key_Up ? -1 : 1);
+            if (target < 0 || target >= m_expressions.size())
+                return !field;
+            QWidget* next = control(m_expressions.at(target));
+            if (!next->isEnabled() || !next->isVisibleTo(this))
+                return !field;
+            // A field keeps its cursor. Buttons show the keyboard focus frame.
+            next->setFocus(field ? Qt::OtherFocusReason : Qt::TabFocusReason);
+            m_scroll->ensureWidgetVisible(next, 0, 0);
+            return true;
+        }
+    }
+    return false;
 }
 
 void PlotsWidget::showAxesDialog()
