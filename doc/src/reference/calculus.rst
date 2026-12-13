@@ -157,7 +157,7 @@ Calculus
     goes to 1 or -1, which gives exact results such as ``√π``. An
     integrand that grows or falls no faster than ``1/x`` towards infinity,
     such as ``exp(x^2)`` or ``x/(x^2+1)``, gives an error.
-    Type ``inf`` or ``-inf`` for an infinite bound.
+    Type ``inf`` or ``-inf`` for an infinite bound, or ``oo`` and ``-oo``.
     With automatic input adjustments on, the result display shows these
     bounds with ``∞``.
     Divergent integrals give an error even when opposite sides of a pole
@@ -208,8 +208,9 @@ Calculus
     reports an ambiguity. Use all four arguments or write the point as an
     expression such as ``a+0``.
 
-    Type ``inf`` or ``-inf`` for an infinite point. Use the default
-    direction, or use ``-1`` for ``inf`` and ``1`` for ``-inf``.
+    Type ``inf`` or ``-inf`` (or ``oo`` and ``-oo``) for an infinite point.
+    Use the default direction, or use ``-1`` for ``inf`` and ``1`` for
+    ``-inf``.
     Trigonometric functions use the active angle mode. The point and
     limiting variable must have compatible units. The result keeps the
     expression's dimensions.

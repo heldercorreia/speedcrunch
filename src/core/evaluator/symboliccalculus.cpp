@@ -716,6 +716,27 @@ private:
 
     Expr reference(const QString& name) { return make(Opcode::Ref, {}, name); }
 
+    // Infinity with the sign of direction.
+    Expr infinity(int direction)
+    {
+        const Expr positive = reference(QString(UnicodeChars::Infinity));
+        return direction < 0 ? negate(positive) : positive;
+    }
+
+    // 1 for infinity, -1 for minus infinity, and 0 for anything else. A named
+    // infinity such as inf or oo counts only when it is not a variable.
+    int infinitySign(Expr expression) const
+    {
+        const Key& key = node(expression).key;
+        if (key.type == Opcode::Ref) {
+            return key.text == QString(UnicodeChars::Infinity)
+                || (SymbolicCalculus::isNamedInfinity(key.text) && !m_lookupVariable(key.text));
+        }
+        if (key.type == Opcode::Mul && key.children.size() == 2 && key.children.constFirst() == m_minusOne)
+            return -infinitySign(key.children.constLast());
+        return 0;
+    }
+
     bool isConstant(const QString& name) const
     {
         return name == QLatin1String("pi") || name == QStringLiteral("π")
@@ -1471,6 +1492,11 @@ private:
         }
         if ((name == QLatin1String("erf") || name == QLatin1String("erfi")) && argument == m_zero)
             return m_zero;
+        // erf goes to 1 and erfc to 0 at infinity, and to -1 and 2 at -infinity.
+        if (name == QLatin1String("erf") || name == QLatin1String("erfc")) {
+            if (const int end = infinitySign(argument))
+                return number(name == QLatin1String("erf") ? end : 1 - end);
+        }
         // The error functions erf and erfi are odd.
         if ((name == QLatin1String("erf") || name == QLatin1String("erfi")) && negative(argument))
             return negate(function(name, negate(argument)));
@@ -2936,7 +2962,7 @@ Expr Calculus::limitAtInfinity(Expr expression, const QString& variable, int dir
             const int end = argument ? sign(*argument) : 0;
             if (!end)
                 return NoExpression;
-            limits.append(number(part.text == QLatin1String("erf") ? end : 1 - end));
+            limits.append(function(part.text, infinity(end)));
         } else if (part.type == Opcode::Add) {
             const Expr limit = limitAtInfinity(factor, variable, direction);
             if (limit == NoExpression)
@@ -4664,12 +4690,14 @@ Calculus::LimitTerm Calculus::limitFunction(Expr expression, LimitPath& path)
         }
         case Rule::Arctan:
             return term(multiply({direction, quarterTurn()}));
-        case Rule::Erf: case Rule::Tanh:
+        case Rule::Erf:
+            return term(function(QStringLiteral("erf"), infinity(endpoint.infinity)));
+        case Rule::Tanh:
             return term(direction);
         case Rule::Erfc: case Rule::Erfi: {
             const bool complement = rule->rule == Rule::Erfc;
             if (complement && endpoint.infinity < 0)
-                return term(number(2));
+                return term(function(QStringLiteral("erfc"), infinity(-1)));
             if (arg.form != LimitForm::Term)
                 return {};
             // erfc(u) and erfi(u) have tails exp(-u^2)/(sqrt(pi)*u)
@@ -7720,7 +7748,8 @@ CalculusResult Calculus::integrate(int first, int nesting)
 bool SymbolicCalculus::isNamedInfinity(const QString& name)
 {
     return name.compare(QLatin1String("inf"), Qt::CaseInsensitive) == 0
-        || name.compare(QLatin1String("infinity"), Qt::CaseInsensitive) == 0;
+        || name.compare(QLatin1String("infinity"), Qt::CaseInsensitive) == 0
+        || name == QLatin1String("oo");
 }
 
 Quantity SymbolicCalculus::evaluate(const Evaluator& evaluator, const QVector<Opcode>& opcodes,

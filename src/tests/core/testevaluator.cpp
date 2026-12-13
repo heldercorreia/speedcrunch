@@ -1285,6 +1285,18 @@ static void test_calculus_integration()
     CHECK_EVAL("integrate(x^3*exp(-x^2); -inf; inf)", "0");
     CHECK_EVAL("integrate(exp(-x^2); inf; -inf)", "-sqrt(π)");
     CHECK_EVAL("integrate(exp(-x^2); -b; b)", "sqrt(π)*erf(b)");
+    // oo is infinity as in SymPy, and erf(±oo) and erfc(±oo) simplify.
+    CHECK_EVAL("integrate(exp(-x^2); -oo; oo)", "sqrt(π)");
+    CHECK_EVAL("integrate(exp(-x^2); 0; oo)", "sqrt(π)/2");
+    CHECK_EVAL("integrate(exp(-x^2); 0; -oo)", "-sqrt(π)/2");
+    CHECK_EVAL("integrate(exp(-x^2-2*x); -oo; oo)", "e*sqrt(π)");
+    compare("integrate(exp(-x^2-2*x); -1; oo)", "e*sqrt(π)/2");
+    CHECK_EVAL("integrate(erfc(x); 0; oo)", "1/sqrt(π)");
+    compare("integrate(erfc(x)-erfc(x+1); 0; oo)", "1/sqrt(π)+erfc(1)-exp(-1)/sqrt(π)");
+    // A variable named oo is not infinity.
+    CHECK_EVAL("oo=3", "3");
+    compare("integrate(exp(-x^2); -oo; oo)", "sqrt(π)*erf(3)");
+    evaluator.unsetVariable("oo");
     // The documented limits of these rules.
     expectError("integrate(exp(-b*x^2); x)", "symbolic integration is unsupported");
     expectError("integrate(x^25*exp(-x^2))", "symbolic integration is unsupported");
@@ -1538,7 +1550,16 @@ static void test_calculus_limits()
              std::pair{"lim(x^2*[m]; 3)", "9[m]"},
              std::pair{"lim(1[m]*x; 0)", "0[m]"},
              std::pair{"lim(x; pi[m])", "pi[m]"},
-             std::pair{"lim(gamma(x); 5/4)", "gamma(5/4)"}
+             std::pair{"lim(gamma(x); 5/4)", "gamma(5/4)"},
+             std::pair{"lim(erf(x); 0)", "0"},
+             std::pair{"lim(erfc(x); 0)", "1"},
+             std::pair{"lim(erf(x); oo)", "1"},
+             std::pair{"lim(erf(x); -oo)", "-1"},
+             std::pair{"lim(erfc(x); oo)", "0"},
+             std::pair{"lim(erfc(x); -oo)", "2"},
+             std::pair{"lim(erf(1/x); 0; 1)", "1"},
+             std::pair{"lim(erf(1/x); 0; -1)", "-1"},
+             std::pair{"lim(erfc(1/x); 0; -1)", "2"}
          }) {
         compare(expression, result);
     }

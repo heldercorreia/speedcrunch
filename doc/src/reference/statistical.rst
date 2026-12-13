@@ -99,8 +99,9 @@ General
         = 6
 
     Use ``-inf`` or ``inf`` for an infinite bound. You can also type
-    ``-∞`` or ``∞``. Reversing the bounds gives the same sum. If both
-    bounds are infinite, SpeedCrunch checks each side on its own.
+    ``-oo`` and ``oo``, or ``-∞`` and ``∞``. Reversing the bounds gives the
+    same sum. If both bounds are infinite, SpeedCrunch checks each side on
+    its own.
     If the two sides grow without bound in opposite directions, the sum
     gives an error.
     Two bounds at the same infinity give an error. With automatic input
