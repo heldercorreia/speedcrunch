@@ -110,6 +110,8 @@ Algebra::StopReason runWork(const Evaluator& evaluator, Algebra::WorkControl con
     });
     if (failure)
         throw Failure{Text::tr("factorization failed")};
+    if (stopped == Algebra::StopReason::TimeLimit)
+        evaluator.shouldStopForTimeLimit();
     return stopped;
 }
 
@@ -400,7 +402,12 @@ Quantity factorize(const FactorizeReader::Context& context, const QVector<Span>&
     if (!request.variable.isEmpty())
         variables.index(request.variable, Kind::Symbol);
     const QVector<Multiplicand> parts = FactorizeReader::readMultiplicands(context, arguments.first(), variables);
-    MPoly polynomial = FactorizeReader::product(parts, variables);
+    // Multiplying out large powers can be slow: live results stop at their
+    // deadline.
+    Algebra::WorkControl readControl;
+    if (!context.evaluator.timeLimit().isForever())
+        readControl = controlFor(context.evaluator, PolynomialTimeLimit);
+    MPoly polynomial = FactorizeReader::product(parts, variables, &readControl);
 
     const QVector<int> symbols = variables.occurring(polynomial, Kind::Symbol);
     const QVector<int> numbers = variables.numbers(polynomial);
@@ -485,6 +492,9 @@ Quantity Factorize::evaluate(const Evaluator& evaluator, const QVector<Opcode>& 
     } catch (const Failure& failure) {
         *error = failure.message;
     } catch (const Algebra::WorkStopped& stopped) {
+        // A live result then shows "too slow".
+        if (stopped.reason == Algebra::StopReason::TimeLimit)
+            evaluator.shouldStopForTimeLimit();
         *error = errorForStop(stopped.reason);
     } catch (const std::exception&) {
         *error = Text::tr("factorization failed");

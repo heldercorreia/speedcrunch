@@ -411,7 +411,8 @@ std::vector<std::pair<Poly, int>> distinctDegree(Poly f, std::uint64_t p, WorkCo
     const BigInt prime(static_cast<unsigned long long>(p));
     Poly h{0, 1};
     for (int d = 1; 2 * d <= int(f.size()) - 1; ++d) {
-        control.check();
+        // Each step is slow for a large degree: read the clock every time.
+        control.checkNow();
         h = powMod(h, prime, f, p);
         const Poly g = gcd(f, subtract(h, Poly{0, 1}, p), p);
         if (g.size() > 1) {
@@ -435,7 +436,7 @@ void equalDegree(const Poly& f, int d, std::uint64_t p, WorkControl& control, st
     }
     const BigInt exponent = (pow(BigInt(static_cast<unsigned long long>(p)), unsigned(d)) - 1) / 2;
     for (;;) {
-        control.check();
+        control.checkNow();
         Poly a(std::size_t(n), 0);
         for (std::uint64_t& c : a) {
             state = state * 6364136223846793005ull + 1442695040888963407ull;
@@ -614,7 +615,7 @@ void liftTree(const IntPoly& f, const std::vector<ModPolys::Poly>& factors, std:
     IntPoly t = fromMod(t0);
     BigInt m(static_cast<unsigned long long>(p));
     while (m < modulus) {
-        control.check();
+        control.checkNow();
         m = m * m;
         henselStep(reduceMod(f, m), g, h, s, t, m);
     }

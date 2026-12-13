@@ -408,8 +408,16 @@ public:
         return !m_variables.occurring(p, Kind::Symbol).isEmpty();
     }
 
+    // Live results have a deadline; reading a large power can be slow.
+    void checkTime() const
+    {
+        if (m_context.evaluator.timeLimit().hasExpired())
+            throw Algebra::WorkStopped{Algebra::StopReason::TimeLimit};
+    }
+
     MPoly binary(Opcode::Type type, const MPoly& left, const MPoly& right)
     {
+        checkTime();
         switch (type) {
         case Opcode::Add:
             return checked(reduced(left + right));
@@ -919,6 +927,7 @@ private:
         MPoly result(1);
         MPoly b = base;
         while (n) {
+            checkTime();
             if (n & 1)
                 result = checked(reduced(result * b));
             n >>= 1;
@@ -1273,19 +1282,30 @@ QVector<FactorizeReader::Multiplicand> FactorizeReader::readMultiplicands(const 
     return result;
 }
 
-MPoly FactorizeReader::product(const QVector<Multiplicand>& multiplicands, const Variables& variables)
+MPoly FactorizeReader::product(const QVector<Multiplicand>& multiplicands, const Variables& variables,
+                               Algebra::WorkControl* control)
 {
+    const auto multiply = [&](const MPoly& a, const MPoly& b) {
+        if (control)
+            control->checkNow();
+        MPoly p = reduce(a * b, variables);
+        checkSize(p);
+        return p;
+    };
     MPoly result(1);
     for (const Multiplicand& part : multiplicands) {
         if (part.power > MaxDegree)
             tooLarge();
+        // Square and multiply.
         MPoly power(1);
-        for (int k = 0; k < part.power; ++k) {
-            power = reduce(power * part.value, variables);
-            checkSize(power);
+        MPoly base = part.value;
+        for (int n = part.power; n > 0; n >>= 1) {
+            if (n & 1)
+                power = multiply(power, base);
+            if (n > 1)
+                base = multiply(base, base);
         }
-        result = reduce(result * power, variables);
-        checkSize(result);
+        result = multiply(result, power);
     }
     return result;
 }

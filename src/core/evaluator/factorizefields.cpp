@@ -117,7 +117,7 @@ public:
 
     FactorizeFields::Result factor(const QVector<FactorizeReader::Multiplicand>& multiplicands)
     {
-        const MPoly product = FactorizeReader::product(multiplicands, m_setup.variables);
+        const MPoly product = FactorizeReader::product(multiplicands, m_setup.variables, &m_control);
         bool algebraic = false;
         for (int v : m_setup.variables.numbers(product))
             algebraic = algebraic || m_setup.variables.isAlgebraic(v);
@@ -133,7 +133,7 @@ public:
                 const bool imaginary = !m_setup.variables.occurring(part.value, Kind::ImaginaryUnit).isEmpty();
                 (imaginary ? complex : real).append(part);
             }
-            const MPoly joined = FactorizeReader::product(complex, m_setup.variables);
+            const MPoly joined = FactorizeReader::product(complex, m_setup.variables, &m_control);
             if (m_setup.variables.occurring(joined, Kind::ImaginaryUnit).isEmpty()) {
                 parts = real;
                 if (!complex.isEmpty())

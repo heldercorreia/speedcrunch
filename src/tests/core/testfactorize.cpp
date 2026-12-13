@@ -13,6 +13,7 @@
 #include "math/units/units.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QTest>
 
@@ -48,6 +49,7 @@ private slots:
     void displayedTextIsValidInput();
     void sessionRoundTrip();
     void liveDeadlineStopsWithoutPartialResult();
+    void liveDeadlineStopsPolynomials();
     void cancelLeavesEvaluatorUsable();
     void busyEvaluatorIgnoresNewExpressions();
     void functionCatalog();
@@ -328,6 +330,23 @@ void TestFactorize::liveDeadlineStopsWithoutPartialResult()
     QVERIFY(!m_evaluator->error().isEmpty());
     QVERIFY(m_evaluator->stoppedForTimeLimit());
     m_evaluator->setTimeLimit(QDeadlineTimer(QDeadlineTimer::Forever));
+}
+
+void TestFactorize::liveDeadlineStopsPolynomials()
+{
+    // Reading a large power and factoring over Q both stop soon after the
+    // deadline, long before the 30 second limit.
+    for (const char* hard : {"factor((x+1)^2000)", "factor(x^719*(x^2+x+1)-x-3; Q)"}) {
+        QElapsedTimer timer;
+        timer.start();
+        m_evaluator->setTimeLimit(QDeadlineTimer(50));
+        m_evaluator->setExpression(QString::fromLatin1(hard));
+        m_evaluator->evalNoAssign();
+        QVERIFY2(!m_evaluator->error().isEmpty(), hard);
+        QVERIFY2(m_evaluator->stoppedForTimeLimit(), hard);
+        QVERIFY2(timer.elapsed() < 5000, hard);
+        m_evaluator->setTimeLimit(QDeadlineTimer(QDeadlineTimer::Forever));
+    }
 }
 
 void TestFactorize::cancelLeavesEvaluatorUsable()

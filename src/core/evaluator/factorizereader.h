@@ -102,8 +102,9 @@ Algebra::MPoly read(const Context& context, Span span, Variables& variables);
 // factor. Throws Failure.
 QVector<Multiplicand> readMultiplicands(const Context& context, Span span, Variables& variables);
 // The product of the multiplicands with the relations of the numbers
-// applied.
-Algebra::MPoly product(const QVector<Multiplicand>& multiplicands, const Variables& variables);
+// applied. Throws WorkStopped when the control stops it.
+Algebra::MPoly product(const QVector<Multiplicand>& multiplicands, const Variables& variables,
+                       Algebra::WorkControl* control = nullptr);
 
 // The exact value of a stored real number, when it has one.
 std::optional<Algebra::BigRational> exactNumber(const Quantity& value);
