@@ -3821,11 +3821,12 @@ void PlotsWidget::selectCurve(QWidget* focus)
 void PlotsWidget::updateErrorMessage()
 {
     // Errors come before notes, and the selected row before the others.
+    // While an expression box has focus, only its own row has a message.
     QString message;
     for (QString Row::*field : {&Row::error, &Row::note}) {
         const Row* messageRow = nullptr;
         for (const Row& row : std::as_const(m_expressions)) {
-            if ((row.*field).isEmpty())
+            if ((row.*field).isEmpty() || (m_selectedStyle >= 0 && row.style != m_selectedStyle))
                 continue;
             if (!messageRow || row.style == m_selectedStyle)
                 messageRow = &row;

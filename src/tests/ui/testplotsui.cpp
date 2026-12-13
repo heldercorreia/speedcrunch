@@ -520,6 +520,7 @@ private slots:
     void plots_page_uses_result_background();
     void plots_turn_typed_relations_into_signs();
     void plots_keep_errors_visible_while_typing();
+    void plots_show_the_message_of_the_focused_expression();
     void plots_follow_platform_color_mode();
     void plots_restore_hidden_expressions_after_relaunch();
     void plots_render_saved_erfi_at_launch();
@@ -2072,7 +2073,7 @@ void TestPlotsUi::plots_note_when_equations_reach_the_sampling_limit()
     // A point of the line y = -x.
     QVERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 20.3, -20.3));
 
-    // An error in another row comes first.
+    // The focused row shows its own message.
     QTest::keyClick(input, Qt::Key_Return);
     QLineEdit* second = nullptr;
     for (QLineEdit* field : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"))) {
@@ -2080,9 +2081,13 @@ void TestPlotsUi::plots_note_when_equations_reach_the_sampling_limit()
             second = field;
     }
     QVERIFY(second);
+    QTRY_VERIFY(second->hasFocus());
+    QVERIFY(message->text().isEmpty());
     second->setText(QStringLiteral("x = y = 1"));
     QTRY_COMPARE(message->text(), QStringLiteral("Enter = only once and without <, <=, > or >=. Only inequalities form chains."));
     second->clear();
+    QTRY_VERIFY(message->text().isEmpty());
+    input->setFocus();
     QTRY_COMPARE(message->text(), note);
 
     // A closer view has cells of a pixel and no note.
@@ -4381,6 +4386,46 @@ void TestPlotsUi::plots_keep_errors_visible_while_typing()
     expression->setText(QStringLiteral("x"));
     QTRY_VERIFY(error->text().isEmpty());
     QCOMPARE(canvas->geometry(), chartGeometry);
+}
+
+void TestPlotsUi::plots_show_the_message_of_the_focused_expression()
+{
+    MainWindowStateGuard guard;
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    PlotsWidget plots(nullptr);
+    plots.resize(690, 640);
+    plots.setEvaluator(&evaluator, 'r');
+    plots.restoreState(plotRows({QStringLiteral("nosuchname(x)"), QStringLiteral("x^2")}),
+                       independentPlotView(-10, 10, -10, 10));
+    plots.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    const auto inputs = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* error = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    auto* canvas = plots.findChild<PlotCanvas*>();
+    QCOMPARE(inputs.size(), 2);
+    QVERIFY(error && canvas);
+    QLineEdit* broken = inputs.at(0)->text().startsWith(QStringLiteral("nosuch")) ? inputs.at(0) : inputs.at(1);
+    QLineEdit* valid = broken == inputs.at(0) ? inputs.at(1) : inputs.at(0);
+
+    broken->setFocus();
+    QTRY_VERIFY(error->text().contains(QStringLiteral("nosuchname")));
+    // Another box without an error clears the message.
+    valid->setFocus();
+    QTRY_VERIFY(valid->hasFocus());
+    QVERIFY(error->text().isEmpty());
+    QVERIFY(!error->isVisible());
+    // A box with an error shows its own message.
+    valid->setText(QStringLiteral("x^2 + nosuchvalue"));
+    QTRY_VERIFY(error->text().contains(QStringLiteral("nosuchvalue")));
+    broken->setFocus();
+    QTRY_VERIFY(error->text().contains(QStringLiteral("nosuchname")));
+    QVERIFY(!error->text().contains(QStringLiteral("nosuchvalue")));
+    // Away from the boxes, the message of any row shows.
+    valid->setText(QStringLiteral("x^2"));
+    canvas->setFocus();
+    QTRY_VERIFY(canvas->hasFocus());
+    QTRY_VERIFY(error->text().contains(QStringLiteral("nosuchname")));
 }
 
 void TestPlotsUi::plots_follow_platform_color_mode()
