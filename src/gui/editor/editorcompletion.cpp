@@ -17,6 +17,7 @@
 #include "gui/theme/uiconfig.h"
 
 #include <QApplication>
+#include <QCollator>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -989,13 +990,20 @@ void EditorCompletion::showCompletion(const QStringList& choices, const QString&
     };
     appendChoices(choices, unitContextAtCursor);
     appendChoices(units, true);
-    std::stable_sort(rankedChoices.begin(), rankedChoices.end(), [](const Choice& a, const Choice& b) {
+    // Letter case only breaks ties. The C locale would otherwise put every
+    // capital letter first, so that PI showed PiB before pi.
+    QCollator byLetters;
+    byLetters.setCaseSensitivity(Qt::CaseInsensitive);
+    const QCollator exactly;
+    std::stable_sort(rankedChoices.begin(), rankedChoices.end(), [&](const Choice& a, const Choice& b) {
         if (a.match != b.match)
             return a.match < b.match;
-        const int byName = a.identifier.localeAwareCompare(b.identifier);
+        int byName = byLetters.compare(a.identifier, b.identifier);
+        if (byName == 0)
+            byName = exactly.compare(a.identifier, b.identifier);
         if (byName != 0)
             return byName < 0;
-        return a.description.localeAwareCompare(b.description) < 0;
+        return exactly.compare(a.description, b.description) < 0;
     });
 
     QFont markerFont = m_popup->font();

@@ -270,6 +270,7 @@ private slots:
     void completion_popup_enter_respects_accept_with_enter();
     void enter_accepts_completion_for_names_and_units_data();
     void enter_accepts_completion_for_names_and_units();
+    void completion_sorts_names_without_letter_case_in_the_c_locale();
     void unit_completion_hides_plural_aliases_data();
     void unit_completion_hides_plural_aliases();
     void unit_completion_matches_plural_aliases_data();
@@ -5438,6 +5439,26 @@ void TestEditorUi::enter_accepts_completion_for_names_and_units()
     QCOMPARE(editor.text(), expected);
     QCOMPARE(returnPressedSpy.count(), 0);
     QVERIFY(!popup->isVisible());
+}
+
+void TestEditorUi::completion_sorts_names_without_letter_case_in_the_c_locale()
+{
+    // The C locale compares code points, which put PiB before pi.
+    const QLocale previous;
+    QLocale::setDefault(QLocale::c());
+    const auto restore = qScopeGuard([&] { QLocale::setDefault(previous); });
+    Settings::instance()->autoCompletionAcceptWithEnter = true;
+    Editor editor;
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    editor.setFocus();
+    editor.setText(QStringLiteral("PI"));
+    editor.setCursorPosition(editor.text().size());
+    QVERIFY(QMetaObject::invokeMethod(&editor, "triggerAutoComplete", Qt::DirectConnection));
+    QTreeWidget* popup = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((popup = s_completionPopupTree()) != nullptr, 1000);
+    QTest::keyClick(&editor, Qt::Key_Return);
+    QCOMPARE(editor.text(), QString(UnicodeChars::Pi));
 }
 
 void TestEditorUi::unit_completion_hides_plural_aliases_data()

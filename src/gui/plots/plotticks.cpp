@@ -59,6 +59,13 @@ int decimalExponent(double value)
 // Bounds that lie on a tick up to rounding still show it.
 constexpr double positionTolerance = 1e-9;
 
+// A view that rounding left just short of a decade, as after zooming out,
+// shows decades like a whole one.
+bool withinDecade(double span)
+{
+    return span < 1 - positionTolerance;
+}
+
 // The exponent of a power of ten, in superscript characters. The canvas
 // draws them as raised digits of its own font (see ScriptedText).
 QString superscriptExponent(int exponent)
@@ -186,7 +193,7 @@ QString StepLabels::label(double value) const
 int sharedExponent(double minimum, double maximum)
 {
     const double span = maximum - minimum;
-    if (!std::isfinite(minimum) || !std::isfinite(maximum) || !(span > 0) || span >= 1)
+    if (!std::isfinite(minimum) || !std::isfinite(maximum) || !(span > 0) || !withinDecade(span))
         return 0;
     return int(std::lround((minimum + maximum) / 2));
 }
@@ -236,7 +243,7 @@ QList<PlotTick> logarithmic(double minimum, double maximum, double lengthPx, dou
     if (!std::isfinite(minimum) || !std::isfinite(maximum) || !(span > 0) || span > 1000 || !(lengthPx > 0))
         return {};
     const double pxPerDecade = lengthPx / span;
-    if (span < 1) {
+    if (withinDecade(span)) {
         // Within a decade, the scale is close to linear. Steps that would
         // leave a single label, or two labels too close to show both, get
         // smaller, so that the axis shows a scale.

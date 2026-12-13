@@ -14,6 +14,7 @@
 #include "gui/plots/plotlogicsampler.h"
 #include "math/quantity.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 #include <algorithm>
@@ -301,28 +302,35 @@ void TestPlotIntersections::intersections()
 
 void TestPlotIntersections::boundedSearch_data()
 {
-    QTest::addColumn<int>("sliceUs");
-    QTest::newRow("3 ms") << 3000;
-    // A slice often ends right after the last evaluation of a pair.
-    QTest::newRow("20 us") << 20;
+    // A slice is 3 ms, or the given part of the time that sampling takes.
+    QTest::addColumn<int>("part");
+    QTest::newRow("3 ms") << 0;
+    // A slice of a few evaluations often ends right after the last one of a
+    // pair. Sampling does the same evaluations on every machine, so a part of
+    // its time gives such slices on a fast machine and on a slow one.
+    QTest::newRow("short") << 1000;
 }
 
 void TestPlotIntersections::boundedSearch()
 {
-    QFETCH(int, sliceUs);
+    QFETCH(int, part);
     Evaluator evaluator;
     evaluator.initializeBuiltInVariables();
     const PlotIntersectionCase item{"", {"y = sin(100*x)", "y = 0", "y = 0.25*x"},
                                     {}, {-2, 2, -1.5, 1.5}};
     const auto view = viewOf(item);
+    QElapsedTimer sampling;
+    sampling.start();
     const auto curves = sampleCurves(evaluator, item, view);
+    const std::chrono::nanoseconds slice = part > 0 ? std::chrono::nanoseconds(sampling.nsecsElapsed() / part)
+                                                    : std::chrono::milliseconds(3);
     Limits limits;
     limits.evaluationsPerPair = 30;
     limits.points = 8;
     Search search(view, curves, evaluator, {}, 'r', limits);
     QVERIFY(!search.advance(QDeadlineTimer(0)));
     QVERIFY(search.points().isEmpty());
-    while (!search.advance(QDeadlineTimer(std::chrono::microseconds(sliceUs), Qt::PreciseTimer))) {}
+    while (!search.advance(QDeadlineTimer(slice, Qt::PreciseTimer))) {}
     QVERIFY(search.notices().limited);
     QVERIFY(search.points().size() <= limits.points);
     // An exhausted oscillating pair must leave work for other pairs.

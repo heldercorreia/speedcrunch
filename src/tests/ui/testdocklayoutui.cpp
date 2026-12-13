@@ -11,6 +11,7 @@
 
 #include <QEventLoop>
 #include <QScopeGuard>
+#include <QScreen>
 #include <QHelpEvent>
 #include <QHoverEvent>
 #include <QXmlStreamReader>
@@ -995,11 +996,14 @@ void TestDockLayoutUi::expression_preview_copies_mathml_and_latex()
         return opened && enabled;
     };
 
+    // On Wayland the clipboard can show an earlier copy until the compositor
+    // takes the new one.
     QApplication::clipboard()->setText(QStringLiteral("unchanged"));
     QVERIFY(useMenu(QStringLiteral("Copy as LaTeX"), true));
-    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("\\frac{1}{2}"));
+    QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("\\frac{1}{2}"));
 
     QVERIFY(useMenu(QStringLiteral("Copy as MathML"), true));
+    QTRY_VERIFY(QApplication::clipboard()->text().contains(QLatin1String("<math")));
     const QString mathMl = QApplication::clipboard()->text();
     QXmlStreamReader reader(mathMl);
     QVERIFY(reader.readNextStartElement());
@@ -1702,6 +1706,11 @@ void TestDockLayoutUi::fullscreen_dock_widths_survive_relaunch()
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QTRY_COMPARE(window.findChildren<QDockWidget*>().size(), names.size());
         if (launch == 0) {
+            // X11 and Wayland report the fullscreen state before its size.
+            if (QGuiApplication::platformName() == QLatin1String("xcb")
+                || QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+                QTRY_COMPARE(window.size(), window.screen()->size());
+            }
             window.resizeDocks({window.findChild<QDockWidget*>(names.first()),
                                 window.findChild<QDockWidget*>(names.last())},
                                {window.width() / 4, window.width() / 3}, Qt::Horizontal);

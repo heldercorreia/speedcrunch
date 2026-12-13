@@ -880,6 +880,12 @@ void TestPlotAxis::logarithmic_labels_share_a_power_of_ten_within_a_decade()
                           QStringLiteral("1.004")}));
     QCOMPARE(PlotTicks::sharedExponent(std::log10(0.997), std::log10(1.005)), 0);
     QVERIFY(PlotTicks::multiplierLabel(0).isEmpty());
+    // Zooming out can leave a view just short of a decade. It shows
+    // decades, as a whole one does.
+    QCOMPARE(PlotTicks::sharedExponent(0.15, 1.15 - 1e-13), 0);
+    QCOMPARE(labelsOf(PlotTicks::logarithmic(0.15, 1.15 - 1e-13, 300, 75, 3)),
+             labelsOf(PlotTicks::logarithmic(0.15, 1.15, 300, 75, 3)));
+    QCOMPARE(PlotTicks::sharedExponent(0.15, 0.95), 1);
     // Near the highest coordinate, coefficients of 10^100.
     QCOMPARE(labelsOf(PlotTicks::logarithmic(std::log10(9.975e99), 100, 300, 75, 3)),
              QStringList({QStringLiteral("0.998"), QStringLiteral("0.999"), QStringLiteral("1")}));

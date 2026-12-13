@@ -1105,8 +1105,9 @@ void TestEditorAppearanceUi::live_preview_reflows_to_fit_the_active_pane()
     QTest::mouseClick(editor->viewport(), Qt::LeftButton);
     editor->setAutoCompletionEnabled(false);
     editor->setAutoCalcEnabled(true);
+    // In pixels: a point is larger on Linux and Windows than on macOS.
     QFont font = editor->font();
-    font.setPointSize(30);
+    font.setPixelSize(30);
     editor->setFont(font);
 
     auto* popup = window.findChild<QWidget*>(QStringLiteral("EditorStatePopup"));

@@ -789,6 +789,10 @@ struct Refinement::Probes {
     bool windowChecked = false;
     QVector<Segment> chords;
     qsizetype nextChord = 0;
+    // The values of each comparison along the chord that the deadline
+    // stopped. The next slice searches it again from the start, and these
+    // values make that quick.
+    std::map<std::pair<qsizetype, double>, Value> along;
     Refined accumulated;
     // What one search has found so far, for each pair of comparisons of two
     // implicit curves. Every slice builds on the same numbers.
@@ -1071,7 +1075,17 @@ struct Refinement::Probes {
                 const auto other = point(b, p->numbers.x);
                 return other ? difference(p->numbers.y, other->numbers.y) : undefined;
             };
-            const auto evaluate = [&](double t) { return valueAt(pointAt(t)); };
+            const auto evaluate = [&](double t) {
+                if (!std::isfinite(t))
+                    return valueAt(pointAt(t));
+                const auto known = along.find({i, t});
+                if (known != along.end())
+                    return known->second;
+                const Value value = valueAt(pointAt(t));
+                if (!deadline.hasExpired() && !limited)
+                    along.emplace(std::pair{i, t}, value);
+                return value;
+            };
 
             ScalarRoots roots = scalarRoots(evaluate, !sameCoordinates(segment.a, segment.b));
             if (b.implicit() && !roots.overlap && !sameCoordinates(segment.a, segment.b))
@@ -1811,6 +1825,7 @@ std::optional<Refined> Refinement::advance(const PlotTrace::View& view, const Mo
             probes.accumulated.precision |= checked.precision;
             probes.accumulated.limited |= probes.limited;
             ++probes.nextChord;
+            probes.along.clear();
             if (probes.points.size() + probes.fields.size() > maxProbes / 4) {
                 probes.points.clear();
                 probes.fields.clear();

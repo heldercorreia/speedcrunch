@@ -494,7 +494,10 @@ void TestKeypadUi::custom_keypad_apply_updates_other_custom_keypads()
     MainWindow basic;
     basic.show();
     QVERIFY(QTest::qWaitForWindowExposed(&basic));
-    keypadModeAction(&basic, Settings::KeypadModeBasicWide)->trigger();
+    // The menu acts for the active window, and Wayland need not activate
+    // the last window shown.
+    QVERIFY(QMetaObject::invokeMethod(&basic, "setKeypadMode", Qt::DirectConnection,
+                                      Q_ARG(QAction*, keypadModeAction(&basic, Settings::KeypadModeBasicWide))));
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(!keypadButtonWithText(basic.findChild<Keypad*>(), QStringLiteral("Saved")));
     QVERIFY(keypadButtonWithText(second.findChild<Keypad*>(), QStringLiteral("Saved")));

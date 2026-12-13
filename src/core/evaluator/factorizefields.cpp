@@ -368,9 +368,12 @@ private:
     {
         if (q.isConstant())
             return q.constant().sign();
-        const long double value = toRadical(q).value().real();
+        // Keep the number: a loop over terms() of a temporary would read
+        // them after it is gone.
+        const Radical number = toRadical(q);
+        const long double value = number.value().real();
         long double size = 0;
-        for (const auto& term : toRadical(q).terms())
+        for (const auto& term : number.terms())
             size += std::abs(term.value.real() * static_cast<long double>(term.coefficient.toDouble()));
         if (!(std::abs(value) > size * 1e-12L))
             return 0;
