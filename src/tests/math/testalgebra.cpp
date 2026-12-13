@@ -12,6 +12,7 @@
 
 #include <QTest>
 
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <set>
@@ -296,6 +297,7 @@ private slots:
     void univariateKnownValues();
     void univariateConstructed();
     void univariateAdversarial();
+    void cyclotomicBinomials();
     void multivariateKnownValues_data();
     void multivariateKnownValues();
     void multivariateConstructed();
@@ -757,12 +759,55 @@ void TestAlgebra::univariateAdversarial()
     // A large coefficient that hides a rational root.
     const IntPoly large = IntPolys::multiply(intPoly({-1000000007, 1000000009}), intPoly({1, 0, 1}));
     QCOMPARE(IntPolys::factorSquareFree(large, control, &complete).size(), std::size_t(2));
-    // x^30-1 has 8 cyclotomic factors.
+    // (x^30-1)(x+3) has 8 cyclotomic factors and x+3; it goes through the
+    // general method.
     IntPoly x30(31);
     x30[0] = -1;
     x30[30] = 1;
-    QCOMPARE(IntPolys::factorSquareFree(x30, control, &complete).size(), std::size_t(8));
+    QCOMPARE(IntPolys::factorSquareFree(IntPolys::multiply(x30, intPoly({3, 1})), control, &complete).size(),
+             std::size_t(9));
     QVERIFY(complete);
+}
+
+void TestAlgebra::cyclotomicBinomials()
+{
+    // x^n - 1 and x^n + 1 split into cyclotomic polynomials directly. The
+    // general method must find the same factors next to a factor x + 3.
+    for (int n = 2; n <= 40; ++n) {
+        for (const int sign : {-1, 1}) {
+            WorkControl control = controlWithin(std::chrono::seconds(20));
+            IntPoly f(std::size_t(n + 1));
+            f[0] = sign;
+            f[std::size_t(n)] = 1;
+            bool complete = false;
+            std::vector<IntPoly> direct = IntPolys::factorSquareFree(f, control, &complete);
+            QVERIFY(complete);
+            std::vector<IntPoly> general
+                = IntPolys::factorSquareFree(IntPolys::multiply(f, intPoly({3, 1})), control, &complete);
+            QVERIFY(complete);
+            direct.push_back(intPoly({3, 1}));
+            const auto order = [](const IntPoly& a, const IntPoly& b) {
+                return a.size() != b.size() ? a.size() < b.size() : std::lexicographical_compare(
+                           a.begin(), a.end(), b.begin(), b.end(), [](const BigInt& x, const BigInt& y) { return x < y; });
+            };
+            std::sort(direct.begin(), direct.end(), order);
+            std::sort(general.begin(), general.end(), order);
+            QVERIFY2(direct == general, qPrintable(QStringLiteral("x^%1%2").arg(n).arg(sign < 0 ? "-1" : "+1")));
+        }
+    }
+    // Large cases are fast: x^720 - 1 has one factor per divisor of 720.
+    WorkControl control = controlWithin(std::chrono::seconds(5));
+    IntPoly f(721);
+    f[0] = -1;
+    f[720] = 1;
+    bool complete = false;
+    const std::vector<IntPoly> factors = IntPolys::factorSquareFree(f, control, &complete);
+    QVERIFY(complete);
+    QCOMPARE(factors.size(), std::size_t(30));
+    IntPoly product{BigInt(1)};
+    for (const IntPoly& factor : factors)
+        product = IntPolys::multiply(product, factor);
+    QVERIFY(product == f);
 }
 
 void TestAlgebra::multivariateKnownValues_data()

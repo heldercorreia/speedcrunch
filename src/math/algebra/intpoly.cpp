@@ -660,6 +660,44 @@ namespace IntPolys {
 
 void factorSquareFreeOf(const IntPoly& f, IntPoly& rest, std::vector<IntPoly>& result, WorkControl& control);
 
+// x^n - 1 is the product of the cyclotomic polynomials Phi_d for d | n, and
+// x^n + 1 the product of those for d | 2n with d not dividing n. They are
+// irreducible, so no search is needed; modulo every prime these binomials
+// have many factors, which makes the general method slow.
+bool cyclotomicFactors(const IntPoly& f, std::vector<IntPoly>& result, WorkControl& control)
+{
+    const int n = degree(f);
+    if (n < 2 || !f.back().isOne() || !(f[0].isOne() || f[0] == BigInt(-1)))
+        return false;
+    for (int k = 1; k < n; ++k) {
+        if (!f[std::size_t(k)].isZero())
+            return false;
+    }
+    const bool plus = f[0].isOne();
+    const int m = plus ? 2 * n : n;
+    // Phi_d = (x^d - 1) / product of Phi_e for e | d, e < d.
+    std::vector<std::pair<int, IntPoly>> phi;
+    for (int d = 1; d <= m; ++d) {
+        if (m % d != 0)
+            continue;
+        control.check();
+        IntPoly p(std::size_t(d + 1));
+        p[0] = -1;
+        p[std::size_t(d)] = 1;
+        for (const auto& [e, q] : phi) {
+            if (d % e == 0) {
+                IntPoly quotient;
+                divideExact(p, q, &quotient);
+                p = quotient;
+            }
+        }
+        if (!plus || n % d != 0)
+            result.push_back(p);
+        phi.emplace_back(d, p);
+    }
+    return true;
+}
+
 std::vector<IntPoly> factorSquareFree(const IntPoly& input, WorkControl& control, bool* complete)
 {
     *complete = true;
@@ -678,6 +716,8 @@ std::vector<IntPoly> factorSquareFree(const IntPoly& input, WorkControl& control
         result.push_back(f);
         return result;
     }
+    if (cyclotomicFactors(f, result, control))
+        return result;
     IntPoly rest = f;
     try {
         factorSquareFreeOf(f, rest, result, control);
