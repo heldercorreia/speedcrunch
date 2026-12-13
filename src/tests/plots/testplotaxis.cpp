@@ -6,6 +6,7 @@
 #include "base/unicodechars.h"
 #include "gui/plots/plotaxis.h"
 #include "gui/plots/plotticks.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QRandomGenerator>
@@ -957,8 +958,7 @@ void TestPlotAxis::shared_powers_of_ten_match_every_tick()
 
 int main(int argc, char** argv)
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
     TestPlotAxis test;
     return QTest::qExec(&test, argc, argv);

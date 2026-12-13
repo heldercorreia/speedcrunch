@@ -11,6 +11,7 @@
 #include "gui/display/resultlineformatutils.h"
 #include "math/algebra/factoredform.h"
 #include "math/units/units.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -818,8 +819,7 @@ void TestFactorize::rootOfErrors()
 
 int main(int argc, char** argv)
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
     TestFactorize test;
     return QTest::qExec(&test, argc, argv);

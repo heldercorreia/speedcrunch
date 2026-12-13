@@ -469,7 +469,9 @@ void TestDisplayUi::pdf_session_export_writes_typeset_pages()
     // The math font goes into the file, so the math looks the same everywhere.
     const QByteArray a4 = exportPdf(QPageSize::A4, 300);
     QVERIFY(a4.startsWith("%PDF-"));
-    QVERIFY(a4.contains("/BaseFont /STIXTwoMath-Regular"));
+    // The name after the family depends on the font engine: Regular on
+    // macOS and Linux, the style and weight with DirectWrite on Windows.
+    QVERIFY(a4.contains("/BaseFont /STIXTwoMath-"));
     QVERIFY(a4.contains("/FontFile2"));
     QCOMPARE(pageCount(a4), 1);
     QCOMPARE(paperSize(a4), QSize(595, 842));
@@ -841,9 +843,11 @@ void TestDisplayUi::digit_group_spacing_changes_space_widths()
     session.addHistoryEntry(entry);
     ResultDisplay display;
     QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    font.setPointSize(20);
+    // Pixels, not points, so the lines have the same width everywhere. A
+    // window cannot be wider than the screen on Windows.
+    font.setPixelSize(20);
     display.setFont(font);
-    display.resize(1400, 300);
+    display.resize(1000, 300);
     display.setInlineResults(inlineResults);
     display.setSession(&session);
     display.show();

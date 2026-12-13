@@ -12,7 +12,6 @@
 #include "gui/plots/plotswidget.h"
 #include "gui/settings/settingsdialog.h"
 #include "gui/theme/themeappearance.h"
-#include "gui/theme/uiconfig.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -960,8 +959,8 @@ void TestSettingsDialogUi::plots_follow_dock_style()
     };
     verifySystemBackground();
     const QColor systemBackground = canvas->palette().color(QPalette::Base);
-    const QColor themeBackground = ThemeAppearance::themeSurfaceForShadeIndex(
-        ThemeAppearance::generatedSurfaceColors(settings), UiConfig::DockBackgroundShade).background;
+    // A plot page is a session page, so it uses the result display color.
+    const QColor themeBackground = ThemeAppearance::generatedSurfaceColors(settings).result.background;
 
     SettingsDialog* dialog = openSettingsDialog(window);
     QVERIFY(dialog);

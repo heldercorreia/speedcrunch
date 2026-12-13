@@ -3103,6 +3103,13 @@ MainWindow::~MainWindow()
     for (QDockWidget* dock : std::as_const(m_dockLayout->allDocks))
         disconnect(dock, nullptr, this, nullptr);
     qApp->removeEventFilter(this);
+    // Each window installs its own translator. Without this, it would stay in
+    // the application and keep its language after a later change.
+    if (m_translator) {
+        qApp->removeTranslator(m_translator);
+        delete m_translator;
+        m_translator = nullptr;
+    }
     windowIds().remove(objectName());
     allMainWindows().removeAll(QPointer<MainWindow>(this));
     if (!applicationShutdownInProgress())

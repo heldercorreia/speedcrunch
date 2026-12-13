@@ -27,6 +27,13 @@ using Complex = std::complex<long double>;
 // Fixed seeds keep every run the same. A failure message names the seed.
 constexpr std::uint64_t Seeds[] = {1, 2, 3};
 
+// A number from low to high. std::uniform_int_distribution gives other
+// numbers with other standard libraries, so the tests would differ.
+int uniform(std::mt19937_64& random, int low, int high)
+{
+    return low + int(random() % std::uint64_t(high - low + 1));
+}
+
 // Coefficients from x^0 up.
 IntPoly poly(std::initializer_list<long long> coefficients)
 {
@@ -287,12 +294,12 @@ void TestAlgebraRoots::rootIsolationSparse()
     // the others; the count must not depend on gaps in the degrees.
     for (const std::uint64_t seed : Seeds) {
         std::mt19937_64 random(seed);
-        std::uniform_int_distribution<int> coefficient(-9, 9);
+        const auto coefficient = [&random]() { return uniform(random, -9, 9); };
         for (int round = 0; round < 15; ++round) {
             IntPoly g(std::size_t(2 + round % 4));
             for (BigInt& c : g)
-                c = coefficient(random);
-            g.front() = 1 + std::abs(coefficient(random));
+                c = coefficient();
+            g.front() = 1 + std::abs(coefficient());
             g.back() = round % 2 ? 1 : -1;
             WorkControl control(WorkControl::Clock::now() + std::chrono::seconds(10));
             const IntPoly square = IntPolys::primitivePart(g);
@@ -350,12 +357,12 @@ void TestAlgebraRoots::rootBoxesContainRoots()
 {
     for (const std::uint64_t seed : Seeds) {
         std::mt19937_64 random(seed);
-        std::uniform_int_distribution<int> coefficient(-20, 20);
+        const auto coefficient = [&random]() { return uniform(random, -20, 20); };
         for (int round = 0; round < 10; ++round) {
             IntPoly f(std::size_t(3 + round % 6));
             for (BigInt& c : f)
-                c = coefficient(random);
-            f.back() = 1 + std::abs(coefficient(random));
+                c = coefficient();
+            f.back() = 1 + std::abs(coefficient());
             WorkControl control;
             const IntPoly square = IntPolys::primitivePart(f);
             if (IntPolys::degree(IntPolys::gcd(square, IntPolys::derivative(square), control)) > 0)
@@ -438,15 +445,18 @@ void TestAlgebraRoots::splitRandomIrreducible()
 {
     for (const std::uint64_t seed : Seeds) {
         std::mt19937_64 random(seed);
-        std::uniform_int_distribution<int> coefficient(-9, 9);
+        const auto coefficient = [&random]() { return uniform(random, -9, 9); };
         int checked = 0;
         for (int round = 0; round < 40; ++round) {
             IntPoly f(std::size_t(3 + round % 5));
             for (BigInt& c : f)
-                c = coefficient(random);
-            f.back() = 1 + std::abs(coefficient(random));
+                c = coefficient();
+            f.back() = 1 + std::abs(coefficient());
             f = IntPolys::primitivePart(f);
             WorkControl control;
+            // factorSquareFree() needs a square-free polynomial.
+            if (IntPolys::degree(IntPolys::gcd(f, IntPolys::derivative(f), control)) > 0)
+                continue;
             bool complete = true;
             for (const IntPoly& g : IntPolys::factorSquareFree(f, control, &complete)) {
                 if (IntPolys::degree(g) < 1)
@@ -511,17 +521,17 @@ void TestAlgebraRoots::gaussianConstructed()
 {
     for (const std::uint64_t seed : Seeds) {
         std::mt19937_64 random(seed);
-        std::uniform_int_distribution<int> small(-5, 5);
+        const auto small = [&random]() { return uniform(random, -5, 5); };
         for (int round = 0; round < 20; ++round) {
             // A product of distinct monic linear and quadratic factors.
             GaussianPoly f{GaussianRational(BigRational(1))};
             int linear = 0;
             for (int k = 0; k < 2 + round % 3; ++k) {
                 if (k % 2 == 0) {
-                    f = GaussianPolys::multiply(f, gaussian({{small(random), small(random)}, {1, 0}}));
+                    f = GaussianPolys::multiply(f, gaussian({{small(), small()}, {1, 0}}));
                     ++linear;
                 } else {
-                    f = GaussianPolys::multiply(f, gaussian({{small(random), small(random)}, {0, 0}, {1, 0}}));
+                    f = GaussianPolys::multiply(f, gaussian({{small(), small()}, {0, 0}, {1, 0}}));
                 }
             }
             WorkControl control;

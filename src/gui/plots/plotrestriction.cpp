@@ -273,8 +273,8 @@ PlotRestriction::State::State(const PlotParametric& source, const PlotParametric
     symbols.setVariable(curve.parameter(), Quantity(0), Variable::BuiltIn);
     for (const auto& comparison : curve.restriction->comparisons) {
         const bool reversed = PlotEquation::reversed(comparison.relation);
-        comparisons.append({reversed ? comparison.right : comparison.left,
-                            reversed ? comparison.left : comparison.right, {}});
+        comparisons.append(Comparison{reversed ? comparison.right : comparison.left,
+                                      reversed ? comparison.left : comparison.right, {}});
     }
     signs.resize(comparisons.size());
     fieldsRange.resize(comparisons.size());

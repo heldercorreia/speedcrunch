@@ -1832,11 +1832,39 @@ bool ImplicitPlotSampler::traceCell(const Cell& cell)
     std::fill(partner, partner + 8, -1);
     bool star = false;
     Point middle{};
+    // A pole or a jump through the cell parts it, and the curve does not
+    // cross it. Two crossings of the curve next to each other around the
+    // cell then join each other, and the two of the jump join too. F at the
+    // saddle says nothing there: it can lie on either side of the jump.
+    const auto pairAcrossJump = [&]() {
+        if (count != 4)
+            return false;
+        int foundCount = 0;
+        for (int k = 0; k < count; ++k) {
+            if (!crossings[k].placed)
+                return false;
+            foundCount += found[k];
+        }
+        if (foundCount != 2)
+            return false;
+        for (int k = 0; k < count; ++k) {
+            const int next = (k + 1) % count;
+            if (found[k] && found[next]) {
+                partner[k] = next;
+                partner[next] = k;
+                partner[(k + 2) % count] = (k + 3) % count;
+                partner[(k + 3) % count] = (k + 2) % count;
+                return true;
+            }
+        }
+        return false;
+    };
     if (count == 2) {
         partner[0] = 1;
         partner[1] = 0;
-    } else if (!pairCrossings(cell, crossings, found, count, samples, points, sampleCount, after, partner, star,
-                              middle)) {
+    } else if (!pairAcrossJump()
+               && !pairCrossings(cell, crossings, found, count, samples, points, sampleCount, after, partner, star,
+                                 middle)) {
         return false;
     }
     if (star) {

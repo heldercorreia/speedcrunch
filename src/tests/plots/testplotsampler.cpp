@@ -10,6 +10,7 @@
 #include "gui/plots/plottrace.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QHash>
@@ -1118,8 +1119,7 @@ void TestPlotSampler::logarithmic_axes_reach_the_coordinate_limits()
 
 int main(int argc, char** argv)
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
     Settings* settings = Settings::instance();
     settings->angleUnit = 'r';

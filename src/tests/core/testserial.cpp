@@ -147,11 +147,12 @@ void check_round_trip_quantity(const char* file, int line, const char* msg, cons
     const CNumber after = dest.numericValue();
     const bool same = HMath::formatAllDigits(before.real) == HMath::formatAllDigits(after.real)
         && HMath::formatAllDigits(before.imag) == HMath::formatAllDigits(after.imag);
+    // Format first: the order of the operands of + below is not fixed.
     bool approximate = false;
+    const string text = DMath::format(dest, Format::General(), &approximate).toStdString();
     const string result = string(same ? "same" : "changed")
         + (obj.contains(QLatin1String("val_digits")) ? " digits " : " val ")
-        + DMath::format(dest, Format::General(), &approximate).toStdString()
-        + (approximate ? " ~" : " =");
+        + text + (approximate ? " ~" : " =");
     ++ser_total_tests;
     DisplayErrorOnMismatch(file, line, msg, result, expected, ser_failed_tests, ser_new_failed_tests, issue);
 }

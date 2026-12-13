@@ -6,6 +6,7 @@
 
 #include "gui/editor/editor.h"
 
+#include <QGuiApplication>
 #include <QPointer>
 #include <QScreen>
 #include <QTextCursor>

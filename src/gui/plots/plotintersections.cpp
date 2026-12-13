@@ -274,7 +274,10 @@ struct Search::State {
                 pair.segment = int(index);
             } while (pair.segment >= a.geometry.size());
         }
-        if (pair.comparisons <= 0 || pair.evaluations <= 0 || evaluations >= maxEvaluations) {
+        // A refinement that the deadline stopped keeps its values. Without
+        // evaluations left, it still ends with what it found.
+        if (pair.comparisons <= 0
+            || ((pair.evaluations <= 0 || evaluations >= maxEvaluations) && !pair.pending)) {
             notices.reached(pair.comparisons <= 0 ? Limit::Candidates : Limit::Evaluations);
             return false;
         }
@@ -344,7 +347,7 @@ struct Search::State {
         const QVector<int> run = pair.runs.takeFirst();
         if (result && result->split) {
             for (int index : run)
-                pair.runs.append({index});
+                pair.runs.append(QVector<int>{index});
             sortRuns(pair.runs, segment, b);
         }
         if (result && result->overlap && result->shared.isEmpty() && system) {

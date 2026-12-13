@@ -9,6 +9,7 @@
 #include "gui/plots/plotticks.h"
 #include "gui/text/scriptedtext.h"
 #include "math/hmath.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QFontMetricsF>
@@ -1763,8 +1764,7 @@ void TestPlotPolarGrid::labels_follow_the_radix_character()
 
 int main(int argc, char** argv)
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
     TestPlotPolarGrid test;
     return QTest::qExec(&test, argc, argv);

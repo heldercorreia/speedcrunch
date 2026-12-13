@@ -349,6 +349,13 @@ void TestDockAppearanceUi::system_dock_separators_use_thin_system_colors()
     guard.settings->colorScheme = QStringLiteral("Custom");
     guard.settings->customColorSchemeJson = themeJsonString(
         QJsonObject{{QStringLiteral("background"), QStringLiteral("#631840")}});
+    // A pointer that rests on a separator shows it in the active color. Keep
+    // it off the windows, but out of the screen corners, which can start a
+    // hot corner action.
+    const QPoint cursorPosition = QCursor::pos();
+    const auto restoreCursor = qScopeGuard([cursorPosition]() { QCursor::setPos(cursorPosition); });
+    const QRect screen = QGuiApplication::primaryScreen()->geometry();
+    QCursor::setPos(screen.left() + screen.width() / 4, screen.top());
     MainWindow first(false);
     MainWindow second(false);
     first.setAnimated(false);

@@ -278,7 +278,7 @@ QVector<QVector<int>> Geometry::runs(const Segment& segment, const QVector<int>&
                 continue;
             }
         }
-        runs.append({index});
+        runs.append(QVector<int>{index});
     }
     // Without a parallel segment, they cross. Search each crossing.
     QVector<QVector<int>> result;
@@ -287,7 +287,7 @@ QVector<QVector<int>> Geometry::runs(const Segment& segment, const QVector<int>&
             result.append(run);
         } else {
             for (int index : run)
-                result.append({index});
+                result.append(QVector<int>{index});
         }
     }
     return result;

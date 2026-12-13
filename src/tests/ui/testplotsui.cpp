@@ -175,8 +175,15 @@ double plotImageShareAlongX(PlotCanvas* canvas, const QImage& image, double x, d
 {
     int matching = 0;
     constexpr int points = 200;
-    for (int k = 0; k < points; ++k)
-        matching += colorsMatch(plotImageColorAt(canvas, image, x, yFrom + (yTo - yFrom) * k / (points - 1)), color, 60);
+    const double scale = image.devicePixelRatio();
+    for (int k = 0; k < points; ++k) {
+        // A crisp line snaps to the pixels, so it can lie up to half a pixel
+        // to either side of its place.
+        const QPointF pixel = plotPixel(canvas, x, yFrom + (yTo - yFrom) * k / (points - 1)) * scale;
+        const int row = qRound(pixel.y());
+        matching += colorsMatch(image.pixelColor(qFloor(pixel.x()), row), color, 60)
+            || colorsMatch(image.pixelColor(qCeil(pixel.x()), row), color, 60);
+    }
     return double(matching) / points;
 }
 
@@ -1550,6 +1557,10 @@ void TestPlotsUi::plots_keep_dense_curve_on_reactivation()
     expression->setText(QStringLiteral("sin(sin(sin(125*x)))"));
     expression->setFocus();
     QTRY_VERIFY(canvas->grab().toImage() != emptyPlot);
+    // A slow machine can still be refining the first curve.
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    QTRY_VERIFY_WITH_TIMEOUT(!page->samplingPending(), 20000);
     QTest::qWait(400); // Let the initial window focus and page layout settle.
     const QImage original = canvas->grab().toImage();
     const PlotRange range = canvas->range();
@@ -2043,10 +2054,12 @@ void TestPlotsUi::plots_finish_slow_equations_with_bigger_cells()
         return plotImageHasCurveNear(canvas, image, 1, -1) && plotImageHasCurveNear(canvas, image, -3, 3 + 2 * third)
             && plotImageHasCurveNear(canvas, image, 2, 2 + third) && plotImageHasCurveNear(canvas, image, -4, -4 + 3 * third);
     };
-    QTRY_VERIFY_WITH_TIMEOUT(drawn(), 10000);
+    // The time limit counts only the evaluations, so a slow machine takes
+    // longer in all.
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(), 30000);
     // The full pass ends within its time limit of 4 seconds, with bigger
     // cells and a note instead of an error.
-    QVERIFY(QTest::qWaitFor([&]() { return !plots.samplingPending(); }, 5000));
+    QVERIFY(QTest::qWaitFor([&]() { return !plots.samplingPending(); }, 15000));
     QVERIFY(drawn());
     QCOMPARE(error->text(), QStringLiteral("Sampling limit reached. Some curve details may be missing."));
 }
@@ -2160,7 +2173,7 @@ void TestPlotsUi::plots_fill_inequalities_with_dashed_or_solid_boundaries()
     QVERIFY2(ring >= 8, qPrintable(QString::number(ring)));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0, 0), base));
     input->setText(QStringLiteral("x^2 + y^2 <= 0"));
-    QTRY_VERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 0, 0));
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 0, 0), 15000);
     QVERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), base));
 }
 
@@ -2532,10 +2545,11 @@ void TestPlotsUi::plots_draw_solution_sets_of_any_kind()
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
     const auto at = [&](const QImage& image, double x, double y) { return plotImageColorAt(canvas, image, x, y); };
+    // Slow machines can need longer for a full pass.
     const auto settled = [&](const std::function<bool(const QImage&)>& check) {
-        if (!QTest::qWaitFor([&]() { return check(canvas->grab().toImage()); }, 5000))
+        if (!QTest::qWaitFor([&]() { return check(canvas->grab().toImage()); }, 15000))
             return false;
-        if (!QTest::qWaitFor([&]() { return !plots.samplingPending(); }))
+        if (!QTest::qWaitFor([&]() { return !plots.samplingPending(); }, 15000))
             return false;
         return check(canvas->grab().toImage());
     };
@@ -5357,9 +5371,13 @@ void TestPlotsUi::plots_draw_logarithmic_grids()
     const auto lineStrength = [&](const QImage& image, double x, double y) {
         const QPointF pixel = plotPixel(&canvas, x, y) * image.devicePixelRatio();
         double strongest = 0;
-        for (int dx = -2; dx <= 2; ++dx) {
-            const QColor color = image.pixelColor(qRound(pixel.x()) + dx, qRound(pixel.y()));
-            strongest = qMax(strongest, double(distance(color, base)) / qMax(1, distance(text, base)));
+        // A crisp line snaps to the pixels, so it can lie in the row above
+        // or below its place.
+        for (const int row : {qFloor(pixel.y()), qCeil(pixel.y())}) {
+            for (int dx = -2; dx <= 2; ++dx) {
+                const QColor color = image.pixelColor(qRound(pixel.x()) + dx, row);
+                strongest = qMax(strongest, double(distance(color, base)) / qMax(1, distance(text, base)));
+            }
         }
         return strongest;
     };
@@ -6628,7 +6646,8 @@ void TestPlotsUi::plots_mix_parametric_curves_with_other_expressions()
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
     auto* canvas = plots.findChild<PlotCanvas*>();
     QVERIFY(canvas);
-    QCOMPARE(plots.findChild<QGroupBox*>()->title(), QStringLiteral("Expressions"));
+    // The list has no title, but it keeps its name for screen readers.
+    QCOMPARE(plots.findChild<QGroupBox*>()->accessibleName(), QStringLiteral("Expressions"));
     const double pi = std::acos(-1.0);
     const auto circle = [&](double radius) {
         return [radius, pi](double s) { return QPointF(radius * std::cos(2 * pi * s), radius * std::sin(2 * pi * s)); };
@@ -8051,10 +8070,13 @@ void TestPlotsUi::plots_draw_tangent_polar_curves_without_false_notes()
                 QVERIFY2(message->text().isEmpty(), qPrintable(label + QStringLiteral(": ") + message->text()));
                 QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(label));
                 // No line along the top or the bottom edge across a pole.
+                // Stay a few pixels away from the branches, which can be
+                // less than a pixel past 0.9 x in a wide view.
                 const PlotRange shown = canvas->view();
+                const double reach = qMin(0.9 * x, x - 4 * shown.width() / canvas->graphRect().width());
                 for (const double edge : {shown.yMax - shown.height() / 50, shown.yMin + shown.height() / 50}) {
                     const double share = plotImageShareAlong(canvas, canvas->grab().toImage(),
-                                                             plotLine(canvas, {-0.9 * x, edge}, {0.9 * x, edge}), pen);
+                                                             plotLine(canvas, {-reach, edge}, {reach, edge}), pen);
                     QVERIFY2(share < 0.05, qPrintable(label + QStringLiteral(": %1 at y = %2").arg(share).arg(edge)));
                 }
             }

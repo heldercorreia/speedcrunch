@@ -13,6 +13,7 @@
 #include "gui/plots/plotlogicsampler.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QHash>
@@ -217,6 +218,16 @@ const QVector<Equation>& otherEquations()
          [](double x, double, double xScale, double) {
              // Within a pixel of a pole, the zero and the pole share the
              // edges of the smallest cells.
+             return qAbs(std::remainder(x - pi / 2, pi)) * xScale < 1.5;
+         }},
+        // The same curve with other rounding near the poles, as another
+        // tan() gives. A cell with a pole and a zero keeps the zero.
+        {QStringLiteral("tangent from sine and cosine"), QStringLiteral("sin(x)/cos(x) = y"),
+         [](double x, double y) { return std::sin(x) / std::cos(x) - y; },
+         [](const QRectF& area, double dx, double dy) {
+             return graphOf([](double x) { return std::tan(x); }, area, dx, dy);
+         },
+         [](double x, double, double xScale, double) {
              return qAbs(std::remainder(x - pi / 2, pi)) * xScale < 1.5;
          }},
         {QStringLiteral("reciprocal"), QStringLiteral("1/x = y"),
@@ -4131,8 +4142,7 @@ void TestImplicitPlotSampler::three_valued_logic_decides_with_undefined_operands
 
 int main(int argc, char** argv)
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
     Settings* settings = Settings::instance();
     settings->angleUnit = 'r';

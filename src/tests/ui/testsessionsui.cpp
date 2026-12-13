@@ -3893,7 +3893,9 @@ void TestSessionsUi::session_export_pdf_uses_pdf_settings()
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QByteArray pdf = file.readAll();
     QVERIFY(pdf.startsWith("%PDF-"));
-    QVERIFY(pdf.contains("/BaseFont /STIXTwoMath-Regular"));
+    // The name after the family depends on the font engine: Regular on
+    // macOS and Linux, the style and weight with DirectWrite on Windows.
+    QVERIFY(pdf.contains("/BaseFont /STIXTwoMath-"));
     // Legal paper is 8.5 by 14 inches, and landscape turns it on its side.
     const QRegularExpression legal(QStringLiteral(R"(/MediaBox \[0 0 1008(\.0+)? 612(\.0+)?\])"));
     QVERIFY(QString::fromLatin1(pdf).contains(legal));

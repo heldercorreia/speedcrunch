@@ -815,6 +815,17 @@ struct Refinement::Probes {
         return true;
     }
 
+    // A value that the deadline may have cut short is not kept, and the next
+    // slice evaluates it again. It does not count then, so that the last
+    // evaluation of a pair does not get lost with what the pair found.
+    bool keep()
+    {
+        if (!deadline.hasExpired())
+            return true;
+        ++*evaluations;
+        return false;
+    }
+
     std::optional<Evaluated> point(const Model& model, const HNumber& t)
     {
         const bool parametric = model.curve.equation.curve();
@@ -832,10 +843,10 @@ struct Refinement::Probes {
             return std::nullopt;
         const auto value = parametric ? model.expression.evaluateParametric(t, deadline)
                                       : model.expression.evaluateFunction(t, deadline);
-        if (!deadline.hasExpired()) {
-            points.emplace(key, value);
-            ++evaluated;
-        }
+        if (!keep())
+            return value;
+        points.emplace(key, value);
+        ++evaluated;
         return value;
     }
 
@@ -848,10 +859,10 @@ struct Refinement::Probes {
         if (!available())
             return std::nullopt;
         const auto value = model.expression.evaluateImplicit(x, y, deadline);
-        if (!deadline.hasExpired()) {
-            fields.emplace(key, value);
-            ++evaluated;
-        }
+        if (!keep())
+            return value;
+        fields.emplace(key, value);
+        ++evaluated;
         return value;
     }
 

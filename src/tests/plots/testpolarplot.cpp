@@ -16,6 +16,7 @@
 #include "gui/plots/plottrace.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -2887,8 +2888,7 @@ void TestPolarPlot::undefined_and_infinite_radii_keep_their_diagnostics()
 
 int main(int argc, char** argv)
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
     Settings* settings = Settings::instance();
     settings->angleUnit = 'r';

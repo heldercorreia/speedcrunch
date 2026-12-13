@@ -12,6 +12,7 @@
 #include "gui/plots/plotsampler.h"
 #include "math/hmath.h"
 #include "math/quantity.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -2350,8 +2351,7 @@ void TestParametricPlot::conditional_random_intervals()
 
 int main(int argc, char** argv)
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
     Settings* settings = Settings::instance();
     settings->angleUnit = 'r';

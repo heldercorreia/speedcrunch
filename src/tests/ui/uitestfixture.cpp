@@ -3,6 +3,7 @@
 
 #include "tests/ui/uitestfixture.h"
 #include "tests/testgroups.h"
+#include "tests/offscreenplatform.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -143,21 +144,7 @@ int runWithApplication(int argc, char** argv, int (*runTest)(const QStringList&)
     }
     qputenv("SPEEDCRUNCH_UI_TEST_STORAGE", storage.path().toUtf8());
     qputenv("SPEEDCRUNCH_TEST_SKIP_UPDATE_CHECK", "1");
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
-#if defined(Q_OS_WIN)
-    // Windows offscreen uses FreeType, which does not discover system fonts.
-    // Keep an explicit font directory when the caller supplies one.
-    if (qgetenv("QT_QPA_PLATFORM").startsWith("offscreen")
-        && qEnvironmentVariableIsEmpty("QT_QPA_FONTDIR")) {
-        const QString windowsDirectory = qEnvironmentVariable("SystemRoot");
-        if (!windowsDirectory.isEmpty()) {
-            const QString fonts = QDir(windowsDirectory).filePath(QStringLiteral("Fonts"));
-            if (QDir(fonts).exists())
-                qputenv("QT_QPA_FONTDIR", fonts.toUtf8());
-        }
-    }
-#endif
+    TestPlatform::useOffscreenByDefault();
     Application app(argc, argv);
     for (const QString& path : {Settings::getConfigPath(), Settings::getDataPath(),
                                 Settings::getCachePath()}) {

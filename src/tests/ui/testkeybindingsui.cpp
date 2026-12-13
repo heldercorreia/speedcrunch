@@ -804,6 +804,10 @@ void TestKeyBindingsUi::apply_updates_existing_windows_and_new_panes()
     QVERIFY(QMetaObject::invokeMethod(&second, "splitActivePaneRight", Qt::DirectConnection));
     for (MainWindow* window : {&first, &second}) {
         for (Editor* editor : window->findChildren<Editor*>()) {
+            // Outside macOS, the settings dialog is a child of the window,
+            // with an editor of its own that only shows the theme.
+            if (editor->window() != window)
+                continue;
             auto* action = editor->findChild<QAction*>(QStringLiteral("KeyBinding.editorConstants"));
             QVERIFY(action);
             QCOMPARE(action->shortcuts(), QList<QKeySequence>{custom});

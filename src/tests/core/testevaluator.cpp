@@ -34,6 +34,7 @@
 #include "tests/cases/interpretednumbercases.h"
 #include "tests/cases/functionreferencecases.h"
 #include "tests/cases/powergroupingcases.h"
+#include "tests/offscreenplatform.h"
 
 #include <QApplication>
 #include <QFontMetrics>
@@ -3682,7 +3683,7 @@ void test_units_result_units_modes()
     check(__LINE__, "1 km^10", typed, true, 0, u8"1[km¹⁰]");
     check(__LINE__, "hypot(3 km; 4000 m)", typed, true, 0, "5[km]");
     check(__LINE__, "30 ° * 2 km", typed, true, 0,
-          qPrintable(format("30 ° * 2 km", Settings::ResultUnitsSi, true, 0)));
+          qUtf8Printable(format("30 ° * 2 km", Settings::ResultUnitsSi, true, 0)));
 
     // si() shows SI units in every mode. Expected results with prefix
     // scaling on and off (nullptr: the same).
@@ -4156,10 +4157,10 @@ void test_units_result_units_final_checks()
         return result.join(QLatin1Char('\n'));
     };
     const QString forward = pass(false, Settings::UnitNegativeExponentSuperscript);
-    expect(__LINE__, "cache order", pass(true, Settings::UnitNegativeExponentSuperscript), qPrintable(forward));
+    expect(__LINE__, "cache order", pass(true, Settings::UnitNegativeExponentSuperscript), qUtf8Printable(forward));
     pass(false, Settings::UnitNegativeExponentFraction);
     expect(__LINE__, "cache after another notation", pass(true, Settings::UnitNegativeExponentSuperscript),
-           qPrintable(forward));
+           qUtf8Printable(forward));
     expect(__LINE__, "N·m", typed("2 N * 3 m"), u8"[N·m] -> [N·m]");
     expect(__LINE__, "kPa·cm³", typed("2[kPa] * 3[cm^3]"), "[J] -> [J]");
     expect(__LINE__, "kg·m²/s²", typed("2 kg * 3 m^2 / 1 s^2"), "[J] -> [J]");
@@ -4527,7 +4528,7 @@ void test_units_power_units_phase4()
         return result.join(QLatin1Char('\n'));
     };
     const QString forward = pass(false);
-    expect(__LINE__, "cache order", pass(true), qPrintable(forward));
+    expect(__LINE__, "cache order", pass(true), qUtf8Printable(forward));
     settings->simplifyResultExpressions = oldSimplify;
     settings->multipleResultLinesEnabled = oldMultiple;
 
@@ -4973,11 +4974,11 @@ void test_units_semantic_families()
             for (const bool scaling : {true, false}) {
                 expect(__LINE__, inMode(c.expression, mode, scaling ? ", reloaded" : ", reloaded, no scaling"),
                        display(reloaded, mode, scaling, 'g'),
-                       qPrintable(display(reference, mode, scaling, 'g')));
+                       qUtf8Printable(display(reference, mode, scaling, 'g')));
             }
         }
         expect(__LINE__, expression + QStringLiteral(" reloaded"), display(reloaded, Settings::ResultUnitsTyped, true, 'g'),
-               qPrintable(display(reference, Settings::ResultUnitsSi, true, 'g')));
+               qUtf8Printable(display(reference, Settings::ResultUnitsSi, true, 'g')));
     }
 
     // Sums of W, VA and var, of Hz and Bq, and of Gy and Sv fail whatever
@@ -17817,7 +17818,7 @@ void test_random_result_simplification()
     ++eval_total_tests;
     const QString expected = savedLines.join(QLatin1Char('\n'));
     DisplayErrorOnMismatch(__FILE__, __LINE__, "show a saved random simplification as saved",
-                           display.toPlainText().trimmed().toStdString(), qPrintable(expected),
+                           display.toPlainText().trimmed().toStdString(), qUtf8Printable(expected),
                            eval_failed_tests, eval_new_failed_tests);
 }
 
@@ -18543,8 +18544,7 @@ void test_on_demand_unit_lookup_matches_complete_tables()
 
 int main(int argc, char* argv[])
 {
-    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    TestPlatform::useOffscreenByDefault();
     QApplication app(argc, argv);
 
     Settings* settings = Settings::instance();
