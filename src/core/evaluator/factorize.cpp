@@ -423,8 +423,6 @@ Quantity factorize(const FactorizeReader::Context& context, const QVector<Span>&
             }
         }
         const Domain domain = request.domain.value_or(nonreal.isEmpty() ? Domain::Real : Domain::Complex);
-        if (domain == Domain::Complex)
-            throw Failure{Text::tr("factorization over C is not available")};
         if (domain == Domain::Real && !nonreal.isEmpty()) {
             throw Failure{Text::tr("over R the coefficients must be real, but they contain %1")
                               .arg(constantName(variables, nonreal.first()))};
@@ -456,9 +454,7 @@ Quantity factorize(const FactorizeReader::Context& context, const QVector<Span>&
         polynomial = MPolys::renamed(polynomial, renumber);
         return rationalResult(context.evaluator, polynomial, names);
     }
-    if (domain == Domain::Complex)
-        throw Failure{Text::tr("factorization over C is not available")};
-    if (!nonreal.isEmpty()) {
+    if (domain == Domain::Real && !nonreal.isEmpty()) {
         throw Failure{Text::tr("over R the coefficients must be real, but they contain %1")
                           .arg(constantName(variables, nonreal.first()))};
     }

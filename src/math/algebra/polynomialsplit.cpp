@@ -107,7 +107,7 @@ int cyclotomicIndex(const IntPoly& g)
     return 0;
 }
 
-std::optional<Split> splitQuadratic(const IntPoly& g, SplitTarget target)
+Split splitQuadratic(const IntPoly& g, SplitTarget target)
 {
     const BigRational a(g[2]);
     const BigRational b(g[1]);
@@ -115,11 +115,36 @@ std::optional<Split> splitQuadratic(const IntPoly& g, SplitTarget target)
     const BigRational discriminant = b * b - a * c * BigRational(4);
     if (discriminant.isNegative() && target == SplitTarget::Real)
         return Split{1, {rationalFactor(g)}};
-    if (discriminant.isNegative())
-        return std::nullopt;
     const Radical base(-b / (a * BigRational(2)));
-    const Radical root = Radicals::realRoot(discriminant, 2).scaled((a * BigRational(2)).inverse());
+    Radical root = Radicals::realRoot(discriminant.abs(), 2).scaled((a * BigRational(2)).inverse());
+    if (discriminant.isNegative())
+        root = root * Radical::imaginaryUnit();
     return Split{a, {linear(base - root), linear(base + root)}};
+}
+
+// The roots of a real quadratic x^2 + c1 x + c0 without real roots:
+// -c1/2 +- i*sqrt(c0 - c1^2/4).
+void appendComplexRoots(const SplitFactor& quadratic, Split* split)
+{
+    const Radical& c0 = quadratic.coefficients[0];
+    const Radical& c1 = quadratic.coefficients[1];
+    const Radical base = c1.scaled(BigRational(-1, 2));
+    const Radical root = Radicals::squareRoot(c0 - c1 * c1.scaled(BigRational(1, 4))) * Radical::imaginaryUnit();
+    split->factors.push_back(linear(base - root));
+    split->factors.push_back(linear(base + root));
+}
+
+// Splits the quadratic factors of a real split into linear ones.
+Split complexified(const Split& real)
+{
+    Split split{real.scale, {}};
+    for (const SplitFactor& factor : real.factors) {
+        if (factor.coefficients.size() == 3)
+            appendComplexRoots(factor, &split);
+        else
+            split.factors.push_back(factor);
+    }
+    return split;
 }
 
 // a x^n + c: the roots are r * exp(i*theta) with |q|^(1/n) = r.
@@ -153,6 +178,47 @@ std::optional<Split> splitBinomial(const IntPoly& g)
     return split;
 }
 
+// a x^n + c over C: the roots are r * (cos(pi k/n) + i sin(pi k/n)).
+std::optional<Split> splitComplexBinomial(const IntPoly& g)
+{
+    const int n = IntPolys::degree(g);
+    for (int i = 1; i < n; ++i) {
+        if (!g[std::size_t(i)].isZero())
+            return std::nullopt;
+    }
+    const BigRational q = BigRational(-g[0]) / BigRational(g.back());
+    const Radical r = Radicals::realRoot(q.abs(), n);
+    Split split{BigRational(g.back()), {}};
+    const int parity = q.isNegative() ? 1 : 0;
+    for (int k = parity; k < 2 * n; k += 2) {
+        // sin(pi k/n) = cos(pi (n - 2k)/(2n)).
+        const auto c = Radicals::cosPi(k, n);
+        const auto s = Radicals::cosPi(n - 2 * k, 2 * n);
+        if (!c || !s)
+            return std::nullopt;
+        split.factors.push_back(linear(r * (*c + *s * Radical::imaginaryUnit())));
+    }
+    return split;
+}
+
+std::optional<Split> splitComplexCyclotomic(const IntPoly& g)
+{
+    const int n = cyclotomicIndex(g);
+    if (n == 0)
+        return std::nullopt;
+    Split split{1, {}};
+    for (int k = 1; k < n; ++k) {
+        if (std::gcd(k, n) != 1)
+            continue;
+        const auto c = Radicals::cosPi(2 * k, n);
+        const auto s = Radicals::cosPi(n - 4 * k, 2 * n);
+        if (!c || !s)
+            return std::nullopt;
+        split.factors.push_back(linear(*c + *s * Radical::imaginaryUnit()));
+    }
+    return split;
+}
+
 std::optional<Split> splitCyclotomic(const IntPoly& g)
 {
     const int n = cyclotomicIndex(g);
@@ -172,7 +238,7 @@ std::optional<Split> splitCyclotomic(const IntPoly& g)
 }
 
 // a x^4 + b x^2 + c.
-std::optional<Split> splitEvenQuartic(const IntPoly& g)
+std::optional<Split> splitEvenQuartic(const IntPoly& g, SplitTarget target)
 {
     if (IntPolys::degree(g) != 4 || !g[1].isZero() || !g[3].isZero())
         return std::nullopt;
@@ -181,6 +247,17 @@ std::optional<Split> splitEvenQuartic(const IntPoly& g)
     const BigRational q = BigRational(g[0]) / lead;
     const BigRational discriminant = p * p - q * BigRational(4);
     Split split{lead, {}};
+    if (discriminant.isNegative() && target == SplitTarget::Complex) {
+        // x^2 = u with |u| = s = sqrt(q) and Re u = -p/2, so the roots are
+        // +-sqrt((s - p/2)/2) +- i*sqrt((s + p/2)/2).
+        const Radical s = Radicals::realRoot(q, 2);
+        const Radical re = Radicals::squareRoot((s - Radical(p / BigRational(2))).scaled(BigRational(1, 2)));
+        const Radical im = Radicals::squareRoot((s + Radical(p / BigRational(2))).scaled(BigRational(1, 2)))
+            * Radical::imaginaryUnit();
+        for (const Radical& root : {-re - im, -re + im, re - im, re + im})
+            split.factors.push_back(linear(root));
+        return split;
+    }
     if (discriminant.isNegative()) {
         // x^4 + p x^2 + q = (x^2 + s)^2 - (2s - p) x^2 with s = sqrt(q).
         const Radical s = Radicals::realRoot(q, 2);
@@ -248,17 +325,22 @@ Split PolynomialSplit::splitIrreducible(const IntPoly& g, SplitTarget target, co
         throw std::invalid_argument("constant polynomial");
     if (n == 1)
         return Split{1, {rationalFactor(g)}};
-    if (n == 2) {
-        if (const auto split = splitQuadratic(g, target))
-            return *split;
-    }
+    if (n == 2)
+        return splitQuadratic(g, target);
     if (target == SplitTarget::Real) {
         if (const auto split = splitBinomial(g))
             return *split;
         if (const auto split = splitCyclotomic(g))
             return *split;
-        if (const auto split = splitEvenQuartic(g))
+        if (const auto split = splitEvenQuartic(g, target))
             return *split;
+    } else {
+        if (const auto split = splitComplexBinomial(g))
+            return *split;
+        if (const auto split = splitComplexCyclotomic(g))
+            return *split;
+        if (const auto split = splitEvenQuartic(g, target))
+            return complexified(*split);
     }
     return splitGeneral(g, target, rootText, control);
 }

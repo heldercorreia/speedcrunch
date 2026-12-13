@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "math/algebra/gaussianpoly.h"
 #include "math/algebra/polynomialsplit.h"
 #include "math/algebra/radicalexpression.h"
 #include "math/algebra/rootisolation.h"
@@ -16,6 +17,7 @@
 using namespace Algebra;
 
 Q_DECLARE_METATYPE(Algebra::IntPoly)
+Q_DECLARE_METATYPE(Algebra::GaussianPoly)
 
 namespace {
 
@@ -65,6 +67,14 @@ Complex evaluate(const SplitFactor& f, Complex x)
     return result;
 }
 
+Complex evaluate(const GaussianPoly& f, Complex x)
+{
+    Complex result = 0;
+    for (auto it = f.rbegin(); it != f.rend(); ++it)
+        result = result * x + Complex(static_cast<long double>(it->re.toDouble()), static_cast<long double>(it->im.toDouble()));
+    return result;
+}
+
 std::string rootText(const IntPoly& f, int index)
 {
     std::string text = "rootof(";
@@ -96,6 +106,14 @@ void checkSplit(const IntPoly& g, SplitTarget target, const Split& split, const 
         QVERIFY2(std::abs(product - expected) <= 1e-9L * (1 + std::abs(expected)),
                  qPrintable(name + QStringLiteral(" at x = %1%2i").arg(double(x.real())).arg(double(x.imag()))));
     }
+}
+
+GaussianPoly gaussian(std::initializer_list<std::pair<long long, long long>> coefficients)
+{
+    GaussianPoly result;
+    for (const auto& [re, im] : coefficients)
+        result.emplace_back(BigRational(re), BigRational(im));
+    return result;
 }
 
 QStringList texts(const Split& split)
@@ -131,6 +149,9 @@ private slots:
     void splitProductsMatch_data();
     void splitProductsMatch();
     void splitRandomIrreducible();
+    void gaussianFactorization_data();
+    void gaussianFactorization();
+    void gaussianConstructed();
     void splitStopsAtDeadline();
 };
 
@@ -320,9 +341,14 @@ void TestAlgebraRoots::splitKnownForms_data()
     QTest::addColumn<QStringList>("expected");
     QTest::newRow("x^2-2") << poly({-2, 0, 1}) << false << QStringList{"-sqrt(2),1", "sqrt(2),1"};
     QTest::newRow("x^2+1 over R") << poly({1, 0, 1}) << false << QStringList{"1,0,1"};
+    QTest::newRow("x^2+1 over C") << poly({1, 0, 1}) << true << QStringList{"-i,1", "i,1"};
     QTest::newRow("x^2-6x+7") << poly({7, -6, 1}) << false << QStringList{"-3+sqrt(2),1", "-3-sqrt(2),1"};
     QTest::newRow("x^3-2") << poly({-2, 0, 0, 1}) << false << QStringList{"-cbrt(2),1", "cbrt(4),cbrt(2),1"};
     QTest::newRow("x^4+1") << poly({1, 0, 0, 0, 1}) << false << QStringList{"1,-sqrt(2),1", "1,sqrt(2),1"};
+    QTest::newRow("x^4+1 over C") << poly({1, 0, 0, 0, 1}) << true
+                                  << QStringList{"-sqrt(2)/2+sqrt(2)*i/2,1", "-sqrt(2)/2-sqrt(2)*i/2,1",
+                                                 "sqrt(2)/2+sqrt(2)*i/2,1", "sqrt(2)/2-sqrt(2)*i/2,1"};
+    QTest::newRow("x^2+4 over C") << poly({4, 0, 1}) << true << QStringList{"-2*i,1", "2*i,1"};
     QTest::newRow("Phi_5") << cyclotomic(5) << false
                            << QStringList{"1,1/2+sqrt(5)/2,1", "1,1/2-sqrt(5)/2,1"};
 }
@@ -362,7 +388,7 @@ void TestAlgebraRoots::splitProductsMatch_data()
 void TestAlgebraRoots::splitProductsMatch()
 {
     QFETCH(IntPoly, g);
-    for (const SplitTarget target : {SplitTarget::Real}) {
+    for (const SplitTarget target : {SplitTarget::Real, SplitTarget::Complex}) {
         WorkControl control;
         const Split split = PolynomialSplit::splitIrreducible(g, target, [&](int k) { return rootText(g, k); }, control);
         checkSplit(g, target, split, QString::fromLatin1(QTest::currentDataTag()));
@@ -386,7 +412,7 @@ void TestAlgebraRoots::splitRandomIrreducible()
             for (const IntPoly& g : IntPolys::factorSquareFree(f, control, &complete)) {
                 if (IntPolys::degree(g) < 1)
                     continue;
-                for (const SplitTarget target : {SplitTarget::Real}) {
+                for (const SplitTarget target : {SplitTarget::Real, SplitTarget::Complex}) {
                     const Split split
                         = PolynomialSplit::splitIrreducible(g, target, [&](int k) { return rootText(g, k); }, control);
                     checkSplit(g, target, split, QStringLiteral("seed %1 round %2").arg(seed).arg(round));
@@ -395,6 +421,86 @@ void TestAlgebraRoots::splitRandomIrreducible()
             }
         }
         QVERIFY(checked > 40);
+    }
+}
+
+void TestAlgebraRoots::gaussianFactorization_data()
+{
+    QTest::addColumn<GaussianPoly>("f");
+    QTest::addColumn<QList<int>>("degrees");
+    // (x - 2 - i)(x + 2 + i) = x^2 - (3 + 4i).
+    QTest::newRow("x^2-(3+4i)") << gaussian({{-3, -4}, {0, 0}, {1, 0}}) << QList<int>{1, 1};
+    QTest::newRow("x^2+2ix-2") << gaussian({{-2, 0}, {0, 2}, {1, 0}}) << QList<int>{1, 1};
+    QTest::newRow("x^2+1") << gaussian({{1, 0}, {0, 0}, {1, 0}}) << QList<int>{1, 1};
+    QTest::newRow("x^2-i") << gaussian({{0, -1}, {0, 0}, {1, 0}}) << QList<int>{2};
+    QTest::newRow("x^2-2") << gaussian({{-2, 0}, {0, 0}, {1, 0}}) << QList<int>{2};
+    QTest::newRow("x^4+1") << gaussian({{1, 0}, {0, 0}, {0, 0}, {0, 0}, {1, 0}}) << QList<int>{2, 2};
+    QTest::newRow("x^3-i") << gaussian({{0, -1}, {0, 0}, {0, 0}, {1, 0}}) << QList<int>{1, 2};
+}
+
+void TestAlgebraRoots::gaussianFactorization()
+{
+    QFETCH(GaussianPoly, f);
+    QFETCH(QList<int>, degrees);
+    WorkControl control;
+    bool complete = false;
+    const std::vector<GaussianPoly> factors = GaussianPolys::factorSquareFree(f, control, &complete);
+    QVERIFY(complete);
+    QList<int> found;
+    GaussianPoly product{GaussianRational(BigRational(1))};
+    for (const GaussianPoly& factor : factors) {
+        found.append(GaussianPolys::degree(factor));
+        product = GaussianPolys::multiply(product, factor);
+    }
+    std::sort(found.begin(), found.end());
+    QCOMPARE(found, degrees);
+    QVERIFY(product == GaussianPolys::monic(f));
+    // Each factor then splits into linear factors over C.
+    for (const GaussianPoly& factor : factors) {
+        const Split split = GaussianPolys::splitIrreducible(factor, rootText, control);
+        QCOMPARE(int(split.factors.size()), GaussianPolys::degree(factor));
+        for (const Complex x : {Complex(0.3L, 0.7L), Complex(-1.2L, 0.5L)}) {
+            Complex value = static_cast<long double>(split.scale.toDouble());
+            for (const SplitFactor& linear : split.factors)
+                value *= evaluate(linear, x);
+            QVERIFY(std::abs(value - evaluate(factor, x)) < 1e-12L * (1 + std::abs(value)));
+        }
+    }
+}
+
+void TestAlgebraRoots::gaussianConstructed()
+{
+    for (const std::uint64_t seed : Seeds) {
+        std::mt19937_64 random(seed);
+        std::uniform_int_distribution<int> small(-5, 5);
+        for (int round = 0; round < 20; ++round) {
+            // A product of distinct monic linear and quadratic factors.
+            GaussianPoly f{GaussianRational(BigRational(1))};
+            int linear = 0;
+            for (int k = 0; k < 2 + round % 3; ++k) {
+                if (k % 2 == 0) {
+                    f = GaussianPolys::multiply(f, gaussian({{small(random), small(random)}, {1, 0}}));
+                    ++linear;
+                } else {
+                    f = GaussianPolys::multiply(f, gaussian({{small(random), small(random)}, {0, 0}, {1, 0}}));
+                }
+            }
+            WorkControl control;
+            const QString name = QStringLiteral("seed %1 round %2").arg(seed).arg(round);
+            int degree = 0;
+            for (const auto& [part, multiplicity] : GaussianPolys::squareFree(f, control)) {
+                bool complete = false;
+                GaussianPoly product{GaussianRational(BigRational(1))};
+                for (const GaussianPoly& factor : GaussianPolys::factorSquareFree(part, control, &complete)) {
+                    product = GaussianPolys::multiply(product, factor);
+                    degree += multiplicity * GaussianPolys::degree(factor);
+                }
+                QVERIFY2(complete, qPrintable(name));
+                QVERIFY2(product == part, qPrintable(name));
+            }
+            QCOMPARE(degree, GaussianPolys::degree(f));
+            Q_UNUSED(linear)
+        }
     }
 }
 

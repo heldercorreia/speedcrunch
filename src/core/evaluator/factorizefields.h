@@ -15,8 +15,8 @@
 // Factorization over R and C. The polynomial is first factored over Q,
 // with π and e as independent variables; each factor is then split with
 // exact roots: radicals where they exist, rootof() otherwise. Factors whose
-// coefficients have radicals or rootof() are split when they have degree 1
-// or 2.
+// coefficients have radicals, i or rootof() are split when they have degree
+// 1 or 2, or, over C, when only i occurs.
 namespace FactorizeFields {
 
 enum class Field { Real, Complex };

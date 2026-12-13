@@ -31,6 +31,7 @@ set(speedcrunch_MATH_SOURCES
     math/algebra/bigint.cpp
     math/algebra/bigrational.cpp
     math/algebra/factoredform.cpp
+    math/algebra/gaussianpoly.cpp
     math/algebra/integerfactorization.cpp
     math/algebra/intpoly.cpp
     math/algebra/montgomery.cpp

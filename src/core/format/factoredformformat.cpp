@@ -4,8 +4,10 @@
 #include "core/format/factoredformformat.h"
 
 #include "base/mathdsl.h"
+#include "base/regexpatterns.h"
 #include "base/unicodechars.h"
 #include "core/evaluator/evaluator.h"
+#include "core/settings/settings.h"
 #include "math/algebra/factoredform.h"
 
 #include <QCoreApplication>
@@ -38,7 +40,12 @@ QString joined(const QStringList& bases)
 
 QString FactoredFormFormat::text(const FactoredForm& form, const Evaluator* evaluator)
 {
-    return Evaluator::formatInterpretedExpressionForDisplay(form.expression(), evaluator);
+    QString expression = form.expression();
+    // The imaginary unit follows the setting, as in numeric results.
+    const QChar unit = QLatin1Char(Settings::instance()->imaginaryUnit);
+    if (unit != QLatin1Char('i'))
+        expression.replace(RegExpPatterns::imaginaryUnitName(), QString(unit));
+    return Evaluator::formatInterpretedExpressionForDisplay(expression, evaluator);
 }
 
 QString FactoredFormFormat::note(const FactoredForm& form)

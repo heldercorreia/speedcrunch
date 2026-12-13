@@ -2712,8 +2712,8 @@ void FunctionRepo::setFunctionNames()
            "come first in increasing order, then the others by real part and imaginary part."));
     find(QStringLiteral("factorize"))->setDescription(
         tr("Splits a nonzero integer into prime powers, such as 2^3*3^2*5 for 360, or a "
-           "polynomial into irreducible factors over the real numbers (R, the default) or the "
-           "rational numbers (Q). You can also use factor()."));
+           "polynomial into irreducible factors over the real numbers (R, the default), the "
+           "rational numbers (Q) or the complex numbers (C). You can also use factor()."));
     FUNCTION_NAME(expform, tr("Convert to Exponential Complex Form"));
     FUNCTION_NAME(floor, tr("Round Down (Floor)"));
     FUNCTION_NAME(flatten, tr("Flatten Matrix"));

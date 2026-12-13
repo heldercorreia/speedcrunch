@@ -1373,6 +1373,25 @@ static bool isImaginaryUnitTokenForDisplay(const Token& token)
     return text.size() == 1 && text.at(0) == configuredImaginaryUnit;
 }
 
+// True when the number at an index starts a term, as 3 in "(3+4i)" or
+// "-3+4i", but not as 2 in "x-2-i".
+static bool numberStartsTermForDisplay(const Tokens& tokens, int numberIndex)
+{
+    if (numberIndex < 0 || numberIndex >= tokens.size() || !tokens.at(numberIndex).isNumber())
+        return false;
+    const auto startsGroup = [&](int index) {
+        if (index < 0)
+            return true;
+        const Token::Operator op = tokens.at(index).asOperator();
+        return op == Token::AssociationStart || op == Token::ListSeparator || op == Token::Assignment;
+    };
+    if (startsGroup(numberIndex - 1))
+        return true;
+    // A sign before the number: "-3+4i".
+    const Token::Operator sign = tokens.at(numberIndex - 1).asOperator();
+    return (sign == Token::Addition || sign == Token::Subtraction) && startsGroup(numberIndex - 2);
+}
+
 static bool startsWithImaginaryLiteralForDisplay(const Tokens& tokens, int startIndex)
 {
     if (startIndex < 0 || startIndex >= tokens.size())
@@ -4930,6 +4949,7 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
         }
 
         if ((op == Token::Addition || op == Token::Subtraction)
+            && numberStartsTermForDisplay(tokens, i - 1)
             && startsWithImaginaryLiteralForDisplay(tokens, i + 1)) {
             // Keep "a+bj"/"a-bj" compact in complex-mode interpreted output.
             formatted += operatorText;

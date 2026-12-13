@@ -339,6 +339,14 @@ inline const QRegularExpression& prodWord()
     return pattern;
 }
 
+// Matches the name i on its own.
+// Example input/output: "x-2*i" -> match; "pi", "i(2)" -> no match.
+inline const QRegularExpression& imaginaryUnitName()
+{
+    static const QRegularExpression pattern(QStringLiteral(R"((?<![\p{L}\p{N}_$])i(?![\p{L}\p{N}_$(]))"));
+    return pattern;
+}
+
 // Matches the standalone word "sqrt", case-insensitive.
 // Example input/output: "sqrt(x)" -> match; "asqrtb" -> no match.
 inline const QRegularExpression& sqrtWord()

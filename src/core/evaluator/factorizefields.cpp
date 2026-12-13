@@ -5,6 +5,7 @@
 
 #include "core/evaluator/rootof.h"
 #include "core/format/polynomialtext.h"
+#include "math/algebra/gaussianpoly.h"
 #include "math/algebra/mpoly.h"
 #include "math/algebra/polynomialsplit.h"
 
@@ -20,6 +21,7 @@ using Algebra::RadicalPoly;
 using FactorizeReader::Kind;
 namespace MPolys = Algebra::MPolys;
 namespace IntPolys = Algebra::IntPolys;
+namespace GaussianPolys = Algebra::GaussianPolys;
 
 namespace {
 
@@ -182,6 +184,15 @@ private:
                 return true;
         }
         return false;
+    }
+
+    bool onlyImaginary(const MPoly& f) const
+    {
+        for (int v : m_setup.variables.numbers(f)) {
+            if (m_setup.variables.kinds.at(v) != Kind::ImaginaryUnit)
+                return false;
+        }
+        return true;
     }
 
     QString name(int v) const { return m_setup.variables.names.value(v); }
@@ -545,6 +556,8 @@ private:
     Pieces splitAlgebraic(const MPoly& f)
     {
         const QVector<int> vars = symbols(f);
+        if (m_setup.field == Field::Complex && onlyImaginary(f) && vars.size() == 1)
+            return splitGaussian(f, vars.first());
         std::vector<bool> mask(std::size_t(f.variableCount()), false);
         for (int v : vars)
             mask[std::size_t(v)] = true;
@@ -619,6 +632,56 @@ private:
         }
         const RadicalPoly half = scaled(RadicalPoly{{{}, Radical(1)}}, root->scaled(BigRational(1, 2)));
         return Pieces{lead, {{sum(base, scaled(half, Radical(-1))), 1, true}, {sum(base, half), 1, true}}};
+    }
+
+    // Over C with coefficients in Q(i): factors over Q(i), then splits.
+    Pieces splitGaussian(const MPoly& f, int v)
+    {
+        const int unit = m_setup.variables.occurring(f, Kind::ImaginaryUnit).value(0, -1);
+        Algebra::GaussianPoly g;
+        for (const MPoly& coefficient : MPolys::coefficients(f, v)) {
+            Algebra::GaussianRational value;
+            for (const auto& [monomial, c] : coefficient.terms()) {
+                if (unit >= 0 && MPolys::exponent(monomial, unit))
+                    value.im += c;
+                else
+                    value.re += c;
+            }
+            g.push_back(value);
+        }
+        const Algebra::GaussianRational lead = g.back();
+        Pieces pieces{Radical(lead.re) + Radical(lead.im) * Radical::imaginaryUnit(), {}};
+        const auto rootText = [&](const IntPoly& h, int index) { return RootOf::text(h, name(v), index).toStdString(); };
+        for (const auto& [part, multiplicity] : GaussianPolys::squareFree(GaussianPolys::monic(g), m_control)) {
+            bool complete = true;
+            const std::vector<Algebra::GaussianPoly> factors = GaussianPolys::factorSquareFree(part, m_control, &complete);
+            for (std::size_t k = 0; k < factors.size(); ++k) {
+                if (!complete && k + 1 == factors.size()) {
+                    RadicalPoly unsplit;
+                    for (std::size_t e = 0; e < factors[k].size(); ++e) {
+                        addTerm(unsplit, MPolys::trimmed(MPolys::withExponent({}, v, int(e))),
+                                Radical(factors[k][e].re) + Radical(factors[k][e].im) * Radical::imaginaryUnit());
+                    }
+                    pieces.pieces.push_back({unsplit, multiplicity, false});
+                    continue;
+                }
+                try {
+                    const Algebra::Split split = GaussianPolys::splitIrreducible(factors[k], rootText, m_control);
+                    for (const Algebra::SplitFactor& factor : split.factors)
+                        pieces.pieces.push_back({fromSplit(factor, v), multiplicity, true});
+                } catch (const Algebra::WorkStopped& stopped) {
+                    if (stopped.reason == Algebra::StopReason::Cancelled)
+                        throw;
+                    RadicalPoly unsplit;
+                    for (std::size_t e = 0; e < factors[k].size(); ++e) {
+                        addTerm(unsplit, MPolys::trimmed(MPolys::withExponent({}, v, int(e))),
+                                Radical(factors[k][e].re) + Radical(factors[k][e].im) * Radical::imaginaryUnit());
+                    }
+                    pieces.pieces.push_back({unsplit, multiplicity, false});
+                }
+            }
+        }
+        return pieces;
     }
 
     // b = r a for a rational r.
