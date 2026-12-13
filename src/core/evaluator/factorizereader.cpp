@@ -737,7 +737,7 @@ private:
         Algebra::WorkControl control = Algebra::WorkControl().withTimeLimit(std::chrono::seconds(10));
         const int count = RootOf::rootCount(f, control);
         if (index->numerator().toInt64() > count)
-            throw Failure{Text::tr("the polynomial has %n distinct root(s)", nullptr, count)};
+            throw Failure{Text::tr("index out of range (expected 1–%n)", nullptr, count)};
         const int k = int(index->numerator().toInt64());
         return named(RootOf::text(f, variables.names.at(symbols.first()), k), RootOf::approximate(f, k, control));
     }

@@ -230,11 +230,11 @@ Roots of polynomials
 
     .. versionadded:: 1.3
 
-    The root with the given index of a polynomial in one variable with
-    rational coefficients. Each distinct root has one index, from 1: the
-    real roots come first in increasing order, then the other roots by real
-    part and then by imaginary part. A conjugate pair shares its real part,
-    so the root with the negative imaginary part comes first::
+    Returns the distinct root at the given 1-based index of a polynomial in
+    one variable with rational coefficients. Real roots are ordered
+    increasingly, followed by non-real complex roots ordered by real part,
+    then by imaginary part. A conjugate pair shares its real part, so the
+    root with the negative imaginary part comes first::
 
         rootof(x^2-2; 1)     ≈ −1.4142135623730950488
         rootof(x^2-2; 2)     ≈ 1.4142135623730950488

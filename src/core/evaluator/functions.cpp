@@ -2708,8 +2708,9 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(factorize, tr("Factorization"));
     FUNCTION_NAME(rootof, tr("Root of a Polynomial"));
     find(QStringLiteral("rootof"))->setDescription(
-        tr("The root with the given index of a polynomial with rational coefficients. Real roots "
-           "come first in increasing order, then the others by real part and imaginary part."));
+        tr("Returns the distinct root at the given 1-based index of a polynomial with rational "
+           "coefficients. Real roots are ordered increasingly, followed by non-real complex roots "
+           "ordered by real part, then by imaginary part."));
     find(QStringLiteral("factorize"))->setDescription(
         tr("Splits a nonzero integer into prime powers, such as 2^3*3^2*5 for 360, or a "
            "polynomial into irreducible factors over the real numbers (R, the default), the "

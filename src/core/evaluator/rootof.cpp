@@ -156,7 +156,7 @@ Quantity Factorize::evaluateRootOf(const Evaluator& evaluator, const QVector<Opc
         const int count = RootOf::rootCount(f, control);
         if (index.numerator().toInt64() > count) {
             throw FactorizeReader::Failure{
-                Text::tr("the polynomial has %n distinct root(s)", nullptr, count)};
+                Text::tr("index out of range (expected 1–%n)", nullptr, count)};
         }
         Quantity result(RootOf::value(f, int(index.numerator().toInt64()), control));
         // The value is rounded; the root itself is exact.

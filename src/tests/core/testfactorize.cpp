@@ -801,7 +801,7 @@ void TestFactorize::rootOfErrors_data()
     QTest::addColumn<QString>("expression");
     QTest::addColumn<QString>("error");
     QTest::newRow("two variables") << "rootof(x^2+y; 1)" << "one variable";
-    QTest::newRow("index too large") << "rootof(x^2-2; 3)" << "2 distinct root";
+    QTest::newRow("index too large") << "rootof(x^2-2; 3)" << "index out of range (expected 1–2)";
     QTest::newRow("index zero") << "rootof(x^2-2; 0)" << "whole number";
     QTest::newRow("irrational coefficient") << "rootof(x^2-pi; 1)" << "rational";
     QTest::newRow("constant") << "rootof(5; 1)" << "one variable";
