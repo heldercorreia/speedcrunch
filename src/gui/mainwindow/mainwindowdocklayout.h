@@ -22,7 +22,6 @@ class ExpressionPreviewDock;
 class FunctionsWidget;
 class HistoryWidget;
 class MainWindow;
-class PlotsWidget;
 class QDockWidget;
 class QEvent;
 class QObject;
@@ -66,7 +65,6 @@ public:
     struct {
         BookDock* book;
         ExpressionPreviewDock* expressionPreview = nullptr;
-        GenericDock<PlotsWidget>* plots;
         GenericDock<ConstantsWidget>* constants;
         GenericDock<FunctionsWidget>* functions;
         GenericDock<UnitsWidget>* units;
@@ -78,9 +76,6 @@ public:
     } docks{};
     QList<QDockWidget*> allDocks;
     QJsonObject savedColumnOrders;
-    // The rows and view of the plots of this window. They stay here while the
-    // dock is closed, and are saved with the window.
-    QJsonObject plotsState;
     bool hasRestoredLayout = false;
     QTimer* restoreTimer = nullptr;
     QDeadlineTimer restoreDeadline;

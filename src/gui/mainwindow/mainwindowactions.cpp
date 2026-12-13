@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QLineEdit>
 #include <QMenu>
 #include <QSignalBlocker>
 #include <QUrl>
@@ -52,6 +53,7 @@ void MainWindowControls::createActions()
     actions.sessionImport = createKeyBindingAction(QStringLiteral("sessionImport"));
     actions.sessionImportUserDefinitions = createKeyBindingAction(QStringLiteral("sessionImportUserDefinitions"));
     actions.sessionNewTab = createKeyBindingAction(QStringLiteral("sessionNewTab"));
+    actions.sessionNewPlot = createKeyBindingAction(QStringLiteral("sessionNewPlot"));
     actions.sessionNewPrivate = createKeyBindingAction(QStringLiteral("sessionNewPrivate"));
     actions.sessionConvertPrivacy = createKeyBindingAction(QStringLiteral("sessionConvertPrivacy"));
     actions.sessionNewWindow = createKeyBindingAction(QStringLiteral("sessionNewWindow"));
@@ -91,7 +93,6 @@ void MainWindowControls::createActions()
     actions.viewKeypadZoom200 = createKeyBindingAction(QStringLiteral("viewKeypadZoom200"));
     actions.viewFormulaBook = createKeyBindingAction(QStringLiteral("viewFormulaBook"));
     actions.viewExpressionPreview = createKeyBindingAction(QStringLiteral("viewExpressionPreview"));
-    actions.viewPlots = createKeyBindingAction(QStringLiteral("viewPlots"));
     actions.viewStatusBar = createKeyBindingAction(QStringLiteral("viewStatusBar"));
     actions.viewMenuBar = createKeyBindingAction(QStringLiteral("viewMenuBar"));
     actions.viewVariables = createKeyBindingAction(QStringLiteral("viewVariables"));
@@ -416,7 +417,6 @@ void MainWindowControls::createActions()
     actions.viewKeypadZoom200->setData(200);
     actions.viewFormulaBook->setCheckable(true);
     actions.viewExpressionPreview->setCheckable(true);
-    actions.viewPlots->setCheckable(true);
     actions.viewStatusBar->setCheckable(true);
     actions.viewMenuBar->setCheckable(true);
     actions.viewVariables->setCheckable(true);
@@ -582,6 +582,7 @@ void MainWindow::setActionsText()
     m_controls->actions.sessionImport->setText(MainWindow::tr("&Import..."));
     m_controls->actions.sessionImportUserDefinitions->setText(MainWindow::tr("User &Definitions..."));
     m_controls->actions.sessionNewTab->setText(MainWindow::tr("New &Tab"));
+    m_controls->actions.sessionNewPlot->setText(MainWindow::tr("New Plot Tab"));
     m_controls->actions.sessionNewPrivate->setText(MainWindow::tr("New &Private Tab"));
     m_controls->actions.sessionConvertPrivacy->setText(m_workspace->activeSession && m_workspace->activeSession->isPrivate()
         ? MainWindow::tr("Keep") : MainWindow::tr("Make Private..."));
@@ -623,7 +624,6 @@ void MainWindow::setActionsText()
     m_controls->actions.viewKeypadZoom200->setText(QStringLiteral("200%"));
     m_controls->actions.viewFormulaBook->setText(MainWindow::tr("Formula &Book"));
     m_controls->actions.viewExpressionPreview->setText(MainWindow::tr("&Expression Preview"));
-    m_controls->actions.viewPlots->setText(MainWindow::tr("Plots"));
     m_controls->actions.viewStatusBar->setText(MainWindow::tr("&Status Bar"));
     m_controls->actions.viewMenuBar->setText(MainWindow::tr("Main &Menu"));
     m_controls->actions.viewVariables->setText(MainWindow::tr("User &Variables"));
@@ -918,6 +918,7 @@ void MainWindow::connectMenuActions()
             (activeMainWindowForMenuAction(this)->*operation)();
         });
     };
+    connectWindowAction(m_controls->actions.sessionNewPlot, &MainWindow::newPlotTab);
     connectWindowAction(m_controls->actions.sessionOpen, &MainWindow::showOpenSessionDialog);
     connectWindowAction(m_controls->actions.sessionRename, &MainWindow::showRenameSessionDialog);
     connectWindowAction(m_controls->actions.sessionClone, &MainWindow::showDuplicateSessionDialog);
@@ -927,7 +928,7 @@ void MainWindow::connectMenuActions()
         MainWindow* target = activeMainWindowForMenuAction(this);
         QTimer::singleShot(0, target, &MainWindow::restoreClosedSessionTab);
     });
-    connect(m_controls->actions.sessionOpenSessionsFolder, SIGNAL(triggered()), SLOT(openSessionsFolder()));
+    connectWindowAction(m_controls->actions.sessionOpenSessionsFolder, &MainWindow::openSessionsFolder);
     connect(m_controls->actions.sessionQuit, &QAction::triggered, qApp, &QCoreApplication::quit);
 
     connectWindowAction(m_controls->actions.editClearExpression, &MainWindow::clearEditorAndBitfield);
@@ -936,18 +937,20 @@ void MainWindow::connectMenuActions()
     connectWindowAction(m_controls->actions.editCopy, &MainWindow::copy);
     connectWindowAction(m_controls->actions.editSelectExpression, &MainWindow::selectEditorExpression);
     connectWindowAction(m_controls->actions.editWrapSelection, &MainWindow::wrapSelection);
-    const auto connectEditorAction = [this](QAction* action, void (QPlainTextEdit::*operation)()) {
-        connect(action, &QAction::triggered, this, [this, operation]() {
+    const auto connectEditorAction = [this](QAction* action, void (QPlainTextEdit::*operation)(), void (QLineEdit::*lineOp)()) {
+        connect(action, &QAction::triggered, this, [this, operation, lineOp]() {
             MainWindow* target = activeMainWindowForMenuAction(this);
-            if (target->m_workspace->activeEditor != nullptr)
+            if (auto* input = target->m_workspace->plotInput())
+                (input->*lineOp)();
+            else if (target->m_workspace->activeEditor != nullptr)
                 (target->m_workspace->activeEditor->*operation)();
             target->syncEditMenuActionState();
         });
     };
-    connectEditorAction(m_controls->actions.editUndo, &QPlainTextEdit::undo);
-    connectEditorAction(m_controls->actions.editRedo, &QPlainTextEdit::redo);
-    connectEditorAction(m_controls->actions.editCut, &QPlainTextEdit::cut);
-    connectEditorAction(m_controls->actions.editPaste, &QPlainTextEdit::paste);
+    connectEditorAction(m_controls->actions.editUndo, &QPlainTextEdit::undo, &QLineEdit::undo);
+    connectEditorAction(m_controls->actions.editRedo, &QPlainTextEdit::redo, &QLineEdit::redo);
+    connectEditorAction(m_controls->actions.editCut, &QPlainTextEdit::cut, &QLineEdit::cut);
+    connectEditorAction(m_controls->actions.editPaste, &QPlainTextEdit::paste, &QLineEdit::paste);
     connectWindowAction(m_controls->actions.viewSplitLeft, &MainWindow::splitActivePaneLeft);
     connectWindowAction(m_controls->actions.viewSplitRight, &MainWindow::splitActivePaneRight);
     connectWindowAction(m_controls->actions.viewSplitUp, &MainWindow::splitActivePaneUp);
@@ -1038,9 +1041,6 @@ void MainWindow::connectMenuActions()
     connectViewToggleToActiveWindow(
         m_controls->actions.viewExpressionPreview,
         [](MainWindow* window, bool visible) { window->setExpressionPreviewDockVisible(visible); });
-    connectViewToggleToActiveWindow(
-        m_controls->actions.viewPlots,
-        [](MainWindow* window, bool visible) { window->setPlotsDockVisible(visible); });
     connectViewToggleToActiveWindow(
         m_controls->actions.viewVariables,
         [](MainWindow* window, bool visible) { window->setVariablesDockVisible(visible); });

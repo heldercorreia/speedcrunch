@@ -36,8 +36,7 @@ void PlotsWidget::hideEvent(QHideEvent* event)
 void PlotsWidget::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
-    if (m_restartIntersections)
-        resumeSampling();
+    resumeSampling();
 }
 
 void PlotsWidget::cancelIntersections()

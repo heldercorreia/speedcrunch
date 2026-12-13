@@ -588,7 +588,6 @@ void Settings::load()
     userUnitsDockVisible = settings->value(key + QLatin1String("UserUnitsDockVisible"), false).toBool();
     formulaBookDockVisible = settings->value(key + QLatin1String("FormulaBookDockVisible"), false).toBool();
     expressionPreviewDockVisible = settings->value(key + QLatin1String("ExpressionPreviewDockVisible"), false).toBool();
-    plotsDockVisible = settings->value(key + QLatin1String("PlotsDockVisible"), false).toBool();
     constantsDockVisible = settings->value(key + QLatin1String("ConstantsDockVisible"), false).toBool();
     windowAlwaysOnTop = settings->value(key + QLatin1String("WindowAlwaysOnTop"), false).toBool();
     bitfieldVisible = settings->value(key + QLatin1String("BitfieldVisible"), false).toBool();
@@ -609,6 +608,7 @@ void Settings::load()
     windowState = settings->value(key + QLatin1String("State")).toByteArray();
     windowGeometry = settings->value(key + QLatin1String("WindowGeometry")).toByteArray();
     manualWindowGeometry = settings->value(key + QLatin1String("ManualWindowGeometry")).toByteArray();
+    openSessionFilter = settings->value(key + QLatin1String("OpenSessionFilter"), 0).toInt();
     sessionLayoutJson = settings->value(key + QLatin1String("SessionLayoutJson"), QString()).toString();
 
     phaseTiming.next("Decode display settings");
@@ -773,7 +773,6 @@ void Settings::save()
 
     settings->setValue(key + QLatin1String("FormulaBookDockVisible"), formulaBookDockVisible);
     settings->setValue(key + QLatin1String("ExpressionPreviewDockVisible"), expressionPreviewDockVisible);
-    settings->setValue(key + QLatin1String("PlotsDockVisible"), plotsDockVisible);
     settings->setValue(key + QLatin1String("ConstantsDockVisible"), constantsDockVisible);
     settings->setValue(key + QLatin1String("FunctionsDockVisible"), functionsDockVisible);
     settings->setValue(key + QLatin1String("UnitsDockVisible"), unitsDockVisible);
@@ -797,6 +796,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("State"), windowState);
     settings->setValue(key + QLatin1String("WindowGeometry"), windowGeometry);
     settings->setValue(key + QLatin1String("ManualWindowGeometry"), manualWindowGeometry);
+    settings->setValue(key + QLatin1String("OpenSessionFilter"), openSessionFilter);
     settings->setValue(key + QLatin1String("SessionLayoutJson"), sessionLayoutJson);
     settings->setValue(key + QLatin1String("BitfieldVisible"), bitfieldVisible);
     settings->setValue(key + QLatin1String("ConstantsDockDomain"), constantsDockDomain);

@@ -56,14 +56,6 @@ formatted expression for a document or another program.</p>
 </dd>
 </dl>
 </li>
-<li><dl class="simple">
-<dt>Plots</dt><dd><p>Open <span class="menuselection">View ‣ Plots</span> to draw functions of <code class="docutils literal notranslate"><span class="pre">x</span></code>,
-equations and inequalities in <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code>, parametric curves in
-<code class="docutils literal notranslate"><span class="pre">t</span></code>, and polar curves in <code class="docutils literal notranslate"><span class="pre">θ</span></code>. See <a class="reference internal" href="plots.html#plots"><span class="std std-ref">Plots</span></a> for the plot controls
-and limits.</p>
-</dd>
-</dl>
-</li>
 <li><dl>
 <dt>Formula Book</dt><dd><p>The formula book provides access to commonly used formulas and calculations. Simply insert
 a formula into the expression editor by clicking on it.</p>
@@ -223,10 +215,21 @@ menu on the result-display.</p>
 </section>
 <section id="session-tabs-and-panes">
 <h2>Session Tabs and Panes</h2>
-<p>New blank tabs receive an <code class="docutils literal notranslate"><span class="pre">Untitled-XXX</span></code> name that is not already used in any
-open window, including by empty tabs that have not been saved.</p>
+<p>Use <span class="menuselection">Session ‣ New Tab</span> to start a calculation or
+<span class="menuselection">Session ‣ New Plot Tab</span> to draw a <a class="reference internal" href="plots.html#plots"><span class="std std-ref">plot</span></a>.
+SpeedCrunch gives each new calculation a name such as <code class="docutils literal notranslate"><span class="pre">Untitled-1</span></code> and
+each new plot a name such as <code class="docutils literal notranslate"><span class="pre">Plots-1</span></code>. A plot and a calculation can have
+the same name. A graph icon marks plot tabs.</p>
+<p>Click the <strong>+</strong> button on the tab bar to start a calculation.
+Use the <span class="menuselection">Session</span> menu to start a plot or a private calculation.
+Only calculations can be private.</p>
+<p>Choose <span class="menuselection">Session ‣ Open…</span> to search saved sessions by
+name. You can show all sessions, calculations only, or plots only. SpeedCrunch
+remembers this choice. Click a column heading to sort by name, type, or date.
+Opening a session that is already open takes you to its tab, even in another
+window.</p>
 <p>When a pane contains more than one session, SpeedCrunch shows a tab bar above
-the result display. Click a tab to switch sessions, drag tabs horizontally to
+the calculation or plot. Click a tab to switch sessions, drag tabs horizontally to
 reorder them within the pane, or drag a tab away from the tab bar to move it to
 another pane. Dropping a dragged tab outside the current window creates a new
 window for that session; dropping it on a pane in another SpeedCrunch window
@@ -410,15 +413,15 @@ You can dismiss this preview by pressing <kbd class="kbd docutils literal notran
 <section id="import-export">
 <h2>Import/Export</h2>
 <p>SpeedCrunch automatically stores your sessions and lets you restore them with <span class="menuselection">Session ‣ Open</span>.
-Use <span class="menuselection">Session ‣ Open Sessions Folder</span> to open the folder where SpeedCrunch stores these session files
-when you want to back them up or clean them up manually.
+To back up your files, choose <span class="menuselection">Session ‣ Open Sessions Folder</span>
+in a calculation tab or <span class="menuselection">Session ‣ Open Plots Folder</span> in a plot tab.
 You can also export the current session as JSON (<span class="menuselection">Session ‣ Export ‣ JSON</span>) and later import it
 with <span class="menuselection">Session ‣ Import</span>. The data is stored in a SpeedCrunch-specific file format. <a class="footnote-reference brackets" href="#f1" id="id1" role="doc-noteref"><span class="fn-bracket">[</span>1<span class="fn-bracket">]</span></a> While the
 session files are human-readable, they are designed for use by SpeedCrunch. If you want to export your calculations
 to work on them in another program or hand them to a colleague, the other export options are preferable.</p>
 <p>Import validates the selected JSON file as a SpeedCrunch session and opens it as a new tab. If the file is not valid
 SpeedCrunch session JSON, SpeedCrunch shows an error and leaves the current session unchanged.</p>
-<p>You can export the session as HTML (<span class="menuselection">Session ‣ Export ‣ HTML</span>). The resulting file will consist of the contents of the result
+<p>You can export a calculation session as HTML (<span class="menuselection">Session ‣ Export ‣ HTML</span>). The resulting file will consist of the contents of the result
 display and can be viewed in any web browser. This feature can also be used to print a SpeedCrunch session by printing the exported
 HTML document. Since the syntax highlighting and color scheme are maintained in the HTML output, it is recommended to select a color scheme
 with a white background (e.g. <em>Standard</em>) prior to exporting if you intend to print the document.</p>
@@ -896,6 +899,27 @@ to <code class="docutils literal notranslate"><span class="pre">123</span></code
 <code class="docutils literal notranslate"><span class="pre">0,123</span></code> and evaluates to <code class="docutils literal notranslate"><span class="pre">0,123</span></code>. Scientific notation keeps its exponent
 in the interpreted expression, using the selected decimal and grouping marks.</p>
 </section>
+<section id="multiplication-sign">
+<span id="id3"></span><h3>Multiplication Sign</h3>
+<p>Choose the sign that SpeedCrunch shows for multiplication via
+<span class="menuselection">Settings… ‣ Results ‣ Format ‣ Multiplication sign</span>:</p>
+<ul class="simple">
+<li><p><span class="guilabel">Auto</span>, the default, shows <code class="docutils literal notranslate"><span class="pre">×</span></code> between two numbers, as in
+<code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">×</span> <span class="pre">3</span></code> and <code class="docutils literal notranslate"><span class="pre">1.5</span> <span class="pre">×</span> <span class="pre">10³</span></code>, and <code class="docutils literal notranslate"><span class="pre">·</span></code> elsewhere, as in <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">·</span> <span class="pre">x</span></code>.</p></li>
+<li><p><span class="guilabel">·</span> always shows the dot, as in <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">·</span> <span class="pre">3</span></code>.</p></li>
+<li><p><span class="guilabel">×</span> always shows the cross, as in <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">×</span> <span class="pre">x</span></code>.</p></li>
+</ul>
+<p>The setting applies to the interpreted and simplified expressions, results,
+the live preview, and LaTeX and MathML export. When
+<span class="menuselection">Settings… ‣ Editing ‣ Input ‣ Automatic input adjustments</span>
+is on, a <code class="docutils literal notranslate"><span class="pre">*</span></code>, <code class="docutils literal notranslate"><span class="pre">·</span></code> or <code class="docutils literal notranslate"><span class="pre">×</span></code> that you type also becomes the chosen sign.
+Units always keep the dot, as in <code class="docutils literal notranslate"><span class="pre">m·s⁻¹</span></code>. Both signs mean the same, so the
+setting never changes a value. Changing it changes new results and editor
+previews; the history keeps the lines that each calculation was saved with.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</section>
 <section id="history-size-limit">
 <h3>History Size Limit</h3>
 <p>This setting controls how calculation history is stored for the active session.
@@ -1161,7 +1185,7 @@ Invalid expressions can be entered, but still report an error when evaluated.</p
 <p>This option is enabled by default. Changes apply to all open
 editors and are saved between launches. Switching modes leaves existing
 text unchanged.</p>
-<p>The <a class="reference internal" href="plots.html#plots"><span class="std std-ref">Plots dock</span></a> uses this option for typed operators and
+<p>Each <a class="reference internal" href="plots.html#plots"><span class="std std-ref">plot tab</span></a> uses this option for typed operators and
 superscript powers.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
@@ -1431,7 +1455,7 @@ selection colors, with a separate hover color for off bits.</p></li>
 theme for dock content, title bars, and tabs, including list selections and
 search fields.</p></li>
 </ul>
-<p>The Plots chart and controls follow this setting. The choice applies to all
+<p>Plot charts and controls also follow this setting. The choice applies to all
 SpeedCrunch windows and is saved between launches. With <span class="guilabel">Follow System</span>
 selected under <span class="menuselection">System Color Mode</span>, system colors follow changes
 to the system theme while SpeedCrunch is running.</p>
@@ -1749,7 +1773,7 @@ the native Command and other modifier symbols.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.2: </span>Configurable keyboard shortcuts.</p>
 </div>
-<section id="id3">
+<section id="id4">
 <h3>Editing</h3>
 <ul class="simple">
 <li><dl class="simple">
@@ -1930,7 +1954,7 @@ Focus navigation applies to the current window, including its floating docks.</p
 </li>
 </ul>
 </section>
-<section id="id4">
+<section id="id5">
 <h3>Notation</h3>
 <ul>
 <li><dl class="simple">

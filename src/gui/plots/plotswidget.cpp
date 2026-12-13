@@ -8,7 +8,6 @@
 #include "base/mathdsl.h"
 #include "core/settings/settings.h"
 #include "core/session/sessionhistory.h"
-#include "gui/docks/dockliststyle.h"
 #include "gui/editor/editorcompletion.h"
 #include "gui/editor/editorutils.h"
 #include "gui/theme/oklchutils.h"
@@ -51,6 +50,7 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
+#include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStyleOption>
 #include <QStylePainter>
@@ -928,12 +928,11 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     : QWidget(parent)
     , m_canvas(new PlotCanvas(this))
     , m_toolbar(new PlotToolbar(m_canvas))
-    , m_functions(new QGroupBox(tr("Expressions"), this))
+    , m_functions(new QGroupBox(this))
     , m_scroll(new QScrollArea(m_functions))
     , m_rows(new QWidget(m_scroll))
     , m_rowsLayout(new QVBoxLayout(m_rows))
     , m_dropIndicator(new PlotDropIndicator(m_rows))
-    , m_add(new QPushButton(m_functions))
     , m_fitCurves(m_toolbar->button(PlotToolbar::FitCurves))
     , m_reset(m_toolbar->button(PlotToolbar::ResetView))
     , m_equalAxes(m_toolbar->button(PlotToolbar::EqualAxes))
@@ -975,7 +974,6 @@ PlotsWidget::PlotsWidget(QWidget* parent)
         updateExpressionDrag();
     });
     functionsLayout->addWidget(m_scroll, 0, 0);
-    functionsLayout->addWidget(m_add, 1, 0, Qt::AlignLeading);
     auto* messageArea = new QWidget(m_functions);
     auto* messageLayout = new QHBoxLayout(messageArea);
     messageLayout->setContentsMargins(0, 0, 0, 0);
@@ -993,12 +991,9 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_errorMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     // Keep the graph in place as messages appear and clear.
     messageArea->setFixedHeight(m_errorMessage->fontMetrics().lineSpacing());
-    functionsLayout->addWidget(messageArea, 2, 0);
+    functionsLayout->addWidget(messageArea, 1, 0);
 
-    m_add->setText(tr("Add Expression"));
-    m_add->setObjectName(QStringLiteral("plotAddExpression"));
-    // Keep the expression focused during a mouse click and allow Tab to reach the button.
-    m_add->setFocusPolicy(Qt::TabFocus);
+    m_functions->setAccessibleName(tr("Expressions"));
     retranslateToolbar();
     m_equalAxes->setCheckable(true);
     m_equalAxes->setChecked(true);
@@ -1006,13 +1001,6 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_trace->setCheckable(true);
     m_trace->setEnabled(false);
     m_intersectionButton->setCheckable(true);
-    connect(m_add, &QPushButton::clicked, this, [this]() {
-        const QWidget* focus = QApplication::focusWidget();
-        const auto row = std::find_if(m_expressions.cbegin(), m_expressions.cend(),
-                                      [focus](const Row& row) { return row.expression == focus; });
-        const int index = row == m_expressions.cend() ? m_expressions.size() : row - m_expressions.cbegin() + 1;
-        addExpression(true, {}, true, index);
-    });
     connect(m_fitCurves, &QPushButton::clicked, this, &PlotsWidget::startFit);
     connect(qApp, &QApplication::focusChanged, this,
             [this](QWidget*, QWidget* focus) { selectCurve(focus); });
@@ -1030,6 +1018,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
             invalidateFit();
         m_canvas->setEqualAxes(enabled);
     });
+    connect(m_toolbar->button(PlotToolbar::AngleUnit), &QPushButton::clicked, this, &PlotsWidget::showAngleUnitDialog);
     connect(m_axisRange, &QPushButton::clicked, this, &PlotsWidget::showAxesDialog);
     connect(m_trace, &QPushButton::toggled, this, [this](bool enabled) {
         m_canvas->setTracing(enabled);
@@ -1080,12 +1069,12 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     m_samplingTimer.setSingleShot(true);
     connect(&m_samplingTimer, &QTimer::timeout, this, &PlotsWidget::sampleNextBatch);
     addExpression(false);
-    setTabOrder(m_add, m_fitCurves);
     setTabOrder(m_fitCurves, m_reset);
     setTabOrder(m_reset, m_equalAxes);
     setTabOrder(m_equalAxes, m_trace);
     setTabOrder(m_trace, m_intersectionButton);
-    setTabOrder(m_intersectionButton, m_axisRange);
+    setTabOrder(m_intersectionButton, m_toolbar->button(PlotToolbar::AngleUnit));
+    setTabOrder(m_toolbar->button(PlotToolbar::AngleUnit), m_axisRange);
 }
 
 PlotsWidget::~PlotsWidget()
@@ -1094,37 +1083,80 @@ PlotsWidget::~PlotsWidget()
     QObject::disconnect(qApp, &QApplication::focusChanged, this, nullptr);
 }
 
-bool PlotsWidget::preservesFocusOnClick(const QWidget* widget) const
+bool PlotsWidget::samplingDeferred() const
 {
-    return widget == m_add;
+    return !isVisible() && qobject_cast<QStackedWidget*>(parentWidget());
+}
+
+int PlotsWidget::focusedExpression() const
+{
+    for (int i = 0; i < m_expressions.size(); ++i) {
+        if (m_expressions.at(i).expression == m_lastExpression)
+            return i;
+    }
+    return 0;
+}
+
+QLineEdit* PlotsWidget::currentExpression() const
+{
+    return m_expressions.isEmpty() ? nullptr : m_expressions.at(focusedExpression()).expression;
+}
+
+void PlotsWidget::showAngleUnitDialog()
+{
+    if (!m_evaluationState)
+        return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Plot Angle Unit"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* label = new QLabel(tr("Angle unit for all expressions in this plot:"), &dialog);
+    auto* units = new QComboBox(&dialog);
+    label->setBuddy(units);
+    units->addItem(tr("Radian"), int(AngleMode::Radian));
+    units->addItem(tr("Degree"), int(AngleMode::Degree));
+    units->addItem(tr("Gradian"), int(AngleMode::Gradian));
+    units->addItem(tr("Turn"), int(AngleMode::Turn));
+    units->addItem(tr("Revolution"), int(AngleMode::Revolution));
+    units->setCurrentIndex(units->findData(int(m_evaluationState->context.angle)));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(label);
+    layout->addWidget(units);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() == QDialog::Accepted) {
+        const char unit = char(units->currentData().toInt());
+        if (unit != m_evaluationState->context.angle) {
+            setEvaluator(m_sourceEvaluator, unit);
+            emit angleUnitChanged(unit);
+        }
+    }
 }
 
 QJsonArray PlotsWidget::expressions() const
 {
     QJsonArray result;
     for (const Row& row : m_expressions) {
-        if (!row.expression->text().trimmed().isEmpty()) {
-            QJsonObject object{
-                {QStringLiteral("expression"), row.expression->text()},
-                {QStringLiteral("visible"), row.visible->isChecked()}
-            };
-            if (row.color.isValid())
-                object.insert(QStringLiteral("color"), row.color.name(QColor::HexRgb));
-            if (row.fillOpacity != PlotCanvas::defaultFillOpacity)
-                object.insert(QStringLiteral("fillOpacity"), row.fillOpacity);
-            if (row.lineWidth != PlotCanvas::defaultLineWidth)
-                object.insert(QStringLiteral("lineWidth"), row.lineWidth);
-            if (row.directionArrows)
-                object.insert(QStringLiteral("directionArrows"), true);
-            if (row.startPoint)
-                object.insert(QStringLiteral("startPoint"), true);
-            if (row.endPoint)
-                object.insert(QStringLiteral("endPoint"), true);
-            if (m_evaluator ? parseRow(row).polarRegion()
-                            : (row.restoredPolarRegion && row.expression->text() == row.restoredText))
-                object.insert(QStringLiteral("polarRegion"), true);
-            result.append(object);
-        }
+        QJsonObject object{
+            {QStringLiteral("expression"), row.expression->text()},
+            {QStringLiteral("visible"), row.visible->isChecked()}
+        };
+        if (row.color.isValid())
+            object.insert(QStringLiteral("color"), row.color.name(QColor::HexRgb));
+        if (row.fillOpacity != PlotCanvas::defaultFillOpacity)
+            object.insert(QStringLiteral("fillOpacity"), row.fillOpacity);
+        if (row.lineWidth != PlotCanvas::defaultLineWidth)
+            object.insert(QStringLiteral("lineWidth"), row.lineWidth);
+        if (row.directionArrows)
+            object.insert(QStringLiteral("directionArrows"), true);
+        if (row.startPoint)
+            object.insert(QStringLiteral("startPoint"), true);
+        if (row.endPoint)
+            object.insert(QStringLiteral("endPoint"), true);
+        if (m_evaluator ? parseRow(row).polarRegion()
+                        : (row.restoredPolarRegion && row.expression->text() == row.restoredText))
+            object.insert(QStringLiteral("polarRegion"), true);
+        result.append(object);
     }
     return result;
 }
@@ -1145,7 +1177,7 @@ QJsonObject PlotsWidget::viewState() const
     return view;
 }
 
-void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view)
+void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject& view, int focusedExpression)
 {
     // A save of the rows restored so far would lose the others.
     const QScopedValueRollback restoring(m_restoring, true);
@@ -1174,8 +1206,6 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     for (const QJsonValue& value : expressions) {
         const QJsonObject row = value.toObject();
         const QString text = row.value(QStringLiteral("expression")).toString();
-        if (text.trimmed().isEmpty())
-            continue;
         addExpression(false, text, row.value(QStringLiteral("visible")).toBool(true));
         m_expressions.last().restoredText = text;
         m_expressions.last().restoredPolarRegion = row.value(QStringLiteral("polarRegion")).toBool();
@@ -1191,6 +1221,7 @@ void PlotsWidget::restoreState(const QJsonArray& expressions, const QJsonObject&
     }
     if (m_expressions.isEmpty())
         addExpression(false);
+    m_lastExpression = m_expressions.at(qBound(0, focusedExpression, m_expressions.size() - 1)).expression;
     updateCurves();
     updateErrorMessage();
     scheduleSampling();
@@ -1279,12 +1310,12 @@ void PlotsWidget::setEvaluator(Evaluator* evaluator, char angleUnit)
 void PlotsWidget::resumeSampling()
 {
     if (m_evaluator && !m_samplingTimer.isActive() && samplingPending()
-        && !DockListStyle::shouldDeferPopulation(this)) {
+        && !samplingDeferred()) {
         m_samplingTimer.start(0);
     }
     if (m_restartIntersections)
         startIntersections();
-    if (m_intersectionSearch && !m_intersectionTimer.isActive() && !DockListStyle::shouldDeferPopulation(this))
+    if (m_intersectionSearch && !m_intersectionTimer.isActive() && !samplingDeferred())
         m_intersectionTimer.start(0);
 }
 
@@ -1377,7 +1408,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
     invalidateFit();
     setRowTabOrder(index);
     if (appending)
-        setTabOrder(remove, m_add);
+        setTabOrder(remove, m_fitCurves);
     m_expressions.first().handle->setEnabled(m_expressions.size() > 1);
     configureRow(m_expressions[index]);
     // Inserting before an existing row can shift the indices in the current sampling pass.
@@ -1386,6 +1417,14 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
     fitExpressionList();
     emit expressionRowAdded();
 
+    connect(expression, &QLineEdit::returnPressed, this, [this, expression]() {
+        const auto row = std::find_if(m_expressions.cbegin(), m_expressions.cend(),
+                                      [expression](const Row& row) { return row.expression == expression; });
+        if (row != m_expressions.cend())
+            addExpression(true, {}, true, int(row - m_expressions.cbegin()) + 1);
+    });
+    connect(expression, &QLineEdit::selectionChanged, this, &PlotsWidget::editStateChanged);
+    connect(expression, &QLineEdit::textChanged, this, &PlotsWidget::editStateChanged);
     connect(expression, &QLineEdit::textChanged, this, [this, widget]() {
         for (Row& row : m_expressions) {
             if (row.widget == widget) {
@@ -1475,6 +1514,8 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
             setRowAppearance(widget, row->color, row->fillOpacity, action->data().toDouble());
     });
     if (focus) {
+        m_lastExpression = expression;
+        emit expressionsChanged();
         expression->setFocus();
         if (m_expressions.size() > visibleFunctionRows) {
             QTimer::singleShot(0, widget, [this, widget]() {
@@ -1844,10 +1885,11 @@ void PlotsWidget::retranslateToolbar()
 {
     const std::pair<QPushButton*, QString> labels[] = {
         {m_fitCurves, tr("Fit curves")},
-        {m_reset, tr("Reset view")},
+        {m_reset, tr("Reset pan and zoom")},
         {m_equalAxes, tr("Equal axis scaling")},
         {m_trace, tr("Trace")},
         {m_intersectionButton, tr("Intersections")},
+        {m_toolbar->button(PlotToolbar::AngleUnit), tr("Angle unit...")},
         {m_axisRange, tr("Axes & grid...")}
     };
     for (const auto& [button, label] : labels) {
@@ -1860,8 +1902,7 @@ void PlotsWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::LanguageChange) {
-        m_functions->setTitle(tr("Expressions"));
-        m_add->setText(tr("Add Expression"));
+        m_functions->setAccessibleName(tr("Expressions"));
         retranslateToolbar();
         updateIntersectionMessage();
         updateErrorMessage();
@@ -2367,7 +2408,7 @@ void PlotsWidget::scheduleSampling(int delayMs)
     }
     if (dropped)
         updateCurves();
-    if (m_evaluator && !DockListStyle::shouldDeferPopulation(this))
+    if (m_evaluator && !samplingDeferred())
         m_samplingTimer.start(delayMs);
     else
         m_samplingTimer.stop();
@@ -3298,7 +3339,7 @@ const PlotsWidget::CachedSample* PlotsWidget::pointSampleAt(double x, double y, 
 
 void PlotsWidget::sampleNextBatch()
 {
-    if (!m_evaluator || DockListStyle::shouldDeferPopulation(this))
+    if (!m_evaluator || samplingDeferred())
         return;
 
     ScopedEvaluationContext scopedContext(*Settings::instance());
@@ -3748,6 +3789,10 @@ void PlotsWidget::selectCurve(QWidget* focus)
 {
     const auto selected = std::find_if(m_expressions.cbegin(), m_expressions.cend(),
         [focus](const Row& row) { return row.expression == focus; });
+    if (!m_restoring && selected != m_expressions.cend() && m_lastExpression != selected->expression) {
+        m_lastExpression = selected->expression;
+        emit focusedExpressionChanged();
+    }
     const int style = selected == m_expressions.cend() ? -1 : selected->style;
     if (style != m_selectedStyle) {
         m_selectedStyle = style;
@@ -3831,7 +3876,7 @@ void PlotsWidget::startIntersections()
         || samplingPending() || m_intersectionSearch) {
         return;
     }
-    m_restartIntersections = !isVisible() || DockListStyle::shouldDeferPopulation(this);
+    m_restartIntersections = !isVisible() || samplingDeferred();
     if (m_restartIntersections)
         return;
 
@@ -3858,7 +3903,7 @@ void PlotsWidget::advanceIntersections()
 {
     if (!m_intersectionSearch || !m_sourceEvaluator || !m_evaluationState)
         return;
-    if (DockListStyle::shouldDeferPopulation(this)) {
+    if (samplingDeferred()) {
         cancelIntersections();
         m_restartIntersections = true;
         return;

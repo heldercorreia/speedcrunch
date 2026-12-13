@@ -5,7 +5,6 @@
 #include "gui/mainwindow/mainwindowcontrols.h"
 #include "gui/mainwindow/mainwindowdocklayout.h"
 #include "gui/mainwindow/mainwindowworkspace.h"
-#include "gui/plots/plotswidget.h"
 
 #include "core/evaluator/functions.h"
 #include "core/session/session.h"
@@ -25,6 +24,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFileInfo>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMimeData>
@@ -146,6 +146,7 @@ void MainWindow::createMenus()
     m_controls->menus.session = new QMenu("", this);
     bar->addMenu(m_controls->menus.session);
     m_controls->menus.session->addAction(m_controls->actions.sessionNewTab);
+    m_controls->menus.session->addAction(m_controls->actions.sessionNewPlot);
     m_controls->menus.session->addAction(m_controls->actions.sessionNewPrivate);
     m_controls->menus.session->addAction(m_controls->actions.sessionNewWindow);
     m_controls->menus.session->addSeparator();
@@ -228,7 +229,6 @@ void MainWindow::createMenus()
     m_controls->menus.view->addAction(m_controls->actions.viewHistory);
     m_controls->menus.view->addAction(m_controls->actions.viewBitfield);
     m_controls->menus.view->addAction(m_controls->actions.viewExpressionPreview);
-    m_controls->menus.view->addAction(m_controls->actions.viewPlots);
     m_controls->menus.view->addSeparator();
     m_controls->menus.split = m_controls->menus.view->addMenu("");
     m_controls->menus.split->addAction(m_controls->actions.viewSplitLeft);
@@ -339,7 +339,8 @@ void MainWindow::syncEditMenuActionState()
         return;
 
     const bool dockInput = target->isDockTextInput(QApplication::focusWidget());
-    const bool editing = !editor->isReadOnly() && !dockInput;
+    QLineEdit* input = target->m_workspace->plotInput();
+    const bool editing = !(input ? input->isReadOnly() : editor->isReadOnly()) && !dockInput;
     const bool canCopy = target->m_workspace->copyWidget != nullptr
         && target->m_workspace->copyWidget->textCursor().hasSelection()
         && !dockInput;
@@ -348,10 +349,10 @@ void MainWindow::syncEditMenuActionState()
     for (const QPointer<MainWindow>& window : allMainWindows()) {
         if (window == nullptr || window->m_workspace->activeEditor == nullptr)
             continue;
-        window->m_controls->actions.editUndo->setEnabled(editing && editor->document()->isUndoAvailable());
-        window->m_controls->actions.editRedo->setEnabled(editing && editor->document()->isRedoAvailable());
-        window->m_controls->actions.editCut->setEnabled(editing && editor->textCursor().hasSelection());
-        window->m_controls->actions.editCopy->setEnabled(canCopy);
+        window->m_controls->actions.editUndo->setEnabled(editing && (input ? input->isUndoAvailable() : editor->document()->isUndoAvailable()));
+        window->m_controls->actions.editRedo->setEnabled(editing && (input ? input->isRedoAvailable() : editor->document()->isRedoAvailable()));
+        window->m_controls->actions.editCut->setEnabled(editing && (input ? input->hasSelectedText() : editor->textCursor().hasSelection()));
+        window->m_controls->actions.editCopy->setEnabled(input ? editing && input->hasSelectedText() : canCopy);
         window->m_controls->actions.editPaste->setEnabled(canPaste);
     }
 }
@@ -370,7 +371,19 @@ void MainWindow::syncSessionMenuActionState()
             continue;
         window->m_controls->actions.sessionClose->setEnabled(canClose);
         window->m_controls->actions.sessionReopen->setEnabled(canReopen);
-        window->m_controls->actions.sessionConvertPrivacy->setText(privacyLabel);
+        auto& actions = window->m_controls->actions;
+        const bool plot = canClose && target->m_workspace->activeSession->isPlot();
+        actions.sessionConvertPrivacy->setText(privacyLabel);
+        actions.sessionConvertPrivacy->setVisible(!plot);
+        actions.sessionOpenSessionsFolder->setText(plot ? tr("Open Plots &Folder") : tr("Open Sessions &Folder"));
+        actions.sessionClear->setText(plot ? tr("Clear Expressions") : tr("Clear &History"));
+        actions.settingsBehaviorHistorySizeLimit->setEnabled(!plot);
+        actions.editCopyLastResult->setEnabled(!plot);
+        for (auto* action : {actions.sessionExportPlainText, actions.sessionExportHtml, actions.sessionExportLatex,
+                             actions.sessionExportPdf, actions.sessionExportMathMlPrint, actions.sessionExportMathMlTheme})
+            action->setEnabled(!plot);
+        if (window->m_controls->menus.sessionExportMathMl)
+            window->m_controls->menus.sessionExportMathMl->menuAction()->setEnabled(!plot);
     }
 }
 
@@ -385,7 +398,6 @@ void MainWindow::syncViewMenuActionState()
     };
     const bool formulaBookVisible = dockIsVisible(m_dockLayout->docks.book);
     const bool expressionPreviewVisible = dockIsVisible(m_dockLayout->docks.expressionPreview);
-    const bool plotsVisible = dockIsVisible(m_dockLayout->docks.plots);
     const bool constantsVisible = dockIsVisible(m_dockLayout->docks.constants);
     const bool functionsVisible = dockIsVisible(m_dockLayout->docks.functions);
     const bool unitsVisible = dockIsVisible(m_dockLayout->docks.units);
@@ -417,7 +429,6 @@ void MainWindow::syncViewMenuActionState()
         };
         setChecked(window->m_controls->actions.viewFormulaBook, formulaBookVisible);
         setChecked(window->m_controls->actions.viewExpressionPreview, expressionPreviewVisible);
-        setChecked(window->m_controls->actions.viewPlots, plotsVisible);
         setChecked(window->m_controls->actions.viewConstants, constantsVisible);
         setChecked(window->m_controls->actions.viewFunctions, functionsVisible);
         setChecked(window->m_controls->actions.viewUnits, unitsVisible);

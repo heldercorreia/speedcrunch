@@ -106,6 +106,7 @@ signals:
     void removeHistoryEntriesAboveRequested(int index);
     void removeHistoryEntriesBelowRequested(int index);
     void newSessionRequested();
+    void newPlotRequested();
     void newPrivateSessionRequested();
     void convertSessionPrivacyRequested();
     void openSessionRequested();

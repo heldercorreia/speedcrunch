@@ -26,11 +26,11 @@
             
   <section id="plots">
 <span id="id1"></span><h1>Plots</h1>
-<p>Choose <span class="menuselection">View ‣ Plots</span> and enter an expression in <code class="docutils literal notranslate"><span class="pre">x</span></code>, an
+<p>Choose <span class="menuselection">Session ‣ New Plot Tab</span> and enter an expression in <code class="docutils literal notranslate"><span class="pre">x</span></code>, an
 equation or inequality in <code class="docutils literal notranslate"><span class="pre">x</span></code> and <code class="docutils literal notranslate"><span class="pre">y</span></code>, a parametric curve in <code class="docutils literal notranslate"><span class="pre">t</span></code>, or a
-polar curve in <code class="docutils literal notranslate"><span class="pre">θ</span></code> in the field. For example, enter <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>, then use
-<span class="guilabel">Add Expression</span> to add <code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">1</span></code>, <code class="docutils literal notranslate"><span class="pre">(cos(t);</span> <span class="pre">sin(t))</span></code>
-and <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">cos(θ)</span></code> to the same chart. Plots recognizes the kind of each expression from what you
+polar curve in <code class="docutils literal notranslate"><span class="pre">θ</span></code> in the field. Press <kbd class="kbd docutils literal notranslate">Enter</kbd> to insert a blank row
+below the current expression. For example, enter <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>, then add
+<code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">+</span> <span class="pre">y^2</span> <span class="pre">=</span> <span class="pre">1</span></code>, <code class="docutils literal notranslate"><span class="pre">(cos(t);</span> <span class="pre">sin(t))</span></code> and <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">cos(θ)</span></code> to the same chart. Plots recognizes the kind of each expression from what you
 type, so all kinds share one chart, its axes and its controls. Each row has a
 color dot that matches its curve. Click the dot to choose <span class="guilabel">Color…</span>
 for the curve, set the <span class="guilabel">Fill Opacity</span> of its regions, 30% at first,
@@ -45,14 +45,29 @@ the row to remove the expression. Focusing a field highlights its curve
 when several curves are visible.</p>
 <p>Use <code class="docutils literal notranslate"><span class="pre">x</span></code> for the horizontal coordinate. An expression without <code class="docutils literal notranslate"><span class="pre">=</span></code>, such
 as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>, draws the curve <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">sin(x)</span></code>. Writing <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">sin(x)</span></code> gives
-the same curve. Plots use the angle unit from the session used to evaluate
-the plot. Moving focus to another session pane by itself keeps the current
-curves in view. Call functions with an argument, such as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>.
-Plots can use global user variables and units from
-<span class="menuselection">Settings… ‣ User Definitions</span>. Variables, functions, and
-units defined only in a session, and <code class="docutils literal notranslate"><span class="pre">ans</span></code>, are not available in Plots,
-because the plot expressions are shared by all sessions. Add a value to the
-global user definitions to plot it.</p>
+the same curve. Call functions with an argument, such as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>.
+Plots can use global variables and units from
+<span class="menuselection">Settings… ‣ User Definitions</span>. They cannot use
+<code class="docutils literal notranslate"><span class="pre">ans</span></code>, user functions, or local definitions from a calculation tab.</p>
+<section id="plot-sessions">
+<h2>Plot sessions</h2>
+<p>Each plot has its own tab. Drag a tab to another pane or window to move it.
+To compare two plots side by side, drag one tab to the side of a pane.
+Use <span class="menuselection">Session ‣ Clone…</span> to try changes on a copy.
+<span class="menuselection">Session ‣ Open…</span> lists saved plots and calculations.
+Plot sessions are always saved. Private tabs are for calculations only.</p>
+<p>A new plot starts with the window’s angle unit. Click <span class="guilabel">Angle unit…</span>
+on the chart toolbar to change it for <strong>all expressions in this plot</strong>.
+For example, <code class="docutils literal notranslate"><span class="pre">sin(90)</span></code> is 1 in degrees. Changing the angle mode on the
+status bar affects calculations and leaves existing plots alone.</p>
+<ul class="simple">
+<li><p><span class="menuselection">Edit ‣ Clear Expressions</span> removes all rows and keeps the
+view and angle unit.</p></li>
+<li><p><span class="guilabel">Reset pan and zoom</span> on the chart toolbar restores the default
+ranges for the current scales. It keeps expressions and grid settings.</p></li>
+<li><p><span class="menuselection">Session ‣ Reset</span> clears the expressions and restores the
+settings of a new plot after you confirm.</p></li>
+</ul>
 <p>An equation with one <code class="docutils literal notranslate"><span class="pre">=</span></code> draws all the points where both sides are equal,
 also where neither <code class="docutils literal notranslate"><span class="pre">x</span></code> nor <code class="docutils literal notranslate"><span class="pre">y</span></code> is alone on one side. Examples:</p>
 <ul class="simple">
@@ -327,7 +342,7 @@ axis. The dialog explains invalid bounds so you can correct them. With
 <span class="guilabel">Restore Defaults</span> sets the fields to linear scales with bounds
 from −10 through 10, no grid, and the polar grid to its defaults. The chart
 shows each change as you make it. <span class="guilabel">Cancel</span> takes them all back.</p></li>
-<li><p>Use <span class="guilabel">Reset view</span> to restore the default view. It starts with
+<li><p>Use <span class="guilabel">Reset pan and zoom</span> to restore the default view. It starts with
 −10 through 10 on a linear axis and 0.01 through 100 on a logarithmic one.</p></li>
 <li><p>Use <span class="guilabel">Fit curves</span> to fit the enabled expressions. The view adds
 5% space on each side where the axis limits allow it. See <a class="reference internal" href="#plot-fit-curves"><span class="std std-ref">Fit Curves</span></a>.</p></li>
@@ -371,6 +386,7 @@ that it shows and says that the curve is not complete.
 Subtracting nearly equal large values can lose detail even when the
 result is small enough to fit in the chart. If an expression takes too
 long to sample, Plots shows a message below the expression rows.</p>
+</section>
 <section id="trace-a-curve">
 <span id="plot-tracing"></span><h2>Trace a Curve</h2>
 <p>Turn on <span class="guilabel">Trace</span>, then move the pointer near a curve. A ring shows
@@ -733,7 +749,7 @@ grid and says why, and the polar grid returns when both axes are linear again.</
 <section id="fit-curves">
 <span id="plot-fit-curves"></span><h2>Fit Curves</h2>
 <p><span class="guilabel">Fit curves</span> finds a view based on the enabled expressions.
-<span class="guilabel">Reset view</span> starts from the default ranges. Both keep the
+<span class="guilabel">Reset pan and zoom</span> starts from the default ranges. Both keep the
 current scales and can expand the view to match <span class="guilabel">1:1</span>.</p>
 <ul class="simple">
 <li><p>A function with a detected finite domain can fit both axes. Most other
@@ -885,10 +901,14 @@ power of ten, and the chart passes it to the expression with 17 significant
 digits, as on a linear axis. Equations and inequalities compare their two
 sides as they are, not their logarithms, so their limits on large and small
 values stay the same as on a linear axis.</p>
-<p>SpeedCrunch saves the expressions, their visibility, colors, fill
-opacities, and line thicknesses, the axis scales and ranges, the grid
-choice, and the polar grid settings in app settings between launches.
-The chart, controls, and autocomplete follow
+<p>SpeedCrunch saves each plot as a <a class="reference internal" href="plot_json_schema.html"><span class="doc">JSON file</span></a> in
+the <code class="docutils literal notranslate"><span class="pre">plots</span></code> folder next to <code class="docutils literal notranslate"><span class="pre">sessions</span></code>. The file keeps the expressions
+in order, including empty and unfinished rows, the last focused row, colors,
+line styles, visibility, curve markers, angle unit, axes, grid settings, and
+intersection mode. Choose <span class="menuselection">Session ‣ Open Plots Folder</span> to
+see the files. Use <span class="menuselection">Session ‣ Export ‣ JSON</span> to save a
+copy and <span class="menuselection">Session ‣ Import…</span> to open a copy.</p>
+<p>The chart, controls, and autocomplete follow
 <span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Docks</span>. The chart’s
 help popup follows <span class="guilabel">Tooltips</span> on the same tab.</p>
 <div class="versionadded">

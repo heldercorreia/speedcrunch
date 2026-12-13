@@ -7,7 +7,7 @@
 #include "core/session/sessionstore.h"
 #include "base/unicodechars.h"
 #include "gui/docks/dockappearance.h"
-#include "gui/mainwindow/mainwindowdocklayout.h"
+#include "gui/mainwindow/mainwindowcontrols.h"
 #include "gui/theme/oklchutils.h"
 #include "gui/plots/plotcanvas.h"
 #include "gui/plots/plotpolargrid.h"
@@ -18,6 +18,9 @@
 #include "gui/theme/themeappearance.h"
 
 #include <QDoubleSpinBox>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QTreeWidget>
 #include <QClipboard>
 #include <QCompleter>
 #include <QContextMenuEvent>
@@ -444,6 +447,12 @@ private slots:
 #ifdef Q_OS_MACOS
     void cleanup();
 #endif
+    void plot_import_validates_settings_and_preserves_custom_widths();
+    void plot_tab_restores_angle_rows_and_focus();
+    void plot_and_calculation_can_share_a_name();
+    void legacy_calculation_and_plot_restore_in_separate_panes();
+    void plot_moves_between_panes_and_windows();
+    void plot_new_tab_button_clear_and_reset();
     void plots_use_only_global_user_definitions();
     void plots_keep_samples_when_opening_tabs();
     void plots_keep_curves_when_another_pane_gets_focus();
@@ -476,15 +485,16 @@ private slots:
     SC_TEST_GROUP(regions) void plots_keep_the_domain_of_identical_sides();
     void plots_set_curve_color_and_fill_opacity();
     void plots_show_only_smooth_boundaries_at_no_opacity();
-    void plots_keep_curve_colors_when_the_dock_opens_again();
+    void plots_keep_curve_colors_when_the_tab_opens_again();
     void plots_keep_their_own_state_in_each_window();
     void plots_set_curve_line_thickness();
     void plots_keep_global_y_for_functions();
     SC_TEST_GROUP(equations) void plots_reuse_samples_only_for_the_same_settings();
     SC_TEST_GROUP(equations) void plots_preview_only_curves_the_rough_grid_follows();
     void plots_show_focus_frame_only_for_keyboard_focus();
+    void plot_toolbar_focus_tracks_keyboard_navigation();
     void plots_accept_keyboard_on_focus();
-    void plots_tooltip_uses_tooltip_appearance();
+    void plots_hover_does_not_show_navigation_help();
     void plots_toolbar_tooltip_follows_appearance_and_pointer();
     SC_TEST_GROUP(axes) void plots_toolbar_background_shows_chart();
     SC_TEST_GROUP(axes) void plots_limit_navigation();
@@ -644,6 +654,350 @@ void TestPlotsUi::cleanup()
 }
 #endif
 
+void TestPlotsUi::plot_import_validates_settings_and_preserves_custom_widths()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    PlotSession plot;
+    plot.angleUnit = AngleMode::Turn;
+    plot.expressions = {
+        QJsonObject{{QStringLiteral("expression"), QStringLiteral("x")}, {QStringLiteral("visible"), true},
+                    {QStringLiteral("lineWidth"), PlotCanvas::defaultLineWidth}},
+        QJsonObject{{QStringLiteral("expression"), QStringLiteral("2x")}, {QStringLiteral("visible"), false},
+                    {QStringLiteral("lineWidth"), 4}}
+    };
+    plot.focusedExpression = 1;
+    const auto json = plot.toJson(QStringLiteral("Lines"));
+    const auto path = storage.directory.filePath(QStringLiteral("import.json"));
+    writeFile(path, QJsonDocument(json).toJson());
+    auto imported = std::make_unique<Session>();
+    QVERIFY(imported->deSerialize(SessionStore::readSessionFile(path).json, false));
+
+    MainWindow window(false);
+    window.openImportedSession(imported.release());
+    const auto saved = SessionStore::readSessionFile(SessionStore::sessionFilePath(QStringLiteral("plots/Lines")));
+    QCOMPARE(saved.error, SessionStore::ReadError::None);
+    QVERIFY(Session::isValidJson(saved.json));
+    const auto rows = saved.json.value(QStringLiteral("expressions")).toArray();
+    QCOMPARE(rows.size(), 2);
+    QVERIFY(!rows.first().toObject().contains(QStringLiteral("lineWidth")));
+    QCOMPARE(rows.last(), plot.expressions.last());
+    auto* plots = window.findChild<PlotsWidget*>();
+    QVERIFY(plots);
+    QCOMPARE(plots->focusedExpression(), 1);
+    QCOMPARE(plots->expressions(), rows);
+    auto invalid = json;
+    invalid.insert(QStringLiteral("focusedExpression"), 2);
+    QVERIFY(!Session::isValidJson(invalid));
+    invalid = json;
+    invalid.insert(QStringLiteral("settings"), QJsonObject{{QStringLiteral("angleUnit"), QStringLiteral("?")}});
+    QVERIFY(!Session::isValidJson(invalid));
+    Session session(*window.findChild<ResultDisplay*>()->session());
+    QVERIFY(!session.deSerialize(invalid, false));
+    QCOMPARE(session.plot().angleUnit, AngleMode::Turn);
+}
+
+void TestPlotsUi::plot_tab_restores_angle_rows_and_focus()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    const auto path = QDir(Settings::getDataPath()).filePath(QStringLiteral("plots/Plots-1.json"));
+    {
+        MainWindow window(false);
+        window.show();
+        QVERIFY(UiTestFixture::activateWindow(&window));
+        window.setAngleModeRadian();
+        window.newPlotTab();
+        auto* display = window.findChild<ResultDisplay*>();
+        auto* tabs = tabBarForDisplay(display);
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->tabText(1), QStringLiteral("Plots-1"));
+        auto* plots = window.findChild<PlotsWidget*>();
+        QVERIFY(plots);
+        auto* angle = plots->findChild<QPushButton*>(QStringLiteral("plotAngleUnit"));
+        QVERIFY(angle);
+        QTimer::singleShot(0, &window, []() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto* units = dialog->findChild<QComboBox*>();
+            if (units)
+                units->setCurrentIndex(units->findData(int(AngleMode::Degree)));
+            dialog->accept();
+        });
+        angle->click();
+        QVERIFY(UiTestFixture::activateWindow(&window));
+        QTRY_VERIFY(window.isActiveWindow());
+        QCOMPARE(display->session()->plot().angleUnit, AngleMode::Degree);
+        QCOMPARE(guard.settings->angleUnit, AngleMode::Radian);
+        plots->currentExpression()->setText(QStringLiteral("sin(90)"));
+        QTRY_VERIFY(plotHasCurveAt(plots->m_canvas, 1));
+        QTest::keyClick(plots->currentExpression(), Qt::Key_Return);
+        QTRY_VERIFY(plots->currentExpression()->hasFocus());
+        QTest::keyClick(plots->currentExpression(), Qt::Key_Return);
+        QTRY_VERIFY(plots->currentExpression()->hasFocus());
+        plots->currentExpression()->setText(QStringLiteral("x+"));
+        const auto inputs = plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+        QCOMPARE(inputs.size(), 3);
+        inputs.at(1)->setFocus();
+        QTRY_COMPARE(plots->focusedExpression(), 1);
+        window.newPlotTab();
+        QCOMPARE(display->session()->name(), QStringLiteral("Plots-2"));
+        QCOMPARE(display->session()->plot().angleUnit, AngleMode::Radian);
+        window.closeCurrentSession();
+        tabs->setCurrentIndex(0);
+        window.closeCurrentSession();
+        QCOMPARE(tabs->count(), 1);
+        QVERIFY(display->session()->isPlot());
+        window.persistSessionAndSettingsForShutdown();
+    }
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto json = QJsonDocument::fromJson(file.readAll()).object();
+    QCOMPARE(json.value(QStringLiteral("$id")).toString(), QLatin1String(PlotSession::schemaId));
+    QVERIFY(!json.contains(QStringLiteral("history")));
+    QCOMPARE(json.value(QStringLiteral("focusedExpression")).toInt(), 1);
+    const auto rows = json.value(QStringLiteral("expressions")).toArray();
+    QCOMPARE(rows.size(), 3);
+    QVERIFY(!rows.first().toObject().contains(QStringLiteral("lineWidth")));
+    QCOMPARE(rows.last().toObject().value(QStringLiteral("expression")).toString(), QStringLiteral("x+"));
+    guard.settings->load();
+    MainWindow restored;
+    restored.show();
+    QVERIFY(UiTestFixture::activateWindow(&restored));
+    QTRY_VERIFY(restored.findChild<PlotsWidget*>());
+    auto* plots = restored.findChild<PlotsWidget*>();
+    QCOMPARE(plots->expressions(), rows);
+    QTRY_VERIFY(plots->currentExpression()->hasFocus());
+    QCOMPARE(plots->focusedExpression(), 1);
+    auto* display = restored.findChild<ResultDisplay*>();
+    QCOMPARE(tabBarForDisplay(display)->count(), 1);
+    QCOMPARE(display->session()->plot().angleUnit, AngleMode::Degree);
+    QTRY_VERIFY(plotHasCurveAt(plots->m_canvas, 1));
+}
+
+void TestPlotsUi::plot_and_calculation_can_share_a_name()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(UiTestFixture::activateWindow(&window));
+    auto* display = window.findChild<ResultDisplay*>();
+    auto* tabs = tabBarForDisplay(display);
+    const QString name = display->session()->name();
+    auto* editor = window.findChild<Editor*>();
+    editor->setText(QStringLiteral("2+3"));
+    QTest::keyClick(editor, Qt::Key_Return);
+    window.newPlotTab();
+    window.findChild<PlotsWidget*>()->currentExpression()->setText(QStringLiteral("x^2"));
+    const auto enterName = [&window](const QString& name) {
+        QTimer::singleShot(0, &window, [name]() {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->setTextValue(name);
+            dialog->accept();
+        });
+    };
+    enterName(name);
+    window.showRenameSessionDialog();
+    QCOMPARE(tabs->tabText(0), tabs->tabText(1));
+    QCOMPARE(tabs->count(), 2);
+    QVERIFY(!window.m_controls->actions.sessionConvertPrivacy->isVisible());
+    window.convertSessionPrivacy();
+    QVERIFY(!display->session()->isPrivate());
+    enterName(QStringLiteral("Copy"));
+    window.showDuplicateSessionDialog();
+    QCOMPARE(display->session()->name(), QStringLiteral("Copy"));
+    QCOMPARE(display->session()->plot().expressions, plotRows({QStringLiteral("x^2")}));
+    window.closeCurrentSession();
+    tabs->setCurrentIndex(1);
+    window.closeCurrentSession();
+    QCOMPARE(display->session()->historySize(), 1);
+    QVERIFY(window.m_controls->actions.sessionConvertPrivacy->isVisible());
+    QTimer::singleShot(0, &window, [name]() {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        const auto close = qScopeGuard([dialog]() { if (dialog->isVisible()) dialog->reject(); });
+        auto* list = dialog->findChild<QTreeWidget*>();
+        auto* filter = dialog->findChild<QComboBox*>();
+        auto* search = dialog->findChild<QLineEdit*>();
+        QVERIFY(list && filter && search);
+        search->setText(name);
+        const auto matches = list->findItems(name, Qt::MatchExactly);
+        QCOMPARE(matches.size(), 2);
+        filter->setCurrentIndex(2);
+        QVERIFY(matches.first()->isHidden() != matches.last()->isHidden());
+        dialog->accept();
+    });
+    window.showOpenSessionDialog();
+    QVERIFY(display->session()->isPlot());
+    QCOMPARE(display->session()->name(), name);
+    QCOMPARE(display->session()->plot().expressions, plotRows({QStringLiteral("x^2")}));
+    window.focusOpenSession(SessionKey::make(name));
+    QVERIFY(!display->session()->isPlot());
+    QCOMPARE(display->session()->historySize(), 1);
+    tabs->setCurrentIndex(1);
+    QTimer::singleShot(0, &window, []() {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->button(QMessageBox::Yes)->click();
+    });
+    window.deleteCurrentSession();
+    QVERIFY(!QFileInfo::exists(SessionStore::sessionFilePath(SessionKey::make(name, true))));
+    QVERIFY(QFileInfo::exists(storage.path(name)));
+    QCOMPARE(tabs->count(), 1);
+    QCOMPARE(display->session()->historySize(), 1);
+}
+
+void TestPlotsUi::legacy_calculation_and_plot_restore_in_separate_panes()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    // Before plots, even a name starting with "plots/" identified a calculation.
+    const auto name = QStringLiteral("plots/Plots-1");
+    const auto path = storage.path(QStringLiteral("plots_Plots-1"));
+    QVERIFY(SessionStore::ensureSessionsPath());
+    writeFile(path, QJsonDocument(sessionJson(name)).toJson());
+    guard.settings->sessionLayoutJson = QString::fromUtf8(QJsonDocument(QJsonObject{
+        {QStringLiteral("scheme"), 1},
+        {QStringLiteral("kind"), QStringLiteral("session-layout")},
+        {QStringLiteral("windows"), QJsonArray{startupSessionWindow(name, QStringLiteral("old"))}}
+    }).toJson());
+    {
+        MainWindow window;
+        window.showWhenReady();
+        QTRY_VERIFY(window.isVisible());
+        auto* display = window.findChild<ResultDisplay*>();
+        QCOMPARE(display->session()->name(), name);
+        QCOMPARE(display->session()->historySize(), 1);
+        QCOMPARE(editorForDisplay(display)->text(), QStringLiteral("saved draft"));
+        window.newPlotTab();
+        QCOMPARE(display->session()->key(), name);
+        auto* plot = window.findChild<PlotsWidget*>();
+        plot->currentExpression()->setText(QStringLiteral("x+1"));
+        window.splitPaneWithSession(tabBarForDisplay(display), display, name, Qt::Horizontal, true);
+        QCOMPARE(display->session()->name(), name);
+        QVERIFY(!display->session()->isPlot());
+        window.persistSessionAndSettingsForShutdown();
+    }
+
+    guard.settings->load();
+    MainWindow restored;
+    restored.showWhenReady();
+    QTRY_VERIFY(restored.isVisible());
+    const auto displays = restored.findChildren<ResultDisplay*>();
+    QCOMPARE(displays.size(), 2);
+    auto* plot = restored.findChild<PlotsWidget*>();
+    QVERIFY(plot && plot->isVisible());
+    QCOMPARE(plot->currentExpression()->text(), QStringLiteral("x+1"));
+    QTRY_VERIFY(plotHasCurveNear(plot->m_canvas, 0, 1));
+    for (auto* display : displays) {
+        if (display->session()->isPlot()) {
+            QCOMPARE(display->session()->name(), QStringLiteral("Plots-1"));
+        } else {
+            QCOMPARE(display->session()->name(), name);
+            QCOMPARE(display->session()->historySize(), 1);
+            QCOMPARE(editorForDisplay(display)->text(), QStringLiteral("saved draft"));
+        }
+    }
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto json = QJsonDocument::fromJson(file.readAll()).object();
+    QCOMPARE(json.value(QStringLiteral("$id")), sessionJson(name).value(QStringLiteral("$id")));
+    QCOMPARE(json.value(QStringLiteral("session")).toString(), name);
+    QVERIFY(!json.contains(QStringLiteral("expressions")));
+}
+
+void TestPlotsUi::plot_moves_between_panes_and_windows()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    MainWindow first(false);
+    first.resize(1050, 680);
+    first.show();
+    QVERIFY(UiTestFixture::activateWindow(&first));
+    first.newPlotTab();
+    auto* display = first.findChild<ResultDisplay*>();
+    auto* tabs = tabBarForDisplay(display);
+    auto* plots = first.findChild<PlotsWidget*>();
+    plots->currentExpression()->setText(QStringLiteral("x+2"));
+    const auto key = display->session()->key();
+    first.splitPaneWithSession(tabs, display, key, Qt::Horizontal, true);
+    auto displays = first.findChildren<ResultDisplay*>();
+    QVERIFY(displays.removeOne(display));
+    QCOMPARE(displays.size(), 1);
+    QVERIFY(!display->session()->isPlot());
+    auto* other = displays.first();
+    QCOMPARE(other->session()->key(), key);
+    QVERIFY(plots->isVisible());
+    first.insertTextIntoEditor(QStringLiteral("0"));
+    QCOMPARE(plots->currentExpression()->text(), QStringLiteral("x+20"));
+
+    // Zooming or resizing a plot can change its view while the other pane
+    // still has keyboard focus. Its own file must receive the new view.
+    QVERIFY(first.focusOpenSession(display->session()->key()));
+    plots->m_canvas->setRange({-3, 7, -5, 5});
+    const auto viewSaved = [&]() {
+        QJsonObject json;
+        return SessionStore::readValidSessionJson(SessionStore::sessionFilePath(key), &json, true)
+            && json.value(QStringLiteral("view")).toObject() == plots->viewState();
+    };
+    QTRY_VERIFY(viewSaved());
+
+    MainWindow second(false);
+    second.show();
+    QVERIFY(UiTestFixture::activateWindow(&second));
+    auto* target = second.findChild<ResultDisplay*>();
+    second.moveSessionTab(tabBarForDisplay(other), tabBarForDisplay(target), key, 1);
+    QCOMPARE(target->session()->key(), key);
+    auto* moved = second.findChild<PlotsWidget*>();
+    QVERIFY(moved && moved->isVisible());
+    QCOMPARE(moved->currentExpression()->text(), QStringLiteral("x+20"));
+    QCOMPARE(tabs->count(), 1);
+    QVERIFY(!display->session()->isPlot());
+    QVERIFY(first.focusOpenSession(key));
+    QCOMPARE(target->session()->key(), key);
+}
+
+void TestPlotsUi::plot_new_tab_button_clear_and_reset()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(UiTestFixture::activateWindow(&window));
+    window.showNewSessionDialog();
+    auto* add = window.findChild<QToolButton*>(QStringLiteral("NewSessionButton"));
+    QVERIFY(add && add->isVisible() && !add->menu());
+    auto* display = window.findChild<ResultDisplay*>();
+    add->click();
+    QCOMPARE(tabBarForDisplay(display)->count(), 3);
+    QVERIFY(!display->session()->isPlot());
+    window.m_controls->actions.sessionNewPlot->trigger();
+    QTRY_VERIFY(display->session()->isPlot());
+    auto* plots = window.findChild<PlotsWidget*>();
+    chooseGrid(*plots, Settings::PlotsGridCartesian);
+    window.handleKeypadButtonPress(Keypad::KeyPi);
+    QCOMPARE(plots->currentExpression()->text(), QStringLiteral("pi"));
+    plots->currentExpression()->selectAll();
+    QVERIFY(window.m_controls->actions.editCut->isEnabled());
+    window.m_controls->actions.editCut->trigger();
+    QVERIFY(plots->currentExpression()->text().isEmpty());
+    window.m_controls->actions.editUndo->trigger();
+    QCOMPARE(plots->currentExpression()->text(), QStringLiteral("pi"));
+    guard.settings->skipClearSessionConfirmation = true;
+    window.m_controls->actions.sessionClear->trigger();
+    QVERIFY(plots->currentExpression()->text().isEmpty());
+    QCOMPARE(plots->m_canvas->grid(), Settings::PlotsGridCartesian);
+    QTimer::singleShot(0, &window, []() {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->button(QMessageBox::Yes)->click();
+    });
+    window.clearSession();
+    QCOMPARE(plots->m_canvas->grid(), Settings::PlotsGridNone);
+}
+
 void TestPlotsUi::plots_use_only_global_user_definitions()
 {
     MainWindowStateGuard guard;
@@ -680,16 +1034,16 @@ void TestPlotsUi::plots_use_only_global_user_definitions()
     evaluate(QStringLiteral("f(t)=t+4"));
     evaluate(QStringLiteral("7"));
 
-    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
+    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
     QVERIFY(view);
-    auto* action = directMenuActionWithText(view, QStringLiteral("Plots"));
+    auto* action = directMenuActionWithText(view, QStringLiteral("New Plot Tab"));
     QVERIFY(action);
     action->trigger();
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* expression = dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
-    auto* canvas = dock->findChild<PlotCanvas*>();
-    auto* visible = dock->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"));
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* expression = page->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* canvas = page->findChild<PlotCanvas*>();
+    auto* visible = page->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"));
     QVERIFY(expression);
     QVERIFY(canvas);
     QVERIFY(visible);
@@ -734,17 +1088,16 @@ void TestPlotsUi::plots_use_only_global_user_definitions()
     // Session changes do not reach the plot.
     expression->setText(QStringLiteral("x+globalshift"));
     QTRY_VERIFY(hasCurveAt(3));
+    auto* tabs = tabBarForDisplay(display);
+    tabs->setCurrentIndex(0);
     evaluate(QStringLiteral("globalshift=9"));
     QCOMPARE(evaluator->getVariable(QStringLiteral("globalshift")).value(), Quantity(3));
     evaluate(QStringLiteral("a=8"));
-    QTRY_VERIFY(hasCurveAt(3));
-    dock->close();
-    QVERIFY(dock->isHidden());
-    action->trigger();
+    evaluate(QStringLiteral("4"));
+    tabs->setCurrentIndex(1);
     QTRY_VERIFY(hasCurveAt(3));
     QCOMPARE(expression->text(), QStringLiteral("x+globalshift"));
 
-    evaluate(QStringLiteral("4"));
     expression->setText(QStringLiteral("x+ans"));
     QTRY_VERIFY(expression->accessibleDescription().contains(QStringLiteral("ans")));
     QVERIFY(!hasCurveAt(4));
@@ -758,10 +1111,11 @@ void TestPlotsUi::plots_use_only_global_user_definitions()
 
     visible->setChecked(false);
     QJsonObject saved;
+    const QJsonArray rows = display->session()->plot().expressions;
+    tabs->setCurrentIndex(0);
     display->session()->serialize(saved);
     QVERIFY(!saved.contains(QStringLiteral("plots")));
     QVERIFY(!saved.contains(QStringLiteral("plotView")));
-    const QJsonArray rows = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray();
     QCOMPARE(rows.size(), 1);
     QCOMPARE(rows.first().toObject().value(QStringLiteral("expression")).toString(), QStringLiteral("x^2"));
     QCOMPARE(rows.first().toObject().value(QStringLiteral("visible")), QJsonValue(false));
@@ -783,7 +1137,7 @@ void TestPlotsUi::plots_keep_samples_when_opening_tabs()
     window.resize(920, 540);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    window.setPlotsDockVisible(true);
+    window.newPlotTab();
     auto* plots = window.findChild<PlotsWidget*>();
     auto* editor = window.findChild<Editor*>();
     auto* display = window.findChild<ResultDisplay*>();
@@ -795,8 +1149,10 @@ void TestPlotsUi::plots_keep_samples_when_opening_tabs()
     auto* newTab = directMenuActionWithText(sessionMenu, QStringLiteral("New &Tab"));
     QVERIFY(newTab);
 
+    tabs->setCurrentIndex(0);
     editor->setText(QStringLiteral("localshift=10"));
     QTest::keyClick(editor, Qt::Key_Return);
+    tabs->setCurrentIndex(1);
     input->setText(QStringLiteral("x+globalshift"));
     QTRY_VERIFY(!plots->samplingPending());
     QVERIFY(plotHasCurveAt(plots->m_canvas, 3));
@@ -824,8 +1180,8 @@ void TestPlotsUi::plots_keep_samples_when_opening_tabs()
         auto* dialog = window.findChild<QDialog*>();
         if (!dialog)
             return;
-        auto* list = dialog->findChild<QListWidget*>();
-        const auto items = list ? list->findItems(savedSession.name(), Qt::MatchExactly) : QList<QListWidgetItem*>{};
+        auto* list = dialog->findChild<QTreeWidget*>();
+        const auto items = list ? list->findItems(savedSession.name(), Qt::MatchExactly) : QList<QTreeWidgetItem*>{};
         if (items.isEmpty()) {
             dialog->reject();
             return;
@@ -840,6 +1196,7 @@ void TestPlotsUi::plots_keep_samples_when_opening_tabs()
 
     guard.settings->startupUserDefinitions = QStringLiteral("globalshift=5");
     window.applyUserDefinitions();
+    tabs->setCurrentIndex(firstTab);
     QTRY_VERIFY(!plots->samplingPending());
     QVERIFY(plotHasCurveAt(plots->m_canvas, 5));
     QVERIFY(plots->m_samplingPass != pass);
@@ -872,7 +1229,7 @@ void TestPlotsUi::plots_keep_curves_when_another_pane_gets_focus()
     QTest::mouseClick(first->viewport(), Qt::LeftButton);
     first->setText(QStringLiteral("a=5"));
     QTest::keyClick(first, Qt::Key_Return);
-    window.setPlotsDockVisible(true);
+    window.newPlotTab();
     auto* canvas = window.findChild<PlotCanvas*>();
     auto* input = window.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     QVERIFY(canvas && input);
@@ -886,7 +1243,7 @@ void TestPlotsUi::plots_keep_curves_when_another_pane_gets_focus()
     QVERIFY(plotHasCurveAt(canvas, 3));
     QVERIFY(input->accessibleDescription().isEmpty());
 
-    // The plot follows the second session, which has the same globals.
+    // The plot ignores local definitions in the second session.
     second->setText(QStringLiteral("a=8"));
     QTest::keyClick(second, Qt::Key_Return);
     QTRY_VERIFY(plotHasCurveAt(canvas, 3));
@@ -902,9 +1259,9 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
+    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
     QVERIFY(view);
-    auto* action = directMenuActionWithText(view, QStringLiteral("Plots"));
+    auto* action = directMenuActionWithText(view, QStringLiteral("New Plot Tab"));
     QVERIFY(action);
     action->trigger();
     auto* canvas = window.findChild<PlotCanvas*>();
@@ -1013,13 +1370,13 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     QVERIFY(canvas->graphRect().left() < originalMargin + 24);
 
     QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridNone));
-    // The dialog handles events, so let the dock finish its layout first.
+    // The dialog handles events, so let the page finish its layout first.
     QTest::qWait(100);
     const QImage withoutGrid = canvas->grab().toImage();
     chooseGrid(window, Settings::PlotsGridCartesian);
     QVERIFY(canvas->grab().toImage() != withoutGrid);
     const auto savedView = [&]() {
-        return window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject();
+        return window.findChild<ResultDisplay*>()->session()->plot().view;
     };
     QCOMPARE(savedView().value(QStringLiteral("grid")).toString(), QStringLiteral("cartesian"));
     chooseGrid(window, Settings::PlotsGridNone);
@@ -1179,7 +1536,7 @@ void TestPlotsUi::plots_keep_dense_curve_on_reactivation()
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QVERIFY(QMetaObject::invokeMethod(&window, "setAngleModeRadian"));
-    QVERIFY(QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true)));
+    QVERIFY(QMetaObject::invokeMethod(&window, "newPlotTab"));
 
     auto* expression = window.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     auto* canvas = window.findChild<PlotCanvas*>();
@@ -1189,7 +1546,7 @@ void TestPlotsUi::plots_keep_dense_curve_on_reactivation()
     expression->setText(QStringLiteral("sin(sin(sin(125*x)))"));
     expression->setFocus();
     QTRY_VERIFY(canvas->grab().toImage() != emptyPlot);
-    QTest::qWait(400); // Let the initial window focus and dock layout settle.
+    QTest::qWait(400); // Let the initial window focus and page layout settle.
     const QImage original = canvas->grab().toImage();
     const PlotRange range = canvas->range();
 
@@ -1714,9 +2071,7 @@ void TestPlotsUi::plots_note_when_equations_reach_the_sampling_limit()
     QVERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 20.3, -20.3));
 
     // An error in another row comes first.
-    auto* add = plots.findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
-    QVERIFY(add);
-    add->click();
+    QTest::keyClick(input, Qt::Key_Return);
     QLineEdit* second = nullptr;
     for (QLineEdit* field : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"))) {
         if (field != input)
@@ -2619,12 +2974,11 @@ void TestPlotsUi::plots_show_only_smooth_boundaries_at_no_opacity()
     QCOMPARE(opacities->actions().size(), 7);
 }
 
-void TestPlotsUi::plots_keep_curve_colors_when_the_dock_opens_again()
+void TestPlotsUi::plots_keep_curve_colors_when_the_tab_opens_again()
 {
     MainWindowStateGuard guard;
     MainWindow window;
-    // Restored with the window.
-    window.m_dockLayout->plotsState = QJsonObject{
+    const QJsonObject saved = QJsonObject{
         {QStringLiteral("expressions"), QJsonArray{QJsonObject{{QStringLiteral("expression"), QStringLiteral("x < 1")},
                                                                {QStringLiteral("visible"), true},
                                                                {QStringLiteral("color"), QStringLiteral("#00a000")},
@@ -2632,16 +2986,17 @@ void TestPlotsUi::plots_keep_curve_colors_when_the_dock_opens_again()
     window.resize(920, 640);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
+    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
     QVERIFY(view);
-    auto* action = directMenuActionWithText(view, QStringLiteral("Plots"));
+    auto* action = directMenuActionWithText(view, QStringLiteral("New Plot Tab"));
     QVERIFY(action);
     action->trigger();
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* plots = dock->findChild<PlotsWidget*>();
-    auto* canvas = dock->findChild<PlotCanvas*>();
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* plots = page;
+    auto* canvas = plots->findChild<PlotCanvas*>();
     QVERIFY(plots && canvas);
+    plots->restoreState(saved.value(QStringLiteral("expressions")).toArray(), {});
     QJsonObject row = plots->expressions().at(0).toObject();
     QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
     QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.7);
@@ -2649,22 +3004,20 @@ void TestPlotsUi::plots_keep_curve_colors_when_the_dock_opens_again()
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31),
                             blended(base, QColor(0, 0xa0, 0), 0.7)));
 
-    // A new opacity stays with the window, and comes back with the dock.
-    auto* swatch = dock->findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
+    // Reopening the closed tab restores the changed opacity.
+    auto* swatch = page->findChild<QToolButton*>(QStringLiteral("plotCurveColor"));
     auto* opacities = swatch->menu()->findChild<QMenu*>(QStringLiteral("plotFillOpacityMenu"));
     for (QAction* opacity : opacities->actions()) {
         if (opacity->data().toInt() == 20)
             opacity->trigger();
     }
-    row = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray().at(0).toObject();
+    row = window.findChild<ResultDisplay*>()->session()->plot().expressions.at(0).toObject();
     QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
     QCOMPARE(row.value(QStringLiteral("fillOpacity")).toDouble(), 0.2);
-    dock->close();
-    QTRY_VERIFY(!window.findChild<QDockWidget*>(QStringLiteral("PlotsDock")) || dock->isHidden());
-    action->trigger();
-    dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    plots = dock->findChild<PlotsWidget*>();
+    window.closeCurrentSession();
+    window.restoreClosedSessionTab();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    plots = window.findChild<PlotsWidget*>();
     QVERIFY(plots);
     row = plots->expressions().at(0).toObject();
     QCOMPARE(row.value(QStringLiteral("color")).toString(), QStringLiteral("#00a000"));
@@ -2676,15 +3029,14 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
     const auto plotsOf = [](MainWindow& window) {
-        QDockWidget* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-        return dock ? dock->findChild<PlotsWidget*>() : nullptr;
+        return window.findChild<PlotsWidget*>();
     };
     const auto opacityOf = [](PlotsWidget* plots) {
         return plots->expressions().at(0).toObject().value(QStringLiteral("fillOpacity")).toDouble(
             PlotCanvas::defaultFillOpacity);
     };
     const auto appendExpression = [](PlotsWidget* plots, const QString& text) {
-        plots->findChild<QPushButton*>(QStringLiteral("plotAddExpression"))->click();
+        QTest::keyClick(plots->currentExpression(), Qt::Key_Return);
         plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last()->setText(text);
     };
     QJsonArray firstRows;
@@ -2692,8 +3044,8 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
     {
         MainWindow first(false);
         MainWindow second(false);
-        first.setPlotsDockVisible(true);
-        second.setPlotsDockVisible(true);
+        first.newPlotTab();
+        second.newPlotTab();
         PlotsWidget* firstPlots = plotsOf(first);
         PlotsWidget* secondPlots = plotsOf(second);
         QVERIFY(firstPlots && secondPlots && firstPlots != secondPlots);
@@ -2730,12 +3082,9 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
         QCOMPARE(secondPlots->expressions(), secondRows);
         QCOMPARE(firstPlots->expressions(), firstRows);
 
-        // A closed dock keeps the order of its window.
-        second.setPlotsDockVisible(false);
-        second.setPlotsDockVisible(true);
-        QVERIFY(plotsOf(second));
-        QCOMPARE(plotsOf(second)->expressions(), secondRows);
-        second.setPlotsDockVisible(false);
+        second.closeCurrentSession();
+        second.restoreClosedSessionTab();
+        QCOMPARE(second.findChild<ResultDisplay*>()->session()->plot().expressions, secondRows);
         first.persistSessionAndSettingsForShutdown();
     }
 
@@ -2755,8 +3104,8 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
     MainWindow restoredFirst;
     selectWindow(1);
     MainWindow restoredSecond;
-    QVERIFY(!plotsOf(restoredSecond));
-    restoredSecond.setPlotsDockVisible(true);
+    QTRY_VERIFY(plotsOf(restoredSecond));
+    QTRY_VERIFY(plotsOf(restoredFirst));
     PlotsWidget* firstPlots = plotsOf(restoredFirst);
     PlotsWidget* secondPlots = plotsOf(restoredSecond);
     QVERIFY(firstPlots && secondPlots);
@@ -2767,11 +3116,10 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
     QCOMPARE(int(secondPlots->findChild<PlotCanvas*>()->grid()), int(Settings::PlotsGridNone));
     QVERIFY(secondPlots->findChild<PlotCanvas*>()->range() == PlotRange({-5, 5, -5, 5}));
 
-    // A new window starts with plots of its own.
+    // A new window copies the layout without copying plots.
     MainWindow third(false);
     third.copyWindowLayoutFrom(&restoredFirst);
-    QVERIFY(plotsOf(third));
-    QVERIFY(plotsOf(third)->expressions().isEmpty());
+    QVERIFY(!plotsOf(third));
 }
 
 void TestPlotsUi::plots_set_curve_line_thickness()
@@ -2875,13 +3223,13 @@ void TestPlotsUi::plots_keep_global_y_for_functions()
     window.resize(1000, 720);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    window.setPlotsDockVisible(true);
+    window.newPlotTab();
     auto* plots = window.findChild<PlotsWidget*>();
     auto* canvas = window.findChild<PlotCanvas*>();
     QVERIFY(plots && canvas);
     canvas->setRange({-4, 4, -4, 4});
     plots->restoreState(plotRows({QStringLiteral("x + y"), QStringLiteral("x^2 + y^2 = 1")}),
-                        plotView(-4, 4, -4, 4));
+                        independentPlotView(-4, 4, -4, 4));
     // The function uses the global y, and the equation its own coordinate.
     const auto drawn = [&]() {
         const QImage image = canvas->grab().toImage();
@@ -3003,15 +3351,36 @@ void TestPlotsUi::plots_show_focus_frame_only_for_keyboard_focus()
     QCOMPARE(canvas->grab().toImage(), unfocused);
 }
 
+void TestPlotsUi::plot_toolbar_focus_tracks_keyboard_navigation()
+{
+    PlotsWidget plots(nullptr);
+    plots.show();
+    QVERIFY(UiTestFixture::activateWindow(&plots));
+    auto* reset = plots.findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    auto* equal = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    QVERIFY(reset && equal);
+    reset->setFocus();
+    QTRY_VERIFY(reset->hasFocus());
+    const auto normal = equal->grab().toImage();
+    QTest::keyClick(reset, Qt::Key_Tab);
+    QTRY_VERIFY(equal->hasFocus());
+    QVERIFY(equal->grab().toImage() != normal);
+    QTest::mouseClick(equal, Qt::LeftButton);
+    QTest::mouseClick(equal, Qt::LeftButton);
+    const auto clicked = equal->grab().toImage();
+    reset->setFocus();
+    QCOMPARE(clicked, equal->grab().toImage());
+}
+
 void TestPlotsUi::plots_accept_keyboard_on_focus()
 {
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QVERIFY(UiTestFixture::activateWindow(&window));
-    window.setPlotsDockVisible(true);
+    window.newPlotTab();
     auto* canvas = window.findChild<PlotCanvas*>();
-    auto* editor = window.findChild<Editor*>();
+    auto* editor = window.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     QVERIFY(canvas && editor);
     editor->setFocus();
     QTRY_VERIFY(editor->hasFocus());
@@ -3031,39 +3400,24 @@ void TestPlotsUi::plots_accept_keyboard_on_focus()
     QCOMPARE(canvas->view().width(), initial.width());
 }
 
-void TestPlotsUi::plots_tooltip_uses_tooltip_appearance()
+void TestPlotsUi::plots_hover_does_not_show_navigation_help()
 {
     MainWindowStateGuard guard;
     guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSpeedCrunch;
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    window.setPlotsDockVisible(true);
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* canvas = dock->findChild<PlotCanvas*>();
+    window.newPlotTab();
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* canvas = page->findChild<PlotCanvas*>();
     QVERIFY(canvas);
     const QPoint point = canvas->graphRect().center().toPoint();
     QHelpEvent help(QEvent::ToolTip, point, canvas->mapToGlobal(point));
     QCoreApplication::sendEvent(canvas, &help);
     auto* popup = canvas->findChild<QFrame*>(QStringLiteral("plotToolTip"));
-    auto* label = canvas->findChild<QLabel*>(QStringLiteral("plotToolTipLabel"));
-    QVERIFY(popup && popup->isVisible() && label);
-    QVERIFY(label->text().contains(QLatin1Char('\n')));
-    const auto surfaces = ThemeAppearance::generatedSurfaceColors(guard.settings);
-    QCOMPARE(popup->palette().color(QPalette::Window).rgba(),
-             ThemeAppearance::popupToolTipTheme(surfaces).background.rgba());
-
-    QEvent leave(QEvent::Leave);
-    QCoreApplication::sendEvent(canvas, &leave);
-    QVERIFY(!popup->isVisible());
-
-    guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSystem;
-    DockAppearance::applyDockAppearance(&window, dock, surfaces);
-    QCoreApplication::sendEvent(canvas, &help);
-    QVERIFY(popup->isVisible());
-    QCOMPARE(popup->palette().color(QPalette::Inactive, QPalette::Window).rgba(),
-             ToolTipStyleUtils::nativeToolTipPalette().color(QPalette::Inactive, QPalette::Window).rgba());
+    QVERIFY(!popup || !popup->isVisible());
+    QVERIFY(canvas->toolTip().isEmpty());
 }
 
 void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
@@ -3074,11 +3428,11 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    window.setPlotsDockVisible(true);
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* reset = dock->findChild<QPushButton*>(QStringLiteral("plotResetView"));
-    auto* equal = dock->findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
+    window.newPlotTab();
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* reset = page->findChild<QPushButton*>(QStringLiteral("plotResetView"));
+    auto* equal = page->findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
     QVERIFY(reset && equal);
 
     const auto enterButton = [](QPushButton* button) {
@@ -3089,8 +3443,8 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
         return cursor;
     };
     const QPoint cursor = enterButton(reset);
-    auto* popup = dock->findChild<QFrame*>(QStringLiteral("plotToolbarToolTip"));
-    auto* label = dock->findChild<QLabel*>(QStringLiteral("plotToolbarToolTipLabel"));
+    auto* popup = page->findChild<QFrame*>(QStringLiteral("plotToolbarToolTip"));
+    auto* label = page->findChild<QLabel*>(QStringLiteral("plotToolbarToolTipLabel"));
     QVERIFY(popup && popup->isVisible() && label);
     QCOMPARE(label->text(), reset->toolTip());
     const auto surfaces = ThemeAppearance::generatedSurfaceColors(guard.settings);
@@ -3109,7 +3463,7 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
     QVERIFY(!popup->isVisible());
 
     guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSystem;
-    DockAppearance::applyDockToolTipAppearance(dock, surfaces);
+    DockAppearance::applyPlotAppearance(page, surfaces);
     const QPoint equalCursor = enterButton(equal);
     QVERIFY(popup->isVisible());
     QCOMPARE(label->text(), equal->toolTip());
@@ -3558,14 +3912,11 @@ void TestPlotsUi::plots_keep_equal_axes_after_relaunch()
     QFETCH(bool, checked);
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    const auto showPlots = [](MainWindow& window) {
-        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
-    };
     {
         MainWindow window(false);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QVERIFY(showPlots(window));
+        window.newPlotTab();
         auto* equal = window.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
         auto* canvas = window.findChild<PlotCanvas*>();
         QVERIFY(canvas && equal && equal->isChecked());
@@ -3579,7 +3930,7 @@ void TestPlotsUi::plots_keep_equal_axes_after_relaunch()
     MainWindow restored;
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
-    QVERIFY(showPlots(restored));
+    QTRY_VERIFY(restored.findChild<PlotsWidget*>());
     QTRY_VERIFY(restored.findChild<PlotCanvas*>());
     auto* canvas = restored.findChild<PlotCanvas*>();
     auto* equal = restored.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
@@ -3610,7 +3961,7 @@ void TestPlotsUi::plots_keep_the_view_through_relaunches()
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         if (launch == 0) {
-            QVERIFY(QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true)));
+            QVERIFY(QMetaObject::invokeMethod(&window, "newPlotTab"));
             window.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->setText(QStringLiteral("r = sin(2θ)"));
             chooseGrid(window, Settings::PlotsGridPolar);
         }
@@ -3618,7 +3969,7 @@ void TestPlotsUi::plots_keep_the_view_through_relaunches()
         QTest::qWait(300);
         auto* canvas = window.findChild<PlotCanvas*>();
         ranges.append(canvas->range());
-        saved.append(window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject());
+        saved.append(window.findChild<ResultDisplay*>()->session()->plot().view);
         window.persistSessionAndSettingsForShutdown();
     }
     // The first launch saves the view of its own layout, which the next
@@ -3711,12 +4062,11 @@ void TestPlotsUi::plots_clear_highlight_when_expression_loses_focus()
     plots.resize(600, 450);
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    QVERIFY(UiTestFixture::activateWindow(&plots));
     auto* canvas = plots.findChild<PlotCanvas*>();
-    auto* add = plots.findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
     auto* axes = plots.findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
-    QVERIFY(canvas && add && axes);
-    add->click();
+    QVERIFY(canvas && axes);
+    QTest::keyClick(plots.currentExpression(), Qt::Key_Return);
     const auto expressions = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
     QCOMPARE(expressions.size(), 2);
 
@@ -3791,7 +4141,7 @@ void TestPlotsUi::plots_complete_supported_functions_only()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    window.setPlotsDockVisible(true);
+    window.newPlotTab();
     auto* input = window.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     QVERIFY(input);
     auto* completion = input->findChild<QCompleter*>();
@@ -3965,7 +4315,7 @@ void TestPlotsUi::plots_keep_errors_visible_while_typing()
     window.resize(900, 600);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QVERIFY(QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true)));
+    QVERIFY(QMetaObject::invokeMethod(&window, "newPlotTab"));
 
     auto* expression = window.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     auto* error = window.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
@@ -4002,16 +4352,16 @@ void TestPlotsUi::plots_follow_platform_color_mode()
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&View"));
+    auto* view = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
     QVERIFY(view);
-    auto* action = directMenuActionWithText(view, QStringLiteral("Plots"));
+    auto* action = directMenuActionWithText(view, QStringLiteral("New Plot Tab"));
     QVERIFY(action);
     action->trigger();
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* canvas = dock->findChild<PlotCanvas*>();
-    auto* button = dock->findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
-    auto* scrollBar = dock->findChild<QScrollBar*>();
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* canvas = page->findChild<PlotCanvas*>();
+    auto* button = page->findChild<QPushButton*>(QStringLiteral("plotAxisRange"));
+    auto* scrollBar = page->findChild<QScrollBar*>();
     QVERIFY(canvas);
     QVERIFY(button);
     QVERIFY(scrollBar);
@@ -4033,7 +4383,7 @@ void TestPlotsUi::plots_follow_platform_color_mode()
         QVERIFY(setMode(mode));
         const bool dark = mode == Settings::SystemColorModeDark;
         QTRY_COMPARE(canvas->palette().color(QPalette::Base).lightness() < 128, dark);
-        QTRY_COMPARE(dock->widget()->palette().color(QPalette::Window).lightness() < 128, dark);
+        QTRY_COMPARE(page->palette().color(QPalette::Window).lightness() < 128, dark);
         QTRY_COMPARE(button->palette().color(QPalette::Button).lightness() < 128, dark);
         QTRY_COMPARE(scrollBar->palette().color(QPalette::Window).lightness() < 128, dark);
         const double background = luminance(canvas->palette().color(QPalette::Base));
@@ -4054,29 +4404,25 @@ void TestPlotsUi::plots_restore_hidden_expressions_after_relaunch()
 {
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    const auto showPlots = [](MainWindow& window) {
-        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
-    };
 
     {
         MainWindow window(false);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QVERIFY(showPlots(window));
-        auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-        QVERIFY(dock);
-        auto* expression = dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
-        auto* visible = dock->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"));
-        auto* canvas = dock->findChild<PlotCanvas*>();
+        window.newPlotTab();
+        auto* page = window.findChild<PlotsWidget*>();
+        QVERIFY(page);
+        auto* expression = page->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+        auto* visible = page->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"));
+        auto* canvas = page->findChild<PlotCanvas*>();
         QVERIFY(expression && visible && canvas);
-        useIndependentAxes(*dock);
+        useIndependentAxes(*page);
         canvas->setRange({-95, 85, -40, 35});
         QTest::keyClick(canvas, Qt::Key_Plus);
         expression->setText(QStringLiteral("sin(x)"));
         visible->setChecked(false);
         QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridNone));
-        chooseGrid(*dock, Settings::PlotsGridCartesian);
-        dock->close();
+        chooseGrid(*page, Settings::PlotsGridCartesian);
         window.persistSessionAndSettingsForShutdown();
     }
 
@@ -4084,16 +4430,16 @@ void TestPlotsUi::plots_restore_hidden_expressions_after_relaunch()
     MainWindow restored;
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
-    QVERIFY(showPlots(restored));
-    auto* dock = restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
+    QTRY_VERIFY(restored.findChild<PlotsWidget*>());
+    auto* page = restored.findChild<PlotsWidget*>();
+    QVERIFY(page);
     const auto expression = [&]() {
-        return dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"))->text();
+        return page->findChild<QLineEdit*>(QStringLiteral("plotExpression"))->text();
     };
     QTRY_COMPARE(expression(), QStringLiteral("sin(x)"));
-    QVERIFY(!dock->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"))->isChecked());
-    QCOMPARE(int(dock->findChild<PlotCanvas*>()->grid()), int(Settings::PlotsGridCartesian));
-    auto* canvas = dock->findChild<PlotCanvas*>();
+    QVERIFY(!page->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"))->isChecked());
+    QCOMPARE(int(page->findChild<PlotCanvas*>()->grid()), int(Settings::PlotsGridCartesian));
+    auto* canvas = page->findChild<PlotCanvas*>();
     QVERIFY(canvas);
     QCOMPARE(canvas->range().xMin, -77.0);
     QCOMPARE(canvas->range().xMax, 67.0);
@@ -4113,7 +4459,7 @@ void TestPlotsUi::plots_render_saved_erfi_at_launch()
         MainWindow source(false);
         source.show();
         QVERIFY(QTest::qWaitForWindowExposed(&source));
-        QVERIFY(QMetaObject::invokeMethod(&source, "setPlotsDockVisible", Q_ARG(bool, true)));
+        QVERIFY(QMetaObject::invokeMethod(&source, "newPlotTab"));
         auto* input = source.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
         QVERIFY(input);
         input->setText(expressionText);
@@ -4124,6 +4470,7 @@ void TestPlotsUi::plots_render_saved_erfi_at_launch()
     MainWindow restored;
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
+    QTRY_VERIFY(restored.findChild<PlotCanvas*>());
     auto* canvas = restored.findChild<PlotCanvas*>();
     QVERIFY(canvas);
     const auto hasCurveAtOrigin = [canvas]() {
@@ -4156,19 +4503,18 @@ void TestPlotsUi::plots_expression_list_grows_before_scrolling()
     window.resize(980, 740);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QVERIFY(QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true)));
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* group = dock->findChild<QGroupBox*>();
-    auto* scroll = dock->findChild<QScrollArea*>();
-    auto* add = dock->findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
-    QVERIFY(group && scroll && add);
+    QVERIFY(QMetaObject::invokeMethod(&window, "newPlotTab"));
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* group = page->findChild<QGroupBox*>();
+    auto* scroll = page->findChild<QScrollArea*>();
+    QVERIFY(group && scroll);
     auto* first = group->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     QVERIFY(first);
     first->setText(QStringLiteral("x"));
 
     for (int count = 2; count <= 5; ++count) {
-        add->click();
+        QTest::keyClick(page->currentExpression(), Qt::Key_Return);
         const auto rows = group->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
         QCOMPARE(rows.size(), count);
         QTRY_COMPARE(scroll->verticalScrollBar()->maximum(), 0);
@@ -4180,7 +4526,7 @@ void TestPlotsUi::plots_expression_list_grows_before_scrolling()
     }
     QCOMPARE(first->text(), QStringLiteral("x"));
 
-    add->click();
+    QTest::keyClick(page->currentExpression(), Qt::Key_Return);
     QTRY_VERIFY(scroll->verticalScrollBar()->maximum() > 0);
     const auto rows = group->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
     QCOMPARE(rows.size(), 6);
@@ -4190,27 +4536,26 @@ void TestPlotsUi::plots_expression_list_grows_before_scrolling()
 
 void TestPlotsUi::plots_add_expression_below_focused_row_data()
 {
-    QTest::addColumn<bool>("floating");
-    QTest::newRow("docked") << false;
-    QTest::newRow("floating") << true;
+    QTest::addColumn<bool>("split");
+    QTest::newRow("single") << false;
+    QTest::newRow("split") << true;
 }
 
 void TestPlotsUi::plots_add_expression_below_focused_row()
 {
-    QFETCH(bool, floating);
+    QFETCH(bool, split);
 
     MainWindowStateGuard guard;
     MainWindow window;
     window.resize(980, 740);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QVERIFY(QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true)));
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    dock->setFloating(floating);
-    if (floating)
-        dock->resize(600, 480);
-    auto* plots = dock->findChild<PlotsWidget*>();
+    QVERIFY(QMetaObject::invokeMethod(&window, "newPlotTab"));
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    if (split)
+        window.splitActivePane(Qt::Horizontal, true);
+    auto* plots = page;
     QVERIFY(plots);
     QStringList expressions{QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("3"),
                             QStringLiteral("4"), QStringLiteral("5"), QStringLiteral("6")};
@@ -4219,12 +4564,11 @@ void TestPlotsUi::plots_add_expression_below_focused_row()
     QVERIFY(QTest::qWaitForWindowExposed(host));
     QVERIFY(UiTestFixture::activateWindow(host));
 
-    auto* add = plots->findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
     auto* canvas = plots->findChild<PlotCanvas*>();
     auto* group = plots->findChild<QGroupBox*>();
     auto* scroll = plots->findChild<QScrollArea*>();
     const auto inputs = plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
-    QVERIFY(add && canvas && group && scroll);
+    QVERIFY(canvas && group && scroll);
     QCOMPARE(inputs.size(), expressions.size());
     const auto click = [host](QWidget* widget, const QPoint& position) {
         QTest::mouseClick(host->windowHandle(), Qt::LeftButton, Qt::NoModifier, widget->mapTo(host, position));
@@ -4234,22 +4578,22 @@ void TestPlotsUi::plots_add_expression_below_focused_row()
             QRect(input->mapTo(scroll->viewport(), QPoint()), input->size()));
     };
 
-    // Click the dock body first so the main window runs its dock focus handling.
+    // Click the plot body first to activate its pane.
     click(group, QPoint(2, 2));
     QTest::qWait(60);
     click(inputs.at(1), inputs.at(1)->rect().center());
     QTRY_VERIFY(inputs.at(1)->hasFocus());
-    click(add, add->rect().center());
+    QTest::keyClick(inputs.at(1), Qt::Key_Return);
     const auto afterInsert = plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
     QCOMPARE(afterInsert.size(), inputs.size() + 1);
     auto* inserted = afterInsert.last();
     QVERIFY(inserted->text().isEmpty());
     QTRY_VERIFY(inputInView(inserted));
-    QVERIFY(inputs.at(1)->mapTo(scroll->widget(), QPoint()).y()
+    QTRY_VERIFY(inputs.at(1)->mapTo(scroll->widget(), QPoint()).y()
             < inserted->mapTo(scroll->widget(), QPoint()).y());
     QVERIFY(inserted->mapTo(scroll->widget(), QPoint()).y()
             < inputs.at(2)->mapTo(scroll->widget(), QPoint()).y());
-    QTest::qWait(60); // The workspace can replay a dock click's focus after 50 ms.
+    QTest::qWait(60);
     QVERIFY(inserted->hasFocus());
     QTest::keyClicks(inserted, "7");
     expressions.insert(2, QStringLiteral("7"));
@@ -4257,13 +4601,14 @@ void TestPlotsUi::plots_add_expression_below_focused_row()
 
     click(canvas, canvas->graphRect().center().toPoint());
     QTRY_VERIFY(canvas->hasFocus());
-    click(add, add->rect().center());
+    inputs.last()->setFocus();
+    QTest::keyClick(inputs.last(), Qt::Key_Enter);
     const auto afterAppend = plots->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
     QCOMPARE(afterAppend.size(), inputs.size() + 2);
     auto* appended = afterAppend.last();
     QVERIFY(appended->text().isEmpty());
     QTRY_VERIFY(inputInView(appended));
-    QVERIFY(inputs.last()->mapTo(scroll->widget(), QPoint()).y()
+    QTRY_VERIFY(inputs.last()->mapTo(scroll->widget(), QPoint()).y()
             < appended->mapTo(scroll->widget(), QPoint()).y());
     QTest::qWait(60);
     QVERIFY(appended->hasFocus());
@@ -5166,25 +5511,22 @@ void TestPlotsUi::plots_keep_axis_scales_after_relaunch()
 {
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    const auto showPlots = [](MainWindow& window) {
-        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
-    };
 
     {
         MainWindow window(false);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QVERIFY(showPlots(window));
-        auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-        QVERIFY(dock);
-        auto* canvas = dock->findChild<PlotCanvas*>();
-        auto* expression = dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+        window.newPlotTab();
+        auto* page = window.findChild<PlotsWidget*>();
+        QVERIFY(page);
+        auto* canvas = page->findChild<PlotCanvas*>();
+        auto* expression = page->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
         QVERIFY(canvas && expression);
         expression->setText(QStringLiteral("x^2"));
         canvas->setScales({PlotScale::Linear, PlotScale::Log10});
         canvas->setRange({-5, 5, 1e-3, 1e5});
         QTest::keyClick(canvas, Qt::Key_Plus);
-        const QJsonObject view = window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject();
+        const QJsonObject view = window.findChild<ResultDisplay*>()->session()->plot().view;
         QCOMPARE(view.value(QStringLiteral("yScale")).toString(), QStringLiteral("log10"));
         QVERIFY(!view.contains(QStringLiteral("xScale")));
         window.persistSessionAndSettingsForShutdown();
@@ -5194,12 +5536,12 @@ void TestPlotsUi::plots_keep_axis_scales_after_relaunch()
     MainWindow restored;
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
-    QVERIFY(showPlots(restored));
-    auto* dock = restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* canvas = dock->findChild<PlotCanvas*>();
+    QTRY_VERIFY(restored.findChild<PlotsWidget*>());
+    auto* page = restored.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* canvas = page->findChild<PlotCanvas*>();
     QVERIFY(canvas);
-    QTRY_COMPARE(dock->findChild<QLineEdit*>(QStringLiteral("plotExpression"))->text(), QStringLiteral("x^2"));
+    QTRY_COMPARE(page->findChild<QLineEdit*>(QStringLiteral("plotExpression"))->text(), QStringLiteral("x^2"));
     QVERIFY((canvas->scales() == PlotScales{PlotScale::Linear, PlotScale::Log10}));
     // The key zoomed into 6.4 of the 8 decades, around their middle.
     QCOMPARE(canvas->range().xMin, -4.0);
@@ -6403,9 +6745,6 @@ void TestPlotsUi::plots_keep_parametric_curves_after_relaunch()
 {
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    const auto showPlots = [](MainWindow& window) {
-        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
-    };
     QJsonArray rows = plotRows({QStringLiteral("y = x"), QStringLiteral("x^2 + y^2 <= 4"),
                                 QStringLiteral("(cos(t); sin(t))"),
                                 QStringLiteral("(t*cos(t); t*sin(t)); 0 <= t <= 6*pi")});
@@ -6417,18 +6756,18 @@ void TestPlotsUi::plots_keep_parametric_curves_after_relaunch()
     QJsonArray saved;
     {
         MainWindow window(false);
-        window.m_dockLayout->plotsState = {{QStringLiteral("expressions"), rows},
-                                           {QStringLiteral("view"), independentPlotView(-4, 4, -4, 4)}};
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QVERIFY(showPlots(window));
+        window.newPlotTab();
         auto* plots = window.findChild<PlotsWidget*>();
         QVERIFY(plots);
+        plots->restoreState(rows, independentPlotView(-4, 4, -4, 4));
+        emit plots->viewChanged();
         // A change of the options saves the rows from the plots.
         QMenu* menu = plots->findChildren<QToolButton*>(QStringLiteral("plotCurveColor")).at(2)->menu();
         emit menu->aboutToShow();
         menu->findChild<QAction*>(QStringLiteral("plotDirectionArrows"))->trigger();
-        saved = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray();
+        saved = window.findChild<ResultDisplay*>()->session()->plot().expressions;
         QCOMPARE(saved.size(), 4);
         window.persistSessionAndSettingsForShutdown();
     }
@@ -6441,7 +6780,7 @@ void TestPlotsUi::plots_keep_parametric_curves_after_relaunch()
     MainWindow restored;
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
-    QVERIFY(showPlots(restored));
+    QTRY_VERIFY(restored.findChild<PlotsWidget*>());
     auto* plots = restored.findChild<PlotsWidget*>();
     auto* canvas = restored.findChild<PlotCanvas*>();
     QVERIFY(plots && canvas);
@@ -7250,9 +7589,6 @@ void TestPlotsUi::plots_keep_polar_curves_after_relaunch()
 {
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    const auto showPlots = [](MainWindow& window) {
-        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
-    };
     QJsonArray rows = plotRows({QStringLiteral("y = x"), QStringLiteral("x^2 + y^2 <= 4"), QStringLiteral("(cos(t); sin(t))"),
                                 QStringLiteral("r = 3"), QStringLiteral("r = theta; 0 <= theta <= 4*pi")});
     QJsonObject curve = rows.at(4).toObject();
@@ -7270,17 +7606,17 @@ void TestPlotsUi::plots_keep_polar_curves_after_relaunch()
     QJsonArray saved;
     {
         MainWindow window(false);
-        window.m_dockLayout->plotsState = {{QStringLiteral("expressions"), rows},
-                                           {QStringLiteral("view"), independentPlotView(-4, 4, -4, 4)}};
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QVERIFY(showPlots(window));
+        window.newPlotTab();
         auto* plots = window.findChild<PlotsWidget*>();
         QVERIFY(plots);
+        plots->restoreState(rows, independentPlotView(-4, 4, -4, 4));
+        emit plots->viewChanged();
         QMenu* menu = plots->findChildren<QToolButton*>(QStringLiteral("plotCurveColor")).at(3)->menu();
         emit menu->aboutToShow();
         menu->findChild<QAction*>(QStringLiteral("plotEndPoint"))->trigger();
-        saved = window.m_dockLayout->plotsState.value(QStringLiteral("expressions")).toArray();
+        saved = window.findChild<ResultDisplay*>()->session()->plot().expressions;
         QCOMPARE(saved.size(), 6);
         window.persistSessionAndSettingsForShutdown();
     }
@@ -7294,7 +7630,7 @@ void TestPlotsUi::plots_keep_polar_curves_after_relaunch()
     MainWindow restored;
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
-    QVERIFY(showPlots(restored));
+    QTRY_VERIFY(restored.findChild<PlotsWidget*>());
     auto* plots = restored.findChild<PlotsWidget*>();
     auto* canvas = restored.findChild<PlotCanvas*>();
     QVERIFY(plots && canvas);
@@ -7700,7 +8036,7 @@ void TestPlotsUi::plots_choose_polar_grids()
         QVERIFY(canvas->m_curves.at(k).samples.constData() == samples.at(k));
 
     // Expressions come and go without changing the grid.
-    plots.findChild<QPushButton*>(QStringLiteral("plotAddExpression"))->click();
+    QTest::keyClick(plots.currentExpression(), Qt::Key_Return);
     auto inputs = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
     inputs.last()->setText(QStringLiteral("r = 3"));
     QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridPolar));
@@ -8209,9 +8545,6 @@ void TestPlotsUi::plots_keep_polar_grids_after_relaunch()
 {
     MainWindowStateGuard guard;
     PrivateSessionStorage storage;
-    const auto showPlots = [](MainWindow& window) {
-        return QMetaObject::invokeMethod(&window, "setPlotsDockVisible", Q_ARG(bool, true));
-    };
     PlotPolarGridSettings settings;
     settings.radialSpacing = PlotPolarGridSettings::Spacing::Custom;
     settings.radialStep = 1.0 / 3;
@@ -8224,14 +8557,14 @@ void TestPlotsUi::plots_keep_polar_grids_after_relaunch()
         MainWindow window(false);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
-        QVERIFY(showPlots(window));
+        window.newPlotTab();
         auto* plots = window.findChild<PlotsWidget*>();
         QVERIFY(plots);
         // The default is no grid, and nothing about one is saved.
         QVERIFY(!plots->viewState().contains(QStringLiteral("grid")));
         QVERIFY(!plots->viewState().contains(QStringLiteral("polarGrid")));
         chooseGrid(window, Settings::PlotsGridPolar);
-        QCOMPARE(window.m_dockLayout->plotsState.value(QStringLiteral("view")).toObject(), plots->viewState());
+        QCOMPARE(window.findChild<ResultDisplay*>()->session()->plot().view, plots->viewState());
         QJsonObject view = plots->viewState();
         view.insert(QStringLiteral("polarGrid"), settings.toJson());
         plots->restoreState({}, view);
@@ -8242,21 +8575,19 @@ void TestPlotsUi::plots_keep_polar_grids_after_relaunch()
     MainWindow restored;
     restored.show();
     QVERIFY(QTest::qWaitForWindowExposed(&restored));
-    QVERIFY(showPlots(restored));
+    QTRY_VERIFY(restored.findChild<PlotsWidget*>());
     auto* canvas = restored.findChild<PlotCanvas*>();
     QVERIFY(canvas);
     QTRY_COMPARE(int(canvas->grid()), int(Settings::PlotsGridPolar));
     QVERIFY(canvas->polarGridSettings() == settings);
-    // The settings stay while another grid shows, and when the dock closes.
+    // The settings stay through a grid change and a tab close.
     chooseGrid(restored, Settings::PlotsGridCartesian);
-    auto* dock = restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    dock->close();
-    QTRY_VERIFY(!restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock")) || dock->isHidden());
-    QVERIFY(showPlots(restored));
-    dock = restored.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    canvas = dock->findChild<PlotCanvas*>();
+    restored.closeCurrentSession();
+    restored.restoreClosedSessionTab();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    auto* page = restored.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    canvas = page->findChild<PlotCanvas*>();
     QVERIFY(canvas);
     QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridCartesian));
     QVERIFY(canvas->polarGridSettings() == settings);
@@ -10124,7 +10455,9 @@ void TestPlotsUi::plots_trace_values()
     QFETCH(int, boundary);
     QFETCH(char, angle);
     TracePlot plots({expression}, angle);
-    QTRY_VERIFY_WITH_TIMEOUT(plots.toggle->isEnabled(), 9000);
+    // Trace is available while a curve is still filling in. A click can then
+    // hit the end of a partial curve before it reaches the test point.
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending() && plots.toggle->isEnabled(), 9000);
     plots.toggle->setChecked(true);
     QTRY_VERIFY_WITH_TIMEOUT(([&]() {
         plots.click(target.x(), target.y());

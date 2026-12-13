@@ -18,7 +18,6 @@
 #include <QFocusEvent>
 #include <QFrame>
 #include <QHash>
-#include <QHelpEvent>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QPaintEngine>
@@ -581,13 +580,6 @@ PlotCanvas::PlotCanvas(QWidget* parent)
 void PlotCanvas::retranslate()
 {
     setAccessibleName(tr("Plot"));
-    setToolTip(equalAxesActive()
-        ? tr("Drag to pan. Scroll to zoom.\n"
-             "Click the plot, then use arrows to pan or + and − to zoom.")
-        : tr("Drag to pan. Scroll to zoom.\n"
-             "Click the plot, then use arrows to pan or + and − to zoom.\n"
-             "Scroll over the bottom labels for X or the left labels for Y.\n"
-             "Over the plot, hold Shift for X or Alt for Y while scrolling."));
     refreshTraceText();
 }
 
@@ -621,13 +613,6 @@ bool PlotCanvas::event(QEvent* event)
             return true;
         }
         break;
-    }
-    case QEvent::ToolTip: {
-        if (m_tracing || inspectedIntersection())
-            return true;
-        const auto* help = static_cast<QHelpEvent*>(event);
-        showPlotToolTip(toolTip(), help->globalPos(), 10000);
-        return true;
     }
     case QEvent::Hide:
     case QEvent::KeyPress:

@@ -63,7 +63,7 @@ Probably. SpeedCrunch is translated into more than 40 languages. Change it in
 How do I plot a function?
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Choose :menuselection:`View --> Plots` and enter an expression in ``x``,
+Choose :menuselection:`Session --> New Plot Tab` and enter an expression in ``x``,
 such as ``sin(x)``, an equation in ``x`` and ``y``, such as
 ``x^2 + y^2 = 1``, or an inequality, such as ``y < sin(x)`` or
 ``-1 < x <= 1``. Join them with ``and``, ``or``, ``xor`` and ``not``, as in
@@ -73,7 +73,7 @@ such as ``sin(x)``, an equation in ``x`` and ``y``, such as
 How do I plot on a logarithmic scale?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In the Plots dock, click :guilabel:`Axes & Grid…` and set the
+In a plot tab, click :guilabel:`Axes & Grid…` and set the
 :guilabel:`Scale` of the X axis, the Y axis or both to
 :guilabel:`Logarithmic`. A logarithmic axis shows only values above zero, from
 1e-100 to 1e100, and from 0.01 to 12 decades at a time. On log-log axes,
@@ -740,7 +740,9 @@ Use **Session → Export**:
 Where are my session files stored?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use **Session → Open Sessions Folder**. This is useful for backups.
+Choose **Session → Open Sessions Folder** in a calculation tab. In a plot
+tab, choose **Session → Open Plots Folder**. Back up both folders to keep
+all your saved sessions.
 
 
 Customizing the app

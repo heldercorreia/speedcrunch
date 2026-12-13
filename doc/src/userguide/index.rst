@@ -18,4 +18,5 @@ read in order or simply used to look up the details of a feature.
    interface
    plots
    session_json_schema
+   plot_json_schema
    theme_json_schema

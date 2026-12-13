@@ -4,6 +4,7 @@
 #ifndef CORE_SESSIONSTORE_H
 #define CORE_SESSIONSTORE_H
 
+#include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
@@ -36,7 +37,8 @@ struct FileReadResult {
 };
 
 struct Entry {
-    QString name;
+    QString key;
+    QDateTime modified;
     QJsonObject json;
 };
 
@@ -53,6 +55,7 @@ struct ReadFilesResult {
 enum class WriteResult { Saved, OpenFailed, WriteFailed };
 
 QString sessionsPath();
+QString plotsPath();
 bool ensureSessionsPath();
 QString normalizedSessionName(QString name);
 QString sessionFileBaseName(QString sessionName);
@@ -66,12 +69,12 @@ bool sameSessionFile(const QString& firstPath, const QString& secondPath);
 bool loadedSessionNameExists(const QHash<QString, Session*>& sessions, const QString& name);
 QString firstAvailableUntitledSessionName(const QHash<QString, Session*>& sessions);
 QString firstAvailableImportedSessionName(const QString& preferredName,
-                                          const QHash<QString, Session*>& sessions);
+                                          const QHash<QString, Session*>& sessions, bool plot = false);
 int untitledSessionNumber(const QString& name);
 
 void migrateLegacyHistoryIfNeeded();
 FileReadResult readSessionFile(const QString& filePath);
-bool readValidSessionJson(const QString& filePath, QJsonObject* json);
+bool readValidSessionJson(const QString& filePath, QJsonObject* json, bool plot = false);
 QList<Entry> savedSessions();
 ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& shownNames,
                                  bool restoreHistory);

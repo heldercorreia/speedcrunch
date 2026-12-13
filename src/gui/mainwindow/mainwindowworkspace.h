@@ -7,11 +7,14 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QPointer>
+#include <QSet>
 #include <QStringList>
 
 #include <optional>
 
 class Editor;
+class QLineEdit;
+class PlotsWidget;
 class MainWindow;
 class QEvent;
 class QObject;
@@ -60,6 +63,10 @@ public:
     ~MainWindowWorkspace();
 
     QWidget* createEditorDisplayPane(ResultDisplay* display, Editor* editor);
+    void showPage(ResultDisplay* display, Session* session);
+    void refreshPlots();
+    void refreshPlotAppearance();
+    QLineEdit* plotInput() const;
     void configureEditorDisplayPane(ResultDisplay* display, Editor* editor);
     void setActiveEditorDisplayPane(ResultDisplay* display, Editor* editor, bool forceEditorFocus = false);
     bool switchPaneToSession(ResultDisplay* display, const QString& name);
@@ -97,6 +104,8 @@ private:
     QHash<ResultDisplay*, QTabBar*> paneTabBars;
     QHash<QTabBar*, ResultDisplay*> tabBarDisplays;
     QHash<QString, Session*> loadedSessions;
+    QHash<Session*, QPointer<PlotsWidget>> plotPages;
+    QSet<Session*> pendingPlotSaves;
     QHash<QString, QPair<int, int>> viewportAnchors;
     QHash<QString, int> scrollValues;
 

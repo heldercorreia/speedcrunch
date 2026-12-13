@@ -18,9 +18,12 @@ class ResultDisplay;
 
 namespace SessionPaneWidgets {
 
+QIcon plotIcon(const QColor& color);
+
 class SessionTabBar : public QTabBar {
 public:
     explicit SessionTabBar(QWidget* parent = nullptr);
+    QString sessionKey(int index) const { return tabData(index).toString(); }
 
     static QColor secondarySurfaceColor(const QColor& surface);
     void applyStyle(const QColor& selectedText,

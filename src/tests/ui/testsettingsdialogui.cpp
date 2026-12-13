@@ -9,6 +9,7 @@
 #include "gui/settings/keybindingspage.h"
 #include "gui/settings/notationandprecisiondialog.h"
 #include "gui/plots/plotcanvas.h"
+#include "gui/plots/plotswidget.h"
 #include "gui/settings/settingsdialog.h"
 #include "gui/theme/themeappearance.h"
 #include "gui/theme/uiconfig.h"
@@ -931,17 +932,16 @@ void TestSettingsDialogUi::plots_follow_dock_style()
     MainWindow window(false);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QAction* showPlots = actionWithId(window, QStringLiteral("viewPlots"));
+    QAction* showPlots = actionWithId(window, QStringLiteral("sessionNewPlot"));
     QVERIFY(showPlots);
     showPlots->trigger();
-    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("PlotsDock"));
-    QVERIFY(dock);
-    auto* canvas = dock->findChild<PlotCanvas*>();
-    auto* add = dock->findChild<QPushButton*>(QStringLiteral("plotAddExpression"));
-    auto* group = dock->findChild<QGroupBox*>();
-    auto* scroll = dock->findChild<QScrollArea*>();
-    auto* error = dock->findChild<QLabel*>(QStringLiteral("plotExpressionError"));
-    QVERIFY(canvas && add && group && scroll && error);
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* canvas = page->findChild<PlotCanvas*>();
+    auto* group = page->findChild<QGroupBox*>();
+    auto* scroll = page->findChild<QScrollArea*>();
+    auto* error = page->findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(canvas && group && scroll && error);
     auto* remove = scroll->findChild<QToolButton*>();
     QVERIFY(remove);
     auto* checkBox = remove->parentWidget()->findChild<QCheckBox*>();
@@ -973,11 +973,10 @@ void TestSettingsDialogUi::plots_follow_dock_style()
     apply->click();
     QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSpeedCrunch);
     QCOMPARE(canvas->palette().color(QPalette::Base).rgb(), themeBackground.rgb());
-    QVERIFY(!dock->styleSheet().isEmpty());
-    QVERIFY(!add->styleSheet().isEmpty());
+    QVERIFY(!group->styleSheet().isEmpty());
     QVERIFY(!scroll->verticalScrollBar()->styleSheet().isEmpty());
-    add->click();
-    const auto rows = dock->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
+    QTest::keyClick(page->findChild<QLineEdit*>(QStringLiteral("plotExpression")), Qt::Key_Return);
+    const auto rows = page->findChildren<QLineEdit*>(QStringLiteral("plotExpression"));
     QCOMPARE(rows.size(), 2);
     for (const auto* row : rows)
         QVERIFY(!row->styleSheet().isEmpty());
@@ -996,8 +995,7 @@ void TestSettingsDialogUi::plots_follow_dock_style()
     apply->click();
     QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSystem);
     QCOMPARE(canvas->palette().color(QPalette::Base).rgb(), systemBackground.rgb());
-    QVERIFY(dock->styleSheet().isEmpty());
-    QVERIFY(add->styleSheet().isEmpty());
+    QVERIFY(group->styleSheet().isEmpty());
     QVERIFY(scroll->verticalScrollBar()->styleSheet().isEmpty());
     for (const auto* row : rows)
         QVERIFY(row->styleSheet().isEmpty());

@@ -18,7 +18,7 @@ class PlotToolbar : public QWidget {
     Q_OBJECT
 
 public:
-    enum Tool { FitCurves, ResetView, EqualAxes, Trace, Intersections, AxesAndGrid };
+    enum Tool { FitCurves, ResetView, EqualAxes, Trace, Intersections, AngleUnit, AxesAndGrid };
 
     explicit PlotToolbar(PlotCanvas* canvas);
     QPushButton* button(Tool tool) const { return m_buttons[tool]; }

@@ -58,6 +58,7 @@ set(speedcrunch_CORE_SOURCES
     app/singleinstance.cpp
     base/processlaunch.cpp
     core/session/session.cpp
+    core/session/plotsession.cpp
     core/session/sessionstore.cpp
     core/session/sessionhistory.cpp
     core/session/userdefinitions.cpp
@@ -155,6 +156,7 @@ set(speedcrunch_WINDOW_SOURCES
     gui/mainwindow/mainwindow.cpp
     gui/mainwindow/mainwindowactions.cpp
     gui/mainwindow/mainwindowdocklayout.cpp
+    gui/mainwindow/mainwindowplots.cpp
     gui/mainwindow/mainwindowworkspace.cpp
     gui/mainwindow/mainwindowmenus.cpp
     gui/mainwindow/mainwindowshortcuts.cpp

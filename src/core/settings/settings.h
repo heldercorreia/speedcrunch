@@ -265,7 +265,6 @@ public:
     CustomKeypad customKeypad;
     bool formulaBookDockVisible;
     bool expressionPreviewDockVisible;
-    bool plotsDockVisible;
     bool statusBarVisible;
     bool menuBarVisible;
     bool variablesDockVisible;
@@ -302,6 +301,7 @@ public:
     QString customColorSchemeJson;
     QString displayFont;
     QString sessionLayoutJson;
+    int openSessionFilter = 0;
 
     bool exportTitle;
     ExportComments exportComments;

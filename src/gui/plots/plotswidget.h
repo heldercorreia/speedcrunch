@@ -44,13 +44,17 @@ public:
 
     void setEvaluator(Evaluator* evaluator, char angleUnit);
     void resumeSampling();
-    void restoreState(const QJsonArray& expressions, const QJsonObject& view);
+    void restoreState(const QJsonArray& expressions, const QJsonObject& view, int focusedExpression = 0);
     QJsonArray expressions() const;
     QJsonObject viewState() const;
-    bool preservesFocusOnClick(const QWidget* widget) const;
+    QLineEdit* currentExpression() const;
+    int focusedExpression() const;
 
 signals:
     void expressionRowAdded();
+    void editStateChanged();
+    void focusedExpressionChanged();
+    void angleUnitChanged(char angleUnit);
     void expressionsChanged();
     void viewChanged();
 
@@ -67,6 +71,9 @@ private:
     struct EvaluationState;
 
     void retranslateToolbar();
+    void showAngleUnitDialog();
+    bool samplingDeferred() const;
+    QPointer<QLineEdit> m_lastExpression;
 
     struct CachedSample {
         // NaN where the expression has no real value. For an equation, the
@@ -309,7 +316,6 @@ private:
     QWidget* m_rows;
     QVBoxLayout* m_rowsLayout;
     QWidget* m_dropIndicator;
-    QPushButton* m_add;
     QPushButton* m_fitCurves;
     QPushButton* m_reset;
     QPushButton* m_equalAxes;

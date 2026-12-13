@@ -6,11 +6,11 @@
 Plots
 =====
 
-Choose :menuselection:`View --> Plots` and enter an expression in ``x``, an
+Choose :menuselection:`Session --> New Plot Tab` and enter an expression in ``x``, an
 equation or inequality in ``x`` and ``y``, a parametric curve in ``t``, or a
-polar curve in ``θ`` in the field. For example, enter ``sin(x)``, then use
-:guilabel:`Add Expression` to add ``x^2 + y^2 = 1``, ``(cos(t); sin(t))``
-and ``r = 1 + cos(θ)`` to the same chart. Plots recognizes the kind of each expression from what you
+polar curve in ``θ`` in the field. Press :kbd:`Enter` to insert a blank row
+below the current expression. For example, enter ``sin(x)``, then add
+``x^2 + y^2 = 1``, ``(cos(t); sin(t))`` and ``r = 1 + cos(θ)`` to the same chart. Plots recognizes the kind of each expression from what you
 type, so all kinds share one chart, its axes and its controls. Each row has a
 color dot that matches its curve. Click the dot to choose :guilabel:`Color…`
 for the curve, set the :guilabel:`Fill Opacity` of its regions, 30% at first,
@@ -26,14 +26,31 @@ when several curves are visible.
 
 Use ``x`` for the horizontal coordinate. An expression without ``=``, such
 as ``sin(x)``, draws the curve ``y = sin(x)``. Writing ``y = sin(x)`` gives
-the same curve. Plots use the angle unit from the session used to evaluate
-the plot. Moving focus to another session pane by itself keeps the current
-curves in view. Call functions with an argument, such as ``sin(x)``.
-Plots can use global user variables and units from
-:menuselection:`Settings... --> User Definitions`. Variables, functions, and
-units defined only in a session, and ``ans``, are not available in Plots,
-because the plot expressions are shared by all sessions. Add a value to the
-global user definitions to plot it.
+the same curve. Call functions with an argument, such as ``sin(x)``.
+Plots can use global variables and units from
+:menuselection:`Settings... --> User Definitions`. They cannot use
+``ans``, user functions, or local definitions from a calculation tab.
+
+Plot sessions
+-------------
+
+Each plot has its own tab. Drag a tab to another pane or window to move it.
+To compare two plots side by side, drag one tab to the side of a pane.
+Use :menuselection:`Session --> Clone...` to try changes on a copy.
+:menuselection:`Session --> Open...` lists saved plots and calculations.
+Plot sessions are always saved. Private tabs are for calculations only.
+
+A new plot starts with the window's angle unit. Click :guilabel:`Angle unit...`
+on the chart toolbar to change it for **all expressions in this plot**.
+For example, ``sin(90)`` is 1 in degrees. Changing the angle mode on the
+status bar affects calculations and leaves existing plots alone.
+
+* :menuselection:`Edit --> Clear Expressions` removes all rows and keeps the
+  view and angle unit.
+* :guilabel:`Reset pan and zoom` on the chart toolbar restores the default
+  ranges for the current scales. It keeps expressions and grid settings.
+* :menuselection:`Session --> Reset` clears the expressions and restores the
+  settings of a new plot after you confirm.
 
 An equation with one ``=`` draws all the points where both sides are equal,
 also where neither ``x`` nor ``y`` is alone on one side. Examples:
@@ -320,7 +337,7 @@ To move around the chart:
   :guilabel:`Restore Defaults` sets the fields to linear scales with bounds
   from −10 through 10, no grid, and the polar grid to its defaults. The chart
   shows each change as you make it. :guilabel:`Cancel` takes them all back.
-* Use :guilabel:`Reset view` to restore the default view. It starts with
+* Use :guilabel:`Reset pan and zoom` to restore the default view. It starts with
   −10 through 10 on a linear axis and 0.01 through 100 on a logarithmic one.
 * Use :guilabel:`Fit curves` to fit the enabled expressions. The view adds
   5% space on each side where the axis limits allow it. See :ref:`plot-fit-curves`.
@@ -785,7 +802,7 @@ Fit Curves
 ----------
 
 :guilabel:`Fit curves` finds a view based on the enabled expressions.
-:guilabel:`Reset view` starts from the default ranges. Both keep the
+:guilabel:`Reset pan and zoom` starts from the default ranges. Both keep the
 current scales and can expand the view to match :guilabel:`1:1`.
 
 * A function with a detected finite domain can fit both axes. Most other
@@ -950,9 +967,14 @@ digits, as on a linear axis. Equations and inequalities compare their two
 sides as they are, not their logarithms, so their limits on large and small
 values stay the same as on a linear axis.
 
-SpeedCrunch saves the expressions, their visibility, colors, fill
-opacities, and line thicknesses, the axis scales and ranges, the grid
-choice, and the polar grid settings in app settings between launches.
+SpeedCrunch saves each plot as a :doc:`JSON file <plot_json_schema>` in
+the ``plots`` folder next to ``sessions``. The file keeps the expressions
+in order, including empty and unfinished rows, the last focused row, colors,
+line styles, visibility, curve markers, angle unit, axes, grid settings, and
+intersection mode. Choose :menuselection:`Session --> Open Plots Folder` to
+see the files. Use :menuselection:`Session --> Export --> JSON` to save a
+copy and :menuselection:`Session --> Import...` to open a copy.
+
 The chart, controls, and autocomplete follow
 :menuselection:`Settings... --> Appearance --> Style --> Docks`. The chart's
 help popup follows :guilabel:`Tooltips` on the same tab.

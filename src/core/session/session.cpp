@@ -96,6 +96,9 @@ void SessionSerialization::serialize(const Session& session, QJsonObject& json)
 
 bool Session::isValidJson(const QJsonObject& json)
 {
+    if (json.value(QLatin1String(SessionJsonKeys::Id)).toString() == QLatin1String(PlotSession::schemaId))
+        return PlotSession().fromJson(json);
+
     auto hasType = [&json](const char* key, bool (QJsonValue::*predicate)() const) {
         const QJsonValue value = json.value(QLatin1String(key));
         return value.isUndefined() || (value.*predicate)();
@@ -274,6 +277,7 @@ Session::Session(const Session& other)
     , m_evaluator(new Evaluator)
     , m_name(other.m_name)
     , m_editorText(other.m_editorText)
+    , m_plot(other.m_plot)
     , m_private(other.m_private)
     , m_historyLimit(other.m_historyLimit)
 {
@@ -296,6 +300,7 @@ Session& Session::operator=(const Session& other)
     m_savedHistoryFirst = other.m_savedHistoryFirst;
     m_name = other.m_name;
     m_editorText = other.m_editorText;
+    m_plot = other.m_plot;
     m_private = other.m_private;
     m_historyLimit = other.m_historyLimit;
     bindEvaluator();
@@ -337,7 +342,10 @@ void Session::normalizeHistoryOrder()
 void Session::serialize(QJsonObject &json) const
 {
     loadDeferredFile();
-    SessionSerialization::serialize(*this, json);
+    if (m_plot)
+        json = m_plot->toJson(m_name);
+    else
+        SessionSerialization::serialize(*this, json);
 }
 
 int Session::deSerialize(const QJsonObject &json, bool merge=false)
@@ -345,7 +353,15 @@ int Session::deSerialize(const QJsonObject &json, bool merge=false)
     // An invalid document leaves the session unchanged, so read the file first.
     loadDeferredFile();
     StartupDiagnostics::Scope timing("Deserialize session");
-    return SessionSerialization::deserialize(*this, json, merge);
+    if (json.value(QLatin1String(SessionJsonKeys::Id)).toString() == QLatin1String(PlotSession::schemaId)) {
+        PlotSession plot;
+        if (merge || m_private || !plot.fromJson(json))
+            return 0;
+        m_plot = std::move(plot);
+        setName(json.value(QLatin1String(SessionJsonKeys::Session)).toString());
+        return 1;
+    }
+    return !m_plot && SessionSerialization::deserialize(*this, json, merge);
 }
 
 void Session::setName(const QString& name)

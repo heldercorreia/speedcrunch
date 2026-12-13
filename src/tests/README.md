@@ -20,7 +20,7 @@ executables, grouped by component:
 | `testmenusui` | Menus, context menus and dropdown appearance |
 | `testdockappearanceui` | Dock appearance, tabs, headers and header buttons |
 | `testdocklayoutui` | Dock layout, spacing, scrolling and Formula Book |
-| `testplotsui` | Plots dock, curves, navigation and expressions |
+| `testplotsui` | Plot sessions, curves, navigation and expressions |
 | `testfocusui` | Focus, active panes, clipboard routing and tooltips |
 | `teststartupfocusui` | Editor and dock focus during startup and session restoration |
 | `testsettingsui` | Settings, dialogs, shared fonts and manual formatting |

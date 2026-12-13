@@ -38,10 +38,12 @@
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWindow>
 
 #include <limits>
+#include <utility>
 
 using MainWindowRegistry::allMainWindows;
 using SessionPaneWidgets::SessionPane;
@@ -214,7 +216,7 @@ void MainWindowWorkspace::captureVisibleSessionViewports()
 
         QString sessionName = currentTabs.value(display);
         if (sessionName.isEmpty() && display->session() != nullptr)
-            sessionName = display->session()->name();
+            sessionName = display->session()->key();
         if (sessionName.isEmpty())
             continue;
 
@@ -236,7 +238,7 @@ void MainWindowWorkspace::restoreVisibleSessionViewports()
 
         QString sessionName = currentTabs.value(display);
         if (sessionName.isEmpty() && display->session() != nullptr)
-            sessionName = display->session()->name();
+            sessionName = display->session()->key();
         if (sessionName.isEmpty())
             continue;
 
@@ -261,7 +263,7 @@ void MainWindowWorkspace::captureEditorTextInCurrentSession()
     }
     if (session == nullptr)
         session = activeSession;
-    if (session == nullptr)
+    if (session == nullptr || session->isPlot())
         return;
 
     session->setEditorText(activeEditor->text());
@@ -291,11 +293,25 @@ QWidget* MainWindowWorkspace::createEditorDisplayPane(ResultDisplay* display, Ed
     // construction does not install a temporary stylesheet on the whole pane.
     SessionTabBar* tabBar = new SessionTabBar(tabBarRow);
     tabBar->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    // Let tab labels elide to make room for the new tab button in narrow panes.
+    tabBar->setMinimumWidth(1);
 
     QHBoxLayout* tabBarRowLayout = new QHBoxLayout(tabBarRow);
     tabBarRowLayout->setSpacing(0);
     tabBarRowLayout->setContentsMargins(0, 0, 0, 0);
     tabBarRowLayout->addWidget(tabBar);
+    auto* addTab = new QToolButton(tabBarRow);
+    addTab->setObjectName(QStringLiteral("NewSessionButton"));
+    addTab->setText(QStringLiteral("+"));
+    addTab->setAutoRaise(true);
+    addTab->setFixedSize(26, 26);
+    addTab->setFocusPolicy(Qt::TabFocus);
+    QObject::connect(addTab, &QToolButton::clicked, &m_window, [this, display, editor]() {
+        windowFocus().setPendingDockFocusTarget(nullptr);
+        setActiveEditorDisplayPane(display, editor, true);
+        m_window.showNewSessionDialog();
+    });
+    tabBarRowLayout->addWidget(addTab);
     tabBarRowLayout->addStretch(1);
 
     QStackedWidget* stack = new QStackedWidget(pane);
@@ -338,7 +354,7 @@ QWidget* MainWindowWorkspace::createEditorDisplayPane(ResultDisplay* display, Ed
         windowFocus().pendingTabDisplay = display;
         windowFocus().pendingTabEditor = editor;
         setActiveEditorDisplayPane(display, editor, true);
-        switchPaneToSession(display, tabBar->tabText(index));
+        switchPaneToSession(display, tabBar->sessionKey(index));
         QPointer<ResultDisplay> pendingDisplay(display);
         QPointer<Editor> pendingEditor(editor);
         QTimer::singleShot(0, &m_window, [pendingDisplay, pendingEditor]() {
@@ -368,7 +384,7 @@ QWidget* MainWindowWorkspace::createEditorDisplayPane(ResultDisplay* display, Ed
     QObject::connect(tabBar, &QTabBar::tabMoved, &m_window, [this, tabBar, display](int, int) {
         QStringList names;
         for (int i = 0; i < tabBar->count(); ++i)
-            names.append(tabBar->tabText(i));
+            names.append(tabBar->sessionKey(i));
         paneTabs.insert(display, names);
         m_window.saveSessionLayout(false);
     });
@@ -376,7 +392,7 @@ QWidget* MainWindowWorkspace::createEditorDisplayPane(ResultDisplay* display, Ed
         if (index < 0 || index >= tabBar->count())
             return;
         setActiveEditorDisplayPane(display, editor);
-        switchPaneToSession(display, tabBar->tabText(index));
+        switchPaneToSession(display, tabBar->sessionKey(index));
         m_window.showRenameSessionDialog();
     });
     tabBar->tabContextMenuRequested = [this, display, editor](const QString& sessionName, const QPoint& globalPos) {
@@ -386,11 +402,12 @@ QWidget* MainWindowWorkspace::createEditorDisplayPane(ResultDisplay* display, Ed
         QMenu menu(&m_window);
         QAction* renameSessionAction = menu.addAction(MainWindow::tr("Rename..."));
         QAction* duplicateSessionAction = menu.addAction(MainWindow::tr("Clone..."));
-        QAction* convertPrivacyAction = menu.addAction(activeSession->isPrivate()
+        QAction* convertPrivacyAction = activeSession->isPlot() ? nullptr : menu.addAction(activeSession->isPrivate()
             ? MainWindow::tr("Keep") : MainWindow::tr("Make Private..."));
         QAction* closeSessionAction = menu.addAction(MainWindow::tr("Close Tab"));
         menu.addSeparator();
         QAction* newSessionAction = menu.addAction(MainWindow::tr("New Tab"));
+        QAction* newPlotAction = menu.addAction(MainWindow::tr("New Plot Tab"));
         QAction* newPrivateAction = menu.addAction(MainWindow::tr("New Private Tab"));
         QAction* openSessionAction = menu.addAction(MainWindow::tr("Open..."));
         QAction* reopenSessionAction = menu.addAction(MainWindow::tr("Reopen Closed Tab"));
@@ -414,7 +431,8 @@ QWidget* MainWindowWorkspace::createEditorDisplayPane(ResultDisplay* display, Ed
         QAction* splitDownAction = splitMenu->addAction(MainWindow::tr("Down"));
         QAction* closePaneAction = menu.addAction(MainWindow::tr("Close Pane"));
         menu.addSeparator();
-        QAction* clearSessionAction = menu.addAction(MainWindow::tr("Clear History"));
+        QAction* clearSessionAction = menu.addAction(activeSession->isPlot()
+            ? MainWindow::tr("Clear Expressions") : MainWindow::tr("Clear History"));
         QAction* deleteSessionAction = menu.addAction(MainWindow::tr("Delete"));
 
         MenuStyle::apply(&menu);
@@ -425,6 +443,8 @@ QWidget* MainWindowWorkspace::createEditorDisplayPane(ResultDisplay* display, Ed
         setActiveEditorDisplayPane(display, editor);
         if (selectedAction == newSessionAction)
             m_window.showNewSessionDialog();
+        else if (selectedAction == newPlotAction)
+            m_window.newPlotTab();
         else if (selectedAction == newPrivateAction)
             m_window.showNewPrivateSession();
         else if (selectedAction == convertPrivacyAction)
@@ -563,6 +583,7 @@ void MainWindowWorkspace::configureEditorDisplayPane(ResultDisplay* display, Edi
     QObject::connect(display, &ResultDisplay::removeHistoryEntriesAboveRequested, &m_window, &MainWindow::removeHistoryEntriesAbove);
     QObject::connect(display, &ResultDisplay::removeHistoryEntriesBelowRequested, &m_window, &MainWindow::removeHistoryEntriesBelow);
     QObject::connect(display, &ResultDisplay::newSessionRequested, &m_window, &MainWindow::showNewSessionDialog);
+    QObject::connect(display, &ResultDisplay::newPlotRequested, &m_window, &MainWindow::newPlotTab);
     QObject::connect(display, &ResultDisplay::newPrivateSessionRequested, &m_window, &MainWindow::showNewPrivateSession);
     QObject::connect(display, &ResultDisplay::convertSessionPrivacyRequested, &m_window, &MainWindow::convertSessionPrivacy);
     QObject::connect(display, &ResultDisplay::openSessionRequested, &m_window, &MainWindow::showOpenSessionDialog);
@@ -660,14 +681,14 @@ void MainWindowWorkspace::setActiveEditorDisplayPane(ResultDisplay* display, Edi
             if (m_window.m_sessionSavePending)
                 m_window.flushPendingSessionSave();
             captureEditorTextInCurrentSession();
-            if (activeDisplay != nullptr
-                    && currentTabs.value(activeDisplay) == activeSession->name()) {
-                viewportAnchors.insert(activeSession->name(), activeDisplay->viewportTopAnchor());
+            if (!activeSession->isPlot() && activeDisplay != nullptr
+                    && currentTabs.value(activeDisplay) == activeSession->key()) {
+                viewportAnchors.insert(activeSession->key(), activeDisplay->viewportTopAnchor());
                 QScrollBar* bar = activeDisplay->verticalScrollBar();
                 const int scrollValue = bar->value() == bar->maximum()
                     ? (std::numeric_limits<int>::max)()
                     : bar->value();
-                scrollValues.insert(activeSession->name(), scrollValue);
+                scrollValues.insert(activeSession->key(), scrollValue);
             }
         } else {
             captureEditorTextInCurrentSession();
@@ -678,17 +699,20 @@ void MainWindowWorkspace::setActiveEditorDisplayPane(ResultDisplay* display, Edi
         bindActivePane(display, editor, true);
 
         if (paneSession != nullptr && paneSession != activeSession)
-            m_window.activateSession(paneSession, false);
+            m_window.activateSession(paneSession);
         if (m_window.m_dockLayout->docks.expressionPreview)
             m_window.m_dockLayout->docks.expressionPreview->scheduleRefresh();
     }
-    if (!dockWidgetHasFocus && !dockTextInputHasFocus
+    if (auto* plot = plotPages.value(activeSession).data()) {
+        if (forceEditorFocus || !plot->isAncestorOf(QApplication::focusWidget()))
+            plot->currentExpression()->setFocus(Qt::OtherFocusReason);
+    } else if (!dockWidgetHasFocus && !dockTextInputHasFocus
         && QApplication::activePopupWidget() == nullptr) {
         editor->setFocus(Qt::OtherFocusReason);
         QPointer<Editor> editorGuard(editor);
         QTimer::singleShot(0, &m_window, [this, editorGuard]() {
             if (editorGuard != nullptr
-                && activeEditor == editorGuard
+                && activeEditor == editorGuard && !plotInput()
                 && windowFocus().activeEditor == editorGuard
                 && windowFocus().pendingDockFocusTarget == nullptr
                 && windowFocus().pendingDockTextInputFocusTarget == nullptr
@@ -725,7 +749,7 @@ bool MainWindowWorkspace::switchPaneToSession(ResultDisplay* display, const QStr
     const QString currentName = currentTabs.value(display);
     if (!currentName.isEmpty()
         && currentName.compare(name, Qt::CaseInsensitive) != 0) {
-        if (Session* currentSession = loadedSessions.value(currentName, nullptr))
+        if (Session* currentSession = loadedSessions.value(currentName); currentSession && !currentSession->isPlot())
             currentSession->setEditorText(editor->text());
     }
 
@@ -737,7 +761,7 @@ bool MainWindowWorkspace::switchPaneToSession(ResultDisplay* display, const QStr
     if (activeDisplay != display)
         return false;
     m_window.activateSession(session);
-    if (!paneAlreadyShowsSession) {
+    if (!paneAlreadyShowsSession && !session->isPlot()) {
         editor->setText(session->editorText());
         editor->setCursorPosition(editor->text().size());
     }
@@ -823,27 +847,34 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
         return false;
     }
 
+    if ((e->type() == QEvent::FocusIn || e->type() == QEvent::MouseButtonPress) && !plotPages.isEmpty()) {
+        auto* widget = qobject_cast<QWidget*>(o);
+        if (widget && widget->window() == &m_window) {
+            for (const auto& plot : std::as_const(plotPages)) {
+                if (!plot || !plot->isVisible() || !(plot == widget || plot->isAncestorOf(widget)))
+                    continue;
+                auto* display = plot->parentWidget()->findChild<ResultDisplay*>();
+                if (e->type() == QEvent::MouseButtonPress)
+                    windowFocus().cancelWindowActivationRestore();
+                if (display && display != activeDisplay) {
+                    windowFocus().setPendingDockFocusTarget(nullptr);
+                    windowFocus().setPendingDockTextInputFocusTarget(nullptr);
+                    setActiveEditorDisplayPane(display, display->parentWidget()->findChild<Editor*>());
+                }
+                break;
+            }
+        }
+    }
     if (e->type() == QEvent::MouseButtonPress) {
         if (QWidget* widget = qobject_cast<QWidget*>(o)) {
             QDockWidget* dock = m_window.dockWidgetForDescendant(widget);
             if (dock != nullptr) {
-                const auto* plots = qobject_cast<const PlotsWidget*>(dock->widget());
-                if (plots && plots->preservesFocusOnClick(widget)) {
-                    // Add Expression needs the current focus and then focuses the new input.
-                    windowFocus().setPendingDockFocusTarget(nullptr);
-                    windowFocus().setPendingDockTextInputFocusTarget(nullptr);
-                    return false;
-                }
                 QWidget* focusTarget = dock;
-                if (auto* canvas = qobject_cast<PlotCanvas*>(widget)) {
-                    focusTarget = canvas;
-                } else if (QAbstractItemView* view = m_window.dockItemViewFocusTarget(widget)) {
+                if (QAbstractItemView* view = m_window.dockItemViewFocusTarget(widget)) {
                     view->setFocusPolicy(Qt::StrongFocus);
                     focusTarget = view;
                 } else {
-                    // Let the workspace handle mouse focus in Plots. Qt can otherwise
-                    // focus the dock on behalf of its Add Expression button.
-                    dock->setFocusPolicy(plots ? Qt::TabFocus : Qt::StrongFocus);
+                    dock->setFocusPolicy(Qt::StrongFocus);
                 }
                 const int focusGeneration = windowFocus().setPendingDockFocusTarget(focusTarget);
                 m_window.deactivateActiveEditorForTextInputFocus();
@@ -1091,8 +1122,15 @@ QList<QWidget*> MainWindow::focusCycleTargets() const
         seen.insert(widget);
     };
 
-    for (Editor* editor : m_workspace->splitPaneEditors())
-        addTarget(editor);
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays()) {
+        if (auto* plot = m_workspace->plotPages.value(m_workspace->loadedSessions.value(m_workspace->currentTabs.value(display))).data()) {
+            addTarget(plot->findChild<PlotCanvas*>());
+            for (auto* line : plot->findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
+                addTarget(line);
+        } else {
+            addTarget(display->parentWidget()->findChild<Editor*>());
+        }
+    }
 
     for (QDockWidget* dock : m_dockLayout->allDocks) {
         if (dock == nullptr || !dock->isEnabled() || !dock->isVisibleTo(const_cast<MainWindow*>(this)))
@@ -1100,8 +1138,6 @@ QList<QWidget*> MainWindow::focusCycleTargets() const
         QWidget* dockWidget = dock->widget();
         if (dockWidget == nullptr || !dockWidget->isEnabled() || !dockWidget->isVisibleTo(const_cast<MainWindow*>(this)))
             continue;
-
-        addTarget(dockWidget->findChild<PlotCanvas*>());
 
         const QList<QLineEdit*> textInputs = dockWidget->findChildren<QLineEdit*>();
         for (QLineEdit* textInput : textInputs)
@@ -1540,6 +1576,9 @@ void MainWindow::restoreClosedSessionTab()
     m_workspace->closedSessionTabs.removeLast();
     syncSessionMenuActionState();
 
+    if (SessionKey::isPlot(closedTab.name) && focusOpenSession(closedTab.name))
+        return;
+
     Session* session = m_workspace->loadedSessions.value(closedTab.name, nullptr);
     if (session == nullptr) {
         session = new Session();
@@ -1547,7 +1586,7 @@ void MainWindow::restoreClosedSessionTab()
             delete session;
             return;
         }
-        session->setName(closedTab.name);
+        session->setName(SessionKey::name(closedTab.name));
         session->setEditorText(closedTab.editorText);
         m_workspace->loadedSessions.insert(closedTab.name, session);
         applyUserDefinitions();
@@ -1581,7 +1620,7 @@ void MainWindow::removeSessionTabFromPane(ResultDisplay* display, const QString&
 
     names.removeAll(name);
     if (names.isEmpty()) {
-        if (closePaneIfEmpty) {
+        if (closePaneIfEmpty && m_workspace->paneTabBars.size() > 1) {
             removePaneForDisplay(display);
             return;
         }
@@ -1606,6 +1645,7 @@ void MainWindow::removeSessionTabFromPane(ResultDisplay* display, const QString&
                     activateSession(session);
                 } else {
                     display->setSession(session);
+                    m_workspace->showPage(display, session);
                     display->refresh();
                     editor->setSession(session);
                     editor->setText(session->editorText());
@@ -1783,27 +1823,37 @@ void MainWindow::updatePaneTabBars()
         const QStringList names = m_workspace->paneSessionNames(display);
         bool tabsAlreadyMatch = tabBar->count() == names.size();
         for (int i = 0; tabsAlreadyMatch && i < names.size(); ++i)
-            tabsAlreadyMatch = tabBar->tabText(i) == names.at(i);
+            tabsAlreadyMatch = tabBar->tabData(i).toString() == names.at(i);
         if (!tabsAlreadyMatch) {
             while (tabBar->count() > 0)
                 tabBar->removeTab(0);
             for (const QString& name : names)
-                tabBar->addTab(name);
+                tabBar->setTabData(tabBar->addTab(SessionKey::name(name)), name);
         }
         for (int i = 0; i < names.size(); ++i) {
             const Session* session = m_workspace->loadedSessions.value(names.at(i));
             const bool isPrivate = session && session->isPrivate();
-            tabBar->setTabIcon(i, isPrivate ? privateSessionIcon(selectedSessionTab.foreground) : QIcon());
+            const bool plot = SessionKey::isPlot(names.at(i));
+            tabBar->setTabIcon(i, isPrivate ? privateSessionIcon(selectedSessionTab.foreground)
+                                : plot ? SessionPaneWidgets::plotIcon(selectedSessionTab.foreground) : QIcon());
             tabBar->setTabToolTip(i, isPrivate
                 ? tr("%1\nPrivate session: contents are discarded when closed.\n"
                      "Choose Session > Keep to turn it into a regular session."
-                    ).arg(names.at(i)) : QString());
+                    ).arg(tabBar->tabText(i)) : plot ? tr("%1\nPlot session").arg(tabBar->tabText(i)) : QString());
         }
 
         const int activeIndex = names.indexOf(m_workspace->currentTabs.value(display));
         tabBar->setCurrentIndex(activeIndex >= 0 ? activeIndex : 0);
         // tabBar->setUsesScrollButtons(names.size() > 4);
         tabBar->setVisible(!singlePaneSingleTab);
+        auto* add = tabBar->parentWidget()->findChild<QToolButton*>(QStringLiteral("NewSessionButton"));
+        add->setVisible(!singlePaneSingleTab);
+        add->setAccessibleName(tr("New Tab"));
+        ThemeAppearance::setStyleSheetIfChanged(add, QStringLiteral(
+            "QToolButton { color: %1; background: transparent; padding: 0; border: 0; font-size: 18px; }"
+            "QToolButton:hover, QToolButton:focus { color: %2; background: %3; border-radius: %4px; }")
+            .arg(surfaces.window.foreground.name(), hoveredSessionTab.foreground.name(),
+                 hoveredSessionTab.background.name()).arg(add->width() / 2));
         static_cast<SessionTabBar*>(tabBar)->refreshCloseButtons();
     }
     updateSessionWindowTitle();
@@ -1821,7 +1871,7 @@ void MainWindow::updateSessionWindowTitle()
     if (displays.size() == 1) {
         const QStringList names = m_workspace->paneSessionNames(displays.first());
         if (names.size() == 1) {
-            setWindowTitle(QStringLiteral("SpeedCrunch - %1").arg(names.first()));
+            setWindowTitle(QStringLiteral("SpeedCrunch - %1").arg(SessionKey::name(names.first())));
             return;
         }
     }

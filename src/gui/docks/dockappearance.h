@@ -6,6 +6,7 @@
 
 #include <optional>
 
+class PlotsWidget;
 class QAbstractButton;
 class QEvent;
 class QObject;
@@ -24,6 +25,7 @@ namespace DockAppearance {
 // True consumes the event, false uses the base filter, and nullopt continues.
 std::optional<bool> filterChromeEvent(QObject* o, QEvent* e);
 
+void applyPlotAppearance(PlotsWidget* plots, const ThemeAppearance::GeneratedThemeSurfaces& surfaces);
 void applyDockAppearance(QMainWindow* owner, QDockWidget* dock,
                          const ThemeAppearance::GeneratedThemeSurfaces& surfaces,
                          bool forceNativePolish = true);

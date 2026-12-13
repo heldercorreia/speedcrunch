@@ -97,6 +97,20 @@ void deletePaneAfterSessionTabDrag(QWidget* pane)
     pane->deleteLater();
 }
 
+QIcon plotIcon(const QColor& color)
+{
+    QPixmap pixmap(32, 32);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(color, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPolyline(QPolygonF({{4, 4}, {4, 27}, {29, 27}}));
+    QPainterPath curve(QPointF(5, 9));
+    curve.cubicTo(12, 27, 21, 27, 28, 4);
+    painter.drawPath(curve);
+    return QIcon(pixmap);
+}
+
 SessionTabBar::SessionTabBar(QWidget* parent)
     : QTabBar(parent)
 {
@@ -278,7 +292,7 @@ void SessionTabBar::refreshCloseButtons()
                     }
                 }
                 if (tabIndex >= 0 && tabCloseRequested)
-                    tabCloseRequested(tabText(tabIndex));
+                    tabCloseRequested(sessionKey(tabIndex));
             });
         }
         const bool selected = i == currentIndex();
@@ -329,7 +343,7 @@ void SessionTabBar::contextMenuEvent(QContextMenuEvent* event)
     if (index >= 0) {
         setCurrentIndex(index);
         if (tabContextMenuRequested)
-            tabContextMenuRequested(tabText(index), event->globalPos());
+            tabContextMenuRequested(sessionKey(index), event->globalPos());
         event->accept();
         return;
     }
@@ -342,7 +356,7 @@ void SessionTabBar::mousePressEvent(QMouseEvent* event)
     hideTabToolTip();
     if (event->button() == Qt::LeftButton) {
         m_dragTabIndex = tabAt(event->pos());
-        m_dragSessionName = m_dragTabIndex >= 0 ? tabText(m_dragTabIndex) : QString();
+        m_dragSessionName = m_dragTabIndex >= 0 ? sessionKey(m_dragTabIndex) : QString();
         m_dragTabPressOffsetX = m_dragTabIndex >= 0
             ? event->pos().x() - tabRect(m_dragTabIndex).left()
             : 0;
@@ -869,7 +883,7 @@ void SessionTabBar::commitVisualTabDrag()
 int SessionTabBar::indexOfDragSession() const
 {
     for (int i = 0; i < count(); ++i) {
-        if (tabText(i) == m_dragSessionName)
+        if (sessionKey(i) == m_dragSessionName)
             return i;
     }
     return m_dragTabIndex;
@@ -1105,7 +1119,7 @@ using SessionPaneWidgets::paneWidgetForDisplay;
 
 static void saveMovingSessionDraft(ResultDisplay* display, Session* session)
 {
-    if (session == nullptr || display->session() != session)
+    if (session == nullptr || session->isPlot() || display->session() != session)
         return;
 
     QWidget* pane = display->parentWidget();
@@ -1146,7 +1160,6 @@ void MainWindow::detachSessionTab(QTabBar* tabBar, const QString& sessionName, c
             delete sessionToDelete;
     }
     Session* movedSession = new Session(*sourceSession);
-    movedSession->setName(sessionName);
     detachedWindow->m_workspace->loadedSessions.insert(sessionName, movedSession);
     detachedWindow->applyUserDefinitions();
     detachedWindow->m_workspace->paneTabs.insert(detachedWindow->m_workspace->activeDisplay, QStringList(sessionName));
@@ -1212,7 +1225,6 @@ void MainWindow::moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, co
 
         saveMovingSessionDraft(sourceDisplay, sourceSession);
         Session* movedSession = new Session(*sourceSession);
-        movedSession->setName(name);
         m_workspace->loadedSessions.insert(name, movedSession);
         applyUserDefinitions();
 
@@ -1284,6 +1296,7 @@ void MainWindow::moveSessionTab(QTabBar* sourceTabBar, QTabBar* targetTabBar, co
         m_workspace->currentTabs.insert(sourceDisplay, sourceNames.first());
         if (Session* sourceSession = m_workspace->loadedSessions.value(sourceNames.first(), nullptr)) {
             sourceDisplay->setSession(sourceSession);
+            m_workspace->showPage(sourceDisplay, sourceSession);
             sourceDisplay->refresh();
             QWidget* page = sourceDisplay->parentWidget();
             if (Editor* sourceEditor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr) {
@@ -1466,6 +1479,7 @@ void MainWindow::splitPaneWithSession(QTabBar* sourceTabBar, ResultDisplay* targ
     m_workspace->paneTabs.insert(display, QStringList(name));
     display->setSession(session);
     editor->setSession(session);
+    m_workspace->showPage(display, session);
 
     const int firstHalf = qMax(1, activeSize / 2);
     const int secondHalf = qMax(1, activeSize - firstHalf);

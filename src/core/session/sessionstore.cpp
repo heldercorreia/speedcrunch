@@ -34,7 +34,7 @@ bool directoryIsEmpty(const QString& path)
         || dir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty();
 }
 
-FileReadResult validateHeader(const QJsonDocument& doc)
+FileReadResult validateHeader(const QJsonDocument& doc, bool allowPlot = false)
 {
     if (!doc.isObject())
         return {{}, ReadError::NotAnObject, {}};
@@ -52,7 +52,8 @@ FileReadResult validateHeader(const QJsonDocument& doc)
     const QJsonValue schemaId = json.value(QLatin1String(SessionJsonKeys::Id));
     if (!schemaId.isString())
         return {{}, ReadError::MissingId, {}};
-    if (schemaId.toString() != QLatin1String(SessionJsonKeys::SchemaId))
+    if (schemaId.toString() != QLatin1String(SessionJsonKeys::SchemaId)
+        && !(allowPlot && schemaId.toString() == QLatin1String(PlotSession::schemaId)))
         return {{}, ReadError::UnsupportedId, schemaId.toString()};
 
     return {std::move(json), ReadError::None, {}};
@@ -177,6 +178,11 @@ QString sessionsPath()
     return QDir(Settings::getDataPath()).filePath(QStringLiteral("sessions"));
 }
 
+QString plotsPath()
+{
+    return QDir(Settings::getDataPath()).filePath(QStringLiteral("plots"));
+}
+
 bool ensureSessionsPath()
 {
     QDir dir;
@@ -215,15 +221,16 @@ QString sessionFileName(const QString& sessionName)
     return sessionFileBaseName(sessionName) + QLatin1String(".json");
 }
 
-QString savedSessionFilePath(const QString& sessionName, const QString& fileName)
+QString savedSessionFilePath(const QString& key, const QString& fileName)
 {
-    return QDir(sessionsPath()).filePath(fileName.isEmpty() ? sessionFileName(sessionName) : fileName);
+    const QDir folder(SessionKey::isPlot(key) ? plotsPath() : sessionsPath());
+    return folder.filePath(fileName.isEmpty() ? sessionFileName(SessionKey::name(key)) : QFileInfo(fileName).fileName());
 }
 
-QString sessionFilePath(const QString& sessionName)
+QString sessionFilePath(const QString& key)
 {
-    ensureSessionsPath();
-    return savedSessionFilePath(sessionName, QString());
+    QDir().mkpath(SessionKey::isPlot(key) ? plotsPath() : sessionsPath());
+    return savedSessionFilePath(key, QString());
 }
 
 bool sessionFileExists(const QString& filePath)
@@ -261,10 +268,11 @@ QString firstAvailableUntitledSessionName(const QHash<QString, Session*>& sessio
     return QStringLiteral("Untitled");
 }
 
-QString firstAvailableImportedSessionName(const QString& preferredName, const QHash<QString, Session*>& sessions)
+QString firstAvailableImportedSessionName(const QString& preferredName, const QHash<QString, Session*>& sessions, bool plot)
 {
     const QString baseName = normalizedSessionName(preferredName);
-    const auto isAvailable = [&sessions](const QString& name) {
+    const auto isAvailable = [&sessions, plot](const QString& title) {
+        const QString name = SessionKey::make(title, plot);
         return !loadedSessionNameExists(sessions, name) && !QFileInfo::exists(sessionFilePath(name));
     };
 
@@ -340,7 +348,7 @@ FileReadResult readSessionFile(const QString& filePath)
     if (parseError.error != QJsonParseError::NoError)
         return {{}, ReadError::InvalidJson, parseError.errorString()};
 
-    FileReadResult result = validateHeader(doc);
+    FileReadResult result = validateHeader(doc, true);
     if (result.error != ReadError::None)
         return result;
 
@@ -352,10 +360,13 @@ FileReadResult readSessionFile(const QString& filePath)
     return result;
 }
 
-bool readValidSessionJson(const QString& filePath, QJsonObject* json)
+bool readValidSessionJson(const QString& filePath, QJsonObject* json, bool plot)
 {
     FileReadResult result = readSessionFile(filePath);
     if (result.error != ReadError::None)
+        return false;
+    const auto id = result.json.value(QLatin1String(SessionJsonKeys::Id)).toString();
+    if (plot != (id == QLatin1String(PlotSession::schemaId)) || (plot && !Session::isValidJson(result.json)))
         return false;
     if (json != nullptr)
         *json = std::move(result.json);
@@ -369,18 +380,17 @@ QList<Entry> savedSessions()
 
     QList<Entry> entries;
 
-    const QDir dir(sessionsPath());
-    const QFileInfoList files = dir.entryInfoList(QStringList(QStringLiteral("*.json")),
-                                                  QDir::Files | QDir::Readable,
-                                                  QDir::Name | QDir::IgnoreCase);
-    for (const QFileInfo& fileInfo : files) {
-        QJsonObject json;
-        if (!readValidSessionJson(fileInfo.absoluteFilePath(), &json))
-            continue;
-
-        const QString name =
-            normalizedSessionName(json.value(QLatin1String(SessionJsonKeys::Session)).toString());
-        entries.append(Entry{name, std::move(json)});
+    for (bool plot : {false, true}) {
+        const QDir dir(plot ? plotsPath() : sessionsPath());
+        const auto files = dir.entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::Readable,
+                                             QDir::Name | QDir::IgnoreCase);
+        for (const QFileInfo& file : files) {
+            QJsonObject json;
+            if (!readValidSessionJson(file.absoluteFilePath(), &json, plot))
+                continue;
+            const QString name = normalizedSessionName(json.value(QLatin1String(SessionJsonKeys::Session)).toString());
+            entries.append({SessionKey::make(name, plot), file.lastModified(), std::move(json)});
+        }
     }
     return entries;
 }
@@ -407,12 +417,13 @@ ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& sh
                 readJsons[spec] = 1;
                 const File& file = files.at(spec);
                 QJsonObject& json = parsedJsons[spec];
-                if (!readValidSessionJson(file.path, &json))
+                const bool plot = SessionKey::isPlot(file.name);
+                if (!readValidSessionJson(file.path, &json, plot))
                     continue;
                 if (!restoreHistory)
                     json.remove(QLatin1String(SessionJsonKeys::History));
-                json.insert(QLatin1String(SessionJsonKeys::Session), file.name);
-                validJsons[spec] = Session::isValidJson(json);
+                json.insert(QLatin1String(SessionJsonKeys::Session), SessionKey::name(file.name));
+                validJsons[spec] = plot || Session::isValidJson(json);
             }
         };
         // A few readers give most of the gain. More threads mostly contend
@@ -431,7 +442,7 @@ ReadFilesResult readSessionFiles(const QList<File>& files, const QStringList& sh
     QList<int> shownSpecs;
     QList<int> hiddenSpecs;
     for (int i = 0; i < specCount; ++i) {
-        if (shownNames.contains(files.at(i).name, Qt::CaseInsensitive))
+        if (SessionKey::isPlot(files.at(i).name) || shownNames.contains(files.at(i).name, Qt::CaseInsensitive))
             shownSpecs.append(i);
         else
             hiddenSpecs.append(i);

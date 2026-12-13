@@ -47,6 +47,7 @@ public:
         QAction* sessionClose;
         QAction* sessionReopen;
         QAction* sessionNewTab;
+        QAction* sessionNewPlot;
         QAction* sessionNewPrivate;
         QAction* sessionConvertPrivacy;
         QAction* sessionNewWindow;
@@ -88,7 +89,6 @@ public:
         QAction* viewKeypadZoom200;
         QAction* viewFormulaBook;
         QAction* viewExpressionPreview;
-        QAction* viewPlots;
         QAction* viewConstants;
         QAction* viewFunctions;
         QAction* viewUnits;

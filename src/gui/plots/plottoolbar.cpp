@@ -8,6 +8,7 @@
 
 #include <QEvent>
 #include <QEnterEvent>
+#include <QFocusEvent>
 #include <QFrame>
 #include <QHelpEvent>
 #include <QHoverEvent>
@@ -21,12 +22,15 @@
 
 namespace {
 
-constexpr int canvasInset = 7;
-constexpr int toolbarPadding = 5;
-constexpr int buttonWidth = 34;
-constexpr int buttonHeight = 29;
-constexpr int minimumButtonHeight = 24;
-constexpr int maximumIconExtent = 21;
+constexpr qreal toolbarScale = 0.70;
+constexpr int scaled(int pixels) { return int(pixels * toolbarScale + 0.5); }
+
+constexpr int canvasInset = scaled(7);
+constexpr int toolbarPadding = scaled(5);
+constexpr int buttonWidth = scaled(34);
+constexpr int buttonHeight = scaled(29);
+constexpr int minimumButtonHeight = scaled(24);
+constexpr int maximumIconExtent = scaled(21);
 constexpr qreal toolbarOpacity = 0.90;
 constexpr qreal toolbarBorderWidth = 1.0;
 constexpr auto toolbarBorderColorRole = QPalette::WindowText;
@@ -83,6 +87,10 @@ void drawToolIcon(QPainter& painter, PlotToolbar::Tool tool)
             painter.drawEllipse(QPointF(0, y), 2.15, 2.15);
         break;
     }
+    case PlotToolbar::AngleUnit:
+        painter.drawPolyline(QPolygonF({{5, -8}, {-9, 7}, {10, 7}}));
+        painter.drawArc(QRectF(-19, -3, 20, 20), 0, 47 * 16);
+        break;
     case PlotToolbar::AxesAndGrid:
         painter.drawRoundedRect(QRectF(-8, -8, 16, 16), 1.8, 1.8);
         for (qreal offset : {-2.67, 2.67}) {
@@ -98,7 +106,8 @@ public:
     PlotToolButton(PlotToolbar::Tool tool, QWidget* parent)
         : QPushButton(parent), m_tool(tool)
     {
-        setFocusPolicy(Qt::StrongFocus);
+        setFocusPolicy(Qt::TabFocus);
+        setAttribute(Qt::WA_MacShowFocusRect, false);
         setAttribute(Qt::WA_Hover);
         setAttribute(Qt::WA_LayoutUsesWidgetRect);
         setFixedWidth(buttonWidth);
@@ -110,6 +119,22 @@ public:
     QSize minimumSizeHint() const override { return {buttonWidth, minimumButtonHeight}; }
 
 protected:
+    void focusInEvent(QFocusEvent* event) override
+    {
+        if (event->reason() != Qt::ActiveWindowFocusReason)
+            m_keyboardFocus = event->reason() == Qt::TabFocusReason
+                || event->reason() == Qt::BacktabFocusReason
+                || event->reason() == Qt::ShortcutFocusReason;
+        QPushButton::focusInEvent(event);
+    }
+
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        m_keyboardFocus = false;
+        QPushButton::mousePressEvent(event);
+        update();
+    }
+
     void paintEvent(QPaintEvent*) override
     {
         const QPalette& colors = palette();
@@ -134,7 +159,7 @@ protected:
         }
         if (isEnabled() && (isDown() || underMouse()))
             painter.fillPath(button, withOpacity(ink, isDown() ? 0.20 : 0.10));
-        if (hasFocus()) {
+        if (hasFocus() && m_keyboardFocus) {
             const QColor ring = selected ? ink
                 : legibleForegroundForBackground(colors.color(QPalette::Window), accent, 3.0);
             painter.setBrush(Qt::NoBrush);
@@ -151,6 +176,7 @@ protected:
 
 private:
     PlotToolbar::Tool m_tool;
+    bool m_keyboardFocus = false;
 };
 
 } // namespace
@@ -163,13 +189,14 @@ PlotToolbar::PlotToolbar(PlotCanvas* canvas)
     setAttribute(Qt::WA_NoMousePropagation);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(toolbarPadding, toolbarPadding, toolbarPadding, toolbarPadding);
-    layout->setSpacing(2);
+    layout->setSpacing(scaled(2));
     const std::pair<Tool, const char*> tools[] = {
         {FitCurves, "plotFitCurves"},
         {ResetView, "plotResetView"},
         {EqualAxes, "plotEqualAxes"},
         {Trace, "plotTrace"},
         {Intersections, "plotIntersections"},
+        {AngleUnit, "plotAngleUnit"},
         {AxesAndGrid, "plotAxisRange"}
     };
     for (const auto& [tool, name] : tools) {

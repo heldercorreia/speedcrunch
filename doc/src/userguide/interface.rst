@@ -38,12 +38,6 @@ column order between launches, including for panels that are hidden.
     :guilabel:`Copy as MathML` or :guilabel:`Copy as LaTeX` to copy the
     formatted expression for a document or another program.
 
-* Plots
-    Open :menuselection:`View --> Plots` to draw functions of ``x``,
-    equations and inequalities in ``x`` and ``y``, parametric curves in
-    ``t``, and polar curves in ``θ``. See :ref:`plots` for the plot controls
-    and limits.
-
 * Formula Book
     The formula book provides access to commonly used formulas and calculations. Simply insert
     a formula into the expression editor by clicking on it.
@@ -197,11 +191,24 @@ column order between launches, including for panels that are hidden.
 Session Tabs and Panes
 ----------------------
 
-New blank tabs receive an ``Untitled-XXX`` name that is not already used in any
-open window, including by empty tabs that have not been saved.
+Use :menuselection:`Session --> New Tab` to start a calculation or
+:menuselection:`Session --> New Plot Tab` to draw a :ref:`plot <plots>`.
+SpeedCrunch gives each new calculation a name such as ``Untitled-1`` and
+each new plot a name such as ``Plots-1``. A plot and a calculation can have
+the same name. A graph icon marks plot tabs.
+
+Click the **+** button on the tab bar to start a calculation.
+Use the :menuselection:`Session` menu to start a plot or a private calculation.
+Only calculations can be private.
+
+Choose :menuselection:`Session --> Open...` to search saved sessions by
+name. You can show all sessions, calculations only, or plots only. SpeedCrunch
+remembers this choice. Click a column heading to sort by name, type, or date.
+Opening a session that is already open takes you to its tab, even in another
+window.
 
 When a pane contains more than one session, SpeedCrunch shows a tab bar above
-the result display. Click a tab to switch sessions, drag tabs horizontally to
+the calculation or plot. Click a tab to switch sessions, drag tabs horizontally to
 reorder them within the pane, or drag a tab away from the tab bar to move it to
 another pane. Dropping a dragged tab outside the current window creates a new
 window for that session; dropping it on a pane in another SpeedCrunch window
@@ -386,8 +393,8 @@ Import/Export
 -------------
 
 SpeedCrunch automatically stores your sessions and lets you restore them with :menuselection:`Session --> Open`.
-Use :menuselection:`Session --> Open Sessions Folder` to open the folder where SpeedCrunch stores these session files
-when you want to back them up or clean them up manually.
+To back up your files, choose :menuselection:`Session --> Open Sessions Folder`
+in a calculation tab or :menuselection:`Session --> Open Plots Folder` in a plot tab.
 You can also export the current session as JSON (:menuselection:`Session --> Export --> JSON`) and later import it
 with :menuselection:`Session --> Import`. The data is stored in a SpeedCrunch-specific file format. [#f1]_ While the
 session files are human-readable, they are designed for use by SpeedCrunch. If you want to export your calculations
@@ -396,7 +403,7 @@ to work on them in another program or hand them to a colleague, the other export
 Import validates the selected JSON file as a SpeedCrunch session and opens it as a new tab. If the file is not valid
 SpeedCrunch session JSON, SpeedCrunch shows an error and leaves the current session unchanged.
 
-You can export the session as HTML (:menuselection:`Session --> Export --> HTML`). The resulting file will consist of the contents of the result
+You can export a calculation session as HTML (:menuselection:`Session --> Export --> HTML`). The resulting file will consist of the contents of the result
 display and can be viewed in any web browser. This feature can also be used to print a SpeedCrunch session by printing the exported
 HTML document. Since the syntax highlighting and color scheme are maintained in the HTML output, it is recommended to select a color scheme
 with a white background (e.g. *Standard*) prior to exporting if you intend to print the document.
@@ -1083,7 +1090,7 @@ These settings are in :menuselection:`Settings... --> Editing`, on the
     editors and are saved between launches. Switching modes leaves existing
     text unchanged.
 
-    The :ref:`Plots dock <plots>` uses this option for typed operators and
+    Each :ref:`plot tab <plots>` uses this option for typed operators and
     superscript powers.
 
     .. versionadded:: 1.1
@@ -1328,7 +1335,7 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
       theme for dock content, title bars, and tabs, including list selections and
       search fields.
 
-    The Plots chart and controls follow this setting. The choice applies to all
+    Plot charts and controls also follow this setting. The choice applies to all
     SpeedCrunch windows and is saved between launches. With :guilabel:`Follow System`
     selected under :menuselection:`System Color Mode`, system colors follow changes
     to the system theme while SpeedCrunch is running.

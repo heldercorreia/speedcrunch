@@ -5,6 +5,7 @@
 #ifndef CORE_SESSION_H
 #define CORE_SESSION_H
 
+#include "core/session/plotsession.h"
 #include "math/hmath.h"
 #include "core/session/sessionhistory.h"
 #include "core/evaluator/variable.h"
@@ -16,8 +17,31 @@
 #include <QJsonObject>
 #include <functional>
 #include <memory>
+#include <optional>
 
 class Evaluator;
+
+// Keys identify tabs in the workspace, never paths supplied to the file system.
+// Keep plain calculation names compatible with existing layouts. Qualify those
+// containing a slash so even a calculation named "plots/A" is unambiguous.
+namespace SessionKey {
+inline QString make(const QString& name, bool plot = false)
+{
+    if (plot)
+        return QStringLiteral("plots/") + name;
+    return name.contains(QLatin1Char('/')) ? QStringLiteral("sessions/") + name : name;
+}
+
+inline bool isPlot(const QString& key)
+{
+    return key.startsWith(QLatin1String("plots/"));
+}
+
+inline QString name(const QString& key)
+{
+    return key.mid(key.indexOf(QLatin1Char('/')) + 1);
+}
+} // namespace SessionKey
 
 struct HistoryReplayResult {
     bool success = false;
@@ -44,6 +68,7 @@ private:
     std::unique_ptr<Evaluator> m_evaluator;
     QString m_name;
     QString m_editorText;
+    std::optional<PlotSession> m_plot;
     bool m_private = false;
     int m_historyLimit = 1000; // 0: unlimited.
     int physicalHistoryIndex(int logicalIndex) const;
@@ -83,11 +108,20 @@ public:
     void serialize(QJsonObject &json) const;
     static bool isValidJson(const QJsonObject& json);
     int deSerialize(const QJsonObject & json, bool merge);
+    QString key() const { return SessionKey::make(m_name, isPlot()); }
+    bool isPlot() const { return m_plot.has_value(); }
+    PlotSession& plot() { return m_plot.value(); }
+    const PlotSession& plot() const { return m_plot.value(); }
+    void createPlot(char angleUnit)
+    {
+        m_private = false;
+        m_plot.emplace().angleUnit = angleUnit;
+    }
     QString name() const { return m_name; }
     void setName(const QString& name);
     // Private sessions are never saved, so a session with an unread file is not private.
     bool isPrivate() const { return m_private; }
-    void setPrivate(bool value) { loadDeferredFile(); m_private = value; }
+    void setPrivate(bool value) { loadDeferredFile(); m_private = value && !isPlot(); }
     QString editorText() const { loadDeferredFile(); return m_editorText; }
     void setEditorText(const QString& text) { loadDeferredFile(); m_editorText = text; }
     int historyLimit() const { loadDeferredFile(); return m_historyLimit; }

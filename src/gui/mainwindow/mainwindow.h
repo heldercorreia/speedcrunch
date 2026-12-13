@@ -210,7 +210,7 @@ private slots:
     void setHistorySizeLimit();
     void setConstantsDockVisible(bool, bool takeFocus = true);
     void setExpressionPreviewDockVisible(bool);
-    void setPlotsDockVisible(bool);
+    void newPlotTab();
     void setFormulaBookDockVisible(bool, bool takeFocus = true);
     void setFullScreenEnabled(bool);
     void setFunctionsDockVisible(bool, bool takeFocus = true);
@@ -396,8 +396,7 @@ private:
     void checkInitialImaginaryUnit();
     void checkInitialResultPrecision();
     void checkInitialLanguage();
-    void refreshPlotsEvaluator();
-    void restorePlotsState();
+    void clearPlot(bool reset);
     void restoreSession(bool restoreHistory = true);
     bool restoreSessionLayout(bool restoreHistory);
     void deleteKeypad(bool deferredDeletion = true);
@@ -412,7 +411,7 @@ private:
     void deleteUserFunctionsDock();
     void deleteUserUnitsDock();
     void saveSettings();
-    void saveSessionToDefaultPath();
+    void saveSessionToDefaultPath(Session* session = nullptr);
     void saveSession(QString &fname);
     void finishRestoreSessionLayout(const QJsonObject& layout,
                                     const QJsonObject& window,
@@ -426,7 +425,7 @@ private:
                                     QHash<QString, int> scrollValues);
     void deferSessionFile(Session* session, const QString& filePath, bool restoreHistory);
     void openImportedSession(Session* session);
-    void activateSession(Session* session, bool refreshPlots = true);
+    void activateSession(Session* session);
     void restoreEditorTextFromCurrentSession();
     QAbstractItemView* dockItemViewFocusTarget(QWidget* widget) const;
     QDockWidget* dockWidgetForDescendant(QWidget* widget) const;
@@ -438,9 +437,10 @@ private:
     void cycleFocusRegion(int direction);
     void splitActivePane(Qt::Orientation orientation, bool insertAfter);
     Session* createUntitledSession(bool activateCreatedSession = true);
+    static QHash<QString, Session*> sessionsAcrossWindows(const MainWindow* ignoredWindow = nullptr);
     QString firstAvailableSessionNameAcrossWindows(bool privateSession) const;
     void renameLoadedSession(Session* session, const QString& name);
-    void discardUnusedPrivateSessions();
+    void discardClosedSessions();
     void finishStartupSessionRestore(bool restoredSession);
     QString firstAvailableUntitledSessionNameAcrossWindows(const MainWindow* ignoredWindow = nullptr) const;
     void copyWindowLayoutFrom(const MainWindow* source);

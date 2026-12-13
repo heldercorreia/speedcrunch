@@ -5,6 +5,7 @@
 #define GUI_PLOTCANVAS_H
 
 #include "base/anglemode.h"
+#include "core/session/plotsession.h"
 #include "core/settings/settings.h"
 #include "gui/plots/plotaxis.h"
 #include "gui/plots/plotintersections.h"
@@ -43,7 +44,7 @@ public:
     // Areas show the curves and the grid through them.
     static constexpr double defaultFillOpacity = 0.3;
     // The width of a curve, in pixels. A focused curve is wider.
-    static constexpr double defaultLineWidth = 2;
+    static constexpr double defaultLineWidth = PlotSession::defaultLineWidth;
 
     // An end of a parametric curve: filled where the interval of its
     // parameter includes it, and open where it does not.

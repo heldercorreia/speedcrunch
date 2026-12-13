@@ -1760,6 +1760,7 @@ QMenu* ResultDisplay::createContextMenu(const QPoint& pos)
     connect(newSessionAction, &QAction::triggered, this, [this]() {
         emit newSessionRequested();
     });
+    menu->addAction(tr("New Plot Tab"), this, &ResultDisplay::newPlotRequested);
     QAction* privateSessionAction = menu->addAction(tr("New Private Tab"));
     connect(privateSessionAction, &QAction::triggered, this, &ResultDisplay::newPrivateSessionRequested);
     QMenu* sessionMenu = menu->addMenu(tr("Session"));

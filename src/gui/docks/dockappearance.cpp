@@ -107,10 +107,7 @@ void applyDockToolTipAppearance(QDockWidget* dock, const GeneratedThemeSurfaces&
                                               theme.cornerRadius);
     if (BookDock* book = qobject_cast<BookDock*>(dock))
         book->setToolTipTheme(theme);
-    if (auto* canvas = dockContent ? dockContent->findChild<PlotCanvas*>() : nullptr)
-        canvas->setToolTipTheme(theme);
-    if (auto* toolbar = dockContent ? dockContent->findChild<PlotToolbar*>() : nullptr)
-        toolbar->setToolTipTheme(theme);
+
 }
 
 static void saveNativeDockSurface(QWidget* widget);
@@ -571,9 +568,7 @@ static void applyPlotGroupAppearance(QGroupBox* group, const ThemeSurfaceColors&
     group->setAttribute(Qt::WA_StyledBackground, true);
     setStyleSheetIfChanged(group, QStringLiteral(
         "QGroupBox { background-color: %1; color: %2; border: 1px solid %3;"
-        " border-radius: %4px; margin-top: 0.6em; padding-top: 4px; }"
-        "QGroupBox::title { subcontrol-origin: margin; padding: 0 4px;"
-        " background-color: %1; color: %2; }")
+        " border-radius: %4px; margin: 0; }")
         .arg(surface.background.name(), surface.foreground.name(), outline.name())
         .arg(UiConfig::ControlCornerRadius));
 }
@@ -614,13 +609,12 @@ static void applyPlotButtonAppearance(const QList<QWidget*>& widgets, const Them
     }
 }
 
-static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
+static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidget* dockContent,
                                 const GeneratedThemeSurfaces& surfaces,
                                 const QList<QWidget*>& widgets, bool forceNativePolish)
 {
     StartupDiagnostics::AppearanceScope timing("Apply dock content appearance", dock);
     StartupDiagnostics::observeAppearanceSettings(timing);
-    QWidget* dockContent = dock->widget();
     if (dockContent == nullptr)
         return;
 
@@ -636,7 +630,8 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
         }
         if (BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent))
             bitField->setThemeColors(QColor(), QColor());
-        applyDockToolTipAppearance(dock, surfaces);
+        if (dock)
+            applyDockToolTipAppearance(dock, surfaces);
         for (QComboBox* combo : dockContent->findChildren<QComboBox*>())
             DockComboBoxChevron::applySystemAppearance(combo);
         alignDockSearchRow(dockContent);
@@ -728,7 +723,8 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
                                           dockBackground.foreground);
     }
 
-    applyDockToolTipAppearance(dock, surfaces);
+    if (dock)
+        applyDockToolTipAppearance(dock, surfaces);
 
     QList<QAbstractScrollArea*> scrollAreas = dockContent->findChildren<QAbstractScrollArea*>();
     if (auto* scrollArea = qobject_cast<QAbstractScrollArea*>(dockContent))
@@ -804,7 +800,8 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
 
     for (QLineEdit* searchBox : dockContent->findChildren<QLineEdit*>()) {
         applySurfaceToContainingRow(dockContent, searchBox, dockSurface);
-        searchBox->setProperty("speedcrunchDockTextInput", true);
+        if (dock)
+            searchBox->setProperty("speedcrunchDockTextInput", true);
         if (owner != nullptr)
             searchBox->installEventFilter(owner);
         setDockPaletteIfChanged(searchBox, paletteForThemeSurface(searchBox->palette(), dockTextInput));
@@ -945,15 +942,10 @@ static void applyDockContentAppearance(QMainWindow* owner, QDockWidget* dock,
     alignDockSearchRow(dockContent);
 }
 
-void applyDockAppearance(QMainWindow* owner, QDockWidget* dock,
-                         const GeneratedThemeSurfaces& surfaces, bool forceNativePolish)
+static QList<QWidget*> contentWidgets(QWidget* content)
 {
-    if (dock == nullptr)
-        return;
-    StartupDiagnostics::AppearanceScope timing("Apply dock appearance", dock);
-    dock->setProperty(DockAppearancePendingProperty, QVariant());
     QList<QWidget*> widgets;
-    if (QWidget* content = dock->widget()) {
+    if (content) {
         widgets = content->findChildren<QWidget*>();
         widgets.removeIf([](QWidget* widget) { return widget->window()->windowType() == Qt::ToolTip; });
         widgets.prepend(content);
@@ -963,9 +955,28 @@ void applyDockAppearance(QMainWindow* owner, QDockWidget* dock,
                 saveNativeDockSurface(widget);
         }
     }
+    return widgets;
+}
+
+void applyPlotAppearance(PlotsWidget* plots, const GeneratedThemeSurfaces& surfaces)
+{
+    const auto theme = popupToolTipTheme(surfaces);
+    plots->findChild<PlotCanvas*>()->setToolTipTheme(theme);
+    plots->findChild<PlotToolbar*>()->setToolTipTheme(theme);
+    applyContentAppearance(nullptr, nullptr, plots, surfaces, contentWidgets(plots), true);
+}
+
+void applyDockAppearance(QMainWindow* owner, QDockWidget* dock,
+                         const GeneratedThemeSurfaces& surfaces, bool forceNativePolish)
+{
+    if (dock == nullptr)
+        return;
+    StartupDiagnostics::AppearanceScope timing("Apply dock appearance", dock);
+    dock->setProperty(DockAppearancePendingProperty, QVariant());
+    const auto widgets = contentWidgets(dock->widget());
     // Set the parent style first so it does not repolish freshly styled contents.
     applyDockChromeAppearance(owner, dock, surfaces, forceNativePolish);
-    applyDockContentAppearance(owner, dock, surfaces, widgets, forceNativePolish);
+    applyContentAppearance(owner, dock, dock->widget(), surfaces, widgets, forceNativePolish);
 }
 
 // Styling a dock repolishes all of its contents, which is most of the cost of
