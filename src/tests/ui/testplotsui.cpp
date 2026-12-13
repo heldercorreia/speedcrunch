@@ -516,6 +516,7 @@ private slots:
     SC_TEST_GROUP(equations) void plots_support_requested_functions();
     void plots_complete_supported_functions_only();
     void plots_use_editor_power_entry_and_show_focus();
+    void plots_page_uses_result_background();
     void plots_turn_typed_relations_into_signs();
     void plots_keep_errors_visible_while_typing();
     void plots_follow_platform_color_mode();
@@ -4237,6 +4238,26 @@ void TestPlotsUi::plots_turn_typed_relations_into_signs()
     input->clear();
     QTest::keyClicks(input, QStringLiteral("y<=x"));
     QCOMPARE(input->text(), QStringLiteral("y<=x"));
+}
+
+void TestPlotsUi::plots_page_uses_result_background()
+{
+    MainWindowStateGuard guard;
+    guard.settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.newPlotTab();
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* canvas = page->findChild<PlotCanvas*>();
+    auto* group = page->findChild<QGroupBox*>();
+    QVERIFY(canvas && group);
+    // A plot page is a session page, so it uses the result display color.
+    const QColor background = ThemeAppearance::generatedSurfaceColors(guard.settings).result.background;
+    QCOMPARE(page->palette().color(QPalette::Window).rgba(), background.rgba());
+    QCOMPARE(canvas->palette().color(QPalette::Base).rgba(), background.rgba());
+    QCOMPARE(group->palette().color(QPalette::Window).rgba(), background.rgba());
 }
 
 void TestPlotsUi::plots_use_editor_power_entry_and_show_focus()

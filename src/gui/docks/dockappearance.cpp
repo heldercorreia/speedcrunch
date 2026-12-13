@@ -656,8 +656,9 @@ static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidge
         themeSurfaceForShadeIndex(surfaces, UiConfig::DockUnfocusedSelectedItemShade);
     BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent);
     const QList<QComboBox*> comboBoxes = dockContent->findChildren<QComboBox*>();
-    const ThemeSurfaceColors& dockSurface = dockBackground;
     const bool isPlots = qobject_cast<PlotsWidget*>(dockContent) != nullptr;
+    // A plot page is a session page, like the result display, not a dock.
+    const ThemeSurfaceColors& dockSurface = isPlots ? surfaces.result : dockBackground;
 
     setDockPaletteIfChanged(dockContent, paletteForThemeSurface(dockContent->palette(), dockSurface));
     dockContent->setAutoFillBackground(true);
@@ -713,8 +714,8 @@ static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidge
                                  bitfieldButtonPressed.background,
                                  bitfieldButtonPressed.foreground);
     }
-    const ThemeScrollBarColors listScrollBars =
-        scrollBarColorsForSurfaceIndex(surfaces, UiConfig::DockBackgroundShade);
+    const ThemeScrollBarColors listScrollBars = scrollBarColorsForSurfaceIndex(
+        surfaces, isPlots ? UiConfig::ResultDisplayShade : UiConfig::DockBackgroundShade);
     const ThemeScrollBarColors comboPopupScrollBars =
         scrollBarColorsForSurfaceIndex(surfaces, dockComboPopupShade);
 
