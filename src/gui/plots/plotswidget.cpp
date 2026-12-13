@@ -251,6 +251,22 @@ protected:
         ThemedLineEdit::changeEvent(event);
         if (event->type() == QEvent::StyleChange)
             setAttribute(Qt::WA_MacShowFocusRect, false);
+        // The theme style sheet pads the field, and its size changes with
+        // either event. A hidden field does not update the layouts around it,
+        // so the row would keep the old height and cut letters like y.
+        if (event->type() == QEvent::StyleChange || event->type() == QEvent::PaletteChange) {
+            if (isVisible())
+                updateGeometry();
+            else
+                m_geometryChanged = true;
+        }
+    }
+
+    void showEvent(QShowEvent* event) override
+    {
+        ThemedLineEdit::showEvent(event);
+        if (std::exchange(m_geometryChanged, false))
+            updateGeometry();
     }
 
     void paintEvent(QPaintEvent* event) override
@@ -595,6 +611,7 @@ private:
     }
 
     bool m_deadCaret = false;
+    bool m_geometryChanged = false;
     QCompleter* m_completer;
     QStandardItemModel* m_completionModel;
     bool m_insertingCompletion = false;

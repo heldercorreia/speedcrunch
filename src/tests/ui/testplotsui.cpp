@@ -516,6 +516,7 @@ private slots:
     SC_TEST_GROUP(equations) void plots_support_requested_functions();
     void plots_complete_supported_functions_only();
     void plots_use_editor_power_entry_and_show_focus();
+    void plots_expression_box_fits_text();
     void plots_page_uses_result_background();
     void plots_turn_typed_relations_into_signs();
     void plots_keep_errors_visible_while_typing();
@@ -4240,6 +4241,25 @@ void TestPlotsUi::plots_turn_typed_relations_into_signs()
     QCOMPARE(input->text(), QStringLiteral("y<=x"));
 }
 
+void TestPlotsUi::plots_expression_box_fits_text()
+{
+    MainWindowStateGuard guard;
+    guard.settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.newPlotTab();
+    auto* input = window.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    QVERIFY(input);
+    QVERIFY(!input->styleSheet().isEmpty());
+    input->setText(QStringLiteral("y=cos(x)"));
+    QTest::mouseClick(input, Qt::LeftButton);
+    QTRY_VERIFY(input->hasFocus());
+    // The theme pads the field. Its row must grow, so that letters like y
+    // keep their lower part.
+    QTRY_COMPARE(input->height(), input->sizeHint().height());
+}
+
 void TestPlotsUi::plots_page_uses_result_background()
 {
     MainWindowStateGuard guard;
@@ -4343,6 +4363,8 @@ void TestPlotsUi::plots_keep_errors_visible_while_typing()
     auto* canvas = window.findChild<PlotCanvas*>();
     QVERIFY(expression && error && canvas);
 
+    // Wait for the styled field to give its row the final height.
+    QTRY_COMPARE(expression->height(), expression->sizeHint().height());
     QCoreApplication::processEvents();
     const QRect chartGeometry = canvas->geometry();
     expression->setText(QStringLiteral("unknownplotname"));
