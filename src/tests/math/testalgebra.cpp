@@ -5,16 +5,23 @@
 #include "math/algebra/bigrational.h"
 #include "math/algebra/factoredform.h"
 #include "math/algebra/integerfactorization.h"
+#include "math/algebra/intpoly.h"
+#include "math/algebra/mpoly.h"
 #include "math/algebra/montgomery.h"
 #include "math/algebra/workcontrol.h"
 
 #include <QTest>
 
 #include <chrono>
+#include <map>
+#include <set>
 #include <random>
 #include <thread>
 
 using namespace Algebra;
+
+Q_DECLARE_METATYPE(Algebra::IntPoly)
+Q_DECLARE_METATYPE(Algebra::MPoly)
 
 namespace {
 
@@ -95,6 +102,173 @@ void checkFactorization(const BigInt& n, const IntegerFactorization& result, con
     }
 }
 
+// Independent of the factorizer: polynomials mod a small prime as
+// coefficient vectors, and Rabin's irreducibility test.
+using SmallPoly = std::vector<long long>;
+
+void trimSmall(SmallPoly& f)
+{
+    while (!f.empty() && f.back() == 0)
+        f.pop_back();
+}
+
+SmallPoly smallMod(const SmallPoly& a, const SmallPoly& m, long long p)
+{
+    SmallPoly r = a;
+    for (long long& c : r)
+        c = ((c % p) + p) % p;
+    trimSmall(r);
+    long long inverse = 1;
+    for (long long e = p - 2, b = m.back(); e; e >>= 1, b = b * b % p) {
+        if (e & 1)
+            inverse = inverse * b % p;
+    }
+    while (r.size() >= m.size()) {
+        const long long c = r.back() * inverse % p;
+        const std::size_t shift = r.size() - m.size();
+        for (std::size_t j = 0; j < m.size(); ++j)
+            r[shift + j] = ((r[shift + j] - c * m[j]) % p + p) % p;
+        trimSmall(r);
+    }
+    return r;
+}
+
+SmallPoly smallMul(const SmallPoly& a, const SmallPoly& b, const SmallPoly& m, long long p)
+{
+    if (a.empty() || b.empty())
+        return {};
+    SmallPoly r(a.size() + b.size() - 1, 0);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        for (std::size_t j = 0; j < b.size(); ++j)
+            r[i + j] = (r[i + j] + a[i] * b[j]) % p;
+    }
+    return smallMod(r, m, p);
+}
+
+SmallPoly smallGcd(SmallPoly a, SmallPoly b, long long p)
+{
+    trimSmall(a);
+    trimSmall(b);
+    while (!b.empty()) {
+        SmallPoly r = smallMod(a, b, p);
+        a = b;
+        b = r;
+    }
+    return a;
+}
+
+// x^(p^k) mod m.
+SmallPoly frobenius(const SmallPoly& m, long long p, int k)
+{
+    SmallPoly result{0, 1};
+    for (int i = 0; i < k; ++i) {
+        SmallPoly base = result;
+        SmallPoly power{1};
+        for (long long e = p; e; e >>= 1) {
+            if (e & 1)
+                power = smallMul(power, base, m, p);
+            base = smallMul(base, base, m, p);
+        }
+        result = power;
+    }
+    return result;
+}
+
+bool irreducibleModP(const SmallPoly& f, long long p)
+{
+    const int n = int(f.size()) - 1;
+    if (n < 1 || f.back() % p == 0)
+        return false;
+    SmallPoly monicCheck = smallMod(f, f, p);
+    (void)monicCheck;
+    SmallPoly xp = frobenius(f, p, n);
+    SmallPoly x{0, 1};
+    if (smallMod(xp, f, p) != smallMod(x, f, p))
+        return false;
+    for (int q = 2; q <= n; ++q) {
+        bool prime = true;
+        for (int d = 2; d * d <= q; ++d)
+            prime = prime && q % d != 0;
+        if (!prime || n % q != 0)
+            continue;
+        SmallPoly h = frobenius(f, p, n / q);
+        h.resize(std::max<std::size_t>(h.size(), 2), 0);
+        h[1] = (h[1] - 1 + p) % p;
+        trimSmall(h);
+        if (smallGcd(f, h, p).size() != 1)
+            return false;
+    }
+    return true;
+}
+
+// Irreducible over Z: primitive, and irreducible mod some prime not
+// dividing the leading coefficient.
+bool certifiedIrreducible(const IntPoly& f)
+{
+    if (IntPolys::degree(f) == 1)
+        return true;
+    if (!IntPolys::content(f).isOne())
+        return false;
+    for (long long p : {3, 5, 7, 11, 13, 17, 19, 23, 29, 31}) {
+        SmallPoly reduced;
+        for (const BigInt& c : f)
+            reduced.push_back(static_cast<long long>(c.mod(BigInt(p)).toInt64()));
+        if (reduced.back() != 0 && irreducibleModP(reduced, p))
+            return true;
+    }
+    return false;
+}
+
+IntPoly randomIntPoly(std::mt19937_64& random, int degree, int bits)
+{
+    IntPoly f;
+    for (int i = 0; i <= degree; ++i) {
+        BigInt c = randomBigInt(random, std::size_t(bits));
+        if (random() & 1)
+            c = -c;
+        f.push_back(c);
+    }
+    if (f.back().isZero())
+        f.back() = 1;
+    if (f.back().isNegative())
+        f.back() = -f.back();
+    return f;
+}
+
+IntPoly intPoly(std::initializer_list<long long> coefficients)
+{
+    IntPoly f;
+    for (long long c : coefficients)
+        f.emplace_back(c);
+    return f;
+}
+
+// A univariate factorization as text: unit | factor^multiplicity ...
+std::multiset<std::pair<IntPoly, int>> factorAll(const IntPoly& f, WorkControl& control, bool* complete)
+{
+    std::multiset<std::pair<IntPoly, int>> result;
+    *complete = true;
+    for (const auto& [part, multiplicity] : IntPolys::squareFree(IntPolys::primitivePart(f), control)) {
+        bool partComplete = true;
+        for (const IntPoly& factor : IntPolys::factorSquareFree(part, control, &partComplete))
+            result.insert({factor, multiplicity});
+        *complete = *complete && partComplete;
+    }
+    return result;
+}
+
+MPoly polynomial(std::initializer_list<std::pair<std::vector<int>, long long>> terms)
+{
+    MPoly f;
+    for (const auto& [exponents, coefficient] : terms) {
+        Monomial m;
+        for (int e : exponents)
+            m.push_back(std::uint16_t(e));
+        f.addTerm(m, BigRational(coefficient));
+    }
+    return f;
+}
+
 } // namespace
 
 class TestAlgebra : public QObject {
@@ -118,6 +292,15 @@ private slots:
     void factorizeCancels();
     void factoredFormText();
     void factoredFormSerialization();
+    void univariateKnownValues_data();
+    void univariateKnownValues();
+    void univariateConstructed();
+    void univariateAdversarial();
+    void multivariateKnownValues_data();
+    void multivariateKnownValues();
+    void multivariateConstructed();
+    void polynomialStopsAtDeadline();
+    void polynomialCancels();
 };
 
 void TestAlgebra::bigIntIdentities()
@@ -469,6 +652,10 @@ void TestAlgebra::factoredFormText()
              QStringLiteral("(2+i)*x"));
     QCOMPARE(F(F::Domain::Real, {}, {{"sqrt(2)", 2, F::Status::Irreducible}}).expression(),
              QStringLiteral("sqrt(2)^2"));
+    QCOMPARE(F(F::Domain::Rational, QStringLiteral("1/4"), {{"x-2", 1, F::Status::Irreducible}}).expression(),
+             QStringLiteral("(1/4)*(x-2)"));
+    QCOMPARE(F(F::Domain::Rational, {}, {{"x^2-2", 1, F::Status::Irreducible}}).expression(),
+             QStringLiteral("x^2-2"));
     const F partial(F::Domain::Integer, {}, {{"3", 1, F::Status::Prime}, {"221", 1, F::Status::Composite}});
     QVERIFY(!partial.isComplete());
     QCOMPARE(partial.basesWithStatus(F::Status::Composite), QStringList{QStringLiteral("221")});
@@ -487,6 +674,215 @@ void TestAlgebra::factoredFormSerialization()
     QJsonObject broken = form.serialize();
     broken[QStringLiteral("domain")] = QStringLiteral("gaussian");
     QVERIFY(!F::deSerialize(broken));
+}
+
+void TestAlgebra::univariateKnownValues_data()
+{
+    QTest::addColumn<IntPoly>("input");
+    QTest::addColumn<int>("factorCount");
+    QTest::addColumn<int>("highestMultiplicity");
+    QTest::newRow("x^2-9") << intPoly({-9, 0, 1}) << 2 << 1;
+    QTest::newRow("x^2-2") << intPoly({-2, 0, 1}) << 1 << 1;
+    QTest::newRow("x^3-8") << intPoly({-8, 0, 0, 1}) << 2 << 1;
+    QTest::newRow("x^4-1") << intPoly({-1, 0, 0, 0, 1}) << 3 << 1;
+    QTest::newRow("x^8+1") << intPoly({1, 0, 0, 0, 0, 0, 0, 0, 1}) << 1 << 1;
+    QTest::newRow("x^12-1") << intPoly({-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}) << 6 << 1;
+    QTest::newRow("(x-1)^5") << intPoly({-1, 5, -10, 10, -5, 1}) << 1 << 5;
+    QTest::newRow("x^4-4x^2+4") << intPoly({4, 0, -4, 0, 1}) << 1 << 2;
+    QTest::newRow("6x^3+6x^2") << intPoly({0, 0, 6, 6}) << 2 << 2;
+}
+
+void TestAlgebra::univariateKnownValues()
+{
+    QFETCH(IntPoly, input);
+    QFETCH(int, factorCount);
+    QFETCH(int, highestMultiplicity);
+    WorkControl control = controlWithin(std::chrono::seconds(20));
+    bool complete = false;
+    const auto factors = factorAll(input, control, &complete);
+    QVERIFY(complete);
+    QCOMPARE(int(factors.size()), factorCount);
+    int highest = 0;
+    IntPoly product{BigInt(1)};
+    for (const auto& [factor, multiplicity] : factors) {
+        highest = std::max(highest, multiplicity);
+        QVERIFY(certifiedIrreducible(factor) || IntPolys::degree(factor) > 1);
+        for (int k = 0; k < multiplicity; ++k)
+            product = IntPolys::multiply(product, factor);
+    }
+    QCOMPARE(highest, highestMultiplicity);
+    QCOMPARE(product, IntPolys::primitivePart(input));
+}
+
+void TestAlgebra::univariateConstructed()
+{
+    // Products of certified irreducible factors with known multiplicities.
+    for (std::uint64_t seed : Seeds) {
+        std::mt19937_64 random(seed * 7919);
+        for (int i = 0; i < 60; ++i) {
+            std::map<IntPoly, int> expected;
+            IntPoly product{BigInt(1)};
+            for (int k = 0, count = 1 + int(random() % 4); k < count; ++k) {
+                IntPoly factor;
+                do {
+                    factor = IntPolys::primitivePart(randomIntPoly(random, 1 + int(random() % 6), 1 + int(random() % 30)));
+                } while (IntPolys::degree(factor) < 1 || !certifiedIrreducible(factor));
+                const int multiplicity = 1 + int(random() % 3);
+                expected[factor] += multiplicity;
+                for (int m = 0; m < multiplicity; ++m)
+                    product = IntPolys::multiply(product, factor);
+            }
+            WorkControl control = controlWithin(std::chrono::seconds(20));
+            bool complete = false;
+            const auto factors = factorAll(IntPolys::scale(product, BigInt(-6)), control, &complete);
+            std::map<IntPoly, int> got;
+            for (const auto& [factor, multiplicity] : factors)
+                got[factor] += multiplicity;
+            const QByteArray context = "seed " + QByteArray::number(qulonglong(seed)) + " case " + QByteArray::number(i);
+            QVERIFY2(complete, context);
+            QVERIFY2(got == expected, context);
+        }
+    }
+}
+
+void TestAlgebra::univariateAdversarial()
+{
+    WorkControl control = controlWithin(std::chrono::seconds(20));
+    bool complete = false;
+    // Swinnerton-Dyer polynomial for 2, 3, 5: irreducible, but it splits
+    // into at least four factors mod every prime.
+    const IntPoly sd = intPoly({576, 0, -960, 0, 352, 0, -40, 0, 1});
+    QCOMPARE(IntPolys::factorSquareFree(sd, control, &complete).size(), std::size_t(1));
+    QVERIFY(complete);
+    // A large coefficient that hides a rational root.
+    const IntPoly large = IntPolys::multiply(intPoly({-1000000007, 1000000009}), intPoly({1, 0, 1}));
+    QCOMPARE(IntPolys::factorSquareFree(large, control, &complete).size(), std::size_t(2));
+    // x^30-1 has 8 cyclotomic factors.
+    IntPoly x30(31);
+    x30[0] = -1;
+    x30[30] = 1;
+    QCOMPARE(IntPolys::factorSquareFree(x30, control, &complete).size(), std::size_t(8));
+    QVERIFY(complete);
+}
+
+void TestAlgebra::multivariateKnownValues_data()
+{
+    QTest::addColumn<MPoly>("input");
+    QTest::addColumn<int>("factorCount");
+    QTest::addColumn<QString>("unit");
+    // Variables: 0 = x, 1 = y, 2 = z.
+    QTest::newRow("x^2-y^2") << polynomial({{{2}, 1}, {{0, 2}, -1}}) << 2 << "1";
+    QTest::newRow("x^2+y^2") << polynomial({{{2}, 1}, {{0, 2}, 1}}) << 1 << "1";
+    QTest::newRow("x^3+y^3") << polynomial({{{3}, 1}, {{0, 3}, 1}}) << 2 << "1";
+    QTest::newRow("x^4-y^4") << polynomial({{{4}, 1}, {{0, 4}, -1}}) << 3 << "1";
+    QTest::newRow("x^6-y^6") << polynomial({{{6}, 1}, {{0, 6}, -1}}) << 4 << "1";
+    QTest::newRow("2a^2-4ab+2b^2") << polynomial({{{2}, 2}, {{1, 1}, -4}, {{0, 2}, 2}}) << 1 << "2";
+    QTest::newRow("x^2y-y") << polynomial({{{2, 1}, 1}, {{0, 1}, -1}}) << 3 << "1";
+    QTest::newRow("y-x") << polynomial({{{0, 1}, 1}, {{1}, -1}}) << 1 << "-1";
+    QTest::newRow("(x+y+z)^3")
+        << polynomial({{{3}, 1}, {{0, 3}, 1}, {{0, 0, 3}, 1}, {{2, 1}, 3}, {{2, 0, 1}, 3}, {{1, 2}, 3},
+                       {{0, 2, 1}, 3}, {{1, 0, 2}, 3}, {{0, 1, 2}, 3}, {{1, 1, 1}, 6}})
+        << 1 << "1";
+    QTest::newRow("xy+x+y+1") << polynomial({{{1, 1}, 1}, {{1}, 1}, {{0, 1}, 1}, {{}, 1}}) << 2 << "1";
+}
+
+void TestAlgebra::multivariateKnownValues()
+{
+    QFETCH(MPoly, input);
+    QFETCH(int, factorCount);
+    QFETCH(QString, unit);
+    WorkControl control = controlWithin(std::chrono::seconds(20));
+    const PolynomialFactorization result = PolynomialFactorizer::factorOverRationals(input, control);
+    QVERIFY(result.isComplete());
+    QCOMPARE(int(result.factors.size()), factorCount);
+    QCOMPARE(QString::fromStdString(result.unit.toString()), unit);
+    MPoly product(result.unit);
+    for (const PolynomialFactor& factor : result.factors)
+        product = product * MPolys::power(factor.factor, unsigned(factor.multiplicity));
+    QVERIFY(product == input);
+}
+
+void TestAlgebra::multivariateConstructed()
+{
+    // Each factor has a constant leading coefficient in x, so it is
+    // primitive in x, and an image f(x, a) of the same degree that is
+    // certified irreducible: then the factor itself is irreducible.
+    for (std::uint64_t seed : Seeds) {
+        std::mt19937_64 random(seed * 104729);
+        for (int i = 0; i < 25; ++i) {
+            const int variables = 2 + int(random() % 2);
+            std::map<MPoly::Terms, int> expected;
+            MPoly product(1);
+            for (int k = 0, count = 1 + int(random() % 3); k < count; ++k) {
+                MPoly factor;
+                for (;;) {
+                    const int degree = 1 + int(random() % 3);
+                    factor = MPoly::term(MPolys::withExponent({}, 0, degree), BigRational(static_cast<long long>(1 + random() % 3)));
+                    for (int t = 0; t < 3; ++t) {
+                        Monomial m;
+                        m = MPolys::withExponent(m, 0, int(random() % std::uint64_t(degree)));
+                        for (int v = 1; v < variables; ++v)
+                            m = MPolys::withExponent(m, v, int(random() % 3));
+                        factor.addTerm(m, BigRational(static_cast<long long>(random() % 11) - 5));
+                    }
+                    factor.addTerm({}, BigRational(static_cast<long long>(1 + random() % 4)));
+                    factor = MPolys::integerPrimitive(factor);
+                    if (factor.degree(0) != degree)
+                        continue;
+                    MPoly image = factor;
+                    for (int v = 1; v < variables; ++v)
+                        image = MPolys::evaluate(image, v, BigRational(static_cast<long long>(random() % 7) - 3));
+                    if (image.degree(0) == degree && certifiedIrreducible(MPolys::toIntPoly(MPolys::integerPrimitive(image), 0)))
+                        break;
+                }
+                const int multiplicity = 1 + int(random() % 2);
+                expected[factor.terms()] += multiplicity;
+                product = product * MPolys::power(factor, unsigned(multiplicity));
+            }
+            WorkControl control = controlWithin(std::chrono::seconds(20));
+            const PolynomialFactorization result = PolynomialFactorizer::factorOverRationals(product.scaled(-3), control);
+            std::map<MPoly::Terms, int> got;
+            for (const PolynomialFactor& factor : result.factors)
+                got[factor.factor.terms()] += factor.multiplicity;
+            const QByteArray context = "seed " + QByteArray::number(qulonglong(seed)) + " case " + QByteArray::number(i);
+            QVERIFY2(result.isComplete(), context);
+            QVERIFY2(got == expected, context);
+            QVERIFY2(result.unit == BigRational(-3), context);
+        }
+    }
+}
+
+void TestAlgebra::polynomialStopsAtDeadline()
+{
+    // (x^2+y^2+1)(x^3+y+3)(x+y^3-1), with no time at all.
+    const MPoly a = polynomial({{{2}, 1}, {{0, 2}, 1}, {{}, 1}});
+    const MPoly b = polynomial({{{3}, 1}, {{0, 1}, 1}, {{}, 3}});
+    const MPoly c = polynomial({{{1}, 1}, {{0, 3}, 1}, {{}, -1}});
+    const MPoly product = a * b * c;
+    WorkControl control;
+    control.setDeadline(WorkControl::Clock::now());
+    const PolynomialFactorization result = PolynomialFactorizer::factorOverRationals(product, control);
+    QVERIFY(!result.isComplete());
+    MPoly rebuilt(result.unit);
+    for (const PolynomialFactor& factor : result.factors)
+        rebuilt = rebuilt * MPolys::power(factor.factor, unsigned(factor.multiplicity));
+    QVERIFY(rebuilt == product);
+}
+
+void TestAlgebra::polynomialCancels()
+{
+    const MPoly a = polynomial({{{2}, 1}, {{0, 2}, 1}, {{}, 1}});
+    const MPoly b = polynomial({{{3}, 1}, {{0, 1}, 1}, {{}, 3}});
+    std::atomic<bool> cancel{true};
+    WorkControl control = controlWithin(std::chrono::seconds(20));
+    control.setCancelFlag(&cancel);
+    bool cancelled = false;
+    try {
+        PolynomialFactorizer::factorOverRationals(a * b, control);
+    } catch (const WorkStopped& stopped) {
+        cancelled = stopped.reason == StopReason::Cancelled;
+    }
+    QVERIFY(cancelled);
 }
 
 QTEST_GUILESS_MAIN(TestAlgebra)

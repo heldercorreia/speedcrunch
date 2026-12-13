@@ -79,9 +79,11 @@ FactoredForm::FactoredForm(Domain domain, QString unit, QVector<Factor> factors)
 void FactoredForm::buildExpression()
 {
     QStringList parts;
+    // A lone factor needs no parentheses: x^2-2.
+    const bool lone = m_factors.size() == 1 && m_factors.first().exponent == 1 && m_unit.isEmpty();
     for (const Factor& factor : m_factors) {
         QString base = factor.base;
-        if (!isAtom(base))
+        if (!lone && !isAtom(base))
             base = QString(MathDsl::GroupStart) + base + MathDsl::GroupEnd;
         if (factor.exponent != 1)
             base += MathDsl::PowOp + QString::number(factor.exponent);
@@ -97,8 +99,9 @@ void FactoredForm::buildExpression()
     } else if (m_unit == QLatin1String("-1") && m_domain != Domain::Integer) {
         m_expression = QString(MathDsl::SubOpAl1) + product;
     } else {
+        // A sum or a fraction in front gets parentheses: (1/4)*(x-2).
         QString unit = m_unit;
-        if (isSum(unit))
+        if (isSum(unit) || unit.contains(MathDsl::DivOp))
             unit = QString(MathDsl::GroupStart) + unit + MathDsl::GroupEnd;
         m_expression = unit + MathDsl::MulOpAl1 + product;
     }

@@ -38,6 +38,7 @@ enum class FunctionDomain {
     LinearAlgebra,
     Geometry,
     Calculus,
+    Algebra,
     UserDefinitions
 };
 

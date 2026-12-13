@@ -195,6 +195,24 @@ inline const QRegularExpression& unsignedDecimalInteger()
     return pattern;
 }
 
+// Captures the base letter and digits of a prefixed integer literal.
+// Example input/output: "0x1F4" -> "x", "1F4"; "0d12" -> "d", "12".
+inline const QRegularExpression& prefixedIntegerLiteral()
+{
+    static const QRegularExpression pattern(QStringLiteral("^0([xXbBoOdD])([0-9A-Fa-f]+)$"));
+    return pattern;
+}
+
+// Captures the integer digits, fraction digits and exponent of an unsigned
+// decimal literal with a point or comma.
+// Example input/output: "1.25e-3" -> "1", "25", "-3"; ",5" -> "", "5", "".
+inline const QRegularExpression& exactDecimalLiteral()
+{
+    static const QRegularExpression pattern(
+        QStringLiteral(R"(^([0-9]*)(?:[.,]([0-9]*))?(?:[eE]([+-]?[0-9]{1,6}))?$)"));
+    return pattern;
+}
+
 // Captures the numerator and optional denominator of an exact value.
 inline const QRegularExpression& integerOrFraction()
 {

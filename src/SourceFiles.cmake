@@ -32,7 +32,9 @@ set(speedcrunch_MATH_SOURCES
     math/algebra/bigrational.cpp
     math/algebra/factoredform.cpp
     math/algebra/integerfactorization.cpp
+    math/algebra/intpoly.cpp
     math/algebra/montgomery.cpp
+    math/algebra/mpoly.cpp
     math/units/units.cpp
     math/units/unitdisplayformat.cpp
     math/units/unitprefixes.cpp
@@ -49,6 +51,7 @@ set(speedcrunch_CORE_SOURCES
     core/evaluator/evaluatordelete.cpp
     core/evaluator/symboliccalculus.cpp
     core/evaluator/factorize.cpp
+    core/evaluator/factorizereader.cpp
     core/evaluator/numericalintegration.cpp
     core/evaluator/functions.cpp
     core/evaluator/geometrycoordinates.cpp
@@ -60,6 +63,7 @@ set(speedcrunch_CORE_SOURCES
     core/help/manualserver.cpp
     core/format/numberformatter.cpp
     core/format/factoredformformat.cpp
+    core/format/polynomialtext.cpp
     core/help/pageserver.cpp
     core/settings/settings.cpp
     app/singleinstance.cpp

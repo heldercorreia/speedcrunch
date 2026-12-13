@@ -41,7 +41,7 @@ public:
     // Cheap to call often: the clock is read every few calls.
     void check()
     {
-        if (++m_calls % 64 != 0)
+        if (++m_calls % 8 != 0)
             return;
         const StopReason reason = stopReason();
         if (reason != StopReason::None)

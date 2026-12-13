@@ -56,6 +56,7 @@ static QString domainToDisplay(FunctionDomain domain)
     case FunctionDomain::LinearAlgebra: return FunctionRepo::tr("Linear algebra");
     case FunctionDomain::Geometry: return FunctionRepo::tr("Geometry");
     case FunctionDomain::Calculus: return FunctionRepo::tr("Calculus");
+    case FunctionDomain::Algebra: return FunctionRepo::tr("Algebra");
     case FunctionDomain::UserDefinitions: return FunctionRepo::tr("User definitions");
     }
     return QString();
@@ -2100,7 +2101,7 @@ void FunctionRepo::createFunctions()
     insert(new Function(QStringLiteral("integrate"), nullptr, FunctionDomain::Calculus, this));
     insert(new Function(QStringLiteral("lim"), nullptr, FunctionDomain::Calculus, this));
     // The evaluator also reads the factorize() arguments unevaluated.
-    insert(new Function(QStringLiteral("factorize"), nullptr, FunctionDomain::IntegerArithmetic, this));
+    insert(new Function(QStringLiteral("factorize"), nullptr, FunctionDomain::Algebra, this));
     // The evaluator handles del(...), which takes names instead of values.
     insert(new Function(MathDsl::DeleteStatement, nullptr, FunctionDomain::UserDefinitions, this));
 
@@ -2456,6 +2457,7 @@ const QStringList& FunctionRepo::domains() const
         << domainToDisplay(FunctionDomain::Trigonometry)
         << domainToDisplay(FunctionDomain::ExponentialLogarithmic)
         << domainToDisplay(FunctionDomain::Calculus)
+        << domainToDisplay(FunctionDomain::Algebra)
         << domainToDisplay(FunctionDomain::Aggregation)
         << domainToDisplay(FunctionDomain::Statistics)
         << domainToDisplay(FunctionDomain::LinearAlgebra)
@@ -2615,7 +2617,7 @@ void FunctionRepo::setTranslatableFunctionUsages()
     FUNCTION_USAGE_TR(datetime, tr("unix_timestamp; x hours offset to GMT"));
     FUNCTION_USAGE_TR(del, tr("name<sub>1</sub>; name<sub>2</sub>; ..."));
     FUNCTION_USAGE_TR(diff, tr("expression [; variable or order] [; order]"));
-    FUNCTION_USAGE_TR(factorize, tr("n"));
+    FUNCTION_USAGE_TR(factorize, tr("n | polynomial [; variable] [; domain]"));
     FUNCTION_USAGE_TR(epoch, tr("yyyymmdd.hhmmss; x hours offset to GMT"));
     FUNCTION_USAGE_TR(hypercdf, tr("max; total; hits; trials"));
     FUNCTION_USAGE_TR(hypermean, tr("total; hits; trials"));
@@ -2703,7 +2705,8 @@ void FunctionRepo::setFunctionNames()
     FUNCTION_NAME(exp, tr("Exponential"));
     FUNCTION_NAME(factorize, tr("Factorization"));
     find(QStringLiteral("factorize"))->setDescription(
-        tr("Splits a nonzero integer into prime powers, such as 2^3*3^2*5 for 360. "
+        tr("Splits a nonzero integer into prime powers, such as 2^3*3^2*5 for 360, or a "
+           "polynomial into irreducible factors over the rational numbers (domain Q). "
            "You can also use factor()."));
     FUNCTION_NAME(expform, tr("Convert to Exponential Complex Form"));
     FUNCTION_NAME(floor, tr("Round Down (Floor)"));
