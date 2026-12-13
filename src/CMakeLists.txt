@@ -330,6 +330,9 @@ if(BUILD_TESTING)
     add_executable(testalgebra tests/math/testalgebra.cpp)
     target_link_libraries(testalgebra PRIVATE speedcrunch_math speedcrunch_startup_disabled Qt6::Test)
 
+    add_executable(testalgebraroots tests/math/testalgebraroots.cpp)
+    target_link_libraries(testalgebraroots PRIVATE speedcrunch_math speedcrunch_startup_disabled Qt6::Test)
+
     add_executable(testfloatnum tests/math/testfloatnum.c ${speedcrunch_FLOAT_SOURCES})
     target_compile_definitions(testfloatnum PRIVATE _FLOATNUMTEST)
 
@@ -387,7 +390,7 @@ if(BUILD_TESTING)
             speedcrunch_startup_disabled speedcrunch_test_logging)
     endforeach()
 
-    foreach(test IN ITEMS testhmath testalgebra testevaluator testfactorize testfloatnum testcmath testdmath testserial testoklch
+    foreach(test IN ITEMS testhmath testalgebra testalgebraroots testevaluator testfactorize testfloatnum testcmath testdmath testserial testoklch
             testplotsampler testplotaxis testparametricplot testplotpolargrid)
         add_test(NAME ${test} COMMAND ${test})
     endforeach()

@@ -29,6 +29,14 @@ Quantity evaluate(const Evaluator& evaluator, const QVector<Opcode>& opcodes, in
                   const QHash<QString, Quantity>* parameters, const EvaluateSpan& evaluateSpan,
                   QString* error);
 
+// rootof(polynomial; index): the root with this index of a polynomial with
+// rational coefficients, as a number. Real roots come first in increasing
+// order, then the others by real part and imaginary part.
+Quantity evaluateRootOf(const Evaluator& evaluator, const QVector<Opcode>& opcodes, int first,
+                        const QVector<Quantity>& constants, const QStringList& identifiers,
+                        const QHash<QString, Quantity>* parameters, const EvaluateSpan& evaluateSpan,
+                        QString* error);
+
 } // namespace Factorize
 
 #endif // CORE_EVALUATOR_FACTORIZE_H

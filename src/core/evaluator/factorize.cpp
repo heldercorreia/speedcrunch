@@ -5,6 +5,7 @@
 
 #include "base/unicodechars.h"
 #include "core/evaluator/evaluator.h"
+#include "core/evaluator/factorizefields.h"
 #include "core/evaluator/factorizereader.h"
 #include "core/evaluator/functions.h"
 #include "core/format/polynomialtext.h"
@@ -24,6 +25,7 @@ using Algebra::BigRational;
 using Algebra::MPoly;
 using FactorizeReader::Failure;
 using FactorizeReader::Kind;
+using FactorizeReader::Multiplicand;
 using FactorizeReader::Span;
 using FactorizeReader::Variables;
 namespace MPolys = Algebra::MPolys;
@@ -169,6 +171,15 @@ FactoredForm::Domain formDomain(Domain domain)
     }
 }
 
+// A constant with radicals or other numbers: a unit of R or C.
+Quantity numberResult(const QString& text, Domain domain)
+{
+    auto form = std::make_shared<const FactoredForm>(formDomain(domain), text, QVector<FactoredForm::Factor>{});
+    Quantity result = Quantity::symbolic(form->expression());
+    result.setFactoredForm(std::move(form));
+    return result;
+}
+
 // A constant polynomial: a unit of the domain, so it is its own result.
 Quantity constantResult(const BigRational& value, Domain domain)
 {
@@ -262,59 +273,196 @@ Request readRequest(const FactorizeReader::Context& context, const QVector<Span>
     return request;
 }
 
-Quantity factorize(const FactorizeReader::Context& context, const QVector<Span>& arguments)
+std::optional<Domain> domainOf(const FactoredForm& form)
 {
-    const Request request = readRequest(context, arguments);
-    Variables variables;
-    if (!request.variable.isEmpty())
-        variables.index(request.variable, Kind::Symbol);
-    MPoly polynomial = FactorizeReader::read(context, arguments.first(), variables);
-
-    const QVector<int> symbols = variables.occurring(polynomial, Kind::Symbol);
-    const QVector<int> imaginary = variables.occurring(polynomial, Kind::ImaginaryUnit);
-    QVector<int> transcendental = variables.occurring(polynomial, Kind::Pi);
-    transcendental += variables.occurring(polynomial, Kind::E);
-    const bool polynomialRequest = request.domain || !request.variable.isEmpty();
-
-    if (symbols.isEmpty()) {
-        if (!imaginary.isEmpty())
-            throw Failure{Text::tr("complex numbers cannot be factorized")};
-        if (!transcendental.isEmpty())
-            throw Failure{Text::tr("%1 is not an integer").arg(constantName(variables, transcendental.first()))};
-        const BigRational value = polynomial.constant();
-        if (polynomialRequest)
-            return constantResult(value, request.domain.value_or(Domain::Rational));
-        if (!value.isInteger())
-            throw Failure{Text::tr("expected an integer, not %1").arg(PolynomialText::rational(value))};
-        return integerResult(context.evaluator, value.numerator());
+    switch (form.domain()) {
+    case FactoredForm::Domain::Rational:
+        return Domain::Rational;
+    case FactoredForm::Domain::Real:
+        return Domain::Real;
+    case FactoredForm::Domain::Complex:
+        return Domain::Complex;
+    default:
+        return std::nullopt;
     }
+}
 
-    const Domain domain = request.domain.value_or(Domain::Rational);
-    if (domain != Domain::Rational)
-        throw Failure{Text::tr("factorization over R and C is not available")};
-    if (!imaginary.isEmpty() || !transcendental.isEmpty()) {
-        const int atom = !imaginary.isEmpty() ? imaginary.first() : transcendental.first();
-        throw Failure{Text::tr("over Q the coefficients must be rational, but they contain %1")
-                          .arg(constantName(variables, atom))};
+// A result factored again keeps its domain: factor(ans), factor(p) and
+// factor(factor(p; C)).
+std::optional<Domain> inheritedDomain(const FactorizeReader::Context& context, Span span)
+{
+    if (context.opcodes.at(span.first).type == Opcode::Factor
+        && FactorizeReader::callEnd(context, span.first) == span.end - 1) {
+        const QVector<Span> inner = FactorizeReader::arguments(context, span.first + 1, span.end - 1);
+        if (inner.size() >= 2) {
+            if (const auto domain = domainFromName(FactorizeReader::nameArgument(context, inner.last())))
+                return domain;
+        }
+        return inner.isEmpty() ? std::nullopt : inheritedDomain(context, inner.first());
     }
+    const QString name = FactorizeReader::nameArgument(context, span);
+    if (name.isEmpty() || name == context.variable)
+        return std::nullopt;
+    Quantity value;
+    if (context.parameters && context.parameters->contains(name))
+        value = context.parameters->value(name);
+    else if (name == QLatin1String("ans") || context.evaluator.hasVariable(name))
+        value = context.evaluator.getVariable(name).value();
+    const FactoredForm* form = value.factoredForm();
+    return form ? domainOf(*form) : std::nullopt;
+}
 
-    // The named variable comes first, then the others by name.
+// True for numbers that are not real: i, and rootof() roots off the axis.
+bool isNonreal(const Variables& variables, int v)
+{
+    return variables.kinds.at(v) == Kind::ImaginaryUnit
+        || (variables.kinds.at(v) == Kind::Named && variables.atoms.at(v).value.imag() != 0);
+}
+
+// Numbers the variables so that the symbols come first, the named variable
+// before the others and the rest by name, then the numbers.
+std::vector<int> symbolOrder(const Variables& variables, const QVector<int>& symbols, const QString& named,
+                             int* symbolCount)
+{
     QVector<int> order = symbols;
     std::sort(order.begin(), order.end(), [&](int a, int b) {
-        const bool aNamed = variables.names.at(a) == request.variable;
-        const bool bNamed = variables.names.at(b) == request.variable;
+        const bool aNamed = variables.names.at(a) == named;
+        const bool bNamed = variables.names.at(b) == named;
         if (aNamed != bNamed)
             return aNamed;
         return variables.names.at(a) < variables.names.at(b);
     });
-    std::vector<int> renumber(std::size_t(variables.names.size()), 0);
-    QStringList names;
-    for (int position = 0; position < order.size(); ++position) {
-        renumber[std::size_t(order.at(position))] = position;
-        names.append(variables.names.at(order.at(position)));
+    *symbolCount = order.size();
+    for (int v = 0; v < variables.names.size(); ++v) {
+        if (variables.isNumber(v))
+            order.append(v);
     }
-    polynomial = MPolys::renamed(polynomial, renumber);
-    return rationalResult(context.evaluator, polynomial, names);
+    // Symbols that cancelled out keep a place, but never occur.
+    for (int v = 0; v < variables.names.size(); ++v) {
+        if (!order.contains(v))
+            order.append(v);
+    }
+    std::vector<int> renumber(std::size_t(variables.names.size()), 0);
+    for (int position = 0; position < order.size(); ++position)
+        renumber[std::size_t(order.at(position))] = position;
+    return renumber;
+}
+
+Quantity fieldResult(const Evaluator& evaluator, const QVector<Multiplicand>& parts, const Variables& variables,
+                     const QVector<int>& symbols, const QString& named, Domain domain)
+{
+    FactorizeFields::Setup setup;
+    setup.field = domain == Domain::Complex ? FactorizeFields::Field::Complex : FactorizeFields::Field::Real;
+    const std::vector<int> renumber = symbolOrder(variables, symbols, named, &setup.symbolCount);
+    const int count = variables.names.size();
+    setup.variables.names = QStringList(QVector<QString>(count));
+    setup.variables.kinds = QVector<Kind>(count, Kind::Symbol);
+    setup.variables.atoms = QVector<Variables::Atom>(count);
+    for (int v = 0; v < count; ++v) {
+        const int position = renumber[std::size_t(v)];
+        setup.variables.names[position] = variables.names.at(v);
+        setup.variables.kinds[position] = variables.kinds.at(v);
+        setup.variables.atoms[position] = variables.atoms.at(v);
+    }
+    QVector<Multiplicand> renamed;
+    for (const Multiplicand& part : parts)
+        renamed.append({MPolys::renamed(part.value, renumber), part.power});
+
+    FactorizeFields::Result factorization;
+    const Algebra::StopReason stopped = runWork(
+        evaluator, controlFor(evaluator, PolynomialTimeLimit),
+        [&](Algebra::WorkControl& control) { factorization = FactorizeFields::factor(renamed, setup, control); });
+    if (stopped != Algebra::StopReason::None)
+        throw Failure{errorForStop(stopped)};
+    const bool complete = std::all_of(factorization.factors.cbegin(), factorization.factors.cend(),
+                                      [](const FactorizeFields::Factor& f) { return f.proven; });
+    if (!complete && evaluator.shouldStopForTimeLimit())
+        throw Failure{errorForStop(Algebra::StopReason::TimeLimit)};
+
+    QVector<FactoredForm::Factor> factors;
+    for (const FactorizeFields::Factor& factor : factorization.factors) {
+        factors.append({PolynomialText::polynomial(factor.polynomial, setup.variables.names), factor.multiplicity,
+                        factor.proven ? FactoredForm::Status::Irreducible : FactoredForm::Status::Unresolved});
+    }
+    auto form = std::make_shared<const FactoredForm>(formDomain(domain),
+                                                      QString::fromStdString(factorization.unit.text()), factors);
+    Quantity result = Quantity::symbolic(form->expression());
+    result.setFactoredForm(std::move(form));
+    return result;
+}
+
+Quantity factorize(const FactorizeReader::Context& context, const QVector<Span>& arguments)
+{
+    Request request = readRequest(context, arguments);
+    if (!request.domain)
+        request.domain = inheritedDomain(context, arguments.first());
+    Variables variables;
+    if (!request.variable.isEmpty())
+        variables.index(request.variable, Kind::Symbol);
+    const QVector<Multiplicand> parts = FactorizeReader::readMultiplicands(context, arguments.first(), variables);
+    MPoly polynomial = FactorizeReader::product(parts, variables);
+
+    const QVector<int> symbols = variables.occurring(polynomial, Kind::Symbol);
+    const QVector<int> numbers = variables.numbers(polynomial);
+    QVector<int> nonreal;
+    for (int v : numbers) {
+        if (isNonreal(variables, v))
+            nonreal.append(v);
+    }
+    const bool polynomialRequest = request.domain || !request.variable.isEmpty();
+
+    if (symbols.isEmpty()) {
+        if (!polynomialRequest || request.domain == Domain::Rational) {
+            if (!nonreal.isEmpty() && !polynomialRequest)
+                throw Failure{Text::tr("complex numbers cannot be factorized")};
+            if (!numbers.isEmpty() && !polynomialRequest)
+                throw Failure{Text::tr("%1 is not an integer").arg(constantName(variables, numbers.first()))};
+            if (!numbers.isEmpty()) {
+                throw Failure{Text::tr("over Q the coefficients must be rational, but they contain %1")
+                                  .arg(constantName(variables, numbers.first()))};
+            }
+        }
+        const Domain domain = request.domain.value_or(nonreal.isEmpty() ? Domain::Real : Domain::Complex);
+        if (domain == Domain::Complex)
+            throw Failure{Text::tr("factorization over C is not available")};
+        if (domain == Domain::Real && !nonreal.isEmpty()) {
+            throw Failure{Text::tr("over R the coefficients must be real, but they contain %1")
+                              .arg(constantName(variables, nonreal.first()))};
+        }
+        if (numbers.isEmpty()) {
+            const BigRational value = polynomial.constant();
+            if (polynomialRequest)
+                return constantResult(value, domain);
+            if (!value.isInteger())
+                throw Failure{Text::tr("expected an integer, not %1").arg(PolynomialText::rational(value))};
+            return integerResult(context.evaluator, value.numerator());
+        }
+        if (polynomial.isZero())
+            throw Failure{Text::tr("0 cannot be factorized")};
+        return numberResult(QString::fromStdString(FactorizeFields::number(polynomial, variables).text()), domain);
+    }
+
+    const Domain domain = request.domain.value_or(nonreal.isEmpty() ? Domain::Real : Domain::Complex);
+    if (domain == Domain::Rational) {
+        if (!numbers.isEmpty()) {
+            throw Failure{Text::tr("over Q the coefficients must be rational, but they contain %1")
+                              .arg(constantName(variables, numbers.first()))};
+        }
+        int symbolCount = 0;
+        const std::vector<int> renumber = symbolOrder(variables, symbols, request.variable, &symbolCount);
+        QStringList names(QVector<QString>(variables.names.size()));
+        for (int v = 0; v < variables.names.size(); ++v)
+            names[renumber[std::size_t(v)]] = variables.names.at(v);
+        polynomial = MPolys::renamed(polynomial, renumber);
+        return rationalResult(context.evaluator, polynomial, names);
+    }
+    if (domain == Domain::Complex)
+        throw Failure{Text::tr("factorization over C is not available")};
+    if (!nonreal.isEmpty()) {
+        throw Failure{Text::tr("over R the coefficients must be real, but they contain %1")
+                          .arg(constantName(variables, nonreal.first()))};
+    }
+    return fieldResult(context.evaluator, parts, variables, symbols, request.variable, domain);
 }
 
 } // namespace

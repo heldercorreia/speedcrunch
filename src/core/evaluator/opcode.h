@@ -13,7 +13,7 @@ class Opcode
 public:
     enum  Type { Nop, Load, Ref, Function, List, Add, Sub, Neg, BNot, Mul, Div, Pow,
            Fact, Modulo, IntDiv, LSh, RSh, BAnd, BOr, Conv, Percent, Phasor,
-           UnitRef, Unit, DivUnit, Diff, Integrate, Limit, SummationTerm, Factor };
+           UnitRef, Unit, DivUnit, Diff, Integrate, Limit, SummationTerm, Factor, RootOf };
 
     Type type;
     // Symbolic calls and SummationTerm opcodes point to the closing Function
@@ -32,14 +32,14 @@ public:
 
     bool isCalculus() const { return type == Diff || type == Integrate || type == Limit; }
     // A call whose arguments are read as symbolic expressions instead of
-    // being evaluated first: the calculus functions and factor().
-    bool isSymbolicCall() const { return isCalculus() || type == Factor; }
+    // being evaluated first: the calculus functions, factor() and rootof().
+    bool isSymbolicCall() const { return isCalculus() || type == Factor || type == RootOf; }
 
     int operandCount() const
     {
         switch (type) {
         case Nop: case Load: case Ref: case UnitRef: case Diff: case Integrate: case Limit:
-        case SummationTerm: case Factor:
+        case SummationTerm: case Factor: case RootOf:
             return 0;
         case Neg: case BNot: case Fact: case Percent:
             return 1;

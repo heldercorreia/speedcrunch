@@ -5,6 +5,7 @@
 #define CORE_FORMAT_POLYNOMIALTEXT_H
 
 #include "math/algebra/mpoly.h"
+#include "math/algebra/radicalexpression.h"
 
 #include <QStringList>
 
@@ -17,6 +18,9 @@ QString rational(const Algebra::BigRational& value);
 // Terms in the order of the polynomial, the leading term first. Variable i
 // is written as names[i].
 QString polynomial(const Algebra::MPoly& f, const QStringList& names);
+// The same for coefficients with radicals: x^2-sqrt(2)*x+1, x-3-sqrt(2),
+// x+sqrt(5)*y/2, (1+sqrt(2))*x+1.
+QString polynomial(const Algebra::RadicalPoly& f, const QStringList& names);
 
 } // namespace PolynomialText
 

@@ -35,6 +35,9 @@ set(speedcrunch_MATH_SOURCES
     math/algebra/intpoly.cpp
     math/algebra/montgomery.cpp
     math/algebra/mpoly.cpp
+    math/algebra/polynomialsplit.cpp
+    math/algebra/radicalexpression.cpp
+    math/algebra/rootisolation.cpp
     math/units/units.cpp
     math/units/unitdisplayformat.cpp
     math/units/unitprefixes.cpp
@@ -51,7 +54,9 @@ set(speedcrunch_CORE_SOURCES
     core/evaluator/evaluatordelete.cpp
     core/evaluator/symboliccalculus.cpp
     core/evaluator/factorize.cpp
+    core/evaluator/factorizefields.cpp
     core/evaluator/factorizereader.cpp
+    core/evaluator/rootof.cpp
     core/evaluator/numericalintegration.cpp
     core/evaluator/functions.cpp
     core/evaluator/geometrycoordinates.cpp

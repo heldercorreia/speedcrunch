@@ -2102,6 +2102,7 @@ void FunctionRepo::createFunctions()
     insert(new Function(QStringLiteral("lim"), nullptr, FunctionDomain::Calculus, this));
     // The evaluator also reads the factorize() arguments unevaluated.
     insert(new Function(QStringLiteral("factorize"), nullptr, FunctionDomain::Algebra, this));
+    insert(new Function(QStringLiteral("rootof"), nullptr, FunctionDomain::Algebra, this));
     // The evaluator handles del(...), which takes names instead of values.
     insert(new Function(MathDsl::DeleteStatement, nullptr, FunctionDomain::UserDefinitions, this));
 
@@ -2618,6 +2619,7 @@ void FunctionRepo::setTranslatableFunctionUsages()
     FUNCTION_USAGE_TR(del, tr("name<sub>1</sub>; name<sub>2</sub>; ..."));
     FUNCTION_USAGE_TR(diff, tr("expression [; variable or order] [; order]"));
     FUNCTION_USAGE_TR(factorize, tr("n | polynomial [; variable] [; domain]"));
+    FUNCTION_USAGE_TR(rootof, tr("polynomial; index"));
     FUNCTION_USAGE_TR(epoch, tr("yyyymmdd.hhmmss; x hours offset to GMT"));
     FUNCTION_USAGE_TR(hypercdf, tr("max; total; hits; trials"));
     FUNCTION_USAGE_TR(hypermean, tr("total; hits; trials"));
@@ -2704,10 +2706,14 @@ void FunctionRepo::setFunctionNames()
         tr("The alternating zeta function, 1 - 1/2^s + 1/3^s - ..., defined for all s."));
     FUNCTION_NAME(exp, tr("Exponential"));
     FUNCTION_NAME(factorize, tr("Factorization"));
+    FUNCTION_NAME(rootof, tr("Root of a Polynomial"));
+    find(QStringLiteral("rootof"))->setDescription(
+        tr("The root with the given index of a polynomial with rational coefficients. Real roots "
+           "come first in increasing order, then the others by real part and imaginary part."));
     find(QStringLiteral("factorize"))->setDescription(
         tr("Splits a nonzero integer into prime powers, such as 2^3*3^2*5 for 360, or a "
-           "polynomial into irreducible factors over the rational numbers (domain Q). "
-           "You can also use factor()."));
+           "polynomial into irreducible factors over the real numbers (R, the default) or the "
+           "rational numbers (Q). You can also use factor()."));
     FUNCTION_NAME(expform, tr("Convert to Exponential Complex Form"));
     FUNCTION_NAME(floor, tr("Round Down (Floor)"));
     FUNCTION_NAME(flatten, tr("Flatten Matrix"));

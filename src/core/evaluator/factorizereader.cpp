@@ -7,7 +7,10 @@
 #include "base/regexpatterns.h"
 #include "base/unicodechars.h"
 #include "core/evaluator/evaluator.h"
+#include "core/evaluator/factorizefields.h"
 #include "core/evaluator/functions.h"
+#include "core/evaluator/rootof.h"
+#include "core/format/polynomialtext.h"
 #include "math/algebra/factoredform.h"
 #include "math/algebra/integerfactorization.h"
 #include "math/floatnum/floatconfig.h"
@@ -15,6 +18,9 @@
 #include <QCoreApplication>
 
 #include <algorithm>
+#include <cmath>
+#include <map>
+#include <numeric>
 
 using Algebra::BigInt;
 using Algebra::BigRational;
@@ -97,6 +103,96 @@ std::optional<BigRational> rationalValue(const MPoly& p)
     return p.constant();
 }
 
+constexpr int MaxRootIndex = 1000;
+
+std::complex<long double> toComplex(const BigRational& value)
+{
+    return {static_cast<long double>(value.toDouble()), 0};
+}
+
+QString rootName(const BigInt& base, int index)
+{
+    const QString radicand = QString::fromStdString(base.toString());
+    if (index == 2)
+        return QStringLiteral("sqrt(%1)").arg(radicand);
+    if (index == 3)
+        return QStringLiteral("cbrt(%1)").arg(radicand);
+    return QStringLiteral("root(%1;%2)").arg(index).arg(radicand);
+}
+
+// The radical variable with the largest index for each base.
+std::map<BigInt, int> finestRadicals(const Variables& variables)
+{
+    std::map<BigInt, int> result;
+    for (int v = 0; v < variables.kinds.size(); ++v) {
+        if (variables.kinds.at(v) != Kind::Radical)
+            continue;
+        const auto it = result.find(variables.atoms.at(v).base);
+        if (it == result.end() || variables.atoms.at(it->second).index < variables.atoms.at(v).index)
+            result[variables.atoms.at(v).base] = v;
+    }
+    return result;
+}
+
+// Applies i^2 = -1 and (p^(1/N))^N = p, and writes every radical of a base
+// with the variable of the largest index.
+MPoly reduce(const MPoly& p, const Variables& variables)
+{
+    bool needed = false;
+    for (int v = 0; v < variables.kinds.size() && !needed; ++v) {
+        const Kind kind = variables.kinds.at(v);
+        needed = (kind == Kind::ImaginaryUnit || kind == Kind::Radical) && p.dependsOn(v);
+    }
+    if (!needed)
+        return p;
+    const std::map<BigInt, int> finest = finestRadicals(variables);
+    MPoly result;
+    for (const auto& [monomial, coefficient] : p.terms()) {
+        Algebra::Monomial reducedMonomial = monomial;
+        BigRational reducedCoefficient = coefficient;
+        std::map<BigInt, long long> totals;
+        for (int v = 0; v < int(monomial.size()); ++v) {
+            const int e = MPolys::exponent(monomial, v);
+            if (e == 0 || v >= variables.kinds.size())
+                continue;
+            if (variables.kinds.at(v) == Kind::ImaginaryUnit) {
+                if ((e / 2) % 2)
+                    reducedCoefficient = -reducedCoefficient;
+                reducedMonomial = MPolys::withExponent(reducedMonomial, v, e % 2);
+            } else if (variables.kinds.at(v) == Kind::Radical) {
+                const Variables::Atom& atom = variables.atoms.at(v);
+                const int n = variables.atoms.at(finest.at(atom.base)).index;
+                totals[atom.base] += static_cast<long long>(e) * (n / atom.index);
+                reducedMonomial = MPolys::withExponent(reducedMonomial, v, 0);
+            }
+        }
+        for (const auto& [base, total] : totals) {
+            const int v = finest.at(base);
+            const long long n = variables.atoms.at(v).index;
+            reducedCoefficient *= pow(BigRational(base), int(total / n));
+            reducedMonomial = MPolys::withExponent(reducedMonomial, v, int(total % n));
+        }
+        result.addTerm(MPolys::trimmed(reducedMonomial), reducedCoefficient);
+    }
+    return result;
+}
+
+// The value of a polynomial that has only numbers.
+std::complex<long double> numericValue(const MPoly& p, const Variables& variables)
+{
+    std::complex<long double> result = 0;
+    for (const auto& [monomial, coefficient] : p.terms()) {
+        std::complex<long double> term = toComplex(coefficient);
+        for (int v = 0; v < int(monomial.size()); ++v) {
+            const int e = MPolys::exponent(monomial, v);
+            if (e)
+                term *= std::pow(variables.atoms.at(v).value, e);
+        }
+        result += term;
+    }
+    return result;
+}
+
 class Reader {
 public:
     Reader(const FactorizeReader::Context& context, Variables& variables)
@@ -139,6 +235,22 @@ public:
                 if (inner.isEmpty())
                     throw Failure{Text::tr("invalid expression")};
                 stack.append({pc, read(inner.first()), {}});
+                pc = close;
+                break;
+            }
+            case Opcode::RootOf: {
+                const int close = FactorizeReader::callEnd(m_context, pc);
+                const QVector<Span> inner = FactorizeReader::arguments(m_context, pc + 1, close);
+                if (inner.size() != 2)
+                    throw Failure{Text::tr("wrong number of arguments")};
+                FactorizeReader::Context context = m_context;
+                context.namesAreSymbols = true;
+                context.variable.clear();
+                Variables variables;
+                const MPoly polynomial = Reader(context, variables).read(inner.at(0));
+                Variables indexVariables;
+                const MPoly index = Reader(context, indexVariables).read(inner.at(1));
+                stack.append({pc, rootOf(polynomial, variables, index), {}});
                 pc = close;
                 break;
             }
@@ -218,13 +330,25 @@ public:
                 break;
             }
             case Opcode::Function: {
-                // Other functions: use the value of the call when it is exact.
                 const int first = stack.at(stack.size() - count).start;
                 const QString callee = stack.at(stack.size() - count).name;
                 for (int k = stack.size() - count + 1; k < stack.size(); ++k) {
                     if (stack.at(k).value && hasSymbols(*stack.at(k).value))
                         throw Failure{Text::tr("%1() of a variable is not a polynomial").arg(callee.toHtmlEscaped())};
                 }
+                const QString function = canonicalFunction(callee);
+                if (isExactFunction(function)) {
+                    QVector<MPoly> values;
+                    for (int k = stack.size() - count + 1; k < stack.size(); ++k) {
+                        if (!stack.at(k).value)
+                            throw Failure{Text::tr("%1 is not a number").arg(stack.at(k).name.toHtmlEscaped())};
+                        values.append(*stack.at(k).value);
+                    }
+                    stack.resize(stack.size() - count);
+                    stack.append({first, applyFunction(function, values), {}});
+                    break;
+                }
+                // Other functions: use the value of the call when it is exact.
                 stack.resize(stack.size() - count);
                 stack.append({first, numericSpan({first, pc + 1}), {}});
                 break;
@@ -237,23 +361,46 @@ public:
             throw Failure{Text::tr("invalid expression")};
         if (!stack.constLast().value)
             throw Failure{Text::tr("%1 is not a number").arg(stack.constLast().name.toHtmlEscaped())};
-        return *stack.constLast().value;
+        return reduced(*stack.constLast().value);
     }
 
-    // Applies i^2 = -1.
+    // The factors of a product as written.
+    QVector<FactorizeReader::Multiplicand> multiplicands(Span span)
+    {
+        const QVector<Opcode>& opcodes = m_context.opcodes;
+        const Opcode& first = opcodes.at(span.first);
+        const Opcode& last = opcodes.at(span.end - 1);
+        if (first.type == Opcode::Factor && FactorizeReader::callEnd(m_context, span.first) == span.end - 1) {
+            const QVector<Span> inner = FactorizeReader::arguments(m_context, span.first + 1, span.end - 1);
+            if (!inner.isEmpty())
+                return multiplicands(inner.first());
+        }
+        if (span.end == span.first + 1 && first.type == Opcode::Ref) {
+            const QString name = m_context.identifiers.value(int(first.index));
+            if (const auto stored = storedSymbolicText(name, first.text == QString(MathDsl::VariablePrefix)))
+                return textMultiplicands(*stored);
+        }
+        const QVector<Span> operands = FactorizeReader::arguments(m_context, span.first, span.end - 1);
+        if (last.type == Opcode::Mul && operands.size() == 2)
+            return multiplicands(operands.at(0)) + multiplicands(operands.at(1));
+        if (last.type == Opcode::Neg && operands.size() == 1)
+            return QVector<FactorizeReader::Multiplicand>{{MPoly(-1), 1}} + multiplicands(operands.at(0));
+        if (last.type == Opcode::Pow && operands.size() == 2) {
+            const auto power = wholePower(read(operands.at(1)));
+            if (power) {
+                QVector<FactorizeReader::Multiplicand> result = multiplicands(operands.at(0));
+                for (FactorizeReader::Multiplicand& part : result)
+                    part.power *= *power;
+                return result;
+            }
+        }
+        return {{read(span), 1}};
+    }
+
+    // Applies i^2 = -1 and the powers of radicals.
     MPoly reduced(const MPoly& p) const
     {
-        const QVector<int> units = m_variables.occurring(p, Kind::ImaginaryUnit);
-        if (units.isEmpty())
-            return p;
-        MPoly result;
-        for (const auto& [monomial, coefficient] : p.terms()) {
-            const int unit = units.first();
-            const int e = MPolys::exponent(monomial, unit);
-            const BigRational sign = (e / 2) % 2 ? BigRational(-1) : BigRational(1);
-            result.addTerm(MPolys::withExponent(monomial, unit, e % 2), coefficient * sign);
-        }
-        return result;
+        return reduce(p, m_variables);
     }
 
     bool hasSymbols(const MPoly& p) const
@@ -265,9 +412,9 @@ public:
     {
         switch (type) {
         case Opcode::Add:
-            return checked(left + right);
+            return checked(reduced(left + right));
         case Opcode::Sub:
-            return checked(left - right);
+            return checked(reduced(left - right));
         case Opcode::Mul:
             if (left.termCount() * right.termCount() > MaxTerms * 4)
                 tooLarge();
@@ -298,9 +445,16 @@ private:
     Item reference(int pc, const QString& name, bool explicitVariable)
     {
         if (explicitVariable)
-            return {pc, MPoly::variable(m_variables.index(name, Kind::Symbol)), {}};
+            return {pc, symbol(name), {}};
         if (name == m_context.variable)
-            return {pc, MPoly::variable(m_variables.index(name, Kind::Symbol)), {}};
+            return {pc, symbol(name), {}};
+        if (m_context.namesAreSymbols) {
+            if (FunctionRepo::instance()->find(name) || m_context.evaluator.hasUserFunction(name))
+                return {pc, std::nullopt, name};
+            if (const auto constant = constantVariable(name))
+                return {pc, *constant, {}};
+            return {pc, symbol(name), {}};
+        }
         if (m_context.parameters) {
             const auto binding = m_context.parameters->constFind(name);
             if (binding != m_context.parameters->constEnd())
@@ -314,18 +468,270 @@ private:
             return {pc, storedValue(name, m_context.evaluator.getVariable(name).value()), {}};
         if (name == QString(UnicodeChars::Infinity))
             throw Failure{Text::tr("infinity is not a number")};
-        return {pc, MPoly::variable(m_variables.index(name, Kind::Symbol)), {}};
+        return {pc, symbol(name), {}};
+    }
+
+    MPoly symbol(const QString& name)
+    {
+        // √2 is one name, not a root; roots need parentheses.
+        if (name.startsWith(UnicodeChars::SquareRoot) || name.startsWith(UnicodeChars::CubeRoot))
+            throw Failure{Text::tr("%1 is not a valid name (write roots with parentheses)").arg(name.toHtmlEscaped())};
+        return MPoly::variable(m_variables.index(name, Kind::Symbol));
     }
 
     std::optional<MPoly> constantVariable(const QString& name)
     {
-        if (name == QLatin1String("i") || name == QLatin1String("j"))
-            return MPoly::variable(m_variables.index(QStringLiteral("i"), Kind::ImaginaryUnit));
-        if (name == QLatin1String("pi") || name == QString(UnicodeChars::Pi))
-            return MPoly::variable(m_variables.index(QString(UnicodeChars::Pi), Kind::Pi));
-        if (name == QLatin1String("e") || name == QStringLiteral("ℯ"))
-            return MPoly::variable(m_variables.index(QStringLiteral("e"), Kind::E));
-        return std::nullopt;
+        int v = -1;
+        std::complex<long double> value;
+        if (name == QLatin1String("i") || name == QLatin1String("j")) {
+            v = m_variables.index(QStringLiteral("i"), Kind::ImaginaryUnit);
+            value = {0, 1};
+        } else if (name == QLatin1String("pi") || name == QString(UnicodeChars::Pi)) {
+            v = m_variables.index(QString(UnicodeChars::Pi), Kind::Pi);
+            value = {3.14159265358979323846264338327950288L, 0};
+        } else if (name == QLatin1String("e") || name == QStringLiteral("ℯ")) {
+            v = m_variables.index(QStringLiteral("e"), Kind::E);
+            value = {2.71828182845904523536028747135266250L, 0};
+        }
+        if (v < 0)
+            return std::nullopt;
+        m_variables.atoms[v].value = value;
+        return MPoly::variable(v);
+    }
+
+    // The text of a stored symbolic value that a name stands for.
+    std::optional<QString> storedSymbolicText(const QString& name, bool explicitVariable)
+    {
+        if (explicitVariable || name == m_context.variable || m_context.namesAreSymbols)
+            return std::nullopt;
+        const Quantity* value = nullptr;
+        Quantity stored;
+        if (m_context.parameters) {
+            const auto binding = m_context.parameters->constFind(name);
+            if (binding != m_context.parameters->constEnd())
+                value = &binding.value();
+        }
+        if (!value) {
+            if (FunctionRepo::instance()->find(name) || m_context.evaluator.hasUserFunction(name)
+                || constantVariable(name))
+                return std::nullopt;
+            if (name != QLatin1String("ans") && !m_context.evaluator.hasVariable(name))
+                return std::nullopt;
+            stored = m_context.evaluator.getVariable(name).value();
+            value = &stored;
+        }
+        if (!value->isSymbolic() || value->isInfinite())
+            return std::nullopt;
+        return value->symbolicExpression();
+    }
+
+    static std::optional<int> wholePower(const MPoly& exponent)
+    {
+        const auto value = rationalValue(exponent);
+        if (!value || !value->isInteger() || value->sign() <= 0 || *value > BigRational(MaxDegree))
+            return std::nullopt;
+        return int(value->numerator().toInt64());
+    }
+
+    // A variable for p^(1/m), as a power of the radical of p with the
+    // largest index.
+    MPoly radicalAtom(const BigInt& base, int m)
+    {
+        const std::map<BigInt, int> finest = finestRadicals(m_variables);
+        const auto it = finest.find(base);
+        int index = m;
+        if (it != finest.end()) {
+            const int n = m_variables.atoms.at(it->second).index;
+            if (n % m == 0)
+                return MPolys::power(MPoly::variable(it->second), unsigned(n / m));
+            index = std::lcm(n, m);
+            if (index > MaxRootIndex)
+                tooLarge();
+        }
+        const int v = m_variables.index(rootName(base, index), Kind::Radical);
+        Variables::Atom& atom = m_variables.atoms[v];
+        atom.base = base;
+        atom.index = index;
+        atom.value = {std::exp2(static_cast<long double>(base.log2Abs()) / index), 0};
+        return MPolys::power(MPoly::variable(v), unsigned(index / m));
+    }
+
+    // q^(1/n) for a rational q, exactly.
+    MPoly radical(const BigRational& q, int n)
+    {
+        if (n < 1 || n > MaxRootIndex)
+            throw Failure{Text::tr("the root index must be a whole number from 1 to %1").arg(MaxRootIndex)};
+        if (q.isZero() || n == 1)
+            return MPoly(q);
+        if (q.isNegative()) {
+            if (n % 2)
+                return -radical(-q, n);
+            if (n == 2) {
+                const MPoly unit = *constantVariable(QStringLiteral("i"));
+                return reduced(unit * radical(-q, 2));
+            }
+            throw Failure{Text::tr("even roots of negative numbers are not supported")};
+        }
+        Algebra::WorkControl control = Algebra::WorkControl().withTimeLimit(std::chrono::milliseconds(500));
+        BigRational coefficient = 1;
+        MPoly result(1);
+        for (int part = 0; part < 2; ++part) {
+            const BigInt& number = part == 0 ? q.numerator() : q.denominator();
+            if (number.isOne())
+                continue;
+            const Algebra::IntegerFactorization factorization = Algebra::IntegerFactorizer::factorize(number, control);
+            for (const Algebra::PrimePower& power : factorization.factors) {
+                // p^(e/n) = p^w * p^(r/n) with 0 <= r < n.
+                const long long e = part == 0 ? power.exponent : -power.exponent;
+                long long whole = e / n;
+                long long rest = e % n;
+                if (rest < 0) {
+                    rest += n;
+                    --whole;
+                }
+                coefficient *= pow(BigRational(power.base), int(whole));
+                if (rest) {
+                    const int g = std::gcd(int(rest), n);
+                    result = reduced(result * MPolys::power(radicalAtom(power.base, n / g), unsigned(rest / g)));
+                }
+            }
+        }
+        return result.scaled(coefficient);
+    }
+
+    MPoly named(const QString& text, std::complex<long double> value)
+    {
+        const int v = m_variables.index(text, Kind::Named);
+        m_variables.atoms[v].value = value;
+        return MPoly::variable(v);
+    }
+
+    QString text(const MPoly& p) const
+    {
+        return PolynomialText::polynomial(p, m_variables.names);
+    }
+
+    static QString canonicalFunction(const QString& name)
+    {
+        const Function* function = FunctionRepo::instance()->find(name);
+        return function ? function->identifier() : QString();
+    }
+
+    static bool isExactFunction(const QString& name)
+    {
+        static const QStringList names{QStringLiteral("sqrt"), QStringLiteral("cbrt"), QStringLiteral("root"),
+                                       QStringLiteral("real"), QStringLiteral("imag"), QStringLiteral("abs"),
+                                       QStringLiteral("conj")};
+        return names.contains(name);
+    }
+
+    bool isRealNumber(const MPoly& p) const
+    {
+        for (int v : m_variables.numbers(p)) {
+            if (m_variables.kinds.at(v) == Kind::ImaginaryUnit
+                || (m_variables.kinds.at(v) == Kind::Named && m_variables.atoms.at(v).value.imag() != 0))
+                return false;
+        }
+        return true;
+    }
+
+    // The part with an even or an odd power of i.
+    MPoly imaginaryPart(const MPoly& p, bool odd) const
+    {
+        const QVector<int> units = m_variables.occurring(p, Kind::ImaginaryUnit);
+        if (units.isEmpty())
+            return odd ? MPoly() : p;
+        MPoly result;
+        for (const auto& [monomial, coefficient] : p.terms()) {
+            if ((MPolys::exponent(monomial, units.first()) % 2 == 1) == odd)
+                result.addTerm(MPolys::withExponent(monomial, units.first(), 0), coefficient);
+        }
+        return result;
+    }
+
+    // sqrt(), cbrt(), root(), real(), imag(), abs() and conj() of numbers.
+    MPoly applyFunction(const QString& function, const QVector<MPoly>& arguments)
+    {
+        const int expected = function == QLatin1String("root") ? 2 : 1;
+        if (arguments.size() != expected)
+            throw Failure{Text::tr("wrong number of arguments")};
+        const MPoly& x = arguments.last();
+        const std::complex<long double> value = numericValue(x, m_variables);
+        const auto exact = rationalValue(x);
+        // The same text as in results, so a result reads back the same.
+        const QString argument = QString::fromStdString(FactorizeFields::number(x, m_variables).text());
+        const QString callText = function + QLatin1Char('(') + argument + QLatin1Char(')');
+        if (function == QLatin1String("sqrt") || function == QLatin1String("cbrt")
+            || function == QLatin1String("root")) {
+            int n = function == QLatin1String("sqrt") ? 2 : 3;
+            if (function == QLatin1String("root")) {
+                const auto index = rationalValue(arguments.first());
+                if (!index || !index->isInteger() || index->sign() <= 0 || *index > BigRational(MaxRootIndex))
+                    throw Failure{Text::tr("the root index must be a whole number from 1 to %1").arg(MaxRootIndex)};
+                n = int(index->numerator().toInt64());
+            }
+            if (exact)
+                return radical(*exact, n);
+            const bool realRoot = isRealNumber(x) && (n % 2 == 1 || value.real() > 0);
+            if (!realRoot && n != 2)
+                throw Failure{Text::tr("this root is not supported")};
+            const std::complex<long double> root = realRoot
+                ? std::complex<long double>(std::copysign(std::pow(std::abs(value.real()), 1.0L / n), value.real()), 0)
+                : std::sqrt(value);
+            const QString name = function == QLatin1String("root")
+                ? QStringLiteral("root(%1;%2)").arg(n).arg(argument) : callText;
+            return named(name, root);
+        }
+        if (exact) {
+            if (function == QLatin1String("imag"))
+                return MPoly();
+            if (function == QLatin1String("abs"))
+                return MPoly(exact->abs());
+            return x;
+        }
+        const bool gaussian = std::all_of(m_variables.numbers(x).cbegin(), m_variables.numbers(x).cend(), [&](int v) {
+            return m_variables.kinds.at(v) != Kind::Named || m_variables.atoms.at(v).value.imag() == 0;
+        });
+        if (gaussian) {
+            // a + b i with real a and b.
+            const MPoly a = imaginaryPart(x, false);
+            const MPoly b = imaginaryPart(x, true);
+            if (function == QLatin1String("real"))
+                return a;
+            if (function == QLatin1String("imag"))
+                return b;
+            if (function == QLatin1String("conj"))
+                return a - b * *constantVariable(QStringLiteral("i"));
+            if (b.isZero())
+                return value.real() < 0 ? -a : a;
+        }
+        if (function == QLatin1String("real"))
+            return named(callText, {value.real(), 0});
+        if (function == QLatin1String("imag"))
+            return named(callText, {value.imag(), 0});
+        if (function == QLatin1String("abs"))
+            return named(callText, {std::abs(value), 0});
+        return named(callText, std::conj(value));
+    }
+
+    // rootof(polynomial; index) as a named number.
+    MPoly rootOf(const MPoly& polynomial, const Variables& variables, const MPoly& indexValue)
+    {
+        const QVector<int> symbols = variables.occurring(polynomial, Kind::Symbol);
+        if (!variables.numbers(polynomial).isEmpty())
+            throw Failure{Text::tr("the coefficients must be rational")};
+        if (symbols.size() != 1)
+            throw Failure{Text::tr("expected a polynomial in one variable")};
+        const auto index = rationalValue(indexValue);
+        if (!index || !index->isInteger() || *index < BigRational(1) || !index->numerator().fitsInt64())
+            throw Failure{Text::tr("the index must be a whole number from 1")};
+        const Algebra::IntPoly f = MPolys::toIntPoly(MPolys::integerPrimitive(polynomial), symbols.first());
+        Algebra::WorkControl control = Algebra::WorkControl().withTimeLimit(std::chrono::seconds(10));
+        const int count = RootOf::rootCount(f, control);
+        if (index->numerator().toInt64() > count)
+            throw Failure{Text::tr("the polynomial has %n distinct root(s)", nullptr, count)};
+        const int k = int(index->numerator().toInt64());
+        return named(RootOf::text(f, variables.names.at(symbols.first()), k), RootOf::approximate(f, k, control));
     }
 
     MPoly storedValue(const QString& name, const Quantity& value)
@@ -369,6 +775,11 @@ private:
             const MPoly conjugate = MPoly(a) - MPoly::variable(unit).scaled(b);
             return reduced(left * conjugate).scaled((a * a + b * b).inverse());
         }
+        if (!hasSymbols(right)) {
+            if (const auto inverted = inverse(right))
+                return reduced(left * *inverted);
+            throw Failure{Text::tr("division by %1 is not supported").arg(text(right).toHtmlEscaped())};
+        }
         Algebra::WorkControl control = Algebra::WorkControl().withTimeLimit(std::chrono::seconds(5));
         MPoly quotient;
         try {
@@ -379,12 +790,108 @@ private:
         throw Failure{Text::tr("the division leaves a remainder, so this is not a polynomial")};
     }
 
+    // 1/c for a number c with i and radicals: multiplies by conjugates for
+    // i and square roots, and solves a linear system for one other root.
+    std::optional<MPoly> inverse(MPoly c)
+    {
+        MPoly numerator(1);
+        for (int round = 0; round < 64; ++round) {
+            if (c.isZero())
+                throw Failure{Text::tr("division by zero")};
+            if (const auto value = rationalValue(c))
+                return numerator.scaled(value->inverse());
+            const QVector<int> numbers = m_variables.numbers(c);
+            int quadratic = -1;
+            for (int v : numbers) {
+                const Kind kind = m_variables.kinds.at(v);
+                if (kind == Kind::ImaginaryUnit || (kind == Kind::Radical && m_variables.atoms.at(v).index == 2))
+                    quadratic = v;
+            }
+            if (quadratic >= 0) {
+                // c = a + b v with v^2 rational: multiply by a - b v.
+                MPoly conjugate;
+                for (const auto& [monomial, coefficient] : c.terms())
+                    conjugate.addTerm(monomial, MPolys::exponent(monomial, quadratic) % 2 ? -coefficient : coefficient);
+                numerator = reduced(numerator * conjugate);
+                c = reduced(c * conjugate);
+                continue;
+            }
+            if (numbers.size() != 1 || m_variables.kinds.at(numbers.first()) != Kind::Radical)
+                return std::nullopt;
+            return numerator.isConstant() ? std::optional<MPoly>(reduced(numerator * radicalInverse(c, numbers.first())))
+                                          : std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    // 1/c for c = sum a_k v^k with v^n = p: solves c * b = 1 for b.
+    MPoly radicalInverse(const MPoly& c, int v)
+    {
+        const int n = m_variables.atoms.at(v).index;
+        const BigRational p(m_variables.atoms.at(v).base);
+        std::vector<BigRational> a(static_cast<std::size_t>(n));
+        for (const auto& [monomial, coefficient] : c.terms())
+            a[std::size_t(MPolys::exponent(monomial, v))] = coefficient;
+        // Column j holds c * v^j.
+        std::vector<std::vector<BigRational>> m(std::size_t(n), std::vector<BigRational>(std::size_t(n + 1)));
+        for (int j = 0; j < n; ++j) {
+            for (int k = 0; k < n; ++k) {
+                const int e = j + k;
+                const BigRational value = e >= n ? a[std::size_t(k)] * p : a[std::size_t(k)];
+                m[std::size_t(e % n)][std::size_t(j)] += value;
+            }
+        }
+        m[0][std::size_t(n)] = 1;
+        for (int col = 0; col < n; ++col) {
+            int pivot = col;
+            while (pivot < n && m[std::size_t(pivot)][std::size_t(col)].isZero())
+                ++pivot;
+            if (pivot == n)
+                throw Failure{Text::tr("division by zero")};
+            std::swap(m[std::size_t(pivot)], m[std::size_t(col)]);
+            const BigRational inverse = m[std::size_t(col)][std::size_t(col)].inverse();
+            for (BigRational& value : m[std::size_t(col)])
+                value *= inverse;
+            for (int row = 0; row < n; ++row) {
+                if (row == col || m[std::size_t(row)][std::size_t(col)].isZero())
+                    continue;
+                const BigRational factor = m[std::size_t(row)][std::size_t(col)];
+                for (int k = col; k <= n; ++k)
+                    m[std::size_t(row)][std::size_t(k)] -= factor * m[std::size_t(col)][std::size_t(k)];
+            }
+        }
+        MPoly result;
+        for (int k = 0; k < n; ++k)
+            result += MPolys::power(MPoly::variable(v), unsigned(k)).scaled(m[std::size_t(k)][std::size_t(n)]);
+        return result;
+    }
+
     MPoly power(const MPoly& base, const MPoly& exponentValue)
     {
         const auto exponent = rationalValue(exponentValue);
+        const auto baseValue = rationalValue(base);
+        // q^(a/b) for rational q is (q^(1/b))^a.
+        if (exponent && !exponent->isInteger() && baseValue && exponent->denominator() <= BigInt(MaxRootIndex)
+            && exponent->numerator().abs() <= BigInt(MaxDegree)) {
+            if (baseValue->isZero()) {
+                if (exponent->isNegative())
+                    throw Failure{Text::tr("division by zero")};
+                return MPoly();
+            }
+            const int b = int(exponent->denominator().toInt64());
+            const long long a = exponent->numerator().toInt64();
+            const MPoly root = radical(a < 0 ? baseValue->inverse() : *baseValue, b);
+            return power(root, MPoly(BigRational(a < 0 ? -a : a)));
+        }
         if (!exponent || !exponent->isInteger() || !exponent->numerator().fitsInt64())
             throw Failure{Text::tr("only whole-number powers are supported")};
         long long n = exponent->numerator().toInt64();
+        if (n < 0 && !hasSymbols(base) && !baseValue) {
+            const auto inverted = inverse(base);
+            if (!inverted)
+                throw Failure{Text::tr("division by %1 is not supported").arg(text(base).toHtmlEscaped())};
+            return power(*inverted, MPoly(BigRational(-n)));
+        }
         if (n < 0) {
             const auto value = rationalValue(base);
             if (!value)
@@ -448,7 +955,93 @@ private:
         skipSpaces();
         if (m_position != m_text.size())
             throw Failure{Text::tr("unsupported stored expression")};
+        return reduced(result);
+    }
+
+    // The factors of a stored product such as -(x-1)*(x+1)^2.
+    QVector<FactorizeReader::Multiplicand> textMultiplicands(const QString& text)
+    {
+        m_text = text;
+        m_position = 0;
+        QVector<FactorizeReader::Multiplicand> result;
+        if (isMinus(peek())) {
+            ++m_position;
+            result.append({MPoly(-1), 1});
+        }
+        for (;;) {
+            const MPoly base = parseAtom();
+            int power = 1;
+            if (peek() == MathDsl::PowOp) {
+                ++m_position;
+                const auto whole = wholePower(parseUnary());
+                if (!whole)
+                    return {{parseText(text), 1}};
+                power = *whole;
+            }
+            result.append({reduced(base), power});
+            if (!isTimes(peek()))
+                break;
+            ++m_position;
+        }
+        skipSpaces();
+        if (m_position != m_text.size())
+            return {{parseText(text), 1}};
         return result;
+    }
+
+    // The arguments of a call in the text, from after the opening
+    // parenthesis to after the closing one.
+    QStringList callArguments()
+    {
+        QStringList arguments;
+        int depth = 0;
+        int start = m_position;
+        for (; m_position < m_text.size(); ++m_position) {
+            const QChar c = m_text.at(m_position);
+            if (c == MathDsl::GroupStart) {
+                ++depth;
+            } else if (c == MathDsl::GroupEnd) {
+                if (depth == 0) {
+                    arguments.append(m_text.mid(start, m_position - start));
+                    ++m_position;
+                    return arguments;
+                }
+                --depth;
+            } else if (depth == 0 && c == MathDsl::FunArgSep) {
+                arguments.append(m_text.mid(start, m_position - start));
+                start = m_position + 1;
+            }
+        }
+        throw Failure{Text::tr("unsupported stored expression")};
+    }
+
+    MPoly parseCall(const QString& name)
+    {
+        ++m_position;
+        const QStringList arguments = callArguments();
+        if (name == QLatin1String("rootof")) {
+            if (arguments.size() != 2)
+                throw Failure{Text::tr("unsupported stored expression")};
+            FactorizeReader::Context context = m_context;
+            context.namesAreSymbols = true;
+            context.variable.clear();
+            Variables variables;
+            const MPoly polynomial = Reader(context, variables).parseText(arguments.at(0));
+            Variables indexVariables;
+            const MPoly index = Reader(context, indexVariables).parseText(arguments.at(1));
+            return rootOf(polynomial, variables, index);
+        }
+        const QString function = canonicalFunction(name);
+        if (!isExactFunction(function))
+            throw Failure{Text::tr("%1() of a variable is not a polynomial").arg(name.toHtmlEscaped())};
+        QVector<MPoly> values;
+        for (const QString& argument : arguments) {
+            const MPoly value = Reader(m_context, m_variables).parseText(argument);
+            if (hasSymbols(value))
+                throw Failure{Text::tr("%1() of a variable is not a polynomial").arg(name.toHtmlEscaped())};
+            values.append(value);
+        }
+        return applyFunction(function, values);
     }
 
     void skipSpaces()
@@ -568,10 +1161,10 @@ private:
                 ++m_position;
             const QString name = m_text.mid(start, m_position - start);
             if (peek() == MathDsl::GroupStart)
-                throw Failure{Text::tr("%1() of a variable is not a polynomial").arg(name.toHtmlEscaped())};
+                return parseCall(name);
             if (const auto constant = constantVariable(name))
                 return *constant;
-            return MPoly::variable(m_variables.index(name, Kind::Symbol));
+            return symbol(name);
         }
         throw Failure{Text::tr("unsupported stored expression")};
     }
@@ -592,7 +1185,24 @@ int FactorizeReader::Variables::index(const QString& name, Kind kind)
     }
     names.append(name);
     kinds.append(kind);
+    atoms.append(Atom{});
     return names.size() - 1;
+}
+
+bool FactorizeReader::Variables::isAlgebraic(int variable) const
+{
+    const Kind kind = kinds.at(variable);
+    return kind == Kind::ImaginaryUnit || kind == Kind::Radical || kind == Kind::Named;
+}
+
+QVector<int> FactorizeReader::Variables::numbers(const MPoly& polynomial) const
+{
+    QVector<int> result;
+    for (int i = 0; i < kinds.size(); ++i) {
+        if (isNumber(i) && polynomial.dependsOn(i))
+            result.append(i);
+    }
+    return result;
 }
 
 QVector<int> FactorizeReader::Variables::occurring(const MPoly& polynomial, Kind kind) const
@@ -650,6 +1260,34 @@ MPoly FactorizeReader::read(const Context& context, Span span, Variables& variab
 {
     Reader reader(context, variables);
     return reader.read(span);
+}
+
+QVector<FactorizeReader::Multiplicand> FactorizeReader::readMultiplicands(const Context& context, Span span,
+                                                                           Variables& variables)
+{
+    Reader reader(context, variables);
+    QVector<Multiplicand> result = reader.multiplicands(span);
+    // Radicals read later may have a larger index.
+    for (Multiplicand& part : result)
+        part.value = reduce(part.value, variables);
+    return result;
+}
+
+MPoly FactorizeReader::product(const QVector<Multiplicand>& multiplicands, const Variables& variables)
+{
+    MPoly result(1);
+    for (const Multiplicand& part : multiplicands) {
+        if (part.power > MaxDegree)
+            tooLarge();
+        MPoly power(1);
+        for (int k = 0; k < part.power; ++k) {
+            power = reduce(power * part.value, variables);
+            checkSize(power);
+        }
+        result = reduce(result * power, variables);
+        checkSize(result);
+    }
+    return result;
 }
 
 std::optional<BigRational> FactorizeReader::exactNumber(const Quantity& value)

@@ -48,6 +48,14 @@ public:
             throw WorkStopped{reason};
     }
 
+    // For loops whose steps are slow: reads the clock on every call.
+    void checkNow()
+    {
+        const StopReason reason = stopReason();
+        if (reason != StopReason::None)
+            throw WorkStopped{reason};
+    }
+
     StopReason stopReason() const
     {
         if (m_cancel && m_cancel->load(std::memory_order_relaxed))

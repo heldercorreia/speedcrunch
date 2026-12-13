@@ -6382,6 +6382,8 @@ static Opcode::Type calculusOpcode(const QString& name)
         return Opcode::Limit;
     if (identifier == QLatin1String("factorize"))
         return Opcode::Factor;
+    if (identifier == QLatin1String("rootof"))
+        return Opcode::RootOf;
     return Opcode::Ref;
 }
 
@@ -6392,6 +6394,7 @@ static QString calculusName(Opcode::Type type)
     case Opcode::Integrate: return QStringLiteral("integrate");
     case Opcode::Limit: return QStringLiteral("lim");
     case Opcode::Factor: return QStringLiteral("factorize");
+    case Opcode::RootOf: return QStringLiteral("rootof");
     default: return {};
     }
 }
@@ -7531,6 +7534,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
         case Opcode::Integrate:
         case Opcode::Limit:
         case Opcode::Factor:
+        case Opcode::RootOf:
         case Opcode::UnitRef: {
             // factor() keeps the name as typed: factorize or its alias.
             const QString identifier = opcode.type == Opcode::Factor && !opcode.text.isEmpty()
@@ -8304,7 +8308,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 break;
             }
 
-            case Opcode::Factor: {
+            case Opcode::Factor:
+            case Opcode::RootOf: {
                 if (index <= pc || index >= opcodes.size()
                     || opcodes.at(index).type != Opcode::Function) {
                     m_error = tr("invalid expression");
@@ -8329,8 +8334,11 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         return checked;
                     };
                     QString factorError;
-                    const Quantity result = Factorize::evaluate(*this, opcodes, pc, constants, identifiers,
-                                                                parameters, evaluateSpan, &factorError);
+                    const Quantity result = opcode.type == Opcode::RootOf
+                        ? Factorize::evaluateRootOf(*this, opcodes, pc, constants, identifiers, parameters,
+                                                    evaluateSpan, &factorError)
+                        : Factorize::evaluate(*this, opcodes, pc, constants, identifiers, parameters,
+                                              evaluateSpan, &factorError);
                     if (!factorError.isEmpty()) {
                         const QString name = opcode.text.isEmpty() ? calculusName(opcode.type) : opcode.text;
                         m_error = QStringLiteral("<b>%1</b>: ").arg(name.toHtmlEscaped()) + factorError;
@@ -10334,6 +10342,9 @@ QString Evaluator::dump()
                 break;
             case Opcode::Factor:
                 code = QString("Factor (end %1)").arg(m_codes.at(i).index);
+                break;
+            case Opcode::RootOf:
+                code = QString("RootOf (end %1)").arg(m_codes.at(i).index);
                 break;
             case Opcode::SummationTerm:
                 code = QString("SummationTerm (end %1)").arg(m_codes.at(i).index);

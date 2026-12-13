@@ -60,10 +60,26 @@ private slots:
     void polynomialNames();
     void polynomialResultsAreSymbolic();
     void polynomialIdempotence();
+    void realPolynomials_data();
+    void realPolynomials();
+    void domainInference_data();
+    void domainInference();
+    void fieldErrors_data();
+    void fieldErrors();
+    void radicalInputs_data();
+    void radicalInputs();
+    void fieldIdempotence();
+    void fieldResults();
+    void partialFieldResults();
+    void rootOfValues();
+    void rootOfErrors_data();
+    void rootOfErrors();
 
 private:
     // The factored form as shown, or "error: ...".
     QString shown(const QString& expression);
+    // The same with square roots as the result display shows them.
+    QString displayed(const QString& expression);
     Quantity evaluate(const QString& expression);
 
     std::unique_ptr<Evaluator> m_evaluator;
@@ -110,6 +126,11 @@ QString TestFactorize::shown(const QString& expression)
     if (!form)
         return QStringLiteral("no factored form: ") + DMath::format(result);
     return FactoredFormFormat::text(*form, m_evaluator.get());
+}
+
+QString TestFactorize::displayed(const QString& expression)
+{
+    return ResultLineFormatUtils::formatSymbolicRootsForDisplay(shown(expression));
 }
 
 void TestFactorize::integers_data()
@@ -180,7 +201,8 @@ void TestFactorize::integerErrors_data()
     QTest::newRow("too large") << "factor(2^5000)" << "too large to factorize";
     QTest::newRow("huge power") << "factor(10^(10^9))" << "too large to factorize";
     QTest::newRow("division by zero") << "factor(1/0)" << "division by zero";
-    QTest::newRow("inexact value") << "factor(sqrt(2))" << "expected an exact number";
+    QTest::newRow("radical") << "factor(sqrt(2))" << "sqrt(2) is not an integer";
+    QTest::newRow("inexact value") << "factor(sin(1))" << "expected an exact number";
 }
 
 void TestFactorize::integerErrors()
@@ -382,10 +404,6 @@ void TestFactorize::rationalPolynomials()
     QFETCH(QString, expression);
     QFETCH(QString, expected);
     QCOMPARE(shown(expression), expected);
-    // Over Q the default domain gives the same factors.
-    QString implicitDomain = expression;
-    implicitDomain.replace(QStringLiteral("; Q)"), QStringLiteral(")"));
-    QCOMPARE(shown(implicitDomain), expected);
 }
 
 void TestFactorize::signaturesAndDomainNames_data()
@@ -459,7 +477,7 @@ void TestFactorize::polynomialResultsAreSymbolic()
     const Quantity result = evaluate(QStringLiteral("factor(x^2-1)"));
     QVERIFY(result.isSymbolic());
     QVERIFY(result.factoredForm());
-    QCOMPARE(result.factoredForm()->domain(), FactoredForm::Domain::Rational);
+    QCOMPARE(result.factoredForm()->domain(), FactoredForm::Domain::Real);
     QVERIFY(result.factoredForm()->isComplete());
     // Like a derivative, it cannot be used in numeric operations.
     evaluate(QStringLiteral("factor(x^2-1)+1"));
@@ -484,6 +502,234 @@ void TestFactorize::polynomialIdempotence()
         QCOMPARE(shown(QStringLiteral("factor(") + minusToAscii(first) + QLatin1Char(')')), first);
         QCOMPARE(shown(QStringLiteral("factor(factor(") + minusToAscii(first) + QStringLiteral("))")), first);
     }
+}
+
+void TestFactorize::realPolynomials_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("t^2-2") << "factor(t^2-2)" << QString::fromUtf8("(t − √2) · (t + √2)");
+    QTest::newRow("x^2+1") << "factor(x^2+1)" << QString::fromUtf8("x² + 1");
+    QTest::newRow("x^2-6x+7") << "factor(x^2-6x+7)" << QString::fromUtf8("(x − 3 − √2) · (x − 3 + √2)");
+    QTest::newRow("x^3-2") << "factor(x^3-2)" << QString::fromUtf8("(x − cbrt(2)) · (x² + cbrt(2) · x + cbrt(4))");
+    QTest::newRow("x^4+1") << "factor(x^4+1)" << QString::fromUtf8("(x² − √2 · x + 1) · (x² + √2 · x + 1)");
+    QTest::newRow("x^4-4x^2+4") << "factor(x^4-4x^2+4)" << QString::fromUtf8("(x − √2)² · (x + √2)²");
+    QTest::newRow("x^4+4x^2+4") << "factor(x^4+4x^2+4)" << QString::fromUtf8("(x² + 2)²");
+    QTest::newRow("x^2-pi^2") << "factor(x^2-pi^2)" << QString::fromUtf8("(x − π) · (x + π)");
+    QTest::newRow("x^2-2pi x+pi^2") << "factor(x^2-2pi*x+pi^2)" << QString::fromUtf8("(x − π)²");
+    QTest::newRow("x^2-2y^2") << "factor(x^2-2y^2)" << QString::fromUtf8("(x − √2 · y) · (x + √2 · y)");
+    QTest::newRow("x^2+y^2") << "factor(x^2+y^2)" << QString::fromUtf8("x² + y²");
+    QTest::newRow("x^3+y^3") << "factor(x^3+y^3)" << QString::fromUtf8("(x + y) · (x² − x · y + y²)");
+    QTest::newRow("explicit R") << "factor(t^2-2; R)" << QString::fromUtf8("(t − √2) · (t + √2)");
+    QTest::newRow("variable and R") << "factor(t^2-2; t; R)" << QString::fromUtf8("(t − √2) · (t + √2)");
+    QTest::newRow("leading coefficient") << "factor(2x^2-1)" << QString::fromUtf8("2 · (x − √2 / 2) · (x + √2 / 2)");
+    QTest::newRow("negative leading coefficient") << "factor(2-x^2)" << QString::fromUtf8("−(x − √2) · (x + √2)");
+    QTest::newRow("x^6-1") << "factor(x^6-1)" << QString::fromUtf8("(x − 1) · (x + 1) · (x² − x + 1) · (x² + x + 1)");
+    QTest::newRow("x^4+2x^2+3") << "factor(x^4+2x^2+3)"
+                                << QString::fromUtf8("(x² − √(−2 + 2 · √3) · x + √3) · (x² + √(−2 + 2 · √3) · x + √3)");
+    QTest::newRow("x^5-x-1") << "factor(x^5-x-1)"
+                             << QString::fromUtf8("(x − rootof(x⁵ − x − 1;1)) · "
+                                                  "(x² − 2 · real(rootof(x⁵ − x − 1;4)) · x + abs²(rootof(x⁵ − x − 1;4))) · "
+                                                  "(x² − 2 · real(rootof(x⁵ − x − 1;2)) · x + abs²(rootof(x⁵ − x − 1;2)))");
+    QTest::newRow("x^2-pi") << "factor(x^2-pi)" << QString::fromUtf8("(x − √π) · (x + √π)");
+    QTest::newRow("x^2+pi") << "factor(x^2+pi)" << QString::fromUtf8("x² + π");
+    QTest::newRow("x^2-2pi^2") << "factor(x^2-2pi^2)" << QString::fromUtf8("(x − √2 · π) · (x + √2 · π)");
+    QTest::newRow("pi as a factor") << "factor(pi*x^2-pi)" << QString::fromUtf8("π · (x − 1) · (x + 1)");
+    QTest::newRow("x^2-2y^4") << "factor(x^2-2y^4)" << QString::fromUtf8("(x − √2 · y²) · (x + √2 · y²)");
+    QTest::newRow("(x+y)^2-2") << "factor((x+y)^2-2)" << QString::fromUtf8("(x + y − √2) · (x + y + √2)");
+    QTest::newRow("x^2 y^2-2") << "factor(x^2*y^2-2)" << QString::fromUtf8("(x · y − √2) · (x · y + √2)");
+    QTest::newRow("x^4+y^4") << "factor(x^4+y^4)" << QString::fromUtf8("(x² − √2 · x · y + y²) · (x² + √2 · x · y + y²)");
+    QTest::newRow("conic") << "factor(x^2-2y^2+1)" << QString::fromUtf8("x² − 2 · y² + 1");
+    QTest::newRow("Fermat cubic") << "factor(x^3+y^3+1)" << QString::fromUtf8("x³ + y³ + 1");
+    QTest::newRow("sphere") << "factor(x^2+y^2+z^2)" << QString::fromUtf8("x² + y² + z²");
+    QTest::newRow("constant") << "factor(sqrt(2); R)" << QString::fromUtf8("√2");
+}
+
+void TestFactorize::realPolynomials()
+{
+    QFETCH(QString, expression);
+    QFETCH(QString, expected);
+    QCOMPARE(displayed(expression), expected);
+    QVERIFY(m_evaluator->error().isEmpty());
+    const Quantity result = evaluate(expression);
+    QVERIFY(result.factoredForm());
+    QCOMPARE(result.factoredForm()->domain(), FactoredForm::Domain::Real);
+    QVERIFY(result.factoredForm()->isComplete());
+}
+
+void TestFactorize::domainInference_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<int>("domain");
+    QTest::newRow("rational coefficients") << "factor(x^2+1)" << int(FactoredForm::Domain::Real);
+    QTest::newRow("real coefficients") << "factor(x^2+sqrt(2))" << int(FactoredForm::Domain::Real);
+    QTest::newRow("pi") << "factor(x^2+pi)" << int(FactoredForm::Domain::Real);
+    QTest::newRow("i and j cancel") << "factor(x^2+i-j)" << int(FactoredForm::Domain::Real);
+    QTest::newRow("i squared") << "factor(x^2+i^2)" << int(FactoredForm::Domain::Real);
+    QTest::newRow("explicit Q") << "factor(x^2-2; Q)" << int(FactoredForm::Domain::Rational);
+}
+
+void TestFactorize::domainInference()
+{
+    QFETCH(QString, expression);
+    QFETCH(int, domain);
+    const Quantity result = evaluate(expression);
+    QVERIFY2(m_evaluator->error().isEmpty(), qPrintable(m_evaluator->error()));
+    QVERIFY(result.factoredForm());
+    QCOMPARE(int(result.factoredForm()->domain()), domain);
+}
+
+void TestFactorize::fieldErrors_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QString>("error");
+    QTest::newRow("C") << "factor(x^2+1; C)" << "over C is not available";
+    QTest::newRow("nonreal coefficients") << "factor(x^2+i)" << "over C is not available";
+    QTest::newRow("i in R") << "factor(x^2+i; R)" << "over R the coefficients must be real, but they contain i";
+    QTest::newRow("j in R") << "factor(x^2+j; R)" << "over R the coefficients must be real, but they contain i";
+    QTest::newRow("nonreal root in R") << "factor(x-rootof(x^2+1;2); R)" << "must be real";
+    QTest::newRow("radical in Q") << "factor(x^2-sqrt(2); Q)" << "over Q the coefficients must be rational, but they contain sqrt(2)";
+    QTest::newRow("nonreal constant in R") << "factor(2+3i; R)" << "must be real";
+    QTest::newRow("Gaussian integer") << "factor(2+3i)" << "complex numbers cannot be factorized";
+    QTest::newRow("root of a variable") << "factor(x^2-sqrt(x))" << "sqrt() of a variable is not a polynomial";
+    QTest::newRow("even root of a negative number") << "factor(x-root(4;-16))" << "not supported";
+    QTest::newRow("root index") << "factor(x-root(0;2))" << "root index";
+    QTest::newRow("zero in R") << "factor(x-x; R)" << "0 cannot be factorized";
+    QTest::newRow("division by a sum with rootof") << "factor(x/(1+rootof(x^3-x-1;1)))" << "division by";
+    QTest::newRow("root sign without parentheses") << QString::fromUtf8("factor(t-√2)") << "not a valid name";
+}
+
+void TestFactorize::fieldErrors()
+{
+    QFETCH(QString, expression);
+    QFETCH(QString, error);
+    evaluate(expression);
+    QVERIFY2(m_evaluator->error().contains(error), qPrintable(expression + QStringLiteral(": ") + m_evaluator->error()));
+}
+
+void TestFactorize::radicalInputs_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("product") << "factor((x-sqrt(2))*(x+sqrt(2)))" << QString::fromUtf8("(x − √2) · (x + √2)");
+    QTest::newRow("square") << "factor((x-sqrt(2))^2)" << QString::fromUtf8("(x − √2)²");
+    QTest::newRow("expanded square") << "factor(x^2-2*sqrt(2)*x+2)" << QString::fromUtf8("(x − √2)²");
+    QTest::newRow("cube roots multiply") << "factor((x-cbrt(2))*(x^2+cbrt(2)*x+cbrt(4)))"
+                                         << QString::fromUtf8("(x − cbrt(2)) · (x² + cbrt(2) · x + cbrt(4))");
+    QTest::newRow("powers") << "factor(x^2-2^(1/2)*root(4;2)^2)" << QString::fromUtf8("(x − √2) · (x + √2)");
+    QTest::newRow("square root symbol") << QString::fromUtf8("factor(x^2-√(2)*√(2))") << QString::fromUtf8("(x − √2) · (x + √2)");
+    QTest::newRow("division by a sum of radicals") << "factor(x*(1+cbrt(2)+sqrt(2))/(1+cbrt(2)+sqrt(2)))"
+                                                   << QString::fromUtf8("x");
+    QTest::newRow("radical leading coefficient") << "factor(sqrt(2)*x^3-2*sqrt(2))"
+                                                 << QString::fromUtf8("√2 · (x − cbrt(2)) · (x² + cbrt(2) · x + cbrt(4))");
+    QTest::newRow("radical in a quadratic") << "factor(x^2+sqrt(3)*x-1)"
+                                            << QString::fromUtf8("(x + √3 / 2 − √7 / 2) · (x + √3 / 2 + √7 / 2)");
+    QTest::newRow("no real roots") << "factor(x^2-sqrt(3)*x+1)" << QString::fromUtf8("x² − √3 · x + 1");
+    QTest::newRow("power of x") << "factor(x^3-cbrt(4)*x^2)" << QString::fromUtf8("x² · (x − cbrt(4))");
+    QTest::newRow("inverse") << "factor(x^2-1/(1+sqrt(2)))" << QString::fromUtf8("(x − √(−1 + √2)) · (x + √(−1 + √2))");
+    QTest::newRow("linear with a sum as coefficient") << "factor(x*(1+cbrt(2))-1-cbrt(2))"
+                                                      << QString::fromUtf8("(1 + cbrt(2)) · x − 1 − cbrt(2)");
+    QTest::newRow("conjugate pair over R") << "factor((x-i)*(x+i)*(x-sqrt(2)))" << QString::fromUtf8("(x − √2) · (x² + 1)");
+}
+
+void TestFactorize::radicalInputs()
+{
+    QFETCH(QString, expression);
+    QFETCH(QString, expected);
+    QCOMPARE(displayed(expression), expected);
+}
+
+void TestFactorize::fieldIdempotence()
+{
+    // A result factored again, through ans, a variable, the copied text or
+    // the shown text, gives the same factors.
+    const char* inputs[] = {"factor(t^2-2)", "factor(x^3-2)", "factor(x^4+1)", "factor(x^2-2y^2)", "factor(x^5-x-1)",
+                            "factor(x^2-pi)", "factor(x^4+2x^2+3)"};
+    for (const char* input : inputs) {
+        const QString first = shown(QString::fromLatin1(input));
+        QVERIFY2(!first.startsWith(QStringLiteral("error")), input);
+        QCOMPARE(shown(QStringLiteral("factor(ans)")), first);
+        evaluate(QStringLiteral("p = ") + QString::fromLatin1(input));
+        QCOMPARE(shown(QStringLiteral("factor(p)")), first);
+        const QString copied = minusToAscii(first);
+        QCOMPARE(shown(QStringLiteral("factor(") + copied + QLatin1Char(')')), first);
+        QCOMPARE(shown(QStringLiteral("factor(factor(") + copied + QStringLiteral("))")), first);
+    }
+}
+
+void TestFactorize::fieldResults()
+{
+    // Results are symbolic and keep their factored form in sessions.
+    for (const char* input : {"factor(x^3-2)", "factor(x^2-pi)", "factor(x^5-x-1)"}) {
+        const Quantity result = evaluate(QString::fromLatin1(input));
+        QVERIFY(result.isSymbolic());
+        QVERIFY(result.factoredForm());
+        QJsonObject json;
+        result.serialize(json);
+        const Quantity restored = Quantity::deSerialize(json);
+        QVERIFY(restored.factoredForm() && *restored.factoredForm() == *result.factoredForm());
+        QCOMPARE(restored.symbolicExpression(), result.symbolicExpression());
+    }
+    // The text of a result evaluates to the polynomial at a point.
+    evaluate(QStringLiteral("x = 1.5"));
+    const QString text = minusToAscii(shown(QStringLiteral("factor(x^5-x-1; x)")));
+    const Quantity atPoint = evaluate(text);
+    QVERIFY2(m_evaluator->error().isEmpty(), qPrintable(m_evaluator->error()));
+    QVERIFY(DMath::abs(atPoint - Quantity(HNumber("5.09375"))).numericValue().real < HNumber("1e-30"));
+}
+
+void TestFactorize::partialFieldResults()
+{
+    // Degree 3 with π: the roots have no exact form here.
+    const Quantity result = evaluate(QStringLiteral("factor(x^3-pi)"));
+    QVERIFY(m_evaluator->error().isEmpty());
+    QVERIFY(result.factoredForm());
+    QVERIFY(!result.factoredForm()->isComplete());
+    QVERIFY(FactoredFormFormat::note(*result.factoredForm()).contains(QStringLiteral("not proven irreducible")));
+    const QStringList lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+        QStringLiteral("factor(x^3-pi)"), m_evaluator->interpretedExpression(), result, false, true, m_evaluator.get());
+    QVERIFY(lines.join(QLatin1Char('\n')).contains(QStringLiteral("incomplete")));
+}
+
+void TestFactorize::rootOfValues()
+{
+    const Quantity first = evaluate(QStringLiteral("rootof(x^5-x-1; 1)"));
+    QVERIFY(m_evaluator->error().isEmpty());
+    QVERIFY(first.isApproximate());
+    QVERIFY(DMath::abs(first - Quantity(HNumber("1.16730397826141868425604589985484218072"))).numericValue().real
+            < HNumber("1e-35"));
+    // Roots satisfy the polynomial.
+    evaluate(QStringLiteral("r = rootof(x^5-x-1; 2)"));
+    const Quantity residual = evaluate(QStringLiteral("abs(r^5-r-1)"));
+    QVERIFY(residual.numericValue().real < HNumber("1e-70"));
+    // Real roots first in increasing order, then the others.
+    QVERIFY(DMath::abs(evaluate(QStringLiteral("rootof(x^2-2; 2)")) - DMath::sqrt(Quantity(2))).numericValue().real
+            < HNumber("1e-70"));
+    QVERIFY(evaluate(QStringLiteral("imag(rootof(x^2+1; 1))")).numericValue().real < HNumber(0));
+    // A name with a value is still the variable of the polynomial.
+    evaluate(QStringLiteral("x = 3"));
+    QVERIFY(DMath::abs(evaluate(QStringLiteral("rootof(x^2-2; 1)")) + DMath::sqrt(Quantity(2))).numericValue().real
+            < HNumber("1e-70"));
+}
+
+void TestFactorize::rootOfErrors_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<QString>("error");
+    QTest::newRow("two variables") << "rootof(x^2+y; 1)" << "one variable";
+    QTest::newRow("index too large") << "rootof(x^2-2; 3)" << "2 distinct root";
+    QTest::newRow("index zero") << "rootof(x^2-2; 0)" << "whole number";
+    QTest::newRow("irrational coefficient") << "rootof(x^2-pi; 1)" << "rational";
+    QTest::newRow("constant") << "rootof(5; 1)" << "one variable";
+    QTest::newRow("one argument") << "rootof(x^2-2)" << "wrong number of arguments";
+}
+
+void TestFactorize::rootOfErrors()
+{
+    QFETCH(QString, expression);
+    QFETCH(QString, error);
+    evaluate(expression);
+    QVERIFY2(m_evaluator->error().contains(error), qPrintable(expression + QStringLiteral(": ") + m_evaluator->error()));
 }
 
 int main(int argc, char** argv)
