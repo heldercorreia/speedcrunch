@@ -10,6 +10,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <random>
@@ -142,6 +143,7 @@ private slots:
     void cosineValues();
     void rootIsolationCounts_data();
     void rootIsolationCounts();
+    void rootIsolationSparse();
     void rootIsolationOrder();
     void rootBoxesContainRoots();
     void splitKnownForms_data();
@@ -261,6 +263,11 @@ void TestAlgebraRoots::rootIsolationCounts_data()
     // Close real roots: (x - 1)(x - 1 - 1/1000).
     QTest::newRow("close roots") << poly({1001, -2001, 1000}) << 2 << 2;
     QTest::newRow("x^4+5x^2+5") << poly({5, 0, 5, 0, 1}) << 4 << 0;
+    // Sparse polynomials, where a remainder drops several degrees at once.
+    QTest::newRow("Phi_40") << cyclotomic(40) << 16 << 0;
+    QTest::newRow("Phi_60") << cyclotomic(60) << 16 << 0;
+    QTest::newRow("Phi_120") << cyclotomic(120) << 32 << 0;
+    QTest::newRow("(x^4-2)(x^4-3)(x^4+1)") << poly({6, 0, 0, 0, 1, 0, 0, 0, -4, 0, 0, 0, 1}) << 12 << 4;
 }
 
 void TestAlgebraRoots::rootIsolationCounts()
@@ -272,6 +279,38 @@ void TestAlgebraRoots::rootIsolationCounts()
     RootIsolation roots(f, control);
     QCOMPARE(roots.count(), count);
     QCOMPARE(roots.realCount(), realCount);
+}
+
+void TestAlgebraRoots::rootIsolationSparse()
+{
+    // g(x^4) has two real roots for each positive root of g, and none for
+    // the others; the count must not depend on gaps in the degrees.
+    for (const std::uint64_t seed : Seeds) {
+        std::mt19937_64 random(seed);
+        std::uniform_int_distribution<int> coefficient(-9, 9);
+        for (int round = 0; round < 15; ++round) {
+            IntPoly g(std::size_t(2 + round % 4));
+            for (BigInt& c : g)
+                c = coefficient(random);
+            g.front() = 1 + std::abs(coefficient(random));
+            g.back() = round % 2 ? 1 : -1;
+            WorkControl control(WorkControl::Clock::now() + std::chrono::seconds(10));
+            const IntPoly square = IntPolys::primitivePart(g);
+            if (IntPolys::degree(IntPolys::gcd(square, IntPolys::derivative(square), control)) > 0)
+                continue;
+            IntPoly f(std::size_t(4 * IntPolys::degree(square) + 1));
+            for (int k = 0; k <= IntPolys::degree(square); ++k)
+                f[std::size_t(4 * k)] = square[std::size_t(k)];
+            RootIsolation inner(square, control);
+            int positive = 0;
+            for (int k = 0; k < inner.realCount(); ++k)
+                positive += inner.refine(k, 40, control).reLow.sign() > 0 ? 1 : 0;
+            RootIsolation roots(f, control);
+            const QString name = QStringLiteral("seed %1 round %2").arg(seed).arg(round);
+            QVERIFY2(roots.count() == IntPolys::degree(f), qPrintable(name));
+            QVERIFY2(roots.realCount() == 2 * positive, qPrintable(name));
+        }
+    }
 }
 
 void TestAlgebraRoots::rootIsolationOrder()

@@ -29,24 +29,36 @@ IntPoly positivePrimitive(const IntPoly& f)
     return result;
 }
 
+// A positive multiple of the remainder of a divided by b: each step
+// multiplies by |lc(b)|, so the sign is right however many steps there are.
+IntPoly positiveRemainder(const IntPoly& a, const IntPoly& b)
+{
+    IntPoly r = a;
+    const int db = IntPolys::degree(b);
+    const BigInt lead = b.back().abs();
+    const bool negative = b.back().isNegative();
+    while (IntPolys::degree(r) >= db) {
+        const int shift = IntPolys::degree(r) - db;
+        const BigInt c = negative ? -r.back() : r.back();
+        for (BigInt& coefficient : r)
+            coefficient *= lead;
+        for (int j = 0; j <= db; ++j)
+            r[std::size_t(j + shift)] -= c * b[std::size_t(j)];
+        IntPolys::trim(r);
+    }
+    return r;
+}
+
 std::vector<IntPoly> sturmChain(const IntPoly& f, WorkControl& control)
 {
     std::vector<IntPoly> chain{positivePrimitive(f), positivePrimitive(IntPolys::derivative(f))};
     while (IntPolys::degree(chain.back()) > 0) {
         control.checkNow();
-        const IntPoly& a = chain[chain.size() - 2];
-        const IntPoly& b = chain.back();
-        IntPoly r = IntPolys::pseudoRemainder(a, b);
+        IntPoly r = positiveRemainder(chain[chain.size() - 2], chain.back());
         if (r.empty())
             break;
-        // prem = lc(b)^k * (a mod b): undo a negative factor.
-        const int k = IntPolys::degree(a) - IntPolys::degree(b) + 1;
-        const bool flip = b.back().isNegative() && (k % 2 == 1);
-        r = positivePrimitive(r);
         // The next element is minus the remainder.
-        if (!flip)
-            r = IntPolys::scale(r, BigInt(-1));
-        chain.push_back(r);
+        chain.push_back(IntPolys::scale(positivePrimitive(r), BigInt(-1)));
     }
     return chain;
 }
