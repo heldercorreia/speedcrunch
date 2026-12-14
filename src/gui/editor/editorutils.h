@@ -133,7 +133,8 @@ QStringList parsePastedExpressionsWithoutNormalization(const QString& text);
 
 AutoAnsRewriteMode autoAnsRewriteModeForLeadingOperator(const QString& operatorText);
 
-QString applyAutoAnsRewrite(const QString& expression, AutoAnsRewriteMode mode);
+QString applyAutoAnsRewrite(const QString& expression, AutoAnsRewriteMode mode,
+                            bool automaticInputAdjustments);
 
 bool isAllowedLeadingCharAtExpressionStart(const QChar& ch, bool autoAnsEnabled);
 

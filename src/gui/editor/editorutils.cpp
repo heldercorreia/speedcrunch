@@ -1210,12 +1210,17 @@ AutoAnsRewriteMode autoAnsRewriteModeForLeadingOperator(const QString& operatorT
     return AutoAnsNoRewrite;
 }
 
-QString applyAutoAnsRewrite(const QString& expression, AutoAnsRewriteMode mode)
+QString applyAutoAnsRewrite(const QString& expression, AutoAnsRewriteMode mode,
+                            bool automaticInputAdjustments)
 {
+    const QString ans = QStringLiteral("ans");
     if (mode == AutoAnsAppendAns)
-        return expression + QStringLiteral("ans");
-    if (mode == AutoAnsPrependAns)
-        return QStringLiteral("ans") + expression;
+        return expression + ans;
+    if (mode == AutoAnsPrependAns) {
+        if (automaticInputAdjustments)
+            return ans + adjustedTypedTextForImplicitMultiplicationAfterDigit(ans, ans.size(), expression);
+        return ans + expression;
+    }
     return expression;
 }
 

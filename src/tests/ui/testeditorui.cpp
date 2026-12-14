@@ -1025,12 +1025,12 @@ void TestEditorUi::auto_ans_rewrite_helper_handles_tilde_and_factorial()
 {
     const auto modeTilde = EditorUtils::autoAnsRewriteModeForLeadingOperator(QStringLiteral("~"));
     QCOMPARE(modeTilde, EditorUtils::AutoAnsAppendAns);
-    QCOMPARE(EditorUtils::applyAutoAnsRewrite(QStringLiteral("~"), modeTilde),
+    QCOMPARE(EditorUtils::applyAutoAnsRewrite(QStringLiteral("~"), modeTilde, true),
              QStringLiteral("~ans"));
 
     const auto modeFactorial = EditorUtils::autoAnsRewriteModeForLeadingOperator(QStringLiteral("!"));
     QCOMPARE(modeFactorial, EditorUtils::AutoAnsPrependAns);
-    QCOMPARE(EditorUtils::applyAutoAnsRewrite(QStringLiteral("!"), modeFactorial),
+    QCOMPARE(EditorUtils::applyAutoAnsRewrite(QStringLiteral("!"), modeFactorial, true),
              QStringLiteral("ans!"));
 }
 

@@ -15,6 +15,7 @@
 #include "buildversion.h"
 
 #include <QFontDatabase>
+#include <QInputMethodEvent>
 #include <QListView>
 #include <QOperatingSystemVersion>
 #include <QScrollArea>
@@ -61,6 +62,8 @@ private slots:
     void ui_test_fixture_resets_persisted_layout();
     void editing_input_digit_grouping_updates_all_open_editors();
     void editing_automatic_input_adjustments_updates_all_open_editors();
+    void automatic_input_adjustments_space_operators_after_auto_ans_data();
+    void automatic_input_adjustments_space_operators_after_auto_ans();
     void raw_input_preserves_auto_ans_setting_data();
     void raw_input_preserves_auto_ans_setting();
     void raw_input_preserves_multiline_paste_evaluation_data();
@@ -1237,6 +1240,61 @@ void TestSettingsUi::editing_automatic_input_adjustments_updates_all_open_editor
     QVERIFY(Settings::instance()->automaticInputAdjustments);
     for (MainWindow* window : {&first, &second, &third})
         QVERIFY(window->findChild<QAction*>(QStringLiteral("AutomaticInputAdjustmentsAction"))->isChecked());
+}
+
+void TestSettingsUi::automatic_input_adjustments_space_operators_after_auto_ans_data()
+{
+    QTest::addColumn<QString>("key");
+    QTest::addColumn<QString>("spacedOperator");
+    QTest::addColumn<int>("result");
+    QTest::addColumn<bool>("useInputMethod");
+
+    const QString plus = MathDsl::buildWrappedToken(MathDsl::AddOp, MathDsl::AddWrap);
+    QTest::newRow("plus") << QStringLiteral("+") << plus << 12 << false;
+    QTest::newRow("plus-ime") << QStringLiteral("+") << plus << 12 << true;
+    QTest::newRow("minus") << QStringLiteral("-")
+        << MathDsl::buildWrappedToken(MathDsl::SubOp, MathDsl::SubWrapSp) << 8 << false;
+    QTest::newRow("times") << QStringLiteral("*")
+        << MathDsl::buildWrappedToken(MathDsl::MulCrossOp, MathDsl::MulCrossWrapSp) << 20 << false;
+    QTest::newRow("divide") << QStringLiteral("/")
+        << MathDsl::buildWrappedToken(MathDsl::DivOp, MathDsl::DivWrap) << 5 << false;
+}
+
+void TestSettingsUi::automatic_input_adjustments_space_operators_after_auto_ans()
+{
+    QFETCH(QString, key);
+    QFETCH(QString, spacedOperator);
+    QFETCH(int, result);
+    QFETCH(bool, useInputMethod);
+
+    Settings* settings = Settings::instance();
+    settings->automaticInputAdjustments = true;
+    settings->autoAns = true;
+    settings->leaveLastExpression = false;
+    MainWindow window;
+    Editor* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setAutoCompletionEnabled(false);
+
+    QTest::keyClicks(editor, "5+5");
+    QTest::keyClick(editor, Qt::Key_Return);
+    QVERIFY(editor->text().isEmpty());
+    QCOMPARE(editor->evaluator()->getVariable(QStringLiteral("ans")).value(), Quantity(10));
+
+    if (useInputMethod) {
+        QInputMethodEvent event;
+        event.setCommitString(key);
+        QApplication::sendEvent(editor, &event);
+    } else {
+        QTest::keyClicks(editor, key);
+    }
+    QCOMPARE(editor->text(), QStringLiteral("ans") + spacedOperator);
+    QCOMPARE(editor->cursorPosition(), editor->text().size());
+
+    QTest::keyClick(editor, Qt::Key_2);
+    QTest::keyClick(editor, Qt::Key_Return);
+    QVERIFY2(editor->evaluator()->error().isEmpty(), qPrintable(editor->evaluator()->error()));
+    QCOMPARE(editor->evaluator()->getVariable(QStringLiteral("ans")).value(), Quantity(result));
 }
 
 void TestSettingsUi::raw_input_preserves_auto_ans_setting_data()

@@ -7136,7 +7136,7 @@ void MainWindow::handleEditorTextChange()
             const auto mode = EditorUtils::autoAnsRewriteModeForLeadingOperator(tokens.at(0).text());
             if (mode != EditorUtils::AutoAnsNoRewrite) {
                 m_conditions.autoAns = false;
-                expr = EditorUtils::applyAutoAnsRewrite(expr, mode);
+                expr = EditorUtils::applyAutoAnsRewrite(expr, mode, m_settings->automaticInputAdjustments);
                 m_workspace->activeEditor->setText(expr);
                 m_workspace->activeEditor->setCursorPosition(expr.length());
             }
