@@ -307,7 +307,9 @@ void TestMenusUi::manual_find_wraps_and_reports_no_matches()
     auto* find = manual->findChild<QLineEdit*>(QStringLiteral("manualFindField"));
     auto* status = manual->findChild<QLabel*>(QStringLiteral("manualFindStatus"));
     QVERIFY(find && status);
-    QTRY_VERIFY(manual->isActiveWindow());
+    // Windows can report the window as active before Qt handles that, and
+    // the shortcut only works once Qt has.
+    QTRY_VERIFY(QApplication::activeWindow() == manual);
     QTest::keySequence(page, QKeySequence::Find);
     QVERIFY(find->isVisible());
     QVERIFY(find->hasFocus());

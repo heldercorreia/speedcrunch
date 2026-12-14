@@ -27,7 +27,7 @@ using Error = PlotParametric::Error;
 constexpr double undefined = std::numeric_limits<double>::quiet_NaN();
 // A bound is a short calculation. One that takes longer is not worth the
 // wait while typing.
-constexpr int boundTimeLimitMs = 200;
+constexpr int boundTimeLimitMs = 200 * PlotSampler::timeScale;
 
 const QString& xName()
 {

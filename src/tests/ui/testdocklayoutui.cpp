@@ -975,10 +975,17 @@ void TestDockLayoutUi::expression_preview_copies_mathml_and_latex()
     QVERIFY(view);
     QTRY_COMPARE(view->accessibleDescription(), QStringLiteral("1/2"));
 
-    // Open the menu over the preview and use one of its actions.
-    const auto useMenu = [&](const QString& text, bool trigger) {
-        bool opened = false;
+    // Open the menu over the preview and use one of its actions. What it
+    // copies is read at once. A menu that a test opens has no grab, so on
+    // Wayland the window can lose the keyboard focus, and the compositor
+    // then refuses a copy from the window.
+    struct Use {
         bool enabled = false;
+        QString copied;
+    };
+    const auto useMenu = [&](const QString& text) {
+        Use use;
+        bool opened = false;
         QTimer::singleShot(0, view, [&]() {
             auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
             if (!menu)
@@ -986,25 +993,29 @@ void TestDockLayoutUi::expression_preview_copies_mathml_and_latex()
             const auto close = qScopeGuard([menu]() { menu->close(); });
             opened = true;
             QAction* action = directMenuActionWithText(menu, text);
-            enabled = action && action->isEnabled();
-            if (action && trigger)
+            use.enabled = action && action->isEnabled();
+            const QString before = QApplication::clipboard()->text();
+            if (action)
                 action->trigger();
+            const QString after = QApplication::clipboard()->text();
+            if (after != before)
+                use.copied = after;
         });
         const QPoint center = view->viewport()->rect().center();
         QContextMenuEvent event(QContextMenuEvent::Mouse, center, view->viewport()->mapToGlobal(center));
         QCoreApplication::sendEvent(view->viewport(), &event);
-        return opened && enabled;
+        use.enabled = use.enabled && opened;
+        return use;
     };
 
-    // On Wayland the clipboard can show an earlier copy until the compositor
-    // takes the new one.
-    QApplication::clipboard()->setText(QStringLiteral("unchanged"));
-    QVERIFY(useMenu(QStringLiteral("Copy as LaTeX"), true));
-    QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("\\frac{1}{2}"));
+    const Use latex = useMenu(QStringLiteral("Copy as LaTeX"));
+    QVERIFY(latex.enabled);
+    QCOMPARE(latex.copied, QStringLiteral("\\frac{1}{2}"));
 
-    QVERIFY(useMenu(QStringLiteral("Copy as MathML"), true));
-    QTRY_VERIFY(QApplication::clipboard()->text().contains(QLatin1String("<math")));
-    const QString mathMl = QApplication::clipboard()->text();
+    const Use copiedMathMl = useMenu(QStringLiteral("Copy as MathML"));
+    QVERIFY(copiedMathMl.enabled);
+    const QString mathMl = copiedMathMl.copied;
+    QVERIFY(mathMl.contains(QLatin1String("<math")));
     QXmlStreamReader reader(mathMl);
     QVERIFY(reader.readNextStartElement());
     QCOMPARE(reader.name(), QLatin1String("math"));
@@ -1021,14 +1032,16 @@ void TestDockLayoutUi::expression_preview_copies_mathml_and_latex()
 
     // The menu copies what the editor holds, even before the preview catches up.
     editor->setText(QStringLiteral("x^2"));
-    QVERIFY(useMenu(QStringLiteral("Copy as LaTeX"), true));
-    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("x^{2}"));
+    const Use squared = useMenu(QStringLiteral("Copy as LaTeX"));
+    QVERIFY(squared.enabled);
+    QCOMPARE(squared.copied, QStringLiteral("x^{2}"));
 
     editor->setText(QStringLiteral("? only a note"));
-    QApplication::clipboard()->setText(QStringLiteral("unchanged"));
-    QVERIFY(!useMenu(QStringLiteral("Copy as LaTeX"), true));
-    QVERIFY(!useMenu(QStringLiteral("Copy as MathML"), true));
-    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("unchanged"));
+    for (const QString& text : {QStringLiteral("Copy as LaTeX"), QStringLiteral("Copy as MathML")}) {
+        const Use none = useMenu(text);
+        QVERIFY(!none.enabled);
+        QVERIFY(none.copied.isEmpty());
+    }
 }
 
 void TestDockLayoutUi::expression_preview_scales_to_fit_view()

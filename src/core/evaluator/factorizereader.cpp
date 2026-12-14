@@ -697,7 +697,9 @@ private:
                 return MPoly(exact->abs());
             return x;
         }
-        const bool gaussian = std::all_of(m_variables.numbers(x).cbegin(), m_variables.numbers(x).cend(), [&](int v) {
+        // Both ends of the range come from one list. Each call makes a new one.
+        const QVector<int> numbers = m_variables.numbers(x);
+        const bool gaussian = std::all_of(numbers.cbegin(), numbers.cend(), [&](int v) {
             return m_variables.kinds.at(v) != Kind::Named || m_variables.atoms.at(v).value.imag() == 0;
         });
         if (gaussian) {

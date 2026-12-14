@@ -9,6 +9,7 @@
 #include "gui/plots/plotequation.h"
 #include "gui/plots/plotlogicsampler.h"
 #include "gui/plots/plotpolar.h"
+#include "gui/plots/plotsampler.h"
 #include "math/hmath.h"
 
 #include <QHash>
@@ -40,7 +41,7 @@ constexpr int turningPointSteps = 12;
 // the same fit visits the same points with or without a warm render cache.
 constexpr qsizetype maxEvaluations = 72000;
 constexpr qsizetype maxRowEvaluations = 24000;
-constexpr int sampleDeadlineMs = 12;
+constexpr int sampleDeadlineMs = 12 * PlotSampler::timeScale;
 // A polar region is first searched along this many rays from the origin, or
 // fewer if each one takes many evaluations, and along fewer still where no
 // ray differs from another.

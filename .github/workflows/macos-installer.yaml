@@ -17,7 +17,7 @@ permissions:
 jobs:
   build-and-package:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -80,7 +80,7 @@ jobs:
 
       - name: Run native macOS UI tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           QT_QPA_PLATFORM: cocoa
         run: >-

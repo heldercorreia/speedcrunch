@@ -4747,7 +4747,7 @@ void test_units_semantic_families()
             failure(line, what, result, QString::fromUtf8(expected));
     };
     const char modes[] = {Settings::ResultUnitsSi, Settings::ResultUnitsTyped, Settings::ResultUnitsBoth};
-    const auto inMode = [](const char* expression, char mode, const char* extra = "") {
+    const auto inMode = [](const char* expression, char mode, const char* extra = "") -> QString {
         return QString::fromUtf8(expression) + QStringLiteral(" (") + QChar(mode) + QString::fromUtf8(extra)
             + QStringLiteral(")");
     };
@@ -6836,7 +6836,9 @@ void test_multiplication_sign_setting()
     for (const Case& item : cases) {
         MultiplicationSign::setRuntimeStyle(item.style);
         const char style = item.style;
-        const auto spaced = [](const QString& sign) { return QStringLiteral(" ") + sign + QStringLiteral(" "); };
+        const auto spaced = [](const QString& sign) -> QString {
+            return QStringLiteral(" ") + sign + QStringLiteral(" ");
+        };
 
         // Expressions and result lines.
         check("number times number", style,
@@ -10085,7 +10087,7 @@ void test_infinite_summation()
             cerr << qPrintable(expression) << " returned " << qPrintable(details) << endl;
         }
     };
-    const auto sum = [](const char* args) {
+    const auto sum = [](const char* args) -> QString {
         return QString(UnicodeChars::Summation) + QString::fromUtf8(args);
     };
     const auto format = Format::Scientific() + Format::Precision(50);

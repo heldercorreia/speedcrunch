@@ -704,16 +704,16 @@ constexpr int fillOpacities[] = {0, 10, 20, 30, 50, 70, 100};
 // Line widths in the color menu of a curve, in pixels.
 constexpr int lineWidths[] = {1, 2, 3, 4, 6};
 
-constexpr int sampleTimeLimitMs = 20;
+constexpr int sampleTimeLimitMs = 20 * PlotSampler::timeScale;
 constexpr int polarRegionBatchMs = 5;
-constexpr int curveTimeLimitMs = 1000;
+constexpr int curveTimeLimitMs = 1000 * PlotSampler::timeScale;
 // A setting is a short calculation, as the bounds of a curve are.
-constexpr int settingTimeLimitMs = 200;
+constexpr int settingTimeLimitMs = 200 * PlotSampler::timeScale;
 // Equations sample the plane instead of a line, so they get more time.
-constexpr int equationTimeLimitMs = 4000;
+constexpr int equationTimeLimitMs = 4000 * PlotSampler::timeScale;
 // Parametric curves evaluate two coordinates for each sample, and sample
 // their whole interval of t whatever the view.
-constexpr int parametricTimeLimitMs = 4000;
+constexpr int parametricTimeLimitMs = 4000 * PlotSampler::timeScale;
 // The rough pass of an equation plans its cells for this share of the time
 // limit, so that it shows the curve soon.
 constexpr int roughEquationTimeShare = 4;

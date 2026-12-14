@@ -29,6 +29,8 @@ using namespace PlotIntersections;
 
 const QDeadlineTimer unlimited(QDeadlineTimer::Forever);
 const double undefined = std::numeric_limits<double>::quiet_NaN();
+// How many values the samplers have asked for.
+qint64 sampledValues = 0;
 
 PlotTrace::View viewOf(const PlotIntersectionCase& item)
 {
@@ -54,6 +56,7 @@ Curve sampleCurve(Evaluator& source, const QString& text, int id, const PlotTrac
         ParametricPlotSampler sampler;
         sampler.start(viewport, domain.domain);
         const auto evaluate = [&](double t) {
+            ++sampledValues;
             const auto v = model.evaluate(t, unlimited);
             return QPointF(PlotAxis::forward(view.scales.x, v->x), PlotAxis::forward(view.scales.y, v->y));
         };
@@ -66,6 +69,7 @@ Curve sampleCurve(Evaluator& source, const QString& text, int id, const PlotTrac
         sampler.start(viewport, PlotSampler::gridStepFor(view.range.width(), PlotSampler::minGridIntervals,
                                                          viewport.xResolution), true);
         const auto evaluate = [&](double x) {
+            ++sampledValues;
             const auto value = model.evaluateFunction(PlotTrace::number(PlotAxis::inverse(view.scales.x, x)), unlimited);
             return value ? PlotAxis::forward(view.scales.y, value->coordinates.y()) : undefined;
         };
@@ -83,6 +87,7 @@ Curve sampleCurve(Evaluator& source, const QString& text, int id, const PlotTrac
             relations.append(PlotEquation::logicRelation(comparison.relation));
         QVector<ImplicitPlotSampler::Scale> scales(relations.size());
         const auto evaluate = [&](double x, double y, bool sizes) {
+            ++sampledValues;
             auto values = model.evaluate(PlotAxis::inverse(view.scales.x, x), PlotAxis::inverse(view.scales.y, y),
                                          unlimited, sizes);
             ImplicitPlotSampler::Comparisons result{{}, std::move(values->sizes)};
@@ -576,10 +581,22 @@ void TestPlotIntersections::interruptedSearch()
     const auto item = std::find_if(cases.cbegin(), cases.cend(),
                                    [&](const auto& value) { return id == QLatin1StringView(value.id); });
     QVERIFY(item != cases.cend());
+    // A slice must leave the time for one evaluation, or the search stops
+    // because it makes no progress. Sampling does the same evaluations on
+    // every machine, so its pace tells how much longer a slow one needs than
+    // a fast one, which takes less than 15 µs for a value.
+    Evaluator evaluator;
+    evaluator.initializeBuiltInVariables();
+    sampledValues = 0;
+    QElapsedTimer sampling;
+    sampling.start();
+    sampleCurves(evaluator, *item, viewOf(*item));
+    const double valueUs = sampling.nsecsElapsed() / 1e3 / qMax<qint64>(sampledValues, 1);
+    const double slower = qMax(1.0, valueUs / 15);
     // A slice can end anywhere without any effect on the result.
     const Outcome whole = search(*item, {}, 0);
     for (int sliceUs : {3000, 700}) {
-        const Outcome pieces = search(*item, {}, sliceUs);
+        const Outcome pieces = search(*item, {}, int(sliceUs * slower));
         QVERIFY2(sameOutcome(whole, pieces), qPrintable(show(whole.points) + u'\n' + show(pieces.points)));
     }
 }

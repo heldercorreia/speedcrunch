@@ -1472,8 +1472,9 @@ void TestDisplayUi::power_grouping_survives_history_sessions_and_exports()
     const QString mathMl = restoredDisplay.exportMathMl(false);
     QXmlStreamReader reader(mathMl);
     int groupedPowers = 0;
+    // Qt 6.4 reports an error for a search for an element past the end.
     while (!reader.atEnd()) {
-        if (reader.readNextStartElement() && reader.name() == QLatin1String("msup")
+        if (reader.readNext() == QXmlStreamReader::StartElement && reader.name() == QLatin1String("msup")
             && reader.readNextStartElement() && reader.name() == QLatin1String("mrow")
             && reader.readNextStartElement() && reader.name() == QLatin1String("mo")
             && reader.readElementText() == QLatin1String("(")) {

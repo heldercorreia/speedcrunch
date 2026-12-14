@@ -56,6 +56,14 @@ public:
     // views.
     static constexpr int minGridIntervals = 768;
     static constexpr int workingPrecision = 32;
+    // The time limits of plots suit an optimized build. A Debug build does
+    // the same work about four times slower, so it gets that much more time,
+    // and plots the same.
+#ifdef QT_DEBUG
+    static constexpr int timeScale = 4;
+#else
+    static constexpr int timeScale = 1;
+#endif
     // Largest power of two that fits the given number of steps in the
     // span, or the next power of two above the minimum step if needed.
     static double gridStepFor(double span, int intervals = minGridIntervals, double minimumStep = 0);

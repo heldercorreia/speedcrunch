@@ -374,12 +374,15 @@ void TestSettingsDialogUi::labels_use_sentence_case()
     SettingsDialog* dialog = openSettingsDialog(window);
     QVERIFY(dialog);
     const auto close = qScopeGuard([dialog]() { dialog->reject(); });
-    for (const QString& label : {QStringLiteral("Angle mode"), QStringLiteral("Number format"),
-                                 QStringLiteral("On subsequent launch"), QStringLiteral("Rounding mode"),
-                                 QStringLiteral("Style preset"), QStringLiteral("Status bar"),
-                                 QStringLiteral("System color mode"), QStringLiteral("Zoom")}) {
+    QStringList labels{QStringLiteral("Angle mode"), QStringLiteral("Number format"),
+                       QStringLiteral("On subsequent launch"), QStringLiteral("Rounding mode"),
+                       QStringLiteral("Style preset"), QStringLiteral("Status bar"), QStringLiteral("Zoom")};
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    // Older Qt cannot follow a chosen color mode.
+    labels.append(QStringLiteral("System color mode"));
+#endif
+    for (const QString& label : std::as_const(labels))
         QVERIFY2(labelWithText(dialog, label), qPrintable(label));
-    }
     for (const QString& text : {QStringLiteral("Blinking cursor"), QStringLiteral("Auto-insert ans"),
                                 QStringLiteral("Always on top"), QStringLiteral("Accept with Enter"),
                                 QStringLiteral("Show results on one line"),
