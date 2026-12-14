@@ -66,6 +66,8 @@ jobs:
         with:
           path: .cache/dnf/**/packages/*.rpm
           key: fedora-rawhide-${{ runner.arch }}-dnf-v1-${{ steps.dnf-dependencies.outputs.hash }}
+          # A new package version still finds all other packages here.
+          restore-keys: fedora-rawhide-${{ runner.arch }}-dnf-v1-
 
       - name: Install dependencies
         run: |
@@ -73,6 +75,13 @@ jobs:
           dnf --setopt=cachedir="$GITHUB_WORKSPACE/.cache/dnf" \
             --setopt=keepcache=True --setopt=install_weak_deps=False \
             install -y "${packages[@]}"
+          # Keep only the files this run needs, so that the saved downloads
+          # do not grow with each new package version.
+          # Files are named without the epoch of the package.
+          sed -E 's/-[0-9]+:/-/; s/$/.rpm/' "$RUNNER_TEMP/dnf-packages-sorted.txt" > "$RUNNER_TEMP/dnf-keep.txt"
+          find .cache/dnf -path '*/packages/*.rpm' -print0 | while IFS= read -r -d '' file; do
+            grep -qxF "${file##*/}" "$RUNNER_TEMP/dnf-keep.txt" || rm -f -- "$file"
+          done
 
       - name: Save dependency downloads
         if: steps.dnf-cache.outputs.cache-hit != 'true'

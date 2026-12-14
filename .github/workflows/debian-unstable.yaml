@@ -61,6 +61,8 @@ jobs:
         with:
           path: .cache/apt/archives/*.deb
           key: debian-unstable-${{ runner.arch }}-apt-v1-${{ steps.apt-dependencies.outputs.hash }}
+          # A new package version still finds all other packages here.
+          restore-keys: debian-unstable-${{ runner.arch }}-apt-v1-
 
       - name: Install dependencies
         shell: bash
@@ -69,6 +71,13 @@ jobs:
           read -r -a packages <<< "$APT_PACKAGES"
           apt-get -o Dir::Cache::archives="$GITHUB_WORKSPACE/.cache/apt/archives" \
             -o APT::Keep-Downloaded-Packages=true install -y --no-install-recommends "${packages[@]}"
+          # Keep only the files this run needs, so that the saved downloads
+          # do not grow with each new package version.
+          sed -n "s/^'[^']*' \([^ ]*\) .*/\1/p" "$RUNNER_TEMP/apt-packages.txt" > "$RUNNER_TEMP/apt-keep.txt"
+          for file in .cache/apt/archives/*.deb; do
+            [ -e "$file" ] || continue
+            grep -qxF "${file##*/}" "$RUNNER_TEMP/apt-keep.txt" || rm -f -- "$file"
+          done
 
       - name: Save dependency downloads
         if: steps.apt-cache.outputs.cache-hit != 'true'
