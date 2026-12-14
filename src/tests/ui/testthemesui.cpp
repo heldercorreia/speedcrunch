@@ -2438,7 +2438,7 @@ void TestThemesUi::font_smoothing_maps_system_settings()
     offParent.setStyleStrategy(QFont::NoAntialias);
     QCOMPARE(following.resolve(offParent).styleStrategy(), QFont::NoAntialias);
 #else
-    QSKIP("Only Windows applies its font smoothing setting to the app");
+    QSKIP("Only Windows applies its font smoothing setting to the app", );
 #endif
 }
 
@@ -2540,7 +2540,7 @@ void TestThemesUi::font_smoothing_reaches_all_fonts()
     check(0);
     QVERIFY(FontSmoothing::diagnostics().contains(QStringLiteral("Font antialiasing: default\n")));
 #else
-    QSKIP("Only Windows applies its font smoothing setting to the app");
+    QSKIP("Only Windows applies its font smoothing setting to the app", );
 #endif
 }
 
@@ -2548,7 +2548,7 @@ void TestThemesUi::font_smoothing_draws_math_glyphs_without_antialiasing()
 {
 #ifdef Q_OS_WIN
     if (!MathPreview::hasMathFont())
-        QSKIP("STIX Two Math is not available");
+        QSKIP("STIX Two Math is not available", );
     Evaluator evaluator;
     evaluator.initializeBuiltInVariables();
     // Count the shades of gray in the drawn text. Text without antialiasing
@@ -2578,7 +2578,7 @@ void TestThemesUi::font_smoothing_draws_math_glyphs_without_antialiasing()
         QVERIFY2(shades(input, QFont::NoAntialias) == 2, qPrintable(input));
     }
 #else
-    QSKIP("Only Windows applies its font smoothing setting to the app");
+    QSKIP("Only Windows applies its font smoothing setting to the app", );
 #endif
 }
 
