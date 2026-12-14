@@ -918,7 +918,7 @@ void TestPlotsUi::legacy_calculation_and_plot_restore_in_separate_panes()
     auto* plot = restored.findChild<PlotsWidget*>();
     QVERIFY(plot && plot->isVisible());
     QCOMPARE(plot->currentExpression()->text(), QStringLiteral("x+1"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(plot->m_canvas, 0, 1), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(plot->m_canvas, 0, 1), samplingWaitMs);
     for (auto* display : displays) {
         if (display->session()->isPlot()) {
             QCOMPARE(display->session()->name(), QStringLiteral("Plots-1"));
@@ -1710,7 +1710,7 @@ void TestPlotsUi::plots_extend_pole_branches_to_the_edges()
         return plotHasCurveNear(canvas, pi / 2 - std::atan(1 / 9.5), 9.5)
             && plotHasCurveNear(canvas, pi / 2 + std::atan(1 / 9.5), -9.5);
     };
-    QTRY_VERIFY_WITH_TIMEOUT(branchesNearPole(), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(branchesNearPole(), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     QVERIFY(branchesNearPole());
     QVERIFY(!plotHasCurveNear(canvas, pi / 2, 0));
@@ -1735,7 +1735,7 @@ void TestPlotsUi::plots_extend_pole_branches_to_the_edges()
         return true;
     };
     canvas->setRange({-100, 100, -100, 100});
-    QTRY_VERIFY_WITH_TIMEOUT(branchesReachEdges(), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(branchesReachEdges(), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     QVERIFY(branchesReachEdges());
 
@@ -1940,7 +1940,7 @@ void TestPlotsUi::plots_keep_axis_scales_for_equations()
 
     // The same equation in a view with the other scale.
     canvas->setRange({-8, 8, -2.1, 2.1});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 2) && plotHasCurveNear(canvas, 3, 0), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 2) && plotHasCurveNear(canvas, 3, 0), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     QVERIFY(plotHasCurveNear(canvas, 0, 2) && plotHasCurveNear(canvas, 3, 0) && plotHasCurveNear(canvas, -3, 0));
     QVERIFY(!plotHasCurveNear(canvas, 0, 1));
@@ -1991,10 +1991,10 @@ void TestPlotsUi::plots_explain_equations_without_points()
 
     // With y alone on one side, the equation is a function of x.
     input->setText(QStringLiteral("y = x^2 - 1"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, -1) && plotHasCurveNear(canvas, 1.5, 1.25), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, -1) && plotHasCurveNear(canvas, 1.5, 1.25), samplingWaitMs);
     QVERIFY(error->text().isEmpty());
     input->setText(QStringLiteral("sin(x) = y"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, std::acos(-1.0) / 2, 1), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, std::acos(-1.0) / 2, 1), samplingWaitMs);
     QVERIFY(error->text().isEmpty());
 }
 
@@ -2184,7 +2184,7 @@ void TestPlotsUi::plots_fill_inequalities_with_dashed_or_solid_boundaries()
 
     // An inclusive inequality has a solid boundary.
     input->setText(QStringLiteral("x <= 1"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, pen) > 0.9, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, pen) > 0.9, samplingWaitMs);
     QVERIFY(filled(canvas->grab().toImage()));
 
     // Greater than fills the other side.
@@ -2211,7 +2211,7 @@ void TestPlotsUi::plots_fill_inequalities_with_dashed_or_solid_boundaries()
     QVERIFY2(ring >= 8, qPrintable(QString::number(ring)));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0, 0), base));
     input->setText(QStringLiteral("x^2 + y^2 <= 0"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasDotNear(canvas, 0, 0), 30000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasDotNear(canvas, 0, 0), samplingWaitMs);
     QVERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), -2.37, 1.31), base));
 }
 
@@ -2436,7 +2436,7 @@ void TestPlotsUi::plots_fill_inequality_chains()
     // A chain that holds only on a line draws that line, solid, and one
     // that leaves it out draws nothing.
     input->setText(QStringLiteral("1 <= x <= 1"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, pen) > 0.9, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageShareAlongX(canvas, canvas->grab().toImage(), 1, -3.3, 3.3, pen) > 0.9, samplingWaitMs);
     image = canvas->grab().toImage();
     QVERIFY(colorsMatch(at(image, 0.37, 1.31), base) && colorsMatch(at(image, 2.37, 1.31), base));
     QVERIFY(message->text().isEmpty());
@@ -2511,7 +2511,7 @@ void TestPlotsUi::plots_fill_joined_conditions()
 
     // Two curves that only cross.
     input->setText(QStringLiteral("x^2 + y^2 = 4 and y = x"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasCurveNear(canvas, canvas->grab().toImage(), root, root), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasCurveNear(canvas, canvas->grab().toImage(), root, root), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     image = canvas->grab().toImage();
     QVERIFY(plotImageHasCurveNear(canvas, image, -root, -root));
@@ -2585,7 +2585,7 @@ void TestPlotsUi::plots_draw_solution_sets_of_any_kind()
     const auto at = [&](const QImage& image, double x, double y) { return plotImageColorAt(canvas, image, x, y); };
     // Slow machines can need longer for a full pass.
     const auto settled = [&](const std::function<bool(const QImage&)>& check) {
-        if (!QTest::qWaitFor([&]() { return check(canvas->grab().toImage()); }, 15000))
+        if (!QTest::qWaitFor([&]() { return check(canvas->grab().toImage()); }, samplingWaitMs))
             return false;
         if (!QTest::qWaitFor([&]() { return !plots.samplingPending(); }, samplingWaitMs))
             return false;
@@ -3000,7 +3000,7 @@ void TestPlotsUi::plots_show_only_smooth_boundaries_at_no_opacity()
     const QColor base = canvas->palette().color(QPalette::Base);
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     // The boundary shows, and the region below it has no fill.
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 1.5, 0.5), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 1.5, 0.5), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     const QImage image = canvas->grab().toImage();
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 2.37, -2.31), base));
@@ -3909,14 +3909,14 @@ void TestPlotsUi::plots_fit_and_reset_equal_axes()
     QTRY_VERIFY(fit->isEnabled());
     QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     QCOMPARE(changes.size(), 1);
     const auto fitted = canvas->view();
     QVERIFY(fitted.xMin < -2.4 && fitted.xMax > 8.4);
     QVERIFY(fitted.yMin < -7.4 && fitted.yMax > 3.4);
     QVERIFY(hasEqualAxes(*canvas));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 8, -2), 15000);
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, -7), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 8, -2), samplingWaitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, -7), samplingWaitMs);
 
     reset->click();
     QVERIFY(equal->isChecked() && hasEqualAxes(*canvas));
@@ -4118,7 +4118,7 @@ void TestPlotsUi::plots_render_equal_axis_geometry()
         return region.isEmpty() || (plotImageFillAt(canvas, image, region[0].x(), region[0].y()) > 0.7
                                     && plotImageFillAt(canvas, image, region[1].x(), region[1].y()) < 0.2);
     };
-    QTRY_VERIFY_WITH_TIMEOUT(geometryDrawn(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(geometryDrawn(), samplingWaitMs);
 }
 
 void TestPlotsUi::plots_clear_highlight_when_expression_loses_focus()
@@ -4972,7 +4972,7 @@ void TestPlotsUi::fit_curves_on_linear_axes()
     QSignalSpy changes(canvas, &PlotCanvas::viewChanged);
     fit->click();
     QVERIFY(!fit->isEnabled());
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     const PlotRange fitted = canvas->view();
     const QList<double> actual{fitted.xMin, fitted.xMax, fitted.yMin, fitted.yMax};
     const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
@@ -5049,7 +5049,7 @@ void TestPlotsUi::fit_curves_on_logarithmic_axes()
     QTRY_VERIFY(fit->isEnabled());
     const PlotRange before = canvas->view();
     QTest::mouseClick(fit, Qt::LeftButton);
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     const PlotRange fitted = canvas->view();
     const PlotRange original = canvas->range();
     QVERIFY(canvas->scales() == scales);
@@ -5102,7 +5102,7 @@ void TestPlotsUi::fit_curves_combines_only_enabled_valid_rows()
     const QJsonArray expressions = plots.expressions();
     QTRY_VERIFY(fit->isEnabled());
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     const PlotRange fitted{-8, 8, -3.4, 5.4};
     QVERIFY(canvas->view() == fitted);
     QCOMPARE(plots.expressions(), expressions);
@@ -5117,10 +5117,10 @@ void TestPlotsUi::fit_curves_combines_only_enabled_valid_rows()
     plots.resize(360, 650);
     canvas->setRange({-8, 8, -8, 8});
     const auto horizontal = plotLine(canvas, {-4, 5}, {4, 5});
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageShareAlong(canvas, canvas->grab().toImage(), horizontal, QColor("#47b6d2")) > 0.9, 15000);
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 2, -2.75, 5), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageShareAlong(canvas, canvas->grab().toImage(), horizontal, QColor("#47b6d2")) > 0.9, samplingWaitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 2, -2.75, 5), samplingWaitMs);
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     QVERIFY(canvas->view() == fitted);
 }
 
@@ -5162,7 +5162,7 @@ void TestPlotsUi::fit_curves_can_be_cancelled()
     QCOMPARE(changes.size(), 1);
 
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     const PlotRange fitted{1, 4, 1.5, 2.5};
     QVERIFY(canvas->view() == fitted);
     QCOMPARE(changes.size(), 2);
@@ -5174,7 +5174,7 @@ void TestPlotsUi::fit_curves_can_be_cancelled()
     QTRY_VERIFY(fit->isEnabled());
     QVERIFY(canvas->view() == fitted);
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     QCOMPARE(canvas->view().xMin, -39.6);
     QCOMPARE(canvas->view().xMax, 39.6);
     QCOMPARE(canvas->view().yMin, -1.1);
@@ -5753,7 +5753,7 @@ void TestPlotsUi::plots_keep_axis_scales_after_relaunch()
     QTest::keyClick(canvas, Qt::Key_Minus);
     QVERIFY(qAbs(canvas->range().yMin / 1e-3 - 1) < 1e-12);
     QVERIFY(qAbs(canvas->range().yMax / 1e5 - 1) < 1e-12);
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, 9), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, 9), samplingWaitMs);
 }
 
 void TestPlotsUi::plots_restore_invalid_axis_scales_safely()
@@ -6280,11 +6280,11 @@ void TestPlotsUi::plots_explain_only_values_a_logarithmic_axis_cannot_show()
     QVERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage()));
     // A function with some values above zero shows them.
     show(QStringLiteral("x"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 5, 5), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 5, 5), samplingWaitMs);
     QVERIFY(message->text().isEmpty());
     // On a linear Y axis, the same values show.
     plots.restoreState(plotRows({QStringLiteral("-x^2")}), plotView(-10, 10, -10, 10));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 2, -4), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 2, -4), samplingWaitMs);
     QVERIFY(message->text().isEmpty());
 }
 
@@ -6608,7 +6608,7 @@ void TestPlotsUi::plots_draw_parametric_curves()
             return plotImageCurveShare(canvas, image, path.second, path.first) > 0.85;
         });
     };
-    QTRY_VERIFY_WITH_TIMEOUT(drawn(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(), samplingWaitMs);
     for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
         QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
     const QImage image = canvas->grab().toImage();
@@ -6619,7 +6619,7 @@ void TestPlotsUi::plots_draw_parametric_curves()
 
     // A constant pair is a single point.
     plots.restoreState(plotRows({QStringLiteral("(2; 3)")}), independentPlotView(-4, 4, -4, 4));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasDotNear(canvas, 2, 3), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasDotNear(canvas, 2, 3), samplingWaitMs);
     QVERIFY(!plotHasCurveNear(canvas, 2.4, 3));
     QVERIFY(!plotHasCurveNear(canvas, 2, 2.6));
     QVERIFY(plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->accessibleDescription().isEmpty());
@@ -6721,7 +6721,7 @@ void TestPlotsUi::plots_mix_parametric_curves_with_other_expressions()
             && plotImageCurveShare(canvas, image, circle(1), circleStyle) > 0.85;
     };
     // The parametric circle comes after the equation, so it shows on top.
-    QTRY_VERIFY_WITH_TIMEOUT(drawn(3), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(3), samplingWaitMs);
     for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
         QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
 
@@ -6749,7 +6749,7 @@ void TestPlotsUi::plots_mix_parametric_curves_with_other_expressions()
     QVERIFY(fit);
     QTRY_VERIFY(fit->isEnabled());
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     const PlotRange fitted = canvas->view();
     const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
         .arg(fitted.xMin).arg(fitted.xMax).arg(fitted.yMin).arg(fitted.yMax).toLatin1();
@@ -6903,7 +6903,7 @@ void TestPlotsUi::plots_show_parametric_endpoints_and_arrows()
 
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     const QColor base = canvas->palette().color(QPalette::Base);
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     const QImage plain = canvas->grab().toImage();
     QVERIFY(!plots.expressions().at(0).toObject().contains(QStringLiteral("startPoint")));
@@ -6932,7 +6932,7 @@ void TestPlotsUi::plots_show_parametric_endpoints_and_arrows()
     // Arrows point along the curve, at the same size on screen.
     const int before = plotImagePenPixels(canvas, canvas->grab().toImage());
     arrows->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(plotImagePenPixels(canvas, canvas->grab().toImage()) > before + 40, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImagePenPixels(canvas, canvas->grab().toImage()) > before + 40, samplingWaitMs);
     QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("directionArrows")), QJsonValue(true));
     const int arrowPixels = plotImagePenPixels(canvas, canvas->grab().toImage()) - plotImagePenPixels(canvas, plain);
     canvas->setRange({-30, 30, -30, 30});
@@ -6944,7 +6944,7 @@ void TestPlotsUi::plots_show_parametric_endpoints_and_arrows()
     // point of the curve.
     plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))
         ->setText(QStringLiteral("(sin(t); 0.5*sin(2*t)); 0 < t < 2*pi"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, -1, 0), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, -1, 0), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     QVERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 0, 0), pen));
 
@@ -7129,9 +7129,9 @@ void TestPlotsUi::plots_navigate_parametric_curves()
 
     // Extreme views: a line through (1, 0), and a dot at the origin.
     canvas->setRange({1 - 1e-6, 1 + 1e-6, -1e-6, 1e-6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, 1, 6e-7), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, 1, 6e-7), samplingWaitMs);
     canvas->setRange({-1e6, 1e6, -1e6, 1e6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), samplingWaitMs);
 
     // Pan by dragging.
     canvas->setRange({-3, 3, -3, 3});
@@ -7210,7 +7210,7 @@ void TestPlotsUi::plots_draw_endless_turns_without_false_lines()
     const QString note = QStringLiteral("Sampling limit reached. Some curve details may be missing.");
     clock.start();
     ticker.start();
-    QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, samplingWaitMs);
     ticker.stop();
     QVERIFY2(longest < 500, qPrintable(QStringLiteral("%1 ms without events").arg(longest)));
 
@@ -7323,7 +7323,7 @@ void TestPlotsUi::fit_curves_with_parametric_curves()
     QVERIFY(canvas && fit);
     QTRY_VERIFY(fit->isEnabled());
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     const PlotRange fitted = canvas->view();
     const QList<double> actual{fitted.xMin, fitted.xMax, fitted.yMin, fitted.yMax};
     const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
@@ -7376,7 +7376,7 @@ void TestPlotsUi::plots_draw_polar_curves()
             return plotImageCurveShare(canvas, image, path.second, path.first) > 0.85;
         });
     };
-    QTRY_VERIFY_WITH_TIMEOUT(drawn(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(), samplingWaitMs);
     for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
         QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
     // The arc of r = -3 covers only its interval, in the third quadrant.
@@ -7390,7 +7390,7 @@ void TestPlotsUi::plots_draw_polar_curves()
 
     // r = 0 is a single point.
     plots.restoreState(plotRows({QStringLiteral("r = 0")}), independentPlotView(-4, 4, -4, 4));
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasDotNear(canvas, 0, 0), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasDotNear(canvas, 0, 0), samplingWaitMs);
     QVERIFY(!plotHasCurveNear(canvas, 0.4, 0));
     QVERIFY(!plotHasCurveNear(canvas, 0, -0.4));
     QVERIFY(plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"))->accessibleDescription().isEmpty());
@@ -7428,7 +7428,7 @@ void TestPlotsUi::plots_mix_polar_curves_with_other_expressions()
             && plotImageHasCurveNear(canvas, image, 0, -2, 2) && plotImageCurveShare(canvas, image, spiral, 6) > 0.85
             && plotImageCurveShare(canvas, image, cardioid, cardioidStyle) > 0.85;
     };
-    QTRY_VERIFY_WITH_TIMEOUT(drawn(5), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(5), samplingWaitMs);
     for (const QLineEdit* input : plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")))
         QVERIFY2(input->accessibleDescription().isEmpty(), qPrintable(input->accessibleDescription()));
 
@@ -7452,7 +7452,7 @@ void TestPlotsUi::plots_mix_polar_curves_with_other_expressions()
     QVERIFY(fit);
     QTRY_VERIFY(fit->isEnabled());
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     double low = 0;
     double high = 0;
     double bottom = 0;
@@ -7487,11 +7487,11 @@ void TestPlotsUi::plots_mix_polar_curves_with_other_expressions()
     removeCardioid->click();
     QTRY_COMPARE(plots.expressions().size(), qsizetype(6));
     QTRY_VERIFY(!plotImageHasPenColor(canvas, canvas->grab().toImage(), 5));
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageCurveShare(canvas, canvas->grab().toImage(), spiral, 6) > 0.85, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageCurveShare(canvas, canvas->grab().toImage(), spiral, 6) > 0.85, samplingWaitMs);
     QVERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 0, -2, 2));
     plots.restoreState(saved, independentPlotView(-6, 6, -6, 6));
     QCOMPARE(plots.expressions(), saved);
-    QTRY_VERIFY_WITH_TIMEOUT(drawn(4), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(drawn(4), samplingWaitMs);
 }
 
 void TestPlotsUi::plots_explain_wrong_polar_curves()
@@ -7545,7 +7545,7 @@ void TestPlotsUi::plots_explain_wrong_polar_curves()
     // The tooltip names the interval that a polar curve takes by default.
     canvas->setRange({-4, 4, -4, 4});
     input->setText(QStringLiteral("r = 2"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasPenColor(canvas, canvas->grab().toImage()), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasPenColor(canvas, canvas->grab().toImage()), samplingWaitMs);
     // The row keeps its message until it finishes sampling, while the curve
     // can show before then.
     QTRY_VERIFY_WITH_TIMEOUT(input->accessibleDescription().isEmpty(), samplingWaitMs);
@@ -7739,7 +7739,7 @@ void TestPlotsUi::plots_turn_typed_theta_into_unicode()
     guard.settings->automaticInputAdjustments = true;
     plots.restoreState(plotRows({QStringLiteral("r = sin(theta)")}), independentPlotView(-1, 1, -0.5, 1.5));
     auto* restored = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
-    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasPenColor(canvas, canvas->grab().toImage()), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImageHasPenColor(canvas, canvas->grab().toImage()), samplingWaitMs);
     QCOMPARE(restored->text(), QStringLiteral("r = sin(theta)"));
     QCOMPARE(plots.expressions().at(0).toObject().value(QStringLiteral("expression")).toString(),
              QStringLiteral("r = sin(theta)"));
@@ -7778,7 +7778,7 @@ void TestPlotsUi::plots_show_polar_endpoints_and_arrows()
 
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     const QColor base = canvas->palette().color(QPalette::Base);
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 2), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 2), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     const QImage plain = canvas->grab().toImage();
     // A filled start at θ = 0, (2, 0), and an open end at θ = π, (-2, 0).
@@ -7795,7 +7795,7 @@ void TestPlotsUi::plots_show_polar_endpoints_and_arrows()
     // Arrows along the curve.
     const int before = plotImagePenPixels(canvas, canvas->grab().toImage());
     arrows->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(plotImagePenPixels(canvas, canvas->grab().toImage()) > before + 40, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImagePenPixels(canvas, canvas->grab().toImage()) > before + 40, samplingWaitMs);
     QVERIFY(plotImagePenPixels(canvas, plain) < before);
     // A negative radius keeps the ends where θ puts them: r = -2 starts at
     // (-2, 0) and ends at (2, 0).
@@ -8005,9 +8005,9 @@ void TestPlotsUi::plots_navigate_polar_curves()
     QTRY_VERIFY(arc(-0.3, 0.3));
     // Extreme views: a line through (2, 0), and a dot at the origin.
     canvas->setRange({2 - 1e-6, 2 + 1e-6, -1e-6, 1e-6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 2, 0) && plotHasCurveNear(canvas, 2, 6e-7), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 2, 0) && plotHasCurveNear(canvas, 2, 6e-7), samplingWaitMs);
     canvas->setRange({-1e6, 1e6, -1e6, 1e6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), samplingWaitMs);
     // Pan by dragging, and resize.
     canvas->setRange({-3, 3, -3, 3});
     QTRY_VERIFY(whole());
@@ -8061,7 +8061,7 @@ void TestPlotsUi::plots_note_the_sampling_limit_of_polar_curves()
     auto* message = plots.findChild<QLabel*>(QStringLiteral("plotExpressionError"));
     QVERIFY(canvas && message);
     const QString note = QStringLiteral("Sampling limit reached. Some curve details may be missing.");
-    QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, samplingWaitMs);
     const auto strayPixels = [&](const QImage& image) {
         const QPen pen = PlotCanvas::curvePen(0, canvas->palette());
         const QRectF graph = canvas->graphRect().adjusted(2, 2, -2, -2);
@@ -8084,7 +8084,7 @@ void TestPlotsUi::plots_note_the_sampling_limit_of_polar_curves()
         canvas->setRange(range);
         QTest::qWait(200);
         QCOMPARE(strayPixels(canvas->grab().toImage()), 0);
-        QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(message->text(), note, samplingWaitMs);
         QCOMPARE(strayPixels(canvas->grab().toImage()), 0);
     }
 }
@@ -8185,7 +8185,7 @@ void TestPlotsUi::fit_curves_with_polar_curves()
     QVERIFY(canvas && fit);
     QTRY_VERIFY(fit->isEnabled());
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(fit->isEnabled(), samplingWaitMs);
     const PlotRange fitted = canvas->view();
     const QList<double> actual{fitted.xMin, fitted.xMax, fitted.yMin, fitted.yMax};
     const QByteArray bounds = QStringLiteral("Bounds [%1, %2] x [%3, %4]")
@@ -8221,8 +8221,8 @@ void TestPlotsUi::plots_choose_polar_grids()
     });
     // A polar curve does not choose a grid.
     QCOMPARE(int(canvas->grid()), int(Settings::PlotsGridNone));
-    QTRY_COMPARE_WITH_TIMEOUT(canvas->m_curves.size(), 5, 10000);
-    QTRY_VERIFY_WITH_TIMEOUT(plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"))->isEnabled(), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(canvas->m_curves.size(), 5, samplingWaitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"))->isEnabled(), samplingWaitMs);
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     const quint32 pass = plots.m_samplingPass;
 
@@ -8731,7 +8731,7 @@ void TestPlotsUi::plots_suspend_polar_grids_on_logarithmic_axes()
         QCOMPARE(plots.viewState().value(QStringLiteral("polarGrid")).toObject(), polarGrid);
         QVERIFY(canvas->scales() == scales);
         // Polar curves still draw where the scales show them.
-        QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, 4), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, 4), samplingWaitMs);
         QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
         const QImage suspended = canvas->grab().toImage();
         canvas->setGrid(Settings::PlotsGridNone);
@@ -8746,7 +8746,7 @@ void TestPlotsUi::plots_suspend_polar_grids_on_logarithmic_axes()
         canvas->setScales({});
         QVERIFY(!canvas->polarGridSuspended());
         QVERIFY(message->text().isEmpty() && gridToolTip().isEmpty());
-        QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, 4), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 3, 4), samplingWaitMs);
         QCOMPARE(canvas->polarGridSettings().radialStep, 3.0);
         QVERIFY(plotImageGridShare(canvas, canvas->grab().toImage(), [](double t) {
             return QPointF(9 * std::cos(t), 9 * std::sin(t));
@@ -9386,7 +9386,7 @@ void TestPlotsUi::plots_keep_a_fitted_view_when_axes_changes_are_canceled()
     QVERIFY(canvas && fit);
     QTRY_VERIFY(fit->isEnabled());
     fit->click();
-    QTRY_VERIFY_WITH_TIMEOUT(plots.m_viewFitted, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(plots.m_viewFitted, samplingWaitMs);
     const PlotRange fitted = canvas->view();
     withAxesDialog(plots, [&](QDialog* dialog) {
         dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMin"))->setValue(-40);
@@ -9669,7 +9669,7 @@ void TestPlotsUi::plots_restricted_endpoints_and_persistence()
     QTRY_VERIFY(markers(canvas, canvas->grab().toImage()));
     const int pixels = plotImagePenPixels(canvas, canvas->grab().toImage());
     arrows->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(plotImagePenPixels(canvas, canvas->grab().toImage()) > pixels + 30, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(plotImagePenPixels(canvas, canvas->grab().toImage()) > pixels + 30, samplingWaitMs);
     QVERIFY(!plotHasCurveNear(canvas, 0, 4));
 
     TracePlot restored({});
@@ -10998,7 +10998,7 @@ void TestPlotsUi::plots_intersections_inspect_and_copy()
     const QImage ordinary = canvas->grab().toImage();
 
     intersections->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!plots.m_intersectionSearch, 6000);
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.m_intersectionSearch, samplingWaitMs);
     QVERIFY(canvas->view() == before);
     QVERIFY(!canvas->m_intersections.isEmpty());
     const auto at = std::find_if(canvas->m_intersections.cbegin(), canvas->m_intersections.cend(), [](const auto& p) {
@@ -11163,7 +11163,7 @@ void TestPlotsUi::plots_intersections_overlap_and_dismiss()
 
     auto* row = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last();
     row->setText(QStringLiteral("y = x*x"));
-    QTRY_VERIFY_WITH_TIMEOUT(plots.m_intersectionNotices.overlap, 6000);
+    QTRY_VERIFY_WITH_TIMEOUT(plots.m_intersectionNotices.overlap, samplingWaitMs);
     QVERIFY(canvas->m_intersections.isEmpty());
     QVERIFY(plots.m_intersectionMessage->isVisible());
     intersections->click();
@@ -11394,7 +11394,7 @@ void TestPlotsUi::plots_intersections_publish_only_changes()
     canvas->removeEventFilter(&paints);
 
     plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last()->setText(QStringLiteral("y = x"));
-    QTRY_COMPARE_WITH_TIMEOUT(canvas->m_intersections.size(), 2, 6000);
+    QTRY_COMPARE_WITH_TIMEOUT(canvas->m_intersections.size(), 2, samplingWaitMs);
 }
 
 int main(int argc, char** argv)

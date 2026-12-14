@@ -1064,15 +1064,32 @@ void TestDockLayoutUi::expression_preview_scales_to_fit_view()
     QVERIFY(view);
     dock->setFloating(true);
 
-    // Show the input in a dock of the given size and return the painted area of
-    // the math, in logical pixels.
-    const auto inkFor = [&](const QString& input, const QSize& dockSize) {
+    // Show the input in a dock of the given size. Return the painted area of
+    // the math and the size of the view it was painted in, in logical pixels.
+    struct Painted
+    {
+        QRectF ink;
+        QSizeF view;
+    };
+    const auto inkFor = [&](const QString& input, const QSize& dockSize) -> Painted {
         dock->resize(dockSize);
         editor->setText(input);
         if (!QTest::qWaitFor([&]() { return view->accessibleDescription() == input; }))
-            return QRectF();
-        QCoreApplication::processEvents();
-        const QImage image = view->viewport()->grab().toImage();
+            return {};
+        // On Wayland the compositor can send an older size of the dock again
+        // at any time. Ask for the size until the dock has it, and paint the
+        // view before more events come.
+        QImage image;
+        const bool painted = QTest::qWaitFor([&]() {
+            if (dock->size() != dockSize) {
+                dock->resize(dockSize);
+                return false;
+            }
+            image = view->viewport()->grab().toImage();
+            return true;
+        });
+        if (!painted)
+            return {};
         const QRgb background = image.pixel(0, 0);
         QRect ink;
         for (int y = 0; y < image.height(); ++y) {
@@ -1082,39 +1099,46 @@ void TestDockLayoutUi::expression_preview_scales_to_fit_view()
             }
         }
         const qreal ratio = image.devicePixelRatio();
-        return QRectF(ink.x() / ratio, ink.y() / ratio, ink.width() / ratio, ink.height() / ratio);
+        return {QRectF(ink.x() / ratio, ink.y() / ratio, ink.width() / ratio, ink.height() / ratio),
+                QSizeF(image.size()) / ratio};
     };
-    const auto fits = [&](const QRectF& ink) {
-        const QRectF inner = QRectF(view->viewport()->rect()).adjusted(8, 8, -8, -8);
-        return !ink.isEmpty() && inner.contains(ink);
+    const auto fits = [](const Painted& painted) {
+        const QRectF inner = QRectF(QPointF(), painted.view).adjusted(8, 8, -8, -8);
+        return !painted.ink.isEmpty() && inner.contains(painted.ink);
     };
 
     QStringList terms;
     for (int term = 1; term <= 40; ++term)
         terms.append(QString::number(term));
     const QString wide = terms.join(QLatin1Char('+'));
-    QRectF ink = inkFor(wide, QSize(320, 180));
-    QVERIFY2(fits(ink), qPrintable(QStringLiteral("%1,%2 %3x%4 in %5x%6")
-                                       .arg(ink.x()).arg(ink.y()).arg(ink.width()).arg(ink.height())
-                                       .arg(view->viewport()->width()).arg(view->viewport()->height())));
+    Painted painted = inkFor(wide, QSize(320, 180));
+    QVERIFY2(fits(painted), qPrintable(QStringLiteral("%1,%2 %3x%4 in %5x%6")
+                                           .arg(painted.ink.x()).arg(painted.ink.y())
+                                           .arg(painted.ink.width()).arg(painted.ink.height())
+                                           .arg(painted.view.width()).arg(painted.view.height())));
     // The math uses the full width it was given.
-    QVERIFY(ink.width() > (view->viewport()->width() - 24) * 0.9);
+    QVERIFY(painted.ink.width() > (painted.view.width() - 24) * 0.9);
 
     const QString tall = QStringLiteral("{{1;2};{3;4};{5;6};{7;8};{9;10};{11;12}}");
-    ink = inkFor(tall, QSize(320, 120));
-    QVERIFY(fits(ink));
-    QVERIFY(ink.height() > (view->viewport()->height() - 24) * 0.9);
+    painted = inkFor(tall, QSize(320, 120));
+    QVERIFY(fits(painted));
+    QVERIFY(painted.ink.height() > (painted.view.height() - 24) * 0.9);
 
-    // Small math grows with the dock.
-    const QRectF small = inkFor(QStringLiteral("1/2"), QSize(320, 180));
+    // Small math grows with the dock: it fills the same share of the height
+    // in a larger view. Its size is rounded to whole pixels, which counts for
+    // more in a small view.
+    const Painted small = inkFor(QStringLiteral("1/2"), QSize(320, 180));
     QVERIFY(fits(small));
-    const qreal smallHeight = view->viewport()->height() - 24;
-    const QRectF large = inkFor(QStringLiteral("1/2"), QSize(640, 360));
+    const Painted large = inkFor(QStringLiteral("1/2"), QSize(640, 360));
     QVERIFY(fits(large));
-    const qreal largeHeight = view->viewport()->height() - 24;
-    QVERIFY2(qAbs(large.height() / small.height() - largeHeight / smallHeight) < 0.05,
-             qPrintable(QStringLiteral("%1 -> %2 in %3 -> %4")
-                            .arg(small.height()).arg(large.height()).arg(smallHeight).arg(largeHeight)));
+    QVERIFY2(large.view.height() > 1.5 * small.view.height(),
+             qPrintable(QStringLiteral("%1 -> %2").arg(small.view.height()).arg(large.view.height())));
+    const qreal smallShare = small.ink.height() / (small.view.height() - 24);
+    const qreal largeShare = large.ink.height() / (large.view.height() - 24);
+    QVERIFY2(qAbs(largeShare - smallShare) < 0.05,
+             qPrintable(QStringLiteral("%1 in %2 -> %3 in %4")
+                            .arg(small.ink.height()).arg(small.view.height() - 24)
+                            .arg(large.ink.height()).arg(large.view.height() - 24)));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts()
