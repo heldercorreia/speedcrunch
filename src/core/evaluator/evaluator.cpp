@@ -4271,7 +4271,8 @@ static QString formatInterpretedExpressionForDisplayImpl(const QString& expressi
                 continue;
             }
             if (ch == MathDsl::AddOp
-                || ((ch == MathDsl::SubOpAl1 || ch == MathDsl::SubOp) && i > 0))
+                || (MathDsl::isSubtractionOperator(ch) && i > 0
+                    && (out.isEmpty() || out.back() != MathDsl::GroupStart)))
             {
                 out = out.trimmed();
                 out += MathDsl::buildWrappedToken(ch == MathDsl::SubOp ? MathDsl::SubOpAl1 : ch);
@@ -7330,8 +7331,6 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
         bool isNumericOnly;
         bool isUnaryNegation;
         int namedInfinitySign = 0;
-        // Has a reading in °C or °F, so "a-(-b)" is not "a+b".
-        bool hasAffineTemperature = false;
     };
 
     QVector<RenderNode> stack;
@@ -7341,7 +7340,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
     auto wrapInParentheses = [](const QString& text) {
         return QStringLiteral("(%1)").arg(text);
     };
-    auto makeUnaryNode = [&wrapInParentheses](const QString& symbol,
+    auto makeUnaryNode = [&wrapInParentheses](QChar symbol,
                                               const RenderNode& operand,
                                               int precedence) {
         QString operandText = operand.text;
@@ -7353,9 +7352,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             Opcode::Nop,
             operand.isLiteralSymbol,
             operand.isNumericOnly,
-            symbol == QLatin1String("-"),
-            0,
-            operand.hasAffineTemperature
+            symbol == MathDsl::SubOpAl1
         };
     };
     auto makeBinaryNode = [&wrapInParentheses, this](const RenderNode& left,
@@ -7376,24 +7373,12 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 opcodeType,
                 left.isLiteralSymbol || right.isLiteralSymbol,
                 left.isNumericOnly && right.isNumericOnly,
-                false,
-                0,
-                left.hasAffineTemperature || right.hasAffineTemperature
+                false
             };
         }
 
-        Opcode::Type renderedOpcodeType = opcodeType;
         QString rightText = right.text;
-        if (opcodeType == Opcode::Sub && right.isUnaryNegation && !right.hasAffineTemperature) {
-            // Prefer "a+b" over "a-(-b)" / "a--b" in interpreted output.
-            // Not for °C or °F: 5 °C - (-3 °C) is a difference of 8 K, but
-            // 5 °C + 3 °C is the reading 8 °C.
-            renderedOpcodeType = Opcode::Add;
-            if (rightText.startsWith(MathDsl::SubOpAl1))
-                rightText.remove(0, 1);
-        }
-
-        const int precedence = opcodePrecedence(renderedOpcodeType);
+        const int precedence = opcodePrecedence(opcodeType);
         const bool isRightAssociative = isRightAssociativeOpcode(opcodeType);
         const bool isImplicitMultiplication =
             opcodeType == Opcode::Mul
@@ -7404,7 +7389,10 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
         {
             leftText = wrapInParentheses(leftText);
         }
-        if (right.precedence < precedence
+        // Show the negative term explicitly in expressions like "a-(-b)".
+        const bool rightStartsWithMinus = rightText.startsWith(MathDsl::SubOpAl1);
+        if (((opcodeType == Opcode::Add || opcodeType == Opcode::Sub) && rightStartsWithMinus)
+            || right.precedence < precedence
             || (!isRightAssociative && right.precedence == precedence))
         {
             rightText = wrapInParentheses(rightText);
@@ -7545,18 +7533,16 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
 
         const QString infixSymbol =
             opcodeToInfixSymbol(
-                renderedOpcodeType,
+                opcodeType,
                 isImplicitMultiplication || isLiteralSymbolMultiplication
             );
         return RenderNode{
             leftText + infixSymbol + rightText,
             precedence,
-            renderedOpcodeType,
+            opcodeType,
             left.isLiteralSymbol || right.isLiteralSymbol,
             left.isNumericOnly && right.isNumericOnly,
-            false,
-            0,
-            left.hasAffineTemperature || right.hasAffineTemperature
+            false
         };
     };
 
@@ -7606,8 +7592,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 true,
                 false,
                 false,
-                unboundInfinity ? 1 : 0,
-                isUnitReference && Units::isAffineUnitName(identifier)
+                unboundInfinity ? 1 : 0
             });
 
             if (isUnitReference || explicitVariable)
@@ -7639,13 +7624,11 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                     Opcode::Nop,
                     operand.isLiteralSymbol,
                     operand.isNumericOnly,
-                    false,
-                    0,
-                    operand.hasAffineTemperature
+                    false
                 });
                 break;
             }
-            const QString symbol = opcode.type == Opcode::Neg ? "-" : "~";
+            const QChar symbol = opcode.type == Opcode::Neg ? MathDsl::SubOpAl1 : UnicodeChars::Tilde;
             RenderNode result = makeUnaryNode(symbol, operand, opcodePrecedence(opcode.type));
             if (opcode.type == Opcode::Neg && operand.namedInfinitySign == 1)
                 result.namedInfinitySign = -1;
@@ -7681,7 +7664,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             const RenderNode numerator = stack.takeLast();
             RenderNode denominator = makeBinaryNode(divisor, unit, Opcode::Unit, opcodeIndex);
             if (opcode.index)
-                denominator = makeUnaryNode(QStringLiteral("-"), denominator,
+                denominator = makeUnaryNode(MathDsl::SubOpAl1, denominator,
                                             Token::precedence(Token::Multiplication));
             stack.append(makeBinaryNode(numerator, denominator, Opcode::Div, opcodeIndex));
             break;
@@ -7722,7 +7705,6 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 return QString();
 
             QStringList arguments;
-            bool argumentsHaveAffineTemperature = false;
             const bool hasIntegrationBounds = functionName == QLatin1String("integrate")
                 && (argumentCount == 3 || argumentCount == 4);
             const bool hasLimitPoint = functionName == QLatin1String("lim") && argumentCount >= 2;
@@ -7730,7 +7712,6 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 && s_isIndexedFunctionIdentifier(functionName);
             for (int i = 0; i < argumentCount; ++i) {
                 const RenderNode argument = stack.takeLast();
-                argumentsHaveAffineTemperature |= argument.hasAffineTemperature;
                 const bool isBound = (hasIntegrationBounds && i < 2)
                     || (hasIndexBounds && i > 0)
                     || (hasLimitPoint && ((argumentCount < 4 && i == 0)
@@ -7756,9 +7737,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                     Opcode::Nop,
                     false,
                     false,
-                    false,
-                    0,
-                    argumentsHaveAffineTemperature
+                    false
                 });
                 break;
             }
@@ -7771,9 +7750,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 Opcode::Nop,
                 true,
                 false,
-                false,
-                0,
-                argumentsHaveAffineTemperature
+                false
             });
             break;
         }

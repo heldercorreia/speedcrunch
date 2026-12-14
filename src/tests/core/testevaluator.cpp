@@ -1795,6 +1795,17 @@ void test_unary()
     CHECK_EVAL("2 ÷ −4", "-0.5");
     CHECK_EVAL("2 + −3 × −4", "14");
 
+    CHECK_DISPLAY_INTERPRETED("3--6", "3 − (−6)");
+    CHECK_DISPLAY_INTERPRETED("3+-6", "3 + (−6)");
+    CHECK_DISPLAY_INTERPRETED("3 −−0", "3 − (−0)");
+    CHECK_DISPLAY_INTERPRETED("3--(2+4)", "3 − (−(2 + 4))");
+    CHECK_DISPLAY_INTERPRETED("3--6^2", "3 − (−6²)");
+    CHECK_EVAL("3--6^2", "39");
+    CHECK_EVAL("3--6*2", "15");
+    CHECK_EVAL("1e100+-1e100", "0");
+    CHECK_EVAL("(1e-100--1e-100)/1e-100", "2");
+    CHECK_DISPLAY_INTERPRETED("{3--6; 3+-6}", "{3 - (-6); 3 + (-6)}");
+
     CHECK_INTERPRETED("−pi", "-pi");
     CHECK_INTERPRETED("--pi", "pi");
     CHECK_INTERPRETED("---pi", "-pi");
@@ -5720,13 +5731,15 @@ void test_units_temperature_affine_negative_values()
     // Negating a stored temperature and mixing it with others.
     CHECK_EVAL(QString::fromUtf8("5 [°C] -> [°C]"), "5 °C");
     CHECK_EVAL(QString::fromUtf8("-ans"), "-5 °C");
-    // 5 °C less -3 °C is a difference of 8 K. The interpreted expression keeps
-    // both signs, as 5 °C + 3 °C is an error.
+    // Subtracting a negative reading gives a difference of 8 K.
     CHECK_EVAL(QString::fromUtf8("5[°C] - -3[°C]"), "8 kelvin");
-    CHECK_INTERPRETED(QString::fromUtf8("5[°C] - -3[°C]"), u8"5[°C]--3[°C]");
-    CHECK_INTERPRETED(QString::fromUtf8("5 °C - -3 °C"), u8"5\u00A0°C--3\u00A0°C");
-    CHECK_INTERPRETED("2 - -3", "2+3");
-    CHECK_INTERPRETED("2 [K] - -3 [K]", "2[K]+3[K]");
+    CHECK_INTERPRETED(QString::fromUtf8("5[°C] - -3[°C]"), u8"5[°C]-(-3[°C])");
+    CHECK_INTERPRETED(QString::fromUtf8("5ºC--3ºC"), u8"5\u00A0°C-(-3\u00A0°C)");
+    CHECK_INTERPRETED("2 [K] - -3 [K]", "2[K]-(-3[K])");
+    CHECK_EVAL(QString::fromUtf8("cold_reading=3 °C"), "3 °C");
+    CHECK_EVAL(QString::fromUtf8("5 °C--cold_reading"), "8 kelvin");
+    CHECK_INTERPRETED(QString::fromUtf8("5 °C--cold_reading"), u8"5\u00A0°C-(-cold_reading)");
+    eval->unsetVariable(QStringLiteral("cold_reading"));
     CHECK_EVAL_FAIL(QString::fromUtf8("5[°C] + 3[°C]"));
     CHECK_EVAL_FAIL(QString::fromUtf8("-5[°F] + 3[°F]"));
     CHECK_EVAL(QString::fromUtf8("-5[°F] + 3[K]"), "0.4 °F");
@@ -6038,7 +6051,7 @@ void test_units_temperature_absolute_values()
     CHECK_EVAL(u("-5 °C - -3 °C"), "-2 kelvin");
     CHECK_EVAL(u("-5 °F - 3 °F"), "-4.44444444444444444444 kelvin");
     CHECK_EVAL(u("-5 °F - -3 °F"), "-1.11111111111111111111 kelvin");
-    CHECK_INTERPRETED(u("5 °F - -3 °F"), u8"5\u00A0°F--3\u00A0°F");
+    CHECK_INTERPRETED(u("5 °F - -3 °F"), u8"5\u00A0°F-(-3\u00A0°F)");
     CHECK_EVAL(u("(50 °C - 10 °C) * 2"), "80 kelvin");
 }
 
@@ -12683,7 +12696,7 @@ void test_implicit_multiplication()
                       "2^12-2+1/(1·(2^3)·3)-2^(12!)+2^(12.1!)");
     CHECK_INTERPRETED("123.567 × 10^0", "123.567·10^0");
     CHECK_INTERPRETED(QString::fromUtf8("pi  −−−−−3"), "pi-3");
-    CHECK_INTERPRETED(QString::fromUtf8("pi  −−−−−−3"), "pi+3");
+    CHECK_INTERPRETED(QString::fromUtf8("pi  −−−−−−3"), "pi-(-3)");
     CHECK_INTERPRETED("1/(1×2^3×3)", "1/(1·(2^3)·3)");
     CHECK_INTERPRETED("x=1/2 sqrt(3)", "x=(1/2)·√(3)");
     CHECK_INTERPRETED("gf(t)=t/2 sqrt(3)", "gf(t)=(t/2)·√(3)");

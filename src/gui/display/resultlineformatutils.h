@@ -782,6 +782,16 @@ inline QString simplifiedExpressionLineForDisplay(const QString& commentedInterp
     if (expressionForSimplification.isEmpty())
         return QString();
 
+    // Keep an intermediate step when two numbers have adjacent signs.
+    const auto signedSum = RegExpPatterns::decimalSumWithNegativeRightOperand().match(expressionForSimplification);
+    if (signedSum.hasMatch()) {
+        const QChar sign = signedSum.capturedView(2).front() == MathDsl::AddOp
+            ? MathDsl::SubOpAl1 : MathDsl::AddOp;
+        const QString combined = signedSum.captured(1) + sign + signedSum.captured(3);
+        return DisplayFormatUtils::applyDigitGroupingForDisplay(
+            Evaluator::formatInterpretedExpressionForDisplay(combined, evaluator));
+    }
+
     QString interpretedDisplay =
         Evaluator::formatInterpretedExpressionForDisplay(expressionForSimplification, evaluator);
     QString simplifiedDisplay =

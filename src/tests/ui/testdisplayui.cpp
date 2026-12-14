@@ -54,6 +54,8 @@ private slots:
     void history_shows_power_units_in_every_mode();
     void rounding_notation_and_trailing_zeroes_change_only_new_results();
     void simplify_expressions_setting_changes_only_new_results();
+    void result_lines_group_negative_terms_data();
+    void result_lines_group_negative_terms();
     void power_grouping_survives_history_sessions_and_exports();
     void numerical_integral_is_marked_and_copied();
     void infinite_bounds_display_follows_input_adjustments_data();
@@ -1394,6 +1396,44 @@ void TestDisplayUi::simplify_expressions_setting_changes_only_new_results()
     QCOMPARE(display->toPlainText(), withoutSimplified);
     QVERIFY(evaluateInWindow(first, QStringLiteral("6*y - 1/8 - 3*y")));
     QVERIFY2(shown(display).contains(QStringLiteral("y − 0.125")), qPrintable(shown(display)));
+}
+
+void TestDisplayUi::result_lines_group_negative_terms_data()
+{
+    QTest::addColumn<QString>("expression");
+    QTest::addColumn<bool>("simplify");
+    QTest::addColumn<QStringList>("expected");
+
+    QTest::newRow("subtract-negative") << QStringLiteral("3--6") << true
+        << QStringList{QStringLiteral("3 − (−6)"), QStringLiteral("= 3 + 6"), QStringLiteral("= 9")};
+    QTest::newRow("add-negative") << QStringLiteral("3+-6") << true
+        << QStringList{QStringLiteral("3 + (−6)"), QStringLiteral("= 3 − 6"), QStringLiteral("= −3")};
+    QTest::newRow("simplification-off") << QStringLiteral("3--6") << false
+        << QStringList{QStringLiteral("3 − (−6)"), QStringLiteral("= 9")};
+    QTest::newRow("celsius-difference") << QStringLiteral("5ºC--3ºC") << true
+        << QStringList{QStringLiteral("5 °C − (−3 °C)"), QStringLiteral("= 8 K")};
+    QTest::newRow("fahrenheit-difference") << QStringLiteral("23 °F − −13 °F") << true
+        << QStringList{QStringLiteral("23 °F − (−13 °F)"), QStringLiteral("= 20 K")};
+}
+
+void TestDisplayUi::result_lines_group_negative_terms()
+{
+    QFETCH(QString, expression);
+    QFETCH(bool, simplify);
+    QFETCH(QStringList, expected);
+
+    Settings* settings = Settings::instance();
+    settings->resultFormat = 'g';
+    settings->multipleResultLinesEnabled = false;
+    settings->simplifyResultExpressions = simplify;
+    MainWindow window;
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display && display->session());
+
+    const int historyIndex = display->session()->historySize();
+    QVERIFY(evaluateInWindow(window, expression));
+    QCOMPARE(display->session()->historySize(), historyIndex + 1);
+    QCOMPARE(display->toPlainText().trimmed(), expected.join(QLatin1Char('\n')));
 }
 
 void TestDisplayUi::power_grouping_survives_history_sessions_and_exports()

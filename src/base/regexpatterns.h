@@ -236,6 +236,15 @@ inline const QRegularExpression& signedDecimalNumber()
     return pattern;
 }
 
+// Captures both numbers and the binary sign in an expression like "3-(-6)".
+inline const QRegularExpression& decimalSumWithNegativeRightOperand()
+{
+    static const QString decimal = QStringLiteral(R"((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-−]?\d+)?)");
+    static const QRegularExpression pattern(
+        QStringLiteral(R"(^([\-−]?%1)\s*([+\-−])\s*\(\s*[\-−]\s*(%1)\s*\)$)").arg(decimal));
+    return pattern;
+}
+
 // Matches decimals equivalent to integers, capturing whole and fractional parts.
 // Example input/output: "42.000" -> match groups ("42","000"); "42.01" -> match but not integer-equivalent by itself.
 inline const QRegularExpression& unsignedIntegerEquivalentDecimal()
