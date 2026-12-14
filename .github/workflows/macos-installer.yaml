@@ -111,10 +111,21 @@ jobs:
 
       - name: Create DMG
         # The install step has already bundled Qt and verified the signature.
-        run: >-
-          cpack --config build/CPackConfig.cmake -C Release -G DragNDrop -B dist
-          -D CPACK_INSTALL_CMAKE_PROJECTS=
-          -D "CPACK_INSTALLED_DIRECTORIES=$GITHUB_WORKSPACE/stage;."
+        # On hosted runners, hdiutil sometimes fails with "Resource busy" while
+        # the system still scans the new files, so try again after a pause.
+        run: |
+          for attempt in 1 2 3; do
+            if cpack --config build/CPackConfig.cmake -C Release -G DragNDrop -B dist \
+                -D CPACK_INSTALL_CMAKE_PROJECTS= \
+                -D "CPACK_INSTALLED_DIRECTORIES=$GITHUB_WORKSPACE/stage;."; then
+              exit 0
+            fi
+            echo "::warning::Creating the DMG failed in attempt $attempt."
+            if [ "$attempt" -lt 3 ]; then
+              sleep 20
+            fi
+          done
+          exit 1
 
       - name: Verify package and record checksum
         run: |
