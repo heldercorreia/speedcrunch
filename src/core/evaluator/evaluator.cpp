@@ -913,6 +913,20 @@ const Quantity& Evaluator::checkOperatorResult(const Quantity& n)
         m_error = Evaluator::tr("invalid dimension - operation might "
                                 "require dimensionless arguments");
         break;
+    case AmbiguousTemperatureSum:
+        m_error = Evaluator::tr("ambiguous temperature sum - °C and °F do not "
+                                "start at absolute zero, so two temperatures "
+                                "in them cannot be added; to change a "
+                                "temperature, add a difference in K, as in "
+                                "20 °C + 5 K");
+        break;
+    case AmbiguousTemperatureScale:
+        m_error = Evaluator::tr("ambiguous temperature scaling - °C and °F do "
+                                "not start at absolute zero, so a temperature "
+                                "in them cannot be multiplied or divided by a "
+                                "number or a percentage; convert it to K "
+                                "first, or add a difference in K");
+        break;
     case NotImplemented:
         // Arguments are NaN placeholders while a function is being defined
         // (e.g. f(n) = n!), so the operation can't be judged yet.
@@ -980,6 +994,20 @@ QString Evaluator::stringFromFunctionError(Function* function)
         result += Evaluator::tr("dimension mismatch - quantities with "
                                 "different dimensions cannot be compared, "
                                 "added, etc.");
+        break;
+    case AmbiguousTemperatureSum:
+        result += Evaluator::tr("ambiguous temperature sum - °C and °F do not "
+                                "start at absolute zero, so two temperatures "
+                                "in them cannot be added; to change a "
+                                "temperature, add a difference in K, as in "
+                                "20 °C + 5 K");
+        break;
+    case AmbiguousTemperatureScale:
+        result += Evaluator::tr("ambiguous temperature scaling - °C and °F do "
+                                "not start at absolute zero, so a temperature "
+                                "in them cannot be multiplied or divided by a "
+                                "number or a percentage; convert it to K "
+                                "first, or add a difference in K");
         break;
     case IONoBase:
     case BadLiteral:
@@ -8444,8 +8472,15 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 rhsIsPercent = false;
                 popStackValue(val1, &rhsIsPercent);
                 popStackValue(val2);
-                if (rhsIsPercent)
+                if (rhsIsPercent) {
                     val1 = checkOperatorResultWithDeferredNoOperand(val2 * val1);
+                    // A percentage of a °C or °F reading is an error of its
+                    // own. Adding the NaN would report a dimension mismatch.
+                    if (val1.error() == AmbiguousTemperatureScale) {
+                        pushStackValue(val1);
+                        break;
+                    }
+                }
                 val2 = checkOperatorResultWithDeferredNoOperand(val2 + val1);
                 pushStackValue(val2);
                 break;
@@ -8459,14 +8494,14 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 popStackValue(val1, &rhsIsPercent);
                 popStackValue(val2);
                 if (rhsIsPercent) {
-                    // A share of a °C or °F reading is an amount on its scale,
-                    // not a second temperature: 50 °C - 10% is 45 °C, as
-                    // 50 °C + 10% is 55 °C.
                     val1 = checkOperatorResultWithDeferredNoOperand(val2 * val1);
-                    val2 = checkOperatorResultWithDeferredNoOperand(val2 + (-val1));
-                } else {
-                    val2 = checkOperatorResultWithDeferredNoOperand(val2 - val1);
+                    // As for Add: keep the error of a percentage of a reading.
+                    if (val1.error() == AmbiguousTemperatureScale) {
+                        pushStackValue(val1);
+                        break;
+                    }
                 }
+                val2 = checkOperatorResultWithDeferredNoOperand(val2 - val1);
                 pushStackValue(val2);
                 break;
 
@@ -8691,6 +8726,12 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         pushStackValue(checkOperatorResultWithDeferredNoOperand(*converted));
                         break;
                     }
+                }
+                // An ambiguous sum or scaling of °C or °F readings already
+                // set its error, which is the one to keep.
+                if (val2.hasAmbiguousTemperatureError()) {
+                    pushStackValue(val2);
+                    break;
                 }
                 if (!val1.sameDimension(val2)) {
                     if (!hasDeferredOperand) {

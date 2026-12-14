@@ -293,6 +293,14 @@ Quantity Function::exec(const Function::ArgumentList& args)
         return CMath::nan(NotImplemented);
     }
     setError(Success);
+    // An argument that failed as an ambiguous sum or scaling of °C or °F
+    // readings keeps that error, which a dimension check would hide.
+    for (const Quantity& arg : args) {
+        if (arg.hasAmbiguousTemperatureError()) {
+            setError(arg.error());
+            return arg;
+        }
+    }
     if (m_mapsOverCollections && !args.isEmpty() && args.at(0).isCollection()
         && std::none_of(args.constBegin() + 1, args.constEnd(),
                         [](const Quantity& arg) { return arg.isCollection(); }))
@@ -340,6 +348,41 @@ Quantity function_abs(Function* f, const Function::ArgumentList& args)
     return DMath::abs(args.at(0));
 }
 
+// The mean of one or more values. Two readings in °C or °F cannot be added,
+// so with a reading the mean is that reading plus the mean of the differences
+// to it: mean(5 °C; 3 °C) is 5 °C + (0 K - 2 K) / 2 = 4 °C. A value in K
+// counts as an absolute temperature here.
+static Quantity s_mean(const Function::ArgumentList& values)
+{
+    const auto reading = std::find_if(values.begin(), values.end(),
+        [](const Quantity& value) { return value.isAffineTemperature(); });
+    if (reading == values.end())
+        return std::accumulate(values.begin() + 1, values.end(), *values.begin()) / Quantity(values.count());
+
+    Quantity offsets = values.at(0) - *reading;
+    for (int i = 1; i < values.count() && !offsets.isNan(); ++i)
+        offsets += values.at(i) - *reading;
+    if (offsets.isNan())
+        return offsets;
+    return *reading + offsets / Quantity(values.count());
+}
+
+// A temperature that a function computes from °C or °F readings, such as a
+// mean, is shown on the scale of the first reading among the arguments:
+// median(5 °C; 37.4 °F) is 4 °C, as average(5 °C; 37.4 °F) is. A value that
+// a function picks, as min and max do, keeps its own unit instead.
+static Quantity s_onFirstReadingScale(Quantity result, const Function::ArgumentList& values)
+{
+    const auto reading = std::find_if(values.begin(), values.end(),
+        [](const Quantity& value) { return value.isAffineTemperature(); });
+    if (reading == values.end() || result.isNan() || !result.sameDimension(*reading))
+        return result;
+    result.setDisplayUnit(reading->unit(), reading->unitName());
+    result.setUnitOrigin(reading->unitOrigin());
+    result.copyTypedUnit(*reading);
+    return result;
+}
+
 Quantity function_average(Function* f, const Function::ArgumentList& args)
 {
     /* TODO : complex mode switch for this function */
@@ -348,7 +391,7 @@ Quantity function_average(Function* f, const Function::ArgumentList& args)
         f->setError(InvalidParamCount);
         return CMath::nan(InvalidParamCount);
     }
-    return std::accumulate(values.begin()+1, values.end(), *values.begin()) / Quantity(values.count());
+    return s_mean(values);
 }
 
 Quantity function_mean(Function* f, const Function::ArgumentList& args)
@@ -380,8 +423,10 @@ Quantity function_absdev(Function* f, const Function::ArgumentList& args)
     Quantity mean = function_average(f, values);
     if (mean.isNan())
         return mean;   // pass the error along
-    Quantity acc = 0;
-    for (int i = 0; i < values.count(); ++i)
+    // Start from the first deviation, not 0, so that values with a unit add
+    // up: absdev(1 m; 2 m; 3 m) is 2/3 m.
+    Quantity acc = DMath::abs(values.at(0) - mean);
+    for (int i = 1; i < values.count(); ++i)
         acc += DMath::abs(values.at(i) - mean);
     return acc / Quantity(values.count());
 }
@@ -474,9 +519,20 @@ static Quantity s_roundScalar(Function* f, const Function::ArgumentList& args, S
         return DMath::nan();
     }
 
+    // A reading in °C or °F is rounded on its own scale: round(5.4 °C) is
+    // 5 °C, while its value in K, 278.55 K, would round to 5.85 °C. The value
+    // in K holds °F through 5/9, which is not exact, so -339.5 °F can come
+    // back as -339.4999...; 60 digits, more than any display, remove that.
+    HNumber shownTemperature;
+    const bool isReading = num.isAffineTemperature()
+        && Units::tryConvertAffineFromBase(num.unitName(), num.numericValue().real, &shownTemperature);
+    if (isReading) {
+        shownTemperature = HMath::roundForDisplay(
+            shownTemperature, HNumber::Format::Scientific() + HNumber::Format::Precision(60));
+    }
     const CNumber unitValue = num.unit();
-    const CNumber scaledValue = num.hasUnit()
-        ? num.numericValue() / unitValue
+    const CNumber scaledValue = isReading ? CNumber(shownTemperature)
+        : num.hasUnit() ? num.numericValue() / unitValue
         : num.numericValue();
     if (!scaledValue.isNearReal()) {
         f->setError(OutOfDomain);
@@ -503,8 +559,11 @@ static Quantity s_roundScalar(Function* f, const Function::ArgumentList& args, S
         break;
     }
 
-    Quantity result(num.hasUnit()
-        ? CNumber(rounded) * unitValue
+    HNumber roundedBase;
+    if (isReading)
+        Units::tryConvertAffineToBase(num.unitName(), rounded, &roundedBase);
+    Quantity result(isReading ? CNumber(roundedBase)
+        : num.hasUnit() ? CNumber(rounded) * unitValue
         : CNumber(rounded));
     result.copyDimension(num);
     if (num.hasUnit()) {
@@ -1076,7 +1135,7 @@ Quantity function_median(Function* f, const Function::ArgumentList& args)
         return sortedArgs.at((values.count() - 1) / 2);
 
     const int centerLeft = values.count() / 2 - 1;
-    return (sortedArgs.at(centerLeft) + sortedArgs.at(centerLeft + 1)) / Quantity(2);
+    return s_onFirstReadingScale(s_mean({sortedArgs.at(centerLeft), sortedArgs.at(centerLeft + 1)}), values);
 }
 
 Quantity function_min(Function* f, const Function::ArgumentList& args)
@@ -1453,10 +1512,12 @@ Quantity function_geomean(Function* f, const Function::ArgumentList& args)
     if (values.count() == 1)
         return result;
 
+    // Readings in °C or °F take part in the product in K, and the mean is
+    // shown on the scale of the first one: geomean(5 °C; 3 °C) is in °C.
     if (values.count() == 2)
-        return DMath::sqrt(result);
+        return s_onFirstReadingScale(DMath::sqrt(result), values);
 
-    return  DMath::raise(result, Quantity(1)/Quantity(values.count()));
+    return s_onFirstReadingScale(DMath::raise(result, Quantity(1)/Quantity(values.count())), values);
 }
 
 Quantity function_dec(Function* f, const Function::ArgumentList& args)

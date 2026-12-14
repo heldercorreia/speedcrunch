@@ -139,6 +139,14 @@ public:
     void stripUnits();
     bool hasDimension() const;
     bool isDimensionless() const;
+    // True for a reading in °C or °F, which is an absolute temperature on a
+    // scale that does not start at absolute zero. A value in K can be an
+    // absolute temperature or a difference, so it is never one.
+    bool isAffineTemperature() const;
+    // True for the NaN of an ambiguous sum or scaling of °C or °F readings. It
+    // has no dimension, so later steps pass it on instead of reporting a
+    // dimension mismatch.
+    bool hasAmbiguousTemperatureError() const;
     QMap<QString, Rational> getDimension() const;
     QMap<UnitQuantity, Rational> getDimensionByQuantity() const;
     void modifyDimension(const QString& key, const Rational& exponent);

@@ -243,6 +243,56 @@ a value in ``K``::
     10 [°C] / (50 [°C] - 10 [°C])
     = 7.07875
 
+The ``°C`` and ``°F`` scales do not start at absolute zero, so the sum of two such
+values has no single meaning: ``5 [°C] + 3 [°C]`` could be 8 °C or 554.3 K. For the
+same reason, a value in ``°C`` or ``°F`` cannot be multiplied or divided by a number
+or a percentage. SpeedCrunch shows an error in these cases. To scale an absolute
+temperature, convert it to ``K`` first. The functions ``mean``, ``average`` and
+``median`` still work with these values, and give an absolute temperature::
+
+    mean(5 [°C]; 3 [°C])
+    = 4 [°C]
+
+    mean(5 [°C]; 37.4 [°F])
+    = 4 [°C]
+
+    2 * (5 [°C] -> [K])
+    = 556.3 [K]
+
+A minus sign in front of a value in ``°C`` or ``°F`` is part of how the value is
+written, so ``-(5 [°C])`` is -5 °C. Multiplying by -1 is still scaling, so
+``-1 * 5 [°C]`` is an error.
+
+A value in ``K`` does not remember where it came from. Added to or subtracted from a
+value in ``°C`` or ``°F``, it counts as a temperature difference, also when it came
+from converting an absolute temperature. In ``mean``, ``average``, ``median`` and
+``geomean``, it counts as an absolute temperature. These functions show their result
+on the scale of the first argument in ``°C`` or ``°F``. Functions that pick one of
+the values, such as ``min``, ``max`` and ``median`` with an odd count, keep the unit
+of that value::
+
+    3 [°C] + (3 [°C] -> [K])
+    = 279.15 [°C]
+
+    median(5 [°C]; 37.4 [°F])
+    = 4 [°C]
+
+    average(5 [°C]; 10 [K])
+    = -129.075 [°C]
+
+In a product or a quotient with a unit, a value in ``°C`` or ``°F`` counts as its
+absolute temperature in ``K``. Functions that round, such as ``round``, ``floor``,
+``ceil``, ``trunc`` and ``roundeven``, work on the shown scale::
+
+    5 [°C] * 3 [°C]
+    = 76811.1225 [K²]
+
+    5 [°C] * 2 [J/K]
+    = 556.3 [J]
+
+    round(5.4 [°C])
+    = 5 [°C]
+
 Defining a custom unit uses bracketed unit assignment::
 
     [earth_radius] = 6730[km]

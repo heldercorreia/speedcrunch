@@ -110,6 +110,16 @@ typedef enum
  dimensoinless arguments, or if an invalid unit is specified */
   InvalidDimension,
 
+/* occurs if two temperatures in degrees Celsius or Fahrenheit are added.
+  These scales do not start at absolute zero, so the sum has no single
+  meaning */
+  AmbiguousTemperatureSum,
+
+/* occurs if a temperature in degrees Celsius or Fahrenheit is multiplied or
+  divided by a number other than 1: twice 5 degrees Celsius could be 10
+  degrees Celsius or twice 278.15 kelvin */
+  AmbiguousTemperatureScale,
+
 /* cannot overwrite an existing key in a table */
 //  KeyExists,
 

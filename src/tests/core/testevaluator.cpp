@@ -3420,7 +3420,7 @@ void test_units_typed_units()
     check(__LINE__, "50 % * 2 km", "[km] -> [km]");
     check(__LINE__, "30 ° * 2", "unsupported");
     check(__LINE__, "30 ° * 2 km", "unsupported");
-    check(__LINE__, "20 °C * 2", "unsupported");
+    check(__LINE__, "20 °C + 5 K", "unsupported");
     // The definition shows its own typed value; uses of the unit do not.
     check(__LINE__, "[typedfoo] = 3 m", "[m] -> [m]");
     check(__LINE__, "2 typedfoo", "unsupported");
@@ -5679,13 +5679,14 @@ void test_units_temperature_affine_conversions()
             + QString(MathDsl::AddWrap)
             + QString::fromUtf8("[°C]"));
 
-    // Scalar arithmetic on affine displays should use the shown temperature
-    // scale instead of raw base-Kelvin storage.
+    // A stored reading keeps its scale, but a number cannot scale it, and two
+    // readings cannot be added: 2 * 2 °C could be 4 °C or 2 * 275.15 K.
     CHECK_EVAL(QString::fromUtf8("2 [°C] -> [°C]"), "2 °C");
     CHECK_EVAL(QString::fromUtf8("ans"), "2 °C");
-    CHECK_EVAL(QString::fromUtf8("2*ans"), "4 °C");
-    CHECK_EVAL(QString::fromUtf8("ans/2"), "2 °C");
-    CHECK_EVAL(QString::fromUtf8("71.2 [°F] + 3 [°F]"), "74.2 °F");
+    CHECK_EVAL_FAIL(QString::fromUtf8("2*ans"));
+    CHECK_EVAL_FAIL(QString::fromUtf8("ans/2"));
+    CHECK_EVAL_FAIL(QString::fromUtf8("71.2 [°F] + 3 [°F]"));
+    CHECK_EVAL(QString::fromUtf8("71.2 [°F] + 3 [K]"), "76.6 °F");
     // Two readings differ by a temperature difference: 68.2 Fahrenheit
     // degrees are 341/9 K, not the reading 68.2 °F.
     CHECK_EVAL(QString::fromUtf8("71.2 [°F] - 3 [°F]"), "37.88888888888888888889 kelvin");
@@ -5720,14 +5721,17 @@ void test_units_temperature_affine_negative_values()
     CHECK_EVAL(QString::fromUtf8("5 [°C] -> [°C]"), "5 °C");
     CHECK_EVAL(QString::fromUtf8("-ans"), "-5 °C");
     // 5 °C less -3 °C is a difference of 8 K. The interpreted expression keeps
-    // both signs, as 5 °C + 3 °C is the reading 8 °C.
+    // both signs, as 5 °C + 3 °C is an error.
     CHECK_EVAL(QString::fromUtf8("5[°C] - -3[°C]"), "8 kelvin");
     CHECK_INTERPRETED(QString::fromUtf8("5[°C] - -3[°C]"), u8"5[°C]--3[°C]");
     CHECK_INTERPRETED(QString::fromUtf8("5 °C - -3 °C"), u8"5\u00A0°C--3\u00A0°C");
     CHECK_INTERPRETED("2 - -3", "2+3");
     CHECK_INTERPRETED("2 [K] - -3 [K]", "2[K]+3[K]");
-    CHECK_EVAL(QString::fromUtf8("5[°C] + 3[°C]"), "8 °C");
-    CHECK_EVAL(QString::fromUtf8("-5[°F] + 3[°F]"), "-2 °F");
+    CHECK_EVAL_FAIL(QString::fromUtf8("5[°C] + 3[°C]"));
+    CHECK_EVAL_FAIL(QString::fromUtf8("-5[°F] + 3[°F]"));
+    CHECK_EVAL(QString::fromUtf8("-5[°F] + 3[K]"), "0.4 °F");
+    CHECK_EVAL(QString::fromUtf8("5[°C] + -3[K]"), "2 °C");
+    CHECK_EVAL(QString::fromUtf8("-5[°C] - 3[K]"), "-8 °C");
 
     // Kelvin is not affine and keeps plain negation.
     CHECK_EVAL(QString::fromUtf8("-1[K] -> [°C]"), "-274.15 °C");
@@ -5735,7 +5739,8 @@ void test_units_temperature_affine_negative_values()
 
 // A °C or °F reading is an absolute temperature. Two readings differ by a
 // temperature difference in K, whatever their scales. A reading moved by K
-// stays a reading.
+// stays a reading. Sums and scaling of readings are in
+// test_units_temperature_ambiguous_operations.
 void test_units_temperature_differences()
 {
     const auto u = [](const char* text) { return QString::fromUtf8(text); };
@@ -5770,20 +5775,21 @@ void test_units_temperature_differences()
     CHECK_EVAL(u("stdevs(10 °C; 20 °C; 30 °C)"), "10 kelvin");
     CHECK_EVAL(u("stdevs(10 °C; 20 °C; 30 °C) - stdevs(10 K; 20 K; 30 K)"), "0 kelvin");
 
-    // Absolute plus or minus K, or plus a reading on the same scale, is
-    // still a reading.
+    // Absolute plus or minus K is still a reading on the same scale, with K
+    // on either side.
     CHECK_EVAL(u("50 °C - 10 K"), "40 °C");
     CHECK_EVAL(u("20 °C + 5 K"), "25 °C");
+    CHECK_EVAL(u("5 K + 20 °C"), "25 °C");
+    CHECK_EVAL_FORMAT(u("5 K + 20 °C"), u8"25[°C]");
     CHECK_EVAL(u("50 °C - (50 °C - 10 °C)"), "10 °C");
     CHECK_EVAL(u("10 °C + (50 °C - 10 °C)"), "50 °C");
+    CHECK_EVAL(u("(50 °C - 10 °C) + 10 °C"), "50 °C");
     CHECK_EVAL(u("(50 °C - 10 °C) + 10 °C -> [°C]"), "50 °C");
     CHECK_EVAL(u("122 °F - (50 °C - 10 °C)"), "50 °F");
-    CHECK_EVAL(u("20 °C + 5 °C"), "25 °C");
+    CHECK_EVAL(u("(50 °C - 10 °C) + 50 °F"), "122 °F");
+    CHECK_EVAL(u("5 °C - 3 °C + 3 °C"), "5 °C");
 
-    // A percentage of a reading is an amount on its scale.
-    CHECK_EVAL(u("50 °C - 10%"), "45 °C");
-    CHECK_EVAL(u("50 °C + 10%"), "55 °C");
-    CHECK_EVAL(u("50 °F - 10%"), "45 °F");
+    // A percentage of K or of a plain number is still a share of it.
     CHECK_EVAL("200 - 10%", "180");
     CHECK_EVAL(u("50 K - 10%"), "45 kelvin");
 
@@ -5792,6 +5798,248 @@ void test_units_temperature_differences()
     CHECK_EVAL(u("10 °C / 40 K"), "7.07875");
     CHECK_EVAL(u("10 °C / 10 °C"), "1");
     CHECK_EVAL(u("50 °F / 10 °C"), "1");
+}
+
+// °C and °F do not start at absolute zero, so the sum of two readings and a
+// reading times a number have no single meaning: 5 °C + 3 °C could be 8 °C
+// or 554.3 K, and 2 * 5 °C could be 10 °C or 556.3 K. Both are errors. The
+// mean of readings is a reading, taken from their differences.
+void test_units_temperature_ambiguous_operations()
+{
+    const auto u = [](const char* text) { return QString::fromUtf8(text); };
+    const auto checkError = [](int line, const QString& expression, const QString& expected) {
+        eval->setExpression(expression);
+        eval->evalUpdateAns();
+        ++eval_total_tests;
+        if (!eval->error().contains(expected)) {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << line << "]\t" << qPrintable(expression) << "\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(eval->error()) << endl
+                 << "\tExpected : " << qPrintable(expected) << endl;
+        }
+    };
+    const QString sumError = u("ambiguous temperature sum - °C and °F do not start at absolute zero, so two "
+                               "temperatures in them cannot be added; to change a temperature, add a difference "
+                               "in K, as in 20 °C + 5 K");
+    const QString scaleError = u("ambiguous temperature scaling - °C and °F do not start at absolute zero, so a "
+                                 "temperature in them cannot be multiplied or divided by a number or a "
+                                 "percentage; convert it to K first, or add a difference in K");
+
+    // The full messages.
+    eval->setExpression(u("5 °C + 3 °C"));
+    eval->evalUpdateAns();
+    ++eval_total_tests;
+    if (eval->error() != sumError) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << __LINE__ << "]\tsum message\t[NEW]" << endl
+             << "\tResult   : " << qPrintable(eval->error()) << endl;
+    }
+    eval->setExpression(u("2 * 5 °C"));
+    eval->evalUpdateAns();
+    ++eval_total_tests;
+    if (eval->error() != scaleError) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << __LINE__ << "]\tscaling message\t[NEW]" << endl
+             << "\tResult   : " << qPrintable(eval->error()) << endl;
+    }
+
+    // Two readings cannot be added, on one scale or across scales.
+    for (const char* expression : {"5 °C + 3 °C", "41 °F + 37.4 °F", "5 °C + 37.4 °F", "37.4 °F + 5 °C",
+                                   "-5 °C + -3 °C", "0 °C + 0 °C", "5 [degC] + 3 [degC]", "5 ºC + 3 ˚C",
+                                   "(5 °C -> °F) + 3 °C", "5 °C + 3 °C - 3 °C", "(5 °C + 3 °C) / 2"})
+        checkError(__LINE__, u(expression), sumError);
+    // Later steps keep the error instead of a dimension mismatch.
+    for (const char* expression : {"5 °C + 3 °C + 3 K", "3 K + (5 °C + 3 °C)", "3 K - (5 °C + 3 °C)",
+                                   "(5 °C + 3 °C) -> K", "(5 °C + 3 °C) * 2 [J/K]",
+                                   "mean(5 °C; 3 °C + 3 °C)", "median(1 °C; 2 °C; 3 °C + 3 °C)",
+                                   "sqrt(5 °C + 3 °C)"})
+        checkError(__LINE__, u(expression), sumError);
+    for (const char* expression : {"2 * 5 °C + 1 K", "1 K - 2 * 5 °C", "(2 * 5 °C) -> K",
+                                   "50 °C - 10% - 1 K", "(50 °C + 10%) -> °F", "mean(2 * 5 °C; 3 °C)",
+                                   "abs(2 * 5 °C)"})
+        checkError(__LINE__, u(expression), scaleError);
+    CHECK_EVAL(u("tempreading = 5 °C"), "5 °C");
+    checkError(__LINE__, u("tempreading + tempreading"), sumError);
+
+    // A reading cannot be multiplied or divided by a number, or a percentage.
+    for (const char* expression : {"2 * 5 °C", "5 °C * 2", "5 °C / 2", "0 * 5 °C", "-1 * 5 °C",
+                                   "0.5 * 41 °F", "5 °C * (2 m / 1 m)", "50 °C - 10%", "50 °C + 10%",
+                                   "50 °F - 10%", "5 °C * 50%", "2 tempreading", "tempreading / 4"})
+        checkError(__LINE__, u(expression), scaleError);
+
+    // A factor of 1, a sign, a factor with a unit and K are not ambiguous.
+    CHECK_EVAL(u("1 * 5 °C"), "5 °C");
+    CHECK_EVAL(u("5 °C / 1"), "5 °C");
+    CHECK_EVAL(u("5 °C * 100%"), "5 °C");
+    CHECK_EVAL(u("-(5 °C)"), "-5 °C");
+    CHECK_EVAL(u("-tempreading"), "-5 °C");
+    CHECK_EVAL(u("5 °C * 2 [J/K]"), "556.3 joule");
+    CHECK_EVAL(u("41 °F * 2 [J/K]"), "556.3 joule");
+    CHECK_EVAL(u("2 * (5 °C -> K)"), "556.3 K");
+    CHECK_EVAL(u("2 * 5 K"), "10 kelvin");
+    CHECK_EVAL(u("5 K + 3 K"), "8 kelvin");
+    eval->unsetVariable(QStringLiteral("tempreading"));
+
+    // The mean of readings is a reading on the scale of the first one, and
+    // a value in K counts as an absolute temperature.
+    CHECK_EVAL(u("mean(5 °C; 3 °C)"), "4 °C");
+    CHECK_EVAL(u("average(5 °C; 3 °C)"), "4 °C");
+    CHECK_EVAL(u("average(5 °C; 37.4 °F)"), "4 °C");
+    CHECK_EVAL(u("average(41 °F; 3 °C)"), "39.2 °F");
+    CHECK_EVAL(u("average(278.15 K; 3 °C)"), "4 °C");
+    CHECK_EVAL(u("average(5 °C; 10 K)"), "-129.075 °C");
+    CHECK_EVAL(u("average(10 °C; 20 °C; 30 °C; 40 °C)"), "25 °C");
+    CHECK_EVAL(u("average(-10 °C; 10 °C)"), "0 °C");
+    CHECK_EVAL(u("mean(-40 °C; -40 °F)"), "-40 °C");
+    CHECK_EVAL(u("mean(-273.15 °C; -459.67 °F)"), "-273.15 °C");
+    CHECK_EVAL_FORMAT(u("mean(5 °C; 3 °C)"), u8"4[°C]");
+    CHECK_EVAL(u("median(5 °C; 3 °C)"), "4 °C");
+    CHECK_EVAL(u("median(5 °C; 37.4 °F)"), "4 °C");
+    CHECK_EVAL(u("median(1 °C; 2 °C; 3 °C; 10 °C)"), "2.5 °C");
+    CHECK_EVAL(u("median(5 °C; 3 °C; 4 °C)"), "4 °C");
+    CHECK_EVAL(u("vars(10 °F; 20 °F; 30 °F)"), "30.86419753086419753086 kelvin²");
+    CHECK_EVAL(u("stdevp(10 °C; 20 °C; 30 °C)"), "8.16496580927726032732 kelvin");
+    CHECK_EVAL(u("mad(10 °C; 20 °C; 30 °C)"), "10 kelvin");
+    CHECK_EVAL(u("geomean(5 °C; 3 °C)"), "3.99819591691373663694 °C");
+    CHECK_EVAL_FAIL(u("average(5 °C; 5 m)"));
+    CHECK_EVAL_FAIL(u("median(5 °C; 5 m)"));
+
+    // Other values keep the plain sum.
+    CHECK_EVAL("average(1; 2; 4)", "2.33333333333333333333");
+    CHECK_EVAL("median(1; 2; 3; 4)", "2.5");
+    CHECK_EVAL("average(1 [m]; 50 [cm])", "750 mm");
+    CHECK_EVAL("average(10 [K]; 20 [K])", "15 kelvin");
+}
+
+// °C and °F readings in rounding, products, quotients and statistics. A
+// reading rounds on its own scale, and in a product or quotient with a unit
+// it counts as its absolute temperature in K.
+void test_units_temperature_absolute_values()
+{
+    const auto u = [](const char* text) { return QString::fromUtf8(text); };
+    const auto checkText = [](int line, const QString& expression, const QString& expected) {
+        const QByteArray message = expression.toUtf8();
+        const QByteArray expectedText = expected.toUtf8();
+        checkEval(__FILE__, line, message.constData(), expression, expectedText.constData());
+    };
+
+    // Rounding works on the shown scale, not on the value in K.
+    CHECK_EVAL(u("round(5.4 °C)"), "5 °C");
+    CHECK_EVAL(u("round(5.5 °C)"), "6 °C");
+    CHECK_EVAL(u("round(-5.5 °C)"), "-6 °C");
+    CHECK_EVAL(u("floor(5.4 °C)"), "5 °C");
+    CHECK_EVAL(u("ceil(5.4 °C)"), "6 °C");
+    CHECK_EVAL(u("trunc(-5.7 °C)"), "-5 °C");
+    CHECK_EVAL(u("roundeven(2.5 °C)"), "2 °C");
+    CHECK_EVAL(u("roundeven(3.5 °C)"), "4 °C");
+    CHECK_EVAL(u("round(5.44 °C; 1)"), "5.4 °C");
+    CHECK_EVAL(u("round(-273.15 °C)"), "-273 °C");
+    CHECK_EVAL(u("floor(5.4 [degC])"), "5 °C");
+    CHECK_EVAL(u("trunc(98.66 °F; 1)"), "98.6 °F");
+    CHECK_EVAL(u("round(41.5 °F)"), "42 °F");
+    CHECK_EVAL(u("ceil(-17.5 °C -> °F)"), "1 °F");
+    CHECK_EVAL(u("round(5.4 K)"), "5 kelvin");
+    CHECK_EVAL(u("round(5.4 °C -> K)"), "279 K");
+    // °F is held in K through 5/9, which is not exact. Halves and whole
+    // values on the °F scale still round as typed.
+    CHECK_EVAL(u("round(-339.5 °F)"), "-340 °F");
+    CHECK_EVAL(u("round(-337.25 °F; 1)"), "-337.3 °F");
+    for (int n = -459; n <= 400; ++n) {
+        const QString whole = QString::number(n) + u(" °F");
+        checkText(__LINE__, u("floor(") + whole + u(")"), whole);
+        checkText(__LINE__, u("ceil(") + whole + u(")"), whole);
+        const int away = n < 0 ? n - 1 : n + 1;
+        checkText(__LINE__, u("round(") + QString::number(n) + u(".5 °F)"), QString::number(away) + u(" °F"));
+    }
+
+    // A reading in a product or quotient with a unit is the same as its value
+    // converted to K first.
+    CHECK_EVAL(u("5 °C * 3 °C"), "76811.1225 K²");
+    CHECK_EVAL(u("5 °C * 3 K"), "834.45 kelvin²");
+    CHECK_EVAL(u("5 °C / 1 s"), "278.15 K / second");
+    CHECK_EVAL(u("2 / (5 °C)"), "0.00719036491101923423 kelvin⁻¹");
+    CHECK_EVAL(u("5 °C * 3 °C - (5 °C -> K) * (3 °C -> K)"), "0 K²");
+    CHECK_EVAL(u("(5 °C)^2"), "77367.4225 kelvin²");
+    const struct {
+        int line;
+        const char* withReadings;
+        const char* inKelvin;
+    } products[] = {
+        {__LINE__, "5 °C * 3 °C", "(5 °C -> K) * (3 °C -> K)"},
+        {__LINE__, "5 °C * 3 °F", "(5 °C -> K) * (3 °F -> K)"},
+        {__LINE__, "5 °C * 3 °C / 1 °C", "(5 °C -> K) * (3 °C -> K) / (1 °C -> K)"},
+        {__LINE__, "5 °C / 1 s", "(5 °C -> K) / 1 s"},
+        {__LINE__, "41 °F / 1 s", "(41 °F -> K) / 1 s"},
+        {__LINE__, "1 [J] / (5 °C)", "1 [J] / (5 °C -> K)"},
+        {__LINE__, "2 / (5 °C)", "2 / (5 °C -> K)"},
+        {__LINE__, "5 °C * 2 [J/K]", "(5 °C -> K) * 2 [J/K]"},
+    };
+    for (const auto& product : products) {
+        eval->setExpression(u(product.withReadings));
+        const Quantity withReadings = eval->evalUpdateAns();
+        const QString withReadingsError = eval->error();
+        eval->setExpression(u(product.inKelvin));
+        const Quantity inKelvin = eval->evalUpdateAns();
+        ++eval_total_tests;
+        if (!withReadingsError.isEmpty() || !eval->error().isEmpty()
+            || !(withReadings.numericValue() == inKelvin.numericValue())
+            || withReadings.getDimension() != inKelvin.getDimension()
+            || withReadings.unitName() != inKelvin.unitName())
+        {
+            ++eval_failed_tests;
+            ++eval_new_failed_tests;
+            cerr << __FILE__ << "[" << product.line << "]\t" << product.withReadings << "\t[NEW]" << endl
+                 << "\tResult   : " << qPrintable(withReadingsError.isEmpty()
+                        ? DMath::format(withReadings, Format::Fixed()) : withReadingsError) << endl
+                 << "\tExpected : " << qPrintable(DMath::format(inKelvin, Format::Fixed())) << endl;
+        }
+    }
+
+    // A ratio of temperatures uses absolute values and has no unit.
+    CHECK_EVAL(u("5 °C / 3 °C"), "1.00724244070251674814");
+    CHECK_EVAL(u("5 °C / 41 °F"), "1");
+
+    // absdev adds deviations with a unit.
+    CHECK_EVAL("absdev(1 [m]; 2 [m]; 3 [m])", "666.66666666666666666667 mm");
+    CHECK_EVAL(u("absdev(10 °C; 20 °C; 30 °C)"), "6.66666666666666666667 kelvin");
+    CHECK_EVAL(u("absdev(10 °F; 20 °F; 30 °F)"), "3.7037037037037037037 kelvin");
+    CHECK_EVAL("absdev(10 [K]; 20 [K]; 30 [K])", "6.66666666666666666667 kelvin");
+    CHECK_EVAL("absdev(1; 2; 3)", "0.66666666666666666667");
+    CHECK_EVAL("absdev(1; 2; 4)", "1.11111111111111111111");
+    CHECK_EVAL_FAIL("absdev(1 [m]; 2 [s])");
+
+    // A computed temperature is on the scale of the first argument in °C or
+    // °F. A value that a function picks keeps its own unit.
+    CHECK_EVAL(u("median(37.4 °F; 5 °C)"), "39.2 °F");
+    CHECK_EVAL(u("average(37.4 °F; 5 °C)"), "39.2 °F");
+    CHECK_EVAL(u("median(41 °F; 3 °C; 10 °C; 20 °C)"), "45.5 °F");
+    CHECK_EVAL(u("median(278.15 K; 3 °C)"), "4 °C");
+    CHECK_EVAL(u("geomean(41 °F; 3 °C)"), "39.1967526504447259465 °F");
+    CHECK_EVAL(u("geomean(5 °C; 3 °C; 4 °C)"), "3.9987972766376520758 °C");
+    CHECK_EVAL("geomean(300 [K]; 400 [K])", "346.41016151377545870549 kelvin");
+    CHECK_EVAL("geomean(1 [m]; 4 [m])", "2 metre");
+    CHECK_EVAL(u("median(41 °F; 3 °C; 10 °C)"), "41 °F");
+    CHECK_EVAL(u("min(5 °C; 37.4 °F)"), "37.4 °F");
+    CHECK_EVAL(u("max(5 °C; 37.4 °F)"), "5 °C");
+
+    // A value in K does not remember where it came from: added to a reading,
+    // it is a difference, also after a conversion.
+    CHECK_EVAL(u("3 °C + (3 °C -> K)"), "279.15 °C");
+    CHECK_EVAL(u("(3 °C -> K) + 3 °C"), "279.15 °C");
+
+    // Differences across scales and of negative readings.
+    CHECK_EVAL(u("5 °C - 41 °F"), "0 kelvin");
+    CHECK_EVAL(u("41 °F - 5 °C"), "0 kelvin");
+    CHECK_EVAL(u("5 °F - -3 °F"), "4.44444444444444444444 kelvin");
+    CHECK_EVAL(u("-5 °C - 3 °C"), "-8 kelvin");
+    CHECK_EVAL(u("-5 °C - -3 °C"), "-2 kelvin");
+    CHECK_EVAL(u("-5 °F - 3 °F"), "-4.44444444444444444444 kelvin");
+    CHECK_EVAL(u("-5 °F - -3 °F"), "-1.11111111111111111111 kelvin");
+    CHECK_INTERPRETED(u("5 °F - -3 °F"), u8"5\u00A0°F--3\u00A0°F");
+    CHECK_EVAL(u("(50 °C - 10 °C) * 2"), "80 kelvin");
 }
 
 void test_units_grouping_and_inverse_presentation()
@@ -6191,6 +6439,8 @@ void test_units()
     test_units_temperature_affine_conversions();
     test_units_temperature_affine_negative_values();
     test_units_temperature_differences();
+    test_units_temperature_ambiguous_operations();
+    test_units_temperature_absolute_values();
     test_units_grouping_and_inverse_presentation();
     test_units_preferred_derived_forms_regressions();
     test_units_cgs();
@@ -8305,8 +8555,19 @@ void test_rule3()
     CHECK_EVAL_FORMAT("rule3(8; 6[h]; 4)", "3[h]");
     CHECK_EVAL_FORMAT("rule3(1[m]; 2[s]; 0[cm])", "0[s]");
     CHECK_EVAL_FORMAT("rule3(2[m]; 5[m]; 300[cm]) -> [cm]", "750[cm]");
-    CHECK_EVAL_FORMAT(QStringLiteral("rule3(2; 10[°C]; 6)"), u8"30[°C]");
-    CHECK_EVAL_FORMAT(QStringLiteral("rule3(2; 10[°C]; 0)"), u8"0[°C]");
+    // A reading in °C or °F is only kept with a ratio of 1. Temperatures in a
+    // and c give a ratio of kelvins.
+    CHECK_EVAL_FORMAT(QStringLiteral("rule3(2; 10[°C]; 2)"), u8"10[°C]");
+    CHECK_EVAL_FORMAT(QStringLiteral("rule3(10[°C]; 5[J]; 283.15[K])"), "5[J]");
+    CHECK_EVAL_FORMAT(QStringLiteral("rule3(10[°C]; 5[J]; 50[°F])"), "5[J]");
+    CHECK_EVAL_FORMAT(QStringLiteral("rule3(10[°C]; 5[J]; 20[°C])"), "5.17658484901995408794[J]");
+    CHECK_EVAL_FORMAT(QStringLiteral("rule3(2; 10[K]; 6)"), "30[K]");
+    for (const char* expression : {"rule3(2; 10[°C]; 6)", "rule3(2; 10[°C]; 0)", "rule3(2; 50[°F]; 1)",
+                                   "rule3(1; 10[°C]; inf)", "rule3(inf; 10[°C]; 1)"}) {
+        evaluate(QString::fromUtf8(expression));
+        check(eval->error().contains(QStringLiteral("ambiguous temperature scaling")),
+              QString::fromUtf8(expression) + QStringLiteral(" is an ambiguous scaling"));
+    }
     CHECK_EVAL_FORMAT("1[kcal] -> [cal]", "1000[cal]");
 
     const Quantity fraction = evaluate(QStringLiteral("rule3(3; 7; 5)"));
@@ -11183,6 +11444,9 @@ void test_user_function_temperature_arguments()
         "coolfrom50c(Cold) = Cold / (50 °C - Cold)",
         "coolfrom50cbracket(Cold) = Cold / (50[°C] - Cold)",
         "sameangle(a) = a",
+        "tempsum(a;b) = a + b",
+        "twicetemp(t) = 2 * t",
+        "meantemp(a;b) = mean(a;b)",
     };
     for (const char* function : functions)
         CHECK_EVAL_SUCCESS(u(function));
@@ -11281,6 +11545,19 @@ void test_user_function_temperature_arguments()
         {__LINE__, "sametemp(10 °C → K)", "10 °C → K", "283.15 K", "= 283.15 K"},
         {__LINE__, "sametemp(283.15 K → °F)", "283.15 K → °F", "50 °F", "= 50 °F"},
         {__LINE__, "tofahrenheit(10 °C)", "10 °C → °F", "50 °F", "= 50 °F"},
+        // A change in K, and the mean of readings.
+        {__LINE__, "tempsum(5 °C;3 K)", "5 °C + 3 K", "8 °C", "= 8 °C"},
+        {__LINE__, "tempsum(3 K;5 °C)", "3 K + 5 °C", "8 °C", "= 8 °C"},
+        {__LINE__, "twicetemp(5 °C → K)", "2 * (5 °C → K)", "556.3 K", "= 556.3 K"},
+        {__LINE__, "meantemp(5 °C;37.4 °F)", "mean(5 °C; 37.4 °F)", "4 °C", "= 4 °C"},
+        {__LINE__, "carnotcopcool(meantemp(60 °C;40 °C);10 °C)", "10 °C / (mean(60 °C; 40 °C) - 10 °C)",
+         "7.07875", "= 7.07875"},
+        // Ratios, products and rounding of readings.
+        {__LINE__, "sametemp(5 °C) / sametemp(41 °F)", "5 °C / 41 °F", "1", "= 1"},
+        {__LINE__, "sametemp(5 °C) / sametemp(3 °C)", "5 °C / 3 °C", "1.00724244070251674814",
+         "≈ 1.00724244070251674814"},
+        {__LINE__, "sametemp(5 °C) * sametemp(3 °C)", "5 °C * 3 °C", "76811.1225 K²", "= 76811.1225 K²"},
+        {__LINE__, "sametemp(round(5.4 °C))", "round(5.4 °C)", "5 °C", "= 5 °C"},
         // Angles and temperatures in one expression.
         {__LINE__, "sin(sameangle(30°)) * carnotcopcool(50 °C;10 °C)",
          "sin(30°) * (10 °C / (50 °C - 10 °C))", "3.539375", "= 3.539375"},
@@ -11330,6 +11607,27 @@ void test_user_function_temperature_arguments()
             ++eval_total_tests;
             if (!expectsUnit && (called.value.hasUnit() || !called.value.isDimensionless()))
                 fail(c.line, call + mode + QStringLiteral(" has no unit"), called.value.unitName(), QString());
+        }
+
+        // A sum or scaling of readings fails in a user function too.
+        const struct {
+            int line;
+            const char* call;
+            const char* error;
+        } errors[] = {
+            {__LINE__, "tempsum(5 °C;3 °C)", "ambiguous temperature sum"},
+            {__LINE__, "tempsum(5 °C;37.4 °F)", "ambiguous temperature sum"},
+            {__LINE__, "twicetemp(5 °C)", "ambiguous temperature scaling"},
+            {__LINE__, "twicetemp(sametemp(41 °F))", "ambiguous temperature scaling"},
+            {__LINE__, "tempsum(5 °C;3 °C) + 1 K", "ambiguous temperature sum"},
+            {__LINE__, "carnotcopcool(tempsum(50 °C;10 °C);10 °C)", "ambiguous temperature sum"},
+            {__LINE__, "meantemp(twicetemp(5 °C);3 °C)", "ambiguous temperature scaling"},
+        };
+        for (const auto& e : errors) {
+            const Result called = evaluate(u(e.call));
+            ++eval_total_tests;
+            if (!called.error.contains(u(e.error)))
+                fail(e.line, u(e.call) + mode, called.error.isEmpty() ? called.text : called.error, u(e.error));
         }
     }
 

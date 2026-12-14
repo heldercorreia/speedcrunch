@@ -531,32 +531,16 @@ bool tryAffineValueFromBase(const Quantity& affineQuantity,
     return true;
 }
 
-bool tryAffineBaseFromValue(const HNumber& affineValue,
-                            const AffineTemperatureScale scale,
-                            HNumber* baseValueOut)
+// A reading in °C or °F in a product or quotient with a unit is an absolute
+// temperature, so it takes part as the same value in K: 5 °C * 3 °C is
+// 76811.1225 K², not °C², as (5 °C -> K) * (3 °C -> K) is.
+Quantity withKelvinForReading(const Quantity& q)
 {
-    if (!baseValueOut || scale == AffineTemperatureScale::None)
-        return false;
-
-    static const HNumber kelvinOffset("273.15");
-    static const HNumber five(5);
-    static const HNumber nine(9);
-    static const HNumber thirtyTwo(32);
-
-    if (scale == AffineTemperatureScale::Celsius) {
-        *baseValueOut = affineValue + kelvinOffset;
-    } else {
-        *baseValueOut = ((affineValue - thirtyTwo) * (five / nine)) + kelvinOffset;
-    }
-    return true;
-}
-
-// True for a reading on the °C or °F scale, which is an absolute temperature.
-// A value in K can be an absolute temperature or a difference.
-bool isAffineTemperature(const Quantity& q)
-{
-    return q.hasUnit()
-        && affineTemperatureScaleFromDisplayUnitName(q.unitName()) != AffineTemperatureScale::None;
+    if (!q.isAffineTemperature())
+        return q;
+    Quantity kelvin(q);
+    kelvin.setDisplayUnit(CNumber(1), ::unitSymbol(UnitId::Kelvin));
+    return kelvin;
 }
 
 bool isExactDimension(const Quantity& q, const QMap<UnitQuantity, Rational>& expected)
@@ -1269,7 +1253,8 @@ Quantity operator-(const Quantity& q)
         return res;
     }
     // Negate °C/°F values in their shown scale, not in base Kelvin, so that
-    // -40[°C] means -40 °C (233.15 K) instead of -313.15 K.
+    // -40[°C] means -40 °C (233.15 K) instead of -313.15 K. The sign is part
+    // of how a reading is written, so it is the one scaling that is allowed.
     CNumber negatedAffineBaseValue;
     if (tryAffineScaleByRealScalar(q, HNumber(-1), &negatedAffineBaseValue)) {
         res.setNumericValue(negatedAffineBaseValue);
@@ -1283,6 +1268,10 @@ Quantity operator-(const Quantity& a, const Quantity& b)
 {
     if (a.isCollection() || b.isCollection())
         return a + (-b);
+    if (a.hasAmbiguousTemperatureError())
+        return a;
+    if (b.hasAmbiguousTemperatureError())
+        return b;
     Quantity res(a);
     res.m_format = Quantity::Format();
     if (!a.sameDimension(b))
@@ -1290,7 +1279,7 @@ Quantity operator-(const Quantity& a, const Quantity& b)
     if (haveConflictingSemanticKinds(a, b))
         return DMath::nan(DimensionMismatch);
     res.setNumericValue(res.m_numericValue - b.m_numericValue);
-    if (isAffineTemperature(a) && isAffineTemperature(b)) {
+    if (a.isAffineTemperature() && b.isAffineTemperature()) {
         // Two absolute temperatures differ by a temperature difference, which
         // has no offset: 50 °C - 10 °C is 40 K, not the reading 40 °C, and
         // 50 °C - 50 °F is also 40 K. It is shown in kelvin.
@@ -1840,6 +1829,20 @@ bool Quantity::isDimensionless() const
     return temp.m_dimension.empty();
 }
 
+bool Quantity::isAffineTemperature() const
+{
+    return hasUnit()
+        && affineTemperatureScaleFromDisplayUnitName(unitName()) != AffineTemperatureScale::None;
+}
+
+bool Quantity::hasAmbiguousTemperatureError() const
+{
+    if (isSymbolic() || isCollection())
+        return false;
+    const Error error = m_numericValue.error();
+    return error == AmbiguousTemperatureSum || error == AmbiguousTemperatureScale;
+}
+
 QMap<QString, Rational> Quantity::getDimension() const
 {
     Quantity temp(*this);
@@ -2190,6 +2193,10 @@ Quantity Quantity::operator+(const Quantity& other) const
         return resultRows.size() == 1 ? Quantity::list(resultRows.at(0)) : Quantity::matrix(resultRows);
     }
 
+    if (hasAmbiguousTemperatureError())
+        return *this;
+    if (other.hasAmbiguousTemperatureError())
+        return other;
     if (!this->sameDimension(other))
         return DMath::nan(DimensionMismatch);
     const InformationUnitFamily info1 = informationUnitFamily(this->unitName());
@@ -2203,23 +2210,16 @@ Quantity Quantity::operator+(const Quantity& other) const
     }
     if (haveConflictingSemanticKinds(*this, other))
         return DMath::nan(DimensionMismatch);
-    Quantity result(*this);
+    // °C and °F do not start at absolute zero, so two readings have no single
+    // sum: 5 °C + 3 °C could be 8 °C, or 278.15 K + 276.15 K = 554.3 K. A
+    // change of temperature is added in K.
+    if (isAffineTemperature() && other.isAffineTemperature())
+        return DMath::nan(AmbiguousTemperatureSum);
+    // A reading plus a difference in K is a reading on the same scale, on
+    // either side: 3 K + 5 °C is 8 °C, as 5 °C + 3 K is.
+    Quantity result(!isAffineTemperature() && other.isAffineTemperature() ? other : *this);
     result.m_format = Quantity::Format();
-    HNumber lhsAffine;
-    HNumber rhsAffine;
-    AffineTemperatureScale lhsScale = AffineTemperatureScale::None;
-    AffineTemperatureScale rhsScale = AffineTemperatureScale::None;
-    const bool lhsIsAffine = tryAffineValueFromBase(*this, &lhsAffine, &lhsScale);
-    const bool rhsIsAffine = tryAffineValueFromBase(other, &rhsAffine, &rhsScale);
-    if (lhsIsAffine && rhsIsAffine && lhsScale == rhsScale) {
-        HNumber baseSum;
-        if (tryAffineBaseFromValue(lhsAffine + rhsAffine, lhsScale, &baseSum))
-            result.setNumericValue(baseSum);
-        else
-            result.setNumericValue(result.m_numericValue + other.m_numericValue);
-    } else {
-        result.setNumericValue(result.m_numericValue + other.m_numericValue);
-    }
+    result.setNumericValue(m_numericValue + other.m_numericValue);
     if (info1 != InformationUnitFamily::None && info1 == info2
         && this->hasUnit() && other.hasUnit())
     {
@@ -2237,7 +2237,11 @@ Quantity Quantity::operator+(const Quantity& other) const
 
 Quantity& Quantity::operator+=(const Quantity& other)
 {
-    if (!this->sameDimension(other))
+    if (hasAmbiguousTemperatureError())
+        return *this;
+    if (other.hasAmbiguousTemperatureError())
+        *this = other;
+    else if (!this->sameDimension(other))
         *this = DMath::nan(DimensionMismatch);
     else {
         const InformationUnitFamily info1 = informationUnitFamily(this->unitName());
@@ -2253,21 +2257,16 @@ Quantity& Quantity::operator+=(const Quantity& other)
             *this = DMath::nan(DimensionMismatch);
             return *this;
         }
-        HNumber lhsAffine;
-        HNumber rhsAffine;
-        AffineTemperatureScale lhsScale = AffineTemperatureScale::None;
-        AffineTemperatureScale rhsScale = AffineTemperatureScale::None;
-        const bool lhsIsAffine = tryAffineValueFromBase(*this, &lhsAffine, &lhsScale);
-        const bool rhsIsAffine = tryAffineValueFromBase(other, &rhsAffine, &rhsScale);
-        if (lhsIsAffine && rhsIsAffine && lhsScale == rhsScale) {
-            HNumber baseSum;
-            if (tryAffineBaseFromValue(lhsAffine + rhsAffine, lhsScale, &baseSum))
-                setNumericValue(baseSum);
-            else
-                setNumericValue(m_numericValue + other.m_numericValue);
-        } else {
-            setNumericValue(m_numericValue + other.m_numericValue);
+        // As in operator+: two readings in °C or °F have no single sum, and
+        // a reading plus a difference in K stays on the reading's scale.
+        if (isAffineTemperature() && other.isAffineTemperature()) {
+            *this = DMath::nan(AmbiguousTemperatureSum);
+            return *this;
         }
+        const CNumber sum = m_numericValue + other.m_numericValue;
+        if (!isAffineTemperature() && other.isAffineTemperature())
+            *this = other;
+        setNumericValue(sum);
         if (info1 != InformationUnitFamily::None && info1 == info2
             && this->hasUnit() && other.hasUnit())
         {
@@ -2703,29 +2702,23 @@ Quantity Quantity::multiplyUnits(const Quantity& other) const
 
     Quantity result(*this);
 
-    if (this->isDimensionless()
-        && this->numericValue().isNearReal()
-        && other.hasUnit()
-        && affineTemperatureScaleFromDisplayUnitName(other.unitName()) != AffineTemperatureScale::None)
-    {
-        CNumber scaledBaseValue;
-        if (tryAffineScaleByRealScalar(other, this->numericValue().real, &scaledBaseValue)) {
-            result = other;
-            result.setNumericValue(scaledBaseValue);
-            return result;
-        }
-    } else if (other.isDimensionless()
-               && other.numericValue().isNearReal()
-               && this->hasUnit()
-               && affineTemperatureScaleFromDisplayUnitName(this->unitName()) != AffineTemperatureScale::None)
-    {
-        CNumber scaledBaseValue;
-        if (tryAffineScaleByRealScalar(*this, other.numericValue().real, &scaledBaseValue)) {
-            result = *this;
-            result.setNumericValue(scaledBaseValue);
-            return result;
-        }
+    // A reading in °C or °F times a plain number has no single meaning:
+    // 2 * 5 °C could be 10 °C, or 2 * 278.15 K = 556.3 K. Only 1 keeps the
+    // reading under both views. A factor with a unit, as in 5 °C * 2 J/K,
+    // takes the absolute temperature in K.
+    const bool scalesLeftReading = other.isDimensionless() && isAffineTemperature();
+    const bool scalesRightReading = !scalesLeftReading && isDimensionless() && other.isAffineTemperature();
+    if (scalesLeftReading || scalesRightReading) {
+        const Quantity& reading = scalesLeftReading ? *this : other;
+        const Quantity& factor = scalesLeftReading ? other : *this;
+        if (factor.numericValue() != CNumber(1))
+            return DMath::nan(AmbiguousTemperatureScale);
+        result = reading;
+        result.setNumericValue(reading.numericValue());
+        return result;
     }
+    if (isAffineTemperature() || other.isAffineTemperature())
+        return withKelvinForReading(*this).multiplyUnits(withKelvinForReading(other));
 
     result.setNumericValue(result.m_numericValue * other.m_numericValue);
     const bool lhsExplicitAngleUnit =
@@ -3067,21 +3060,17 @@ Quantity Quantity::divideUnits(const Quantity& other) const
 
     Quantity result(*this);
 
-    if (other.isDimensionless()
-        && other.numericValue().isNearReal()
-        && this->hasUnit()
-        && affineTemperatureScaleFromDisplayUnitName(this->unitName()) != AffineTemperatureScale::None)
-    {
-        CNumber scaledBaseValue;
-        if (tryAffineScaleByRealScalar(*this,
-                                       HNumber(1) / other.numericValue().real,
-                                       &scaledBaseValue))
-        {
-            result = *this;
-            result.setNumericValue(scaledBaseValue);
-            return result;
-        }
+    // As for a product: a reading in °C or °F divided by a plain number other
+    // than 1 has no single meaning.
+    if (other.isDimensionless() && isAffineTemperature()) {
+        if (other.numericValue() != CNumber(1))
+            return DMath::nan(AmbiguousTemperatureScale);
+        result.setNumericValue(m_numericValue);
+        return result;
     }
+    // As for a product, a reading with any other operand counts in K.
+    if (isAffineTemperature() || other.isAffineTemperature())
+        return withKelvinForReading(*this).divideUnits(withKelvinForReading(other));
 
     result.setNumericValue(result.m_numericValue / other.m_numericValue);
     const auto isPureTimeQuantity = [](const Quantity& quantity) {
@@ -4169,15 +4158,19 @@ Quantity DMath::rule3(const Quantity& a, const Quantity& b, const Quantity& c)
     if (!a.sameDimension(c))
         return nan(DimensionMismatch);
 
-    // Use the shown value when scaling a temperature in Celsius or Fahrenheit.
-    AffineTemperatureScale temperatureScale = AffineTemperatureScale::None;
-    std::optional<HNumber> shownTemperature;
-    if (!b.isInfinite() && Units::isAffineUnitName(b.m_unitName)) {
-        shownTemperature.emplace();
-        if (!tryAffineValueFromBase(b, &*shownTemperature, &temperatureScale))
-            shownTemperature.reset();
+    // A reading in °C or °F scaled by c / a has no single meaning, as for
+    // 2 * 5 °C: rule3(2; 10 °C; 6) could be 30 °C or 3 * 283.15 K. Only a
+    // ratio of 1 keeps the reading. Temperatures in a and c only give the
+    // ratio, which uses kelvins.
+    if (!b.isInfinite() && b.isAffineTemperature()) {
+        const Quantity ratio = c / a;
+        if (ratio.isNan() || ratio.isInfinite() || !ratio.isDimensionless()
+            || ratio.numericValue() != CNumber(1))
+        {
+            return nan(AmbiguousTemperatureScale);
+        }
     }
-    const HNumber& bValue = shownTemperature ? *shownTemperature : b.m_numericValue.real;
+    const HNumber& bValue = b.m_numericValue.real;
 
     const auto withUnits = [&](Quantity result, bool exact = true) {
         if (result.isNan())
@@ -4193,15 +4186,6 @@ Quantity DMath::rule3(const Quantity& a, const Quantity& b, const Quantity& c)
             result.markApproximate();
         return result;
     };
-    const auto scaledResult = [&](const HNumber& value, bool exact = true) {
-        if (shownTemperature && !value.isNan()) {
-            HNumber baseValue;
-            tryAffineBaseFromValue(value, temperatureScale, &baseValue);
-            return withUnits(baseValue, exact);
-        }
-        return withUnits(value, exact);
-    };
-
     if (b.isInfinite() || c.isInfinite()) {
         if (a.isInfinite() || bValue.isZero() || c.isZero())
             return nan(OutOfDomain);
@@ -4214,12 +4198,12 @@ Quantity DMath::rule3(const Quantity& a, const Quantity& b, const Quantity& c)
         return withUnits(negativeNumerator != a.isNegative() ? -Quantity::infinity() : Quantity::infinity());
     }
     if (a.isInfinite() || bValue.isZero() || c.isZero())
-        return scaledResult(0);
+        return withUnits(HNumber(0));
 
     bool exact;
     const HNumber result = HMath::multiplyDivide(bValue, c.m_numericValue.real,
                                                  a.m_numericValue.real, &exact);
-    return scaledResult(result, exact);
+    return withUnits(result, exact);
 }
 
 Quantity DMath::cbrt(const Quantity& n)
