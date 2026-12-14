@@ -203,6 +203,9 @@ void TestLaunchUi::first_launch_shows_only_the_main_window()
     });
     watchdog.start(20);
     window.showWhenReady();
+    // The window shows after the session loads. On Wayland, it has no native
+    // window before that, and waiting for exposure would end at once.
+    QTRY_VERIFY(window.isVisible());
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QCoreApplication::processEvents();
 

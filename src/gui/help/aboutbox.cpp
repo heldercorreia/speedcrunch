@@ -167,6 +167,15 @@ public:
     }
 
 protected:
+    bool event(QEvent* event) override
+    {
+        // The minimum width follows the credits, and a scroll area does not
+        // tell the dialog when they change, as when their fonts get polished.
+        if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::StyleChange)
+            updateGeometry();
+        return QScrollArea::event(event);
+    }
+
     void keyPressEvent(QKeyEvent* event) override
     {
         if (event->key() == Qt::Key_Home)

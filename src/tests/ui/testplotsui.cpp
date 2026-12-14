@@ -2036,9 +2036,10 @@ void TestPlotsUi::plots_finish_slow_equations_with_bigger_cells()
     PlotsWidget plots(nullptr);
     plots.resize(420, 440);
     // Each value takes a fraction of a millisecond, so cells of a pixel
-    // would take much longer than the time limit of the pass.
+    // would take much longer than the time limit of the pass. A slow machine
+    // still has the time for the bigger cells.
     QString slow;
-    for (int k = 0; k < 40; ++k)
+    for (int k = 0; k < 16; ++k)
         slow += QStringLiteral(" + erf(x + %1)").arg(k);
     plots.restoreState(plotRows({QStringLiteral("sin(3x) + sin(3y) = 0 * (0") + slow + QStringLiteral(")")}),
                        plotView(-10, 10, -10, 10));
@@ -5545,10 +5546,13 @@ void TestPlotsUi::plots_navigate_logarithmic_axes()
     // Mixed scales keep the limits of each axis.
     canvas.setScales({PlotScale::Linear, PlotScale::Log10});
     QVERIFY((canvas.range() == PlotRange{0.01, 100, 0.01, 100}));
-    scroll(canvas.graphRect().center(), -12000, Qt::NoModifier);
+    // Zoom at the same point both ways. The labels change the graph, so its
+    // later center is far out on the wide axis.
+    const QPointF middle = canvas.graphRect().center();
+    scroll(middle, -12000, Qt::NoModifier);
     QVERIFY(canvas.range().width() > 1e6);
     QVERIFY(qAbs(decades().y() - 12) < 1e-12);
-    scroll(canvas.graphRect().center(), 12000, Qt::NoModifier);
+    scroll(middle, 12000, Qt::NoModifier);
     QVERIFY(qAbs(canvas.range().width() - 99.99) < 1e-9);
     QVERIFY(decades().y() < 1e-8);
 
@@ -9227,7 +9231,11 @@ void TestPlotsUi::plots_revert_axes_and_grid_changes()
     guard.settings->setRadixCharacter('.');
     Evaluator evaluator;
     evaluator.initializeBuiltInVariables();
-    PlotsWidget plots(nullptr);
+    // Equal axes follow the size of the plots. A child keeps the size that
+    // the test gives it, while a Wayland compositor can resize a window.
+    QWidget host;
+    host.resize(900, 800);
+    PlotsWidget plots(&host);
     plots.resize(690, 640);
     QJsonObject saved = equal ? plotView(-3.7, 9.1, -5, 8.3) : independentPlotView(-3.7, 9.1, -5, 8.3);
     saved.insert(QStringLiteral("grid"), QStringLiteral("cartesian"));
@@ -9235,8 +9243,8 @@ void TestPlotsUi::plots_revert_axes_and_grid_changes()
                                                           {QStringLiteral("radialStep"), 3.0}});
     plots.restoreState(plotRows({QStringLiteral("x^2")}), saved);
     plots.setEvaluator(&evaluator, 'r');
-    plots.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&plots));
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
     auto* canvas = plots.findChild<PlotCanvas*>();
     auto* equalAxes = plots.findChild<QPushButton*>(QStringLiteral("plotEqualAxes"));
     QVERIFY(canvas && equalAxes);

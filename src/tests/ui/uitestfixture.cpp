@@ -169,6 +169,8 @@ int runTestObject(QObject& test, const QStringList& arguments)
         }
         return runSelected(test, arguments, offscreen);
     }
+#ifdef SPEEDCRUNCH_PARALLEL_UI_TESTS
+    // Elsewhere, every group runs on the platform plugin of the session.
     if (mode == QLatin1String("--test-group")) {
         const bool native = arguments.value(2) == QLatin1String("native");
         if (QGuiApplication::platformName() != (native ? QLatin1String("cocoa") : QLatin1String("offscreen"))) {
@@ -176,6 +178,7 @@ int runTestObject(QObject& test, const QStringList& arguments)
             return 1;
         }
     }
+#endif
     return TestGroups::run(test, arguments);
 }
 

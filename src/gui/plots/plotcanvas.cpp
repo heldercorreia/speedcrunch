@@ -25,6 +25,7 @@
 #include <QLineF>
 #include <QPainterPath>
 #include <QPolygonF>
+#include <QWindow>
 #include <QtMath>
 
 #include <algorithm>
@@ -1259,9 +1260,12 @@ void PlotCanvas::paintEvent(QPaintEvent*)
     QPainter painter(this);
     const double dpr = std::abs(painter.deviceTransform().m11());
     // A picture of the widget always has all detail. Only the screen can
-    // wait for it.
+    // wait for it. Before the window shows, Wayland has no buffer behind its
+    // backing store, and asking for its paint device crashes.
     const QPaintEngine* engine = painter.paintEngine();
-    const bool onScreen = engine && backingStore() && engine->paintDevice() == backingStore()->paintDevice();
+    const QWindow* handle = window()->windowHandle();
+    const bool onScreen = engine && handle && handle->isExposed() && backingStore()
+        && engine->paintDevice() == backingStore()->paintDevice();
     // Limit the backing store to 64 MiB, and paint pans directly since every
     // step changes the viewport and would immediately invalidate the image.
     if ((m_tracing || m_intersectionsEnabled) && !m_dragging && !(onScreen && m_heavyCurves) && dpr > 0 && width() * double(height()) * dpr * dpr <= 16 * 1024 * 1024) {

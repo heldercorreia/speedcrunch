@@ -483,6 +483,8 @@ if(BUILD_TESTING)
     target_link_libraries(testkeybindingsui PRIVATE mainwindowuitest)
     include(tests/ui/UiTestGroups.cmake)
     if(SPEEDCRUNCH_PARALLEL_UI_TESTS AND APPLE)
+        # Only here does each group run on a set platform plugin.
+        target_compile_definitions(speedcrunch_ui_fixture PRIVATE SPEEDCRUNCH_PARALLEL_UI_TESTS)
         # Keep a Cocoa job running alongside the longer offscreen jobs.
         set_tests_properties(testplotsui testdocklayoutui PROPERTIES COST 50)
         set_tests_properties(testplotsui-polarRegions testplotsui-curves testplotsui-intersections
