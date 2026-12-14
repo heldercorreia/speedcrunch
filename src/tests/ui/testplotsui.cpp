@@ -12,6 +12,7 @@
 #include "gui/plots/plotcanvas.h"
 #include "gui/plots/plotpolargrid.h"
 #include "gui/plots/plotpolarlabels.h"
+#include "gui/plots/plotsampler.h"
 #include "gui/plots/plotstrips.h"
 #include "gui/plots/plotswidget.h"
 #include "gui/text/scriptedtext.h"
@@ -63,6 +64,17 @@ namespace {
 // Sampling can take much longer on a slow machine, such as a CI runner or
 // with a Debug build. A wait ends as soon as sampling does.
 constexpr int samplingWaitMs = 60000;
+
+// Most other waits also wait for sampling. The default wait of Qt suits an
+// optimized build, and a Debug build samples about four times slower, so it
+// waits that much longer.
+constexpr int defaultWaitMs = 5000 * PlotSampler::timeScale;
+#undef QTRY_VERIFY
+#define QTRY_VERIFY(expr) QTRY_VERIFY_WITH_TIMEOUT(expr, defaultWaitMs)
+#undef QTRY_VERIFY2
+#define QTRY_VERIFY2(expr, messageExpression) QTRY_VERIFY2_WITH_TIMEOUT(expr, messageExpression, defaultWaitMs)
+#undef QTRY_COMPARE
+#define QTRY_COMPARE(expr, expected) QTRY_COMPARE_WITH_TIMEOUT(expr, expected, defaultWaitMs)
 
 // Where a point in original coordinates lies on the graph, on the scales of
 // the canvas.
@@ -9185,7 +9197,7 @@ void TestPlotsUi::plots_show_axes_and_grid_changes_at_once()
         // the view as it is and say nothing until OK.
         type("plotXMax", "25");
         QVERIFY((canvas->range() == PlotRange{1, 25, 1, 9}));
-        QVERIFY(plotHasCurveNear(canvas, 5, 5) || QTest::qWaitFor([&]() { return plotHasCurveNear(canvas, 5, 5); }));
+        QVERIFY(plotHasCurveNear(canvas, 5, 5) || QTest::qWaitFor([&]() { return plotHasCurveNear(canvas, 5, 5); }, defaultWaitMs));
         type("plotXMax", "-");
         QVERIFY((canvas->range() == PlotRange{1, 25, 1, 9}));
         type("plotXMax", "-3");
