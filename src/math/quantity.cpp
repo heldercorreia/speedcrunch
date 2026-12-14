@@ -551,6 +551,14 @@ bool tryAffineBaseFromValue(const HNumber& affineValue,
     return true;
 }
 
+// True for a reading on the °C or °F scale, which is an absolute temperature.
+// A value in K can be an absolute temperature or a difference.
+bool isAffineTemperature(const Quantity& q)
+{
+    return q.hasUnit()
+        && affineTemperatureScaleFromDisplayUnitName(q.unitName()) != AffineTemperatureScale::None;
+}
+
 bool isExactDimension(const Quantity& q, const QMap<UnitQuantity, Rational>& expected)
 {
     return q.getDimensionByQuantity() == expected;
@@ -1281,20 +1289,15 @@ Quantity operator-(const Quantity& a, const Quantity& b)
         return DMath::nan(DimensionMismatch);
     if (haveConflictingSemanticKinds(a, b))
         return DMath::nan(DimensionMismatch);
-    HNumber lhsAffine;
-    HNumber rhsAffine;
-    AffineTemperatureScale lhsScale = AffineTemperatureScale::None;
-    AffineTemperatureScale rhsScale = AffineTemperatureScale::None;
-    const bool lhsIsAffine = tryAffineValueFromBase(a, &lhsAffine, &lhsScale);
-    const bool rhsIsAffine = tryAffineValueFromBase(b, &rhsAffine, &rhsScale);
-    if (lhsIsAffine && rhsIsAffine && lhsScale == rhsScale) {
-        HNumber baseDiff;
-        if (tryAffineBaseFromValue(lhsAffine - rhsAffine, lhsScale, &baseDiff))
-            res.setNumericValue(baseDiff);
-        else
-            res.setNumericValue(res.m_numericValue - b.m_numericValue);
-    } else {
-        res.setNumericValue(res.m_numericValue - b.m_numericValue);
+    res.setNumericValue(res.m_numericValue - b.m_numericValue);
+    if (isAffineTemperature(a) && isAffineTemperature(b)) {
+        // Two absolute temperatures differ by a temperature difference, which
+        // has no offset: 50 °C - 10 °C is 40 K, not the reading 40 °C, and
+        // 50 °C - 50 °F is also 40 K. It is shown in kelvin.
+        res.stripUnits();
+        res.setTypedUnitState(TypedUnitState::Absent);
+        res.cleanDimension();
+        return res;
     }
     res.cleanDimension();
     applyCoarsestUnitForLinearSum(a, b, &res);

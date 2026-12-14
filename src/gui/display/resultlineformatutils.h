@@ -409,7 +409,11 @@ inline bool containsExplicitBracketedAngleUnit(const QString& expression)
 
 inline bool containsExplicitSexagesimalAngleMarkers(const QString& expression)
 {
-    for (const QChar ch : expression) {
+    for (qsizetype i = 0; i < expression.size(); ++i) {
+        // The degree sign of °C or °F belongs to a temperature unit.
+        if (UnicodeChars::startsDegreeUnitName(expression, i))
+            continue;
+        const QChar ch = expression.at(i);
         if (ch == UnicodeChars::DegreeSign
             || ch == UnicodeChars::MasculineOrdinalIndicator
             || ch == UnicodeChars::RingOperator

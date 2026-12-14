@@ -846,12 +846,7 @@ bool isMinus(const QChar& ch)
 
 static bool isDegreeSign(const QChar& ch)
 {
-    // Accept both DEGREE SIGN (U+00B0) and MASCULINE ORDINAL INDICATOR
-    // (U+00BA), plus other degree-like symbols emitted by some layouts/IMEs.
-    return ch == MathDsl::Deg  // ° DEGREE SIGN
-           || ch == UnicodeChars::MasculineOrdinalIndicator // º MASCULINE ORDINAL INDICATOR
-           || ch == UnicodeChars::RingAbove // ˚ RING ABOVE
-           || ch == UnicodeChars::RingOperator; // ∘ RING OPERATOR
+    return UnicodeChars::isDegreeSign(ch);
 }
 
 bool isExponent(const QChar& ch, int base)
@@ -5917,7 +5912,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
             || c == MathDsl::ArcsecOpAl1;
     };
     const auto startsDegreeUnit = [&ex](int position) {
-        return isDegreeSign(ex.at(position)) && ex.at(position + 1).isLetter();
+        return UnicodeChars::startsDegreeUnitName(ex, position);
     };
     const auto isNumberSeparator = [&ex](int position) {
         const QChar ch = ex.at(position);
@@ -7307,6 +7302,8 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
         bool isNumericOnly;
         bool isUnaryNegation;
         int namedInfinitySign = 0;
+        // Has a reading in °C or °F, so "a-(-b)" is not "a+b".
+        bool hasAffineTemperature = false;
     };
 
     QVector<RenderNode> stack;
@@ -7328,7 +7325,9 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             Opcode::Nop,
             operand.isLiteralSymbol,
             operand.isNumericOnly,
-            symbol == QLatin1String("-")
+            symbol == QLatin1String("-"),
+            0,
+            operand.hasAffineTemperature
         };
     };
     auto makeBinaryNode = [&wrapInParentheses, this](const RenderNode& left,
@@ -7349,14 +7348,18 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 opcodeType,
                 left.isLiteralSymbol || right.isLiteralSymbol,
                 left.isNumericOnly && right.isNumericOnly,
-                false
+                false,
+                0,
+                left.hasAffineTemperature || right.hasAffineTemperature
             };
         }
 
         Opcode::Type renderedOpcodeType = opcodeType;
         QString rightText = right.text;
-        if (opcodeType == Opcode::Sub && right.isUnaryNegation) {
+        if (opcodeType == Opcode::Sub && right.isUnaryNegation && !right.hasAffineTemperature) {
             // Prefer "a+b" over "a-(-b)" / "a--b" in interpreted output.
+            // Not for °C or °F: 5 °C - (-3 °C) is a difference of 8 K, but
+            // 5 °C + 3 °C is the reading 8 °C.
             renderedOpcodeType = Opcode::Add;
             if (rightText.startsWith(MathDsl::SubOpAl1))
                 rightText.remove(0, 1);
@@ -7523,7 +7526,9 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
             renderedOpcodeType,
             left.isLiteralSymbol || right.isLiteralSymbol,
             left.isNumericOnly && right.isNumericOnly,
-            false
+            false,
+            0,
+            left.hasAffineTemperature || right.hasAffineTemperature
         };
     };
 
@@ -7573,7 +7578,8 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 true,
                 false,
                 false,
-                unboundInfinity ? 1 : 0
+                unboundInfinity ? 1 : 0,
+                isUnitReference && Units::isAffineUnitName(identifier)
             });
 
             if (isUnitReference || explicitVariable)
@@ -7605,7 +7611,9 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                     Opcode::Nop,
                     operand.isLiteralSymbol,
                     operand.isNumericOnly,
-                    false
+                    false,
+                    0,
+                    operand.hasAffineTemperature
                 });
                 break;
             }
@@ -7686,6 +7694,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 return QString();
 
             QStringList arguments;
+            bool argumentsHaveAffineTemperature = false;
             const bool hasIntegrationBounds = functionName == QLatin1String("integrate")
                 && (argumentCount == 3 || argumentCount == 4);
             const bool hasLimitPoint = functionName == QLatin1String("lim") && argumentCount >= 2;
@@ -7693,6 +7702,7 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 && s_isIndexedFunctionIdentifier(functionName);
             for (int i = 0; i < argumentCount; ++i) {
                 const RenderNode argument = stack.takeLast();
+                argumentsHaveAffineTemperature |= argument.hasAffineTemperature;
                 const bool isBound = (hasIntegrationBounds && i < 2)
                     || (hasIndexBounds && i > 0)
                     || (hasLimitPoint && ((argumentCount < 4 && i == 0)
@@ -7718,7 +7728,9 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                     Opcode::Nop,
                     false,
                     false,
-                    false
+                    false,
+                    0,
+                    argumentsHaveAffineTemperature
                 });
                 break;
             }
@@ -7731,7 +7743,9 @@ QString Evaluator::buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity)
                 Opcode::Nop,
                 true,
                 false,
-                false
+                false,
+                0,
+                argumentsHaveAffineTemperature
             });
             break;
         }
@@ -8444,9 +8458,15 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 rhsIsPercent = false;
                 popStackValue(val1, &rhsIsPercent);
                 popStackValue(val2);
-                if (rhsIsPercent)
+                if (rhsIsPercent) {
+                    // A share of a °C or °F reading is an amount on its scale,
+                    // not a second temperature: 50 °C - 10% is 45 °C, as
+                    // 50 °C + 10% is 55 °C.
                     val1 = checkOperatorResultWithDeferredNoOperand(val2 * val1);
-                val2 = checkOperatorResultWithDeferredNoOperand(val2 - val1);
+                    val2 = checkOperatorResultWithDeferredNoOperand(val2 + (-val1));
+                } else {
+                    val2 = checkOperatorResultWithDeferredNoOperand(val2 - val1);
+                }
                 pushStackValue(val2);
                 break;
 

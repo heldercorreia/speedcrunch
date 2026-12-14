@@ -213,6 +213,27 @@ inline bool isUnitIdentifierChar(QChar ch)
         || ch == RingAbove;
 }
 
+// Returns true if `ch` is a degree sign or a degree-like symbol from some
+// keyboard layouts.
+// Example input/output: 'º' -> true, 'o' -> false.
+inline bool isDegreeSign(QChar ch)
+{
+    return ch == DegreeSign
+        || ch == MasculineOrdinalIndicator
+        || ch == RingAbove
+        || ch == RingOperator;
+}
+
+// Returns true when the degree sign at `position` starts a unit name such as
+// °C or °F. Any other degree sign marks an angle, as in 30° or 12°34′.
+// Example input/output: ("20 °C", 3) -> true, ("30°", 2) -> false.
+inline bool startsDegreeUnitName(QStringView text, qsizetype position)
+{
+    return position >= 0 && position + 1 < text.size()
+        && isDegreeSign(text.at(position))
+        && text.at(position + 1).isLetter();
+}
+
 // Replaces mathematical styled pi symbols with plain 'π'.
 // Example input/output: "𝛑 + π" -> "π + π".
 inline QString normalizePiAliasesToPi(QString text)

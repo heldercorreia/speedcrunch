@@ -226,6 +226,23 @@ Temperature conversions also support the affine scales ``degree_celsius`` (short
     77 [°F] -> [°C]
     = 25 [°C]
 
+A value in ``°C`` or ``°F`` is an absolute temperature. The difference of two such
+values is a temperature difference, which SpeedCrunch shows in ``K``, also when the
+scales are not the same. To move an absolute temperature up or down, add or subtract
+a value in ``K``::
+
+    50 [°C] - 10 [°C]
+    = 40 [K]
+
+    50 [°C] - 50 [°F]
+    = 40 [K]
+
+    20 [°C] + 5 [K]
+    = 25 [°C]
+
+    10 [°C] / (50 [°C] - 10 [°C])
+    = 7.07875
+
 Defining a custom unit uses bracketed unit assignment::
 
     [earth_radius] = 6730[km]

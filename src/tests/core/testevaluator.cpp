@@ -5686,7 +5686,9 @@ void test_units_temperature_affine_conversions()
     CHECK_EVAL(QString::fromUtf8("2*ans"), "4 °C");
     CHECK_EVAL(QString::fromUtf8("ans/2"), "2 °C");
     CHECK_EVAL(QString::fromUtf8("71.2 [°F] + 3 [°F]"), "74.2 °F");
-    CHECK_EVAL(QString::fromUtf8("71.2 [°F] - 3 [°F]"), "68.2 °F");
+    // Two readings differ by a temperature difference: 68.2 Fahrenheit
+    // degrees are 341/9 K, not the reading 68.2 °F.
+    CHECK_EVAL(QString::fromUtf8("71.2 [°F] - 3 [°F]"), "37.88888888888888888889 kelvin");
 
 }
 
@@ -5717,11 +5719,79 @@ void test_units_temperature_affine_negative_values()
     // Negating a stored temperature and mixing it with others.
     CHECK_EVAL(QString::fromUtf8("5 [°C] -> [°C]"), "5 °C");
     CHECK_EVAL(QString::fromUtf8("-ans"), "-5 °C");
-    CHECK_EVAL(QString::fromUtf8("5[°C] - -3[°C]"), "8 °C");
+    // 5 °C less -3 °C is a difference of 8 K. The interpreted expression keeps
+    // both signs, as 5 °C + 3 °C is the reading 8 °C.
+    CHECK_EVAL(QString::fromUtf8("5[°C] - -3[°C]"), "8 kelvin");
+    CHECK_INTERPRETED(QString::fromUtf8("5[°C] - -3[°C]"), u8"5[°C]--3[°C]");
+    CHECK_INTERPRETED(QString::fromUtf8("5 °C - -3 °C"), u8"5\u00A0°C--3\u00A0°C");
+    CHECK_INTERPRETED("2 - -3", "2+3");
+    CHECK_INTERPRETED("2 [K] - -3 [K]", "2[K]+3[K]");
+    CHECK_EVAL(QString::fromUtf8("5[°C] + 3[°C]"), "8 °C");
     CHECK_EVAL(QString::fromUtf8("-5[°F] + 3[°F]"), "-2 °F");
 
     // Kelvin is not affine and keeps plain negation.
     CHECK_EVAL(QString::fromUtf8("-1[K] -> [°C]"), "-274.15 °C");
+}
+
+// A °C or °F reading is an absolute temperature. Two readings differ by a
+// temperature difference in K, whatever their scales. A reading moved by K
+// stays a reading.
+void test_units_temperature_differences()
+{
+    const auto u = [](const char* text) { return QString::fromUtf8(text); };
+
+    // Absolute minus absolute: a difference, also across scales.
+    CHECK_EVAL(u("50 °C - 10 °C"), "40 kelvin");
+    CHECK_EVAL(u("10 °C - 50 °C"), "-40 kelvin");
+    CHECK_EVAL(u("10 °C - 10 °C"), "0 kelvin");
+    CHECK_EVAL(u("50 °F - 32 °F"), "10 kelvin");
+    CHECK_EVAL(u("50 °C - 50 °F"), "40 kelvin");
+    CHECK_EVAL(u("122 °F - 10 °C"), "40 kelvin");
+    CHECK_EVAL(u("50 °F - 10 °C"), "0 kelvin");
+    CHECK_EVAL(u("37.5 °C - -12.25 °F"), "62.08333333333333333333 kelvin");
+    CHECK_EVAL(u("50 [degC] - 10 [degC]"), "40 kelvin");
+    CHECK_EVAL(u("50 ºC - 10 ˚C"), "40 kelvin");
+    CHECK_EVAL(u("323.15 K - 10 °C"), "40 kelvin");
+    CHECK_EVAL_FORMAT(u("50 °C - 10 °C"), u8"40[K]");
+    CHECK_EVAL_FORMAT(u("50 °F - 32 °F"), u8"10[K]");
+
+    // A difference has no offset in any later step.
+    CHECK_EVAL(u("(50 °C - 10 °C) -> [K]"), "40 K");
+    CHECK_EVAL(u("(50 °F - 32 °F) -> [K]"), "10 K");
+    CHECK_EVAL(u("-(10 °C - 50 °C)"), "40 kelvin");
+    CHECK_EVAL(u("2 * (50 °C - 10 °C)"), "80 kelvin");
+    CHECK_EVAL(u("(50 °C - 10 °C) / 2"), "20 kelvin");
+    CHECK_EVAL(u("(50 °C - 10 °C) * 1 [J/K]"), "40 joule");
+    CHECK_EVAL(u("1 [W/K] * (50 °C - 10 °C)"), "40 watt");
+    CHECK_EVAL(u("(50 °C - 10 °C) / 40 K"), "1");
+    CHECK_EVAL(u("(50 °C - 10 °C) / (50 °F - 10 °F)"), "1.8");
+    CHECK_EVAL(u("(50 °C - 10 °C) / (50 °C - 10 °C)"), "1");
+    CHECK_EVAL(u("abs(10 °C - 20 °C)"), "10 kelvin");
+    CHECK_EVAL(u("stdevs(10 °C; 20 °C; 30 °C)"), "10 kelvin");
+    CHECK_EVAL(u("stdevs(10 °C; 20 °C; 30 °C) - stdevs(10 K; 20 K; 30 K)"), "0 kelvin");
+
+    // Absolute plus or minus K, or plus a reading on the same scale, is
+    // still a reading.
+    CHECK_EVAL(u("50 °C - 10 K"), "40 °C");
+    CHECK_EVAL(u("20 °C + 5 K"), "25 °C");
+    CHECK_EVAL(u("50 °C - (50 °C - 10 °C)"), "10 °C");
+    CHECK_EVAL(u("10 °C + (50 °C - 10 °C)"), "50 °C");
+    CHECK_EVAL(u("(50 °C - 10 °C) + 10 °C -> [°C]"), "50 °C");
+    CHECK_EVAL(u("122 °F - (50 °C - 10 °C)"), "50 °F");
+    CHECK_EVAL(u("20 °C + 5 °C"), "25 °C");
+
+    // A percentage of a reading is an amount on its scale.
+    CHECK_EVAL(u("50 °C - 10%"), "45 °C");
+    CHECK_EVAL(u("50 °C + 10%"), "55 °C");
+    CHECK_EVAL(u("50 °F - 10%"), "45 °F");
+    CHECK_EVAL("200 - 10%", "180");
+    CHECK_EVAL(u("50 K - 10%"), "45 kelvin");
+
+    // A quotient of temperatures uses absolute values and has no unit.
+    CHECK_EVAL(u("10 °C / (50 °C - 10 °C)"), "7.07875");
+    CHECK_EVAL(u("10 °C / 40 K"), "7.07875");
+    CHECK_EVAL(u("10 °C / 10 °C"), "1");
+    CHECK_EVAL(u("50 °F / 10 °C"), "1");
 }
 
 void test_units_grouping_and_inverse_presentation()
@@ -6120,6 +6190,7 @@ void test_units()
     test_fuel_units();
     test_units_temperature_affine_conversions();
     test_units_temperature_affine_negative_values();
+    test_units_temperature_differences();
     test_units_grouping_and_inverse_presentation();
     test_units_preferred_derived_forms_regressions();
     test_units_cgs();
@@ -11079,6 +11150,275 @@ void test_user_function_conversions()
     CHECK_EVAL_SUCCESS(eval->autoFix(QString::fromUtf8(
         "majoraxisc3(a) = −(6.67430e−11 [m³·kg⁻¹·s⁻²]·5.9722 [Rg]) / a in [km²·s⁻²]")));
     CHECK_EVAL("round(numval(majoraxisc3(7000 [km])); 4)", "-56.9432");
+}
+
+// A user function gets its arguments with their values, dimensions and units.
+// A call gives the same value, unit and result line as its body typed with
+// the arguments, in every angle mode. A temperature is not an angle, so a
+// result without a unit gets no angle suffix. The expected values are exact:
+// 283.15 / 40 = 7.07875 and 323.15 / 40 = 8.07875. 4.00375838926174496644 is
+// 2237.1 / 558.75, checked with mpmath at 120 digits.
+void test_user_function_temperature_arguments()
+{
+    Settings* settings = Settings::instance();
+    const char oldAngleUnit = settings->angleUnit;
+    const bool oldSimplify = settings->simplifyResultExpressions;
+    const bool oldMultiple = settings->multipleResultLinesEnabled;
+    settings->simplifyResultExpressions = false;
+    settings->multipleResultLinesEnabled = false;
+    const auto u = [](const char* text) { return QString::fromUtf8(text); };
+    const auto setAngleMode = [settings](char angleUnit) {
+        settings->angleUnit = angleUnit;
+        Evaluator::instance()->initializeAngleUnits();
+    };
+
+    const char* const functions[] = {
+        "carnotcopcool(HotTemperature;ColdTemperature) = ColdTemperature / (HotTemperature - ColdTemperature)",
+        "tempdiff(Hot;Cold) = Hot - Cold",
+        "carnotcopcool2(Hot;Cold) = Cold / tempdiff(Hot;Cold)",
+        "carnotcopheat(Hot;Cold) = Hot / tempdiff(Hot;Cold)",
+        "sametemp(t) = t",
+        "tokelvin(t) = t -> [K]",
+        "tofahrenheit(t) = t -> [°F]",
+        "coolfrom50c(Cold) = Cold / (50 °C - Cold)",
+        "coolfrom50cbracket(Cold) = Cold / (50[°C] - Cold)",
+        "sameangle(a) = a",
+    };
+    for (const char* function : functions)
+        CHECK_EVAL_SUCCESS(u(function));
+
+    struct Result {
+        Quantity value;
+        QString text;
+        QString lines;
+        QString error;
+    };
+    const auto evaluate = [&](const QString& expression) {
+        eval->setExpression(expression);
+        Result result;
+        result.value = eval->evalUpdateAns();
+        result.error = eval->error();
+        if (!result.error.isEmpty())
+            return result;
+        result.text = DMath::format(result.value, Format::Fixed());
+        result.lines = ResultLineFormatUtils::formatResultLinesForDisplay(
+            expression, eval->interpretedExpression(), result.value, false, true, eval)
+            .join(QStringLiteral(" | "));
+        for (QString* text : {&result.text, &result.lines}) {
+            text->replace(QString::fromUtf8("−"), "-");
+            text->replace(MathDsl::QuantSp, QLatin1Char(' '));
+        }
+        return result;
+    };
+    const auto fail = [](int line, const QString& what, const QString& result, const QString& expected) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << line << "]\t" << qPrintable(what) << "\t[NEW]" << endl
+             << "\tResult   : " << qPrintable(result) << endl
+             << "\tExpected : " << qPrintable(expected) << endl;
+    };
+
+    struct Case {
+        int line;
+        const char* call;
+        const char* direct;
+        const char* value;
+        const char* resultLine;
+    };
+    const Case cases[] = {
+        // The reported calls.
+        {__LINE__, "carnotcopcool(50 °C;10 °C)",
+         "10 °C / (50 °C - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(50 °C → K;10 °C → K)",
+         "(10 °C → K) / ((50 °C → K) - (10 °C → K))", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(323.15 K;283.15 K)",
+         "283.15 K / (323.15 K - 283.15 K)", "7.07875", "= 7.07875"},
+        // Other scales, mixed scales, aliases and conversions.
+        {__LINE__, "carnotcopcool(122 °F;50 °F)",
+         "50 °F / (122 °F - 50 °F)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(50 °C;50 °F)",
+         "50 °F / (50 °C - 50 °F)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(122 °F;10 °C)",
+         "10 °C / (122 °F - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(323.15 K;10 °C)",
+         "10 °C / (323.15 K - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(50 °C;283.15 K)",
+         "283.15 K / (50 °C - 283.15 K)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(50 °C → °F;10 °C → °F)",
+         "(10 °C → °F) / ((50 °C → °F) - (10 °C → °F))", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(323.15 K → °C;283.15 K → °C)",
+         "(283.15 K → °C) / ((323.15 K → °C) - (283.15 K → °C))", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(50[degC];10[degC])",
+         "10[degC] / (50[degC] - 10[degC])", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(50 ºC;10 ˚C)",
+         "10 ˚C / (50 ºC - 10 ˚C)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(37.5 °C;(-12.25 °F))",
+         "(-12.25 °F) / (37.5 °C - (-12.25 °F))",
+         "4.00375838926174496644", "≈ 4.00375838926174496644"},
+        // Nested user functions, and bodies with bare and bracketed units.
+        {__LINE__, "carnotcopcool2(50 °C;10 °C)",
+         "10 °C / (50 °C - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopheat(50 °C;10 °C)",
+         "50 °C / (50 °C - 10 °C)", "8.07875", "= 8.07875"},
+        {__LINE__, "carnotcopcool(sametemp(50 °C);sametemp(10 °C))",
+         "10 °C / (50 °C - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(tokelvin(50 °C);tokelvin(10 °C))",
+         "(10 °C → K) / ((50 °C → K) - (10 °C → K))", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool2(tofahrenheit(50 °C);10 °C)",
+         "10 °C / ((50 °C → °F) - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "carnotcopcool(carnotcopheat(50 °C;10 °C) * 40 K;10 °C)",
+         "10 °C / (50 °C / (50 °C - 10 °C) * 40 K - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "coolfrom50c(10 °C)",
+         "10 °C / (50 °C - 10 °C)", "7.07875", "= 7.07875"},
+        {__LINE__, "coolfrom50cbracket(283.15 K)",
+         "283.15 K / (50[°C] - 283.15 K)", "7.07875", "= 7.07875"},
+        // Differences and readings keep their units.
+        {__LINE__, "tempdiff(50 °C;10 °C)", "50 °C - 10 °C", "40 kelvin", "= 40 K"},
+        {__LINE__, "tempdiff(50 °C;50 °F)", "50 °C - 50 °F", "40 kelvin", "= 40 K"},
+        {__LINE__, "tempdiff(50 °C;10 K)", "50 °C - 10 K", "40 °C", "= 40 °C"},
+        {__LINE__, "tokelvin(tempdiff(50 °F;32 °F))", "(50 °F - 32 °F) → K", "10 K", "= 10 K"},
+        {__LINE__, "sametemp(10 °C)", "10 °C", "10 °C", "= 10 °C"},
+        {__LINE__, "sametemp(10 °C → K)", "10 °C → K", "283.15 K", "= 283.15 K"},
+        {__LINE__, "sametemp(283.15 K → °F)", "283.15 K → °F", "50 °F", "= 50 °F"},
+        {__LINE__, "tofahrenheit(10 °C)", "10 °C → °F", "50 °F", "= 50 °F"},
+        // Angles and temperatures in one expression.
+        {__LINE__, "sin(sameangle(30°)) * carnotcopcool(50 °C;10 °C)",
+         "sin(30°) * (10 °C / (50 °C - 10 °C))", "3.539375", "= 3.539375"},
+    };
+
+    for (const char angleUnit : {'r', 'd', 'g', 't', 'v'}) {
+        setAngleMode(angleUnit);
+        const QString mode = QStringLiteral(" (angle mode %1)").arg(QLatin1Char(angleUnit));
+        for (const Case& c : cases) {
+            const QString call = u(c.call);
+            const QString direct = u(c.direct);
+            const QString expectedLine = u(c.resultLine);
+            const Result called = evaluate(call);
+            const Result typed = evaluate(direct);
+            ++eval_total_tests;
+            if (!called.error.isEmpty() || !typed.error.isEmpty()) {
+                fail(c.line, call + mode, called.error + QStringLiteral(" / ") + typed.error, u(c.value));
+                continue;
+            }
+            ++eval_total_tests;
+            const QString expectedValue = u(c.value);
+            if (called.text != expectedValue)
+                fail(c.line, call + mode, called.text, expectedValue);
+            ++eval_total_tests;
+            if (typed.text != expectedValue)
+                fail(c.line, direct + mode, typed.text, expectedValue);
+            ++eval_total_tests;
+            if (called.lines != expectedLine)
+                fail(c.line, call + mode + QStringLiteral(" result line"), called.lines, expectedLine);
+            ++eval_total_tests;
+            if (typed.lines != expectedLine)
+                fail(c.line, direct + mode + QStringLiteral(" result line"), typed.lines, expectedLine);
+            // Same value, dimension and unit, digit for digit.
+            ++eval_total_tests;
+            if (!(called.value.numericValue() == typed.value.numericValue())
+                || called.value.getDimension() != typed.value.getDimension()
+                || called.value.unitName() != typed.value.unitName())
+            {
+                fail(c.line, call + mode + QStringLiteral(" against ") + direct,
+                     DMath::format(called.value, Format::Fixed() + Format::Precision(50))
+                         + QLatin1Char(' ') + called.value.unitName(),
+                     DMath::format(typed.value, Format::Fixed() + Format::Precision(50))
+                         + QLatin1Char(' ') + typed.value.unitName());
+            }
+            // A unit that cancels leaves a plain number.
+            const bool expectsUnit = u(c.value).contains(QLatin1Char(' '));
+            ++eval_total_tests;
+            if (!expectsUnit && (called.value.hasUnit() || !called.value.isDimensionless()))
+                fail(c.line, call + mode + QStringLiteral(" has no unit"), called.value.unitName(), QString());
+        }
+    }
+
+    // A real angle keeps its unit, also through a user function.
+    const struct {
+        char angleUnit;
+        const char* expression;
+        const char* value;
+        const char* resultLine;
+    } angles[] = {
+        {'r', "sameangle(30°)", "0.52359877559829887308 rad",
+         "= π / 6 rad | ≈ 0.52359877559829887308 rad"},
+        {'d', "sameangle(30°)", "30°", "= 30°"},
+        {'d', "sameangle(12°30')", "12.5°", "= 12.5°"},
+        {'g', "sameangle(30°)", "33.33333333333333333333 gon", "≈ 33.33333333333333333333 gon"},
+        {'t', "sameangle(30°)", "0.08333333333333333333 tr", "≈ 0.08333333333333333333 tr"},
+        {'r', "sin(sameangle(30°))", "0.5", "= 0.5 | = 1 / 2"},
+        {'d', "sin(sameangle(30°))", "0.5", "= 0.5 | = 1 / 2"},
+        {'d', "sameangle(30°) + sameangle(15°)", "45°", "= 45°"},
+        {'r', "sameangle(30°) -> [°]", "30°", "= 30° | = π / 6 rad"},
+    };
+    for (const auto& angle : angles) {
+        setAngleMode(angle.angleUnit);
+        const QString expression = u(angle.expression);
+        const Result result = evaluate(expression);
+        ++eval_total_tests;
+        if (!result.error.isEmpty()) {
+            fail(__LINE__, expression, result.error, u(angle.value));
+            continue;
+        }
+        ++eval_total_tests;
+        if (result.text != u(angle.value))
+            fail(__LINE__, expression, result.text, u(angle.value));
+        ++eval_total_tests;
+        if (result.lines != u(angle.resultLine))
+            fail(__LINE__, expression + QStringLiteral(" result line"), result.lines, u(angle.resultLine));
+    }
+
+    for (const char* function : functions) {
+        const QString definition = u(function);
+        eval->unsetUserFunction(definition.left(definition.indexOf(QLatin1Char('('))));
+    }
+    settings->simplifyResultExpressions = oldSimplify;
+    settings->multipleResultLinesEnabled = oldMultiple;
+    setAngleMode(oldAngleUnit);
+}
+
+// The degree sign of °C or °F starts a unit name and is not an angle mark.
+void test_temperature_degree_sign_is_not_an_angle_mark()
+{
+    const auto check = [](int line, const char* text, bool expected, bool actual) {
+        ++eval_total_tests;
+        if (actual == expected)
+            return;
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << __FILE__ << "[" << line << "]\t" << text << "\t[NEW]" << endl
+             << "\tResult   : " << (actual ? "true" : "false") << endl
+             << "\tExpected : " << (expected ? "true" : "false") << endl;
+    };
+    const auto unitName = [](const char* text, qsizetype position) {
+        return UnicodeChars::startsDegreeUnitName(QString::fromUtf8(text), position);
+    };
+    const auto angleMarks = [](const char* text) {
+        return ResultLineFormatUtils::containsExplicitSexagesimalAngleMarkers(QString::fromUtf8(text));
+    };
+
+    check(__LINE__, "°C", true, unitName("°C", 0));
+    check(__LINE__, "°F", true, unitName("°F", 0));
+    check(__LINE__, "ºC", true, unitName("ºC", 0));
+    check(__LINE__, "˚F", true, unitName("˚F", 0));
+    check(__LINE__, "30°", false, unitName("30°", 2));
+    check(__LINE__, "30° ", false, unitName("30° ", 2));
+    check(__LINE__, "12°30'", false, unitName("12°30'", 2));
+    check(__LINE__, "[°]", false, unitName("[°]", 1));
+    check(__LINE__, "C at 0", false, unitName("C", 0));
+    check(__LINE__, "out of range", false, unitName("°C", 2));
+    check(__LINE__, "negative position", false, unitName("°C", -1));
+
+    check(__LINE__, "10 °C", false, angleMarks("10 °C"));
+    check(__LINE__, "10[°F]", false, angleMarks("10[°F]"));
+    check(__LINE__, "10 ºC / 10 ºC", false, angleMarks("10 ºC / 10 ºC"));
+    check(__LINE__, "carnotcopcool(50 °C;10 °C)", false, angleMarks("carnotcopcool(50 °C;10 °C)"));
+    check(__LINE__, "30°", true, angleMarks("30°"));
+    check(__LINE__, "12°30'", true, angleMarks("12°30'"));
+    check(__LINE__, "1°2′3″", true, angleMarks("1°2′3″"));
+    check(__LINE__, "30º", true, angleMarks("30º"));
+    check(__LINE__, "30° + 10 °C", true, angleMarks("30° + 10 °C"));
+    check(__LINE__, "10 °C * 30°", true, angleMarks("10 °C * 30°"));
 }
 
 void test_user_units()
@@ -18653,6 +18993,8 @@ int main(int argc, char* argv[])
 
     test_user_functions();
     test_user_function_conversions();
+    test_user_function_temperature_arguments();
+    test_temperature_degree_sign_is_not_an_angle_mark();
     test_user_units();
     test_delete_user_definitions();
     test_copy_global_symbol_context();
