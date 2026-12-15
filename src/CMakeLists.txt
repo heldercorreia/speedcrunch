@@ -62,6 +62,8 @@ if (MSVC)
     endif()
 else()
     add_compile_options(-Wno-shift-negative-value -Wall -pedantic)
+    # GCC reports historical calling convention changes even in a clean build.
+    add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-psabi>")
 endif()
 
 if(APPLE)
