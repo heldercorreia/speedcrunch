@@ -9,6 +9,8 @@
 #include <QLabel>
 #include <QWidget>
 
+Q_MOC_INCLUDE("math/quantity.h")
+
 class Quantity;
 class QEnterEvent;
 class QFrame;

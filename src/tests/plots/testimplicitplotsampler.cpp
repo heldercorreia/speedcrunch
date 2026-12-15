@@ -3411,6 +3411,20 @@ void TestImplicitPlotSampler::conditions_nest_at_any_depth()
 
 void TestImplicitPlotSampler::logic_values_match_the_truth_of_the_expression()
 {
+    using State = PlotLogic::State;
+    using Truth = PlotLogic::Truth;
+    const PlotLogic empty;
+    const auto emptyValue = empty.value({});
+    QVERIFY(std::isnan(emptyValue.f));
+    QVERIFY(std::isnan(emptyValue.strict));
+    QCOMPARE(empty.truth(QVector<State>{}), Truth::Undefined);
+
+    const PlotLogic single = PlotLogic::allOf({PlotLogic::Relation::LessOrEqual});
+    QVERIFY(PlotLogic::holds(single.value({0})));
+    QCOMPARE(single.truth({State::On}), Truth::True);
+    QVERIFY(!PlotLogic::holds(single.value({1})));
+    QCOMPARE(single.truth({State::Above}), Truth::False);
+
     Evaluator evaluator;
     evaluator.initializeBuiltInVariables();
     // F and S say exactly where the expression holds, also on boundaries,

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <map>
 #include <set>
 #include <random>
@@ -281,6 +282,7 @@ private slots:
     void bigIntStrings();
     void bigIntRoots();
     void bigRationalArithmetic();
+    void wideProductsMatchBigInt();
     void montgomeryMatchesPlainPowers();
     void primality_data();
     void primality();
@@ -416,6 +418,25 @@ void TestAlgebra::bigRationalArithmetic()
     QCOMPARE(BigRational(BigInt(-7), BigInt(2)).floor(), BigInt(-4));
     QVERIFY(BigRational(1, 3) < BigRational(1, 2));
     QVERIFY_THROWS_EXCEPTION(std::domain_error, BigRational(0).inverse());
+}
+
+void TestAlgebra::wideProductsMatchBigInt()
+{
+    constexpr auto max = std::numeric_limits<std::uint64_t>::max();
+    constexpr auto limb = std::uint64_t{1} << 32;
+    const std::uint64_t factors[] = {0, 1, limb - 1, limb, limb + 1, max - 1, max};
+    const std::uint64_t moduli[] = {1, limb - 1, limb, max - 1, max};
+    for (const auto a : factors) {
+        for (const auto b : factors) {
+            const BigInt product = BigInt(static_cast<unsigned long long>(a))
+                * BigInt(static_cast<unsigned long long>(b));
+            QCOMPARE(mulHigh64(a, b), (product >> 64).magnitudeLow64());
+            for (const auto modulus : moduli) {
+                const BigInt remainder = product.mod(BigInt(static_cast<unsigned long long>(modulus)));
+                QCOMPARE(mulMod64(a, b, modulus), remainder.magnitudeLow64());
+            }
+        }
+    }
 }
 
 void TestAlgebra::montgomeryMatchesPlainPowers()

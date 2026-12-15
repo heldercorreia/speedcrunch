@@ -116,7 +116,8 @@ PlotLogic::Value PlotLogic::value(const QVector<double>& comparisons) const
     if (nodes.isEmpty())
         return unknown;
     QVarLengthArray<Values, 32> values(nodes.size());
-    for (qsizetype k = 0; k < nodes.size(); ++k) {
+    qsizetype k = 0;
+    do {
         const Node& node = nodes.at(k);
         switch (node.op) {
         case Op::Comparison: {
@@ -151,7 +152,7 @@ PlotLogic::Value PlotLogic::value(const QVector<double>& comparisons) const
             break;
         }
         }
-    }
+    } while (++k < nodes.size());
     return values.last().holds;
 }
 
@@ -160,7 +161,8 @@ PlotLogic::Truth PlotLogic::truth(const QVector<State>& states) const
     if (nodes.isEmpty())
         return Truth::Undefined;
     QVarLengthArray<Truth, 64> result(nodes.size());
-    for (qsizetype k = 0; k < nodes.size(); ++k) {
+    qsizetype k = 0;
+    do {
         const Node& node = nodes.at(k);
         switch (node.op) {
         case Op::Comparison:
@@ -179,7 +181,7 @@ PlotLogic::Truth PlotLogic::truth(const QVector<State>& states) const
             result[k] = exclusive(result.at(node.first), result.at(node.second));
             break;
         }
-    }
+    } while (++k < nodes.size());
     return result.last();
 }
 

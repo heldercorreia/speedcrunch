@@ -20,6 +20,10 @@ namespace {
 
 constexpr int KaratsubaThreshold = 40;
 
+#if defined(__SIZEOF_INT128__)
+__extension__ using UInt128 = unsigned __int128;
+#endif
+
 int leadingZeros32(std::uint32_t value)
 {
     if (value == 0)
@@ -934,7 +938,7 @@ std::size_t BigInt::hash() const
 std::uint64_t mulHigh64(std::uint64_t a, std::uint64_t b)
 {
 #if defined(__SIZEOF_INT128__)
-    return std::uint64_t((static_cast<unsigned __int128>(a) * b) >> 64);
+    return std::uint64_t((static_cast<UInt128>(a) * b) >> 64);
 #elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
     return __umulh(a, b);
 #else
@@ -954,7 +958,7 @@ std::uint64_t mulHigh64(std::uint64_t a, std::uint64_t b)
 std::uint64_t mulMod64(std::uint64_t a, std::uint64_t b, std::uint64_t modulus)
 {
 #if defined(__SIZEOF_INT128__)
-    return std::uint64_t((static_cast<unsigned __int128>(a) * b) % modulus);
+    return std::uint64_t((static_cast<UInt128>(a) * b) % modulus);
 #else
     a %= modulus;
     b %= modulus;

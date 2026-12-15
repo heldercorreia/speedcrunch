@@ -842,6 +842,7 @@ static void test_symbolic_differentiation()
     CHECK_EVAL("diff(x*x*x + x^3)", "6*x^2");
     CHECK_EVAL("diff((x^2+1)/x)", "1-1/x^2");
     CHECK_EVAL("diff(x*y + y*x; x)", "2*y");
+    checkForm("diff(3*x^2*y*sin(y) - x^2*y*sin(y); x)", "4*x*y*sin(y)");
     CHECK_EVAL("diff((x-x)*x)", "0");
     CHECK_EVAL("diff((0.5+0.25)*x)", "3/4");
     CHECK_EVAL("diff((0x4+0b11)*x)", "7");

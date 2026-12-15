@@ -1289,11 +1289,18 @@ private:
         if (value.number)
             return {*value.number, m_one};
         if (value.key.type == Opcode::Mul) {
-            const auto& scalar = node(value.key.children.at(0)).number;
+            const auto& factors = value.key.children;
+            const auto& scalar = node(factors.at(0)).number;
             if (scalar) {
+                if (factors.size() == 2)
+                    return {*scalar, factors.at(1)};
+
                 const ExactNumber coefficient = *scalar;
-                const auto rest = value.key.children.sliced(1);
-                return {coefficient, rest.size() == 1 ? rest.at(0) : make(Opcode::Mul, rest)};
+                QVector<Expr> rest;
+                rest.reserve(factors.size() - 1);
+                for (qsizetype i = 1; i < factors.size(); ++i)
+                    rest.append(factors.at(i));
+                return {coefficient, make(Opcode::Mul, rest)};
             }
         }
         return {ExactNumber{1, 1}, expression};

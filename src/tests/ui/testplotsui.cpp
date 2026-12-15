@@ -10458,6 +10458,7 @@ void TestPlotsUi::plots_fill_large_paths_in_strips()
                                      QPointF(150 + 170 * std::cos(angle + 0.004), 110 + 170 * std::sin(angle + 0.004))}));
     }
     QImage pictures[2];
+    const QColor spokesColor(20, 90, 160);
     for (int k = 0; k < 2; ++k) {
         pictures[k] = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);
         pictures[k].setDevicePixelRatio(ratio);
@@ -10466,12 +10467,15 @@ void TestPlotsUi::plots_fill_large_paths_in_strips()
         painter.setRenderHint(QPainter::Antialiasing);
         painter.translate(offset);
         painter.setClipRect(visible);
-        const auto strips = k == 0 ? std::vector<PlotStrips::Strip>{{spokes, visible}}
-                                   : PlotStrips::split(spokes, painter.deviceTransform(), visible);
+        if (k == 0) {
+            painter.fillPath(spokes, spokesColor);
+            continue;
+        }
+        const auto strips = PlotStrips::split(spokes, painter.deviceTransform(), visible);
         for (const PlotStrips::Strip& strip : strips) {
             painter.save();
             painter.setClipRect(strip.clip, Qt::IntersectClip);
-            painter.fillPath(strip.path, QColor(20, 90, 160));
+            painter.fillPath(strip.path, spokesColor);
             painter.restore();
         }
     }
