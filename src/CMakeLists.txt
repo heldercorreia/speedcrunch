@@ -165,6 +165,10 @@ option(SPEEDCRUNCH_BUNDLE_MATH_FONT "Embed the STIX Two Math font in the app" ON
 if(SPEEDCRUNCH_BUNDLE_MATH_FONT)
     list(APPEND speedcrunch_RESOURCE_SOURCES resources/mathfont.qrc)
 else()
+    message(WARNING
+        "SpeedCrunch will use the system STIX Two Math font at runtime.\n"
+        "If you package this build, add a runtime dependency on a system package "
+        "that provides STIX Two Math.")
     set_property(SOURCE gui/display/mathpreviewlayout.cpp APPEND PROPERTY
         COMPILE_DEFINITIONS SPEEDCRUNCH_SYSTEM_MATH_FONT)
 endif()
