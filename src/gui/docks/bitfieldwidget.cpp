@@ -25,15 +25,13 @@
 #include <QHBoxLayout>
 #include <QHoverEvent>
 #include <QLabel>
-#include <QListIterator>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QStyle>
+#include <QVBoxLayout>
 #include <QWheelEvent>
-#include <QtMath>
 
 namespace {
 
@@ -305,7 +303,8 @@ void BitWidget::updateSummaryPopupMask()
 
 BitFieldWidget::BitFieldWidget(QWidget* parent) :
     QWidget(parent),
-    m_zoomPercent(Settings::instance()->bitfieldZoomPercent)
+    m_zoomPercent(Settings::instance()->bitfieldZoomPercent),
+    m_bitWidth(Settings::instance()->bitfieldWidth)
 {
     setObjectName(QStringLiteral("BitFieldWidget"));
     setAutoFillBackground(true);
@@ -313,38 +312,33 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
 
     refreshTheme();
 
-    m_bitWidgets.reserve(NumberOfBits);
-    for (int i = 0; i < NumberOfBits; ++i) {
+    const int maximumWidth = Settings::BitfieldWidths.front();
+    m_bitWidgets.reserve(maximumWidth);
+    for (int i = 0; i < maximumWidth; ++i) {
         BitWidget* bitWidget = new BitWidget(i, this);
         connect(bitWidget, SIGNAL(stateChanged(bool)), this, SLOT(onBitChanged()));
         m_bitWidgets.append(bitWidget);
     }
 
-    m_byteLayouts.reserve(NumberOfBits / 8);
-    for (int i = 0; i < NumberOfBits; i += 8) {
-      QHBoxLayout* byteLayout(new QHBoxLayout);
-      byteLayout->setSpacing(GroupSpacing);
+    m_bytes.reserve(maximumWidth / 8);
+    for (int i = 0; i < maximumWidth; i += 8) {
+        auto* byte = new QWidget(this);
+        auto* byteLayout = new QHBoxLayout(byte);
+        byteLayout->setContentsMargins(0, 0, 0, 0);
+        byteLayout->setSpacing(GroupSpacing);
 
-      // Each byte is drawn as two nibbles
-      for (int nibble = 1 ; nibble >= 0 ; --nibble) {
-          // Draw each nibble (4-bits) in a single box
-          QHBoxLayout* nibbleLayout(new QHBoxLayout);
+        // Draw each group of four bits with shared borders.
+        for (int nibble = 1; nibble >= 0; --nibble) {
+            auto* nibbleLayout = new QHBoxLayout;
+            nibbleLayout->setSpacing(0);
+            for (int j = 3; j >= 0; --j)
+                nibbleLayout->addWidget(m_bitWidgets.at(i + nibble * 4 + j));
 
-          // Disable items spacing so that it looks like a table
-          nibbleLayout->setSpacing(0);
-
-          for (int j = 3; j >= 0; --j) {
-              const int bitIndex = i + (nibble * 4) + j;
-              nibbleLayout->addWidget(m_bitWidgets.at(bitIndex));
-          }
-
-          // Change the name of first bits so that the proper style is applied
-          nibbleLayout->itemAt(0)->widget()->setObjectName("FirstBitWidget");
-
-          byteLayout->addLayout(nibbleLayout, Qt::AlignCenter);
+            nibbleLayout->itemAt(0)->widget()->setObjectName("FirstBitWidget");
+            byteLayout->addLayout(nibbleLayout, Qt::AlignCenter);
         }
 
-        m_byteLayouts.append(byteLayout);
+        m_bytes.append(byte);
     }
 
     m_resetButton = new QPushButton("0");
@@ -371,7 +365,7 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
     m_fieldLayout->setHorizontalSpacing(ByteSpacing);
     m_fieldLayout->setVerticalSpacing(GroupSpacing);
 
-    m_mainLayout = new QBoxLayout(QBoxLayout::LeftToRight, this);
+    m_mainLayout = new QBoxLayout(QBoxLayout::LeftToRight);
     m_mainLayout->setSpacing(ButtonSpacing);
     m_mainLayout->addStretch();
     m_mainLayout->addLayout(m_fieldLayout);
@@ -381,6 +375,21 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
     m_mainLayout->setAlignment(m_fieldLayout, Qt::AlignCenter);
     m_mainLayout->setAlignment(m_buttonsLayout, Qt::AlignCenter);
 
+    m_widthMessage = new QLabel(this);
+    m_widthMessage->setObjectName(QStringLiteral("BitfieldWidthMessage"));
+    m_widthMessage->setAlignment(Qt::AlignCenter);
+    m_widthMessage->setWordWrap(true);
+    m_widthMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_widthMessage->hide();
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setSpacing(GroupSpacing);
+    layout->addStretch();
+    layout->addLayout(m_mainLayout);
+    layout->addWidget(m_widthMessage);
+    layout->addStretch();
+
+    updateVisibleBytes();
     updateFieldLayout(true);
 
     // The following needs to be done AFTER the widgets have been added to BitFieldWidget
@@ -449,11 +458,14 @@ void BitFieldWidget::refreshTheme()
                           "}"
                           "QLabel#FirstBitWidget {"
                           " border-left: 1px solid %3;"
+                          "}"
+                          "QLabel#BitfieldWidthMessage {"
+                          " color: %2;"
                           "}")
                       .arg(background.name(),
                            foreground.name(),
                            cssBorderColor)
-                      .arg(qCeil(scale));
+                      .arg(qRound(3 * scale));
     if (styleSheet() != style)
         setStyleSheet(style);
     // Paint the container too, otherwise the parent window shows through.
@@ -562,9 +574,12 @@ void BitFieldWidget::setToolTipThemeColors(const QColor& background,
  */
 void BitFieldWidget::updateFieldLayout(bool initializing)
 {
-    const QSize byteSize = m_byteLayouts.at(0)->sizeHint();
+    // The byte container's size hint can still reflect the previous cell size
+    // until Qt activates its layout. Each of its eight cells has a fixed size.
+    const BitWidget* bit = m_bitWidgets.first();
+    const QSize byteSize(8 * bit->minimumWidth() + GroupSpacing, bit->minimumHeight());
     const QSize buttonSize = QWidgetItem(m_resetButton).sizeHint();
-    const QMargins contentMargins = contentsMargins() + m_mainLayout->contentsMargins();
+    const QMargins contentMargins = contentsMargins() + layout()->contentsMargins();
 
     const auto buttonsSize = [buttonSize](int columns) {
         const int rows = ButtonCount / columns;
@@ -577,7 +592,7 @@ void BitFieldWidget::updateFieldLayout(bool initializing)
     // Until the dock sets the real width, lay out the bits in one row. The
     // widget's default width would wrap the bits into eight rows and make Qt
     // enlarge the saved dock height before the window is shown.
-    const int byteCount = NumberOfBits / 8;
+    const int byteCount = m_bitWidth / 8;
     const int fullRowWidth = byteCount * byteSize.width() + (byteCount - 1) * ByteSpacing;
     const int availableWidth = initializing
         ? fullRowWidth + ButtonSpacing + qMax(buttonsGridSize.width(), buttonsRowSize.width())
@@ -585,15 +600,15 @@ void BitFieldWidget::updateFieldLayout(bool initializing)
 
     // Find out how many bytes per row fit, with a gap between them. Use a power
     // of 2, so that only 8/16/32/64 bits per row are possible.
-    const auto bytesPerRowFor = [byteSize](int width) {
+    const auto bytesPerRowFor = [byteSize, byteCount](int width) {
         if (byteSize.width() <= 0 || byteSize.width() > width)
             return 1;
-        const int fitting = qMin(NumberOfBits / 8,
+        const int fitting = qMin(byteCount,
                                  (width + ByteSpacing) / (byteSize.width() + ByteSpacing));
         return int(pow(2, floor(log2(fitting))));
     };
-    const auto fieldHeight = [byteSize](int bytesPerRow) {
-        const int rows = NumberOfBits / (8 * bytesPerRow);
+    const auto fieldHeight = [byteSize, byteCount](int bytesPerRow) {
+        const int rows = byteCount / bytesPerRow;
         return rows * byteSize.height() + (rows - 1) * GroupSpacing;
     };
 
@@ -632,15 +647,15 @@ void BitFieldWidget::updateFieldLayout(bool initializing)
 
     if (bytesPerRow != m_bytesPerRow) {
         m_bytesPerRow = bytesPerRow;
-        while (m_fieldLayout->count() > 0)
-            m_fieldLayout->removeItem(m_fieldLayout->itemAt(0));
+        while (QLayoutItem* item = m_fieldLayout->takeAt(0))
+            delete item;
 
-        const int rows = NumberOfBits / (8 * bytesPerRow);
+        const int rows = byteCount / bytesPerRow;
         for (int col = 0; col < bytesPerRow; ++col) {
             const int colOffset = bytesPerRow - col - 1;
             for (int row = 0; row < rows; ++row) {
                 const int byteIndex = (rows - row - 1) * bytesPerRow + colOffset;
-                m_fieldLayout->addLayout(m_byteLayouts.at(byteIndex), row, col);
+                m_fieldLayout->addWidget(m_bytes.at(byteIndex), row, col, Qt::AlignCenter);
             }
         }
     }
@@ -698,6 +713,7 @@ void BitFieldWidget::updateSize()
         setZoomedFont(button, scale);
         button->setFixedSize(buttonWidth, buttonHeight);
     }
+    setZoomedFont(m_widthMessage, scale);
 
     updateFieldLayout(!isVisible() || isBehindDockTab());
     updateGeometry();
@@ -714,10 +730,40 @@ void BitFieldWidget::setZoomPercent(int percent)
     emit zoomChanged(percent);
 }
 
+void BitFieldWidget::setBitWidth(int bitWidth)
+{
+    if (m_bitWidth == bitWidth)
+        return;
+
+    m_bitWidth = bitWidth;
+    // The total number of rows can change even when the row width stays the same.
+    m_bytesPerRow = 0;
+    updateVisibleBytes();
+    updateWidthMessage();
+    updateFieldLayout(!isVisible() || isBehindDockTab());
+    emit bitWidthChanged(bitWidth);
+}
+
+void BitFieldWidget::updateVisibleBytes()
+{
+    for (int i = 0; i < m_bytes.size(); ++i)
+        m_bytes.at(i)->setVisible(i < m_bitWidth / 8);
+}
+
+void BitFieldWidget::updateWidthMessage()
+{
+    const bool tooWide = m_hasMoreThanMaxBits
+        || std::any_of(m_bitWidgets.cbegin() + m_bitWidth, m_bitWidgets.cend(),
+                       [](const BitWidget* bit) { return bit->state(); });
+    if (tooWide)
+        m_widthMessage->setText(tr("Showing the lowest %1 bits").arg(m_bitWidth));
+    m_widthMessage->setVisible(tooWide);
+}
+
 void BitFieldWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::ApplicationFontChange && m_mainLayout)
+    if (event->type() == QEvent::ApplicationFontChange && m_widthMessage)
         updateSize();
 }
 
@@ -725,6 +771,19 @@ void BitFieldWidget::contextMenuEvent(QContextMenuEvent* event)
 {
     event->accept();
     QMenu menu(this);
+    QMenu* widthMenu = menu.addMenu(tr("Bit Width"));
+    QActionGroup widths(widthMenu);
+    for (int bitWidth : Settings::BitfieldWidths) {
+        QAction* action = widthMenu->addAction(tr("%1-bit").arg(bitWidth));
+        widths.addAction(action);
+        action->setCheckable(true);
+        action->setChecked(bitWidth == m_bitWidth);
+        action->setData(bitWidth);
+    }
+    connect(&widths, &QActionGroup::triggered, this, [this](QAction* action) {
+        setBitWidth(action->data().toInt());
+    });
+
     QMenu* zoom = menu.addMenu(tr("Zoom"));
     QActionGroup levels(zoom);
     for (int percent = Settings::MinimumBitfieldZoomPercent;
@@ -932,7 +991,6 @@ void BitFieldWidget::updateBits(const Quantity& number)
     Quantity binNumber(number);
     binNumber.setFormat(Quantity::Format::Fixed() + Quantity::Format::Binary() + Quantity(number).format());
     QString binaryNumberString = DMath::format(binNumber);
-    QListIterator<BitWidget*> bitsIterator(m_bitWidgets);
 
     if (number.isZero() || !number.isInteger())
         binaryNumberString.clear();
@@ -941,35 +999,39 @@ void BitFieldWidget::updateBits(const Quantity& number)
     else
         binaryNumberString.remove(0, 2); // Remove '0b'.
 
-    auto iterator = binaryNumberString.end();
-    while (bitsIterator.hasNext()) {
-        if (iterator != binaryNumberString.begin()) {
-            --iterator;
-            bitsIterator.next()->setState(*iterator == '1');
-        } else
-            bitsIterator.next()->setState(false);
+    // Keep the high bits so widening the field can show them again.
+    m_hasMoreThanMaxBits = binaryNumberString.size() > m_bitWidgets.size();
+    for (int bit = 0; bit < m_bitWidgets.size(); ++bit) {
+        const auto digit = binaryNumberString.size() - bit - 1;
+        m_bitWidgets.at(bit)->setState(digit >= 0 && binaryNumberString.at(digit) == '1');
     }
+    updateWidthMessage();
 }
 
 void BitFieldWidget::onBitChanged()
 {
-    QListIterator<BitWidget*> bitsIterator(m_bitWidgets);
-    QString expression;
+    // An edit writes a new value using the selected width.
+    m_hasMoreThanMaxBits = false;
+    for (int bit = m_bitWidth; bit < m_bitWidgets.size(); ++bit)
+        m_bitWidgets.at(bit)->setState(false);
+    updateWidthMessage();
 
-    while (bitsIterator.hasNext())
-        expression.prepend(bitsIterator.next()->state() ? "1" : "0");
-
-    QRegularExpression leadingZerosPattern(QString("^0{0,%1}").arg(NumberOfBits - 1));
-    expression.remove(leadingZerosPattern);
-    expression.prepend(MathDsl::BinPrefix);
+    int bit = m_bitWidth - 1;
+    while (bit > 0 && !m_bitWidgets.at(bit)->state())
+        --bit;
+    QString expression = MathDsl::BinPrefix;
+    for (; bit >= 0; --bit)
+        expression += m_bitWidgets.at(bit)->state() ? QLatin1Char('1') : QLatin1Char('0');
 
     emit bitsChanged(expression);
 }
 
 void BitFieldWidget::invertBits()
 {
-    foreach (BitWidget* w, m_bitWidgets)
-        w->setState(!w->state());
+    for (int bit = 0; bit < m_bitWidth; ++bit) {
+        BitWidget* widget = m_bitWidgets.at(bit);
+        widget->setState(!widget->state());
+    }
 
     onBitChanged();
 }
@@ -978,6 +1040,8 @@ void BitFieldWidget::clear()
 {
     for (auto& w : m_bitWidgets)
         w->setState(false);
+    m_hasMoreThanMaxBits = false;
+    updateWidthMessage();
 }
 
 void BitFieldWidget::resetBits()
@@ -988,7 +1052,7 @@ void BitFieldWidget::resetBits()
 
 bool BitFieldWidget::hasSetBits() const
 {
-    return std::any_of(m_bitWidgets.constBegin(), m_bitWidgets.constEnd(),
+    return std::any_of(m_bitWidgets.cbegin(), m_bitWidgets.cbegin() + m_bitWidth,
                        [](const BitWidget* bit) { return bit->state(); });
 }
 
@@ -997,16 +1061,9 @@ void BitFieldWidget::shiftBitsLeft()
     if (!hasSetBits())
         return;
 
-    auto it = m_bitWidgets.constEnd();
-    auto itBegin = m_bitWidgets.constBegin();
-
-    --it;
-    while (it != itBegin) {
-        (*it)->setState((*(it-1))->state());
-        --it;
-    }
-
-    (*itBegin)->setState(false);
+    for (int bit = m_bitWidth - 1; bit > 0; --bit)
+        m_bitWidgets.at(bit)->setState(m_bitWidgets.at(bit - 1)->state());
+    m_bitWidgets.first()->setState(false);
     onBitChanged();
 }
 
@@ -1015,15 +1072,8 @@ void BitFieldWidget::shiftBitsRight()
     if (!hasSetBits())
         return;
 
-    auto it = m_bitWidgets.constBegin();
-    auto itEnd = m_bitWidgets.constEnd();
-
-    --itEnd;
-    while (it != itEnd) {
-        (*it)->setState((*(it+1))->state());
-        it++;
-    }
-
-    (*itEnd)->setState(false);
+    for (int bit = 0; bit < m_bitWidth - 1; ++bit)
+        m_bitWidgets.at(bit)->setState(m_bitWidgets.at(bit + 1)->state());
+    m_bitWidgets.at(m_bitWidth - 1)->setState(false);
     onBitChanged();
 }

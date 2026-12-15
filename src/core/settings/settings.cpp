@@ -21,6 +21,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <algorithm>
 #include <filesystem>
 
 // The current config revision. Based on the application version number
@@ -600,6 +601,9 @@ void Settings::load()
         || bitfieldZoomPercent > MaximumBitfieldZoomPercent
         || (bitfieldZoomPercent - MinimumBitfieldZoomPercent) % BitfieldZoomStepPercent != 0)
         bitfieldZoomPercent = DefaultBitfieldZoomPercent;
+    bitfieldWidth = settings->value(key + QLatin1String("BitfieldWidth"), BitfieldWidths.front()).toInt();
+    if (std::find(BitfieldWidths.begin(), BitfieldWidths.end(), bitfieldWidth) == BitfieldWidths.end())
+        bitfieldWidth = BitfieldWidths.front();
     constantsDockDomain = settings->value(key + QLatin1String("ConstantsDockDomain"), QString()).toString();
     constantsDockSubdomain = settings->value(key + QLatin1String("ConstantsDockSubdomain"), QString()).toString();
     constantsDockSearchText = settings->value(key + QLatin1String("ConstantsDockSearchText"), QString()).toString();
@@ -811,6 +815,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("SessionLayoutJson"), sessionLayoutJson);
     settings->setValue(key + QLatin1String("BitfieldVisible"), bitfieldVisible);
     settings->setValue(key + QLatin1String("BitfieldZoomPercent"), bitfieldZoomPercent);
+    settings->setValue(key + QLatin1String("BitfieldWidth"), bitfieldWidth);
     settings->setValue(key + QLatin1String("ConstantsDockDomain"), constantsDockDomain);
     settings->setValue(key + QLatin1String("ConstantsDockSubdomain"), constantsDockSubdomain);
     settings->setValue(key + QLatin1String("ConstantsDockSearchText"), constantsDockSearchText);

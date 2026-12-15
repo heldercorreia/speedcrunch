@@ -75,9 +75,18 @@ column order between launches, including for panels that are hidden.
     Double-click inserts ``[name]`` in the editor, and the context menu supports edit/delete operations.
 
 * Bit Field
-    The bit field dock is designed to make working with binary numbers easier. It shows a field of 64 squares,
-    each representing a bit in the current result. Any bit can be toggled by clicking its square; the resulting
-    number is automatically inserted into the editor. Additional buttons allow you to shift, invert and reset all the bits at once.
+    The bit field shows the bits of the current result. Right-click and choose
+    :guilabel:`Bit Width` to show 64, 32, 16, or 8 bits. The default is 64 bits,
+    and SpeedCrunch saves your choice. If a number needs more bits, the panel
+    shows the lowest bits and a message. Changing the width leaves the current
+    expression as it is. For a negative number, the panel shows the bits of its
+    absolute value.
+
+    Click a square to toggle its bit. The buttons shift, invert, or reset the
+    bits within the selected width. These edits insert a new value into the
+    editor using that width. For example, in 8-bit mode, inverting zero gives
+    ``0xFF``.
+
     While the mouse cursor is hovering over the bit field, scrolling the mouse wheel will also shift the bits.
     Hold :kbd:`Ctrl` (:kbd:`Cmd` on macOS) while scrolling over the panel to zoom.
     You can also right-click the panel and choose :guilabel:`Zoom`. Choose

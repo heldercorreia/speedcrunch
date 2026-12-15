@@ -3,6 +3,7 @@
 
 #include "tests/ui/mainwindowtesthelpers.h"
 
+#include <algorithm>
 #include <QWheelEvent>
 #include <QtTest/qtestspontaneevent.h>
 
@@ -40,7 +41,10 @@ private slots:
     void bit_changes_replace_expression_or_selection();
     void shifting_zero_keeps_editor();
     void bitfield_wheel_zooms_without_shifting();
-    void bitfield_context_menu_zoom_survives_relaunch();
+    void bitfield_context_menu_choices_survive_relaunch();
+    void bitfield_operations_use_selected_width_data();
+    void bitfield_operations_use_selected_width();
+    void bitfield_width_switch_preserves_wider_value();
     void bitfield_follows_active_pane_data();
     void bitfield_follows_active_pane();
 };
@@ -707,7 +711,18 @@ void TestBitfieldUi::bitfield_buttons_follow_dock_shape()
         window.resizeDocks({dock}, {dockWidth}, Qt::Horizontal);
         QTRY_VERIFY(field->height() > field->width());
     } else {
-        QTRY_VERIFY(field->width() > field->height());
+        // Make room for four bytes and the buttons. With eight bytes per
+        // row, putting the buttons below the bits can be shorter again.
+        const auto* bit = field->findChild<BitWidget*>();
+        const auto* button = field->findChild<QPushButton*>();
+        QVERIFY(bit);
+        QVERIFY(button);
+        const QMargins margins = field->layout()->contentsMargins();
+        const int byteWidth = 8 * bit->width() + 5;
+        const int panelWidth = 4 * (byteWidth + 15) + 2 * button->width()
+            + margins.left() + margins.right() + 15;
+        window.resize(window.width() - field->width() + panelWidth, window.height());
+        QTRY_VERIFY(field->width() >= panelWidth);
     }
     QCoreApplication::processEvents();
 
@@ -937,8 +952,10 @@ struct BitfieldWindow {
     quint64 bits() const
     {
         quint64 value = 0;
-        for (const BitWidget* bit : field->findChildren<BitWidget*>())
-            value |= quint64(bit->state()) << bit->text().toInt();
+        for (const BitWidget* bit : field->findChildren<BitWidget*>()) {
+            if (bit->isVisibleTo(field))
+                value |= quint64(bit->state()) << bit->text().toInt();
+        }
         return value;
     }
 };
@@ -948,6 +965,28 @@ void prepareBitfieldSettings(Settings* settings)
     settings->bitfieldVisible = true;
     settings->windowState.clear();
     settings->sessionLayoutJson.clear();
+}
+
+bool chooseBitfieldMenuOption(QWidget* target, const QString& submenu, const QString& choice)
+{
+    bool chosen = false;
+    QTimer::singleShot(0, target, [&]() {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        if (!menu)
+            return;
+        const auto close = qScopeGuard([menu]() { menu->close(); });
+        QAction* group = directMenuActionWithText(menu, submenu);
+        if (group && group->menu()) {
+            if (QAction* action = directMenuActionWithText(group->menu(), choice)) {
+                action->trigger();
+                chosen = true;
+            }
+        }
+    });
+    const QPoint pos = target->rect().center();
+    QContextMenuEvent event(QContextMenuEvent::Mouse, pos, target->mapToGlobal(pos));
+    QApplication::sendEvent(target, &event);
+    return chosen;
 }
 
 } // namespace
@@ -1050,6 +1089,7 @@ void TestBitfieldUi::bitfield_wheel_zooms_without_shifting()
     const QFont bitFont = bit->font();
     const QFont buttonFont = button->font();
     const int bitPadding = bit->sizeHint().height() - bit->fontMetrics().height();
+    QVERIFY(bitPadding >= 6);
     QSignalSpy changes(w.field, &BitFieldWidget::bitsChanged);
 
     const auto wheel = [](QWidget* target, const QPoint& delta, Qt::KeyboardModifiers modifiers,
@@ -1105,7 +1145,7 @@ void TestBitfieldUi::bitfield_wheel_zooms_without_shifting()
     QCOMPARE(guard.settings->bitfieldZoomPercent, 100);
 }
 
-void TestBitfieldUi::bitfield_context_menu_zoom_survives_relaunch()
+void TestBitfieldUi::bitfield_context_menu_choices_survive_relaunch()
 {
     MainWindowStateGuard guard;
     prepareBitfieldSettings(guard.settings);
@@ -1127,40 +1167,125 @@ void TestBitfieldUi::bitfield_context_menu_zoom_survives_relaunch()
 
         const QPoint pos = bit->rect().center();
         QTest::mouseClick(bit, Qt::RightButton, Qt::NoModifier, pos);
-        bool choseZoom = false;
-        QTimer::singleShot(0, bit, [&]() {
-            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
-            QVERIFY(menu);
-            const auto close = qScopeGuard([menu]() { menu->close(); });
-            QAction* zoom = directMenuActionWithText(menu, QStringLiteral("Zoom"));
-            QVERIFY(zoom && zoom->menu());
-            QAction* action = directMenuActionWithText(zoom->menu(), QStringLiteral("150%"));
-            QVERIFY(action);
-            action->trigger();
-            choseZoom = true;
-        });
-        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, bit->mapToGlobal(pos));
-        QApplication::sendEvent(bit, &event);
-        QVERIFY(choseZoom);
+        QVERIFY(chooseBitfieldMenuOption(bit, QStringLiteral("Zoom"), QStringLiteral("150%")));
+        QVERIFY(chooseBitfieldMenuOption(bit, QStringLiteral("Bit Width"), QStringLiteral("16-bit")));
+        QCOMPARE(guard.settings->bitfieldWidth, 16);
         QVERIFY(bit->width() > defaultWidth);
         QCOMPARE(w.bits(), quint64(5));
         QCOMPARE(w.editor->text(), QStringLiteral("5"));
         zoomedBitSize = bit->size();
         zoomedBitFont = bit->font();
         QCOMPARE(otherBit->size(), zoomedBitSize);
+        other.editor->setText(QStringLiteral("65537"));
+        QTRY_COMPARE(other.bits(), quint64(1));
         QVERIFY(other.window.close());
         QVERIFY(w.window.close());
     }
 
     guard.settings->bitfieldZoomPercent = 100;
+    guard.settings->bitfieldWidth = 64;
     guard.settings->load();
     QCOMPARE(guard.settings->bitfieldZoomPercent, 150);
+    QCOMPARE(guard.settings->bitfieldWidth, 16);
     BitfieldWindow reopened(guard.settings);
     QVERIFY(reopened.isReady());
     auto* bit = reopened.field->findChild<BitWidget*>();
     QVERIFY(bit);
     QCOMPARE(bit->size(), zoomedBitSize);
     QCOMPARE(bit->font(), zoomedBitFont);
+    reopened.editor->setText(QStringLiteral("65537"));
+    QTRY_COMPARE(reopened.bits(), quint64(1));
+}
+
+void TestBitfieldUi::bitfield_operations_use_selected_width_data()
+{
+    QTest::addColumn<int>("bitWidth");
+    for (int bitWidth : {64, 32, 16, 8})
+        QTest::addRow("%d-bit", bitWidth) << bitWidth;
+}
+
+void TestBitfieldUi::bitfield_operations_use_selected_width()
+{
+    QFETCH(int, bitWidth);
+    MainWindowStateGuard guard;
+    prepareBitfieldSettings(guard.settings);
+    BitfieldWindow w(guard.settings);
+    QVERIFY(w.isReady());
+    w.field->setBitWidth(bitWidth);
+
+    QList<int> displayedBits;
+    BitWidget* highestBit = nullptr;
+    for (BitWidget* bit : w.field->findChildren<BitWidget*>()) {
+        if (!bit->isVisibleTo(w.field))
+            continue;
+        const int position = bit->text().toInt();
+        displayedBits.append(position);
+        if (position == bitWidth - 1)
+            highestBit = bit;
+    }
+    std::sort(displayedBits.begin(), displayedBits.end());
+    QCOMPARE(displayedBits.size(), bitWidth);
+    for (int i = 0; i < bitWidth; ++i)
+        QCOMPARE(displayedBits.at(i), i);
+    QVERIFY(highestBit);
+
+    const quint64 mask = ~quint64(0) >> (64 - bitWidth);
+    w.click(QStringLiteral("~"));
+    QCOMPARE(w.bits(), mask);
+    QCOMPARE(w.editor->text(), QStringLiteral("0x") + QString::number(mask, 16).toUpper());
+    w.click(QStringLiteral(">>"));
+    QCOMPARE(w.bits(), mask >> 1);
+
+    w.click(QStringLiteral("0"));
+    QCOMPARE(w.bits(), quint64(0));
+    QTest::mouseClick(highestBit, Qt::LeftButton);
+    QCOMPARE(w.bits(), quint64(1) << (bitWidth - 1));
+    w.click(QStringLiteral("<<"));
+    QCOMPARE(w.bits(), quint64(0));
+    QCOMPARE(w.editor->text(), QStringLiteral("0"));
+}
+
+void TestBitfieldUi::bitfield_width_switch_preserves_wider_value()
+{
+    MainWindowStateGuard guard;
+    prepareBitfieldSettings(guard.settings);
+    BitfieldWindow w(guard.settings);
+    QVERIFY(w.isReady());
+    auto* message = w.field->findChild<QLabel*>(QStringLiteral("BitfieldWidthMessage"));
+    QVERIFY(message);
+
+    const QString expression = QStringLiteral("2^63+5");
+    w.editor->setText(expression);
+    QTRY_COMPARE(w.bits(), (quint64(1) << 63) + 5);
+    QVERIFY(message->isHidden());
+
+    w.field->setBitWidth(8);
+    QCOMPARE(w.bits(), quint64(5));
+    QCOMPARE(w.editor->text(), expression);
+    QVERIFY(message->isVisible());
+
+    w.field->setBitWidth(64);
+    QCOMPARE(w.bits(), (quint64(1) << 63) + 5);
+    QCOMPARE(w.editor->text(), expression);
+    QVERIFY(message->isHidden());
+
+    // The highest 64-bit position may be clear even when the value is wider.
+    const QString widerExpression = QStringLiteral("2^64+5");
+    w.editor->setText(widerExpression);
+    QTRY_VERIFY(message->isVisible());
+    w.field->setBitWidth(8);
+    QCOMPARE(w.bits(), quint64(5));
+    QCOMPARE(w.editor->text(), widerExpression);
+    w.click(QStringLiteral("~"));
+    QCOMPARE(w.editor->text(), QStringLiteral("0xFA"));
+    QVERIFY(message->isHidden());
+    w.field->setBitWidth(64);
+    QCOMPARE(w.bits(), quint64(250));
+
+    w.field->setBitWidth(8);
+    w.editor->setText(QStringLiteral("-257"));
+    QTRY_COMPARE(w.bits(), quint64(1));
+    QVERIFY(message->isVisible());
 }
 
 void TestBitfieldUi::bitfield_follows_active_pane_data()

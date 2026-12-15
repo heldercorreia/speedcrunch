@@ -15,7 +15,6 @@ class QFrame;
 class QPushButton;
 class QGridLayout;
 class QBoxLayout;
-class QHBoxLayout;
 
 class BitWidget : public QLabel {
     Q_OBJECT
@@ -89,10 +88,12 @@ class BitFieldWidget : public QWidget {
 public:
     explicit BitFieldWidget(QWidget* parent = 0);
     void setZoomPercent(int percent);
+    void setBitWidth(int bitWidth);
 
 signals:
     void bitsChanged(const QString&);
     void zoomChanged(int percent);
+    void bitWidthChanged(int bitWidth);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -146,9 +147,10 @@ private:
     void updateButtonSummaryPopupMask();
     void updateFieldLayout(bool initializing);
     void updateSize();
+    void updateWidthMessage();
+    void updateVisibleBytes();
 
     enum {
-        NumberOfBits = 64,
         // Gap between groups of four bits, both across and down.
         GroupSpacing = 5,
         // Wider gap between bytes in the same row.
@@ -161,11 +163,13 @@ private:
     Q_DISABLE_COPY(BitFieldWidget)
 
     QList<BitWidget*> m_bitWidgets;
-    QList<QHBoxLayout*> m_byteLayouts;
+    QList<QWidget*> m_bytes;
 
     int m_bytesPerRow = 0;
     int m_buttonColumns = 0;
     int m_zoomPercent;
+    int m_bitWidth;
+    bool m_hasMoreThanMaxBits = false;
     QGridLayout* m_fieldLayout = nullptr;
     QGridLayout* m_buttonsLayout;
     QBoxLayout* m_mainLayout = nullptr;
@@ -174,6 +178,7 @@ private:
     QPushButton* m_invertButton = nullptr;
     QPushButton* m_shiftLeftButton = nullptr;
     QPushButton* m_shiftRightButton = nullptr;
+    QLabel* m_widthMessage = nullptr;
     QFrame* m_buttonSummaryPopup = nullptr;
     QLabel* m_buttonSummaryPopupLabel = nullptr;
     QColor m_themeBackground;

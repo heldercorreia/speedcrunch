@@ -1893,6 +1893,16 @@ void MainWindow::createBitField() {
                 window->m_widgets.bitField->setZoomPercent(percent);
         }
     });
+    connect(m_widgets.bitField, &BitFieldWidget::bitWidthChanged, this, [this](int bitWidth) {
+        if (m_settings->bitfieldWidth == bitWidth)
+            return;
+
+        m_settings->bitfieldWidth = bitWidth;
+        for (const QPointer<MainWindow>& window : allMainWindows()) {
+            if (window && window->m_widgets.bitField)
+                window->m_widgets.bitField->setBitWidth(bitWidth);
+        }
+    });
     m_settings->bitfieldVisible = true;
 }
 
@@ -2103,8 +2113,10 @@ void MainWindow::createFixedConnections()
 void MainWindow::applySettings(bool initializing)
 {
     applyKeyBindings();
-    if (m_widgets.bitField)
+    if (m_widgets.bitField) {
+        m_widgets.bitField->setBitWidth(m_settings->bitfieldWidth);
         m_widgets.bitField->setZoomPercent(m_settings->bitfieldZoomPercent);
+    }
     StartupDiagnostics::AppearanceContext context("Apply startup settings");
     StartupDiagnostics::Scope timing("Apply appearance and language");
     for (QAction* choice : m_controls->actionGroups.systemColorMode->actions())

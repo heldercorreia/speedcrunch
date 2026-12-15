@@ -11,6 +11,8 @@
 #include <QtCore/QList>
 #include <QtCore/QMap>
 
+#include <array>
+
 #include "base/complexform.h"
 #include "math/floatnum/floatconvert.h"
 #include "math/units/unitdisplayoptions.h"
@@ -42,6 +44,7 @@ public:
     static constexpr int MinimumBitfieldZoomPercent = 75;
     static constexpr int MaximumBitfieldZoomPercent = 200;
     static constexpr int BitfieldZoomStepPercent = 25;
+    static constexpr std::array<int, 4> BitfieldWidths = {64, 32, 16, 8};
 
     enum CustomKeypadButtonAction {
         CustomKeypadActionInsertText = 0,
@@ -279,6 +282,7 @@ public:
     bool windowOnfullScreen;
     bool bitfieldVisible;
     int bitfieldZoomPercent = DefaultBitfieldZoomPercent;
+    int bitfieldWidth = BitfieldWidths.front();
     QString constantsDockDomain;
     QString constantsDockSubdomain;
     QString constantsDockSearchText;
