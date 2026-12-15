@@ -1088,7 +1088,14 @@ void TestBitfieldUi::bitfield_wheel_zooms_without_shifting()
     const QSize buttonSize = button->size();
     const QFont bitFont = bit->font();
     const QFont buttonFont = button->font();
-    const int bitPadding = bit->sizeHint().height() - bit->fontMetrics().height();
+    // The style sheet sets the padding and border as contents margins. The
+    // size hint is no measure: QLabel adds its minimum size to it, and the
+    // boxes stay square, so wide numbers can make them taller than the text.
+    const auto verticalPadding = [](const QWidget* widget) {
+        const QMargins margins = widget->contentsMargins();
+        return margins.top() + margins.bottom();
+    };
+    const int bitPadding = verticalPadding(bit);
     QVERIFY(bitPadding >= 6);
     QSignalSpy changes(w.field, &BitFieldWidget::bitsChanged);
 
@@ -1110,7 +1117,8 @@ void TestBitfieldUi::bitfield_wheel_zooms_without_shifting()
     QVERIFY(button->size().height() > buttonSize.height());
     QVERIFY(bit->fontMetrics().height() > QFontMetrics(bitFont).height());
     QVERIFY(button->fontMetrics().height() > QFontMetrics(buttonFont).height());
-    QVERIFY(bit->sizeHint().height() - bit->fontMetrics().height() > bitPadding);
+    QVERIFY(verticalPadding(bit) > bitPadding);
+    QVERIFY(bit->height() >= bit->fontMetrics().height() + verticalPadding(bit));
 
     wheel(button, {0, 1}, Qt::ControlModifier);
     QCOMPARE(guard.settings->bitfieldZoomPercent, 150);

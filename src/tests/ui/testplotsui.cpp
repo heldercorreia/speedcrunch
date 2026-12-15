@@ -9002,9 +9002,14 @@ void TestPlotsUi::plots_edit_polar_grids_in_the_axes_dialog()
     QVERIFY(relaunched.findChild<PlotCanvas*>()->polarGridSettings() == hidden);
     relaunched.hide();
 
-    // The fields of the grid leave the view as it is.
+    // The fields of the grid leave the view as it is. Focus changes can
+    // rebuild the list of curves, so the samples show that nothing sampled
+    // them again.
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
+    const quint32 pass = plots.m_samplingPass;
+    QCOMPARE(canvas->m_curves.size(), 1);
+    const QPointF* samples = canvas->m_curves.first().samples.constData();
     QSignalSpy changes(&plots, &PlotsWidget::viewChanged);
-    const PlotCanvas::Curve* curves = canvas->m_curves.constData();
     withAxesDialog(plots, [&](QDialog* dialog) {
         const Fields fields(dialog);
         Fields::choose(fields.radialSpacing, Spacing::Custom);
@@ -9024,7 +9029,9 @@ void TestPlotsUi::plots_edit_polar_grids_in_the_axes_dialog()
         QCOMPARE(changes.size(), changesBefore);
     });
     QVERIFY(canvas->view() == view);
-    QVERIFY(canvas->m_curves.constData() == curves);
+    QCOMPARE(plots.m_samplingPass, pass);
+    QCOMPARE(canvas->m_curves.size(), 1);
+    QVERIFY(canvas->m_curves.first().samples.constData() == samples);
     PlotPolarGridSettings settings = canvas->polarGridSettings();
     QVERIFY(settings.radialSpacing == Spacing::Custom && settings.angularSpacing == Spacing::Custom);
     QCOMPARE(settings.radialStep, 1.0 / 3);
@@ -10865,7 +10872,10 @@ void TestPlotsUi::plots_trace_copies_parameters()
         const double parameter = polar ? 45 : 0.625;
         const QPointF point = polar ? QPointF(-std::sqrt(2.0), -std::sqrt(2.0))
                                     : QPointF(parameter, parameter * parameter);
-        QTRY_VERIFY(plots.toggle->isEnabled());
+        // The samples of the view before setAxes() can put the trace a few
+        // pixels away from the click.
+        QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
+        QVERIFY(plots.toggle->isEnabled());
         plots.toggle->setChecked(true);
         QTRY_VERIFY(([&]() { plots.click(point.x(), point.y()); return plots.canvas->m_tracePoint.has_value(); })());
         QTest::keyClick(plots.canvas, Qt::Key_F10, Qt::ShiftModifier);
