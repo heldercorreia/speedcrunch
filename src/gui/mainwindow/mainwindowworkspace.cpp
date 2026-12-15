@@ -990,18 +990,18 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
                 // Input method events can still arrive while the activation
                 // restore is settling. Until mouse/key intent cancels the
                 // guard above, keep the previously active editor selected.
-                QPointer<Editor> activeEditor(windowFocus().pendingActivationEditor);
+                QPointer<Editor> previousEditor(windowFocus().pendingActivationEditor);
                 QPointer<MainWindow> window(&m_window);
-                QTimer::singleShot(0, &m_window, [window, activeEditor]() {
-                    if (activeEditor != nullptr
+                QTimer::singleShot(0, &m_window, [window, previousEditor]() {
+                    if (previousEditor != nullptr
                         && window != nullptr
-                        && windowFocus().pendingActivationEditor == activeEditor) {
-                        QWidget* pane = activeEditor->parentWidget();
+                        && windowFocus().pendingActivationEditor == previousEditor) {
+                        QWidget* pane = previousEditor->parentWidget();
                         ResultDisplay* display = pane
                             ? pane->findChild<ResultDisplay*>(QString(), Qt::FindDirectChildrenOnly)
                             : nullptr;
                         if (display != nullptr)
-                            window->m_workspace->setActiveEditorDisplayPane(display, activeEditor);
+                            window->m_workspace->setActiveEditorDisplayPane(display, previousEditor);
                     }
                 });
                 return true;

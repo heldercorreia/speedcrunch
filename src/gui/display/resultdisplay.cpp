@@ -772,12 +772,12 @@ QString ResultDisplay::selectedTextByLine() const
     const int end = cursor.selectionEnd();
     for (QTextBlock block = document()->findBlock(start); block.isValid() && block.position() < end;
          block = block.next()) {
-        const auto* data = dynamic_cast<const SyntaxHighlightBlockData*>(block.userData());
-        if (data == nullptr)
+        const auto* blockData = dynamic_cast<const SyntaxHighlightBlockData*>(block.userData());
+        if (blockData == nullptr)
             continue;
         // Each part after the first follows one space.
-        for (int i = 1; i < data->segments.size(); ++i) {
-            const int separator = block.position() + data->segments.at(i).start - 1;
+        for (int i = 1; i < blockData->segments.size(); ++i) {
+            const int separator = block.position() + blockData->segments.at(i).start - 1;
             if (separator >= start && separator < end)
                 text[separator - start] = QChar::ParagraphSeparator;
         }

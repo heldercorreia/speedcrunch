@@ -622,11 +622,11 @@ std::optional<PlotRestriction::State::Fields> PlotRestriction::State::fields(con
             values.append(DMath::nan());
         }
     }
-    Fields result;
-    result.reserve(comparisons.size());
+    Fields differences;
+    differences.reserve(comparisons.size());
     for (const Comparison& comparison : comparisons)
-        result.append(PlotChain::difference(values.at(comparison.lower), values.at(comparison.upper)));
-    return result;
+        differences.append(PlotChain::difference(values.at(comparison.lower), values.at(comparison.upper)));
+    return differences;
 }
 
 Truth PlotRestriction::State::truth(const Fields& values) const

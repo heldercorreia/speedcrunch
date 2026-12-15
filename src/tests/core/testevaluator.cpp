@@ -925,10 +925,10 @@ static void test_symbolic_differentiation()
 
     // The same input always gives the same form, and differentiating a
     // simplified result once more gives the next simplified result.
-    for (const char* function : {"1/(1+x^2)", "sqrt(1+x^2)", "exp(x)/x", "x^2*exp(x)", "erf(x)", "erfi(2*x)"}) {
+    for (const char* input : {"1/(1+x^2)", "sqrt(1+x^2)", "exp(x)/x", "x^2*exp(x)", "erf(x)", "erfi(2*x)"}) {
         for (int order = 1; order <= 4; ++order) {
-            const QString lower = QStringLiteral("diff(%1; %2)").arg(QString::fromLatin1(function)).arg(order);
-            const QString higher = QStringLiteral("diff(%1; %2)").arg(QString::fromLatin1(function)).arg(order + 1);
+            const QString lower = QStringLiteral("diff(%1; %2)").arg(QString::fromLatin1(input)).arg(order);
+            const QString higher = QStringLiteral("diff(%1; %2)").arg(QString::fromLatin1(input)).arg(order + 1);
             const QString first = symbolicResult(lower);
             check(first == symbolicResult(lower), lower + " is not deterministic");
             const QString again = symbolicResult(QStringLiteral("diff(%1)").arg(first));

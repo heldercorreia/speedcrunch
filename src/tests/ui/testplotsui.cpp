@@ -129,9 +129,9 @@ bool plotHasCurveAt(PlotCanvas* canvas, double y)
 bool plotImageHasCurveNear(PlotCanvas* canvas, const QImage& image, double x, double y, int style = 0,
                            int tolerance = 50)
 {
-    const QPointF pixel = plotPixel(canvas, x, y);
+    const QPointF position = plotPixel(canvas, x, y);
     const double scale = image.devicePixelRatio();
-    const QPoint point(qRound(pixel.x() * scale), qRound(pixel.y() * scale));
+    const QPoint point(qRound(position.x() * scale), qRound(position.y() * scale));
     const QColor pen = PlotCanvas::curvePen(style, canvas->palette()).color();
     for (int dy = -2; dy <= 2; ++dy) {
         for (int dx = -3; dx <= 3; ++dx) {

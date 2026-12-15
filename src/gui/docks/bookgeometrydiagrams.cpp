@@ -47,7 +47,7 @@ public:
     void guide(const QPainterPath& path)
     {
         QColor color = m_ink;
-        color.setAlphaF(0.58);
+        color.setAlphaF(0.58f);
         const QPen pen(color, 1.25, Qt::DashLine, Qt::RoundCap, Qt::RoundJoin);
         m_painter.strokePath(path, pen);
     }

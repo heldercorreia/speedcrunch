@@ -3019,51 +3019,51 @@ void PlotsWidget::sampleRestrictedEndpoint(const Row& row)
 
 QString PlotsWidget::parametricError(const PlotParametric& curve) const
 {
-    using Error = PlotParametric::Error;
+    using ParametricError = PlotParametric::Error;
     if (curve.form == PlotParametric::Form::Polar) {
         switch (curve.error) {
-        case Error::MissingRadius:
+        case ParametricError::MissingRadius:
             return tr("Enter an expression in θ after r =, such as r = 1 + cos(θ).");
-        case Error::RelationInRadius:
+        case ParametricError::RelationInRadius:
             return tr("The radius cannot compare values. Use <, ≤, > and ≥ only in the interval for θ, after a ;, "
                       "as in r = θ; 0 ≤ θ ≤ 4π.");
-        case Error::UsesRadius:
+        case ParametricError::UsesRadius:
             return tr("A polar curve cannot use r after its =, as r is the radius that it gives. Give a variable "
                       "another name to use it here.");
-        case Error::MissingDomain:
+        case ParametricError::MissingDomain:
             return tr("Enter an interval for θ after the ;, such as 0 ≤ θ ≤ π, or remove the ;.");
-        case Error::DomainFormat:
+        case ParametricError::DomainFormat:
             return tr("Enter the interval for θ as a ≤ θ ≤ b, with < or ≤ on each side, such as 0 ≤ θ ≤ π.");
-        case Error::DomainDirection:
+        case ParametricError::DomainDirection:
             return tr("Point both signs of the interval for θ the same way, as in 0 ≤ θ < π or π > θ ≥ 0.");
-        case Error::BoundUsesParameter:
+        case ParametricError::BoundUsesParameter:
             return tr("The bounds of the interval for θ cannot use θ.");
-        case Error::UsesCoordinateName:
+        case ParametricError::UsesCoordinateName:
             return tr("Use θ, not x or y, in a polar curve. Its radius and angle give x and y.");
         default:
             return {};
         }
     }
     switch (curve.error) {
-    case Error::UnclosedPair:
+    case ParametricError::UnclosedPair:
         return tr("Close the pair of coordinates with ).");
-    case Error::RelationInPair:
+    case ParametricError::RelationInPair:
         return tr("A coordinate cannot compare values. Put the condition for t after the pair.");
-    case Error::CoordinateCount:
+    case ParametricError::CoordinateCount:
         return tr("Enter exactly two coordinates in the pair, separated by ;, as in (cos(t); sin(t)).");
-    case Error::MissingCoordinate:
+    case ParametricError::MissingCoordinate:
         return tr("Enter an expression for each coordinate of the pair, as in (cos(t); sin(t)).");
-    case Error::TrailingText:
+    case ParametricError::TrailingText:
         return tr("After the pair, use ; before an interval or a condition for t.");
-    case Error::MissingDomain:
+    case ParametricError::MissingDomain:
         return tr("Enter an interval or a condition for t after the semicolon, or remove it.");
-    case Error::DomainFormat:
+    case ParametricError::DomainFormat:
         return tr("Enter a complete condition after the semicolon, such as 0 ≤ t ≤ π or sin(t) > 0.");
-    case Error::DomainDirection:
+    case ParametricError::DomainDirection:
         return tr("Point both signs of the interval for t the same way, as in 0 ≤ t < π or π > t ≥ 0.");
-    case Error::BoundUsesParameter:
+    case ParametricError::BoundUsesParameter:
         return tr("The bounds of the interval for t cannot use t.");
-    case Error::UsesCoordinateName:
+    case ParametricError::UsesCoordinateName:
         return tr("Use t, not x or y, in a curve. Its pair of coordinates gives x and y.");
     default:
         return {};

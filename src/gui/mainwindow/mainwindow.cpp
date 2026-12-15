@@ -4858,8 +4858,8 @@ void MainWindow::exportDocument(const ResultDisplay* display, DocumentExport for
             text = source->exportLatex();
         else
             text = source->exportMathMl(format == DocumentExport::MathMlTheme);
-        const QByteArray data = text.toUtf8();
-        written = file.write(data) == data.size();
+        const QByteArray encodedText = text.toUtf8();
+        written = file.write(encodedText) == encodedText.size();
     }
     if (!written || !file.commit())
         QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));

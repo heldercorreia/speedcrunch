@@ -380,10 +380,10 @@ PlotParametric::DomainResult PlotParametric::domain(Evaluator& evaluator, char a
             const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
             return evaluator.evalNoAssign();
         }();
-        const QString error = evaluator.error();
-        if (evaluator.stoppedForTimeLimit() || !error.isEmpty()) {
+        const QString evaluationError = evaluator.error();
+        if (evaluator.stoppedForTimeLimit() || !evaluationError.isEmpty()) {
             result.error = DomainError::Calculation;
-            result.message = QTextDocumentFragment::fromHtml(error).toPlainText();
+            result.message = QTextDocumentFragment::fromHtml(evaluationError).toPlainText();
             return result;
         }
         values[k] = PlotSampler::valueOf(value);

@@ -3788,8 +3788,8 @@ void TestImplicitPlotSampler::conditions_draw_like_their_equivalents()
         {"1/(x - 0.3) > 0", "x > 0.3"},
         {"x < 1 or x >= 1", "0 = 0"},
     };
-    const Viewport views[] = {{-3, 3, -3, 3, 240, 240}, {-3, 3, -1.5, 1.5, 200, 300}};
-    for (const Viewport& view : views) {
+    const Viewport viewports[] = {{-3, 3, -3, 3, 240, 240}, {-3, 3, -1.5, 1.5, 200, 300}};
+    for (const Viewport& view : viewports) {
         const QRectF visible(QPointF(view.xMin, view.yMin), QPointF(view.xMax, view.yMax));
         for (const auto& [first, second] : pairs) {
             const char* texts[2] = {first, second};

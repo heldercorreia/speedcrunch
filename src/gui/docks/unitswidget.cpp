@@ -407,10 +407,10 @@ void UnitsWidget::setSearchText(const QString& text)
 
 QString UnitsWidget::selectedQuantity() const
 {
-    const int data = m_quantity->currentData().toInt();
-    if (data < 0)
+    const int quantityId = m_quantity->currentData().toInt();
+    if (quantityId < 0)
         return QString();
-    const char* source = quantityGroupSourceText(static_cast<UnitQuantity>(data));
+    const char* source = quantityGroupSourceText(static_cast<UnitQuantity>(quantityId));
     return source ? QString::fromLatin1(source) : QString();
 }
 

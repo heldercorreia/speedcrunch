@@ -4225,10 +4225,10 @@ bool Evaluator::expressionUsesRandomFunction(const QString& expression, const Ev
                 if (function->domainType() == FunctionDomain::Random)
                     return true;
             } else if (evaluator && !checkedFunctions.contains(identifier)) {
-                if (const UserFunction* function = evaluator->getUserFunction(identifier)) {
+                if (const UserFunction* userFunction = evaluator->getUserFunction(identifier)) {
                     checkedFunctions.insert(identifier);
-                    const QString body = function->interpretedExpression();
-                    pendingExpressions.append(body.isEmpty() ? function->expression() : body);
+                    const QString body = userFunction->interpretedExpression();
+                    pendingExpressions.append(body.isEmpty() ? userFunction->expression() : body);
                 }
             }
         }

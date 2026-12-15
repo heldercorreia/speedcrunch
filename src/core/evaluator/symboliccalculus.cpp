@@ -3301,9 +3301,9 @@ HNumber Calculus::magnitude(Expr expression, const QString& variable, const HNum
         if (key.text == QLatin1String("e"))
             return HMath::e();
         if (m_samplingDomain) {
-            const auto value = m_lookupVariable(key.text);
-            if (value && value->isReal() && !value->isNan() && !value->isCollection())
-                return value->numericValue().real;
+            const auto binding = m_lookupVariable(key.text);
+            if (binding && binding->isReal() && !binding->isNan() && !binding->isCollection())
+                return binding->numericValue().real;
         }
         return HMath::nan();
     case Opcode::UnitRef: {
@@ -3328,8 +3328,8 @@ HNumber Calculus::magnitude(Expr expression, const QString& variable, const HNum
     case Opcode::Pow: {
         const HNumber exponent = at(1);
         if (m_readingSummation && first.isNegative() && !exponent.isInteger()) {
-            const Quantity value = DMath::raise(Quantity(first), Quantity(exponent));
-            return value.isReal() ? value.numericValue().real : HMath::nan();
+            const Quantity raised = DMath::raise(Quantity(first), Quantity(exponent));
+            return raised.isReal() ? raised.numericValue().real : HMath::nan();
         }
         return HMath::raise(first, exponent);
     }
@@ -6182,27 +6182,27 @@ Expr Calculus::telescopingProduct(const ProductFraction& factor, const ProductRa
     const HNumber count = range.last ? *range.last - range.first + 1 : HNumber(0);
     QVector<Expr> numerator{range.last ? power(scale, productInteger(count)) : scale};
     QVector<Expr> denominator;
-    for (const Factor& factor : above) {
+    for (const Factor& aboveFactor : above) {
         bool matched = false;
         for (int i = 0; i < below.size(); ++i) {
             const Factor& candidate = below.at(i);
-            if (factor.monic.size() != candidate.monic.size())
+            if (aboveFactor.monic.size() != candidate.monic.size())
                 continue;
             std::optional<int> shift;
-            if (!factor.monic.isEmpty()) {
-                const int degree = factor.monic.size() - 1;
-                const Expr delta = divide(subtract(factor.monic.at(degree - 1), candidate.monic.at(degree - 1)),
+            if (!aboveFactor.monic.isEmpty()) {
+                const int degree = aboveFactor.monic.size() - 1;
+                const Expr delta = divide(subtract(aboveFactor.monic.at(degree - 1), candidate.monic.at(degree - 1)),
                                           number(degree));
                 const auto& exact = node(delta).number;
                 if (!exact || exact->denominator != 1 || abs(exact->numerator) > MaxSeriesTerms)
                     continue;
                 const int steps = exact->numerator.toInt();
                 const Expr shifted = substitute(candidate.base, index, add({index, number(steps)}));
-                if (scaledPolynomial(shifted, SummationIndex) == std::optional{factor.monic})
+                if (scaledPolynomial(shifted, SummationIndex) == std::optional{aboveFactor.monic})
                     shift = steps;
             } else {
                 for (const int steps : {0, 1, -1, 2, -2, 3, -3, 4, -4}) {
-                    if (substitute(candidate.base, index, add({index, number(steps)})) == factor.base) {
+                    if (substitute(candidate.base, index, add({index, number(steps)})) == aboveFactor.base) {
                         shift = steps;
                         break;
                     }

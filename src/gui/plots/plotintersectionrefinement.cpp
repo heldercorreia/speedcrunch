@@ -792,7 +792,7 @@ struct Refinement::Probes {
     // The values of each comparison along the chord that the deadline
     // stopped. The next slice searches it again from the start, and these
     // values make that quick.
-    std::map<std::pair<qsizetype, double>, Value> along;
+    std::map<std::pair<qsizetype, double>, Value> chordValues;
     Refined accumulated;
     // What one search has found so far, for each pair of comparisons of two
     // implicit curves. Every slice builds on the same numbers.
@@ -1078,12 +1078,12 @@ struct Refinement::Probes {
             const auto evaluate = [&](double t) {
                 if (!std::isfinite(t))
                     return valueAt(pointAt(t));
-                const auto known = along.find({i, t});
-                if (known != along.end())
+                const auto known = chordValues.find({i, t});
+                if (known != chordValues.end())
                     return known->second;
                 const Value value = valueAt(pointAt(t));
                 if (!deadline.hasExpired() && !limited)
-                    along.emplace(std::pair{i, t}, value);
+                    chordValues.emplace(std::pair{i, t}, value);
                 return value;
             };
 
@@ -1158,11 +1158,11 @@ struct Refinement::Probes {
                         continue;
                     // Use the independently evaluated ordinate of the second
                     // curve. It is often better conditioned than the first.
-                    const auto evaluated = point(b, p->numbers.x);
-                    if (!evaluated)
+                    const auto secondPoint = point(b, p->numbers.x);
+                    if (!secondPoint)
                         continue;
-                    candidate.y = evaluated->numbers.y;
-                    candidate.coordinates.setY(evaluated->coordinates.y());
+                    candidate.y = secondPoint->numbers.y;
+                    candidate.coordinates.setY(secondPoint->coordinates.y());
                 }
                 candidate.members.append(std::move(other));
                 if (root.uncertainty > 0) {
@@ -1825,7 +1825,7 @@ std::optional<Refined> Refinement::advance(const PlotTrace::View& view, const Mo
             probes.accumulated.precision |= checked.precision;
             probes.accumulated.limited |= probes.limited;
             ++probes.nextChord;
-            probes.along.clear();
+            probes.chordValues.clear();
             if (probes.points.size() + probes.fields.size() > maxProbes / 4) {
                 probes.points.clear();
                 probes.fields.clear();

@@ -290,21 +290,21 @@ void MainWindowDockLayout::rememberKeptDockSizes()
 
 void MainWindowDockLayout::restoreKeptDockSizes()
 {
-    QList<QDockWidget*> docks;
+    QList<QDockWidget*> keptDocks;
     QList<int> widths;
     QList<int> heights;
     for (const auto& [dock, dockSize] : std::as_const(keptDockSizes)) {
         if (dock && !dock->isHidden() && !dock->isFloating()) {
-            docks.append(dock);
+            keptDocks.append(dock);
             widths.append(dockSize.width());
             heights.append(dockSize.height());
         }
     }
     keptDockSizes.clear();
-    if (docks.isEmpty())
+    if (keptDocks.isEmpty())
         return;
-    m_window.resizeDocks(docks, widths, Qt::Horizontal);
-    m_window.resizeDocks(docks, heights, Qt::Vertical);
+    m_window.resizeDocks(keptDocks, widths, Qt::Horizontal);
+    m_window.resizeDocks(keptDocks, heights, Qt::Vertical);
     applyPendingDockSizes();
 }
 

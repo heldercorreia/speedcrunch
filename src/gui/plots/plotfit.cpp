@@ -895,13 +895,13 @@ void PlotFit::State::finishPlane()
     const PlotRange& search = searches.at(searchIndex);
     PlaneResult result{search, {}, {}};
     result.complete = useLogic ? !logic.incomplete() && !logic.overflow() : !plane.incomplete() && !plane.overflow();
-    for (const auto* curve : {&(useLogic ? logic.curve() : plane.curve()),
-                              &(useLogic ? logic.dashedCurve() : plane.dashedCurve())}) {
-        for (qsizetype first = 0, end = 0; first < curve->size(); first = end + 1) {
+    for (const auto* contour : {&(useLogic ? logic.curve() : plane.curve()),
+                                &(useLogic ? logic.dashedCurve() : plane.dashedCurve())}) {
+        for (qsizetype first = 0, end = 0; first < contour->size(); first = end + 1) {
             Bounds part;
             Bounds inside;
-            for (end = first; end < curve->size(); ++end) {
-                const QPointF point = curve->at(end);
+            for (end = first; end < contour->size(); ++end) {
+                const QPointF point = contour->at(end);
                 if (!std::isfinite(point.x()) || !std::isfinite(point.y()))
                     break;
                 part.x.add(point.x());
@@ -918,8 +918,8 @@ void PlotFit::State::finishPlane()
             result.bounds.y.unite(inside.y);
             result.openX = result.openX || part.x.low < search.xMin || part.x.high > search.xMax;
             result.openY = result.openY || part.y.low < search.yMin || part.y.high > search.yMax;
-            if (end - first >= 4 && curve->at(first).x() == curve->at(end - 1).x()
-                && curve->at(first).y() == curve->at(end - 1).y() && encloses(search, part)) {
+            if (end - first >= 4 && contour->at(first).x() == contour->at(end - 1).x()
+                && contour->at(first).y() == contour->at(end - 1).y() && encloses(search, part)) {
                 result.closed.x.unite(part.x);
                 result.closed.y.unite(part.y);
             }
@@ -1045,21 +1045,21 @@ void PlotFit::State::combinePlane()
 
 void PlotFit::State::startParametric()
 {
-    const PlotParametric& curve = equation.parametric;
-    if (curve.error != PlotParametric::Error::None)
+    const PlotParametric& parametric = equation.parametric;
+    if (parametric.error != PlotParametric::Error::None)
         return;
     // The interval belongs to the curve. The view never changes it.
     const QScopedValueRollback restore(evaluator.symbolContext());
-    if (curve.restriction)
+    if (parametric.restriction)
         evaluator.symbolContext() = globalSymbols;
     std::array<HNumber, 2> bounds;
-    const auto domain = curve.domain(evaluator, angle, curve.restriction && !restriction ? &bounds : nullptr);
+    const auto domain = parametric.domain(evaluator, angle, parametric.restriction && !restriction ? &bounds : nullptr);
     if (domain.error != PlotParametric::DomainError::None)
         return;
     curveDomain = domain.domain;
-    parametricCurve.setUp(curve, evaluator, angle);
-    if (curve.restriction && !restriction) {
-        restrictionSearch = std::make_unique<PlotRestriction>(curve, curveDomain, bounds, evaluator, plotFunctions, angle);
+    parametricCurve.setUp(parametric, evaluator, angle);
+    if (parametric.restriction && !restriction) {
+        restrictionSearch = std::make_unique<PlotRestriction>(parametric, curveDomain, bounds, evaluator, plotFunctions, angle);
         phase = Phase::Restriction;
     } else {
         startCurvePilot();
@@ -1200,20 +1200,20 @@ void PlotFit::State::startCurveExtrema()
             if (sample.breakAfter && !sample.unresolved)
                 series.append({sample.t, undefined});
         }
-        QVector<bool>& excluded = curveExcluded[axis];
-        excluded = QVector<bool>(series.size(), false);
+        QVector<bool>& seriesExcluded = curveExcluded[axis];
+        seriesExcluded = QVector<bool>(series.size(), false);
         curveRefined[axis].clear();
-        const Extent& typical = curveTypical[axis];
+        const Extent& seriesTypical = curveTypical[axis];
         // Leave out the tails that run off toward a pole, a jump or the
         // edge of the domain, as for a function. The interval of t can be
         // much shorter than a view, so once a tail looks like it diverges,
         // all of it that keeps growing past the typical values goes.
         const auto trimTail = [&](qsizetype start, int direction) {
-            markDivergingTail(series, start, direction, curveStep, typical, excluded);
-            if (start < 0 || start >= series.size() || !excluded.at(start))
+            markDivergingTail(series, start, direction, curveStep, seriesTypical, seriesExcluded);
+            if (start < 0 || start >= series.size() || !seriesExcluded.at(start))
                 return;
-            const double sign = series.at(start).y() > typical.high ? 1 : -1;
-            trimPole(series, start, direction, sign, sign > 0 ? typical.high : -typical.low, excluded);
+            const double sign = series.at(start).y() > seriesTypical.high ? 1 : -1;
+            trimPole(series, start, direction, sign, sign > 0 ? seriesTypical.high : -seriesTypical.low, seriesExcluded);
         };
         for (qsizetype i = 0; i < series.size(); ++i) {
             if (!std::isfinite(series.at(i).y())) {
@@ -1230,7 +1230,7 @@ void PlotFit::State::startCurveExtrema()
             const double a = series.at(i - 1).y();
             const double b = series.at(i).y();
             const double c = series.at(i + 1).y();
-            if (excluded.at(i) || !std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c))
+            if (seriesExcluded.at(i) || !std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c))
                 continue;
             if ((b > a && b > c) || (b < a && b < c))
                 turns.append({axis, i, b > a ? 1.0 : -1.0, std::min(std::abs(b - a), std::abs(b - c))});
@@ -1280,8 +1280,8 @@ void PlotFit::State::refineCurveTurn(const Cache& cache)
     else
         search.low += third;
     search.leftValue.reset();
-    const Extent& typical = curveTypical[target.axis];
-    const double center = typical.low + typical.span() / 2;
+    const Extent& seriesTypical = curveTypical[target.axis];
+    const double center = seriesTypical.low + seriesTypical.span() / 2;
     const double growth = target.sign * (search.best - center);
     if (++search.step == turningPointSteps / 3)
         search.earlyGrowth = growth;
@@ -1289,7 +1289,7 @@ void PlotFit::State::refineCurveTurn(const Cache& cache)
         search.laterGrowth = growth;
     if (search.step < turningPointSteps)
         return;
-    const double threshold = target.sign > 0 ? typical.high : -typical.low;
+    const double threshold = target.sign > 0 ? seriesTypical.high : -seriesTypical.low;
     if (target.sign * search.best > threshold && search.earlyGrowth > 0
         && search.laterGrowth > 1.6 * search.earlyGrowth && growth > 1.6 * search.laterGrowth) {
         // A pole with the same sign on both sides, as in (t; 1/t^2).
@@ -1430,10 +1430,10 @@ void PlotFit::State::startRayExtrema()
                               after.turn < turn ? after.turn + 1 : after.turn, value});
             }
         }
-        const qsizetype kept = std::min(maxRayPeaks, qsizetype(peaks.size()));
-        std::partial_sort(peaks.begin(), peaks.begin() + kept, peaks.end(),
+        const qsizetype peakCount = std::min(maxRayPeaks, qsizetype(peaks.size()));
+        std::partial_sort(peaks.begin(), peaks.begin() + peakCount, peaks.end(),
                           [](const RayPeak& a, const RayPeak& b) { return a.value > b.value; });
-        peaks.resize(kept);
+        peaks.resize(peakCount);
         rayPeaks += peaks;
     }
     extremum.reset();

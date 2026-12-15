@@ -966,12 +966,12 @@ private:
         }
         std::vector<QPoly> s(r);
         for (std::size_t i = 0; i < r; ++i) {
-            QPoly others{BigRational(1)};
+            QPoly product{BigRational(1)};
             for (std::size_t j = 0; j < r; ++j) {
                 if (j != i)
-                    others = mulQ(others, u[j]);
+                    product = mulQ(product, u[j]);
             }
-            s[i] = inverseModQ(others, u[i]);
+            s[i] = inverseModQ(product, u[i]);
         }
 
         // g / lc(g) as a power series: monic in x.

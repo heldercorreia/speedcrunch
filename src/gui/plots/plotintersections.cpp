@@ -128,7 +128,7 @@ struct Search::State {
     std::vector<Row> rows;
     std::deque<Pair> queue;
     QVector<Point> points;
-    size_t index = 0;
+    size_t rowIndex = 0;
     bool started = false;
     bool changed = false;
     int evaluations = 0;
@@ -384,10 +384,10 @@ bool Search::advance(QDeadlineTimer deadline)
     State& state = *m_state;
     const HMath::ScopedWorkingPrecision workingPrecision(precision);
     while (!deadline.hasExpired()) {
-        if (state.index < state.rows.size()) {
-            State::Row& row = state.rows[state.index];
+        if (state.rowIndex < state.rows.size()) {
+            State::Row& row = state.rows[state.rowIndex];
             if (!row.geometry.indexNext(row.curve, state.view, state.limits, state.notices))
-                ++state.index;
+                ++state.rowIndex;
             continue;
         }
         if (!state.started)

@@ -127,8 +127,8 @@ void PlotChain::setUp(const PlotEquation& equation, Evaluator& evaluator, char a
         }
         if (!plan.direct)
             m_bindings |= plan.coordinates;
-        m_usesRadius |= plan.coordinates & Radius;
-        m_usesAngle |= plan.coordinates & (Theta | AsciiTheta);
+        m_usesRadius |= (plan.coordinates & Radius) != 0;
+        m_usesAngle |= (plan.coordinates & (Theta | AsciiTheta)) != 0;
         fixed.append(plan.fixed);
         m_polarOperands.append(std::move(plan));
     }

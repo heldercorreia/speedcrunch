@@ -662,8 +662,8 @@ QPen PlotCanvas::curvePen(int style, const QPalette& palette)
     const qreal hues[] = {211, 27, 154, 280, 342, 181, 62, 241, 104, 0, 40, 312};
     const int count = int(sizeof(hues) / sizeof(hues[0]));
     const qreal hue = style < count ? hues[style] : std::fmod(style * 137.508, 360.0);
-    const QColor preferred = QColor::fromHslF(hue / 360, 0.77,
-                                              background.lightnessF() < 0.5 ? 0.68 : 0.34);
+    const QColor preferred = QColor::fromHslF(hue / 360, 0.77f,
+                                              background.lightnessF() < 0.5 ? 0.68f : 0.34f);
     return QPen(legibleForegroundForBackground(background, preferred, 3.5), 2);
 }
 

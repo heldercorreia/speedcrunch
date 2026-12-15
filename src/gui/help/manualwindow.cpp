@@ -117,10 +117,10 @@ ManualBrowser::ManualBrowser(QWidget* parent)
 
 QVariant ManualBrowser::loadResource(int type, const QUrl& name)
 {
-    QByteArray data = ManualServer::fileData(document()->baseUrl().resolved(name));
-    if (type == QTextDocument::StyleSheetResource && !data.isEmpty())
-        data = ManualWindow::resolveStyleVariables(QString::fromUtf8(data), m_styleVariables).toUtf8();
-    return data;
+    QByteArray content = ManualServer::fileData(document()->baseUrl().resolved(name));
+    if (type == QTextDocument::StyleSheetResource && !content.isEmpty())
+        content = ManualWindow::resolveStyleVariables(QString::fromUtf8(content), m_styleVariables).toUtf8();
+    return content;
 }
 
 void ManualBrowser::keyPressEvent(QKeyEvent* event)
