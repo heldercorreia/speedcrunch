@@ -49,7 +49,6 @@ void Editor::inputMethodEvent(QInputMethodEvent* event)
     // Composed input can also rewrite existing text, such as an exponent.
     // Keep that rewrite in the same undo step as the committed characters.
     const bool hasCommittedEdit = !event->commitString().isEmpty() || event->replacementLength() > 0;
-    const QScopedValueRollback<bool> inputEdit(m_inputEditInProgress, hasCommittedEdit);
     QTextCursor editCursor = textCursor();
     if (hasCommittedEdit)
         editCursor.beginEditBlock();
@@ -57,6 +56,9 @@ void Editor::inputMethodEvent(QInputMethodEvent* event)
         if (hasCommittedEdit)
             editCursor.endEditBlock();
     });
+    // Restore the flag before endEditBlock() sends the layout and cursor signals.
+    const QScopedValueRollback<bool> inputEdit(m_inputEditInProgress,
+                                               m_inputEditInProgress || hasCommittedEdit);
 
     const QString normalizedCommit = normalizeExpressionTypedInEditor(event->commitString());
     const QString normalizedPreedit = normalizeExpressionTypedInEditor(event->preeditString());

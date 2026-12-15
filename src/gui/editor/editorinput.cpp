@@ -395,7 +395,6 @@ void Editor::keyPressEvent(QKeyEvent* event)
 
     // Keep a typed key and its automatic rewrites together, while preventing
     // consecutive digits from merging into one undo step.
-    const QScopedValueRollback<bool> inputEdit(m_inputEditInProgress, hasPrintableTextPayload);
     QTextCursor editCursor = textCursor();
     if (hasPrintableTextPayload)
         editCursor.beginEditBlock();
@@ -403,6 +402,9 @@ void Editor::keyPressEvent(QKeyEvent* event)
         if (hasPrintableTextPayload)
             editCursor.endEditBlock();
     });
+    // Restore the flag before endEditBlock() sends the layout and cursor signals.
+    const QScopedValueRollback<bool> inputEdit(m_inputEditInProgress,
+                                               m_inputEditInProgress || hasPrintableTextPayload);
 
     int key = event->key();
     if (dispatchNavigationKey(event))

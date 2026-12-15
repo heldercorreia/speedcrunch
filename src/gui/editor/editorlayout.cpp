@@ -109,7 +109,9 @@ void Editor::updateHeightForWrappedText()
 
 void Editor::updateHeightAndEnsureCursorVisible()
 {
-    if (m_updatingWrappedTextHeight)
+    // An open edit block can still have line and glyph data from the old text.
+    // Qt updates the layout and notifies the editor when the block closes.
+    if (m_inputEditInProgress || m_updatingWrappedTextHeight)
         return;
     const QScopedValueRollback<bool> updatingHeight(m_updatingWrappedTextHeight, true);
     updateHeightForWrappedText();

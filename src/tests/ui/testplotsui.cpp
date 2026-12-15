@@ -2031,33 +2031,33 @@ void TestPlotsUi::plots_fill_areas_where_equations_always_hold()
 
     // Every point solves 0 = 0.
     input->setText(QStringLiteral("0 = 0"));
-    QTRY_VERIFY(filled(canvas->grab().toImage(), 2.37, 1.53));
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     QImage image = canvas->grab().toImage();
-    for (const QPointF& point : {QPointF(-2.63, -1.47), QPointF(1.29, -3.13), QPointF(-3.31, 2.71)})
+    for (const QPointF& point : {QPointF(2.37, 1.53), QPointF(-2.63, -1.47),
+                                QPointF(1.29, -3.13), QPointF(-3.31, 2.71)})
         QVERIFY2(filled(image, point.x(), point.y()), qPrintable(QStringLiteral("%1, %2").arg(point.x()).arg(point.y())));
     QVERIFY(error->text().isEmpty());
 
     // Every point except those where x = 0.5, which have no value.
     input->setText(QStringLiteral("(x - 0.5)/(x - 0.5) = 1"));
-    const auto drawn = [&](const QImage& image) {
-        return filled(image, 0.13, 2.37) && filled(image, 0.87, 2.37) && filled(image, -2.63, -1.47)
-            && filled(image, 2.29, -3.13);
-    };
-    QTRY_VERIFY(drawn(canvas->grab().toImage()));
-    // Wait for the full pass, which replaces the preview.
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     image = canvas->grab().toImage();
-    QVERIFY(drawn(image));
+    QVERIFY(filled(image, 0.13, 2.37) && filled(image, 0.87, 2.37)
+            && filled(image, -2.63, -1.47) && filled(image, 2.29, -3.13));
     QVERIFY(error->text().isEmpty());
     // The line x = 0.5 is left out of the area: the fill reaches it from
     // both sides, and a dashed line marks it.
     const int reach = 4 * int(std::ceil(image.devicePixelRatio()));
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     for (double y : {-2.63, 1.47, 3.13}) {
         for (const int dx : {-reach, reach}) {
             const double fill = plotImageFillAt(canvas, image, 0.5, y, dx);
             QVERIFY2(qAbs(fill - 1) < 0.25, qPrintable(QStringLiteral("%1 at y = %2, %3").arg(fill).arg(y).arg(dx)));
         }
-        QVERIFY2(plotImageHasCurveNear(canvas, image, 0.5, y), qPrintable(QString::number(y)));
+        // Check a stretch of the boundary so it does not matter where a dash starts.
+        const double share = plotImageShareAlongX(canvas, image, 0.5, y - 0.4, y + 0.4, pen);
+        QVERIFY2(share > 0.3 && share < 0.8,
+                 qPrintable(QStringLiteral("%1 at y = %2").arg(share).arg(y)));
     }
 }
 
@@ -2132,7 +2132,8 @@ void TestPlotsUi::plots_note_when_equations_reach_the_sampling_limit()
     const QString note = QStringLiteral("Sampling limit reached. Some curve details may be missing.");
     // So many crossings that the cells cannot get as small as a pixel. The
     // curve shows, with a note.
-    QTRY_COMPARE(message->text(), note);
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
+    QCOMPARE(message->text(), note);
     QCOMPARE(input->accessibleDescription(), note);
     // A point of the line y = -x.
     QVERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 20.3, -20.3));
@@ -2148,16 +2149,23 @@ void TestPlotsUi::plots_note_when_equations_reach_the_sampling_limit()
     QTRY_VERIFY(second->hasFocus());
     QVERIFY(message->text().isEmpty());
     second->setText(QStringLiteral("x = y = 1"));
-    QTRY_COMPARE(message->text(), QStringLiteral("Enter = only once and without <, <=, > or >=. Only inequalities form chains."));
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
+    const QString error = QStringLiteral("Enter = only once and without <, <=, > or >=. Only inequalities form chains.");
+    QCOMPARE(message->text(), error);
+    QCOMPARE(second->accessibleDescription(), error);
+    QCOMPARE(input->accessibleDescription(), note);
     second->clear();
-    QTRY_VERIFY(message->text().isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(message->text().isEmpty(), samplingWaitMs);
     input->setFocus();
     QTRY_COMPARE(message->text(), note);
 
-    // A closer view has cells of a pixel and no note.
-    canvas->setRange({-10, 10, -10, 10});
-    QTRY_VERIFY(message->text().isEmpty());
+    // At this zoom, only the branch y = -x is in view.
+    canvas->setRange({-1, 1, -1, 1});
+    QVERIFY(plots.samplingPending());
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
+    QVERIFY2(message->text().isEmpty(), qPrintable(message->text()));
     QVERIFY(input->accessibleDescription().isEmpty());
+    QVERIFY(plotImageHasCurveNear(canvas, canvas->grab().toImage(), 0.5, -0.5));
 }
 
 void TestPlotsUi::plots_fill_inequalities_with_dashed_or_solid_boundaries()
@@ -2242,7 +2250,8 @@ void TestPlotsUi::plots_fill_inequalities_only_where_defined()
     auto* input = plots.findChild<QLineEdit*>(QStringLiteral("plotExpression"));
     QVERIFY(canvas && input);
     const QColor base = canvas->palette().color(QPalette::Base);
-    const QColor fill = blended(base, PlotCanvas::curvePen(0, canvas->palette()).color(), PlotCanvas::defaultFillOpacity);
+    const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
+    const QColor fill = blended(base, pen, PlotCanvas::defaultFillOpacity);
     // sqrt(x) has no value left of the Y axis, so neither has the region.
     QTRY_VERIFY(colorsMatch(plotImageColorAt(canvas, canvas->grab().toImage(), 2.37, -2.13), fill));
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
@@ -2261,7 +2270,8 @@ void TestPlotsUi::plots_fill_inequalities_only_where_defined()
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -0.07, 3.71), fill));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, 0.07, -3.71), base));
     QVERIFY(colorsMatch(plotImageColorAt(canvas, image, -0.07, -3.71), fill));
-    QVERIFY(plotImageHasCurveNear(canvas, image, 0, -0.5));
+    const double dashed = plotImageShareAlongX(canvas, image, 0, -3.3, 3.3, pen);
+    QVERIFY2(dashed > 0.3 && dashed < 0.8, qPrintable(QString::number(dashed)));
 }
 
 void TestPlotsUi::plots_draw_several_inequalities()
@@ -2396,7 +2406,8 @@ void TestPlotsUi::plots_fill_inequality_chains()
     image = canvas->grab().toImage();
     QVERIFY(colorsMatch(at(image, 0.53, 1.31), fill));
     QVERIFY(!plotImageHasCurveNear(canvas, image, -1, 0.5) && !plotImageHasCurveNear(canvas, image, -1, -2.5));
-    QVERIFY(plotImageHasCurveNear(canvas, image, 0, 0.5) || plotImageHasCurveNear(canvas, image, 0, 0.6));
+    const double remainingEdge = plotImageShareAlongX(canvas, image, 0, -3.3, 3.3, pen);
+    QVERIFY2(remainingEdge > 0.3 && remainingEdge < 0.8, qPrintable(QString::number(remainingEdge)));
 
     // A comparison zero everywhere holds everywhere for <=, so this strip
     // keeps its dashed edges.

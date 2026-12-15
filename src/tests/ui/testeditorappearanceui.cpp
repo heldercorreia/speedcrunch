@@ -1006,15 +1006,24 @@ void TestEditorAppearanceUi::typing_long_expressions_keeps_editor_height_stable(
     QVERIFY(cappedHeight > singleLineHeight);
     QCOMPARE(editor->height(), cappedHeight);
     QVERIFY(editor->document()->begin().layout()->lineCount() > 5);
+    const QString wrappedExpression = editor->text();
     editor->selectAll();
+    // Replace a scrolled selection and check the new layout before another
+    // event can refresh it.
     QTest::keyClicks(editor, QStringLiteral("1"));
-    QCoreApplication::processEvents();
+    QCOMPARE(editor->text(), QStringLiteral("1"));
     QCOMPARE(editor->height(), singleLineHeight);
+    QCOMPARE(editor->verticalScrollBar()->value(), 0);
+    QVERIFY(editor->viewport()->rect().contains(editor->cursorRect()));
     editor->undo();
-    QCoreApplication::processEvents();
+    QCOMPARE(editor->text(), wrappedExpression);
     QCOMPARE(editor->height(), cappedHeight);
     QVERIFY(editor->cursorRect().top() >= 0);
     QVERIFY(editor->cursorRect().bottom() < editor->viewport()->height());
+    editor->redo();
+    QCOMPARE(editor->text(), QStringLiteral("1"));
+    QCOMPARE(editor->height(), singleLineHeight);
+    QVERIFY(editor->viewport()->rect().contains(editor->cursorRect()));
 }
 
 void TestEditorAppearanceUi::editor_popups_follow_style_padding_data()
