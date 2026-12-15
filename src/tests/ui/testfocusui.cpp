@@ -330,8 +330,10 @@ void TestFocusUi::constant_popup_inserts_into_owning_pane()
     otherWindow.show();
     QVERIFY(QTest::qWaitForWindowExposed(&otherWindow));
     window.show();
-    window.activateWindow();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    UiTestFixture::waitForActivationToSettle();
+    if (!UiTestFixture::activateWindow(&window))
+        return;
     QVERIFY(QTest::qWaitForWindowActive(&window));
     const auto editors = window.findChildren<Editor*>();
     QCOMPARE(editors.size(), 2);
