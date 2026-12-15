@@ -14,6 +14,7 @@
 #include <QFontInfo>
 #include <QFontMetricsF>
 #include <QGlyphRun>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRawFont>
@@ -260,9 +261,10 @@ bool hasMissingPart(const Expression& expr)
 class Typesetter
 {
 public:
-    Typesetter(const Evaluator& evaluator, const QFont& fallback, int pixelSize)
+    Typesetter(const Evaluator& evaluator, const QFont& fallback, int pixelSize, bool outlineGlyphs)
         : m_evaluator(evaluator)
         , m_face(mathFace())
+        , m_outlineGlyphs(outlineGlyphs)
     {
         for (int level = 0; level < int(m_textFonts.size()); ++level) {
             const int defaultPercent[] = {100, 74, 57};
@@ -403,14 +405,26 @@ private:
                  qreal width, qreal scaleX = 1, qreal scaleY = 1) const
     {
         Box box;
-        box.glyphs.setRawFont(font);
-        box.glyphs.setGlyphIndexes(glyphs);
-        box.glyphs.setPositions(positions);
         box.glyphTransform.scale(scaleX, scaleY);
         box.inkOffset = -std::min<qreal>(0, ink.left()) * scaleX;
         box.width = std::max(ink.right(), width) * scaleX + box.inkOffset;
         box.ascent = std::max<qreal>(0, -ink.top() * scaleY);
         box.descent = std::max<qreal>(0, ink.bottom() * scaleY);
+        if (m_outlineGlyphs) {
+            // Qt can drop scaled raw glyph runs on Wayland. Fill the same
+            // glyph outlines with the preview's existing path painter.
+            QPainterPath path;
+            path.setFillRule(Qt::WindingFill);
+            for (qsizetype index = 0; index < glyphs.size(); ++index) {
+                path.addPath(font.pathForGlyph(glyphs[index]).translated(positions[index]));
+            }
+            box.outline = box.glyphTransform.map(path).translated(box.inkOffset, 0);
+        }
+        if (box.outline.isEmpty()) {
+            box.glyphs.setRawFont(font);
+            box.glyphs.setGlyphIndexes(glyphs);
+            box.glyphs.setPositions(positions);
+        }
         return box;
     }
 
@@ -941,6 +955,7 @@ private:
 
     const Evaluator& m_evaluator;
     const MathFace& m_face;
+    const bool m_outlineGlyphs;
     std::array<QFont, 3> m_textFonts;
     std::array<QRawFont, 3> m_glyphFonts;
 };
@@ -958,7 +973,9 @@ Layout::Layout(const QStringList& lines, const Evaluator& evaluator, const QFont
 {
     if (lines.isEmpty())
         return;
-    const Typesetter typesetter(evaluator, fallback, pixelSize);
+    const bool outlineGlyphs = kind == Lines::Typed
+        && QGuiApplication::platformName().startsWith(QLatin1String("wayland"));
+    const Typesetter typesetter(evaluator, fallback, pixelSize, outlineGlyphs);
     std::vector<Box> rows;
     if (kind == Lines::Typed) {
         for (const QString& line : lines)

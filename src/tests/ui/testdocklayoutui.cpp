@@ -4,6 +4,7 @@
 #include "tests/testgroups.h"
 #include "tests/ui/mainwindowtesthelpers.h"
 #include "gui/docks/dockappearance.h"
+#include "gui/docks/expressionpreviewdock.h"
 #include "gui/mainwindow/mainwindowcontrols.h"
 #include "gui/mainwindow/mainwindowdocklayout.h"
 #include "gui/display/mathpreviewlayout.h"
@@ -174,6 +175,7 @@ private slots:
     SC_TEST_GROUP(offscreen) void expression_preview_stacks_math();
     SC_TEST_GROUP(offscreen) void expression_preview_typesets_hypot();
     SC_TEST_GROUP(offscreen) void expression_preview_typesets_sums_and_products();
+    void expression_preview_paints_sum_and_fraction();
     void expression_preview_copies_mathml_and_latex();
     SC_TEST_GROUP(offscreen) void expression_preview_scales_to_fit_view();
     void lazy_docks_restore_saved_layouts_data();
@@ -951,6 +953,47 @@ void TestDockLayoutUi::expression_preview_typesets_sums_and_products()
     QVERIFY(height(QStringLiteral("prod(1;5;n)")) > height(QStringLiteral("prod({1;5})")));
     QVERIFY(height(QStringLiteral("prod({2;3})")) > height(QStringLiteral("max({2;3})")));
     QVERIFY(height(QStringLiteral("sum({2;3})")) > height(QStringLiteral("max({2;3})")));
+}
+
+void TestDockLayoutUi::expression_preview_paints_sum_and_fraction()
+{
+    Evaluator evaluator;
+    QWidget window;
+    ExpressionPreviewDock dock(&window);
+    auto* view = qobject_cast<QAbstractScrollArea*>(dock.widget());
+    QVERIFY(view);
+    QPalette palette = view->palette();
+    palette.setColor(QPalette::Base, Qt::white);
+    palette.setColor(QPalette::Text, Qt::black);
+    view->setPalette(palette);
+    QWidget* viewport = view->viewport();
+    // Keep the preview scale stable when the compositor sizes the window.
+    viewport->setFixedSize(478, 126);
+    dock.resize(478, 160);
+    window.setFixedSize(dock.size());
+    dock.setExpression(QStringLiteral("sum(1;10;1/n)"), &evaluator);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const QImage sum = viewport->grab().toImage();
+    QVERIFY(!sum.isNull());
+
+    // The center band lies between the limits and the fraction's terms.
+    bool hasSumSign = false;
+    bool hasFractionBar = false;
+    for (int y = sum.height() * 2 / 5; y < sum.height() * 3 / 5; ++y) {
+        int fractionInk = 0;
+        for (int x = 0; x < sum.width(); ++x) {
+            if (qGray(sum.pixel(x, y)) >= 128)
+                continue;
+            if (x < sum.width() / 2)
+                hasSumSign = true;
+            else
+                ++fractionInk;
+        }
+        hasFractionBar |= fractionInk >= sum.height() / 10;
+    }
+    QVERIFY2(hasSumSign, "The sum sign did not paint");
+    QVERIFY2(hasFractionBar, "The fraction bar did not paint");
 }
 
 
