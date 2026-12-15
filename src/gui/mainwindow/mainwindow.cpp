@@ -1883,6 +1883,16 @@ void MainWindow::createBitField() {
     addTabifiedDock(m_dockLayout->docks.bitField, false, Qt::BottomDockWidgetArea);
     m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
     connect(m_widgets.bitField, SIGNAL(bitsChanged(const QString&)), SLOT(handleBitsChanged(const QString&)));
+    connect(m_widgets.bitField, &BitFieldWidget::zoomChanged, this, [this](int percent) {
+        if (m_settings->bitfieldZoomPercent == percent)
+            return;
+
+        m_settings->bitfieldZoomPercent = percent;
+        for (const QPointer<MainWindow>& window : allMainWindows()) {
+            if (window && window->m_widgets.bitField)
+                window->m_widgets.bitField->setZoomPercent(percent);
+        }
+    });
     m_settings->bitfieldVisible = true;
 }
 
@@ -2093,6 +2103,8 @@ void MainWindow::createFixedConnections()
 void MainWindow::applySettings(bool initializing)
 {
     applyKeyBindings();
+    if (m_widgets.bitField)
+        m_widgets.bitField->setZoomPercent(m_settings->bitfieldZoomPercent);
     StartupDiagnostics::AppearanceContext context("Apply startup settings");
     StartupDiagnostics::Scope timing("Apply appearance and language");
     for (QAction* choice : m_controls->actionGroups.systemColorMode->actions())

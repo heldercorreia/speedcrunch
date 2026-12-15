@@ -3,6 +3,9 @@
 
 #include "tests/ui/mainwindowtesthelpers.h"
 
+#include <QWheelEvent>
+#include <QtTest/qtestspontaneevent.h>
+
 using namespace MainWindowTestHelpers;
 
 class TestBitfieldUi : public QObject {
@@ -36,6 +39,8 @@ private slots:
     void bits_follow_result_after_evaluation();
     void bit_changes_replace_expression_or_selection();
     void shifting_zero_keeps_editor();
+    void bitfield_wheel_zooms_without_shifting();
+    void bitfield_context_menu_zoom_survives_relaunch();
     void bitfield_follows_active_pane_data();
     void bitfield_follows_active_pane();
 };
@@ -609,19 +614,23 @@ void TestBitfieldUi::system_bitfield_repeated_theme_refresh_keeps_current_bit_co
 void TestBitfieldUi::bitfield_rows_never_overlap_data()
 {
     QTest::addColumn<int>("windowWidth");
+    QTest::addColumn<int>("zoomPercent");
     // Narrower windows put the bits in more rows.
     for (const int width : {500, 700, 1000, 1600})
-        QTest::addRow("%d px", width) << width;
+        QTest::addRow("%d px", width) << width << 100;
+    QTest::newRow("500 px at 200%") << 500 << 200;
 }
 
 void TestBitfieldUi::bitfield_rows_never_overlap()
 {
     QFETCH(int, windowWidth);
+    QFETCH(int, zoomPercent);
     MainWindowStateGuard guard;
     Settings* settings = guard.settings;
     settings->windowState.clear();
     settings->sessionLayoutJson.clear();
     settings->bitfieldVisible = true;
+    settings->bitfieldZoomPercent = zoomPercent;
     settings->constantsDockVisible = false;
     settings->functionsDockVisible = false;
     settings->historyDockVisible = false;
@@ -1021,6 +1030,137 @@ void TestBitfieldUi::shifting_zero_keeps_editor()
     QTRY_COMPARE(w.bits(), Q_UINT64_C(0));
     w.click(QStringLiteral("<<"));
     QCOMPARE(w.editor->text(), QStringLiteral("1.5"));
+}
+
+void TestBitfieldUi::bitfield_wheel_zooms_without_shifting()
+{
+    MainWindowStateGuard guard;
+    prepareBitfieldSettings(guard.settings);
+    BitfieldWindow w(guard.settings);
+    QVERIFY(w.isReady());
+    w.editor->setText(QStringLiteral("5"));
+    QTRY_COMPARE(w.bits(), quint64(5));
+
+    auto* bit = w.field->findChild<BitWidget*>();
+    auto* button = w.field->findChild<QPushButton*>();
+    QVERIFY(bit);
+    QVERIFY(button);
+    const QSize bitSize = bit->size();
+    const QSize buttonSize = button->size();
+    const QFont bitFont = bit->font();
+    const QFont buttonFont = button->font();
+    const int bitPadding = bit->sizeHint().height() - bit->fontMetrics().height();
+    QSignalSpy changes(w.field, &BitFieldWidget::bitsChanged);
+
+    const auto wheel = [](QWidget* target, const QPoint& delta, Qt::KeyboardModifiers modifiers,
+                          const QPoint& pixelDelta = QPoint()) {
+        QWidget* window = target->window();
+        const QPoint pos = target->mapTo(window, target->rect().center());
+        QWheelEvent event(pos, window->mapToGlobal(pos), pixelDelta, delta, Qt::NoButton, modifiers,
+                          Qt::NoScrollPhase, false);
+        // Qt only routes spontaneous wheel events from a child to its parent.
+        QSpontaneKeyEvent::setSpontaneous(&event);
+        qApp->notify(window->windowHandle(), &event);
+    };
+
+    // Even the smallest wheel movement changes the zoom right away.
+    wheel(bit, {0, 1}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 125);
+    QVERIFY(bit->size().width() > bitSize.width());
+    QVERIFY(button->size().height() > buttonSize.height());
+    QVERIFY(bit->fontMetrics().height() > QFontMetrics(bitFont).height());
+    QVERIFY(button->fontMetrics().height() > QFontMetrics(buttonFont).height());
+    QVERIFY(bit->sizeHint().height() - bit->fontMetrics().height() > bitPadding);
+
+    wheel(button, {0, 1}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 150);
+    wheel(bit, {0, -1}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 125);
+    wheel(bit, {1, 0}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 125);
+    wheel(bit, {}, Qt::ControlModifier, {0, 1});
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 150);
+
+    wheel(bit, {0, 240}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 200);
+    wheel(button, {0, 120}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 200);
+    wheel(bit, {0, -600}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 75);
+    wheel(bit, {0, 120}, Qt::ControlModifier);
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 100);
+    QCOMPARE(bit->size(), bitSize);
+    QCOMPARE(button->size(), buttonSize);
+    QCOMPARE(bit->font(), bitFont);
+    QCOMPARE(button->font(), buttonFont);
+    QCOMPARE(changes.count(), 0);
+    QCOMPARE(w.bits(), quint64(5));
+    QCOMPARE(w.editor->text(), QStringLiteral("5"));
+
+    wheel(bit, {120, 0}, Qt::NoModifier);
+    QCOMPARE(changes.count(), 0);
+    wheel(bit, {0, 120}, Qt::NoModifier);
+    QCOMPARE(changes.count(), 1);
+    QCOMPARE(w.bits(), quint64(10));
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 100);
+}
+
+void TestBitfieldUi::bitfield_context_menu_zoom_survives_relaunch()
+{
+    MainWindowStateGuard guard;
+    prepareBitfieldSettings(guard.settings);
+    QSize zoomedBitSize;
+    QFont zoomedBitFont;
+    {
+        BitfieldWindow w(guard.settings);
+        QVERIFY(w.isReady());
+        w.editor->setText(QStringLiteral("5"));
+        QTRY_COMPARE(w.bits(), quint64(5));
+        auto* bit = w.field->findChild<BitWidget*>();
+        QVERIFY(bit);
+        const int defaultWidth = bit->width();
+
+        BitfieldWindow other(guard.settings);
+        QVERIFY(other.isReady());
+        auto* otherBit = other.field->findChild<BitWidget*>();
+        QVERIFY(otherBit);
+
+        const QPoint pos = bit->rect().center();
+        QTest::mouseClick(bit, Qt::RightButton, Qt::NoModifier, pos);
+        bool choseZoom = false;
+        QTimer::singleShot(0, bit, [&]() {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            const auto close = qScopeGuard([menu]() { menu->close(); });
+            QAction* zoom = directMenuActionWithText(menu, QStringLiteral("Zoom"));
+            QVERIFY(zoom && zoom->menu());
+            QAction* action = directMenuActionWithText(zoom->menu(), QStringLiteral("150%"));
+            QVERIFY(action);
+            action->trigger();
+            choseZoom = true;
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, bit->mapToGlobal(pos));
+        QApplication::sendEvent(bit, &event);
+        QVERIFY(choseZoom);
+        QVERIFY(bit->width() > defaultWidth);
+        QCOMPARE(w.bits(), quint64(5));
+        QCOMPARE(w.editor->text(), QStringLiteral("5"));
+        zoomedBitSize = bit->size();
+        zoomedBitFont = bit->font();
+        QCOMPARE(otherBit->size(), zoomedBitSize);
+        QVERIFY(other.window.close());
+        QVERIFY(w.window.close());
+    }
+
+    guard.settings->bitfieldZoomPercent = 100;
+    guard.settings->load();
+    QCOMPARE(guard.settings->bitfieldZoomPercent, 150);
+    BitfieldWindow reopened(guard.settings);
+    QVERIFY(reopened.isReady());
+    auto* bit = reopened.field->findChild<BitWidget*>();
+    QVERIFY(bit);
+    QCOMPARE(bit->size(), zoomedBitSize);
+    QCOMPARE(bit->font(), zoomedBitFont);
 }
 
 void TestBitfieldUi::bitfield_follows_active_pane_data()

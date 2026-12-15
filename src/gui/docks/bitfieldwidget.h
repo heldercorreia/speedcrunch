@@ -88,19 +88,22 @@ class BitFieldWidget : public QWidget {
 
 public:
     explicit BitFieldWidget(QWidget* parent = 0);
+    void setZoomPercent(int percent);
 
 signals:
     void bitsChanged(const QString&);
+    void zoomChanged(int percent);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void wheelEvent(QWheelEvent*) override;
     void resizeEvent(QResizeEvent*) override;
 
 public slots:
     void clear();
     void updateBits(const Quantity&);
-    void updateSize();
     void setThemeColors(const QColor& background,
                         const QColor& foreground,
                         const QColor& hoverBackground = QColor(),
@@ -142,6 +145,7 @@ private:
                                 const QPoint& globalPos);
     void updateButtonSummaryPopupMask();
     void updateFieldLayout(bool initializing);
+    void updateSize();
 
     enum {
         NumberOfBits = 64,
@@ -161,9 +165,10 @@ private:
 
     int m_bytesPerRow = 0;
     int m_buttonColumns = 0;
+    int m_zoomPercent;
     QGridLayout* m_fieldLayout = nullptr;
     QGridLayout* m_buttonsLayout;
-    QBoxLayout* m_mainLayout;
+    QBoxLayout* m_mainLayout = nullptr;
 
     QPushButton* m_resetButton = nullptr;
     QPushButton* m_invertButton = nullptr;

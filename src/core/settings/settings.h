@@ -38,6 +38,11 @@ public:
         KeypadModeCustom = 5
     };
 
+    static constexpr int DefaultBitfieldZoomPercent = 100;
+    static constexpr int MinimumBitfieldZoomPercent = 75;
+    static constexpr int MaximumBitfieldZoomPercent = 200;
+    static constexpr int BitfieldZoomStepPercent = 25;
+
     enum CustomKeypadButtonAction {
         CustomKeypadActionInsertText = 0,
         CustomKeypadActionBackspace = 1,
@@ -273,6 +278,7 @@ public:
     bool userUnitsDockVisible;
     bool windowOnfullScreen;
     bool bitfieldVisible;
+    int bitfieldZoomPercent = DefaultBitfieldZoomPercent;
     QString constantsDockDomain;
     QString constantsDockSubdomain;
     QString constantsDockSearchText;

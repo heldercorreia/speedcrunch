@@ -79,6 +79,9 @@ column order between launches, including for panels that are hidden.
     each representing a bit in the current result. Any bit can be toggled by clicking its square; the resulting
     number is automatically inserted into the editor. Additional buttons allow you to shift, invert and reset all the bits at once.
     While the mouse cursor is hovering over the bit field, scrolling the mouse wheel will also shift the bits.
+    Hold :kbd:`Ctrl` (:kbd:`Cmd` on macOS) while scrolling over the panel to zoom.
+    You can also right-click the panel and choose :guilabel:`Zoom`. Choose
+    ``100%`` to return to the default size. SpeedCrunch saves your zoom level.
 
   .. _keypad:
 * Keypad

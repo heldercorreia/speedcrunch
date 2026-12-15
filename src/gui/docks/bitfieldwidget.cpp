@@ -15,6 +15,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QActionGroup>
+#include <QApplication>
+#include <QContextMenuEvent>
 #include <QDockWidget>
 #include <QEnterEvent>
 #include <QFrame>
@@ -23,11 +26,14 @@
 #include <QHoverEvent>
 #include <QLabel>
 #include <QListIterator>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
+#include <QWheelEvent>
+#include <QtMath>
 
 namespace {
 
@@ -36,13 +42,14 @@ QString bitFieldButtonStyleSheet(const QColor& background,
                                  const QColor& hoverBackground,
                                  const QColor& hoverForeground,
                                  const QColor& pressedBackground,
-                                 const QColor& pressedForeground)
+                                 const QColor& pressedForeground,
+                                 int padding)
 {
     return QStringLiteral(
         "QPushButton {"
         " border: none;"
         " border-radius: 5px;"
-        " padding: 2px;"
+        " padding: %7px;"
         " background-color: %1;"
         " color: %2;"
         "}"
@@ -61,7 +68,23 @@ QString bitFieldButtonStyleSheet(const QColor& background,
              hoverBackground.name(),
              hoverForeground.name(),
              pressedBackground.name(),
-             pressedForeground.name());
+             pressedForeground.name())
+        .arg(padding);
+}
+
+void setZoomedFont(QWidget* widget, qreal scale)
+{
+    if (scale == 1.0) {
+        widget->setFont(QFont());
+        return;
+    }
+
+    QFont font = QApplication::font(widget);
+    if (font.pointSizeF() > 0)
+        font.setPointSizeF(font.pointSizeF() * scale);
+    else if (font.pixelSize() > 0)
+        font.setPixelSize(qMax(1, qRound(font.pixelSize() * scale)));
+    widget->setFont(font);
 }
 
 // Windows 11 light mode uses white for both roles, which would hide the hover.
@@ -204,15 +227,23 @@ void BitWidget::mouseMoveEvent(QMouseEvent* event)
     showSummaryPopup(event->globalPosition().toPoint());
 }
 
-void BitWidget::mousePressEvent(QMouseEvent*)
+void BitWidget::mousePressEvent(QMouseEvent* event)
 {
     hideSummaryPopup();
+    if (event->button() != Qt::LeftButton) {
+        QLabel::mousePressEvent(event);
+        return;
+    }
     m_pressed = true;
     updateStyle(StyleUpdateReason::Interaction);
 }
 
-void BitWidget::mouseReleaseEvent(QMouseEvent*)
+void BitWidget::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() != Qt::LeftButton) {
+        QLabel::mouseReleaseEvent(event);
+        return;
+    }
     m_pressed = false;
     setState(!m_state);
     emit stateChanged(m_state);
@@ -273,7 +304,8 @@ void BitWidget::updateSummaryPopupMask()
 }
 
 BitFieldWidget::BitFieldWidget(QWidget* parent) :
-    QWidget(parent)
+    QWidget(parent),
+    m_zoomPercent(Settings::instance()->bitfieldZoomPercent)
 {
     setObjectName(QStringLiteral("BitFieldWidget"));
     setAutoFillBackground(true);
@@ -353,14 +385,12 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
 
     // The following needs to be done AFTER the widgets have been added to BitFieldWidget
     // as the style sheet will not be applied otherwise
-    this->updateSize();
-
-    // Update the field layout again, because the widgets size has changed now
-    updateFieldLayout(true);
+    updateSize();
 }
 
 void BitFieldWidget::refreshTheme()
 {
+    const qreal scale = m_zoomPercent / 100.0;
     // Build the CSS border color using 50% opacity (same result as previous method with painting).
     const QPalette palette = m_themeBackground.isValid() ? this->palette() : MenuStyle::systemPalette(this);
     const QColor background = m_themeBackground.isValid()
@@ -414,7 +444,7 @@ void BitFieldWidget::refreshTheme()
                           " border-top: 1px solid %3;"
                           " border-bottom: 1px solid %3;"
                           " border-right: 1px solid %3;"
-                          " padding: 1px;"
+                          " padding: %4px;"
                           " background-color : %1; color : %2;"
                           "}"
                           "QLabel#FirstBitWidget {"
@@ -422,7 +452,8 @@ void BitFieldWidget::refreshTheme()
                           "}")
                       .arg(background.name(),
                            foreground.name(),
-                           cssBorderColor);
+                           cssBorderColor)
+                      .arg(qCeil(scale));
     if (styleSheet() != style)
         setStyleSheet(style);
     // Paint the container too, otherwise the parent window shows through.
@@ -432,7 +463,8 @@ void BitFieldWidget::refreshTheme()
                                                         buttonHoverBackground,
                                                         buttonHoverForeground,
                                                         buttonPressedBackground,
-                                                        buttonPressedForeground);
+                                                        buttonPressedForeground,
+                                                        qRound(2 * scale));
     for (QPushButton* button : {m_resetButton,
                                 m_invertButton,
                                 m_shiftLeftButton,
@@ -632,10 +664,15 @@ void BitFieldWidget::updateFieldLayout(bool initializing)
  */
 void BitFieldWidget::updateSize()
 {
+    const qreal scale = m_zoomPercent / 100.0;
     // Compute bit widgets max size and apply it to all bit widgets
     QSize maxSize(0, 0);
 
     for (auto& bitWidget : m_bitWidgets) {
+        // QLabel includes its minimum size in its size hint. Clear the old
+        // minimum so zooming out can shrink the boxes.
+        bitWidget->setMinimumSize(0, 0);
+        setZoomedFont(bitWidget, scale);
         auto widgetSize = bitWidget->sizeHint();
         if (maxSize.width() < widgetSize.width())
             maxSize.setWidth(widgetSize.width());
@@ -657,15 +694,80 @@ void BitFieldWidget::updateSize()
     int buttonHeight = maxSize.height() * 4 / 3;
     int buttonWidth = buttonHeight * 2;
 
-    m_resetButton->setFixedSize(buttonWidth, buttonHeight);
-    m_invertButton->setFixedSize(buttonWidth, buttonHeight);
-    m_shiftLeftButton->setFixedSize(buttonWidth, buttonHeight);
-    m_shiftRightButton->setFixedSize(buttonWidth, buttonHeight);
+    for (QPushButton* button : {m_resetButton, m_invertButton, m_shiftLeftButton, m_shiftRightButton}) {
+        setZoomedFont(button, scale);
+        button->setFixedSize(buttonWidth, buttonHeight);
+    }
+
+    updateFieldLayout(!isVisible() || isBehindDockTab());
+    updateGeometry();
 }
 
-void BitFieldWidget::wheelEvent(QWheelEvent* we)
+void BitFieldWidget::setZoomPercent(int percent)
 {
-    if (we->angleDelta().y() > 0)
+    if (m_zoomPercent == percent)
+        return;
+
+    m_zoomPercent = percent;
+    refreshTheme();
+    updateSize();
+    emit zoomChanged(percent);
+}
+
+void BitFieldWidget::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::ApplicationFontChange && m_mainLayout)
+        updateSize();
+}
+
+void BitFieldWidget::contextMenuEvent(QContextMenuEvent* event)
+{
+    event->accept();
+    QMenu menu(this);
+    QMenu* zoom = menu.addMenu(tr("Zoom"));
+    QActionGroup levels(zoom);
+    for (int percent = Settings::MinimumBitfieldZoomPercent;
+         percent <= Settings::MaximumBitfieldZoomPercent;
+         percent += Settings::BitfieldZoomStepPercent) {
+        QAction* action = zoom->addAction(QStringLiteral("%1%").arg(percent));
+        levels.addAction(action);
+        action->setCheckable(true);
+        action->setChecked(percent == m_zoomPercent);
+        action->setData(percent);
+    }
+    connect(&levels, &QActionGroup::triggered, this, [this](QAction* action) {
+        setZoomPercent(action->data().toInt());
+    });
+    MenuStyle::apply(&menu);
+    menu.exec(event->globalPos());
+}
+
+void BitFieldWidget::wheelEvent(QWheelEvent* event)
+{
+    const int delta = event->angleDelta().y();
+    if (event->modifiers().testFlag(Qt::ControlModifier)) {
+        event->accept();
+        const int movement = delta != 0 ? delta : event->pixelDelta().y();
+        if (movement == 0)
+            return;
+
+        constexpr int anglePerNotch = 120;
+        const int steps = qMax(1, qAbs(delta / anglePerNotch));
+        const int direction = movement > 0 ? 1 : -1;
+        const int change = direction * steps * Settings::BitfieldZoomStepPercent;
+        setZoomPercent(qBound(Settings::MinimumBitfieldZoomPercent, m_zoomPercent + change,
+                             Settings::MaximumBitfieldZoomPercent));
+        return;
+    }
+
+    if (delta == 0) {
+        event->ignore();
+        return;
+    }
+
+    event->accept();
+    if (delta > 0)
         shiftBitsLeft();
     else
         shiftBitsRight();
@@ -731,6 +833,7 @@ bool BitFieldWidget::eventFilter(QObject* watched, QEvent* event)
         case QEvent::KeyPress:
         case QEvent::Leave:
         case QEvent::MouseButtonPress:
+        case QEvent::ContextMenu:
         case QEvent::Wheel:
             hideButtonSummaryPopup();
             break;
