@@ -151,10 +151,12 @@ public:
     // Reads one entry without loading the rest of the deferred history.
     HistoryEntry peekHistoryEntry(const int index) const;
     QList<HistoryEntry> historyToList() const;
+    enum class ReplayInput { SavedEntries, EditedFirstEntry };
     // Run on the caller's thread while using the shared evaluation settings.
     HistoryReplayResult replayHistory(
         const QList<HistoryEntry>& entries, int startIndex,
-        const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry = {});
+        const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry = {},
+        ReplayInput input = ReplayInput::SavedEntries);
     void applyHistoryLimit();
     void clearHistory();
 

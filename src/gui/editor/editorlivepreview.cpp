@@ -213,7 +213,7 @@ void Editor::autoCalc()
         if (!m_livePreview->timedOutExpression.isEmpty() && calculation == m_livePreview->timedOutExpression)
             return false;
         // Same reason as above, do not update "ans".
-        m_evaluator->setExpression(expression);
+        m_evaluator->setExpression(expression, Evaluator::ExpressionInput::CalculatorEditor);
         quantity = m_evaluator->evalNoAssign();
         if (!m_evaluator->stoppedForTimeLimit())
             return true;
@@ -308,7 +308,7 @@ void Editor::autoCalcSelection(const QString& custom)
     }
 
     // Same reason as above, do not update "ans".
-    m_evaluator->setExpression(str);
+    m_evaluator->setExpression(str, Evaluator::ExpressionInput::CalculatorEditor);
     const LiveResultTimeLimit timeLimit(m_evaluator);
     const auto showTooSlow = [this]() {
         emit autoCalcMessageAvailable(tr("Selection result: too slow to calculate here"));
@@ -349,7 +349,7 @@ void Editor::autoCalcSelection(const QString& custom)
 
         QString baseExpression;
         if (EditorUtils::expressionWithoutIgnorableTrailingToken(str, &baseExpression)) {
-            m_evaluator->setExpression(baseExpression);
+            m_evaluator->setExpression(baseExpression, Evaluator::ExpressionInput::CalculatorEditor);
             const auto baseQuantity = m_evaluator->evalNoAssign();
             if (m_evaluator->stoppedForTimeLimit()) {
                 showTooSlow();

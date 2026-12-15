@@ -5510,7 +5510,7 @@ bool Evaluator::isCommentOnlyExpression(const QString& expr)
 }
 
 
-QString Evaluator::fixNumberRadix(const QString& number)
+QString Evaluator::fixNumberRadix(const QString& number, QChar requiredRadix)
 {
     int dotCount = 0;
     int commaCount = 0;
@@ -5555,7 +5555,11 @@ QString Evaluator::fixNumberRadix(const QString& number)
     if (!ignoreDot)
         radixChar = MathDsl::DotSep;
     else if (!ignoreComma)
-        radixChar = ',';
+        radixChar = MathDsl::CommaSep;
+
+    // Keep valid digit grouping, but reject a decimal written with the other mark.
+    if (!requiredRadix.isNull() && !radixChar.isNull() && radixChar != requiredRadix)
+        return QString();
 
     if (!NumberFormatter::hasValidNumberGrouping(number, radixChar))
         return QString();
@@ -5574,19 +5578,7 @@ QString Evaluator::fixNumberRadix(const QString& number)
     return result;
 }
 
-HNumber getNumber(const QString& number) {
-    if (number.isEmpty())
-        return HNumber(0);
-    const QString sexagesimalStopChars =
-        QStringLiteral("['\":") + MathDsl::ArcminOp + MathDsl::ArcsecOp + MathDsl::UnitEnd;
-    int endPos = number.indexOf(QRegularExpression(sexagesimalStopChars)); // Stop at sexagesimal separators/markers.
-    if (endPos == 0)
-        return HNumber(0);
-    const QString normalized = Evaluator::fixNumberRadix(endPos > 0 ? number.left(endPos) : number);
-    return normalized.isNull() ? HMath::nan() : HNumber(normalized.toStdString().c_str());
-}
-
-QString Evaluator::fixSexagesimal(const QString& number, QString& unit)
+QString Evaluator::fixSexagesimal(const QString& number, QString& unit, QChar requiredRadix)
 {
     unit.clear();
     QString bad, result = number;
@@ -5637,20 +5629,36 @@ QString Evaluator::fixSexagesimal(const QString& number, QString& unit)
     if (colonCount || degreeCount || minuteCount || secondCount) {  // sexagesimal value
         if (digitCount == 0)
             return bad;
+        const QRegularExpression partEnd(
+            QStringLiteral("['\":") + MathDsl::ArcminOp + MathDsl::ArcsecOp + MathDsl::UnitEnd);
+        QString fraction;
+        const auto readPart = [&](const QString& part, bool saveFraction = true) {
+            const qsizetype end = part.indexOf(partEnd);
+            if (part.isEmpty() || end == 0)
+                return HNumber(0);
+            const QString normalized = fixNumberRadix(part.left(end), requiredRadix);
+            if (normalized.isNull())
+                return HMath::nan();
+            const HNumber value(normalized.toLatin1().constData());
+            const qsizetype point = normalized.indexOf(MathDsl::DotSep);
+            if (saveFraction && point >= 0 && (!value.isInteger() || fraction.isEmpty()))
+                fraction = normalized.mid(point);
+            return value;
+        };
         HNumber::Format fixed = HNumber::Format::Fixed();
         HNumber mains(0), minutes(0), seconds(0), sign(1);
         int minPos = number.indexOf(arc ? QRegularExpression("[\\x{00B0}\\x{00BA}\\x{02DA}\\x{2218}]")
                                         : QRegularExpression(":"));
         if (minPos >= 0) {  // degree sign or first colon -> minutes
-            mains = getNumber(number.left(minPos));    // hours or degrees
+            mains = readPart(number.left(minPos));    // hours or degrees
             if (mains.isNegative())
                 sign = HNumber(-1);
             int secPos = number.indexOf(arc ? QRegularExpression(minuteMarkClass)
                                             : QRegularExpression(":"),
                                         minPos + 1);
             if (secPos >= 0) {  // single quote or second colon -> seconds
-                minutes = getNumber(number.mid(minPos + 1));
-                seconds = getNumber(number.mid(secPos + 1));
+                minutes = readPart(number.mid(minPos + 1));
+                seconds = readPart(number.mid(secPos + 1));
                 if (seconds.isZero()) {  // postfix minutes
                     result = HMath::format(mains * HNumber(60) + minutes * sign, fixed);
                     unit = arc ? unitName(UnitId::Arcminute)
@@ -5663,7 +5671,7 @@ QString Evaluator::fixSexagesimal(const QString& number, QString& unit)
                 }
             }
             else {  // just minutes
-                minutes = getNumber(number.mid(minPos + 1));
+                minutes = readPart(number.mid(minPos + 1));
                 result = HMath::format(mains * HNumber(60) + minutes * sign, fixed);
                 unit = arc ? unitName(UnitId::Arcminute)
                            : unitName(UnitId::Minute);
@@ -5677,10 +5685,10 @@ QString Evaluator::fixSexagesimal(const QString& number, QString& unit)
         else if ( arc ) {
             int secPos = number.indexOf(QRegularExpression(minuteMarkClass));
             if (secPos >= 0) {  // single quote -> seconds
-                minutes = getNumber(number.left(secPos));
+                minutes = readPart(number.left(secPos));
                 if (minutes.isNegative())
                     sign = HNumber(-1);
-                seconds = getNumber(number.mid(secPos + 1));
+                seconds = readPart(number.mid(secPos + 1));
                 if (seconds.isZero()) {  // postfix minutes
                     result = HMath::format(minutes, fixed);
                     unit = unitName(UnitId::Arcminute);
@@ -5693,7 +5701,7 @@ QString Evaluator::fixSexagesimal(const QString& number, QString& unit)
             else {
                 int unitPos = number.indexOf(QRegularExpression(secondMarkClass));
                 if (unitPos >= 0) {  // postfix seconds
-                    seconds = getNumber(number.left(unitPos));
+                    seconds = readPart(number.left(unitPos));
                     result = HMath::format(seconds, fixed);
                     unit = unitName(UnitId::Arcsecond);
                 }
@@ -5702,7 +5710,7 @@ QString Evaluator::fixSexagesimal(const QString& number, QString& unit)
         if (mains.isNan() || minutes.isNan() || seconds.isNan())
             return bad;
         int unitPos = number.indexOf(QRegularExpression(secondMarkClass));  // check digits after seconds unit
-        if (unitPos >= 0 && !getNumber(number.mid(unitPos + 1)).isZero())
+        if (unitPos >= 0 && !readPart(number.mid(unitPos + 1), false).isZero())
             return bad;
         if (!seconds.isZero() && (!minutes.isInteger() || !mains.isInteger()))
             return bad;
@@ -5710,19 +5718,16 @@ QString Evaluator::fixSexagesimal(const QString& number, QString& unit)
             return bad;
         const bool hasScientificExponent =
             number.contains(QLatin1Char('e'), Qt::CaseInsensitive);
-        int dotNumber = number.lastIndexOf(QRegularExpression("[.,]"));
-        if (dotNumber >= 0 && !hasScientificExponent) {  // append decimals, remove possible postfix units
-            int minuteUnitPos = number.indexOf(QRegularExpression(minuteMarkClass));
-            int secondUnitPos = number.indexOf(QRegularExpression(secondMarkClass));
-            int suffixPos = (secondUnitPos >= 0 && secondUnitPos < minuteUnitPos) ? secondUnitPos : minuteUnitPos;
-            int dotResult = result.lastIndexOf(MathDsl::DotSep);
-            if (dotResult >= 0)  // replace decimals with original ones for accuracy
+        if (!fraction.isEmpty() && !hasScientificExponent) {
+            // Keep the original fractional digits without copying grouping marks.
+            const qsizetype dotResult = result.lastIndexOf(MathDsl::DotSep);
+            if (dotResult >= 0)
                 result.resize(dotResult);
-            result += number.mid(dotNumber, suffixPos < 0 ? -1 : suffixPos - dotNumber);
+            result += fraction;
         }
     }
     else
-        result = fixNumberRadix(result);
+        result = fixNumberRadix(result, requiredRadix);
 
     return result;
 }
@@ -5785,11 +5790,15 @@ void Evaluator::initializeAngleUnits()
     Units::setRuntimeAngleMode(Settings::instance()->angleUnit);
 }
 
-void Evaluator::setExpression(const QString& expr)
+void Evaluator::setExpression(const QString& expr, ExpressionInput input)
 {
     if (m_runningLongTask)
         return;
     m_expression = expandListBraces(expr);
+    const Settings* settings = Settings::instance();
+    m_requiredDecimalSeparator = input == ExpressionInput::CalculatorEditor
+            && settings->useSelectedDecimalSeparatorOnly
+        ? QChar(settings->decimalSeparator()) : QChar();
     m_dirty = true;
     m_valid = false;
     m_error = QString();
@@ -5810,7 +5819,7 @@ bool Evaluator::isValid()
 {
     if (m_dirty) {
         QString source;
-        Tokens tokens = scan(m_expression, &source);
+        Tokens tokens = scan(m_expression, &source, m_requiredDecimalSeparator);
         if (!tokens.valid())
             compile(tokens, source);
         else
@@ -5822,6 +5831,7 @@ bool Evaluator::isValid()
 void Evaluator::reset()
 {
     m_expression = QString();
+    m_requiredDecimalSeparator = QChar();
     m_dirty = true;
     m_valid = false;
     m_error = QString();
@@ -5873,7 +5883,7 @@ bool Evaluator::hasImplicitMultiplication() const
 // store parsed tokens all the time which serves no good purpose.
 Tokens Evaluator::tokens() const
 {
-    return scan(m_expression);
+    return scan(m_expression, nullptr, m_requiredDecimalSeparator);
 }
 
 bool isArcTime(QChar ch) {
@@ -5885,7 +5895,7 @@ bool isArcTime(QChar ch) {
             || ch == ':');
 }
 
-Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
+Tokens Evaluator::scan(const QString& expr, QString* normalizedSource, QChar requiredRadix) const
 {
     // Associate character codes with the highest number base
     // they might belong to.
@@ -6252,7 +6262,7 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
                 expText = ch.toUpper();
                 expStart = i;
                 ++i;
-                tokenText = fixNumberRadix(tokenText);
+                tokenText = fixNumberRadix(tokenText, requiredRadix);
                 if (!tokenText.isNull())
                     state = InExpIndicator;
                 else
@@ -6268,9 +6278,9 @@ Tokens Evaluator::scan(const QString& expr, QString* normalizedSource) const
             } else {
                 // We're done with number.
                 if (numberBase == 10)
-                    tokenText = fixSexagesimal(tokenText, tokenUnit);
+                    tokenText = fixSexagesimal(tokenText, tokenUnit, requiredRadix);
                 else
-                    tokenText = fixNumberRadix(tokenText);
+                    tokenText = fixNumberRadix(tokenText, requiredRadix);
                 if (!tokenText.isNull())
                     state = InNumberEnd;
                 else
@@ -7985,7 +7995,7 @@ Quantity Evaluator::evalNoAssign(const QHash<QString, Quantity>* localBindings)
         replacePowerOfTenScientificNotationWithDecimalExponent(expressionToParse);
         replaceSuperscriptPowersWithCaretEquivalent(expressionToParse);
         QString source;
-        Tokens tokens = scan(expressionToParse, &source);
+        Tokens tokens = scan(expressionToParse, &source, m_requiredDecimalSeparator);
 
         // Invalid expression?
         if (!tokens.valid()) {
@@ -8978,6 +8988,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     // Restore the outer expression only at the end.
                     const bool savedDirty = m_dirty;
                     const QString savedExpression = m_expression;
+                    const QChar savedDecimalSeparator = m_requiredDecimalSeparator;
                     const bool savedValid = m_valid;
                     const QString savedInterpretedExpression = m_interpretedExpression;
                     const QString savedInfinityExpression = m_interpretedExpressionWithInfinityBounds;
@@ -8991,6 +9002,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     const auto restoreExpression = [&]() {
                         m_dirty = savedDirty;
                         m_expression = savedExpression;
+                        m_requiredDecimalSeparator = savedDecimalSeparator;
                         m_valid = savedValid;
                         m_interpretedExpression = savedInterpretedExpression;
                         m_interpretedExpressionWithInfinityBounds = savedInfinityExpression;
@@ -10352,7 +10364,7 @@ QString Evaluator::dump()
 
     if (m_dirty) {
         QString source;
-        Tokens tokens = scan(m_expression, &source);
+        Tokens tokens = scan(m_expression, &source, m_requiredDecimalSeparator);
         compile(tokens, source);
     }
 

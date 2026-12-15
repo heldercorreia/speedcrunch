@@ -134,11 +134,12 @@ static void checkDivisionByZero(const char* file, int line, const char* msg, con
 }
 
 static void checkEval(const char* file, int line, const char* msg, const QString& expr,
-                      const char* expected, int issue = 0, bool shouldFail = false, bool format = false)
+                      const char* expected, int issue = 0, bool shouldFail = false, bool format = false,
+                      Evaluator::ExpressionInput input = Evaluator::ExpressionInput::Flexible)
 {
     ++eval_total_tests;
 
-    eval->setExpression(expr);
+    eval->setExpression(expr, input);
     Quantity rn = eval->evalUpdateAns();
 
     if (!eval->error().isEmpty()) {
@@ -6950,6 +6951,61 @@ void test_radix_char()
 
     // Restore old settings
     settings->setRadixCharacter(radixCharacter);
+}
+
+void test_selected_decimal_separator_only()
+{
+    Settings* settings = Settings::instance();
+    const auto previousStyle = settings->numberFormatStyle;
+    const bool previousRestriction = settings->useSelectedDecimalSeparatorOnly;
+    const auto restore = qScopeGuard([&]() {
+        settings->useSelectedDecimalSeparatorOnly = previousRestriction;
+        settings->numberFormatStyle = previousStyle;
+        settings->applyNumberFormatStyle();
+    });
+
+    const auto checkEditorInput = [](const char* expression, const char* expected) {
+        checkEval(__FILE__, __LINE__, expression, QString::fromLatin1(expression), expected,
+                  0, expected == nullptr, false, Evaluator::ExpressionInput::CalculatorEditor);
+    };
+
+    settings->numberFormatStyle = Settings::NumberFormatThreeDigitSpaceDot;
+    settings->applyNumberFormatStyle();
+    settings->useSelectedDecimalSeparatorOnly = false;
+    checkEditorInput("6.2+6,3", "12.5");
+
+    settings->useSelectedDecimalSeparatorOnly = true;
+    checkEditorInput("6.2+6,3", nullptr);
+    checkEditorInput("6.2+6.3", "12.5");
+    checkEditorInput("-0,5", nullptr);
+    checkEditorInput(",5", nullptr);
+    checkEditorInput("1,234", "1234");
+    checkEditorInput("1,234.56", "1234.56");
+    checkEditorInput("1.234,56", nullptr);
+    checkEditorInput("1,2e3", nullptr);
+    checkEditorInput(".12e-2", "0.0012");
+    checkEditorInput("0x1,f", nullptr);
+    checkEditorInput("0x1.f", "1.9375");
+    checkEditorInput("1:02:03,5->[s]", nullptr);
+    checkEditorInput("1:02:03.5->[s]", "3723.5 s");
+    checkEditorInput("1,234:02->[min]", "74042 min");
+    checkEditorInput("6.2+6.3 ? 6,3", "12.5");
+
+    settings->numberFormatStyle = Settings::NumberFormatThreeDigitDotComma;
+    settings->applyNumberFormatStyle();
+    checkEditorInput("6,2+6.3", nullptr);
+    checkEditorInput("6,2+6,3", "12.5");
+    checkEditorInput("1.234,56", "1234.56");
+    checkEditorInput("1,234.56", nullptr);
+    checkEditorInput("0x1,f", "1.9375");
+    checkEditorInput("1:02:03.5->[s]", nullptr);
+    checkEditorInput("1:02:03,5->[s]", "3723.5 s");
+    CHECK_EVAL("6.2+6,3", "12.5");
+
+    settings->numberFormatStyle = Settings::NumberFormatThreeDigitDotCommaFraction;
+    settings->applyNumberFormatStyle();
+    checkEditorInput("1,234.56", "1.23456");
+    checkEditorInput("1:02:03,123.45->[s]", "3723.12345 s");
 }
 
 void test_thousand_sep()
@@ -19242,6 +19298,7 @@ int main(int argc, char* argv[])
 
     test_divide_by_zero();
     test_radix_char();
+    test_selected_decimal_separator_only();
 
     test_thousand_sep();
     test_number_format_decimal_separator();

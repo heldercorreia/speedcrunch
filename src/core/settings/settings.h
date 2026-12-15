@@ -239,6 +239,7 @@ public:
     char multiplicationSign; // MultiplicationSign::Style; display only.
     bool digitGroupingIntegerPartOnly;
     NumberFormatStyle numberFormatStyle;
+    bool useSelectedDecimalSeparatorOnly;
     bool leaveLastExpression;
     bool syntaxHighlighting;
     bool automaticInputAdjustments;

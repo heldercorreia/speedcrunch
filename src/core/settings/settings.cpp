@@ -237,6 +237,7 @@ Settings::Settings()
     multiplicationSign = MultiplicationSign::Auto;
     digitGroupingIntegerPartOnly = true;
     numberFormatStyle = NumberFormatNoGroupingDot;
+    useSelectedDecimalSeparatorOnly = false;
     simplifyResultExpressions = true;
     complexNumbers = true;
     imaginaryUnit = 'i';
@@ -399,6 +400,8 @@ void Settings::load()
     if (numberFormatStyle == NumberFormatSystem)
         numberFormatStyle = NumberFormatNoGroupingDot;
     applyNumberFormatStyle();
+    useSelectedDecimalSeparatorOnly = settings->value(
+        key + QLatin1String("UseSelectedDecimalSeparatorOnly"), false).toBool();
     phaseTiming.next("Decode result format settings");
     key = KEY + QLatin1String("/Format/");
 
@@ -720,6 +723,8 @@ void Settings::save()
         QString(QLatin1Char(multiplicationSign)));
     settings->setValue(key + QLatin1String("DigitGroupingIntegerPartOnly"), digitGroupingIntegerPartOnly);
     settings->setValue(key + QLatin1String("NumberFormatStyle"), static_cast<int>(numberFormatStyle));
+    settings->setValue(key + QLatin1String("UseSelectedDecimalSeparatorOnly"),
+                       useSelectedDecimalSeparatorOnly);
     settings->setValue(key + QLatin1String("AutoResultToClipboard"), autoResultToClipboard);
     settings->setValue(key + QLatin1String("SkipClearSessionConfirmation"), skipClearSessionConfirmation);
     settings->setValue(key + QLatin1String("SimplifyResultExpressions"), simplifyResultExpressions);

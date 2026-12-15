@@ -778,10 +778,15 @@ locales and contexts (for example Switzerland, Liechtenstein, and some
 technical writing in Austria/Germany), is intentionally not offered because
 SpeedCrunch reserves it for :ref:`sexagesimal notation <sexagesimal_values>`.
 
-For input, SpeedCrunch remains permissive across styles to support
-copy/paste from other applications. In clear mixed-separator cases, it
-accepts the number and normalizes it by ignoring non-digit grouping
-characters as needed.
+By default, SpeedCrunch accepts both decimal marks in calculator input so
+you can paste numbers from other apps. To accept only the decimal mark from
+your number format, turn on :guilabel:`Use only the selected decimal separator`
+in :menuselection:`Settings... --> Numbers & Angles`. This applies to typed
+and pasted calculations. With a dot-decimal format, ``6.3`` is accepted,
+``6,3`` reports an error, and ``1,234`` is still a valid grouped integer.
+
+.. versionadded:: 1.3
+   The :guilabel:`Use only the selected decimal separator` option.
 
 When a single comma or dot could be either a decimal point or a grouping
 mark, the selected decimal separator takes priority. In any dot-decimal
@@ -790,9 +795,10 @@ applies to ``1234567.12345``, which displays numbers without grouping.
 In comma-decimal formats, the roles are reversed. A grouping mark must
 separate one to three leading digits from a group of three digits.
 For numbers with only one comma or dot, the selected decimal mark remains
-a decimal point regardless of how many digits follow it. The other mark is
-also accepted as a decimal point when the number does not match the
-thousands-grouping pattern. With ``1234567.12345`` selected, for example,
+a decimal point regardless of how many digits follow it. By default, the
+other mark is also accepted as a decimal point when the number does not
+match the thousands-grouping pattern. With ``1234567.12345`` selected,
+for example,
 ``1,2``, ``35,6``, ``987,1``, and ``2,34567`` mean ``1.2``, ``35.6``,
 ``987.1``, and ``2.34567``. These inputs are accepted without changing their
 commas in the editor.
@@ -808,8 +814,8 @@ do not change the grouping rule. In contrast, ``1234,567`` means
 thousands group. Comma-decimal formats apply the same rules with the marks
 reversed.
 These rules also apply when pasting a number or entering scientific notation.
-Clear mixed-separator input such as ``1.000,23`` is accepted as ``1000.23``
-when it does not also match the selected fractional-grouping format.
+With flexible input, ``1.000,23`` is accepted as ``1000.23`` when it does not
+also match the selected fractional-grouping format.
 
 When input contains both commas and dots and has two possible readings,
 SpeedCrunch assumes the fractional part is not grouped unless the selected

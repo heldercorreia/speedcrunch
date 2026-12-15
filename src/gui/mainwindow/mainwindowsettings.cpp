@@ -437,6 +437,18 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
             setNumberFormatStyle(numberFormats.at(index).first);
     };
 
+    Option decimalSeparator;
+    decimalSeparator.kind = Kind::Toggle;
+    decimalSeparator.id = QStringLiteral("useSelectedDecimalSeparatorOnly");
+    decimalSeparator.label = tr("Use only the selected decimal separator");
+    decimalSeparator.toolTip = tr("Require the decimal separator from Number format when you type or paste a calculation. "
+                                  "Valid digit grouping is still accepted.");
+    decimalSeparator.value = [this]() { return QVariant(m_settings->useSelectedDecimalSeparatorOnly); };
+    decimalSeparator.apply = [this](const QVariant& value) {
+        m_settings->useSelectedDecimalSeparatorOnly = value.toBool();
+        refreshLivePreviewsInAllWindows();
+    };
+
     const QList<QPair<Settings::DigitGroupSpacing, QString>> groupSpacings = {
         {Settings::DigitGroupSpacingSmall, tr("Small Space")},
         {Settings::DigitGroupSpacingMedium, tr("Medium Space")},
@@ -491,7 +503,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
 
     // These settings change how numbers are read and written.
     const QString numbersTitle = tr("Numbers & Angles");
-    const Page numbersPage{numbersTitle, {numberFormat, groupSpacing, angle}};
+    const Page numbersPage{numbersTitle, {numberFormat, decimalSeparator, groupSpacing, angle}};
 
     // User definitions
 

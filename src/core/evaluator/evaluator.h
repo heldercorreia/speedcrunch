@@ -166,10 +166,10 @@ public:
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&);
     static QString formatInterpretedExpressionSimplifiedForDisplay(const QString&, const Evaluator*);
     static bool expressionUsesRandomFunction(const QString&, const Evaluator* = nullptr);
-    static QString fixNumberRadix(const QString&);
+    static QString fixNumberRadix(const QString&, QChar requiredRadix = {});
     static QString expandSuperscriptPowers(const QString&);
     static QString expandListBraces(const QString&);
-    static QString fixSexagesimal(const QString&, QString& unit);
+    static QString fixSexagesimal(const QString&, QString& unit, QChar requiredRadix = {});
     static QStringList builtInUnitIdentifiers();
     // The unit name a conversion to targetText gives, in the superscript or
     // slash style for negative exponents. Nested conversions and affine
@@ -198,13 +198,16 @@ public:
     QString expression() const;
     bool hasImplicitMultiplication() const;
     bool isValid();
-    Tokens scan(const QString&, QString* normalizedSource = nullptr) const;
+    Tokens scan(const QString&, QString* normalizedSource = nullptr, QChar requiredRadix = {}) const;
     // Apply unit rules to scanned tokens, adding unit brackets where needed.
     Tokens resolveUnitSyntax(const Tokens&, QStringView source,
                              bool* validConversionTargets = nullptr) const;
     QList<UnitAmbiguity> bareUnitAmbiguities(const QString& source) const;
     bool hasBareUnitAmbiguity() const { return !m_unresolvedBareUnits.isEmpty(); }
-    void setExpression(const QString&);
+    // Apply the user's input preference to new calculator input. Stored and
+    // generated expressions keep the flexible parser.
+    enum class ExpressionInput { Flexible, CalculatorEditor };
+    void setExpression(const QString&, ExpressionInput = ExpressionInput::Flexible);
     Tokens tokens() const;
     bool isUserFunctionAssign() const;
     bool isUserUnitAssign() const;
@@ -285,6 +288,7 @@ private:
     bool m_dirty;
     QString m_error;
     QString m_expression;
+    QChar m_requiredDecimalSeparator;
     QString m_interpretedExpression;
     QString m_interpretedExpressionWithInfinityBounds;
     bool m_valid;

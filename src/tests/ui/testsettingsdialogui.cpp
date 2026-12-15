@@ -14,6 +14,7 @@
 #include "gui/theme/themeappearance.h"
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDockWidget>
@@ -25,6 +26,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -228,6 +230,7 @@ private slots:
     void changes_wait_for_apply_and_cancel_drops_them();
     void ok_applies_shared_settings_to_all_windows();
     void number_format_is_shared_and_refreshes_all_input_panes();
+    void selected_decimal_separator_only_updates_calculator_input();
     void digit_group_spacing_follows_number_format_and_applies_everywhere();
     void digit_group_spacing_survives_settings_reload();
     void multiplication_sign_applies_to_typed_input();
@@ -621,6 +624,81 @@ void TestSettingsDialogUi::number_format_is_shared_and_refreshes_all_input_panes
     QCOMPARE(persisted.value(key).toInt(), int(Settings::NumberFormatThreeDigitUnderscoreDotFraction));
     settings->load();
     QCOMPARE(settings->numberFormatStyle, Settings::NumberFormatThreeDigitUnderscoreDotFraction);
+}
+
+void TestSettingsDialogUi::selected_decimal_separator_only_updates_calculator_input()
+{
+    PrivateSessionStorage storage;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    auto* display = window.findChild<ResultDisplay*>();
+    QVERIFY(editor && display);
+    editor->setAutoCalcEnabled(true);
+    editor->setText(QStringLiteral("1"));
+    editor->evaluate();
+    editor->setText(QStringLiteral("2.5"));
+    editor->evaluate();
+    QCOMPARE(display->session()->historySize(), 2);
+    editor->clear();
+    QTest::keyClicks(editor, QStringLiteral("6.2+6,3"));
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 12.5"));
+
+    QPointer<SettingsDialog> dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([&dialog]() {
+        if (dialog && dialog->isVisible())
+            dialog->reject();
+    });
+    auto* format = comboForLabel(dialog, QStringLiteral("Number format"));
+    auto* strict = checkBoxWithText(dialog, QStringLiteral("Use only the selected decimal separator"));
+    auto* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(format && strict && apply);
+    QVERIFY(!strict->isChecked());
+    strict->setChecked(true);
+    QCOMPARE(visibleResultPreviewText(window), QStringLiteral("= 12.5"));
+    apply->click();
+    QVERIFY(settings->useSelectedDecimalSeparatorOnly);
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("invalid expression"));
+
+    format->setCurrentIndex(format->findText(QStringLiteral("1234567,12345")));
+    apply->click();
+    strict->setChecked(false);
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+
+    editor->evaluate();
+    QCOMPARE(display->session()->historySize(), 2);
+    QCOMPARE(editor->text().remove(QChar::Space), QStringLiteral("6.2+6,3"));
+
+    auto* clipboard = QApplication::clipboard();
+    auto* previousClipboard = new QMimeData;
+    if (const auto* mime = clipboard->mimeData()) {
+        for (const QString& type : mime->formats())
+            previousClipboard->setData(type, mime->data(type));
+    }
+    const auto restoreClipboard = qScopeGuard([&]() { clipboard->setMimeData(previousClipboard); });
+    editor->clear();
+    clipboard->setText(QStringLiteral("6,2+6,3"));
+    editor->paste();
+    editor->evaluate();
+    QCOMPARE(display->session()->historySize(), 3);
+    QCOMPARE(display->session()->peekHistoryEntry(2).result(), Quantity(HNumber("12.5")));
+
+    QVERIFY(QMetaObject::invokeMethod(&window, "startHistoryEntryEdit", Q_ARG(int, 0)));
+    editor->setText(QStringLiteral("4.5"));
+    editor->evaluate();
+    QCOMPARE(display->session()->peekHistoryEntry(0).result(), Quantity(1));
+    editor->setText(QStringLiteral("4,5"));
+    editor->evaluate();
+    QCOMPARE(display->session()->peekHistoryEntry(0).result(), Quantity(HNumber("4.5")));
+    QCOMPARE(display->session()->peekHistoryEntry(1).result(), Quantity(HNumber("2.5")));
+
+    window.persistSessionAndSettingsForShutdown();
+    settings->useSelectedDecimalSeparatorOnly = false;
+    settings->load();
+    QVERIFY(settings->useSelectedDecimalSeparatorOnly);
 }
 
 void TestSettingsDialogUi::digit_group_spacing_follows_number_format_and_applies_everywhere()

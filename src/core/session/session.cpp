@@ -592,7 +592,7 @@ QList<HistoryEntry> Session::historyToList() const
 
 HistoryReplayResult Session::replayHistory(
     const QList<HistoryEntry>& entries, int startIndex,
-    const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry)
+    const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry, ReplayInput input)
 {
     if (startIndex < 0 || startIndex > entries.size() || startIndex > historySize()) {
         return {false, -1, QCoreApplication::translate("MainWindow", "Invalid recalculation start index")};
@@ -625,7 +625,9 @@ HistoryReplayResult Session::replayHistory(
         const QString expression = entry.expr();
         context.apply(entry.contextRef());
         const QString fixedExpression = evaluator->autoFix(expression);
-        evaluator->setExpression(fixedExpression);
+        const auto expressionInput = i == startIndex && input == ReplayInput::EditedFirstEntry
+            ? Evaluator::ExpressionInput::CalculatorEditor : Evaluator::ExpressionInput::Flexible;
+        evaluator->setExpression(fixedExpression, expressionInput);
         Quantity result = evaluator->evalUpdateAns();
         if (!evaluator->error().isEmpty()) {
             const QString error = evaluator->error();

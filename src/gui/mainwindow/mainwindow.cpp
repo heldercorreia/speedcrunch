@@ -6731,7 +6731,8 @@ void MainWindow::evaluateEditorExpression()
             updatedEntries[m_pendingHistoryEditIndex] = updatedEntry;
 
             const HistoryReplayResult replay = m_workspace->activeSession->replayHistory(
-                updatedEntries, m_pendingHistoryEditIndex, renderHistoryEntry);
+                updatedEntries, m_pendingHistoryEditIndex, renderHistoryEntry,
+                Session::ReplayInput::EditedFirstEntry);
             if (!replay.success) {
                 m_workspace->activeDisplay->setEditingHistoryIndex(m_pendingHistoryEditIndex);
                 restoreDisplayScroll();
@@ -6758,7 +6759,7 @@ void MainWindow::evaluateEditorExpression()
     }
 
     const EvaluationContext evalContext = EvaluationContext::fromSettings(*m_settings);
-    m_evaluator->setExpression(expr);
+    m_evaluator->setExpression(expr, Evaluator::ExpressionInput::CalculatorEditor);
     Quantity result = m_evaluator->evalUpdateAns();
 
     if (!m_evaluator->error().isEmpty()) {
