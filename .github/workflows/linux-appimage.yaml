@@ -152,12 +152,15 @@ jobs:
               echo "SpeedCrunch exited before opening a window." >&2
               exit 1
             fi
-            # The title can include a session name.
-            window_id=$(xwininfo -root -tree | awk '/"SpeedCrunch("| - )/ && !found { print $1; found = 1 }')
-            if [[ -n "$window_id" ]] && window=$(xwininfo -id "$window_id" 2>/dev/null) &&
-                [[ "$window" == *"Map State: IsViewable"* ]]; then
-              exit 0
-            fi
+            # The title can include a session name. Qt also creates a hidden window
+            # with the app name, so check every match.
+            window_ids=$(xwininfo -root -tree | awk '/"SpeedCrunch("| - )/ { print $1 }')
+            for window_id in $window_ids; do
+              if window=$(xwininfo -id "$window_id" 2>/dev/null) &&
+                  [[ "$window" == *"Map State: IsViewable"* ]]; then
+                exit 0
+              fi
+            done
             sleep 1
           done
           echo "SpeedCrunch did not open a window within 30 seconds." >&2
