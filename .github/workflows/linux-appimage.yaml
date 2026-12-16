@@ -54,7 +54,7 @@ jobs:
             --env ARCH --env GITHUB_SHA --env DEBIAN_FRONTEND=noninteractive \
             --env LINUXDEPLOY_SHA256 --env QT_PLUGIN_SHA256 \
             --env APPIMAGETOOL_SHA256 --env RUNTIME_SHA256 \
-            "$BUILD_IMAGE" bash -seuo pipefail <<'BUILD'
+            "$BUILD_IMAGE" bash -seuo pipefail <<'BUILD' 2>&1 | tee "$RUNNER_TEMP/appimage/build.log"
           test "$(uname -m)" = "$ARCH"
           apt-get update
           apt-get install -y --no-install-recommends \
@@ -133,14 +133,16 @@ jobs:
             --mount "type=bind,source=$RUNNER_TEMP/appimage/release,target=/release,readonly" \
             --env DEBIAN_FRONTEND=noninteractive --env QT_QPA_PLATFORM=xcb \
             --env APPIMAGE_EXTRACT_AND_RUN=1 \
-            "$BUILD_IMAGE" bash -seuo pipefail <<'SMOKE'
+            "$BUILD_IMAGE" bash -seuo pipefail <<'SMOKE' 2>&1 | tee "$RUNNER_TEMP/appimage/x11-launch.log"
           apt-get update
+          # linuxdeploy leaves the OpenGL driver libraries to the host.
           apt-get install -y --no-install-recommends \
-            fonts-dejavu-core libegl1 libgl1 libharfbuzz0b libstdc++6 libx11-xcb1 \
-            x11-utils xauth xvfb
+            fonts-dejavu-core libegl1 libgl1 libharfbuzz0b libopengl0 libstdc++6 \
+            libx11-xcb1 x11-utils xauth xvfb
           cd /release
           sha256sum --check ./*.sha256
-          timeout --kill-after=5s 45s xvfb-run -a bash -seuo pipefail -- ./*.AppImage <<'X11'
+          timeout --kill-after=5s 45s xvfb-run -a -e /dev/stderr \
+            bash -seuo pipefail -- ./*.AppImage <<'X11'
           "$1" &
           app_pid=$!
           trap 'kill "$app_pid" 2>/dev/null || true' EXIT
@@ -178,3 +180,13 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 90
+
+      - name: Upload AppImage logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: appimage-${{ matrix.arch }}-logs
+          path: |
+            ${{ runner.temp }}/appimage/build.log
+            ${{ runner.temp }}/appimage/x11-launch.log
+          if-no-files-found: ignore
