@@ -48,6 +48,7 @@ struct Limits {
     // The lowest and highest coordinates, transformed.
     double lowest;
     double highest;
+    double minimumSpan;
     double maximumSpan;
     // The same coordinates, original, as people type them.
     double lowestCoordinate;
@@ -55,13 +56,15 @@ struct Limits {
     PlotScale scale;
 };
 
-// Leave room for subtraction, grid samples just outside the view and
-// intermediate bounds during navigation before reaching double overflow.
+// The farthest coordinate that sampling works with, also outside the view.
+// It leaves room to subtract coordinates before reaching double overflow.
 inline constexpr double linearCoordinateLimit = std::numeric_limits<double>::max() / 4;
-inline constexpr Limits linearLimits{-linearCoordinateLimit, linearCoordinateLimit, 2 * linearCoordinateLimit,
-                                    -linearCoordinateLimit, linearCoordinateLimit, PlotScale::Linear};
-// A logarithmic axis shows up to 12 decades between 1e-100 and 1e100.
-inline constexpr Limits logLimits{-100, 100, 12, 1e-100, 1e100, PlotScale::Log10};
+// A linear axis shows coordinates from -100 to 100. Farther out, zooming back
+// in would easily end far from the curves, or stop at the precision limit. The
+// narrowest view about zero is -0.01 to 0.01.
+inline constexpr Limits linearLimits{-100, 100, 0.02, 200, -100, 100, PlotScale::Linear};
+// A logarithmic axis shows 0.01 to 12 decades between 1e-100 and 1e100.
+inline constexpr Limits logLimits{-100, 100, 0.01, 12, 1e-100, 1e100, PlotScale::Log10};
 
 constexpr const Limits& limits(PlotScale scale)
 {
@@ -125,8 +128,9 @@ BoundsError checkTransformedBounds(const Limits& limits, double minimum, double 
 
 // The separation needed for distinct samples at these transformed bounds.
 double sampleResolution(const Limits& limits, double minimum, double maximum);
-// Minimum span that fits the sampler's grid and a midpoint per interval.
-double minimumSpan(const Limits& limits, double minimum, double maximum);
+// The span that fits the sampler's grid and a midpoint per interval. Views
+// always have more, but the range of a curve to fit can have less.
+double samplingSpan(const Limits& limits, double minimum, double maximum);
 
 // The bounds of a new view, in original coordinates: -10 to 10 on a linear
 // axis, and 0.01 to 100 on a logarithmic one.

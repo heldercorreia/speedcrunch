@@ -104,11 +104,13 @@ private slots:
     void limits_follow_the_scale();
     void bounds_suit_their_scale_data();
     void bounds_suit_their_scale();
-    void precision_limits_follow_the_coordinates();
+    void smallest_spans_apply_at_all_coordinates();
     void ticks_keep_distinct_labels_at_small_spans();
     void views_stay_within_limits();
     void zoom_keeps_the_anchor_in_place();
     void zoom_stops_at_the_span_limits();
+    void zoom_keeps_the_anchor_at_the_smallest_span();
+    void narrowest_views_survive_original_coordinates();
     void zoom_reverses_away_from_limits();
     void pan_multiplies_logarithmic_bounds();
     void pan_stops_at_the_coordinate_limits();
@@ -181,16 +183,25 @@ void TestPlotAxis::logarithmic_axes_show_only_positive_values()
 void TestPlotAxis::limits_follow_the_scale()
 {
     const PlotAxis::Limits& linear = PlotAxis::limits(PlotScale::Linear);
-    QVERIFY(std::isfinite(linear.highest - linear.lowest));
-    QCOMPARE(linear.maximumSpan, linear.highest - linear.lowest);
+    QCOMPARE(linear.lowest, -100.0);
+    QCOMPARE(linear.highest, 100.0);
+    QCOMPARE(linear.minimumSpan, 0.02);
+    QCOMPARE(linear.maximumSpan, 200.0);
     QCOMPARE(linear.highestCoordinate, linear.highest);
     QCOMPARE(linear.lowestCoordinate, linear.lowest);
     const PlotAxis::Limits& log = PlotAxis::limits(PlotScale::Log10);
+    QCOMPARE(log.minimumSpan, 0.01);
     QCOMPARE(log.maximumSpan, 12.0);
     QCOMPARE(log.lowest, -100.0);
     QCOMPARE(log.highest, 100.0);
     QCOMPARE(log.lowestCoordinate, 1e-100);
     QCOMPARE(log.highestCoordinate, 1e100);
+    // The narrowest views leave the sampler enough distinct coordinates.
+    for (const PlotAxis::Limits* limits : {&linear, &log}) {
+        const double start = limits->highest - limits->minimumSpan;
+        QVERIFY(limits->minimumSpan > 1000 * PlotAxis::samplingSpan(*limits, start, limits->highest));
+        QVERIFY(limits->minimumSpan > 1000 * PlotAxis::samplingSpan(*limits, limits->lowest, -start));
+    }
     // The original coordinate limits are the transformed ones.
     QCOMPARE(PlotAxis::forward(PlotScale::Log10, log.lowestCoordinate), log.lowest);
     QCOMPARE(PlotAxis::forward(PlotScale::Log10, log.highestCoordinate), log.highest);
@@ -216,26 +227,37 @@ void TestPlotAxis::bounds_suit_their_scale_data()
     const PlotScale log = PlotScale::Log10;
     row("linear default", linear, -10, 10, BoundsError::None);
     row("linear widest", linear, PlotAxis::linearLimits.lowest, PlotAxis::linearLimits.highest, BoundsError::None);
-    row("linear microscopic about one", linear, 0.999998, 1.000002, BoundsError::None);
-    row("linear microscopic about zero", linear, -0.000002, 0.000002, BoundsError::None);
-    row("linear microscopic from zero", linear, 0, 1e-12, BoundsError::None);
-    row("linear microscopic on both sides", linear, -1e-12, 1e-12, BoundsError::None);
-    row("linear microscopic positive", linear, 1e-20, 2e-20, BoundsError::None);
-    row("linear large offset", linear, 1e12, 1e12 + 1, BoundsError::None);
-    row("linear too narrow", linear, 1e12, std::nextafter(1e12, infinity), BoundsError::TooNarrow);
+    row("linear narrowest", linear, -0.01, 0.01, BoundsError::None);
+    row("linear narrowest from zero", linear, 0, 0.02, BoundsError::None);
+    // The difference of these bounds rounds to just below 0.02.
+    row("linear narrowest, rounded", linear, 5, 5.02, BoundsError::None);
+    row("linear narrowest at the limits", linear, 99.98, 100, BoundsError::None);
+    row("linear narrowest below zero", linear, -100, -99.98, BoundsError::None);
+    row("linear just too narrow", linear, -0.01, 0.0099999999, BoundsError::TooNarrow);
+    row("linear too narrow at the limit", linear, 99.9800000001, 100, BoundsError::TooNarrow);
+    row("linear microscopic", linear, 0, 1e-12, BoundsError::TooNarrow);
+    row("linear too narrow", linear, 99, std::nextafter(99, infinity), BoundsError::TooNarrow);
     row("linear equal bounds", linear, 0, 0, BoundsError::NotIncreasing);
     row("linear reversed", linear, 10, -10, BoundsError::NotIncreasing);
-    row("linear past the limit", linear, -std::numeric_limits<double>::max(), 0, BoundsError::OutOfRange);
+    row("linear below the limit", linear, std::nextafter(-100.0, -infinity), 0, BoundsError::OutOfRange);
+    row("linear above the limit", linear, 0, std::nextafter(100.0, infinity), BoundsError::OutOfRange);
+    row("linear far past the limit", linear, 1e12, 1e12 + 1, BoundsError::OutOfRange);
+    row("linear largest", linear, -std::numeric_limits<double>::max(), std::numeric_limits<double>::max(),
+        BoundsError::OutOfRange);
     row("linear infinite", linear, -infinity, 0, BoundsError::NotFinite);
     row("linear undefined", linear, 0, undefined, BoundsError::NotFinite);
     row("log default", log, 0.01, 100, BoundsError::None);
     row("log widest", log, 1e-6, 1e6, BoundsError::None);
     row("log 8 decades", log, 1e-4, 1e4, BoundsError::None);
     row("log 0.1 decades", log, 0.891251, 1.122018, BoundsError::None);
-    row("log small span", log, 0.988553, 1.011579, BoundsError::None);
+    row("log narrowest", log, std::pow(10.0, -0.005), std::pow(10.0, 0.005), BoundsError::None);
+    row("log narrowest, typed", log, 1, 1.023293, BoundsError::None);
+    row("log narrowest at the lowest", log, 1e-100, std::pow(10.0, -99.99), BoundsError::None);
+    row("log narrowest at the highest", log, std::pow(10.0, 99.99), 1e100, BoundsError::None);
+    row("log just too narrow", log, 1, 1.02329, BoundsError::TooNarrow);
     row("log lowest", log, 1e-100, 1e-98, BoundsError::None);
     row("log highest", log, 1e98, 1e100, BoundsError::None);
-    row("log close to one", log, 1, 1.000000000001, BoundsError::None);
+    row("log close to one", log, 1, 1.000000000001, BoundsError::TooNarrow);
     row("log too narrow near zero decades", log, 1, std::nextafter(1.0, infinity), BoundsError::TooNarrow);
     row("log transform collapses", log, 1e99, std::nextafter(1e99, infinity), BoundsError::TooNarrow);
     row("log reversed", log, 100, 0.01, BoundsError::NotIncreasing);
@@ -260,16 +282,16 @@ void TestPlotAxis::bounds_suit_their_scale()
         QCOMPARE(PlotRange::validAxis(minimum, maximum), error == int(BoundsError::None));
 }
 
-void TestPlotAxis::precision_limits_follow_the_coordinates()
+void TestPlotAxis::smallest_spans_apply_at_all_coordinates()
 {
     struct Range {
         PlotScale scale;
         double center;
         double halfSpan;
     };
-    for (const Range& view : {Range{PlotScale::Linear, 0, 1e-12}, Range{PlotScale::Linear, 1, 1e-6},
-                             Range{PlotScale::Linear, 1e12, 0.5}, Range{PlotScale::Log10, 1, 1e-12},
-                             Range{PlotScale::Log10, 1e99, 1e90}}) {
+    for (const Range& view : {Range{PlotScale::Linear, 0, 0.5}, Range{PlotScale::Linear, 1, 0.5},
+                             Range{PlotScale::Linear, 99, 0.5}, Range{PlotScale::Log10, 1, 0.5},
+                             Range{PlotScale::Log10, 1e-99, 5e-100}, Range{PlotScale::Log10, 1e99, 5e98}}) {
         double halfSpan = view.halfSpan;
         QVERIFY(valid(view.scale, {view.center - halfSpan, view.center + halfSpan}));
         do {
@@ -280,7 +302,7 @@ void TestPlotAxis::precision_limits_follow_the_coordinates()
         const auto& limits = PlotAxis::limits(view.scale);
         const double low = PlotAxis::forward(view.scale, view.center - halfSpan);
         const double high = PlotAxis::forward(view.scale, view.center + halfSpan);
-        QVERIFY(high - low < PlotAxis::minimumSpan(limits, low, high));
+        QVERIFY(high - low < limits.minimumSpan && high - low > limits.minimumSpan / 3);
     }
 }
 
@@ -399,9 +421,7 @@ void TestPlotAxis::zoom_stops_at_the_span_limits()
         // Repeated zooming in stops at the narrowest view, around the anchor.
         for (int k = 0; k < 200; ++k)
             PlotAxis::zoom(limits, low, high, 0.3, 0.8);
-        const double minimumSpan = PlotAxis::minimumSpan(limits, low, high);
-        QVERIFY(high - low >= minimumSpan);
-        QVERIFY(high - low <= minimumSpan + 2 * PlotAxis::sampleResolution(limits, low, high));
+        QVERIFY(qAbs(high - low - limits.minimumSpan) < 1e-12);
         QVERIFY(qAbs(low + (high - low) * 0.3 - 1.3) < 1e-12);
         const double narrowLow = low;
         const double narrowHigh = high;
@@ -421,6 +441,57 @@ void TestPlotAxis::zoom_stops_at_the_span_limits()
         for (int k = 0; k < 20; ++k)
             QVERIFY(!PlotAxis::zoom(limits, low, high, 0.3, 1.25));
         QVERIFY(low == wideLow && high == wideHigh);
+    }
+}
+
+void TestPlotAxis::zoom_keeps_the_anchor_at_the_smallest_span()
+{
+    for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        for (double start : {-100.0, -10.0, -4.9, -0.3, 0.0, 7.7, 63.1, 90.0}) {
+            for (double fraction : {0.0, 0.1, 0.5, 0.9, 1.0}) {
+                // The last step passes the limit, by a little or by a lot.
+                for (double factor : {0.0, 0.01, 0.8, 0.999}) {
+                    double low = start;
+                    double high = start + 10;
+                    const double anchor = low + (high - low) * fraction;
+                    int steps = 0;
+                    while (PlotAxis::zoom(limits, low, high, fraction, factor))
+                        QVERIFY(++steps < 10000);
+                    QVERIFY(qAbs(high - low - limits.minimumSpan) < 1e-12);
+                    QVERIFY(qAbs(low + (high - low) * fraction - anchor) < 1e-11);
+                    QCOMPARE(PlotAxis::checkTransformedBounds(limits, low, high), BoundsError::None);
+                    // Zooming out again works at once.
+                    QVERIFY(PlotAxis::zoom(limits, low, high, fraction, 1.25));
+                    QVERIFY(qAbs(high - low - 1.25 * limits.minimumSpan) < 1e-12);
+                }
+            }
+        }
+    }
+    // With equal axes, the first one at its smallest span stops both.
+    const PlotAxis::Limits& limits = PlotAxis::linearLimits;
+    QCOMPARE(PlotAxis::equalZoomFactor(limits, {0, 1, 0, 0.1}, 0), 0.2);
+    QCOMPARE(PlotAxis::equalZoomFactor(limits, {0, 1, 5, 5.02}, 0.5), 1.0);
+    QCOMPARE(PlotAxis::equalZoomFactor(limits, {5, 5.02, 0, 1}, 1.25), 1.25);
+}
+
+void TestPlotAxis::narrowest_views_survive_original_coordinates()
+{
+    // A view is saved, and shown in its dialog, in original coordinates.
+    // Their rounding must not make the narrowest one invalid.
+    QRandomGenerator random(7);
+    for (PlotScale scale : {PlotScale::Linear, PlotScale::Log10}) {
+        const PlotAxis::Limits& limits = PlotAxis::limits(scale);
+        for (int k = 0; k < 50000; ++k) {
+            const double reach = std::pow(10.0, random.bounded(5.0) - 3);
+            const double start = qBound(-100.0, random.bounded(2 * reach) - reach, 99.0);
+            double low = start;
+            double high = start + 1;
+            QVERIFY(PlotAxis::zoom(limits, low, high, random.generateDouble(), 0));
+            const PlotRange range = PlotAxis::inverse({scale, scale}, {low, high, low, high});
+            QVERIFY2(valid(scale, {range.xMin, range.xMax}), qPrintable(QString::number(low, 'g', 17)));
+            QVERIFY((PlotAxis::boundsFor(scale, range.xMin, range.xMax) == Bounds{range.xMin, range.xMax}));
+        }
     }
 }
 
@@ -500,12 +571,18 @@ void TestPlotAxis::scale_changes_keep_or_fit_bounds_data()
     QTest::newRow("to log, at zero") << log << 0.0 << 50.0 << 0.005 << 50.0;
     // At most 12 decades below the maximum.
     QTest::newRow("to log, too wide") << log << 1e-20 << 50.0 << 5e-11 << 50.0;
+    // At least 0.01 decades, around the middle.
+    const double center = (std::log10(5.0) + std::log10(5.01)) / 2;
+    QTest::newRow("to log, too narrow") << log << 5.0 << 5.01 << std::pow(10.0, center - 0.005)
+                                        << std::pow(10.0, center + 0.005);
     // No part above zero.
     QTest::newRow("to log, negative") << log << -10.0 << -1.0 << 0.01 << 100.0;
     QTest::newRow("to log, ending at zero") << log << -10.0 << 0.0 << 0.01 << 100.0;
-    QTest::newRow("to linear, wide") << linear << 1e-6 << 1e6 << 1e-6 << 1e6;
-    QTest::newRow("to linear, narrow") << linear << 1e-50 << 1e-49 << 1e-50 << 1e-49;
-    QTest::newRow("to linear, large coordinates") << linear << 1e3 << 1e5 << 1e3 << 1e5;
+    // Linear views take the nearest valid one.
+    QTest::newRow("to linear, too wide") << linear << 1e-6 << 1e6 << -100.0 << 100.0;
+    QTest::newRow("to linear, too far") << linear << 1e3 << 1e5 << -100.0 << 100.0;
+    QTest::newRow("to linear, partly too far") << linear << 50.0 << 150.0 << 0.0 << 100.0;
+    QTest::newRow("to linear, too narrow") << linear << 1e-50 << 1e-49 << -0.01 << 0.01;
 }
 
 void TestPlotAxis::scale_changes_keep_or_fit_bounds()
@@ -626,14 +703,13 @@ void TestPlotAxis::equal_viewports_respect_limits()
     const auto& log = PlotAxis::logLimits;
     const PlotRange decades{-6, 6, 97, 99};
     const auto fixedY = PlotAxis::equalViewport(log, decades, QRectF(0, 0, 1, 1000), Qt::Vertical);
-    QVERIFY(std::abs(fixedY.view.width() - 0.002) < 1e-12);
+    QVERIFY(std::abs(fixedY.view.width() - 0.01) < 1e-12);
     QCOMPARE(fixedY.view.yMin, 97.0);
     QCOMPARE(fixedY.view.yMax, 99.0);
     QCOMPARE(fixedY.graph.width(), 1.0);
-    QVERIFY(std::abs(fixedY.graph.height() - 1000) < 1e-7);
+    QVERIFY(std::abs(fixedY.graph.height() - 200) < 1e-7);
     QCOMPARE(PlotAxis::equalZoomFactor(log, decades, infinity), 1.0);
-    const double minimum = PlotAxis::minimumSpan(log, decades.yMin, decades.yMax);
-    QCOMPARE(PlotAxis::equalZoomFactor(log, decades, 0), minimum / decades.height());
+    QCOMPARE(PlotAxis::equalZoomFactor(log, decades, 0), 0.005);
 }
 
 void TestPlotAxis::equal_viewports_reject_invalid_geometry()

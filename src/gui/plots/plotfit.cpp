@@ -218,8 +218,13 @@ Extent periodicWindow(double period, PlotScale scale)
         const double first = scale == PlotScale::Linear ? -count * period / 2 : period;
         const double last = first + count * period;
         const Extent extent{PlotAxis::forward(scale, first), PlotAxis::forward(scale, last)};
-        if (PlotAxis::checkTransformedBounds(limits, extent.low, extent.high) == PlotAxis::BoundsError::None)
+        // The view can show more periods than a window below its minimum span.
+        const auto error = PlotAxis::checkTransformedBounds(limits, extent.low, extent.high);
+        if (error == PlotAxis::BoundsError::None
+            || (error == PlotAxis::BoundsError::TooNarrow
+                && extent.span() >= PlotAxis::samplingSpan(limits, extent.low, extent.high))) {
             return extent;
+        }
         return {};
     };
     const Extent two = window(2);
@@ -245,7 +250,7 @@ Extent typicalY(QVector<double> values, PlotScale scale)
     const double low = values.at(last / 5);
     const double high = values.at(last * 4 / 5);
     const auto& limits = PlotAxis::limits(scale);
-    const double span = std::max(high - low, PlotAxis::minimumSpan(limits, low, high));
+    const double span = std::max(high - low, PlotAxis::samplingSpan(limits, low, high));
     return {low - std::min(low - limits.lowest, 2 * span), high + std::min(limits.highest - high, 2 * span)};
 }
 
@@ -655,9 +660,9 @@ void PlotFit::State::startPilot()
 
 void PlotFit::State::startCurve()
 {
-    // At spans below the zoom limit an anchored grid can also run out of
-    // distinct doubles. Use the exact interval's probes in that case.
-    if (xWindow.span() < PlotAxis::minimumSpan(PlotAxis::limits(scales.x), xWindow.low, xWindow.high)) {
+    // At very small spans an anchored grid can run out of distinct doubles.
+    // Use the exact interval's probes in that case.
+    if (xWindow.span() < PlotAxis::samplingSpan(PlotAxis::limits(scales.x), xWindow.low, xWindow.high)) {
         Bounds found;
         for (double u : std::as_const(probes)) {
             const double v = PlotAxis::forward(scales.y, functionValues.value(u, undefined));

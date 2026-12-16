@@ -1837,7 +1837,7 @@ void PlotCanvas::zoom(double factor, Qt::KeyboardModifiers modifiers,
         }
     }
     if (factor < 1 && view == m_view) {
-        showPlotToolTip(tr("The axes have reached the plotting precision limit."),
+        showPlotToolTip(tr("The axes cannot zoom in any further."),
                         mapToGlobal(anchor.value_or(graph.center()).toPoint()), 2500);
     } else {
         navigateTo(view);
@@ -1855,7 +1855,7 @@ void PlotCanvas::zoomEqual(double factor, std::optional<QPointF> anchor, const Q
     PlotAxis::zoom(limits, zoomed.yMin, zoomed.yMax, fraction.y(), factor);
     if (zoomed == m_view) {
         if (zoomingIn) {
-            showPlotToolTip(tr("The axes have reached the plotting precision limit."),
+            showPlotToolTip(tr("The axes cannot zoom in any further."),
                             mapToGlobal(anchor.value_or(graph.center()).toPoint()), 2500);
         }
         return;

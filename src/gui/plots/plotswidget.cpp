@@ -2259,8 +2259,14 @@ void PlotsWidget::showAxesDialog()
             //: %1 is the name of the axis, X or Y.
             return tr("Enter finite numbers for the %1 bounds.").arg(axis);
         case BoundsError::TooNarrow:
+            if (scale == PlotScale::Linear) {
+                //: %1 is the name of the axis, X or Y.
+                return tr("The %1 maximum must be at least %2 greater than the minimum.")
+                    .arg(axis, locale.toString(limits.minimumSpan, 'g', QLocale::FloatingPointShortest));
+            }
             //: %1 is the name of the axis, X or Y.
-            return tr("The %1 bounds are too close to plot at this scale.").arg(axis);
+            return tr("On a logarithmic scale, the %1 maximum must be at least %2 times the minimum.")
+                .arg(axis, locale.toString(std::pow(10.0, limits.minimumSpan), 'g', 7));
         case BoundsError::None:
             return QString();
         }

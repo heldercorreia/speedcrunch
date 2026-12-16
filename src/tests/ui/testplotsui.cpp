@@ -495,8 +495,8 @@ private slots:
     void plots_keep_samples_when_opening_tabs();
     void plots_keep_curves_when_another_pane_gets_focus();
     void plots_apply_axis_range_only_when_valid();
-    void plots_accept_microscopic_axis_bounds();
-    void plots_show_both_boundaries_in_a_microscopic_view();
+    void plots_accept_the_smallest_axis_spans();
+    void plots_show_both_boundaries_in_the_narrowest_view();
     void plots_keep_dense_curve_on_reactivation();
     SC_TEST_GROUP(equations) void plots_keep_poles_stable_when_panning();
     SC_TEST_GROUP(equations) void plots_draw_jumps_without_vertical_lines();
@@ -539,7 +539,7 @@ private slots:
     SC_TEST_GROUP(axes) void plots_keyboard_zoom_keeps_center();
     SC_TEST_GROUP(axes) void plots_toggle_equal_axes();
     SC_TEST_GROUP(axes) void plots_navigate_equal_axes();
-    SC_TEST_GROUP(axes) void plots_keep_equal_scaling_near_precision_limits();
+    SC_TEST_GROUP(axes) void plots_keep_equal_scaling_near_the_smallest_span();
     SC_TEST_GROUP(axes) void plots_resize_equal_axes();
     void plots_edit_one_equal_axis();
     SC_TEST_GROUP(axes) void plots_fit_and_reset_equal_axes();
@@ -1425,7 +1425,7 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     QCOMPARE(canvas->grab().toImage(), withoutGrid);
     QVERIFY(!savedView().contains(QStringLiteral("grid")));
 
-    const PlotRange narrow{-2.25e-20, 2e-20, -0.01, 0.01};
+    const PlotRange narrow{-2.25e-20, 0.02, -0.01, 0.01};
     canvas->setRange(narrow);
     QTimer::singleShot(0, &window, [&]() {
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -1442,7 +1442,7 @@ void TestPlotsUi::plots_apply_axis_range_only_when_valid()
     QVERIFY(canvas->range() == narrow);
 }
 
-void TestPlotsUi::plots_accept_microscopic_axis_bounds()
+void TestPlotsUi::plots_accept_the_smallest_axis_spans()
 {
     MainWindowStateGuard guard;
     guard.settings->setRadixCharacter('.');
@@ -1484,17 +1484,23 @@ void TestPlotsUi::plots_accept_microscopic_axis_bounds()
         double minimum;
         double maximum;
     };
-    const Range ranges[]{{"0.999998", "1.000002", 0.999998, 1.000002}, {"-2e-6", "2e-6", -2e-6, 2e-6},
-                         {"0", "1e-12", 0, 1e-12}, {"-1e-12", "1e-12", -1e-12, 1e-12},
-                         {"1e-20", "2e-20", 1e-20, 2e-20}, {"1e12", "1.000000000001e12", 1e12, 1e12 + 1},
-                         {"5e-324", "1e-320", std::numeric_limits<double>::denorm_min(), 1e-320}};
+    const Range ranges[]{{"-0.01", "0.01", -0.01, 0.01}, {"-1e-2", "1.5e-2", -0.01, 0.015},
+                         {"5", "5.02", 5, 5.02}, {"99.98", "100", 99.98, 100}, {"-100", "-99.98", -100, -99.98},
+                         {"5e-324", "2e-2", std::numeric_limits<double>::denorm_min(), 0.02}};
     for (const Range& range : ranges) {
         edit(range.low, range.high);
         QCOMPARE(canvas->range().xMin, range.minimum);
         QCOMPARE(canvas->range().xMax, range.maximum);
     }
     const PlotRange tiny = canvas->range();
-    edit("1e12", "1000000000000.0001", QStringLiteral("The X bounds are too close to plot at this scale."));
+    const QString narrow = QStringLiteral("The X maximum must be at least 0.02 greater than the minimum.");
+    edit("-0.01", "0.009", narrow);
+    edit("0", "1e-12", narrow);
+    edit("99", "99.00000000000001", narrow);
+    const QString outside = QStringLiteral("The X bounds are outside the supported range of -100 to 100.");
+    edit("-10", "100.5", outside);
+    edit("-1e3", "0", outside);
+    edit("1e12", "1.000000000001e12", outside);
     edit("1e400", "2", QStringLiteral("Enter finite numbers for the X bounds."));
     QVERIFY(canvas->range() == tiny);
     // Applying the displayed subnormal bound a second time keeps its exact value.
@@ -1509,7 +1515,7 @@ void TestPlotsUi::plots_accept_microscopic_axis_bounds()
     QVERIFY(canvas->range() == tiny);
 }
 
-void TestPlotsUi::plots_show_both_boundaries_in_a_microscopic_view()
+void TestPlotsUi::plots_show_both_boundaries_in_the_narrowest_view()
 {
     MainWindowStateGuard guard;
     guard.settings->setRadixCharacter('.');
@@ -1517,7 +1523,7 @@ void TestPlotsUi::plots_show_both_boundaries_in_a_microscopic_view()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(690, 640);
-    plots.restoreState(plotRows({QStringLiteral("1 < x^2 + y^2 < 1.000001")}), independentPlotView(-10, 10, -10, 10));
+    plots.restoreState(plotRows({QStringLiteral("1 < x^2 + y^2 < 1.005")}), independentPlotView(-10, 10, -10, 10));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
@@ -1529,8 +1535,8 @@ void TestPlotsUi::plots_show_both_boundaries_in_a_microscopic_view()
         auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
         QVERIFY(dialog);
         const auto close = qScopeGuard([dialog]() { if (dialog->isVisible()) dialog->reject(); });
-        for (const auto& bound : {std::pair{"plotXMin", "0.999998"}, std::pair{"plotXMax", "1.000002"},
-                                  std::pair{"plotYMin", "-2e-6"}, std::pair{"plotYMax", "2e-6"}}) {
+        for (const auto& bound : {std::pair{"plotXMin", "0.99"}, std::pair{"plotXMax", "1.01"},
+                                  std::pair{"plotYMin", "-0.01"}, std::pair{"plotYMax", "0.01"}}) {
             auto* field = dialog->findChild<QDoubleSpinBox*>(QLatin1String(bound.first));
             QVERIFY(field);
             auto* input = field->findChild<QLineEdit*>();
@@ -1543,19 +1549,19 @@ void TestPlotsUi::plots_show_both_boundaries_in_a_microscopic_view()
         QCOMPARE(dialog->result(), int(QDialog::Accepted));
     });
     axes->click();
-    QVERIFY((canvas->range() == PlotRange{0.999998, 1.000002, -2e-6, 2e-6}));
+    QVERIFY((canvas->range() == PlotRange{0.99, 1.01, -0.01, 0.01}));
 
     const QColor pen = PlotCanvas::curvePen(0, canvas->palette()).color();
     const auto rendered = [&]() {
         const QImage image = canvas->grab().toImage();
-        for (const double x : {1.0, std::sqrt(1.000001)}) {
-            const auto line = plotLine(canvas, {x, -1.7e-6}, {x, 1.7e-6});
+        for (const double x : {1.0, std::sqrt(1.005)}) {
+            const auto line = plotLine(canvas, {x, -0.005}, {x, 0.005});
             const double ink = plotImageShareAlong(canvas, image, line, pen);
             if (!(ink > 0.3 && ink < 0.8))
                 return false;
         }
-        const double inside = plotImageFillAt(canvas, image, 1.00000025, 0.9e-6);
-        const double outside = plotImageFillAt(canvas, image, 1.000001, 0.9e-6);
+        const double inside = plotImageFillAt(canvas, image, 1.00125, 0.0045);
+        const double outside = plotImageFillAt(canvas, image, 1.005, 0.0045);
         return inside > 0.85 && inside < 1.15 && outside < 0.1;
     };
     QTRY_VERIFY(rendered());
@@ -1754,7 +1760,7 @@ void TestPlotsUi::plots_extend_pole_branches_to_the_edges()
     QVERIFY(branchesReachEdges());
 
     // Sampling follows the Y range...
-    canvas->setRange({-100, 100, -40, 160});
+    QVERIFY(canvas->setAxes({}, {-100, 100, -40, 100}));
     QTRY_VERIFY(branchesReachEdges());
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
     QVERIFY(branchesReachEdges());
@@ -3670,12 +3676,12 @@ void TestPlotsUi::plots_limit_navigation()
 
     canvas.setRange({});
     scroll(12000, Qt::ShiftModifier);
-    QVERIFY(canvas.range().width() < 1e-8);
-    QVERIFY(PlotRange::validAxis(canvas.range().xMin, canvas.range().xMax));
+    QCOMPARE(canvas.range().xMin, -0.01);
+    QCOMPARE(canvas.range().xMax, 0.01);
     QCOMPARE(canvas.range().height(), 20.0);
     scroll(12000, Qt::AltModifier);
-    QVERIFY(canvas.range().height() < 1e-8);
-    QVERIFY(PlotRange::validAxis(canvas.range().yMin, canvas.range().yMax));
+    QCOMPARE(canvas.range().yMin, -0.01);
+    QCOMPARE(canvas.range().yMax, 0.01);
     scroll(600000, Qt::NoModifier);
     const PlotRange minimumRange = canvas.range();
     QTest::keyClick(&canvas, Qt::Key_Plus);
@@ -3693,9 +3699,10 @@ void TestPlotsUi::plots_limit_navigation()
     QCOMPARE(canvas.range().yMax, -extent);
 
     canvas.setRange({-10, 10, -20, 90});
+    // Bounds past the limits change nothing.
     canvas.setRange({-10, 10, -20, 10000});
     QCOMPARE(canvas.range().yMin, -20.0);
-    QCOMPARE(canvas.range().yMax, 10000.0);
+    QCOMPARE(canvas.range().yMax, 90.0);
     scroll(-600000, Qt::AltModifier);
     QCOMPARE(canvas.range().yMin, limits.lowest);
     QCOMPARE(canvas.range().yMax, limits.highest);
@@ -3708,12 +3715,22 @@ void TestPlotsUi::plots_limit_navigation()
         {QStringLiteral("limits"), QJsonObject{{QStringLiteral("xMin"), -1000},
             {QStringLiteral("xMax"), 1000}, {QStringLiteral("yMin"), -1000}, {QStringLiteral("yMax"), 1000}}}
     });
-    QCOMPARE(canvas.range().xMin, -200.0);
-    QCOMPARE(canvas.range().xMax, 400.0);
+    QCOMPARE(canvas.range().xMin, limits.lowest);
+    QCOMPARE(canvas.range().xMax, limits.highest);
 
+    // Zooming out in many small steps stops at the limits too, and zooming
+    // back in to the default span ends near the origin.
+    const PlotRange widest{limits.lowest, limits.highest, limits.lowest, limits.highest};
     canvas.setRange({});
-    scroll(-600000, Qt::NoModifier);
-    QCOMPARE(canvas.range().yMax, limits.highest);
+    for (int k = 0; k < 400; ++k)
+        scroll(-40, Qt::NoModifier);
+    QVERIFY(canvas.range() == widest);
+    QTest::keyClick(&canvas, Qt::Key_Minus);
+    QVERIFY(canvas.range() == widest);
+    for (int k = 0; k < 31; ++k)
+        scroll(40, Qt::NoModifier);
+    QVERIFY(qAbs(canvas.range().width() - 20) < 0.1);
+    QVERIFY(plotCenter(canvas.range()).manhattanLength() < 2);
 }
 
 void TestPlotsUi::plots_toggle_equal_axes()
@@ -3798,7 +3815,7 @@ void TestPlotsUi::plots_navigate_equal_axes()
 
     scrollPlot(&canvas, canvas.graphRect().center(), 120000);
     const auto minimum = canvas.view();
-    QVERIFY(minimum.width() < 1e-9 && minimum.height() < 1e-9);
+    QVERIFY(std::abs(qMin(minimum.width(), minimum.height()) - PlotAxis::linearLimits.minimumSpan) < 1e-12);
     QVERIFY(PlotRange::validAxis(minimum.xMin, minimum.xMax));
     QVERIFY(PlotRange::validAxis(minimum.yMin, minimum.yMax));
     QTest::keyClick(&canvas, Qt::Key_Plus);
@@ -3812,13 +3829,13 @@ void TestPlotsUi::plots_navigate_equal_axes()
     QVERIFY(hasEqualAxes(canvas));
 }
 
-void TestPlotsUi::plots_keep_equal_scaling_near_precision_limits()
+void TestPlotsUi::plots_keep_equal_scaling_near_the_smallest_span()
 {
     PlotCanvas canvas(nullptr);
     canvas.resize(690, 540);
     canvas.show();
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
-    for (const PlotRange& range : {PlotRange{0, 1e-319, 0, 1e-319}, PlotRange{1e12, 1e12 + 1, 1e12, 1e12 + 1}}) {
+    for (const PlotRange& range : {PlotRange{0, 0.06, 0, 0.06}, PlotRange{99.94, 100, 99.94, 100}}) {
         canvas.setEqualAxes(false);
         QVERIFY(canvas.setAxes({}, range));
         canvas.setEqualAxes(true);
@@ -4968,13 +4985,13 @@ void TestPlotsUi::fit_curves_on_linear_axes_data()
     add("scaled sine", "y = sin(2*x+1)", distant, {-1.1 * pi, 1.1 * pi, -1.1, 1.1});
     add("square", "x^2", {-2, 3, 2, 5}, {-2, 3, -0.45, 9.45});
     add("exponential", "exp(x)", narrow, {-2, 2, -0.22735, 7.75174});
-    const double exponentialSpan = std::exp(10.0) - std::exp(-10.0);
-    add("wide exponential", "exp(x)", standard, {-10, 10, std::exp(-10.0) - 0.05 * exponentialSpan,
-                                                   std::exp(10.0) + 0.05 * exponentialSpan});
-    add("wide jump", "200*sgn(x-0.31)", narrow, {-2, 2, -220, 220});
-    add("microscopic function", "2*x", {-2e-12, 3e-12, -1e-10, 1e-10},
-        {-2e-12, 3e-12, -4.5e-12, 6.5e-12}, 1e-25);
-    add("large offset", "x", {1e12, 1e12 + 1, -10, 10}, {1e12, 1e12 + 1, 1e12 - 0.05, 1e12 + 1.05}, 0.002);
+    add("exponential beyond axis limit", "exp(x)", standard, {-10, 10, -5, 100});
+    add("jump outside axis limits", "200*sgn(x-0.31)", narrow, narrow);
+    add("narrow function", "2*x", {-0.01, 0.02, -1, 1}, {-0.01, 0.02, -0.023, 0.043}, 1e-5);
+    add("narrow offset", "x", {99, 99.05, -10, 10}, {99, 99.05, 98.9975, 99.0525}, 1e-4);
+    add("function below the smallest span", "x/1e6", standard, {-10, 10, -0.01, 0.01}, 1e-9);
+    add("periods below the smallest span", "sin(1000*x)", distant, {-0.01, 0.01, -1.1, 1.1});
+    add("domain below the smallest span", "sqrt(1e-6-x^2)", {-0.01, 0.01, -1, 1}, {-0.01, 0.01, -0.0095, 0.0105}, 1e-4);
     add("reciprocal", "1/x", standard, {-10, 10, pole, pole});
     add("shifted reciprocal", "1/(x-0.31)", standard, {-10, 10, pole, pole});
     add("same-sign pole", "1/(x-0.31)^2", standard, {-10, 10, pole, pole});
@@ -5578,9 +5595,10 @@ void TestPlotsUi::plots_navigate_logarithmic_axes()
     QVERIFY(qAbs(canvas.range().xMax / canvas.range().xMin / (start.xMax / start.xMin) - 1) < 1e-12);
     QCOMPARE(canvas.range().yMin, start.yMin);
 
-    // Zooming stops where the sampler runs out of distinct coordinates.
+    // Zooming stops at 0.01 and 12 decades.
     scroll(mouse, 120000, Qt::NoModifier);
-    QVERIFY(decades().x() < 1e-8 && decades().y() < 1e-8);
+    QVERIFY(qAbs(decades().x() - 0.01) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 0.01) < 1e-12);
     const PlotRange narrowest = canvas.view();
     QCOMPARE(PlotAxis::checkTransformedBounds(PlotAxis::logLimits, narrowest.xMin, narrowest.xMax),
              PlotAxis::BoundsError::None);
@@ -5616,15 +5634,13 @@ void TestPlotsUi::plots_navigate_logarithmic_axes()
     // Mixed scales keep the limits of each axis.
     canvas.setScales({PlotScale::Linear, PlotScale::Log10});
     QVERIFY((canvas.range() == PlotRange{0.01, 100, 0.01, 100}));
-    // Zoom at the same point both ways. The labels change the graph, so its
-    // later center is far out on the wide axis.
-    const QPointF middle = canvas.graphRect().center();
-    scroll(middle, -12000, Qt::NoModifier);
-    QVERIFY(canvas.range().width() > 1e6);
+    scroll(canvas.graphRect().center(), -12000, Qt::NoModifier);
+    QCOMPARE(canvas.range().xMin, -100.0);
+    QCOMPARE(canvas.range().xMax, 100.0);
     QVERIFY(qAbs(decades().y() - 12) < 1e-12);
-    scroll(middle, 12000, Qt::NoModifier);
-    QVERIFY(qAbs(canvas.range().width() - 99.99) < 1e-9);
-    QVERIFY(decades().y() < 1e-8);
+    scroll(canvas.graphRect().center(), 12000, Qt::NoModifier);
+    QVERIFY(qAbs(canvas.range().width() - 0.02) < 1e-12);
+    QVERIFY(qAbs(decades().y() - 0.01) < 1e-12);
 
     // A new scale keeps the other axis as it is.
     canvas.setRange({-10, 10, 0.5, 20});
@@ -5711,6 +5727,12 @@ void TestPlotsUi::plots_switch_axis_scales_in_the_axes_dialog()
         QVERIFY(dialog->isVisible());
         QCOMPARE(error->text(),
                  QStringLiteral("On a logarithmic scale, the X bounds must be above 0."));
+        xMin->setValue(5);
+        xMax->setValue(5.05);
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(error->text(),
+                 QStringLiteral("On a logarithmic scale, the X maximum must be at least 1.023293 times the minimum."));
         xMin->setValue(1e-7);
         xMax->setValue(1e6);
         buttons->button(QDialogButtonBox::Ok)->click();
@@ -5958,16 +5980,16 @@ void TestPlotsUi::plots_keep_the_view_when_axes_are_accepted_unchanged()
         QVERIFY2(changes.isEmpty(), view.name);
     }
 
-    // A view formerly below the logarithmic minimum span keeps its bounds.
+    // Bounds typed close to the smallest span stay as they are.
     canvas->setScales(logLog);
     acceptDialog([](QDialog* dialog) {
-        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMin"))->setValue(0.988553);
-        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMax"))->setValue(1.011579);
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMin"))->setValue(0.98856);
+        dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotXMax"))->setValue(1.01159);
         dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotYMin"))->setValue(1e-6);
         dialog->findChild<QDoubleSpinBox*>(QStringLiteral("plotYMax"))->setValue(1e6);
     });
-    QCOMPARE(canvas->view().xMin, std::log10(0.988553));
-    QCOMPARE(canvas->view().xMax, std::log10(1.011579));
+    QCOMPARE(canvas->view().xMin, std::log10(0.98856));
+    QCOMPARE(canvas->view().xMax, std::log10(1.01159));
     QCOMPARE(canvas->view().yMin, -6.0);
     QCOMPARE(canvas->view().yMax, 6.0);
     // The bounds shown then stay valid.
@@ -7176,11 +7198,11 @@ void TestPlotsUi::plots_navigate_parametric_curves()
     QVERIFY(std::hypot(plotPixel(canvas, 1, 0).x() - anchor.x(), plotPixel(canvas, 1, 0).y() - anchor.y()) < 1);
     QTRY_VERIFY(arc(-0.3, 0.3));
 
-    // Extreme views: a line through (1, 0), and a dot at the origin.
-    canvas->setRange({1 - 1e-6, 1 + 1e-6, -1e-6, 1e-6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, 1, 6e-7), samplingWaitMs);
-    canvas->setRange({-1e6, 1e6, -1e6, 1e6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), samplingWaitMs);
+    // Extreme views: a line through (1, 0), and a circle of a few pixels.
+    canvas->setRange({0.99, 1.01, -0.01, 0.01});
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, 1, 0.006), samplingWaitMs);
+    canvas->setRange({-100, 100, -100, 100});
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 1, 0) && plotHasCurveNear(canvas, -1, 0), samplingWaitMs);
 
     // Pan by dragging.
     canvas->setRange({-3, 3, -3, 3});
@@ -7315,9 +7337,9 @@ void TestPlotsUi::plots_draw_endless_turns_without_false_lines()
     // circle is a line.
     const QList<PlotRange> views{{-9.5, 9.5, -9.5, 9.5}, {-9, 9, -9, 9}, {-10.5, 10.5, -10.5, 10.5},
                                  {-12, 12, -12, 12}, {-3, 3, -3, 3}, {0.4, 1.4, -0.5, 0.5},
-                                 {1 - 1e-6, 1 + 1e-6, -1e-6, 1e-6}, {-10, 10, -10, 10}};
+                                 {0.99, 1.01, -0.01, 0.01}, {-10, 10, -10, 10}};
     for (const PlotRange& range : views) {
-        canvas->setRange(range);
+        QVERIFY(canvas->setAxes({}, range));
         problem = check();
         QVERIFY2(problem.isEmpty(), qPrintable(QStringLiteral("%1 to %2: ").arg(range.xMin).arg(range.xMax) + problem));
     }
@@ -8052,11 +8074,11 @@ void TestPlotsUi::plots_navigate_polar_curves()
     scrollPlot(canvas, anchor, 480);
     QVERIFY(QLineF(plotPixel(canvas, 2, 0), anchor).length() < 1);
     QTRY_VERIFY(arc(-0.3, 0.3));
-    // Extreme views: a line through (2, 0), and a dot at the origin.
-    canvas->setRange({2 - 1e-6, 2 + 1e-6, -1e-6, 1e-6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 2, 0) && plotHasCurveNear(canvas, 2, 6e-7), samplingWaitMs);
-    canvas->setRange({-1e6, 1e6, -1e6, 1e6});
-    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 0, 0), samplingWaitMs);
+    // Extreme views: a line through (2, 0), and a cardioid of a few pixels.
+    canvas->setRange({1.99, 2.01, -0.01, 0.01});
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 2, 0) && plotHasCurveNear(canvas, 2, 0.006), samplingWaitMs);
+    canvas->setRange({-100, 100, -100, 100});
+    QTRY_VERIFY_WITH_TIMEOUT(plotHasCurveNear(canvas, 2, 0) && plotHasCurveNear(canvas, 0, 0), samplingWaitMs);
     // Pan by dragging, and resize.
     canvas->setRange({-3, 3, -3, 3});
     QTRY_VERIFY(whole());
@@ -9604,7 +9626,8 @@ struct TracePlot : PlotsWidget {
         setEvaluator(&calculator, angle);
         resize(820, 630);
         show();
-        canvas->setAxes(scales, range);
+        // Without this, a test could pass in a view that it did not ask for.
+        QVERIFY(canvas->setAxes(scales, range));
     }
 
     void mouse(QEvent::Type type, QPointF point, Qt::MouseButton button, Qt::MouseButtons held)
@@ -9952,10 +9975,8 @@ void TestPlotsUi::plots_polar_region_trace_reference_data()
     at("closed disc", "r <= 2", {1.2, -1.6}, true, usual);
     at("open disc", "r < 2", {1.2, -1.6}, false, usual, AngleMode::Degree);
     at("disconnected", "r <= 1 or 2 < r < 3", {0.6, -0.8}, true, usual, AngleMode::Gradian);
-    at("thin annulus", "1 < r < 1.000001", {1.000001, 0}, false,
-       QRectF(0.9999998, -0.0004, 0.0000014, 0.0008), AngleMode::Turn);
-    at("narrow sector", "r < 2 and 0 < θ < 0.000001", {1, std::tan(0.000001)}, false,
-       QRectF(0.96, -0.0000002, 0.08, 0.0000014));
+    at("thin annulus", "1 < r < 1.001", {1.001, 0}, false, QRectF(0.99, -0.01, 0.02, 0.02), AngleMode::Turn);
+    at("narrow sector", "r < 2 and 0 < θ < 0.001", {1, std::tan(0.001)}, false, QRectF(0.96, -0.01, 0.08, 0.02));
     at("junction", "r <= 2 and θ <= 0.25", {0, 2}, true, usual, AngleMode::Revolution);
     at("undefined at the cut", "r < 1/θ", {1.4, 0}, false, usual);
     at("away from the singularity", "r < 1/θ", {std::cos(0.7)/0.7, std::sin(0.7)/0.7}, false, usual);
@@ -10010,14 +10031,14 @@ void TestPlotsUi::plots_polar_region_intersections_keep_boundary_status()
         bool undefined = false;
     };
     const PlotRange usual{-3.6, 3.6, -3.4, 3.4};
-    const double height = 1.999999;
+    const double height = 1.999;
     const double nearX = std::sqrt((2 - height) * (2 + height));
     const auto cases = {
         Crossing{QStringLiteral("r <= 2"), QStringLiteral("y = 2"), usual, {{0, 2}}, {true}},
         Crossing{QStringLiteral("θ < pi/4"), QStringLiteral("x = 1"), usual, {{1, 0}, {1, 1}}, {true, false}},
         Crossing{QStringLiteral("r < 1/θ"), QStringLiteral("x = 1"), {0.72, 1.29, -0.16, 0.19},
                  {{1, 0}}, {false}, true},
-        Crossing{QStringLiteral("r <= 2"), QStringLiteral("y = 1.999999"), {-0.009, 0.009, 1.999991, 2.000007},
+        Crossing{QStringLiteral("r <= 2"), QStringLiteral("y = 1.999"), {-0.28, 0.28, 1.991, 2.011},
                  {{-nearX, height}, {nearX, height}}, {true, true}},
     };
     for (const auto& test : cases) {
@@ -10320,9 +10341,9 @@ void TestPlotsUi::plots_polar_regions_leave_unresolved_parts_open()
     const PlotRange cut = bound == 4 || bound == 6 ? PlotRange{-0.92, -0.46, -0.021, 0.021} : PlotRange{0.46, 0.92, -0.008, 0.021};
     QVector<PlotRange> views{cut, {-0.085, 0.085, -0.078, 0.078}, cut};
     if (bound == 0)
-        views << PlotRange{-0.4, 1.1, -0.06, 0.05} << PlotRange{0.3, 0.9, 0.2, 0.8} << PlotRange{0.69, 0.71, 0.0009, 0.0021};
+        views << PlotRange{-0.4, 1.1, -0.06, 0.05} << PlotRange{0.3, 0.9, 0.2, 0.8} << PlotRange{0.69, 0.71, 0.0009, 0.0209};
     for (qsizetype k = 0; k < views.size(); ++k) {
-        plots.canvas->setRange(views.at(k));
+        QVERIFY(plots.canvas->setAxes({}, views.at(k)));
         // Back in the first view, with the values of the first pass, and
         // without them.
         if (k == 2 && bound % 2)
@@ -10341,8 +10362,8 @@ void TestPlotsUi::fit_curves_shows_whole_polar_regions_data()
     QTest::addColumn<bool>("equal");
     const QSize landscape(820, 630);
     QTest::newRow("default") << PlotRange{-10, 10, -10, 10} << landscape << false;
-    QTest::newRow("close") << PlotRange{0.05, 0.07, 0.01, 0.02} << landscape << false;
-    QTest::newRow("far") << PlotRange{-400, 400, -300, 300} << landscape << false;
+    QTest::newRow("close") << PlotRange{0.05, 0.07, 0.01, 0.03} << landscape << false;
+    QTest::newRow("far") << PlotRange{-100, 100, -75, 75} << landscape << false;
     QTest::newRow("part") << PlotRange{-2.4, 2.4, -2.4, 2.4} << landscape << false;
     QTest::newRow("outside") << PlotRange{20, 30, 20, 30} << landscape << false;
     QTest::newRow("equal axes") << PlotRange{-2.4, 2.4, -2.4, 2.4} << landscape << true;
@@ -10359,7 +10380,7 @@ void TestPlotsUi::fit_curves_shows_whole_polar_regions()
     TracePlot plots({QStringLiteral("r < abs(sin(100*θ))")}, AngleMode::Radian, view);
     plots.resize(size);
     plots.canvas->setEqualAxes(equal);
-    plots.canvas->setRange(view);
+    QVERIFY(plots.canvas->setAxes({}, view));
     QVERIFY(waitForCurves([&] { return plots.samplingPending(); }));
     auto* fit = plots.findChild<QPushButton*>(QStringLiteral("plotFitCurves"));
     QTRY_VERIFY(fit->isEnabled());
@@ -11043,10 +11064,10 @@ void TestPlotsUi::plots_trace_scales_and_formats()
     QCOMPARE(canvas->m_tracePoint->coordinates, point);
     QVERIFY(canvas->traceMarker());
 
-    QVERIFY(canvas->setAxes({}, {1e-14, 2e-14, 1e-28, 4e-28}));
-    QTRY_VERIFY(([&]() { plots.click(1.25e-14, 1.5625e-28); return canvas->m_tracePoint.has_value(); })());
-    QVERIFY(std::abs(canvas->m_tracePoint->coordinates.y() / 1.5625e-28 - 1) < 1e-14);
-    QVERIFY(canvas->m_traceText.contains(QStringLiteral("1,563e") + UnicodeChars::MinusSign + QStringLiteral("28")));
+    QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Log10}, {1e-14, 2e-14, 1e-28, 4e-28}));
+    QTRY_VERIFY(([&]() { plots.click(1.26e-14, 1.5876e-28); return canvas->m_tracePoint.has_value(); })());
+    QVERIFY(std::abs(canvas->m_tracePoint->coordinates.y() / 1.5876e-28 - 1) < 1e-14);
+    QVERIFY(canvas->m_traceText.contains(QStringLiteral("1,588e") + UnicodeChars::MinusSign + QStringLiteral("28")));
 }
 
 void TestPlotsUi::plots_intersections_inspect_and_copy()
@@ -11274,7 +11295,7 @@ void TestPlotsUi::plots_intersections_format_small_numbers()
     settings->applyNumberFormatStyle();
     settings->resultPrecision = 3;
     TracePlot plots({QStringLiteral("y = x^2"), QStringLiteral("y = 1,5625e-28")},
-                    AngleMode::Radian, {1e-14, 2e-14, 1e-28, 4e-28});
+                    AngleMode::Radian, {1e-14, 2e-14, 1e-28, 4e-28}, {PlotScale::Log10, PlotScale::Log10});
     auto* canvas = plots.canvas;
     plots.m_intersectionButton->click();
     QTRY_COMPARE(canvas->m_intersections.size(), 1);
