@@ -2091,7 +2091,8 @@ void ResultDisplay::paintEvent(QPaintEvent* event)
     QPlainTextEdit::paintEvent(event);
 
     QPainter painter(viewport());
-    drawScrollEdgeGradients(&painter);
+    if (Settings::instance()->showResultScrollShadows)
+        drawScrollEdgeGradients(&painter);
 
     if (m_editingHistoryIndex >= 0) {
         const QRect cancelRect = cancelGlyphBadgeRectForEditingIndex();

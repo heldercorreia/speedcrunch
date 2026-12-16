@@ -30,6 +30,7 @@
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTabWidget>
@@ -227,6 +228,7 @@ private slots:
     void current_window_hints_are_readable_and_announced();
     void behavior_options_explain_themselves();
     void history_settings_apply_from_results_behavior();
+    void scroll_edge_shadows_can_be_turned_off();
     void number_options_start_with_number_format();
     void changes_wait_for_apply_and_cancel_drops_them();
     void ok_applies_shared_settings_to_all_windows();
@@ -479,6 +481,61 @@ void TestSettingsDialogUi::history_settings_apply_from_results_behavior()
     dialogButton(dialog, QDialogButtonBox::Apply)->click();
     for (int i = 0; i < options.size(); ++i)
         QCOMPARE(settings->*options.at(i).second, !previousValues.at(i));
+}
+
+void TestSettingsDialogUi::scroll_edge_shadows_can_be_turned_off()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display);
+    display->setPlainText(QStringLiteral("123456789012345678901234567890\n").repeated(200));
+    QScrollBar* scrollbar = display->verticalScrollBar();
+    QTRY_VERIFY(scrollbar->maximum() - scrollbar->minimum() > 2);
+    const int scrollPosition = (scrollbar->minimum() + scrollbar->maximum()) / 2;
+    scrollbar->setValue(scrollPosition);
+
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    auto* search = dialog->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));
+    QVERIFY(search);
+    search->setText(QStringLiteral("scroll edge shadows"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("Results"));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Behavior")));
+    auto* check = checkBoxWithText(dialog, QStringLiteral("Show scroll edge shadows"));
+    auto* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(check && check->isVisible() && check->isChecked() && apply);
+
+    const auto edges = [display]() {
+        const QImage image = display->viewport()->grab().toImage();
+        const int height = qRound(22 * image.devicePixelRatio());
+        const int width = image.width() / 2;
+        return qMakePair(image.copy(0, 0, width, height),
+                         image.copy(0, image.height() - height, width, height));
+    };
+    const auto withShadows = edges();
+    check->click();
+    QVERIFY(settings->showResultScrollShadows);
+    apply->click();
+    QCOMPARE(scrollbar->value(), scrollPosition);
+    const auto withoutShadows = edges();
+    QVERIFY(withShadows.first != withoutShadows.first);
+    QVERIFY(withShadows.second != withoutShadows.second);
+
+    settings->showResultScrollShadows = true;
+    settings->load();
+    QVERIFY(!settings->showResultScrollShadows);
+
+    check->click();
+    apply->click();
+    QCOMPARE(scrollbar->value(), scrollPosition);
+    const auto restored = edges();
+    QCOMPARE(restored.first, withShadows.first);
+    QCOMPARE(restored.second, withShadows.second);
 }
 
 void TestSettingsDialogUi::number_options_start_with_number_format()

@@ -251,6 +251,7 @@ public:
     bool cursorBlinking;
     bool escapeClearsEditor;
     bool hoverHighlightResults;
+    bool showResultScrollShadows;
     bool windowAlwaysOnTop;
     bool autoResultToClipboard;
     bool skipClearSessionConfirmation;

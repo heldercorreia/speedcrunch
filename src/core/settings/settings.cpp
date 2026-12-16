@@ -361,6 +361,7 @@ void Settings::load()
     cursorBlinking = settings->value(key + QLatin1String("CursorBlinking"), true).toBool();
     escapeClearsEditor = settings->value(key + QLatin1String("EscapeClearsEditor"), false).toBool();
     hoverHighlightResults = settings->value(key + QLatin1String("HoverHighlightResults"), true).toBool();
+    showResultScrollShadows = settings->value(key + QLatin1String("ShowResultScrollShadows"), true).toBool();
     autoResultToClipboard = settings->value(key + QLatin1String("AutoResultToClipboard"), false).toBool();
     skipClearSessionConfirmation = settings->value(
         key + QLatin1String("SkipClearSessionConfirmation"), false).toBool();
@@ -722,6 +723,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("CursorBlinking"), cursorBlinking);
     settings->setValue(key + QLatin1String("EscapeClearsEditor"), escapeClearsEditor);
     settings->setValue(key + QLatin1String("HoverHighlightResults"), hoverHighlightResults);
+    settings->setValue(key + QLatin1String("ShowResultScrollShadows"), showResultScrollShadows);
     settings->setValue(key + QLatin1String("DigitGrouping"), static_cast<int>(digitGroupSpacing));
     settings->setValue(key + QLatin1String("MultiplicationSign"),
         QString(QLatin1Char(multiplicationSign)));

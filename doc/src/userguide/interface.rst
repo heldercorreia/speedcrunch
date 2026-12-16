@@ -1092,6 +1092,12 @@ The :guilabel:`Behavior` tab also controls how calculation history appears.
     Enable or disable syntax highlighting.
 * :guilabel:`Hover highlighting`
     Enable or disable hover highlighting.
+* :guilabel:`Show scroll edge shadows`
+    Fade the top or bottom edge of the result display when more calculations
+    are out of view. This option is on by default and applies to all result
+    panes.
+
+    .. versionadded:: 1.3
 * :guilabel:`Align results to bottom`
     Show calculations just above the expression editor, so the latest result
     stays close to where you type. New calculations are still added below

@@ -628,6 +628,22 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                                           tr("Skip clear history confirmation"));
     skipClearConfirmation.toolTip = tr("Clear the history at once, without asking first. "
                                        "A cleared history cannot be restored.");
+    Option scrollShadows;
+    scrollShadows.kind = Kind::Toggle;
+    scrollShadows.id = QStringLiteral("showResultScrollShadows");
+    scrollShadows.label = tr("Show scroll edge shadows");
+    scrollShadows.toolTip = tr("Fade the top and bottom edges when more calculations are out of view.");
+    scrollShadows.value = [this]() { return QVariant(m_settings->showResultScrollShadows); };
+    scrollShadows.apply = [this](const QVariant& value) {
+        m_settings->showResultScrollShadows = value.toBool();
+        m_settings->save();
+        for (const QPointer<MainWindow>& window : allMainWindows()) {
+            if (!window)
+                continue;
+            for (ResultDisplay* display : window->m_workspace->splitPaneDisplays())
+                display->viewport()->update();
+        }
+    };
     const Page behaviorPage{tr("Behavior"), {
         livePreview,
         simplifyExpressions,
@@ -637,6 +653,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                tr("Syntax highlighting")),
         toggle(m_controls->actions.settingsBehaviorHoverHighlightResults, &Settings::hoverHighlightResults,
                tr("Hover highlighting")),
+        scrollShadows,
         toggle(m_controls->actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
                tr("Align results to bottom")),
         toggle(m_controls->actions.settingsDisplayInlineResults, &Settings::inlineResults,
