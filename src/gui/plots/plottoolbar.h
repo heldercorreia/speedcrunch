@@ -6,12 +6,12 @@
 
 #include "gui/theme/tooltipstyleutils.h"
 
-#include <QTimer>
 #include <QWidget>
 
 #include <array>
 
 class PlotCanvas;
+class PlotToolTip;
 class QPushButton;
 
 class PlotToolbar : public QWidget {
@@ -33,15 +33,9 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void showButtonToolTip(QWidget* button, const QPoint& globalPosition);
-    void hideButtonToolTip();
-
     PlotCanvas* m_canvas;
     std::array<QPushButton*, AxesAndGrid + 1> m_buttons{};
-    ToolTipStyleUtils::PopupTheme m_toolTipTheme;
-    QFrame* m_toolTipPopup = nullptr;
-    QLabel* m_toolTipLabel = nullptr;
-    QTimer m_toolTipTimer;
+    PlotToolTip* m_toolTip;
 };
 
 #endif // PLOTTOOLBAR_H

@@ -961,9 +961,7 @@ static QList<QWidget*> contentWidgets(QWidget* content)
 
 void applyPlotAppearance(PlotsWidget* plots, const GeneratedThemeSurfaces& surfaces)
 {
-    const auto theme = popupToolTipTheme(surfaces);
-    plots->findChild<PlotCanvas*>()->setToolTipTheme(theme);
-    plots->findChild<PlotToolbar*>()->setToolTipTheme(theme);
+    plots->setToolTipTheme(popupToolTipTheme(surfaces));
     applyContentAppearance(nullptr, nullptr, plots, surfaces, contentWidgets(plots), true);
 }
 

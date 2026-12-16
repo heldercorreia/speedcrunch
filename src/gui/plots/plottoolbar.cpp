@@ -5,13 +5,10 @@
 
 #include "gui/theme/oklchutils.h"
 #include "gui/plots/plotcanvas.h"
+#include "gui/plots/plottooltip.h"
 
 #include <QEvent>
-#include <QEnterEvent>
 #include <QFocusEvent>
-#include <QFrame>
-#include <QHelpEvent>
-#include <QHoverEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
@@ -182,7 +179,9 @@ private:
 } // namespace
 
 PlotToolbar::PlotToolbar(PlotCanvas* canvas)
-    : QWidget(canvas->parentWidget()), m_canvas(canvas)
+    : QWidget(canvas->parentWidget())
+    , m_canvas(canvas)
+    , m_toolTip(new PlotToolTip(QStringLiteral("plotToolbarToolTip"), this))
 {
     setObjectName(QStringLiteral("plotToolbar"));
     setCursor(Qt::ArrowCursor);
@@ -202,13 +201,10 @@ PlotToolbar::PlotToolbar(PlotCanvas* canvas)
     for (const auto& [tool, name] : tools) {
         auto* button = new PlotToolButton(tool, this);
         button->setObjectName(QLatin1String(name));
-        button->installEventFilter(this);
+        m_toolTip->watch(button);
         m_buttons[tool] = button;
         layout->addWidget(button);
     }
-
-    m_toolTipTimer.setSingleShot(true);
-    connect(&m_toolTipTimer, &QTimer::timeout, this, &PlotToolbar::hideButtonToolTip);
 
     canvas->setMinimumHeight(qMax(canvas->minimumHeight(), minimumSizeHint().height() + 2 * canvasInset));
     canvas->installEventFilter(this);
@@ -261,70 +257,21 @@ void PlotToolbar::changeEvent(QEvent* event)
 
 void PlotToolbar::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
 {
-    m_toolTipTheme = theme;
-    ToolTipStyleUtils::applyPopupTheme(m_toolTipPopup, m_toolTipLabel, this, m_toolTipTheme);
-}
-
-void PlotToolbar::showButtonToolTip(QWidget* button, const QPoint& globalPosition)
-{
-    const QString text = button->toolTip();
-    if (text.isEmpty())
-        return;
-    if (!m_toolTipPopup) {
-        m_toolTipPopup = ToolTipStyleUtils::createPopup(this, QStringLiteral("plotToolbarToolTip"),
-                                                      QStringLiteral("plotToolbarToolTipLabel"),
-                                                      Qt::PlainText, &m_toolTipLabel, true);
-        ToolTipStyleUtils::applyPopupTheme(m_toolTipPopup, m_toolTipLabel, this, m_toolTipTheme);
-    }
-    ToolTipStyleUtils::showPopup(m_toolTipPopup, m_toolTipLabel, text, button, globalPosition,
-                                m_toolTipTheme.cornerRadius);
-    const int duration = button->toolTipDuration();
-    m_toolTipTimer.start(duration < 0 ? 10000 : duration);
-}
-
-void PlotToolbar::hideButtonToolTip()
-{
-    m_toolTipTimer.stop();
-    if (m_toolTipPopup)
-        m_toolTipPopup->hide();
+    m_toolTip->setTheme(theme);
 }
 
 bool PlotToolbar::event(QEvent* event)
 {
     if (event->type() == QEvent::Hide || event->type() == QEvent::Move
         || event->type() == QEvent::WindowDeactivate) {
-        hideButtonToolTip();
+        m_toolTip->hide();
     }
     return QWidget::event(event);
 }
 
 bool PlotToolbar::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_canvas) {
-        if (event->type() == QEvent::Move || event->type() == QEvent::Resize)
-            updatePosition();
-    } else {
-        auto* button = static_cast<QWidget*>(watched);
-        switch (event->type()) {
-        case QEvent::Enter:
-            showButtonToolTip(button, static_cast<QEnterEvent*>(event)->globalPosition().toPoint());
-            break;
-        case QEvent::HoverMove:
-            showButtonToolTip(button, button->mapToGlobal(static_cast<QHoverEvent*>(event)->position().toPoint()));
-            break;
-        case QEvent::ToolTip:
-            showButtonToolTip(button, static_cast<QHelpEvent*>(event)->globalPos());
-            return true;
-        case QEvent::Leave:
-        case QEvent::Hide:
-        case QEvent::MouseButtonPress:
-        case QEvent::KeyPress:
-        case QEvent::Wheel:
-            hideButtonToolTip();
-            break;
-        default:
-            break;
-        }
-    }
+    if (watched == m_canvas && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+        updatePosition();
     return QWidget::eventFilter(watched, event);
 }

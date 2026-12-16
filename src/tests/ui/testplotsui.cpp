@@ -47,6 +47,7 @@
 #include <QStyleHints>
 #include <QTextLayout>
 #include <QToolButton>
+#include <QToolTip>
 #include <QtMath>
 
 #include <algorithm>
@@ -534,6 +535,7 @@ private slots:
     void plots_accept_keyboard_on_focus();
     void plots_hover_does_not_show_navigation_help();
     void plots_toolbar_tooltip_follows_appearance_and_pointer();
+    void plots_message_tooltips_show_at_once_in_theme();
     SC_TEST_GROUP(axes) void plots_toolbar_background_shows_chart();
     SC_TEST_GROUP(axes) void plots_limit_navigation();
     SC_TEST_GROUP(axes) void plots_keyboard_zoom_keeps_center();
@@ -3593,6 +3595,70 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
              ToolTipStyleUtils::nativeToolTipPalette().color(QPalette::Inactive, QPalette::Window).rgba());
     QVERIFY(!popup->frameGeometry().contains(equalCursor));
     QTest::mouseClick(equal, Qt::LeftButton);
+    QVERIFY(!popup->isVisible());
+}
+
+void TestPlotsUi::plots_message_tooltips_show_at_once_in_theme()
+{
+    MainWindowStateGuard guard;
+    guard.settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
+    guard.settings->toolTipAppearance = Settings::ToolTipAppearanceSpeedCrunch;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.newPlotTab();
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* input = page->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* message = page->findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(input && message);
+    input->setText(QStringLiteral("cos(x) and 0<x<5"));
+    QTRY_VERIFY_WITH_TIMEOUT(message->isVisible(), samplingWaitMs);
+    const QString error = message->text();
+    QVERIFY2(error.contains(QStringLiteral("x > 0 and y < 1")), qPrintable(error));
+
+    const auto enter = [](QWidget* widget) {
+        const QPoint point = widget->rect().center();
+        QEnterEvent event(point, widget->mapTo(widget->window(), point), widget->mapToGlobal(point));
+        QCoreApplication::sendEvent(widget, &event);
+    };
+    const auto leave = [](QWidget* widget) {
+        QEvent event(QEvent::Leave);
+        QCoreApplication::sendEvent(widget, &event);
+    };
+    const auto surfaces = ThemeAppearance::generatedSurfaceColors(guard.settings);
+    for (QWidget* widget : {static_cast<QWidget*>(input), static_cast<QWidget*>(message)}) {
+        // No wait: the tooltip must not depend on the delay of the system.
+        enter(widget);
+        auto* popup = page->findChild<QFrame*>(QStringLiteral("plotMessageToolTip"));
+        auto* label = page->findChild<QLabel*>(QStringLiteral("plotMessageToolTipLabel"));
+        QVERIFY(popup && popup->isVisible() && label);
+        QCOMPARE(label->text(), error);
+        QCOMPARE(popup->palette().color(QPalette::Window).rgba(),
+                 ThemeAppearance::popupToolTipTheme(surfaces).background.rgba());
+        // A long message wraps, and all of it fits.
+        QVERIFY(label->height() >= 2 * label->fontMetrics().lineSpacing());
+        QVERIFY(label->height() >= label->heightForWidth(label->width()));
+
+        QHelpEvent help(QEvent::ToolTip, widget->rect().center(), widget->mapToGlobal(widget->rect().center()));
+        QCoreApplication::sendEvent(widget, &help);
+        QVERIFY(!QToolTip::isVisible());
+        leave(widget);
+        QVERIFY(!popup->isVisible());
+    }
+
+    // The tooltip goes away while typing, and with the message.
+    auto* popup = page->findChild<QFrame*>(QStringLiteral("plotMessageToolTip"));
+    enter(input);
+    QVERIFY(popup->isVisible());
+    QTest::keyClick(input, Qt::Key_End);
+    QVERIFY(!popup->isVisible());
+    enter(input);
+    QVERIFY(popup->isVisible());
+    input->setText(QStringLiteral("cos(x)"));
+    QTRY_VERIFY_WITH_TIMEOUT(input->toolTip().isEmpty(), samplingWaitMs);
+    QVERIFY(!popup->isVisible());
+    enter(input);
     QVERIFY(!popup->isVisible());
 }
 

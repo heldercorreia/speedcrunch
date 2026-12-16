@@ -159,6 +159,7 @@ set(speedcrunch_WINDOW_SOURCES
     gui/plots/plotpolargridfields.cpp
     gui/plots/plotintersectionoverlay.cpp
     gui/plots/plottoolbar.cpp
+    gui/plots/plottooltip.cpp
     gui/plots/plottraceoverlay.cpp
     gui/plots/plotswidget.cpp
     gui/plots/plotswidgettrace.cpp

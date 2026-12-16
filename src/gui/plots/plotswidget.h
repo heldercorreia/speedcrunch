@@ -26,6 +26,7 @@
 class Evaluator;
 class PlotFit;
 class PlotToolbar;
+class PlotToolTip;
 class QCheckBox;
 class QGroupBox;
 class QKeyEvent;
@@ -50,6 +51,7 @@ public:
     QJsonObject viewState() const;
     QLineEdit* currentExpression() const;
     int focusedExpression() const;
+    void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
 
 signals:
     void expressionRowAdded();
@@ -327,6 +329,8 @@ private:
     QPushButton* m_axisRange;
     QLabel* m_errorMessage;
     QLabel* m_intersectionMessage;
+    // Shows the whole message of a row or of the message area.
+    PlotToolTip* m_messageToolTip;
     QTimer m_intersectionTimer;
     bool m_restartIntersections = false;
     std::unique_ptr<PlotIntersections::Search> m_intersectionSearch;

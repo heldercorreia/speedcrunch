@@ -16,6 +16,7 @@
 #include "gui/plots/plotfit.h"
 #include "gui/plots/plotpolar.h"
 #include "gui/plots/plottoolbar.h"
+#include "gui/plots/plottooltip.h"
 #include "gui/plots/plottransform.h"
 #include "gui/theme/themeappearance.h"
 #include "gui/theme/themedlineedit.h"
@@ -958,6 +959,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_axisRange(m_toolbar->button(PlotToolbar::AxesAndGrid))
     , m_errorMessage(new QLabel(m_functions))
     , m_intersectionMessage(new QLabel(m_functions))
+    , m_messageToolTip(new PlotToolTip(QStringLiteral("plotMessageToolTip"), this))
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
@@ -1009,6 +1011,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     // Keep the graph in place as messages appear and clear.
     messageArea->setFixedHeight(m_errorMessage->fontMetrics().lineSpacing());
     functionsLayout->addWidget(messageArea, 1, 0);
+    m_messageToolTip->watch(m_errorMessage);
+    m_messageToolTip->watch(m_intersectionMessage);
 
     m_functions->setAccessibleName(tr("Expressions"));
     retranslateToolbar();
@@ -1424,6 +1428,7 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
     for (QWidget* control : {static_cast<QWidget*>(visible), static_cast<QWidget*>(swatch),
                              static_cast<QWidget*>(expression), static_cast<QWidget*>(remove)})
         control->installEventFilter(this);
+    m_messageToolTip->watch(expression);
 
     m_rowsLayout->insertWidget(index, widget);
     m_expressions.insert(index, {widget, handle, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
@@ -1903,6 +1908,13 @@ void PlotsWidget::fitExpressionList()
     for (int i = 0; i < count; ++i)
         height += m_expressions.at(i).widget->sizeHint().height();
     m_scroll->setFixedHeight(height);
+}
+
+void PlotsWidget::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
+{
+    m_canvas->setToolTipTheme(theme);
+    m_toolbar->setToolTipTheme(theme);
+    m_messageToolTip->setTheme(theme);
 }
 
 void PlotsWidget::retranslateToolbar()
@@ -3776,14 +3788,9 @@ void PlotsWidget::setRowDomainHint(Row& row, QString hint)
 void PlotsWidget::updateRowToolTip(Row& row)
 {
     // The message of the row, then the interval a curve uses by default.
-    QStringList lines;
-    const QString& message = row.error.isEmpty() ? row.note : row.error;
-    for (const QString* line : {&message, static_cast<const QString*>(&row.domainHint)}) {
-        if (!line->isEmpty())
-            lines.append(line->toHtmlEscaped());
-    }
-    row.expression->setToolTip(lines.isEmpty() ? QString()
-                                               : QStringLiteral("<qt>%1</qt>").arg(lines.join(QStringLiteral("<br>"))));
+    QStringList lines{row.error.isEmpty() ? row.note : row.error, row.domainHint};
+    lines.removeAll(QString());
+    row.expression->setToolTip(lines.join(u'\n'));
 }
 
 bool PlotsWidget::roughSamplesMatchFinerGrid()
@@ -3900,8 +3907,7 @@ void PlotsWidget::updateErrorMessage()
     if (m_errorMessage->text() != message) {
         m_errorMessage->setText(message);
         m_errorMessage->setVisible(!message.isEmpty());
-        m_errorMessage->setToolTip(message.isEmpty() ? QString() :
-                                 QStringLiteral("<qt>%1</qt>").arg(message.toHtmlEscaped()));
+        m_errorMessage->setToolTip(message);
     }
 }
 
