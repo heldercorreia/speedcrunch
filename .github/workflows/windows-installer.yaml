@@ -67,16 +67,24 @@ jobs:
           Write-Output "Windows SDK: $env:WindowsSDKVersion"
           Write-Output "Qt: $qtVersion ($env:QT_ROOT_DIR)"
 
-      - name: Locate NSIS
+      - name: Set up NSIS
         run: |
-          $nsisDirectory = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
-          $makensis = Join-Path $nsisDirectory 'makensis.exe'
-          if (-not (Test-Path $makensis)) {
-            throw "NSIS is missing from $nsisDirectory"
+          $version = '3.13'
+          $sha256 = 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+          $archive = Join-Path $env:RUNNER_TEMP "nsis-$version.zip"
+          $url = "https://downloads.sourceforge.net/project/nsis/NSIS%203/$version/nsis-$version.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -Path $archive -Algorithm SHA256).Hash -ne $sha256) {
+            throw "SHA-256 mismatch for NSIS $version"
           }
-          $nsisDirectory | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          & $makensis /VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot run NSIS' }
+          Expand-Archive -Path $archive -DestinationPath $env:RUNNER_TEMP
+          $makensis = Join-Path $env:RUNNER_TEMP "nsis-$version/makensis.exe"
+          $actualVersion = & $makensis /VERSION
+          if ($LASTEXITCODE -ne 0 -or $actualVersion.Trim() -ne "v$version") {
+            throw "Expected NSIS $version, got $actualVersion"
+          }
+          Write-Output "NSIS $actualVersion ($makensis)"
+          "MAKENSIS=$makensis" | Add-Content -Path $env:GITHUB_ENV -Encoding utf8
 
       - name: Configure
         run: >-
@@ -158,6 +166,7 @@ jobs:
         # Package the deployed folder so CPack keeps the extra Qt plugins.
         run: >-
           cpack --config build/CPackConfig.cmake -C Release -G NSIS -B dist
+          -D "CPACK_NSIS_EXECUTABLE=$env:MAKENSIS"
           -D "CPACK_INSTALL_CMAKE_PROJECTS="
           -D "CPACK_INSTALLED_DIRECTORIES=$env:GITHUB_WORKSPACE/stage;."
 
