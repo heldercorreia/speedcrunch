@@ -9644,6 +9644,14 @@ struct TracePlot : PlotsWidget {
         mouse(QEvent::MouseButtonRelease, point, Qt::LeftButton, Qt::NoButton);
     }
 
+    // Clicks until the trace is as expected. A click gives up after a few
+    // milliseconds, so a busy machine can miss one. QTRY_VERIFY would click
+    // again after a hit, and fail if it missed that time.
+    bool clickUntil(double x, double y, const std::function<bool()>& reached, int timeoutMs = defaultWaitMs)
+    {
+        return QTest::qWaitFor([&] { click(x, y); return reached(); }, timeoutMs);
+    }
+
     void hover(double x, double y)
     {
         mouse(QEvent::MouseMove, plotPixel(canvas, x, y), Qt::NoButton, Qt::NoButton);
@@ -10797,10 +10805,7 @@ void TestPlotsUi::plots_trace_values()
     // hit the end of a partial curve before it reaches the test point.
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending() && plots.toggle->isEnabled(), samplingWaitMs);
     plots.toggle->setChecked(true);
-    QTRY_VERIFY_WITH_TIMEOUT(([&]() {
-        plots.click(target.x(), target.y());
-        return plots.canvas->m_tracePoint.has_value();
-    })(), 9000);
+    QVERIFY(plots.clickUntil(target.x(), target.y(), [&] { return plots.canvas->m_tracePoint.has_value(); }, 9000));
     const auto& result = *plots.canvas->m_tracePoint;
     QVERIFY2(QLineF(target, result.coordinates).length() < 3e-5,
              qPrintable(QStringLiteral("Trace reached (%1; %2)").arg(result.coordinates.x(), 0, 'g', 15)
@@ -10877,7 +10882,7 @@ void TestPlotsUi::plots_trace_selection_and_navigation()
     QCOMPARE(canvas->m_tracePoint->coordinates, saved);
     QVERIFY(canvas->traceMarker());
 
-    QTRY_VERIFY(([&]() { plots.click(-0.9, 0); return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; })());
+    QVERIFY(plots.clickUntil(-0.9, 0, [&] { return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; }));
     plots.click(-0.9, 1.2);
     QVERIFY(!canvas->m_traceSelected && plots.toggle->isChecked());
     QTest::keyClick(canvas, Qt::Key_Escape);
@@ -10933,11 +10938,11 @@ void TestPlotsUi::plots_trace_copy_and_expression_changes()
     QTRY_VERIFY(!expression->accessibleDescription().isEmpty());
     QVERIFY(!canvas->m_tracePoint);
     expression->setText(QStringLiteral("y = x"));
-    QTRY_VERIFY(([&]() { plots.click(0.8, 0.8); return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; })());
+    QVERIFY(plots.clickUntil(0.8, 0.8, [&] { return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; }));
     expression->parentWidget()->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"))->setChecked(false);
     QVERIFY(!canvas->m_tracePoint && !canvas->m_traceSelected);
     expression->parentWidget()->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"))->setChecked(true);
-    QTRY_VERIFY(([&]() { plots.click(0.8, 0.8); return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; })());
+    QVERIFY(plots.clickUntil(0.8, 0.8, [&] { return canvas->m_tracePoint && canvas->m_tracePoint->id == 0; }));
     const auto buttons = expression->parentWidget()->findChildren<QToolButton*>();
     const auto remove = std::find_if(buttons.begin(), buttons.end(),
                                      [](const QToolButton* button) { return button->toolTip() == QStringLiteral("Remove expression"); });
@@ -10959,7 +10964,7 @@ void TestPlotsUi::plots_trace_copies_parameters()
         QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
         QVERIFY(plots.toggle->isEnabled());
         plots.toggle->setChecked(true);
-        QTRY_VERIFY(([&]() { plots.click(point.x(), point.y()); return plots.canvas->m_tracePoint.has_value(); })());
+        QVERIFY(plots.clickUntil(point.x(), point.y(), [&] { return plots.canvas->m_tracePoint.has_value(); }));
         QTest::keyClick(plots.canvas, Qt::Key_F10, Qt::ShiftModifier);
         QMenu* menu = plots.canvas->findChild<QMenu*>(QStringLiteral("plotTraceMenu"));
         QVERIFY(menu);
@@ -10985,11 +10990,10 @@ void TestPlotsUi::plots_trace_preserves_parameter_branches()
     QTRY_VERIFY(plots.toggle->isEnabled());
     plots.toggle->setChecked(true);
     const double t = 5;
-    QTRY_VERIFY(([&]() {
-        plots.click(std::cos(t), std::sin(2*t));
+    QVERIFY(plots.clickUntil(std::cos(t), std::sin(2*t), [&] {
         return canvas->m_tracePoint && canvas->m_tracePoint->parameter
             && std::abs(*canvas->m_tracePoint->parameter - t) < 2e-5;
-    })());
+    }));
     QCOMPARE_GT(*canvas->m_tracePoint->parameter, pi);
     plots.hover(0, 0);
     QVERIFY(canvas->m_tracePoint && canvas->m_tracePoint->parameter);
@@ -11012,15 +11016,8 @@ void TestPlotsUi::plots_trace_skips_gaps_and_filled_regions()
         plots.toggle->setChecked(true);
         const bool parametric = expression.startsWith(MathDsl::GroupStart);
         const bool floor = expression.contains(QStringLiteral("floor"));
-        QTRY_VERIFY(([&]() {
-            if (floor && parametric)
-                plots.click(0, 0.1);
-            else if (floor)
-                plots.click(0.7, 0);
-            else
-                plots.click(0.8, 1.25);
-            return plots.canvas->m_tracePoint.has_value();
-        })());
+        const QPointF onCurve = floor ? (parametric ? QPointF(0, 0.1) : QPointF(0.7, 0)) : QPointF(0.8, 1.25);
+        QVERIFY(plots.clickUntil(onCurve.x(), onCurve.y(), [&] { return plots.canvas->m_tracePoint.has_value(); }));
         if (floor && parametric)
             plots.hover(-0.5, 0);
         else if (floor)
@@ -11085,7 +11082,7 @@ void TestPlotsUi::plots_trace_scales_and_formats()
     QVERIFY(canvas->traceMarker());
 
     QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Log10}, {1e-14, 2e-14, 1e-28, 4e-28}));
-    QTRY_VERIFY(([&]() { plots.click(1.26e-14, 1.5876e-28); return canvas->m_tracePoint.has_value(); })());
+    QVERIFY(plots.clickUntil(1.26e-14, 1.5876e-28, [&] { return canvas->m_tracePoint.has_value(); }));
     QVERIFY(std::abs(canvas->m_tracePoint->coordinates.y() / 1.5876e-28 - 1) < 1e-14);
     QVERIFY(canvas->m_traceText.contains(QStringLiteral("1,588e") + UnicodeChars::MinusSign + QStringLiteral("28")));
 }
