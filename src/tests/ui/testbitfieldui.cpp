@@ -914,10 +914,15 @@ struct BitfieldWindow {
     BitFieldWidget* field = nullptr;
     Editor* editor = nullptr;
 
-    explicit BitfieldWindow(Settings* settings, bool leaveLastExpression = false)
+    explicit BitfieldWindow(Settings* settings, bool leaveLastExpression = false,
+                            const QSize& size = QSize())
     {
         settings->autoCalc = true;
         settings->leaveLastExpression = leaveLastExpression;
+        // On Wayland, the compositor can send the first size again later, which
+        // undoes a resize of the shown window.
+        if (size.isValid())
+            window.resize(size);
         window.show();
         if (!QTest::qWaitForWindowExposed(&window))
             return;
@@ -1072,9 +1077,10 @@ void TestBitfieldUi::bitfield_scales_with_dock_size()
     QFETCH(bool, sideDock);
     MainWindowStateGuard guard;
     prepareBitfieldSettings(guard.settings);
-    BitfieldWindow w(guard.settings);
+    // The keypad can be too wide to leave a side dock room to grow.
+    guard.settings->keypadMode = Settings::KeypadModeDisabled;
+    BitfieldWindow w(guard.settings, false, QSize(900, 700));
     QVERIFY(w.isReady());
-    w.window.resize(900, 700);
     auto* dock = w.window.findChild<QDockWidget*>(QStringLiteral("BitfieldDock"));
     auto* bit = w.field->findChild<BitWidget*>();
     auto* button = w.field->findChild<QPushButton*>();
@@ -1157,10 +1163,10 @@ void TestBitfieldUi::bitfield_width_change_fits_buttons_beside_bits()
     MainWindowStateGuard guard;
     prepareBitfieldSettings(guard.settings);
     guard.settings->bitfieldWidth = 64;
-    BitfieldWindow w(guard.settings);
+    // Keep the window narrower than the CI screens, or Wayland can shrink it.
+    BitfieldWindow w(guard.settings, false, QSize(1200, 700));
     QVERIFY(w.isReady());
 
-    w.window.resize(1560, 700);
     auto* dock = w.window.findChild<QDockWidget*>(QStringLiteral("BitfieldDock"));
     QVERIFY(dock);
     w.window.resizeDocks({dock}, {1}, Qt::Vertical);
