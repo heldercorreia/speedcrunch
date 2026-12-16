@@ -20,6 +20,7 @@ namespace {
 constexpr int maxCurves = 32;
 constexpr int maxNearbySystems = 12;
 constexpr int maxEvaluations = 100000;
+constexpr int maxStalls = 10;
 constexpr int precision = 48;
 
 bool agree(double a, double b, double error)
@@ -170,7 +171,8 @@ struct Search::State {
         std::unique_ptr<Refinement> pending = {};
         QVector<Point> segmentPoints = {};
         int phase = 0;
-        int resumes = 0;
+        // How many slices in a row have ended before the pair got any further.
+        int stalls = 0;
     };
 
     PlotTrace::View view;
@@ -350,7 +352,7 @@ struct Search::State {
         if (!value) {
             if (!deadline.hasExpired())
                 return false;
-            if (++pair.resumes < 10)
+            if (++pair.stalls < maxStalls)
                 return true;
             notices.reached(Limit::Refinement);
             return false;
@@ -428,10 +430,10 @@ struct Search::State {
                 return true;
             }
             pair.pending = std::make_unique<Refinement>();
-            pair.resumes = 0;
+            pair.stalls = 0;
         }
         if (!compile(a, deadline) || !compile(b, deadline)) {
-            if (deadline.hasExpired() && ++pair.resumes < 10)
+            if (deadline.hasExpired() && ++pair.stalls < maxStalls)
                 return true;
             notices.reached(Limit::Refinement);
             return false;
@@ -445,13 +447,16 @@ struct Search::State {
         evaluations += allowance - remaining;
         pair.evaluations -= allowance - remaining;
         if (!result) {
-            if (pair.pending->evaluations() != completed)
-                pair.resumes = 0;
-            if (++pair.resumes < 10)
+            if (pair.pending->evaluations() != completed) {
+                pair.stalls = 0;
+                return true;
+            }
+            if (++pair.stalls < maxStalls)
                 return true;
         }
 
         pair.pending.reset();
+        pair.stalls = 0;
         const bool axis = isAxis(a.curve) || isAxis(b.curve);
         if (result) {
             // The message is about curves that hide each other.
@@ -529,7 +534,14 @@ bool Search::advance(QDeadlineTimer deadline)
             return true;
         auto pair = std::move(state.queue.front());
         state.queue.pop_front();
-        if (state.stepPair(pair, deadline))
+        if (!state.stepPair(pair, deadline))
+            continue;
+        // A pair that got nowhere may only have had the end of this slice. It
+        // starts the next one, or the pairs before it could use up the time of
+        // every slice, and it would look too slow to finish.
+        if (pair.stalls > 0)
+            state.queue.push_front(std::move(pair));
+        else
             state.queue.push_back(std::move(pair));
     }
     return false;

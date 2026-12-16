@@ -211,6 +211,7 @@ private slots:
     void overlapEvidence();
     void axes_data();
     SC_TEST_GROUP(search) void axes();
+    SC_TEST_GROUP(search) void axesShareSlices();
     SC_TEST_GROUP(search) void axesLeaveCurvesAlone();
     SC_TEST_GROUP(search) void axesKeepBoundaryStatus();
     SC_TEST_GROUP(search) void exhaustedOverlap();
@@ -794,6 +795,22 @@ void TestPlotIntersections::axes()
     // Without the axes, one curve has nothing to meet.
     if (item.expressions.size() == 1)
         QVERIFY(search(item).points.isEmpty());
+}
+
+void TestPlotIntersections::axesShareSlices()
+{
+    // The axes take turns. With slices of some lengths, one axis uses up
+    // nearly all of every slice, and the other must still get its time. The
+    // time of the whole search gives these lengths on any machine.
+    const PlotIntersectionCase item{"", {"x*y = 0"}, {}, {-10, 10, -10, 10}};
+    QElapsedTimer timer;
+    timer.start();
+    QVERIFY(!search(item, {}, 0, Axes::Include).notices.limited);
+    const double wholeUs = timer.nsecsElapsed() / 1e3;
+    for (int slices = 600; slices >= 460; slices -= 20) {
+        const Outcome found = search(item, {}, qMax(1, int(wholeUs / slices)), Axes::Include);
+        QVERIFY2(!found.notices.limited, qPrintable(QStringLiteral("%1 slices").arg(slices)));
+    }
 }
 
 void TestPlotIntersections::axesLeaveCurvesAlone()
