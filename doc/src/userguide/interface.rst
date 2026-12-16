@@ -87,10 +87,8 @@ column order between launches, including for panels that are hidden.
     editor using that width. For example, in 8-bit mode, inverting zero gives
     ``0xFF``.
 
-    While the mouse cursor is hovering over the bit field, scrolling the mouse wheel will also shift the bits.
-    Hold :kbd:`Ctrl` (:kbd:`Cmd` on macOS) while scrolling over the panel to zoom.
-    You can also right-click the panel and choose :guilabel:`Zoom`. Choose
-    ``100%`` to return to the default size. SpeedCrunch saves your zoom level.
+    Scroll the mouse wheel over the bit field to shift the bits. The bits and
+    buttons scale to fit the panel as you resize it.
 
   .. _keypad:
 * Keypad

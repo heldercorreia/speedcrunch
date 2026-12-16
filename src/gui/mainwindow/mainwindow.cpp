@@ -1872,9 +1872,6 @@ void MainWindow::createBitField() {
 
     m_dockLayout->docks.bitField = new GenericDock<BitFieldWidget>("MainWindow", QT_TR_NOOP("Bitfield"), this);
     m_dockLayout->docks.bitField->setObjectName("BitfieldDock");
-    // The bits set their own minimum width, which shrinks when the bytes move to
-    // more rows. A minimum set on the dock itself would make Qt keep the widest
-    // minimum the bits ever needed, so the dock could not get narrow again.
     m_dockLayout->docks.bitField->setMinimumSize(0, 0);
     m_dockLayout->docks.bitField->installEventFilter(this);
     m_dockLayout->docks.bitField->setAllowedAreas(Qt::AllDockWidgetAreas);
@@ -1883,16 +1880,6 @@ void MainWindow::createBitField() {
     addTabifiedDock(m_dockLayout->docks.bitField, false, Qt::BottomDockWidgetArea);
     m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
     connect(m_widgets.bitField, SIGNAL(bitsChanged(const QString&)), SLOT(handleBitsChanged(const QString&)));
-    connect(m_widgets.bitField, &BitFieldWidget::zoomChanged, this, [this](int percent) {
-        if (m_settings->bitfieldZoomPercent == percent)
-            return;
-
-        m_settings->bitfieldZoomPercent = percent;
-        for (const QPointer<MainWindow>& window : allMainWindows()) {
-            if (window && window->m_widgets.bitField)
-                window->m_widgets.bitField->setZoomPercent(percent);
-        }
-    });
     connect(m_widgets.bitField, &BitFieldWidget::bitWidthChanged, this, [this](int bitWidth) {
         if (m_settings->bitfieldWidth == bitWidth)
             return;
@@ -2113,10 +2100,8 @@ void MainWindow::createFixedConnections()
 void MainWindow::applySettings(bool initializing)
 {
     applyKeyBindings();
-    if (m_widgets.bitField) {
+    if (m_widgets.bitField)
         m_widgets.bitField->setBitWidth(m_settings->bitfieldWidth);
-        m_widgets.bitField->setZoomPercent(m_settings->bitfieldZoomPercent);
-    }
     StartupDiagnostics::AppearanceContext context("Apply startup settings");
     StartupDiagnostics::Scope timing("Apply appearance and language");
     for (QAction* choice : m_controls->actionGroups.systemColorMode->actions())

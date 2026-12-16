@@ -40,10 +40,6 @@ public:
         KeypadModeCustom = 5
     };
 
-    static constexpr int DefaultBitfieldZoomPercent = 100;
-    static constexpr int MinimumBitfieldZoomPercent = 75;
-    static constexpr int MaximumBitfieldZoomPercent = 200;
-    static constexpr int BitfieldZoomStepPercent = 25;
     static constexpr std::array<int, 4> BitfieldWidths = {64, 32, 16, 8};
 
     enum CustomKeypadButtonAction {
@@ -281,7 +277,6 @@ public:
     bool userUnitsDockVisible;
     bool windowOnfullScreen;
     bool bitfieldVisible;
-    int bitfieldZoomPercent = DefaultBitfieldZoomPercent;
     int bitfieldWidth = BitfieldWidths.front();
     QString constantsDockDomain;
     QString constantsDockSubdomain;

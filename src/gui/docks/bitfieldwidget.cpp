@@ -9,17 +9,14 @@
 #include "gui/theme/menustyleutils.h"
 #include "gui/theme/startupappearance.h"
 #include "gui/theme/tooltipstyleutils.h"
-#include "gui/theme/uiconfig.h"
 #include "math/quantity.h"
 
 #include <algorithm>
-#include <cmath>
 
 #include <QActionGroup>
-#include <QApplication>
 #include <QContextMenuEvent>
-#include <QDockWidget>
 #include <QEnterEvent>
+#include <QFontMetricsF>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -27,11 +24,11 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
-#include <QPaintEvent>
 #include <QPushButton>
 #include <QStyle>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+#include <QtMath>
 
 namespace {
 
@@ -40,14 +37,13 @@ QString bitFieldButtonStyleSheet(const QColor& background,
                                  const QColor& hoverBackground,
                                  const QColor& hoverForeground,
                                  const QColor& pressedBackground,
-                                 const QColor& pressedForeground,
-                                 int padding)
+                                 const QColor& pressedForeground)
 {
     return QStringLiteral(
         "QPushButton {"
         " border: none;"
         " border-radius: 5px;"
-        " padding: %7px;"
+        " padding: 0;"
         " background-color: %1;"
         " color: %2;"
         "}"
@@ -66,23 +62,7 @@ QString bitFieldButtonStyleSheet(const QColor& background,
              hoverBackground.name(),
              hoverForeground.name(),
              pressedBackground.name(),
-             pressedForeground.name())
-        .arg(padding);
-}
-
-void setZoomedFont(QWidget* widget, qreal scale)
-{
-    if (scale == 1.0) {
-        widget->setFont(QFont());
-        return;
-    }
-
-    QFont font = QApplication::font(widget);
-    if (font.pointSizeF() > 0)
-        font.setPointSizeF(font.pointSizeF() * scale);
-    else if (font.pixelSize() > 0)
-        font.setPixelSize(qMax(1, qRound(font.pixelSize() * scale)));
-    widget->setFont(font);
+             pressedForeground.name());
 }
 
 // Windows 11 light mode uses white for both roles, which would hide the hover.
@@ -303,7 +283,6 @@ void BitWidget::updateSummaryPopupMask()
 
 BitFieldWidget::BitFieldWidget(QWidget* parent) :
     QWidget(parent),
-    m_zoomPercent(Settings::instance()->bitfieldZoomPercent),
     m_bitWidth(Settings::instance()->bitfieldWidth)
 {
     setObjectName(QStringLiteral("BitFieldWidget"));
@@ -325,7 +304,6 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
         auto* byte = new QWidget(this);
         auto* byteLayout = new QHBoxLayout(byte);
         byteLayout->setContentsMargins(0, 0, 0, 0);
-        byteLayout->setSpacing(GroupSpacing);
 
         // Draw each group of four bits with shared borders.
         for (int nibble = 1; nibble >= 0; --nibble) {
@@ -341,32 +319,27 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
         m_bytes.append(byte);
     }
 
-    m_resetButton = new QPushButton("0");
+    m_resetButton = new QPushButton("0", this);
     setupButton(m_resetButton);
     connect(m_resetButton, SIGNAL(clicked()), this, SLOT(resetBits()));
 
-    m_invertButton = new QPushButton("~");
+    m_invertButton = new QPushButton("~", this);
     setupButton(m_invertButton);
     connect(m_invertButton, SIGNAL(clicked()), this, SLOT(invertBits()));
 
-    m_shiftLeftButton = new QPushButton("<<");
+    m_shiftLeftButton = new QPushButton("<<", this);
     setupButton(m_shiftLeftButton);
     connect(m_shiftLeftButton, SIGNAL(clicked()), this, SLOT(shiftBitsLeft()));
 
-    m_shiftRightButton = new QPushButton(">>");
+    m_shiftRightButton = new QPushButton(">>", this);
     setupButton(m_shiftRightButton);
     connect(m_shiftRightButton, SIGNAL(clicked()), this, SLOT(shiftBitsRight()));
 
     // updateFieldLayout() places the buttons in this grid.
     m_buttonsLayout = new QGridLayout;
-    m_buttonsLayout->setSpacing(ButtonSpacing);
-
     m_fieldLayout = new QGridLayout;
-    m_fieldLayout->setHorizontalSpacing(ByteSpacing);
-    m_fieldLayout->setVerticalSpacing(GroupSpacing);
 
     m_mainLayout = new QBoxLayout(QBoxLayout::LeftToRight);
-    m_mainLayout->setSpacing(ButtonSpacing);
     m_mainLayout->addStretch();
     m_mainLayout->addLayout(m_fieldLayout);
     m_mainLayout->addLayout(m_buttonsLayout);
@@ -378,28 +351,27 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
     m_widthMessage = new QLabel(this);
     m_widthMessage->setObjectName(QStringLiteral("BitfieldWidthMessage"));
     m_widthMessage->setAlignment(Qt::AlignCenter);
-    m_widthMessage->setWordWrap(true);
-    m_widthMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_widthMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_widthMessage->hide();
 
     auto* layout = new QVBoxLayout(this);
-    layout->setSpacing(GroupSpacing);
+    // Let the dock drive the size of the controls without letting their
+    // current sizes set a new minimum for the dock.
+    layout->setSizeConstraint(QLayout::SetNoConstraint);
     layout->addStretch();
     layout->addLayout(m_mainLayout);
     layout->addWidget(m_widthMessage);
     layout->addStretch();
 
     updateVisibleBytes();
-    updateFieldLayout(true);
-
-    // The following needs to be done AFTER the widgets have been added to BitFieldWidget
-    // as the style sheet will not be applied otherwise
-    updateSize();
+    updateFieldLayout();
 }
+
+QSize BitFieldWidget::sizeHint() const { return {640, 110}; }
+QSize BitFieldWidget::minimumSizeHint() const { return {180, 90}; }
 
 void BitFieldWidget::refreshTheme()
 {
-    const qreal scale = m_zoomPercent / 100.0;
     // Build the CSS border color using 50% opacity (same result as previous method with painting).
     const QPalette palette = m_themeBackground.isValid() ? this->palette() : MenuStyle::systemPalette(this);
     const QColor background = m_themeBackground.isValid()
@@ -453,7 +425,6 @@ void BitFieldWidget::refreshTheme()
                           " border-top: 1px solid %3;"
                           " border-bottom: 1px solid %3;"
                           " border-right: 1px solid %3;"
-                          " padding: %4px;"
                           " background-color : %1; color : %2;"
                           "}"
                           "QLabel#FirstBitWidget {"
@@ -464,8 +435,7 @@ void BitFieldWidget::refreshTheme()
                           "}")
                       .arg(background.name(),
                            foreground.name(),
-                           cssBorderColor)
-                      .arg(qRound(3 * scale));
+                           cssBorderColor);
     if (styleSheet() != style)
         setStyleSheet(style);
     // Paint the container too, otherwise the parent window shows through.
@@ -475,8 +445,7 @@ void BitFieldWidget::refreshTheme()
                                                         buttonHoverBackground,
                                                         buttonHoverForeground,
                                                         buttonPressedBackground,
-                                                        buttonPressedForeground,
-                                                        qRound(2 * scale));
+                                                        buttonPressedForeground);
     for (QPushButton* button : {m_resetButton,
                                 m_invertButton,
                                 m_shiftLeftButton,
@@ -568,166 +537,114 @@ void BitFieldWidget::setToolTipThemeColors(const QColor& background,
     applyButtonSummaryPopupTheme();
 }
 
-/** Update the bitfield layout based on the size of BitFieldWidget and its children.
- * This method should be called during initialization (but only after all the BitFieldWidget
- * members have been set) and every time the size of BitFieldWidget is changed.
- */
-void BitFieldWidget::updateFieldLayout(bool initializing)
+void BitFieldWidget::updateFieldLayout()
 {
-    // The byte container's size hint can still reflect the previous cell size
-    // until Qt activates its layout. Each of its eight cells has a fixed size.
-    const BitWidget* bit = m_bitWidgets.first();
-    const QSize byteSize(8 * bit->minimumWidth() + GroupSpacing, bit->minimumHeight());
-    const QSize buttonSize = QWidgetItem(m_resetButton).sizeHint();
-    const QMargins contentMargins = contentsMargins() + layout()->contentsMargins();
-
-    const auto buttonsSize = [buttonSize](int columns) {
-        const int rows = ButtonCount / columns;
-        return QSize(columns * buttonSize.width() + (columns - 1) * ButtonSpacing,
-                     rows * buttonSize.height() + (rows - 1) * ButtonSpacing);
-    };
-    const QSize buttonsGridSize = buttonsSize(2);
-    const QSize buttonsRowSize = buttonsSize(ButtonCount);
-
-    // Until the dock sets the real width, lay out the bits in one row. The
-    // widget's default width would wrap the bits into eight rows and make Qt
-    // enlarge the saved dock height before the window is shown.
-    const int byteCount = m_bitWidth / 8;
-    const int fullRowWidth = byteCount * byteSize.width() + (byteCount - 1) * ByteSpacing;
-    const int availableWidth = initializing
-        ? fullRowWidth + ButtonSpacing + qMax(buttonsGridSize.width(), buttonsRowSize.width())
-        : width() - contentMargins.left() - contentMargins.right();
-
-    // Find out how many bytes per row fit, with a gap between them. Use a power
-    // of 2, so that only 8/16/32/64 bits per row are possible.
-    const auto bytesPerRowFor = [byteSize, byteCount](int width) {
-        if (byteSize.width() <= 0 || byteSize.width() > width)
-            return 1;
-        const int fitting = qMin(byteCount,
-                                 (width + ByteSpacing) / (byteSize.width() + ByteSpacing));
-        return int(pow(2, floor(log2(fitting))));
-    };
-    const auto fieldHeight = [byteSize, byteCount](int bytesPerRow) {
-        const int rows = byteCount / bytesPerRow;
-        return rows * byteSize.height() + (rows - 1) * GroupSpacing;
-    };
-
-    // Beside the bits, the buttons sit in two rows of two.
-    const int sideBySideWidth = availableWidth - buttonsGridSize.width() - ButtonSpacing;
-    const bool sideBySideFits = byteSize.width() <= sideBySideWidth;
-    const int sideBySideBytesPerRow = bytesPerRowFor(sideBySideWidth);
-    const int sideBySideHeight =
-        qMax(fieldHeight(sideBySideBytesPerRow), buttonsGridSize.height());
-
-    // Below the bits, the buttons sit in a single row when it fits.
-    const int stackedBytesPerRow = bytesPerRowFor(availableWidth);
-    const bool buttonsInRow = buttonsRowSize.width() <= availableWidth;
-    const int stackedHeight = fieldHeight(stackedBytesPerRow) + ButtonSpacing
-        + (buttonsInRow ? buttonsRowSize : buttonsGridSize).height();
-
-    // A tall bitfield puts the buttons below the bits. Otherwise the shorter
-    // layout wins, since moving the buttons below often leaves room for twice
-    // as many bits per row.
-    const bool stacked =
-        (!initializing && height() > width()) || !sideBySideFits || stackedHeight < sideBySideHeight;
-    const QBoxLayout::Direction direction =
-        stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
-    const int bytesPerRow = stacked ? stackedBytesPerRow : sideBySideBytesPerRow;
-    const int buttonColumns = stacked && buttonsInRow ? int(ButtonCount) : 2;
-
-    // The narrowest layout has one byte per row, with the buttons below.
-    setMinimumWidth(qMax(byteSize.width(), buttonsGridSize.width())
-                    + contentMargins.left() + contentMargins.right());
-
-    if (direction == m_mainLayout->direction() && bytesPerRow == m_bytesPerRow
-        && buttonColumns == m_buttonColumns)
+    const QSize available =
+        rect().marginsRemoved(contentsMargins() + layout()->contentsMargins()).size();
+    if (available.isEmpty())
         return;
 
-    m_mainLayout->setDirection(direction);
+    QFont contentFont = font();
+    contentFont.setPixelSize(TextSize);
+    QSize messageSize(0, 0);
+    if (!m_widthMessage->isHidden()) {
+        const QFontMetricsF metrics(contentFont, this);
+        messageSize = QSize(qCeil(metrics.horizontalAdvance(m_widthMessage->text())) + 2,
+                            qCeil(metrics.height()) + 2);
+    }
+    const int messageHeight = messageSize.isEmpty() ? 0 : GroupSpacing + messageSize.height();
 
+    const int byteCount = m_bitWidth / 8;
+    qreal scale = 0;
+    int bytesPerRow = 0;
+    int buttonColumns = 0;
+    bool stacked = false;
+    const auto considerLayout = [&](int columns, int buttonCols, bool buttonsBelow) {
+        const int rows = byteCount / columns;
+        const QSize fieldSize(columns * (8 * BitSize + GroupSpacing) + (columns - 1) * ByteSpacing,
+                              rows * BitSize + (rows - 1) * GroupSpacing);
+        const int buttonRows = ButtonCount / buttonCols;
+        const QSize buttonsSize(buttonCols * ButtonWidth + (buttonCols - 1) * ButtonSpacing,
+                                buttonRows * ButtonHeight + (buttonRows - 1) * ButtonSpacing);
+        const int width = buttonsBelow ? qMax(fieldSize.width(), buttonsSize.width())
+                                      : fieldSize.width() + ButtonSpacing + buttonsSize.width();
+        const int height = buttonsBelow ? fieldSize.height() + ButtonSpacing + buttonsSize.height()
+                                       : qMax(fieldSize.height(), buttonsSize.height());
+        const qreal contentWidth = qMax(width, messageSize.width());
+        const qreal contentHeight = height + messageHeight;
+        const qreal fit = qMin(available.width() / contentWidth, available.height() / contentHeight);
+        if (fit > scale) {
+            scale = fit;
+            bytesPerRow = columns;
+            buttonColumns = buttonCols;
+            stacked = buttonsBelow;
+        }
+    };
+
+    // Keep bytes together and choose the arrangement that gives them the most room.
+    for (int columns = byteCount; columns >= 1; columns /= 2) {
+        considerLayout(columns, 2, false);
+        // A single row of buttons can fit beside the bits in a shallow dock.
+        considerLayout(columns, ButtonCount, false);
+        considerLayout(columns, ButtonCount, true);
+        considerLayout(columns, 2, true);
+    }
+
+    m_mainLayout->setDirection(stacked ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     if (bytesPerRow != m_bytesPerRow) {
         m_bytesPerRow = bytesPerRow;
         while (QLayoutItem* item = m_fieldLayout->takeAt(0))
             delete item;
 
         const int rows = byteCount / bytesPerRow;
-        for (int col = 0; col < bytesPerRow; ++col) {
-            const int colOffset = bytesPerRow - col - 1;
-            for (int row = 0; row < rows; ++row) {
-                const int byteIndex = (rows - row - 1) * bytesPerRow + colOffset;
+        for (int row = 0; row < rows; ++row) {
+            for (int col = 0; col < bytesPerRow; ++col) {
+                const int byteIndex = byteCount - 1 - row * bytesPerRow - col;
                 m_fieldLayout->addWidget(m_bytes.at(byteIndex), row, col, Qt::AlignCenter);
             }
         }
     }
 
+    QPushButton* const buttons[] = {m_resetButton, m_invertButton, m_shiftLeftButton, m_shiftRightButton};
     if (buttonColumns != m_buttonColumns) {
         m_buttonColumns = buttonColumns;
-        QPushButton* const buttons[ButtonCount] = {
-            m_resetButton, m_invertButton, m_shiftLeftButton, m_shiftRightButton};
         for (QPushButton* button : buttons)
             m_buttonsLayout->removeWidget(button);
         for (int i = 0; i < ButtonCount; ++i)
             m_buttonsLayout->addWidget(buttons[i], i / buttonColumns, i % buttonColumns);
     }
 
-    // A new layout changes the minimum height.
-    updateGeometry();
-}
-
-/** Update the size of each BitWidget so that it is the same, as well as the size of the buttons.
- * This method should be called during initialization, and every time the UI font is changed.
- */
-void BitFieldWidget::updateSize()
-{
-    const qreal scale = m_zoomPercent / 100.0;
-    // Compute bit widgets max size and apply it to all bit widgets
-    QSize maxSize(0, 0);
-
-    for (auto& bitWidget : m_bitWidgets) {
-        // QLabel includes its minimum size in its size hint. Clear the old
-        // minimum so zooming out can shrink the boxes.
-        bitWidget->setMinimumSize(0, 0);
-        setZoomedFont(bitWidget, scale);
-        auto widgetSize = bitWidget->sizeHint();
-        if (maxSize.width() < widgetSize.width())
-            maxSize.setWidth(widgetSize.width());
-        if (maxSize.height() < widgetSize.height())
-            maxSize.setHeight(widgetSize.height());
+    // Round down each dimension so that rounding cannot push the controls outside the dock.
+    const int groupSpacing = qFloor(GroupSpacing * scale);
+    const int buttonSpacing = qFloor(ButtonSpacing * scale);
+    layout()->setSpacing(groupSpacing);
+    m_mainLayout->setSpacing(buttonSpacing);
+    m_fieldLayout->setHorizontalSpacing(qFloor(ByteSpacing * scale));
+    m_fieldLayout->setVerticalSpacing(groupSpacing);
+    m_buttonsLayout->setSpacing(buttonSpacing);
+    contentFont.setPixelSize(qMax(1, qFloor(TextSize * scale)));
+    QFont bitFont = contentFont;
+    bitFont.setPixelSize(qMax(1, qFloor(BitTextSize * scale)));
+    const int bitSize = qFloor(BitSize * scale);
+    for (BitWidget* bit : m_bitWidgets) {
+        bit->setFont(bitFont);
+        bit->setFixedSize(bitSize, bitSize);
     }
-
-    // Make the box be a square
-    if (maxSize.width() < maxSize.height())
-        maxSize.setWidth(maxSize.height());
-    else
-        maxSize.setHeight(maxSize.width());
-
-    // Apply maxSize to all bit widgets
-    for (auto& widget : m_bitWidgets)
-        widget->setFixedSize(maxSize);
-
-    // TODO: find some more justifiable size calculation.
-    int buttonHeight = maxSize.height() * 4 / 3;
-    int buttonWidth = buttonHeight * 2;
-
-    for (QPushButton* button : {m_resetButton, m_invertButton, m_shiftLeftButton, m_shiftRightButton}) {
-        setZoomedFont(button, scale);
-        button->setFixedSize(buttonWidth, buttonHeight);
+    // The grid needs the new byte sizes before the nested layouts update their hints.
+    for (QWidget* byte : m_bytes) {
+        byte->layout()->setSpacing(groupSpacing);
+        byte->setFixedSize(8 * bitSize + groupSpacing, bitSize);
     }
-    setZoomedFont(m_widthMessage, scale);
-
-    updateFieldLayout(!isVisible() || isBehindDockTab());
-    updateGeometry();
-}
-
-void BitFieldWidget::setZoomPercent(int percent)
-{
-    if (m_zoomPercent == percent)
-        return;
-
-    m_zoomPercent = percent;
-    refreshTheme();
-    updateSize();
-    emit zoomChanged(percent);
+    const QSize buttonSize(qFloor(ButtonWidth * scale), qFloor(ButtonHeight * scale));
+    for (QPushButton* button : buttons) {
+        button->setFont(contentFont);
+        button->setFixedSize(buttonSize);
+    }
+    if (!messageSize.isEmpty()) {
+        m_widthMessage->setFont(contentFont);
+        m_widthMessage->setFixedHeight(qFloor(messageSize.height() * scale));
+    }
+    layout()->activate();
 }
 
 void BitFieldWidget::setBitWidth(int bitWidth)
@@ -740,7 +657,7 @@ void BitFieldWidget::setBitWidth(int bitWidth)
     m_bytesPerRow = 0;
     updateVisibleBytes();
     updateWidthMessage();
-    updateFieldLayout(!isVisible() || isBehindDockTab());
+    updateFieldLayout();
     emit bitWidthChanged(bitWidth);
 }
 
@@ -755,16 +672,25 @@ void BitFieldWidget::updateWidthMessage()
     const bool tooWide = m_hasMoreThanMaxBits
         || std::any_of(m_bitWidgets.cbegin() + m_bitWidth, m_bitWidgets.cend(),
                        [](const BitWidget* bit) { return bit->state(); });
-    if (tooWide)
-        m_widthMessage->setText(tr("Showing the lowest %1 bits").arg(m_bitWidth));
+    const QString message = tooWide ? tr("Showing the lowest %1 bits").arg(m_bitWidth) : QString();
+    if (message == m_widthMessage->text())
+        return;
+
+    m_widthMessage->setText(message);
     m_widthMessage->setVisible(tooWide);
+    updateFieldLayout();
 }
 
 void BitFieldWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::ApplicationFontChange && m_widthMessage)
-        updateSize();
+    if (!m_widthMessage)
+        return;
+
+    if (event->type() == QEvent::FontChange)
+        updateFieldLayout();
+    else if (event->type() == QEvent::LanguageChange)
+        updateWidthMessage();
 }
 
 void BitFieldWidget::contextMenuEvent(QContextMenuEvent* event)
@@ -784,20 +710,6 @@ void BitFieldWidget::contextMenuEvent(QContextMenuEvent* event)
         setBitWidth(action->data().toInt());
     });
 
-    QMenu* zoom = menu.addMenu(tr("Zoom"));
-    QActionGroup levels(zoom);
-    for (int percent = Settings::MinimumBitfieldZoomPercent;
-         percent <= Settings::MaximumBitfieldZoomPercent;
-         percent += Settings::BitfieldZoomStepPercent) {
-        QAction* action = zoom->addAction(QStringLiteral("%1%").arg(percent));
-        levels.addAction(action);
-        action->setCheckable(true);
-        action->setChecked(percent == m_zoomPercent);
-        action->setData(percent);
-    }
-    connect(&levels, &QActionGroup::triggered, this, [this](QAction* action) {
-        setZoomPercent(action->data().toInt());
-    });
     MenuStyle::apply(&menu);
     menu.exec(event->globalPos());
 }
@@ -805,22 +717,7 @@ void BitFieldWidget::contextMenuEvent(QContextMenuEvent* event)
 void BitFieldWidget::wheelEvent(QWheelEvent* event)
 {
     const int delta = event->angleDelta().y();
-    if (event->modifiers().testFlag(Qt::ControlModifier)) {
-        event->accept();
-        const int movement = delta != 0 ? delta : event->pixelDelta().y();
-        if (movement == 0)
-            return;
-
-        constexpr int anglePerNotch = 120;
-        const int steps = qMax(1, qAbs(delta / anglePerNotch));
-        const int direction = movement > 0 ? 1 : -1;
-        const int change = direction * steps * Settings::BitfieldZoomStepPercent;
-        setZoomPercent(qBound(Settings::MinimumBitfieldZoomPercent, m_zoomPercent + change,
-                             Settings::MaximumBitfieldZoomPercent));
-        return;
-    }
-
-    if (delta == 0) {
+    if (delta == 0 || event->modifiers().testFlag(Qt::ControlModifier)) {
         event->ignore();
         return;
     }
@@ -834,33 +731,7 @@ void BitFieldWidget::wheelEvent(QWheelEvent* event)
 
 void BitFieldWidget::resizeEvent(QResizeEvent*)
 {
-    // Behind another tab, the dock does not have the size of its tab group.
-    // A layout for that size can need a larger minimum height, and Qt would
-    // then make the whole group taller, as when it restores a saved layout.
-    // So lay out the bits once the dock is shown.
-    if (isBehindDockTab()) {
-        connect(qobject_cast<QDockWidget*>(parentWidget()), &QDockWidget::visibilityChanged,
-                this, &BitFieldWidget::handleDockVisibilityChanged, Qt::UniqueConnection);
-        return;
-    }
-    updateFieldLayout(false);
-}
-
-void BitFieldWidget::handleDockVisibilityChanged(bool visible)
-{
-    // Showing a tab can move the dock without resizing it.
-    if (visible && !isBehindDockTab())
-        updateFieldLayout(false);
-}
-
-bool BitFieldWidget::isBehindDockTab() const
-{
-    // Qt moves the docks behind the shown tab above and left of the window.
-    const auto* dock = qobject_cast<const QDockWidget*>(parentWidget());
-    if (dock == nullptr || dock->isFloating())
-        return false;
-    const QRect geometry = dock->geometry();
-    return geometry.right() < 0 || geometry.bottom() < 0;
+    updateFieldLayout();
 }
 
 bool BitFieldWidget::eventFilter(QObject* watched, QEvent* event)

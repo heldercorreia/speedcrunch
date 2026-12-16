@@ -32,7 +32,7 @@
 - Find autocomplete matches by partial names, aliases, and translated descriptions. Use `del` to remove session definitions.
 - Choose strict decimal input, digit group spacing, and the multiplication sign. Fix the keypad decimal key and pasting `**`.
 - Preserve saved result digits and formatting. Keep drafts when moving session tabs and prevent older saves from overwriting newer edits.
-- Edit the custom keypad in Settings. Set Bitfield zoom and width, and show the active pane's value.
+- Edit the custom keypad in Settings. The Bitfield shows the active pane's value, offers a choice of bit widths, and scales when you resize the dock.
 - Follow Windows font smoothing, sharpen app icons, and update the Swedish translation.
 - Speed up high-precision arithmetic and function evaluation.
 

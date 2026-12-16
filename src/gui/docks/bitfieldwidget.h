@@ -60,11 +60,6 @@ private:
     void updateSummaryPopupMask();
     void updateStyle(StyleUpdateReason reason);
 
-    enum {
-        // TODO: have this scale with screen DPI
-        SizePixels = 20,
-    };
-
     Q_DISABLE_COPY(BitWidget)
 
     bool m_state;
@@ -89,12 +84,12 @@ class BitFieldWidget : public QWidget {
 
 public:
     explicit BitFieldWidget(QWidget* parent = 0);
-    void setZoomPercent(int percent);
     void setBitWidth(int bitWidth);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
 
 signals:
     void bitsChanged(const QString&);
-    void zoomChanged(int percent);
     void bitWidthChanged(int bitWidth);
 
 protected:
@@ -133,11 +128,9 @@ private slots:
     void shiftBitsLeft();
     void shiftBitsRight();
     void resetBits();
-    void handleDockVisibilityChanged(bool visible);
 
 private:
     bool hasSetBits() const;
-    bool isBehindDockTab() const;
     void applyButtonSummaryPopupTheme();
     QString buttonSummaryText(const QObject* watched) const;
     void ensureButtonSummaryPopup();
@@ -147,17 +140,19 @@ private:
                                 QWidget* anchor,
                                 const QPoint& globalPos);
     void updateButtonSummaryPopupMask();
-    void updateFieldLayout(bool initializing);
-    void updateSize();
+    void updateFieldLayout();
     void updateWidthMessage();
     void updateVisibleBytes();
 
     enum {
-        // Gap between groups of four bits, both across and down.
+        // Dimensions at scale 1, in logical pixels.
+        BitSize = 24,
+        ButtonHeight = 32,
+        ButtonWidth = 64,
+        TextSize = 16,
+        BitTextSize = 15,
         GroupSpacing = 5,
-        // Wider gap between bytes in the same row.
         ByteSpacing = 3 * GroupSpacing,
-        // Gap between the buttons, and between the bits and the buttons.
         ButtonSpacing = ByteSpacing,
         ButtonCount = 4
     };
@@ -169,7 +164,6 @@ private:
 
     int m_bytesPerRow = 0;
     int m_buttonColumns = 0;
-    int m_zoomPercent;
     int m_bitWidth;
     bool m_hasMoreThanMaxBits = false;
     QGridLayout* m_fieldLayout = nullptr;
