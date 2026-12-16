@@ -959,7 +959,7 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     , m_axisRange(m_toolbar->button(PlotToolbar::AxesAndGrid))
     , m_errorMessage(new QLabel(m_functions))
     , m_intersectionMessage(new QLabel(m_functions))
-    , m_messageToolTip(new PlotToolTip(QStringLiteral("plotMessageToolTip"), this))
+    , m_expressionToolTip(new PlotToolTip(QStringLiteral("plotExpressionToolTip"), this))
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
@@ -1011,8 +1011,8 @@ PlotsWidget::PlotsWidget(QWidget* parent)
     // Keep the graph in place as messages appear and clear.
     messageArea->setFixedHeight(m_errorMessage->fontMetrics().lineSpacing());
     functionsLayout->addWidget(messageArea, 1, 0);
-    m_messageToolTip->watch(m_errorMessage);
-    m_messageToolTip->watch(m_intersectionMessage);
+    m_expressionToolTip->watch(m_errorMessage);
+    m_expressionToolTip->watch(m_intersectionMessage);
 
     m_functions->setAccessibleName(tr("Expressions"));
     retranslateToolbar();
@@ -1428,7 +1428,10 @@ void PlotsWidget::addExpression(bool focus, const QString& text, bool enabled, i
     for (QWidget* control : {static_cast<QWidget*>(visible), static_cast<QWidget*>(swatch),
                              static_cast<QWidget*>(expression), static_cast<QWidget*>(remove)})
         control->installEventFilter(this);
-    m_messageToolTip->watch(expression);
+    for (QWidget* control : {static_cast<QWidget*>(handle), static_cast<QWidget*>(visible),
+                             static_cast<QWidget*>(swatch), static_cast<QWidget*>(expression),
+                             static_cast<QWidget*>(remove)})
+        m_expressionToolTip->watch(control);
 
     m_rowsLayout->insertWidget(index, widget);
     m_expressions.insert(index, {widget, handle, visible, swatch, expression, remove, {}, m_nextStyle++, {}});
@@ -1914,7 +1917,7 @@ void PlotsWidget::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
 {
     m_canvas->setToolTipTheme(theme);
     m_toolbar->setToolTipTheme(theme);
-    m_messageToolTip->setTheme(theme);
+    m_expressionToolTip->setTheme(theme);
 }
 
 void PlotsWidget::retranslateToolbar()

@@ -535,7 +535,7 @@ private slots:
     void plots_accept_keyboard_on_focus();
     void plots_hover_does_not_show_navigation_help();
     void plots_toolbar_tooltip_follows_appearance_and_pointer();
-    void plots_message_tooltips_show_at_once_in_theme();
+    void plots_expression_tooltips_show_at_once_in_theme();
     SC_TEST_GROUP(axes) void plots_toolbar_background_shows_chart();
     SC_TEST_GROUP(axes) void plots_limit_navigation();
     SC_TEST_GROUP(axes) void plots_keyboard_zoom_keeps_center();
@@ -3598,7 +3598,7 @@ void TestPlotsUi::plots_toolbar_tooltip_follows_appearance_and_pointer()
     QVERIFY(!popup->isVisible());
 }
 
-void TestPlotsUi::plots_message_tooltips_show_at_once_in_theme()
+void TestPlotsUi::plots_expression_tooltips_show_at_once_in_theme()
 {
     MainWindowStateGuard guard;
     guard.settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
@@ -3627,17 +3627,26 @@ void TestPlotsUi::plots_message_tooltips_show_at_once_in_theme()
         QCoreApplication::sendEvent(widget, &event);
     };
     const auto surfaces = ThemeAppearance::generatedSurfaceColors(guard.settings);
-    for (QWidget* widget : {static_cast<QWidget*>(input), static_cast<QWidget*>(message)}) {
+    QList<QWidget*> widgets{message};
+    for (QWidget* control : input->parentWidget()->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+        if (!control->toolTip().isEmpty())
+            widgets.append(control);
+    }
+    // The message, and the five controls of the row.
+    QCOMPARE(widgets.size(), 6);
+    QVERIFY(widgets.contains(input));
+    for (QWidget* widget : std::as_const(widgets)) {
         // No wait: the tooltip must not depend on the delay of the system.
         enter(widget);
-        auto* popup = page->findChild<QFrame*>(QStringLiteral("plotMessageToolTip"));
-        auto* label = page->findChild<QLabel*>(QStringLiteral("plotMessageToolTipLabel"));
+        auto* popup = page->findChild<QFrame*>(QStringLiteral("plotExpressionToolTip"));
+        auto* label = page->findChild<QLabel*>(QStringLiteral("plotExpressionToolTipLabel"));
         QVERIFY(popup && popup->isVisible() && label);
-        QCOMPARE(label->text(), error);
+        const bool showsError = widget == input || widget == message;
+        QCOMPARE(label->text(), showsError ? error : widget->toolTip());
         QCOMPARE(popup->palette().color(QPalette::Window).rgba(),
                  ThemeAppearance::popupToolTipTheme(surfaces).background.rgba());
         // A long message wraps, and all of it fits.
-        QVERIFY(label->height() >= 2 * label->fontMetrics().lineSpacing());
+        QCOMPARE(label->height() >= 2 * label->fontMetrics().lineSpacing(), showsError);
         QVERIFY(label->height() >= label->heightForWidth(label->width()));
 
         QHelpEvent help(QEvent::ToolTip, widget->rect().center(), widget->mapToGlobal(widget->rect().center()));
@@ -3648,7 +3657,7 @@ void TestPlotsUi::plots_message_tooltips_show_at_once_in_theme()
     }
 
     // The tooltip goes away while typing, and with the message.
-    auto* popup = page->findChild<QFrame*>(QStringLiteral("plotMessageToolTip"));
+    auto* popup = page->findChild<QFrame*>(QStringLiteral("plotExpressionToolTip"));
     enter(input);
     QVERIFY(popup->isVisible());
     QTest::keyClick(input, Qt::Key_End);

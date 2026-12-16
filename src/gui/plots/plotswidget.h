@@ -329,8 +329,8 @@ private:
     QPushButton* m_axisRange;
     QLabel* m_errorMessage;
     QLabel* m_intersectionMessage;
-    // Shows the whole message of a row or of the message area.
-    PlotToolTip* m_messageToolTip;
+    // Shows the tooltips of the rows and of the messages below them.
+    PlotToolTip* m_expressionToolTip;
     QTimer m_intersectionTimer;
     bool m_restartIntersections = false;
     std::unique_ptr<PlotIntersections::Search> m_intersectionSearch;
