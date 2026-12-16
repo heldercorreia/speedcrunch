@@ -73,9 +73,13 @@ jobs:
           $sha256 = 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
           $archive = Join-Path $env:RUNNER_TEMP "nsis-$version.zip"
           $url = "https://downloads.sourceforge.net/project/nsis/NSIS%203/$version/nsis-$version.zip"
-          Invoke-WebRequest -Uri $url -OutFile $archive
-          if ((Get-FileHash -Path $archive -Algorithm SHA256).Hash -ne $sha256) {
-            throw "SHA-256 mismatch for NSIS $version"
+          # SourceForge can serve its HTML download page to Invoke-WebRequest.
+          $contentType = curl.exe --fail --location --silent --show-error `
+            --output $archive --write-out '%{content_type}' $url
+          if ($LASTEXITCODE -ne 0) { throw "Cannot download NSIS $version" }
+          $actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash
+          if ($actualSha256 -ne $sha256) {
+            throw "SHA-256 mismatch for NSIS $version ($contentType): expected $sha256, got $actualSha256"
           }
           Expand-Archive -Path $archive -DestinationPath $env:RUNNER_TEMP
           $makensis = Join-Path $env:RUNNER_TEMP "nsis-$version/makensis.exe"
