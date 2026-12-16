@@ -57,6 +57,7 @@ private slots:
     void about_box_identifies_source_commit();
     void about_box_keeps_credit_columns_and_scrolls_with_keyboard();
     void diagnostics_identifies_source_commit();
+    void diagnostics_reports_opening_windows_angle_unit();
     void diagnostics_reports_process_launch_and_fonts();
     void update_checks_follow_build_option();
     void ui_test_fixture_resets_persisted_layout();
@@ -1058,6 +1059,31 @@ void TestSettingsUi::diagnostics_identifies_source_commit()
     } else {
         QCOMPARE(QStringLiteral(SPEEDCRUNCH_SOURCE_REVISION_SHORT), QStringLiteral("unknown"));
     }
+}
+
+void TestSettingsUi::diagnostics_reports_opening_windows_angle_unit()
+{
+    MainWindow first(false);
+    MainWindow second(false);
+    QVERIFY(QMetaObject::invokeMethod(&first, "setAngleModeDegree", Qt::DirectConnection));
+    QVERIFY(QMetaObject::invokeMethod(&second, "setAngleModeGradian", Qt::DirectConnection));
+
+    const auto verifyReport = [](MainWindow& window, const QString& expectedLine) {
+        QString report;
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            if (const auto* text = dialog->findChild<QPlainTextEdit*>(QStringLiteral("DiagnosticsText")))
+                report = text->toPlainText();
+            dialog->reject();
+        });
+        QVERIFY(QMetaObject::invokeMethod(&window, "showDiagnosticsDialog", Qt::DirectConnection));
+        QVERIFY2(report.split(QLatin1Char('\n')).contains(expectedLine), qPrintable(report));
+    };
+
+    verifyReport(first, QStringLiteral("Window angle unit: Degree"));
+    verifyReport(second, QStringLiteral("Window angle unit: Gradian"));
 }
 
 void TestSettingsUi::diagnostics_reports_process_launch_and_fonts()

@@ -3178,9 +3178,11 @@ void MainWindow::showDiagnosticsDialog()
     const QString workload = QStringLiteral(
         "Open windows: %1\nVisible session panes: %2\nLoaded sessions: %3\n"
         "Sessions not read yet: %8\n"
-        "Loaded history entries: %4\nVariables: %5\nUser functions: %6\nUser units: %7\n")
+        "Loaded history entries: %4\nVariables: %5\nUser functions: %6\nUser units: %7\n"
+        "Window angle unit: %9\n")
         .arg(windows).arg(panes).arg(sessions).arg(historyEntries)
-        .arg(variables).arg(functions).arg(units).arg(unreadSessions);
+        .arg(variables).arg(functions).arg(units).arg(unreadSessions)
+        .arg(statusBarAngleUnitValue());
     DiagnosticsDialog dialog(appDiagnosticsReport(workload), this);
     dialog.exec();
 }
