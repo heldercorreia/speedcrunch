@@ -235,9 +235,10 @@ public:
     bool autoCompletionAcceptWithEnter;
     bool autoCompletionBuiltInFunctions;
     bool autoCompletionBuiltInVariables;
-    bool autoCompletionLongFormUnits;
+    bool autoCompletionBuiltInUnits;
     bool autoCompletionUserFunctions;
     bool autoCompletionUserVariables;
+    bool autoCompletionUserUnits;
     UpDownArrowBehavior upDownArrowBehavior;
     DigitGroupSpacing digitGroupSpacing;
     char multiplicationSign; // MultiplicationSign::Style; display only.

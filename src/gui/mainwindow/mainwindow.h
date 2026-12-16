@@ -203,9 +203,10 @@ private slots:
     void setAutoCompletionAcceptWithEnterEnabled(bool);
     void setAutoCompletionBuiltInFunctionsEnabled(bool);
     void setAutoCompletionBuiltInVariablesEnabled(bool);
-    void setAutoCompletionLongFormUnitsEnabled(bool);
+    void setAutoCompletionBuiltInUnitsEnabled(bool);
     void setAutoCompletionUserFunctionsEnabled(bool);
     void setAutoCompletionUserVariablesEnabled(bool);
+    void setAutoCompletionUserUnitsEnabled(bool);
     void setBitfieldVisible(bool);
     void setHistorySizeLimit();
     void setConstantsDockVisible(bool, bool takeFocus = true);

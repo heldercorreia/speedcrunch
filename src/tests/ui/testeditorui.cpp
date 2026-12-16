@@ -273,6 +273,8 @@ private slots:
     void completion_sorts_names_without_letter_case_in_the_c_locale();
     void unit_completion_hides_plural_aliases_data();
     void unit_completion_hides_plural_aliases();
+    void unit_completion_follows_built_in_and_user_settings_data();
+    void unit_completion_follows_built_in_and_user_settings();
     void unit_completion_matches_plural_aliases_data();
     void unit_completion_matches_plural_aliases();
     void completion_popup_ranks_name_matches_data();
@@ -5461,6 +5463,48 @@ void TestEditorUi::completion_sorts_names_without_letter_case_in_the_c_locale()
     QCOMPARE(editor.text(), QString(UnicodeChars::Pi));
 }
 
+void TestEditorUi::unit_completion_follows_built_in_and_user_settings_data()
+{
+    QTest::addColumn<bool>("builtInUnits");
+    QTest::addColumn<bool>("userUnits");
+    QTest::newRow("both") << true << true;
+    QTest::newRow("built-in-only") << true << false;
+    QTest::newRow("user-only") << false << true;
+    QTest::newRow("none") << false << false;
+}
+
+void TestEditorUi::unit_completion_follows_built_in_and_user_settings()
+{
+    QFETCH(bool, builtInUnits);
+    QFETCH(bool, userUnits);
+    Settings* settings = Settings::instance();
+    QVERIFY(settings->autoCompletionBuiltInUnits);
+    QVERIFY(settings->autoCompletionUserUnits);
+    settings->autoCompletionBuiltInUnits = builtInUnits;
+    settings->autoCompletionUserUnits = userUnits;
+
+    Session session;
+    Editor editor;
+    editor.setSession(&session);
+    session.evaluator()->setUserUnit(UserUnit(QStringLiteral("metrostop"), Units::metre()));
+    // An older session can have a user unit with the name of a built-in one.
+    session.evaluator()->setUserUnit(UserUnit(QStringLiteral("metre"), Units::metre()));
+
+    const auto names = [&editor](const QString& fragment) {
+        QStringList result;
+        for (const QString& choice : editor.matchFragment(fragment, true))
+            result.append(choice.section(QLatin1Char(':'), 0, 0));
+        return result;
+    };
+    const QStringList metres = names(QStringLiteral("metr"));
+    QCOMPARE(metres.contains(QStringLiteral("kilometre")), builtInUnits);
+    QCOMPARE(metres.contains(QStringLiteral("metrostop")), userUnits);
+    QCOMPARE(metres.contains(QStringLiteral("metre")), userUnits);
+    // Outside brackets, the same settings apply.
+    const QStringList bare = editor.matchFragment(QStringLiteral("metrost"));
+    QCOMPARE(bare, userUnits ? QStringList(QStringLiteral("metrostop:User unit")) : QStringList());
+}
+
 void TestEditorUi::unit_completion_hides_plural_aliases_data()
 {
     QTest::addColumn<QString>("input");
@@ -5547,7 +5591,7 @@ void TestEditorUi::completion_popup_ranks_name_matches()
     QFETCH(QStringList, expected);
     Settings::instance()->autoCompletionBuiltInFunctions = false;
     Settings::instance()->autoCompletionBuiltInVariables = false;
-    Settings::instance()->autoCompletionLongFormUnits = false;
+    Settings::instance()->autoCompletionBuiltInUnits = false;
     Editor editor;
     for (const QString& name : {QStringLiteral("AnnualRate"), QStringLiteral("hourly_rate"),
                                 QStringLiteral("Rate"), QStringLiteral("rate_limit"),

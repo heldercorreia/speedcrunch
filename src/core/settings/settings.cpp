@@ -245,9 +245,10 @@ Settings::Settings()
     autoCompletionAcceptWithEnter = false;
     autoCompletionBuiltInFunctions = true;
     autoCompletionBuiltInVariables = true;
-    autoCompletionLongFormUnits = true;
+    autoCompletionBuiltInUnits = true;
     autoCompletionUserFunctions = true;
     autoCompletionUserVariables = true;
+    autoCompletionUserUnits = true;
     secondaryResultPrecision = -1;
     resultRoundingMode = ResultRoundingHalfAwayFromZero;
     removeTrailingZeroes = false;
@@ -327,14 +328,16 @@ void Settings::load()
     autoCompletionBuiltInVariables = settings->value(
         key + QLatin1String("AutoCompletionBuiltInVariables"),
         autoCompletionBuiltInFunctions).toBool();
-    const QString autoCompletionLongFormUnitsKey =
-        key + QLatin1String("AutoCompletionLongFormUnits");
-    autoCompletionLongFormUnits = settings->value(
-        autoCompletionLongFormUnitsKey, true).toBool();
+    // The key is from when one setting covered all units.
+    autoCompletionBuiltInUnits = settings->value(
+        key + QLatin1String("AutoCompletionLongFormUnits"), true).toBool();
     autoCompletionUserFunctions = settings->value(
         key + QLatin1String("AutoCompletionUserFunctions"), true).toBool();
     autoCompletionUserVariables = settings->value(
         key + QLatin1String("AutoCompletionUserVariables"), true).toBool();
+    autoCompletionUserUnits = settings->value(
+        key + QLatin1String("AutoCompletionUserUnits"),
+        autoCompletionBuiltInUnits).toBool();
     const QString upDownArrowBehaviorKey = key + QLatin1String("UpDownArrowBehavior");
     if (settings->contains(upDownArrowBehaviorKey)) {
         upDownArrowBehavior = static_cast<UpDownArrowBehavior>(
@@ -710,9 +713,10 @@ void Settings::save()
     settings->setValue(key + QLatin1String("AutoCompletionAcceptWithEnter"), autoCompletionAcceptWithEnter);
     settings->setValue(key + QLatin1String("AutoCompletionBuiltInFunctions"), autoCompletionBuiltInFunctions);
     settings->setValue(key + QLatin1String("AutoCompletionBuiltInVariables"), autoCompletionBuiltInVariables);
-    settings->setValue(key + QLatin1String("AutoCompletionLongFormUnits"), autoCompletionLongFormUnits);
+    settings->setValue(key + QLatin1String("AutoCompletionLongFormUnits"), autoCompletionBuiltInUnits);
     settings->setValue(key + QLatin1String("AutoCompletionUserFunctions"), autoCompletionUserFunctions);
     settings->setValue(key + QLatin1String("AutoCompletionUserVariables"), autoCompletionUserVariables);
+    settings->setValue(key + QLatin1String("AutoCompletionUserUnits"), autoCompletionUserUnits);
     settings->setValue(key + QLatin1String("AutoAns"), autoAns);
     settings->setValue(key + QLatin1String("AutoCalc"), autoCalc);
     settings->setValue(

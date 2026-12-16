@@ -1215,15 +1215,19 @@ These settings are in :menuselection:`Settings... --> Editing`, on the
 
     * ``Built-in functions`` includes built-in function names.
     * ``Built-in variables`` includes built-in constant names.
-    * ``Units`` includes spelled-out unit names (for example, ``meter``).
+    * ``Built-in units`` includes built-in unit names (for example, ``meter``).
     * ``User functions`` includes user-defined function names.
     * ``User variables`` includes user-defined variable names.
+    * ``User units`` includes :ref:`user-defined unit <user_units>` names.
 
     Outside unit brackets, each suggestion is marked with a letter for its
     kind: *f* for functions, *x* for variables and *k* for built-in
     constants. Unit suggestions inside ``[ ]`` have no marker.
 
     .. versionadded:: 1.0
+
+    .. versionchanged:: 1.3
+       Built-in units and user units have separate settings.
 
 * :guilabel:`Up/down arrow history`
     Controls whether :kbd:`Up` and :kbd:`Down` in the editor navigate history:

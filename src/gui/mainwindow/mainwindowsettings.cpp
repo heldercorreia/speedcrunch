@@ -690,12 +690,14 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                &Settings::autoCompletionBuiltInFunctions, tr("Built-in functions"), true),
         toggle(m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables,
                &Settings::autoCompletionBuiltInVariables, tr("Built-in variables")),
-        toggle(m_controls->actions.settingsBehaviorAutoCompletionLongFormUnits,
-               &Settings::autoCompletionLongFormUnits, tr("Units")),
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionBuiltInUnits,
+               &Settings::autoCompletionBuiltInUnits, tr("Built-in units")),
         toggle(m_controls->actions.settingsBehaviorAutoCompletionUserFunctions,
-               &Settings::autoCompletionUserFunctions, tr("User functions")),
+               &Settings::autoCompletionUserFunctions, tr("User functions"), true),
         toggle(m_controls->actions.settingsBehaviorAutoCompletionUserVariables,
-               &Settings::autoCompletionUserVariables, tr("User variables"))
+               &Settings::autoCompletionUserVariables, tr("User variables")),
+        toggle(m_controls->actions.settingsBehaviorAutoCompletionUserUnits,
+               &Settings::autoCompletionUserUnits, tr("User units"))
     }};
 
     // Keypad

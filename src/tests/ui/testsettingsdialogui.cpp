@@ -259,6 +259,7 @@ private slots:
     void close_shortcut_closes_only_the_dialog();
     void reset_all_settings_lives_on_the_general_page();
     void closing_the_window_hands_the_dialog_over();
+    void autocomplete_groups_built_in_and_user_names();
     void right_to_left_languages_mirror_the_dialog();
     void check_box_indicators_draw_where_the_layout_puts_them_data();
     void check_box_indicators_draw_where_the_layout_puts_them();
@@ -2076,6 +2077,45 @@ void TestSettingsDialogUi::closing_the_window_hands_the_dialog_over()
 #endif
     QCOMPARE(dialog->target(), &second);
     QVERIFY(dialog->isVisible());
+}
+
+void TestSettingsDialogUi::autocomplete_groups_built_in_and_user_names()
+{
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    dialog->showOption(QStringLiteral("settingsBehaviorAutoCompletionUserUnits"));
+    QCoreApplication::processEvents();
+
+    QList<int> tops;
+    for (const QString& label : {
+             QStringLiteral("Built-in functions"), QStringLiteral("Built-in variables"),
+             QStringLiteral("Built-in units"), QStringLiteral("User functions"),
+             QStringLiteral("User variables"), QStringLiteral("User units")}) {
+        QCheckBox* box = checkBoxWithText(dialog, label);
+        QVERIFY2(box, qPrintable(label));
+        QVERIFY2(box->isVisible(), qPrintable(label));
+        QVERIFY2(box->isChecked(), qPrintable(label));
+        tops.append(box->mapTo(dialog, QPoint()).y());
+    }
+    const int rowStep = tops.at(1) - tops.at(0);
+    QVERIFY(rowStep > 0);
+    QCOMPARE(tops.at(2) - tops.at(1), rowStep);
+    QVERIFY(tops.at(3) - tops.at(2) > rowStep);
+    QCOMPARE(tops.at(4) - tops.at(3), rowStep);
+    QCOMPARE(tops.at(5) - tops.at(4), rowStep);
+
+    const Settings* settings = Settings::instance();
+    checkBoxWithText(dialog, QStringLiteral("User units"))->click();
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(settings->autoCompletionBuiltInUnits);
+    QVERIFY(!settings->autoCompletionUserUnits);
+    checkBoxWithText(dialog, QStringLiteral("User units"))->click();
+    checkBoxWithText(dialog, QStringLiteral("Built-in units"))->click();
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QVERIFY(!settings->autoCompletionBuiltInUnits);
+    QVERIFY(settings->autoCompletionUserUnits);
 }
 
 void TestSettingsDialogUi::right_to_left_languages_mirror_the_dialog()

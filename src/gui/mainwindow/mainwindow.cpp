@@ -2288,12 +2288,14 @@ void MainWindow::applySettings(bool initializing)
         m_settings->autoCompletionBuiltInFunctions);
     m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables->setChecked(
         m_settings->autoCompletionBuiltInVariables);
-    m_controls->actions.settingsBehaviorAutoCompletionLongFormUnits->setChecked(
-        m_settings->autoCompletionLongFormUnits);
+    m_controls->actions.settingsBehaviorAutoCompletionBuiltInUnits->setChecked(
+        m_settings->autoCompletionBuiltInUnits);
     m_controls->actions.settingsBehaviorAutoCompletionUserFunctions->setChecked(
         m_settings->autoCompletionUserFunctions);
     m_controls->actions.settingsBehaviorAutoCompletionUserVariables->setChecked(
         m_settings->autoCompletionUserVariables);
+    m_controls->actions.settingsBehaviorAutoCompletionUserUnits->setChecked(
+        m_settings->autoCompletionUserUnits);
 
     if (initializing) {
         // The editors already read these preferences during construction.
@@ -4612,9 +4614,9 @@ void MainWindow::setAutoCompletionBuiltInVariablesEnabled(bool b)
     m_settings->autoCompletionBuiltInVariables = b;
 }
 
-void MainWindow::setAutoCompletionLongFormUnitsEnabled(bool b)
+void MainWindow::setAutoCompletionBuiltInUnitsEnabled(bool b)
 {
-    m_settings->autoCompletionLongFormUnits = b;
+    m_settings->autoCompletionBuiltInUnits = b;
 }
 
 void MainWindow::setAutoCompletionUserFunctionsEnabled(bool b)
@@ -4625,6 +4627,11 @@ void MainWindow::setAutoCompletionUserFunctionsEnabled(bool b)
 void MainWindow::setAutoCompletionUserVariablesEnabled(bool b)
 {
     m_settings->autoCompletionUserVariables = b;
+}
+
+void MainWindow::setAutoCompletionUserUnitsEnabled(bool b)
+{
+    m_settings->autoCompletionUserUnits = b;
 }
 
 void MainWindow::setBitfieldVisible(bool b)

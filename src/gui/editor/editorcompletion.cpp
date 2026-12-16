@@ -290,11 +290,14 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
         choices.sort();
     }
 
-    if (unitContext && (mode == FragmentMatchMode::ManualKeyword || settings->autoCompletionLongFormUnits)) {
+    const bool includeBuiltInUnits = mode == FragmentMatchMode::ManualKeyword || settings->autoCompletionBuiltInUnits;
+    const bool includeUserUnits = mode == FragmentMatchMode::ManualKeyword || settings->autoCompletionUserUnits;
+    if (unitContext && (includeBuiltInUnits || includeUserUnits)) {
         QStringList unitChoices;
         QSet<QString> seenUnitNames;
-        const QStringList allUnits = m_evaluator->unitCompletionIdentifiers();
-        for (const QString& unitName : allUnits) {
+        const QStringList units = includeBuiltInUnits ? m_evaluator->unitCompletionIdentifiers()
+                                                      : m_evaluator->userUnitIdentifiers();
+        for (const QString& unitName : units) {
             const bool matches = mode == FragmentMatchMode::ManualKeyword
                 ? nameMatches(unitName)
                 : unitCompletionMatch(unitName, id, *m_evaluator) != CompletionMatch::None;
@@ -307,8 +310,11 @@ QStringList Editor::matchFragment(const QString& id, bool unitContext, FragmentM
             if (seenUnitNames.contains(unitName))
                 continue;
             seenUnitNames.insert(unitName);
+            const UserUnit* userUnit = m_evaluator->getUserUnit(unitName);
+            if (userUnit && !includeUserUnits)
+                continue;
             QString unitDescription = tr("Unit");
-            if (const UserUnit* userUnit = m_evaluator->getUserUnit(unitName)) {
+            if (userUnit) {
                 const QString userDescription = userUnit->description().trimmed();
                 unitDescription = userDescription.isEmpty()
                     ? tr("User unit")

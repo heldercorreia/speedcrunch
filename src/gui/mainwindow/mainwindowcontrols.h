@@ -152,9 +152,10 @@ public:
         QAction* settingsBehaviorAutoCompletionAcceptWithEnter;
         QAction* settingsBehaviorAutoCompletionBuiltInFunctions;
         QAction* settingsBehaviorAutoCompletionBuiltInVariables;
-        QAction* settingsBehaviorAutoCompletionLongFormUnits;
+        QAction* settingsBehaviorAutoCompletionBuiltInUnits;
         QAction* settingsBehaviorAutoCompletionUserFunctions;
         QAction* settingsBehaviorAutoCompletionUserVariables;
+        QAction* settingsBehaviorAutoCompletionUserUnits;
         QAction* settingsBehaviorSyntaxHighlighting;
         QAction* settingsEditingInputDigitGrouping;
         QAction* settingsEditingAutomaticInputAdjustments;

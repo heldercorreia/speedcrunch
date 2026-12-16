@@ -129,9 +129,10 @@ void MainWindowControls::createActions()
     actions.settingsBehaviorAutoCompletionAcceptWithEnter->setObjectName(QStringLiteral("AutoCompletionAcceptWithEnterAction"));
     actions.settingsBehaviorAutoCompletionBuiltInFunctions = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionBuiltInFunctions"));
     actions.settingsBehaviorAutoCompletionBuiltInVariables = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionBuiltInVariables"));
-    actions.settingsBehaviorAutoCompletionLongFormUnits = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionLongFormUnits"));
+    actions.settingsBehaviorAutoCompletionBuiltInUnits = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionBuiltInUnits"));
     actions.settingsBehaviorAutoCompletionUserFunctions = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionUserFunctions"));
     actions.settingsBehaviorAutoCompletionUserVariables = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionUserVariables"));
+    actions.settingsBehaviorAutoCompletionUserUnits = createKeyBindingAction(QStringLiteral("settingsBehaviorAutoCompletionUserUnits"));
     actions.settingsBehaviorLeaveLastExpression = createKeyBindingAction(QStringLiteral("settingsBehaviorLeaveLastExpression"));
     actions.settingsResetAll = createKeyBindingAction(QStringLiteral("settingsResetAll"));
     actions.settingsResetAll->setObjectName(QStringLiteral("ResetAllSettingsAction"));
@@ -321,9 +322,10 @@ void MainWindowControls::createActions()
     actions.settingsBehaviorAutoCompletionAcceptWithEnter->setCheckable(true);
     actions.settingsBehaviorAutoCompletionBuiltInFunctions->setCheckable(true);
     actions.settingsBehaviorAutoCompletionBuiltInVariables->setCheckable(true);
-    actions.settingsBehaviorAutoCompletionLongFormUnits->setCheckable(true);
+    actions.settingsBehaviorAutoCompletionBuiltInUnits->setCheckable(true);
     actions.settingsBehaviorAutoCompletionUserFunctions->setCheckable(true);
     actions.settingsBehaviorAutoCompletionUserVariables->setCheckable(true);
+    actions.settingsBehaviorAutoCompletionUserUnits->setCheckable(true);
     actions.settingsBehaviorLeaveLastExpression->setCheckable(true);
     actions.settingsBehaviorUpDownArrowNever->setCheckable(true);
     actions.settingsBehaviorUpDownArrowNever->setData(Settings::UpDownArrowBehaviorNever);
@@ -651,9 +653,10 @@ void MainWindow::setActionsText()
     m_controls->actions.settingsBehaviorAutoCompletionAcceptWithEnter->setStatusTip(m_controls->actions.settingsBehaviorAutoCompletionAcceptWithEnter->toolTip());
     m_controls->actions.settingsBehaviorAutoCompletionBuiltInFunctions->setText(MainWindow::tr("&Built-in Functions"));
     m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables->setText(MainWindow::tr("Built-in &Variables"));
-    m_controls->actions.settingsBehaviorAutoCompletionLongFormUnits->setText(MainWindow::tr("&Units"));
+    m_controls->actions.settingsBehaviorAutoCompletionBuiltInUnits->setText(MainWindow::tr("Built-in &Units"));
     m_controls->actions.settingsBehaviorAutoCompletionUserFunctions->setText(MainWindow::tr("User &Functions"));
     m_controls->actions.settingsBehaviorAutoCompletionUserVariables->setText(MainWindow::tr("User Va&riables"));
+    m_controls->actions.settingsBehaviorAutoCompletionUserUnits->setText(MainWindow::tr("User U&nits"));
     m_controls->actions.settingsBehaviorPartialResults->setText(MainWindow::tr("Show Live Result &Preview"));
     m_controls->actions.settingsBehaviorSaveWindowPositionOnExit->setText(MainWindow::tr("Save &Window Position on Exit"));
     m_controls->actions.settingsOpenPrivateTabOnStartup->setText(MainWindow::tr("Open a Private Tab on Startup"));
@@ -1074,9 +1077,10 @@ void MainWindow::connectMenuActions()
             this, &MainWindow::setAutoCompletionAcceptWithEnterEnabled);
     connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInFunctions, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInFunctionsEnabled(bool)));
     connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInVariablesEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoCompletionLongFormUnits, SIGNAL(toggled(bool)), SLOT(setAutoCompletionLongFormUnitsEnabled(bool)));
+    connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInUnits, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInUnitsEnabled(bool)));
     connect(m_controls->actions.settingsBehaviorAutoCompletionUserFunctions, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserFunctionsEnabled(bool)));
     connect(m_controls->actions.settingsBehaviorAutoCompletionUserVariables, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserVariablesEnabled(bool)));
+    connect(m_controls->actions.settingsBehaviorAutoCompletionUserUnits, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserUnitsEnabled(bool)));
     connect(m_controls->actions.settingsBehaviorAutoAns, SIGNAL(toggled(bool)), SLOT(setAutoAnsEnabled(bool)));
     connect(m_controls->actions.settingsBehaviorPartialResults, SIGNAL(toggled(bool)), SLOT(setAutoCalcEnabled(bool)));
     connect(m_controls->actions.settingsBehaviorHistorySizeLimit, SIGNAL(triggered()), SLOT(setHistorySizeLimit()));

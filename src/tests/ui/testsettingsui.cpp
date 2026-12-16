@@ -77,6 +77,8 @@ private slots:
     void comments_above_is_shared_and_resets_to_off();
     void accept_completion_with_enter_is_shared_and_resets_to_off();
     void accept_completion_with_enter_survives_settings_reload();
+    void unit_completion_settings_survive_settings_reload();
+    void user_unit_completion_starts_with_the_old_units_setting();
     void display_font_changes_update_all_sessions_and_windows_data();
     void display_font_changes_update_all_sessions_and_windows();
     void font_dialog_uses_platform_appropriate_options();
@@ -1808,6 +1810,39 @@ void TestSettingsUi::accept_completion_with_enter_survives_settings_reload()
         settings->autoCompletionAcceptWithEnter = !enabled;
         settings->load();
         QCOMPARE(settings->autoCompletionAcceptWithEnter, enabled);
+    }
+}
+
+void TestSettingsUi::unit_completion_settings_survive_settings_reload()
+{
+    Settings* settings = Settings::instance();
+    QVERIFY(settings->autoCompletionBuiltInUnits);
+    QVERIFY(settings->autoCompletionUserUnits);
+    for (bool builtIn : {true, false}) {
+        settings->autoCompletionBuiltInUnits = builtIn;
+        settings->autoCompletionUserUnits = !builtIn;
+        settings->save();
+        settings->autoCompletionBuiltInUnits = !builtIn;
+        settings->autoCompletionUserUnits = builtIn;
+        settings->load();
+        QCOMPARE(settings->autoCompletionBuiltInUnits, builtIn);
+        QCOMPARE(settings->autoCompletionUserUnits, !builtIn);
+    }
+}
+
+void TestSettingsUi::user_unit_completion_starts_with_the_old_units_setting()
+{
+    Settings* settings = Settings::instance();
+    for (bool enabled : {false, true}) {
+        {
+            QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"),
+                                QSettings::IniFormat);
+            persisted.setValue(QStringLiteral("SpeedCrunch/General/AutoCompletionLongFormUnits"), enabled);
+            persisted.remove(QStringLiteral("SpeedCrunch/General/AutoCompletionUserUnits"));
+        }
+        settings->load();
+        QCOMPARE(settings->autoCompletionBuiltInUnits, enabled);
+        QCOMPARE(settings->autoCompletionUserUnits, enabled);
     }
 }
 
