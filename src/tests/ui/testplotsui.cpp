@@ -10,6 +10,8 @@
 #include "gui/mainwindow/mainwindowcontrols.h"
 #include "gui/theme/oklchutils.h"
 #include "gui/plots/plotcanvas.h"
+#include "gui/plots/plotchain.h"
+#include "gui/plots/plotequation.h"
 #include "gui/plots/plotpolargrid.h"
 #include "gui/plots/plotpolarlabels.h"
 #include "gui/plots/plotsampler.h"
@@ -2068,14 +2070,38 @@ void TestPlotsUi::plots_finish_slow_equations_with_bigger_cells()
     evaluator.initializeBuiltInVariables();
     PlotsWidget plots(nullptr);
     plots.resize(420, 440);
-    // Each value takes a fraction of a millisecond, so cells of a pixel
-    // would take much longer than the time limit of the pass. A slow machine
-    // still has the time for the bigger cells.
-    QString slow;
-    for (int k = 0; k < 16; ++k)
-        slow += QStringLiteral(" + erf(x + %1)").arg(k);
-    plots.restoreState(plotRows({QStringLiteral("sin(3x) + sin(3y) = 0 * (0") + slow + QStringLiteral(")")}),
-                       plotView(-10, 10, -10, 10));
+    const auto equation = [](int terms) -> QString {
+        QString text = QStringLiteral("sin(3x) + sin(3y) = 0 * (0");
+        for (int k = 0; k < terms; ++k)
+            text += QStringLiteral(" + erf(x + %1)").arg(k % 16);
+        return text + QLatin1Char(')');
+    };
+    // Choose the number of terms so that a value takes about 0.15 ms on this
+    // machine. The smallest cells then do not fit in the time limit of the
+    // pass, while the bigger ones need less than half of it. With a fixed
+    // number of terms, a slow machine has no time for the bigger cells either.
+    constexpr double valueNs = 150000.0 * PlotSampler::timeScale;
+    constexpr int timedTerms = 16;
+    constexpr int timedValues = 101;
+    double timedNs = 0;
+    {
+        Evaluator source;
+        source.initializeBuiltInVariables();
+        for (const char* name : {"x", "y"})
+            source.setVariable(QLatin1String(name), Quantity(0), Variable::BuiltIn);
+        PlotChain chain;
+        chain.setUp(PlotEquation::parse(equation(timedTerms), source), source);
+        const HMath::ScopedWorkingPrecision precision(PlotSampler::workingPrecision);
+        // The first value also computes constants that later values reuse.
+        QVERIFY(chain.evaluate(0, 0, QDeadlineTimer(QDeadlineTimer::Forever)));
+        QElapsedTimer timer;
+        timer.start();
+        for (int k = 0; k < timedValues; ++k)
+            QVERIFY(chain.evaluate(-10 + 0.2 * k, 1, QDeadlineTimer(QDeadlineTimer::Forever)));
+        timedNs = double(timer.nsecsElapsed()) / timedValues;
+    }
+    const int terms = int(qBound(1.0, timedTerms * valueNs / timedNs, 64.0));
+    plots.restoreState(plotRows({equation(terms)}), plotView(-10, 10, -10, 10));
     plots.setEvaluator(&evaluator, 'r');
     plots.show();
     QVERIFY(QTest::qWaitForWindowExposed(&plots));
