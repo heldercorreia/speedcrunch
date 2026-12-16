@@ -59,7 +59,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential ca-certificates cmake curl desktop-file-utils file \
-            libxcb1-dev ninja-build patchelf pkg-config \
+            libssl3 libxcb1-dev ninja-build patchelf pkg-config \
             qt6-base-dev qt6-l10n-tools qt6-tools-dev qt6-wayland
 
           cmake -S /src -B build -G Ninja \
@@ -106,13 +106,20 @@ jobs:
             wayland_support+=(--deploy-deps-only "AppDir/usr/plugins/$category")
           done
 
+          # Qt loads OpenSSL at run time, so linuxdeploy cannot find it on its own.
+          openssl_dir="/usr/lib/$ARCH-linux-gnu"
+          openssl=(--library "$openssl_dir/libssl.so.3" --library "$openssl_dir/libcrypto.so.3")
+
           app_id=org.speedcrunch.SpeedCrunch
           icon="usr/share/icons/hicolor/256x256/apps/$app_id.png"
           desktop="AppDir/usr/share/applications/$app_id.desktop"
           "tools/linuxdeploy-$ARCH.AppImage" --appdir AppDir \
             --executable AppDir/usr/bin/speedcrunch --desktop-file "$desktop" \
             --icon-file "/src/gfx/icons/256x256/$app_id.png" \
-            "${wayland_support[@]}" --plugin qt
+            "${wayland_support[@]}" "${openssl[@]}" --plugin qt
+          # Qt 6.4 tries these names first. Without them, it can load the host's OpenSSL.
+          ln -s libssl.so.3 AppDir/usr/lib/libssl.so
+          ln -s libcrypto.so.3 AppDir/usr/lib/libcrypto.so
           # Use the installed PNG for desktop integration without a Qt SVG plugin.
           ln -sfn "$icon" "AppDir/$app_id.png"
           ln -sfn "$app_id.png" AppDir/.DirIcon
