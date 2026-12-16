@@ -628,8 +628,22 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                                           tr("Skip clear history confirmation"));
     skipClearConfirmation.toolTip = tr("Clear the history at once, without asking first. "
                                        "A cleared history cannot be restored.");
-    const Page behaviorPage{tr("Behavior"),
-                            {livePreview, simplifyExpressions, copyResults, skipClearConfirmation}};
+    const Page behaviorPage{tr("Behavior"), {
+        livePreview,
+        simplifyExpressions,
+        copyResults,
+        skipClearConfirmation,
+        toggle(m_controls->actions.settingsBehaviorSyntaxHighlighting, &Settings::syntaxHighlighting,
+               tr("Syntax highlighting")),
+        toggle(m_controls->actions.settingsBehaviorHoverHighlightResults, &Settings::hoverHighlightResults,
+               tr("Hover highlighting")),
+        toggle(m_controls->actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
+               tr("Align results to bottom")),
+        toggle(m_controls->actions.settingsDisplayInlineResults, &Settings::inlineResults,
+               tr("Show results on one line")),
+        toggle(m_controls->actions.settingsDisplayCommentsAbove, &Settings::commentsAbove,
+               tr("Comments above calculations"))
+    }};
 
     // Editing
 
@@ -857,18 +871,6 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                    m_controls->actions.settingsManualAppearanceSpeedCrunch},
                   [this]() { return int(m_settings->manualAppearance); })
     }};
-    const Page historyPage{tr("History"), {
-        toggle(m_controls->actions.settingsBehaviorSyntaxHighlighting, &Settings::syntaxHighlighting,
-               tr("Syntax highlighting")),
-        toggle(m_controls->actions.settingsBehaviorHoverHighlightResults, &Settings::hoverHighlightResults,
-               tr("Hover highlighting")),
-        toggle(m_controls->actions.settingsDisplayAlignResultsToBottom, &Settings::alignResultsToBottom,
-               tr("Align results to bottom")),
-        toggle(m_controls->actions.settingsDisplayInlineResults, &Settings::inlineResults,
-               tr("Show results on one line")),
-        toggle(m_controls->actions.settingsDisplayCommentsAbove, &Settings::commentsAbove,
-               tr("Comments above calculations"))
-    }};
 
     // Shortcuts
 
@@ -982,7 +984,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         {tr("Results"), {formatPage, unitsPage, complexPage, behaviorPage}},
         {tr("Editing"), {inputPage, autoCompletionPage}},
         {keypadTitle, {keypadPage}},
-        {tr("Appearance"), {themePage, stylePage, historyPage}},
+        {tr("Appearance"), {themePage, stylePage}},
         {tr("Export"), {exportLayoutPage}},
         {shortcutsTitle, {shortcutsPage}}
     };

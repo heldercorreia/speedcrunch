@@ -595,7 +595,7 @@ The result display supports mouse-driven interactions for navigation and editing
     uses commands from the ``amsmath`` and ``amssymb`` packages.
 
 * Hover highlighting of calculation blocks
-    When :menuselection:`Settings... --> Appearance --> History --> Hover highlighting` is enabled, moving the mouse over
+    When :menuselection:`Settings... --> Results --> Behavior --> Hover highlighting` is enabled, moving the mouse over
     the result display highlights the calculation block under the cursor.
     The highlighted block also shows quick-action icons for deleting, editing, and copying.
 
@@ -1086,6 +1086,45 @@ The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
 
     .. versionadded:: 1.0
 
+The :guilabel:`Behavior` tab also controls how calculation history appears.
+
+* :guilabel:`Syntax highlighting`
+    Enable or disable syntax highlighting.
+* :guilabel:`Hover highlighting`
+    Enable or disable hover highlighting.
+* :guilabel:`Align results to bottom`
+    Show calculations just above the expression editor, so the latest result
+    stays close to where you type. New calculations are still added below
+    older ones, and the history moves up as it grows. When the result display
+    is full, it scrolls as usual. The option is off by default.
+
+    .. versionadded:: 1.3
+* :guilabel:`Show results on one line`
+    In history, show the expression and all result formats on the same line,
+    for example ``120 / 8 = 15``. Live previews also show all result formats
+    on one line. Long lines still wrap. In history, a comment moves to the end
+    of the row unless :guilabel:`Comments above calculations` is on.
+    A blank line still separates the calculations. Double-click a part of the
+    row to use it, as you would double-click a line.
+    :menuselection:`Copy --> Calculation` in the context menu and the
+    HTML and plain text exports use the rows. Saved sessions and the MathML,
+    LaTeX and PDF exports do not change. The option is off by default.
+
+    .. versionadded:: 1.3
+* :guilabel:`Comments above calculations`
+    Show the comment of an expression on its own line above the calculation,
+    so it reads like a heading. For example, ``120/8 ? rent per week`` shows
+    ``? rent per week`` on the first line and ``120 / 8`` below it. This
+    works with and without :guilabel:`Show results on one line`.
+    A calculation that is only a comment does not change. Double-click the
+    comment line to use the whole expression with its comment, as you would
+    double-click the expression. :menuselection:`Copy --> Calculation` and
+    the HTML and plain text exports include the comment line. Saved sessions
+    and the MathML, LaTeX and PDF exports do not change. The option is off by
+    default.
+
+    .. versionadded:: 1.3
+
 
 Editing
 +++++++
@@ -1194,7 +1233,7 @@ User Interface Settings
 +++++++++++++++++++++++
 
 These settings are in :menuselection:`Settings... --> Appearance`, on the
-:guilabel:`Theme`, :guilabel:`Style` and :guilabel:`History` tabs.
+:guilabel:`Theme` and :guilabel:`Style` tabs.
 
 * :menuselection:`Settings... --> Appearance --> Theme`
     Choose the theme. Themes are listed in :guilabel:`Light Themes` and
@@ -1433,42 +1472,6 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
 
     .. versionadded:: 1.1
 
-* :menuselection:`Settings... --> Appearance --> History --> Syntax highlighting`
-    Enable or disable syntax highlighting.
-* :menuselection:`Settings... --> Appearance --> History --> Hover highlighting`
-    Enable or disable hover highlighting.
-* :menuselection:`Settings... --> Appearance --> History --> Align results to bottom`
-    Show calculations just above the expression editor, so the latest result
-    stays close to where you type. New calculations are still added below
-    older ones, and the history moves up as it grows. When the result display
-    is full, it scrolls as usual. The option is off by default.
-
-    .. versionadded:: 1.3
-* :menuselection:`Settings... --> Appearance --> History --> Show results on one line`
-    In history, show the expression and all result formats on the same line,
-    for example ``120 / 8 = 15``. Live previews also show all result formats
-    on one line. Long lines still wrap. In history, a comment moves to the end
-    of the row unless :menuselection:`Comments Above Calculations` is on.
-    A blank line still separates the calculations. Double-click a part of the
-    row to use it, as you would double-click a line.
-    :menuselection:`Copy --> Calculation` in the context menu and the
-    HTML and plain text exports use the rows. Saved sessions and the MathML,
-    LaTeX and PDF exports do not change. The option is off by default.
-
-    .. versionadded:: 1.3
-* :menuselection:`Settings... --> Appearance --> History --> Comments above calculations`
-    Show the comment of an expression on its own line above the calculation,
-    so it reads like a heading. For example, ``120/8 ? rent per week`` shows
-    ``? rent per week`` on the first line and ``120 / 8`` below it. This
-    works with and without :menuselection:`Show results on one line`.
-    A calculation that is only a comment does not change. Double-click the
-    comment line to use the whole expression with its comment, as you would
-    double-click the expression. :menuselection:`Copy --> Calculation` and
-    the HTML and plain text exports include the comment line. Saved sessions
-    and the MathML, LaTeX and PDF exports do not change. The option is off by
-    default.
-
-    .. versionadded:: 1.3
 * :menuselection:`Settings... --> General --> Language`
     Select the user interface language.
 

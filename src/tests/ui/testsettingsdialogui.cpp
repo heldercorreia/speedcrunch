@@ -226,6 +226,7 @@ private slots:
     void labels_use_sentence_case();
     void current_window_hints_are_readable_and_announced();
     void behavior_options_explain_themselves();
+    void history_settings_apply_from_results_behavior();
     void number_options_start_with_number_format();
     void changes_wait_for_apply_and_cancel_drops_them();
     void ok_applies_shared_settings_to_all_windows();
@@ -345,7 +346,7 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
         {QStringLiteral("Format"), QStringLiteral("Units"), QStringLiteral("Complex Numbers"), QStringLiteral("Behavior")},
         {QStringLiteral("Input"), QStringLiteral("Autocomplete")},
         {QStringLiteral("Keypad")},
-        {QStringLiteral("Theme"), QStringLiteral("Style"), QStringLiteral("History")},
+        {QStringLiteral("Theme"), QStringLiteral("Style")},
         {QStringLiteral("Layout")},
         {QStringLiteral("Shortcuts")}
     };
@@ -442,6 +443,42 @@ void TestSettingsDialogUi::behavior_options_explain_themselves()
         QVERIFY2(!toolTips.contains(check->toolTip()), qPrintable(text));
         toolTips.append(check->toolTip());
     }
+}
+
+void TestSettingsDialogUi::history_settings_apply_from_results_behavior()
+{
+    MainWindowStateGuard guard;
+    MainWindow window(false);
+    SettingsDialog* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    auto* search = dialog->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));
+    QVERIFY(search);
+    search->setText(QStringLiteral("hover highlighting"));
+    QCOMPARE(currentSection(dialog), QStringLiteral("Results"));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Behavior")));
+
+    Settings* settings = Settings::instance();
+    const QList<QPair<QString, bool Settings::*>> options = {
+        {QStringLiteral("Syntax highlighting"), &Settings::syntaxHighlighting},
+        {QStringLiteral("Hover highlighting"), &Settings::hoverHighlightResults},
+        {QStringLiteral("Align results to bottom"), &Settings::alignResultsToBottom},
+        {QStringLiteral("Show results on one line"), &Settings::inlineResults},
+        {QStringLiteral("Comments above calculations"), &Settings::commentsAbove},
+    };
+    QList<bool> previousValues;
+    for (const auto& [label, setting] : options) {
+        QCheckBox* check = checkBoxWithText(dialog, label);
+        QVERIFY2(check && check->isVisible(), qPrintable(label));
+        previousValues.append(settings->*setting);
+        QCOMPARE(check->isChecked(), previousValues.constLast());
+        check->click();
+        QCOMPARE(settings->*setting, previousValues.constLast());
+    }
+
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    for (int i = 0; i < options.size(); ++i)
+        QCOMPARE(settings->*options.at(i).second, !previousValues.at(i));
 }
 
 void TestSettingsDialogUi::number_options_start_with_number_format()
