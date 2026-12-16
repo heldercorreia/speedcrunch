@@ -124,11 +124,13 @@ The units of <code class="docutils literal notranslate"><span class="pre">a</spa
 <span class="nf">rule3</span><span class="p">(</span><span class="mi">1</span><span class="nx">[kg]</span><span class="pm">;</span> <span class="mi">20</span><span class="pm">;</span> <span class="mi">250</span><span class="nx">[g]</span><span class="p">)</span>        <span class="o">=</span> <span class="mi">5</span></pre></div>
 </div>
 </td></tr></tbody></table><p>In Rational notation, <code class="docutils literal notranslate"><span class="pre">rule3(3;</span> <span class="pre">7;</span> <span class="pre">5)</span></code> shows <code class="docutils literal notranslate"><span class="pre">35/3</span></code>.</p>
-<p>If <code class="docutils literal notranslate"><span class="pre">b</span></code> is in Celsius or Fahrenheit, SpeedCrunch scales the reading
-in that unit. For example, <code class="docutils literal notranslate"><span class="pre">rule3(2;</span> <span class="pre">10[°C];</span> <span class="pre">6)</span></code> gives <code class="docutils literal notranslate"><span class="pre">30[°C]</span></code>.
-Convert <code class="docutils literal notranslate"><span class="pre">b</span></code> to kelvins first to scale an absolute temperature. Enter
-a temperature difference directly in kelvins. If <code class="docutils literal notranslate"><span class="pre">a</span></code> and <code class="docutils literal notranslate"><span class="pre">c</span></code> are
-temperatures, SpeedCrunch uses their values in kelvins for the ratio.</p>
+<p>If <code class="docutils literal notranslate"><span class="pre">b</span></code> is in Celsius or Fahrenheit, SpeedCrunch shows an error unless
+<code class="docutils literal notranslate"><span class="pre">c</span></code> and <code class="docutils literal notranslate"><span class="pre">a</span></code> are equal: these scales do not start at absolute zero,
+so <code class="docutils literal notranslate"><span class="pre">rule3(2;</span> <span class="pre">10[°C];</span> <span class="pre">6)</span></code> could mean <code class="docutils literal notranslate"><span class="pre">30[°C]</span></code> or three times
+<code class="docutils literal notranslate"><span class="pre">283.15[K]</span></code>. Convert <code class="docutils literal notranslate"><span class="pre">b</span></code> to kelvins first to scale an absolute
+temperature. Enter a temperature difference directly in kelvins. If
+<code class="docutils literal notranslate"><span class="pre">a</span></code> and <code class="docutils literal notranslate"><span class="pre">c</span></code> are temperatures, SpeedCrunch uses their values in
+kelvins for the ratio.</p>
 <p>For inverse proportionality, swap the first and third arguments. If 4
 workers take 6 hours at the same rate, 8 workers take 3 hours.</p>
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">rule3</span><span class="p">(</span><span class="mi">8</span><span class="pm">;</span> <span class="mi">6</span><span class="nx">[h]</span><span class="pm">;</span> <span class="mi">4</span><span class="p">)</span> <span class="o">=</span> <span class="mi">3</span><span class="nx">[h]</span></pre></div>

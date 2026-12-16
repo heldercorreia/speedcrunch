@@ -102,11 +102,19 @@ Double-click inserts <code class="docutils literal notranslate"><span class="pre
 </dd>
 </dl>
 </li>
-<li><dl class="simple">
-<dt>Bit Field</dt><dd><p>The bit field dock is designed to make working with binary numbers easier. It shows a field of 64 squares,
-each representing a bit in the current result. Any bit can be toggled by clicking its square; the resulting
-number is automatically inserted into the editor. Additional buttons allow you to shift, invert and reset all the bits at once.
-While the mouse cursor is hovering over the bit field, scrolling the mouse wheel will also shift the bits.</p>
+<li><dl>
+<dt>Bit Field</dt><dd><p>The bit field shows the bits of the current result. Right-click and choose
+<span class="guilabel">Bit Width</span> to show 64, 32, 16, or 8 bits. The default is 64 bits,
+and SpeedCrunch saves your choice. If a number needs more bits, the panel
+shows the lowest bits and a message. Changing the width leaves the current
+expression as it is. For a negative number, the panel shows the bits of its
+absolute value.</p>
+<p>Click a square to toggle its bit. The buttons shift, invert, or reset the
+bits within the selected width. These edits insert a new value into the
+editor using that width. For example, in 8-bit mode, inverting zero gives
+<code class="docutils literal notranslate"><span class="pre">0xFF</span></code>.</p>
+<p>Scroll the mouse wheel over the bit field to shift the bits. The bits and
+buttons scale to fit the panel as you resize it.</p>
 </dd>
 </dl>
 </li>
@@ -589,7 +597,7 @@ uses commands from the <code class="docutils literal notranslate"><span class="p
 </dl>
 </li>
 <li><dl>
-<dt>Hover highlighting of calculation blocks</dt><dd><p>When <span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Hover highlighting</span> is enabled, moving the mouse over
+<dt>Hover highlighting of calculation blocks</dt><dd><p>When <span class="menuselection">Settings… ‣ Results ‣ Behavior ‣ Hover highlighting</span> is enabled, moving the mouse over
 the result display highlights the calculation block under the cursor.
 The highlighted block also shows quick-action icons for deleting, editing, and copying.</p>
 <div class="versionadded">
@@ -838,10 +846,15 @@ earlier results that contain spaces show them at their normal width.</p>
 locales and contexts (for example Switzerland, Liechtenstein, and some
 technical writing in Austria/Germany), is intentionally not offered because
 SpeedCrunch reserves it for <a class="reference internal" href="syntax.html#sexagesimal-values"><span class="std std-ref">sexagesimal notation</span></a>.</p>
-<p>For input, SpeedCrunch remains permissive across styles to support
-copy/paste from other applications. In clear mixed-separator cases, it
-accepts the number and normalizes it by ignoring non-digit grouping
-characters as needed.</p>
+<p>By default, SpeedCrunch accepts both decimal marks in calculator input so
+you can paste numbers from other apps. To accept only the decimal mark from
+your number format, turn on <span class="guilabel">Use only the selected decimal separator</span>
+in <span class="menuselection">Settings… ‣ Numbers &amp; Angles</span>. This applies to typed
+and pasted calculations. With a dot-decimal format, <code class="docutils literal notranslate"><span class="pre">6.3</span></code> is accepted,
+<code class="docutils literal notranslate"><span class="pre">6,3</span></code> reports an error, and <code class="docutils literal notranslate"><span class="pre">1,234</span></code> is still a valid grouped integer.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3: </span>The <span class="guilabel">Use only the selected decimal separator</span> option.</p>
+</div>
 <p>When a single comma or dot could be either a decimal point or a grouping
 mark, the selected decimal separator takes priority. In any dot-decimal
 format, <code class="docutils literal notranslate"><span class="pre">1,234</span></code> means <code class="docutils literal notranslate"><span class="pre">1234</span></code> and <code class="docutils literal notranslate"><span class="pre">1.234</span></code> means <code class="docutils literal notranslate"><span class="pre">1.234</span></code>. This also
@@ -849,9 +862,10 @@ applies to <code class="docutils literal notranslate"><span class="pre">1234567.
 In comma-decimal formats, the roles are reversed. A grouping mark must
 separate one to three leading digits from a group of three digits.
 For numbers with only one comma or dot, the selected decimal mark remains
-a decimal point regardless of how many digits follow it. The other mark is
-also accepted as a decimal point when the number does not match the
-thousands-grouping pattern. With <code class="docutils literal notranslate"><span class="pre">1234567.12345</span></code> selected, for example,
+a decimal point regardless of how many digits follow it. By default, the
+other mark is also accepted as a decimal point when the number does not
+match the thousands-grouping pattern. With <code class="docutils literal notranslate"><span class="pre">1234567.12345</span></code> selected,
+for example,
 <code class="docutils literal notranslate"><span class="pre">1,2</span></code>, <code class="docutils literal notranslate"><span class="pre">35,6</span></code>, <code class="docutils literal notranslate"><span class="pre">987,1</span></code>, and <code class="docutils literal notranslate"><span class="pre">2,34567</span></code> mean <code class="docutils literal notranslate"><span class="pre">1.2</span></code>, <code class="docutils literal notranslate"><span class="pre">35.6</span></code>,
 <code class="docutils literal notranslate"><span class="pre">987.1</span></code>, and <code class="docutils literal notranslate"><span class="pre">2.34567</span></code>. These inputs are accepted without changing their
 commas in the editor.
@@ -867,8 +881,8 @@ do not change the grouping rule. In contrast, <code class="docutils literal notr
 thousands group. Comma-decimal formats apply the same rules with the marks
 reversed.
 These rules also apply when pasting a number or entering scientific notation.
-Clear mixed-separator input such as <code class="docutils literal notranslate"><span class="pre">1.000,23</span></code> is accepted as <code class="docutils literal notranslate"><span class="pre">1000.23</span></code>
-when it does not also match the selected fractional-grouping format.</p>
+With flexible input, <code class="docutils literal notranslate"><span class="pre">1.000,23</span></code> is accepted as <code class="docutils literal notranslate"><span class="pre">1000.23</span></code> when it does not
+also match the selected fractional-grouping format.</p>
 <p>When input contains both commas and dots and has two possible readings,
 SpeedCrunch assumes the fractional part is not grouped unless the selected
 format explicitly groups fractional digits with those marks. For example,
@@ -1168,6 +1182,73 @@ gives the following interpretation and simplification:</p>
 </dl>
 </li>
 </ul>
+<p>The <span class="guilabel">Behavior</span> tab also controls how calculation history appears.</p>
+<ul>
+<li><dl class="simple">
+<dt><span class="guilabel">Syntax highlighting</span></dt><dd><p>Enable or disable syntax highlighting.</p>
+</dd>
+</dl>
+</li>
+<li><dl class="simple">
+<dt><span class="guilabel">Hover highlighting</span></dt><dd><p>Enable or disable hover highlighting.</p>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="guilabel">Show scroll edge shadows</span></dt><dd><p>Fade the top or bottom edge of the result display when more calculations
+are out of view. This option is on by default and applies to all result
+panes.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="guilabel">Align results to bottom</span></dt><dd><p>Show calculations just above the expression editor, so the latest result
+stays close to where you type. New calculations are still added below
+older ones, and the history moves up as it grows. When the result display
+is full, it scrolls as usual. The option is off by default.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="guilabel">Show results on one line</span></dt><dd><p>In history, show the expression and all result formats on the same line,
+for example <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span> <span class="pre">=</span> <span class="pre">15</span></code>. Live previews also show all result formats
+on one line. Long lines still wrap. In history, a comment moves to the end
+of the row unless <span class="guilabel">Comments above calculations</span> is on.
+A blank line still separates the calculations. Double-click a part of the
+row to use it, as you would double-click a line.
+<span class="menuselection">Copy ‣ Calculation</span> in the context menu and the
+HTML and plain text exports use the rows. Saved sessions and the MathML,
+LaTeX and PDF exports do not change. The option is off by default.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
+<dt><span class="guilabel">Comments above calculations</span></dt><dd><p>Show the comment of an expression on its own line above the calculation,
+so it reads like a heading. For example, <code class="docutils literal notranslate"><span class="pre">120/8</span> <span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> shows
+<code class="docutils literal notranslate"><span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> on the first line and <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span></code> below it. This
+works with and without <span class="guilabel">Show results on one line</span>.
+A calculation that is only a comment does not change. Double-click the
+comment line to use the whole expression with its comment, as you would
+double-click the expression. <span class="menuselection">Copy ‣ Calculation</span> and
+the HTML and plain text exports include the comment line. Saved sessions
+and the MathML, LaTeX and PDF exports do not change. The option is off by
+default.</p>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+</dd>
+</dl>
+</li>
+</ul>
 </section>
 <section id="editing">
 <h3>Editing</h3>
@@ -1266,15 +1347,19 @@ launches and applies to all session panes and windows.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">Built-in</span> <span class="pre">functions</span></code> includes built-in function names.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Built-in</span> <span class="pre">variables</span></code> includes built-in constant names.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">Units</span></code> includes spelled-out unit names (for example, <code class="docutils literal notranslate"><span class="pre">meter</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Built-in</span> <span class="pre">units</span></code> includes built-in unit names (for example, <code class="docutils literal notranslate"><span class="pre">meter</span></code>).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">User</span> <span class="pre">functions</span></code> includes user-defined function names.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">User</span> <span class="pre">variables</span></code> includes user-defined variable names.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">User</span> <span class="pre">units</span></code> includes <a class="reference internal" href="advanced.html#user-units"><span class="std std-ref">user-defined unit</span></a> names.</p></li>
 </ul>
 <p>Outside unit brackets, each suggestion is marked with a letter for its
 kind: <em>f</em> for functions, <em>x</em> for variables and <em>k</em> for built-in
 constants. Unit suggestions inside <code class="docutils literal notranslate"><span class="pre">[</span> <span class="pre">]</span></code> have no marker.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.0.</span></p>
+</div>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 1.3: </span>Built-in units and user units have separate settings.</p>
 </div>
 </dd>
 </dl>
@@ -1298,7 +1383,7 @@ expression fits in one visual line; otherwise, it moves the cursor.</p></li>
 <section id="user-interface-settings">
 <h3>User Interface Settings</h3>
 <p>These settings are in <span class="menuselection">Settings… ‣ Appearance</span>, on the
-<span class="guilabel">Theme</span>, <span class="guilabel">Style</span> and <span class="guilabel">History</span> tabs.</p>
+<span class="guilabel">Theme</span> and <span class="guilabel">Style</span> tabs.</p>
 <ul>
 <li><dl>
 <dt><span class="menuselection">Settings… ‣ Appearance ‣ Theme</span></dt><dd><p>Choose the theme. Themes are listed in <span class="guilabel">Light Themes</span> and
@@ -1550,60 +1635,6 @@ layout, selected from <span class="menuselection">View ‣ Keypad</span>, and zo
 selected from <span class="menuselection">Settings… ‣ Keypad ‣ Zoom</span>.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 1.1.</span></p>
-</div>
-</dd>
-</dl>
-</li>
-<li><dl class="simple">
-<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Syntax highlighting</span></dt><dd><p>Enable or disable syntax highlighting.</p>
-</dd>
-</dl>
-</li>
-<li><dl class="simple">
-<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Hover highlighting</span></dt><dd><p>Enable or disable hover highlighting.</p>
-</dd>
-</dl>
-</li>
-<li><dl>
-<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Align results to bottom</span></dt><dd><p>Show calculations just above the expression editor, so the latest result
-stays close to where you type. New calculations are still added below
-older ones, and the history moves up as it grows. When the result display
-is full, it scrolls as usual. The option is off by default.</p>
-<div class="versionadded">
-<p><span class="versionmodified added">Added in version 1.3.</span></p>
-</div>
-</dd>
-</dl>
-</li>
-<li><dl>
-<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Show results on one line</span></dt><dd><p>In history, show the expression and all result formats on the same line,
-for example <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span> <span class="pre">=</span> <span class="pre">15</span></code>. Live previews also show all result formats
-on one line. Long lines still wrap. In history, a comment moves to the end
-of the row unless <span class="menuselection">Comments Above Calculations</span> is on.
-A blank line still separates the calculations. Double-click a part of the
-row to use it, as you would double-click a line.
-<span class="menuselection">Copy ‣ Calculation</span> in the context menu and the
-HTML and plain text exports use the rows. Saved sessions and the MathML,
-LaTeX and PDF exports do not change. The option is off by default.</p>
-<div class="versionadded">
-<p><span class="versionmodified added">Added in version 1.3.</span></p>
-</div>
-</dd>
-</dl>
-</li>
-<li><dl>
-<dt><span class="menuselection">Settings… ‣ Appearance ‣ History ‣ Comments above calculations</span></dt><dd><p>Show the comment of an expression on its own line above the calculation,
-so it reads like a heading. For example, <code class="docutils literal notranslate"><span class="pre">120/8</span> <span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> shows
-<code class="docutils literal notranslate"><span class="pre">?</span> <span class="pre">rent</span> <span class="pre">per</span> <span class="pre">week</span></code> on the first line and <code class="docutils literal notranslate"><span class="pre">120</span> <span class="pre">/</span> <span class="pre">8</span></code> below it. This
-works with and without <span class="menuselection">Show results on one line</span>.
-A calculation that is only a comment does not change. Double-click the
-comment line to use the whole expression with its comment, as you would
-double-click the expression. <span class="menuselection">Copy ‣ Calculation</span> and
-the HTML and plain text exports include the comment line. Saved sessions
-and the MathML, LaTeX and PDF exports do not change. The option is off by
-default.</p>
-<div class="versionadded">
-<p><span class="versionmodified added">Added in version 1.3.</span></p>
 </div>
 </dd>
 </dl>

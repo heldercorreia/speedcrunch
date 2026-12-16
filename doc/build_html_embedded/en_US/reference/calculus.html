@@ -14,7 +14,7 @@
       <td width="60%">
         <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">Reference</a>
       </td>
-      <td width="40%" align="right"><a href="basic.html" title="Basic Math Functions">&#8249; Previous</a>&#160;&#160;&#160;<a href="geometry.html" title="Geometry">Next &#8250;</a>&#160;&#160;&#160;
+      <td width="40%" align="right"><a href="basic.html" title="Basic Math Functions">&#8249; Previous</a>&#160;&#160;&#160;<a href="factorization.html" title="Factorization">Next &#8250;</a>&#160;&#160;&#160;
         <a href="../genindex.html">Index</a>
       </td>
     </tr>
@@ -177,7 +177,7 @@ infinite interval. Over an infinite interval, the error function
 goes to 1 or -1, which gives exact results such as <code class="docutils literal notranslate"><span class="pre">√π</span></code>. An
 integrand that grows or falls no faster than <code class="docutils literal notranslate"><span class="pre">1/x</span></code> towards infinity,
 such as <code class="docutils literal notranslate"><span class="pre">exp(x^2)</span></code> or <code class="docutils literal notranslate"><span class="pre">x/(x^2+1)</span></code>, gives an error.
-Type <code class="docutils literal notranslate"><span class="pre">inf</span></code> or <code class="docutils literal notranslate"><span class="pre">-inf</span></code> for an infinite bound.
+Type <code class="docutils literal notranslate"><span class="pre">inf</span></code> or <code class="docutils literal notranslate"><span class="pre">-inf</span></code> for an infinite bound, or <code class="docutils literal notranslate"><span class="pre">oo</span></code> and <code class="docutils literal notranslate"><span class="pre">-oo</span></code>.
 With automatic input adjustments on, the result display shows these
 bounds with <code class="docutils literal notranslate"><span class="pre">∞</span></code>.
 Divergent integrals give an error even when opposite sides of a pole
@@ -228,8 +228,9 @@ constant expression gives its own value.</p>
 a dimensionless integer. If both three-argument forms fit, SpeedCrunch
 reports an ambiguity. Use all four arguments or write the point as an
 expression such as <code class="docutils literal notranslate"><span class="pre">a+0</span></code>.</p>
-<p>Type <code class="docutils literal notranslate"><span class="pre">inf</span></code> or <code class="docutils literal notranslate"><span class="pre">-inf</span></code> for an infinite point. Use the default
-direction, or use <code class="docutils literal notranslate"><span class="pre">-1</span></code> for <code class="docutils literal notranslate"><span class="pre">inf</span></code> and <code class="docutils literal notranslate"><span class="pre">1</span></code> for <code class="docutils literal notranslate"><span class="pre">-inf</span></code>.
+<p>Type <code class="docutils literal notranslate"><span class="pre">inf</span></code> or <code class="docutils literal notranslate"><span class="pre">-inf</span></code> (or <code class="docutils literal notranslate"><span class="pre">oo</span></code> and <code class="docutils literal notranslate"><span class="pre">-oo</span></code>) for an infinite point.
+Use the default direction, or use <code class="docutils literal notranslate"><span class="pre">-1</span></code> for <code class="docutils literal notranslate"><span class="pre">inf</span></code> and <code class="docutils literal notranslate"><span class="pre">1</span></code> for
+<code class="docutils literal notranslate"><span class="pre">-inf</span></code>.
 Trigonometric functions use the active angle mode. The point and
 limiting variable must have compatible units. The result keeps the
 expression’s dimensions.</p>
@@ -273,7 +274,7 @@ expression. The expression can be undefined at the point itself.</p>
       </td>
       <td width="50%" align="right" valign="top">
         <span class="sc-pager-label">Next &#8250;</span><br/>
-        <a href="geometry.html">Geometry</a>
+        <a href="factorization.html">Factorization</a>
       </td>
     </tr>
   </table>

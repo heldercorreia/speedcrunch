@@ -206,6 +206,68 @@ For instance, if you intend to express the unit ‘newtons per centimeter’, do
 <span class="mi">77 </span><span class="nx">[°F]</span> <span class="o">-&gt;</span> <span class="nx">[°C]</span>
 <span class="ge">= 25 [°C]</span></pre></div>
 </div>
+</td></tr></tbody></table><p>A value in <code class="docutils literal notranslate"><span class="pre">°C</span></code> or <code class="docutils literal notranslate"><span class="pre">°F</span></code> is an absolute temperature. The difference of two such
+values is a temperature difference, which SpeedCrunch shows in <code class="docutils literal notranslate"><span class="pre">K</span></code>, also when the
+scales are not the same. To move an absolute temperature up or down, add or subtract
+a value in <code class="docutils literal notranslate"><span class="pre">K</span></code>:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">50 </span><span class="nx">[°C]</span> <span class="o">-</span> <span class="mi">10 </span><span class="nx">[°C]</span>
+<span class="ge">= 40 [K]</span>
+
+<span class="mi">50 </span><span class="nx">[°C]</span> <span class="o">-</span> <span class="mi">50 </span><span class="nx">[°F]</span>
+<span class="ge">= 40 [K]</span>
+
+<span class="mi">20 </span><span class="nx">[°C]</span> <span class="o">+</span> <span class="mi">5 </span><span class="nx">[K]</span>
+<span class="ge">= 25 [°C]</span>
+
+<span class="mi">10 </span><span class="nx">[°C]</span> <span class="o">/</span> <span class="p">(</span><span class="mi">50 </span><span class="nx">[°C]</span> <span class="o">-</span> <span class="mi">10 </span><span class="nx">[°C]</span><span class="p">)</span>
+<span class="ge">= 7.07875</span></pre></div>
+</div>
+</td></tr></tbody></table><p>The <code class="docutils literal notranslate"><span class="pre">°C</span></code> and <code class="docutils literal notranslate"><span class="pre">°F</span></code> scales do not start at absolute zero, so the sum of two such
+values has no single meaning: <code class="docutils literal notranslate"><span class="pre">5</span> <span class="pre">[°C]</span> <span class="pre">+</span> <span class="pre">3</span> <span class="pre">[°C]</span></code> could be 8 °C or 554.3 K. For the
+same reason, a value in <code class="docutils literal notranslate"><span class="pre">°C</span></code> or <code class="docutils literal notranslate"><span class="pre">°F</span></code> cannot be multiplied or divided by a number
+or a percentage. SpeedCrunch shows an error in these cases. To scale an absolute
+temperature, convert it to <code class="docutils literal notranslate"><span class="pre">K</span></code> first. The functions <code class="docutils literal notranslate"><span class="pre">mean</span></code>, <code class="docutils literal notranslate"><span class="pre">average</span></code> and
+<code class="docutils literal notranslate"><span class="pre">median</span></code> still work with these values, and give an absolute temperature:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">mean</span><span class="p">(</span><span class="mi">5 </span><span class="nx">[°C]</span><span class="pm">;</span> <span class="mi">3 </span><span class="nx">[°C]</span><span class="p">)</span>
+<span class="ge">= 4 [°C]</span>
+
+<span class="nf">mean</span><span class="p">(</span><span class="mi">5 </span><span class="nx">[°C]</span><span class="pm">;</span> <span class="mf">37.4 </span><span class="nx">[°F]</span><span class="p">)</span>
+<span class="ge">= 4 [°C]</span>
+
+<span class="mi">2 </span><span class="o">*</span> <span class="p">(</span><span class="mi">5 </span><span class="nx">[°C]</span> <span class="o">-&gt;</span> <span class="nx">[K]</span><span class="p">)</span>
+<span class="ge">= 556.3 [K]</span></pre></div>
+</div>
+</td></tr></tbody></table><p>A minus sign in front of a value in <code class="docutils literal notranslate"><span class="pre">°C</span></code> or <code class="docutils literal notranslate"><span class="pre">°F</span></code> is part of how the value is
+written, so <code class="docutils literal notranslate"><span class="pre">-(5</span> <span class="pre">[°C])</span></code> is -5 °C. Multiplying by -1 is still scaling, so
+<code class="docutils literal notranslate"><span class="pre">-1</span> <span class="pre">*</span> <span class="pre">5</span> <span class="pre">[°C]</span></code> is an error.</p>
+<p>A value in <code class="docutils literal notranslate"><span class="pre">K</span></code> does not remember where it came from. Added to or subtracted from a
+value in <code class="docutils literal notranslate"><span class="pre">°C</span></code> or <code class="docutils literal notranslate"><span class="pre">°F</span></code>, it counts as a temperature difference, also when it came
+from converting an absolute temperature. In <code class="docutils literal notranslate"><span class="pre">mean</span></code>, <code class="docutils literal notranslate"><span class="pre">average</span></code>, <code class="docutils literal notranslate"><span class="pre">median</span></code> and
+<code class="docutils literal notranslate"><span class="pre">geomean</span></code>, it counts as an absolute temperature. These functions show their result
+on the scale of the first argument in <code class="docutils literal notranslate"><span class="pre">°C</span></code> or <code class="docutils literal notranslate"><span class="pre">°F</span></code>. Functions that pick one of
+the values, such as <code class="docutils literal notranslate"><span class="pre">min</span></code>, <code class="docutils literal notranslate"><span class="pre">max</span></code> and <code class="docutils literal notranslate"><span class="pre">median</span></code> with an odd count, keep the unit
+of that value:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">3 </span><span class="nx">[°C]</span> <span class="o">+</span> <span class="p">(</span><span class="mi">3 </span><span class="nx">[°C]</span> <span class="o">-&gt;</span> <span class="nx">[K]</span><span class="p">)</span>
+<span class="ge">= 279.15 [°C]</span>
+
+<span class="nf">median</span><span class="p">(</span><span class="mi">5 </span><span class="nx">[°C]</span><span class="pm">;</span> <span class="mf">37.4 </span><span class="nx">[°F]</span><span class="p">)</span>
+<span class="ge">= 4 [°C]</span>
+
+<span class="nf">average</span><span class="p">(</span><span class="mi">5 </span><span class="nx">[°C]</span><span class="pm">;</span> <span class="mi">10 </span><span class="nx">[K]</span><span class="p">)</span>
+<span class="ge">= -129.075 [°C]</span></pre></div>
+</div>
+</td></tr></tbody></table><p>In a product or a quotient with a unit, a value in <code class="docutils literal notranslate"><span class="pre">°C</span></code> or <code class="docutils literal notranslate"><span class="pre">°F</span></code> counts as its
+absolute temperature in <code class="docutils literal notranslate"><span class="pre">K</span></code>. Functions that round, such as <code class="docutils literal notranslate"><span class="pre">round</span></code>, <code class="docutils literal notranslate"><span class="pre">floor</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ceil</span></code>, <code class="docutils literal notranslate"><span class="pre">trunc</span></code> and <code class="docutils literal notranslate"><span class="pre">roundeven</span></code>, work on the shown scale:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="mi">5 </span><span class="nx">[°C]</span> <span class="o">*</span> <span class="mi">3 </span><span class="nx">[°C]</span>
+<span class="ge">= 76811.1225 [K²]</span>
+
+<span class="mi">5 </span><span class="nx">[°C]</span> <span class="o">*</span> <span class="mi">2 </span><span class="nx">[J/K]</span>
+<span class="ge">= 556.3 [J]</span>
+
+<span class="nf">round</span><span class="p">(</span><span class="mf">5.4 </span><span class="nx">[°C]</span><span class="p">)</span>
+<span class="ge">= 5 [°C]</span></pre></div>
+</div>
 </td></tr></tbody></table><p>Defining a custom unit uses bracketed unit assignment:</p>
 <table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nx">[earth_radius]</span> <span class="o">=</span> <span class="mi">6730</span><span class="nx">[km]</span>
 

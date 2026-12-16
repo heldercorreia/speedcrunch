@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+
+<html lang="en-US" data-content_root="../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta content="Factorize integers into prime powers and polynomials into irreducible factors in SpeedCrunch." name="description" />
+<title>Factorization</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8e8a900e" />
+    <link rel="stylesheet" type="text/css" href="../_static/manual.css?v=c5b35394" /> 
+  </head><body>
+  <table class="sc-topbar" width="100%" cellspacing="0">
+    <tr>
+      <td width="60%">
+        <a href="../contents.html">SpeedCrunch Manual</a> &#8250; <a href="index.html">Reference</a>
+      </td>
+      <td width="40%" align="right"><a href="calculus.html" title="Calculus">&#8249; Previous</a>&#160;&#160;&#160;<a href="geometry.html" title="Geometry">Next &#8250;</a>&#160;&#160;&#160;
+        <a href="../genindex.html">Index</a>
+      </td>
+    </tr>
+  </table>
+
+    <div class="document">
+      <div class="documentwrapper">
+          <div class="body" role="main">
+            
+  <section id="factorization">
+<h1>Factorization</h1>
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.factorize">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">factorize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">n</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dt class="sig sig-object sc">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">factorize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">polynomial</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dt class="sig sig-object sc">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">factorize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">polynomial</span></em>; <em class="sig-param"><span class="pre">domain</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dt class="sig sig-object sc">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">factorize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">polynomial</span></em>; <em class="sig-param"><span class="pre">variable</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dt class="sig sig-object sc">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">factorize</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">polynomial</span></em>; <em class="sig-param"><span class="pre">variable</span></em>; <em class="sig-param"><span class="pre">domain</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Splits a nonzero integer into powers of primes, or a polynomial into
+irreducible factors. You can also use <code class="docutils literal notranslate"><span class="pre">factor()</span></code> with the same
+arguments.</p>
+<p>The result shows the factors in SpeedCrunch syntax, so you can copy it
+back into the editor.</p>
+</dd></dl>
+
+<section id="integers">
+<h2>Integers</h2>
+<p>An argument without variables is an integer to split into primes:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">factor</span><span class="p">(</span><span class="mi">12</span><span class="p">)</span>       <span class="o">=</span> <span class="mi">2</span><span class="n">²</span> × <span class="mi">3</span>
+<span class="nf">factor</span><span class="p">(</span><span class="mi">360</span><span class="p">)</span>      <span class="o">=</span> <span class="mi">2</span><span class="n">³</span> × <span class="mi">3</span><span class="n">²</span> × <span class="mi">5</span>
+<span class="nf">factor</span><span class="p">(</span><span class="mi">1024</span><span class="p">)</span>     <span class="o">=</span> <span class="mi">2</span><span class="n">¹⁰</span>
+<span class="nf">factor</span><span class="p">(</span><span class="mi">97</span><span class="p">)</span>       <span class="o">=</span> <span class="mi">97</span>
+<span class="nf">factor</span><span class="p">(</span><span class="o">-</span><span class="mi">360</span><span class="p">)</span>     <span class="o">=</span> −<span class="mi">1 </span>× <span class="mi">2</span><span class="n">³</span> × <span class="mi">3</span><span class="n">²</span> × <span class="mi">5</span>
+<span class="nf">factor</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>        <span class="o">=</span> <span class="mi">1</span>
+<span class="nf">factor</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>       <span class="o">=</span> −<span class="mi">1</span>
+<span class="nf">factor</span><span class="p">(</span><span class="mi">2</span><span class="o">^</span><span class="mi">128</span><span class="o">+</span><span class="mi">1</span><span class="p">)</span>  <span class="o">=</span> <span class="mi">59649589127497217 </span>× <span class="mi">5704689200685129054721</span></pre></div>
+</div>
+</td></tr></tbody></table><p>The primes come in increasing order, and a prime that divides more than
+once gets an exponent. A negative integer starts with <code class="docutils literal notranslate"><span class="pre">−1</span></code>.</p>
+<p>The argument can be any expression with an exact integer value, such as
+<code class="docutils literal notranslate"><span class="pre">2^128+1</span></code>, <code class="docutils literal notranslate"><span class="pre">20!</span></code>, <code class="docutils literal notranslate"><span class="pre">1.2e3</span></code> or <code class="docutils literal notranslate"><span class="pre">0x1F4</span></code>. SpeedCrunch calculates with
+every digit, so integers with up to 4096 bits (about 1233 digits) work,
+also beyond the precision of normal results.</p>
+<p>The result is a normal number that shows its factors. Any calculation with
+it uses its value, as in <code class="docutils literal notranslate"><span class="pre">factor(360)</span> <span class="pre">+</span> <span class="pre">1</span> <span class="pre">=</span> <span class="pre">361</span></code>, and <code class="docutils literal notranslate"><span class="pre">factor(ans)</span></code>
+gives the same factors again.</p>
+<p>Errors:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(0)</span></code>: zero has no prime factorization.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(3.5)</span></code>, <code class="docutils literal notranslate"><span class="pre">factor(π)</span></code>: the value must be an integer.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(2+3i)</span></code>: complex numbers, so also Gaussian integers, are not
+factorized.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(sqrt(2))</span></code>, <code class="docutils literal notranslate"><span class="pre">factor(sin(1))</span></code>: the value must be an exact
+integer.</p></li>
+</ul>
+<p><strong>Primes and proofs.</strong> Every prime in the result is proven prime, unless a
+comment line says otherwise. Below 3.3·10²⁴ the Miller-Rabin test with
+fixed bases is a proof. For larger primes, SpeedCrunch looks for a
+Pocklington or Brillhart-Lehmer-Selfridge proof, which needs the factors of
+the prime minus one. When no proof is found in two seconds, the comment
+calls the factor a <em>probable prime</em>. Such a number passed the Baillie-PSW
+test, which no known composite number passes, but that is not a proof.</p>
+<p><strong>Limits.</strong> SpeedCrunch finds small factors by trial division and larger
+ones with Pollard’s rho method, Pollard’s p−1 method and the elliptic curve
+method. Factors with up to about 20 digits are usually found within a few
+seconds. When the time limit of 30 seconds ends first, the result keeps the
+unsplit part and a comment line says the factorization is incomplete. A
+part that is not split is never called prime. Two large primes of similar
+size, such as in a 60-digit product of two 30-digit primes, are usually out
+of reach.</p>
+</section>
+<section id="polynomials">
+<h2>Polynomials</h2>
+<p>An argument with variables is a polynomial. SpeedCrunch splits it into
+irreducible factors over a <em>domain</em>: the numbers that the coefficients of
+the factors can use.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Domain</p></th>
+<th class="head"><p>Numbers</p></th>
+<th class="head"><p>Irreducible factors</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Q</span></code></p></td>
+<td><p>rational numbers</p></td>
+<td><p>factors with rational coefficients</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">R</span></code></p></td>
+<td><p>real numbers</p></td>
+<td><p>degree 1, and degree 2 without real roots</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">C</span></code></p></td>
+<td><p>complex numbers</p></td>
+<td><p>degree 1</p></td>
+</tr>
+</tbody>
+</table>
+<p>Without a domain, SpeedCrunch uses <code class="docutils literal notranslate"><span class="pre">R</span></code> when all coefficients are real,
+and <code class="docutils literal notranslate"><span class="pre">C</span></code> when a coefficient is not real:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">factor</span><span class="p">(</span><span class="n">t</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">2</span><span class="p">)</span>             <span class="o">=</span> <span class="p">(</span><span class="n">t</span> − √<span class="mi">2</span><span class="p">)</span> · <span class="p">(</span><span class="n">t</span> <span class="o">+</span> √<span class="mi">2</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">+</span><span class="mi">1</span><span class="p">)</span>             <span class="o">=</span> <span class="n">x²</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">6</span><span class="n">x</span><span class="o">+</span><span class="mi">7</span><span class="p">)</span>          <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="mi">3 </span>− √<span class="mi">2</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> − <span class="mi">3 </span><span class="o">+</span> √<span class="mi">2</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">3</span><span class="o">-</span><span class="mi">2</span><span class="p">)</span>             <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="nf">cbrt</span><span class="p">(</span><span class="mi">2</span><span class="p">))</span> · <span class="p">(</span><span class="n">x²</span> <span class="o">+</span> <span class="nf">cbrt</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span> · <span class="n">x</span> <span class="o">+</span> <span class="nf">cbrt</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">4</span><span class="o">+</span><span class="mi">1</span><span class="p">)</span>             <span class="o">=</span> <span class="p">(</span><span class="n">x²</span> − √<span class="mi">2 </span>· <span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> · <span class="p">(</span><span class="n">x²</span> <span class="o">+</span> √<span class="mi">2 </span>· <span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">4</span><span class="o">-</span><span class="mi">4</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">+</span><span class="mi">4</span><span class="p">)</span>        <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − √<span class="mi">2</span><span class="p">)</span><span class="n">²</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> √<span class="mi">2</span><span class="p">)</span><span class="n">²</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="no">π</span><span class="o">^</span><span class="mi">2</span><span class="p">)</span>           <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="no">π</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="no">π</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">2</span><span class="n">y</span><span class="o">^</span><span class="mi">2</span><span class="p">)</span>          <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − √<span class="mi">2 </span>· <span class="n">y</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> √<span class="mi">2 </span>· <span class="n">y</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">3</span><span class="o">+</span><span class="n">y</span><span class="o">^</span><span class="mi">3</span><span class="p">)</span>           <span class="o">=</span> <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="n">y</span><span class="p">)</span> · <span class="p">(</span><span class="n">x²</span> − <span class="n">x</span> · <span class="n">y</span> <span class="o">+</span> <span class="n">y²</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">2</span><span class="n">i</span><span class="o">*</span><span class="n">x</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>        <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="n">i</span><span class="p">)</span><span class="n">²</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="p">(</span><span class="mi">3</span><span class="o">+</span><span class="mi">4</span><span class="n">i</span><span class="p">))</span>        <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="mi">2 </span>− <span class="n">i</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">2 </span><span class="o">+</span> <span class="n">i</span><span class="p">)</span></pre></div>
+</div>
+</td></tr></tbody></table><p>The domain decides what counts as a factor. Over <code class="docutils literal notranslate"><span class="pre">Q</span></code>, the roots ±√2 of
+<code class="docutils literal notranslate"><span class="pre">x²</span> <span class="pre">−</span> <span class="pre">2</span></code> are not rational, so <code class="docutils literal notranslate"><span class="pre">x²</span> <span class="pre">−</span> <span class="pre">2</span></code> has no factors; over <code class="docutils literal notranslate"><span class="pre">R</span></code> it
+splits. In the same way, <code class="docutils literal notranslate"><span class="pre">x²</span> <span class="pre">+</span> <span class="pre">1</span></code> has no real roots, so it stays whole
+over <code class="docutils literal notranslate"><span class="pre">R</span></code> and splits only over <code class="docutils literal notranslate"><span class="pre">C</span></code>:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">2</span><span class="pm">;</span> <span class="n">Q</span><span class="p">)</span>          <span class="o">=</span> <span class="n">x²</span> − <span class="mi">2</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">2</span><span class="p">)</span>             <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − √<span class="mi">2</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> √<span class="mi">2</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">+</span><span class="mi">1</span><span class="p">)</span>             <span class="o">=</span> <span class="n">x²</span> <span class="o">+</span> <span class="mi">1</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">+</span><span class="mi">1</span><span class="pm">;</span> <span class="n">C</span><span class="p">)</span>          <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="n">i</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="n">i</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">4</span><span class="o">-</span><span class="mi">1</span><span class="pm">;</span> <span class="n">C</span><span class="p">)</span>          <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="mi">1</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> − <span class="n">i</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="n">i</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">+</span><span class="n">y</span><span class="o">^</span><span class="mi">2</span><span class="pm">;</span> <span class="n">C</span><span class="p">)</span>        <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="n">i</span> · <span class="n">y</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="n">i</span> · <span class="n">y</span><span class="p">)</span></pre></div>
+</div>
+</td></tr></tbody></table><p>The domain names <code class="docutils literal notranslate"><span class="pre">Q</span></code>, <code class="docutils literal notranslate"><span class="pre">R</span></code> and <code class="docutils literal notranslate"><span class="pre">C</span></code> are uppercase ASCII letters. They
+only count as a domain in this argument, so they can still be variables.</p>
+<p><strong>Over Q.</strong> Each factor has integer coefficients without a common factor
+and a positive first coefficient; a constant in front takes the rest. The
+coefficients must be rational:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">9</span><span class="pm">;</span> <span class="n">Q</span><span class="p">)</span>          <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="mi">3</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">3</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">3</span><span class="o">-</span><span class="mi">8</span><span class="pm">;</span> <span class="n">Q</span><span class="p">)</span>          <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="mi">2</span><span class="p">)</span> · <span class="p">(</span><span class="n">x²</span> <span class="o">+</span> <span class="mi">2 </span>· <span class="n">x</span> <span class="o">+</span> <span class="mi">4</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="mi">2</span><span class="n">a</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">4</span><span class="n">a</span><span class="o">*</span><span class="n">b</span><span class="o">+</span><span class="mi">2b</span><span class="o">^</span><span class="mi">2</span><span class="pm">;</span> <span class="n">Q</span><span class="p">)</span> <span class="o">=</span> <span class="mi">2 </span>· <span class="p">(</span><span class="n">a</span> − <span class="n">b</span><span class="p">)</span><span class="n">²</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">/</span><span class="mi">4</span><span class="o">-</span><span class="mi">1</span><span class="pm">;</span> <span class="n">Q</span><span class="p">)</span>        <span class="o">=</span> <span class="p">(</span><span class="mi">1 </span><span class="o">/</span> <span class="mi">4</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> − <span class="mi">2</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">2</span><span class="p">)</span></pre></div>
+</div>
+</td></tr></tbody></table><p><strong>Over R and C.</strong> SpeedCrunch first factors over <code class="docutils literal notranslate"><span class="pre">Q</span></code>, and then splits
+each factor with exact roots, never with decimal approximations:</p>
+<ul>
+<li><p>Square roots solve every factor of degree 2, also with nested roots
+such as <code class="docutils literal notranslate"><span class="pre">√(−2</span> <span class="pre">+</span> <span class="pre">2</span> <span class="pre">·</span> <span class="pre">√3)</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">a·xⁿ</span> <span class="pre">+</span> <span class="pre">b</span></code>, the cyclotomic polynomials (the factors of <code class="docutils literal notranslate"><span class="pre">xⁿ</span> <span class="pre">−</span> <span class="pre">1</span></code>) and
+<code class="docutils literal notranslate"><span class="pre">a·x⁴</span> <span class="pre">+</span> <span class="pre">b·x²</span> <span class="pre">+</span> <span class="pre">c</span></code> split with radicals when the needed cosines have a
+simple form.</p></li>
+<li><p>Other roots use <a class="reference internal" href="#sc.rootof" title="rootof"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">rootof()</span></code></a>. Over <code class="docutils literal notranslate"><span class="pre">R</span></code>, a pair of complex roots gives
+the real quadratic factor <code class="docutils literal notranslate"><span class="pre">x²</span> <span class="pre">−</span> <span class="pre">2</span> <span class="pre">·</span> <span class="pre">real(r)</span> <span class="pre">·</span> <span class="pre">x</span> <span class="pre">+</span> <span class="pre">abs(r)²</span></code>:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">5</span><span class="o">-</span><span class="n">x</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>  <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="nf">rootof</span><span class="p">(</span><span class="n">x⁵</span> − <span class="n">x</span> − <span class="mi">1</span><span class="pm">;</span><span class="mi">1</span><span class="p">))</span> ·
+                   <span class="p">(</span><span class="n">x²</span> − <span class="mi">2 </span>· <span class="nf">real</span><span class="p">(</span><span class="nf">rootof</span><span class="p">(</span><span class="n">x⁵</span> − <span class="n">x</span> − <span class="mi">1</span><span class="pm">;</span><span class="mi">4</span><span class="p">))</span> · <span class="n">x</span> <span class="o">+</span> <span class="nf">abs²</span><span class="p">(</span><span class="nf">rootof</span><span class="p">(</span><span class="n">x⁵</span> − <span class="n">x</span> − <span class="mi">1</span><span class="pm">;</span><span class="mi">4</span><span class="p">)))</span> ·
+                   <span class="p">(</span><span class="n">x²</span> − <span class="mi">2 </span>· <span class="nf">real</span><span class="p">(</span><span class="nf">rootof</span><span class="p">(</span><span class="n">x⁵</span> − <span class="n">x</span> − <span class="mi">1</span><span class="pm">;</span><span class="mi">2</span><span class="p">))</span> · <span class="n">x</span> <span class="o">+</span> <span class="nf">abs²</span><span class="p">(</span><span class="nf">rootof</span><span class="p">(</span><span class="n">x⁵</span> − <span class="n">x</span> − <span class="mi">1</span><span class="pm">;</span><span class="mi">2</span><span class="p">)))</span></pre></div>
+</div>
+</td></tr></tbody></table></li>
+</ul>
+<p>Polynomials in more variables split when this is possible in exact
+terms: homogeneous polynomials such as <code class="docutils literal notranslate"><span class="pre">x²</span> <span class="pre">−</span> <span class="pre">2</span> <span class="pre">·</span> <span class="pre">y²</span></code> or <code class="docutils literal notranslate"><span class="pre">x⁴</span> <span class="pre">+</span> <span class="pre">y⁴</span></code>
+split like their one-variable forms, and a polynomial of degree 2 in a
+variable splits when the discriminant is a constant times a square. Each
+remaining factor is proven irreducible over <code class="docutils literal notranslate"><span class="pre">C</span></code> (and so over <code class="docutils literal notranslate"><span class="pre">R</span></code>) when
+it has degree 1 in a variable, when its discriminant is no such square, or
+when it has a smooth rational point. Not every polynomial with several
+variables splits into factors of degree 1 and 2.</p>
+<p><strong>Coefficients.</strong> Over <code class="docutils literal notranslate"><span class="pre">R</span></code> the coefficients can use <code class="docutils literal notranslate"><span class="pre">π</span></code>, <code class="docutils literal notranslate"><span class="pre">e</span></code>, square
+roots and other roots such as <code class="docutils literal notranslate"><span class="pre">sqrt(2)</span></code>, <code class="docutils literal notranslate"><span class="pre">cbrt(4)</span></code>, <code class="docutils literal notranslate"><span class="pre">root(5;</span> <span class="pre">3)</span></code> and
+<code class="docutils literal notranslate"><span class="pre">2^(1/3)</span></code>, and <a class="reference internal" href="#sc.rootof" title="rootof"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">rootof()</span></code></a>. Over <code class="docutils literal notranslate"><span class="pre">C</span></code> they can also use <code class="docutils literal notranslate"><span class="pre">i</span></code> and
+<code class="docutils literal notranslate"><span class="pre">j</span></code>, which are the same number. Roots of the same number combine, so
+<code class="docutils literal notranslate"><span class="pre">(x</span> <span class="pre">−</span> <span class="pre">cbrt(2))</span> <span class="pre">·</span> <span class="pre">(x²</span> <span class="pre">+</span> <span class="pre">cbrt(2)</span> <span class="pre">·</span> <span class="pre">x</span> <span class="pre">+</span> <span class="pre">cbrt(4))</span></code> multiplies back to
+<code class="docutils literal notranslate"><span class="pre">x³</span> <span class="pre">−</span> <span class="pre">2</span></code>, and <code class="docutils literal notranslate"><span class="pre">i</span></code> and <code class="docutils literal notranslate"><span class="pre">j</span></code> cancel: <code class="docutils literal notranslate"><span class="pre">x²</span> <span class="pre">+</span> <span class="pre">i</span> <span class="pre">−</span> <span class="pre">j</span></code> is <code class="docutils literal notranslate"><span class="pre">x²</span></code> over
+<code class="docutils literal notranslate"><span class="pre">R</span></code>. SpeedCrunch treats <code class="docutils literal notranslate"><span class="pre">π</span></code> and <code class="docutils literal notranslate"><span class="pre">e</span></code> as independent numbers, as is
+usual, although this has not been proven.</p>
+<p>The result follows the imaginary unit setting: with <code class="docutils literal notranslate"><span class="pre">j</span></code> chosen, it
+shows <code class="docutils literal notranslate"><span class="pre">(x</span> <span class="pre">−</span> <span class="pre">j)</span> <span class="pre">·</span> <span class="pre">(x</span> <span class="pre">+</span> <span class="pre">j)</span></code>.</p>
+<p><strong>Variable.</strong> A name in the second argument chooses the variable. It comes
+first in the result, and its leading coefficient is positive:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">factor</span><span class="p">(</span><span class="n">y</span><span class="o">-</span><span class="n">x</span><span class="p">)</span>          <span class="o">=</span> −<span class="p">(</span><span class="n">x</span> − <span class="n">y</span><span class="p">)</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">y</span><span class="o">-</span><span class="n">x</span><span class="pm">;</span> <span class="n">y</span><span class="p">)</span>       <span class="o">=</span> <span class="n">y</span> − <span class="n">x</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">R</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">4</span><span class="pm">;</span> <span class="n">R</span><span class="pm">;</span> <span class="n">Q</span><span class="p">)</span>  <span class="o">=</span> <span class="p">(</span><span class="n">R</span> − <span class="mi">2</span><span class="p">)</span> · <span class="p">(</span><span class="n">R</span> <span class="o">+</span> <span class="mi">2</span><span class="p">)</span></pre></div>
+</div>
+</td></tr></tbody></table><p>With two arguments, <code class="docutils literal notranslate"><span class="pre">Q</span></code>, <code class="docutils literal notranslate"><span class="pre">R</span></code> or <code class="docutils literal notranslate"><span class="pre">C</span></code> is the domain. Use three
+arguments to factor a polynomial in a variable with one of these names.</p>
+<p><strong>Names with values.</strong> As in other calculations, a name that holds a value
+stands for that value. Only names without a value are variables. The named
+variable is the exception: it stays a variable even when it has a value:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="n">x</span> <span class="o">=</span> <span class="mi">3</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>      <span class="o">=</span> <span class="mi">2</span><span class="n">³</span>
+<span class="nf">factor</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">1</span><span class="pm">;</span> <span class="n">x</span><span class="p">)</span>   <span class="o">=</span> <span class="p">(</span><span class="n">x</span> − <span class="mi">1</span><span class="p">)</span> · <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span></pre></div>
+</div>
+</td></tr></tbody></table><p><code class="docutils literal notranslate"><span class="pre">ans</span></code> and the parameters of a user function work the same way. A name
+that holds a symbolic result, such as a factorization or a derivative,
+stands for that expression. Unlike in <a class="reference internal" href="calculus.html#sc.diff" title="diff"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">diff()</span></code></a>, names keep their values
+here, because a factorization does not need a variable to work on.</p>
+<p><strong>Results.</strong> A result is symbolic, like a derivative: numeric operations
+need a numeric value, so <code class="docutils literal notranslate"><span class="pre">factor(x^2-1)</span> <span class="pre">+</span> <span class="pre">1</span></code> gives an error. The copied
+result is valid input, and factoring a result again gives the same factors:
+<code class="docutils literal notranslate"><span class="pre">factor(ans)</span></code>, a variable that holds the result and <code class="docutils literal notranslate"><span class="pre">factor(factor(p;</span>
+<span class="pre">C))</span></code> keep the domain of the first result. Typed text has no domain, so
+<code class="docutils literal notranslate"><span class="pre">factor((x</span> <span class="pre">−</span> <span class="pre">i)</span> <span class="pre">·</span> <span class="pre">(x</span> <span class="pre">+</span> <span class="pre">i))</span></code> is <code class="docutils literal notranslate"><span class="pre">x²</span> <span class="pre">+</span> <span class="pre">1</span></code> over <code class="docutils literal notranslate"><span class="pre">R</span></code>.</p>
+<p>The result shows roots as <code class="docutils literal notranslate"><span class="pre">√2</span></code> and <code class="docutils literal notranslate"><span class="pre">√(1</span> <span class="pre">+</span> <span class="pre">√2)</span></code>. Type them with
+parentheses, as <code class="docutils literal notranslate"><span class="pre">√(2)</span></code> or <code class="docutils literal notranslate"><span class="pre">sqrt(2)</span></code>: without them, <code class="docutils literal notranslate"><span class="pre">√2</span></code> is a name.</p>
+<p><strong>Methods and limits.</strong> SpeedCrunch removes common factors and repeated
+factors first. It factors one-variable polynomials modulo a prime, lifts
+the factors with Hensel’s method and combines them (Zassenhaus’ method). It
+factors polynomials in more variables by setting all but one variable to
+small integers, lifting the factors as power series, and checking every
+combination by exact division. Over <code class="docutils literal notranslate"><span class="pre">C</span></code> with coefficients that use <code class="docutils literal notranslate"><span class="pre">i</span></code>,
+it factors over <code class="docutils literal notranslate"><span class="pre">Q(i)</span></code> with Trager’s method. Roots of <a class="reference internal" href="#sc.rootof" title="rootof"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">rootof()</span></code></a> are
+isolated exactly: real roots with Sturm sequences, the others numerically
+and then proven with inclusion disks. All arithmetic is exact.</p>
+<p>Each factor is proven irreducible unless a comment line says otherwise.
+This happens when the time limit of 30 seconds ends first, and for factors
+that SpeedCrunch cannot split in exact terms, such as <code class="docutils literal notranslate"><span class="pre">x³</span> <span class="pre">−</span> <span class="pre">π</span></code> or factors
+of degree 3 or more whose coefficients have roots. Degrees up to 2000 in
+each variable and up to 20000 terms are accepted; large inputs with many
+factors modulo every prime can take long.</p>
+<p>Errors:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(x^2+i;</span> <span class="pre">R)</span></code>: over <code class="docutils literal notranslate"><span class="pre">R</span></code> the coefficients must be real.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(x^2-sqrt(2);</span> <span class="pre">Q)</span></code>: over <code class="docutils literal notranslate"><span class="pre">Q</span></code> the coefficients must be rational.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(sin(x))</span></code>, <code class="docutils literal notranslate"><span class="pre">factor(x^(1/2))</span></code>, <code class="docutils literal notranslate"><span class="pre">factor(1/x)</span></code>: the argument
+must be a polynomial.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">factor(x-x)</span></code>: zero cannot be factorized.</p></li>
+</ul>
+<p>A factorization that takes more than a moment shows a dialog with a
+<strong>Cancel</strong> button. Live results show “too slow” instead of a partial
+factorization.</p>
+</section>
+<section id="roots-of-polynomials">
+<h2>Roots of polynomials</h2>
+<dl class="sc function">
+<dt class="sig sig-object sc" id="sc.rootof">
+<table class="sc-box sc-signature " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-signature-td"><span class="sig-name descname"><span class="pre">rootof</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="pre">polynomial</span></em>; <em class="sig-param"><span class="pre">index</span></em><span class="sig-paren">)</span></td></tr></tbody></table></dt>
+<dd><div class="versionadded">
+<p><span class="versionmodified added">Added in version 1.3.</span></p>
+</div>
+<p>Returns the distinct root at the given 1-based index of a polynomial in
+one variable with rational coefficients. Real roots are ordered
+increasingly, followed by non-real complex roots ordered by real part,
+then by imaginary part. A conjugate pair shares its real part, so the
+root with the negative imaginary part comes first:</p>
+<table class="sc-box sc-example " width="100%" cellspacing="0"><tbody><tr><td class="sc-box-td sc-example-td"><div class="highlight-speedcrunch notranslate"><div class="highlight"><pre><span></span><span class="nf">rootof</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">2</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>     ≈ −<span class="mf">1.4142135623730950488</span>
+<span class="nf">rootof</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">-</span><span class="mi">2</span><span class="pm">;</span> <span class="mi">2</span><span class="p">)</span>     ≈ <span class="mf">1.4142135623730950488</span>
+<span class="nf">rootof</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">5</span><span class="o">-</span><span class="n">x</span><span class="o">-</span><span class="mi">1</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>   ≈ <span class="mf">1.16730397826141868426</span>
+<span class="nf">rootof</span><span class="p">(</span><span class="n">x</span><span class="o">^</span><span class="mi">2</span><span class="o">+</span><span class="mi">1</span><span class="pm">;</span> <span class="mi">1</span><span class="p">)</span>     ≈ −<span class="mi">1</span><span class="n">i</span></pre></div>
+</div>
+</td></tr></tbody></table><p>The root is exact: <a class="reference internal" href="#sc.factorize" title="factorize"><code class="xref sc sc-func docutils literal notranslate"><span class="pre">factorize()</span></code></a> uses it for roots without a simpler
+form, and the result reads back the same root. Its value is rounded to
+the working precision. Names in the polynomial are always variables,
+even when they hold values.</p>
+</dd></dl>
+
+</section>
+</section>
+
+
+            <div class="clearer"></div>
+          </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+  <table class="sc-pager" width="100%" cellspacing="0">
+    <tr>
+      <td width="50%" valign="top">
+        <span class="sc-pager-label">&#8249; Previous</span><br/>
+        <a href="calculus.html">Calculus</a>
+      </td>
+      <td width="50%" align="right" valign="top">
+        <span class="sc-pager-label">Next &#8250;</span><br/>
+        <a href="geometry.html">Geometry</a>
+      </td>
+    </tr>
+  </table>
+  <p class="footer">&#169; 2026, The SpeedCrunch Developers</p>
+  </body>
+</html>

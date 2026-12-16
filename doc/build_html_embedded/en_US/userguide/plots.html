@@ -42,7 +42,10 @@ and <a class="reference internal" href="#plot-polar-curves"><span class="std std
 back the default appearance.
 At 0%, a region shows only its boundary. Clear the checkbox to hide a curve, or use the cross at the end of
 the row to remove the expression. Focusing a field highlights its curve
-when several curves are visible.</p>
+when several curves are visible. Press <kbd class="kbd docutils literal notranslate">Up</kbd> or <kbd class="kbd docutils literal notranslate">Down</kbd> to move the
+focus to the same control in the row above or below. With the drag handle
+focused, press <kbd class="kbd docutils literal notranslate">Alt</kbd> (<kbd class="kbd docutils literal notranslate">Option</kbd> on macOS) with <kbd class="kbd docutils literal notranslate">Up</kbd> or
+<kbd class="kbd docutils literal notranslate">Down</kbd> to move the row.</p>
 <p>Use <code class="docutils literal notranslate"><span class="pre">x</span></code> for the horizontal coordinate. An expression without <code class="docutils literal notranslate"><span class="pre">=</span></code>, such
 as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>, draws the curve <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">sin(x)</span></code>. Writing <code class="docutils literal notranslate"><span class="pre">y</span> <span class="pre">=</span> <span class="pre">sin(x)</span></code> gives
 the same curve. Call functions with an argument, such as <code class="docutils literal notranslate"><span class="pre">sin(x)</span></code>.
@@ -333,12 +336,12 @@ by default), then use the arrow keys to pan and <kbd class="kbd docutils literal
 to zoom.</p></li>
 <li><p>Use <span class="guilabel">Axes &amp; grid…</span> to choose the <span class="guilabel">Scale</span> of each axis,
 <span class="guilabel">Linear</span> or <span class="guilabel">Logarithmic</span>, and to enter its minimum and
-maximum. Both fields accept scientific notation, such as <code class="docutils literal notranslate"><span class="pre">1e-12</span></code>.
-The smallest span depends on how closely the plot can sample at those
-coordinates. For example, an axis can show a much smaller span near zero
-than near <code class="docutils literal notranslate"><span class="pre">1e12</span></code>. See <a class="reference internal" href="#plot-log-axes"><span class="std std-ref">Logarithmic Axes</span></a> for the limits of a logarithmic
-axis. The dialog explains invalid bounds so you can correct them. With
-<span class="guilabel">1:1</span> on, changing the range of one axis adjusts the other.
+maximum. Both fields accept scientific notation, such as <code class="docutils literal notranslate"><span class="pre">1e-2</span></code>. A linear
+axis stays within −100 and 100, and shows at least 0.02 and at most 200
+units. The smallest span gives −0.01 to 0.01 when centered at zero. See
+<a class="reference internal" href="#plot-log-axes"><span class="std std-ref">Logarithmic Axes</span></a> for the limits of a logarithmic axis. The dialog
+explains invalid bounds so you can correct them. With <span class="guilabel">1:1</span> on,
+changing the range of one axis adjusts the other.
 <span class="guilabel">Restore Defaults</span> sets the fields to linear scales with bounds
 from −10 through 10, no grid, and the polar grid to its defaults. The chart
 shows each change as you make it. <span class="guilabel">Cancel</span> takes them all back.</p></li>
@@ -423,20 +426,25 @@ open endpoints, and parts where it cannot find a valid mathematical point.</p>
 </section>
 <section id="find-intersections">
 <h2>Find Intersections</h2>
-<p>Turn on <span class="guilabel">Intersections</span> to mark where enabled curves meet in
-the visible chart. You can use Cartesian functions, equations, inequality
-boundaries, parametric curves, and polar curves together. The chart can
-show points where curves cross or just touch. It also checks included
-endpoints and curves that reduce to a single point. Plots saves your
-choice and lets you use <span class="guilabel">Trace</span> at the same time.</p>
+<p>Turn on <span class="guilabel">Intersections</span> to mark where enabled curves meet each
+other and the axes in the visible chart. You can use Cartesian functions,
+equations, inequality boundaries, parametric curves, and polar curves
+together. The chart can show points where curves cross or just touch. It
+also checks included endpoints and curves that reduce to a single point.
+Plots saves your choice and lets you use <span class="guilabel">Trace</span> at the same time.</p>
+<p>One curve is enough to find where it meets the axes. For example,
+<code class="docutils literal notranslate"><span class="pre">x^2</span> <span class="pre">-</span> <span class="pre">2</span></code> gets a marker at each of its two zeros and one at <code class="docutils literal notranslate"><span class="pre">(0;</span> <span class="pre">-2)</span></code>.
+An axis counts when its zero line is in view. A logarithmic scale has no
+zero, so there is no axis to meet. A curve that runs along an axis has no
+markers for the part they share.</p>
 <p>Hover over a marker to read its coordinates. Click it to keep the readout
-open. The readout shows the row number and color of each curve. For
-parametric and polar curves, it also shows the original parameter when
-available. Polar angles use the current angle unit, and the radius keeps
-its sign. If two markers cover each other, click again to cycle through
-them. With the chart focused, use <kbd class="kbd docutils literal notranslate">Space</kbd> or <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">Space</kbd> to
-move between markers. Press <kbd class="kbd docutils literal notranslate">Escape</kbd> or click empty space to clear
-the readout.</p>
+open. The readout shows the row number and color of each curve, and the
+axes that go through the point. For parametric and polar curves, it also
+shows the original parameter when available. Polar angles use the current
+angle unit, and the radius keeps its sign. If two markers cover each other,
+click again to cycle through them. With the chart focused, use <kbd class="kbd docutils literal notranslate">Space</kbd>
+or <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">Space</kbd> to move between markers. Press <kbd class="kbd docutils literal notranslate">Escape</kbd> or click
+empty space to clear the readout.</p>
 <p>Right-click a marker or its readout, or press <kbd class="kbd docutils literal notranslate">Shift</kbd>+<kbd class="kbd docutils literal notranslate">F10</kbd> in the
 chart. Choose <span class="guilabel">Copy Coordinates</span> for <code class="docutils literal notranslate"><span class="pre">(x;</span> <span class="pre">y)</span></code>, or copy one
 coordinate, a parameter, or all values. Copied numbers may keep more
@@ -831,15 +839,15 @@ a logarithmic X axis, the horizontal axis at <code class="docutils literal notra
 vertical axis at <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">=</span> <span class="pre">0</span></code>. On log-log axes, neither shows. The labels at
 the left and bottom edges always show.</p></li>
 </ul>
-<p>A logarithmic axis shows values from 1e-100 to 1e100 and up to 12 decades at
-a time. A decade is the step from one power of ten to the next. The default
-range of 0.01 through 100 spans four decades, and 1e-6 through 1e6 is the
-widest view centered at 1. In <span class="guilabel">Axes &amp; grid…</span>, both bounds must be
-positive and the maximum must be greater than the minimum. The smallest
-span depends on the precision of the logarithmic scale at those bounds.
-The arrows of a field change a logarithmic bound by a decade. The fields
-keep the precision of the bounds, so <span class="guilabel">OK</span> without a change keeps
-the view as it is.</p>
+<p>A logarithmic axis shows values from 1e-100 to 1e100, at least 0.01 and at
+most 12 decades at a time. A decade is the step from one power of ten to the
+next. The default range of 0.01 through 100 spans four decades. 1e-6 through
+1e6 is the widest view centered at 1, and about 0.9885 through 1.0116 the
+narrowest one. In <span class="guilabel">Axes &amp; grid…</span>, both bounds must be positive,
+and the maximum must be at least 1.023293 (10^0.01) and at most 1e12 times
+the minimum. The arrows of a field change a logarithmic bound by a decade.
+The fields keep the precision of the bounds, so <span class="guilabel">OK</span> without a
+change keeps the view as it is.</p>
 <p>Zooming and panning work in decades on a logarithmic axis. Zooming keeps the
 value under the pointer in place and changes how many decades the axis shows.
 Panning multiplies both bounds by the same factor, so the axis keeps the same
