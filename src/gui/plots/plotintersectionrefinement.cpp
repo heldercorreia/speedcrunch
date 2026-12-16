@@ -431,6 +431,12 @@ std::optional<HNumber> verifyTouch(const std::function<Value(const HNumber&)>& v
                 at = next;
         }
     }
+    // Rounding to a number of digits never gives zero.
+    const HNumber origin(0);
+    if (origin >= interval.first && origin <= interval.last
+        && HMath::abs(at) <= roundingWidth && zero(valueAt(origin))) {
+        return origin;
+    }
     const double coordinate = asDouble(at);
     if (std::isfinite(coordinate)) {
         const HNumber rounded(QByteArray::number(coordinate, 'g', 15).constData());
@@ -888,6 +894,8 @@ struct Refinement::Probes {
                 [&](int index) { return onSegment(b, geometry.at(index), view, p->coordinates); });
         };
         bool apart = true;
+        bool together = false;
+        bool noValues = false;
         const qsizetype comparisons = b.implicit() ? b.expression.comparisonCount() : 1;
         for (qsizetype i = 0; i < comparisons; ++i) {
             if (b.implicit() && b.expression.constantComparison(i))
@@ -896,7 +904,7 @@ struct Refinement::Probes {
                 [&](int index) { return onAngularCut(view, geometry.at(index)); })) {
                 continue;
             }
-            const auto contact = contactAlong(stops.size(), [&](qsizetype k) {
+            const auto valueAt = [&](qsizetype k) {
                 const auto p = point(a, stops.at(k));
                 if (!p)
                     return undefined;
@@ -906,14 +914,56 @@ struct Refinement::Probes {
                 }
                 const auto other = point(b, p->numbers.x);
                 return other ? difference(p->numbers.y, other->numbers.y) : undefined;
-            });
-            if (contact == Contact::Together && !b.expression.hasBoundary()
-                && std::all_of(stops.cbegin(), stops.cend(), nearB)) {
-                return Contact::Together;
+            };
+            const auto contact = contactAlong(stops.size(), valueAt);
+            if (contact == Contact::Together && std::all_of(stops.cbegin(), stops.cend(), nearB)) {
+                if (!b.expression.hasBoundary())
+                    return Contact::Together;
+                // The other comparisons of a region can still cross here.
+                if (alongEdge(view, b, i, geometry, nearby, point(a, stops.at(stops.size() / 2)))) {
+                    together = true;
+                    continue;
+                }
+            }
+            if (contact == Contact::Unclear && b.expression.hasBoundary()) {
+                bool missing = true;
+                for (qsizetype k = 0; k < stops.size() && missing; ++k)
+                    missing = !finite(valueAt(k));
+                if (missing) {
+                    noValues = true;
+                    continue;
+                }
             }
             apart &= contact == Contact::Apart;
         }
-        return apart ? Contact::Apart : Contact::Unclear;
+        // Next to an edge that goes along the window, a comparison without
+        // values has no crossing to find, as in r < 1/θ where θ is zero. That
+        // takes values that are undefined, and not just out of reach.
+        if (!apart || (noValues && (!together || limited || deadline.hasExpired())))
+            return Contact::Unclear;
+        return together ? Contact::Together : Contact::Apart;
+    }
+
+    // Whether a zero of a comparison is on the edge of the region, and not
+    // just in an area where the comparison is zero all over.
+    bool alongEdge(const PlotTrace::View& view, const Model& region, qsizetype comparison, const Geometry& geometry,
+                   const QVector<int>& nearby, const std::optional<Evaluated>& point)
+    {
+        if (!point)
+            return false;
+        const auto values = field(region, point->numbers.x, point->numbers.y);
+        return values && membership(region, *values, comparison, point->numbers.x, deadline)
+            && leavesZeroField(view, region, comparison, geometry, nearby, *point);
+    }
+
+    bool leavesZeroField(const PlotTrace::View& view, const Model& model, qsizetype comparison,
+                         const Geometry& geometry, const QVector<int>& nearby, const Evaluated& point)
+    {
+        return std::any_of(nearby.cbegin(), nearby.cend(), [&](int index) {
+            const Segment& boundary = geometry.at(index);
+            return onSegment(model, boundary, view, point.coordinates)
+                && leavesZeroField(view, model, comparison, boundary, point);
+        });
     }
 
     bool leavesZeroField(const PlotTrace::View& view, const Model& model, qsizetype comparison,
@@ -1051,11 +1101,7 @@ struct Refinement::Probes {
         };
         const bool region = b.implicit() && b.expression.hasBoundary();
         const auto continuousField = [&](const Evaluated& p, qsizetype i) {
-            return std::any_of(nearby.cbegin(), nearby.cend(), [&](int k) {
-                const auto& boundary = geometry.at(k);
-                return onSegment(b, boundary, view, p.coordinates)
-                    && leavesZeroField(view, b, i, boundary, p);
-            });
+            return leavesZeroField(view, b, i, geometry, nearby, p);
         };
         const qsizetype comparisons = b.implicit() ? b.expression.comparisonCount() : 1;
         for (qsizetype i = 0; i < comparisons && !deadline.hasExpired(); ++i) {
@@ -1176,6 +1222,10 @@ struct Refinement::Probes {
                     // The ordinate can come from the second curve, which is
                     // off by as much as the two differ.
                     candidate.uncertainty.ry() += std::abs(asDouble(candidate.y - p->numbers.y));
+                } else if (limited && (root.t == 0 || root.t == 0.5 || root.t == 1)) {
+                    // Without the values around this position, it is unknown
+                    // whether the curves only meet there or overlap.
+                    continue;
                 }
                 result.points.append(std::move(candidate));
             }

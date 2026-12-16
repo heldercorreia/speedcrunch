@@ -293,6 +293,8 @@ private:
     bool inspectionKey(QKeyEvent* event);
     bool intersectionMenu(QContextMenuEvent* event);
     QString intersectionReadout(const PlotIntersections::Point& point, QVector<QColor>* colors = nullptr) const;
+    static QStringList intersectedAxes(const PlotIntersections::Point& point);
+    QColor axisColor() const;
     void paintIntersections(QPainter& painter, const QRectF& graph) const;
     void clearIntersectionHover();
     void refreshTraceText();

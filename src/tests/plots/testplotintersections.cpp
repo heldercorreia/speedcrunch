@@ -132,7 +132,7 @@ struct Outcome {
     Notices notices;
 };
 
-Outcome search(const PlotIntersectionCase& item, Limits limits = {}, int sliceUs = 3000)
+Outcome search(const PlotIntersectionCase& item, Limits limits = {}, int sliceUs = 3000, Axes axes = Axes::Ignore)
 {
     ScopedEvaluationContext scoped(*Settings::instance());
     EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
@@ -141,7 +141,7 @@ Outcome search(const PlotIntersectionCase& item, Limits limits = {}, int sliceUs
     Evaluator evaluator;
     evaluator.initializeBuiltInVariables();
     const auto view = viewOf(item);
-    Search search(view, sampleCurves(evaluator, item, view), evaluator, {}, item.angle, limits);
+    Search search(view, sampleCurves(evaluator, item, view), evaluator, {}, item.angle, limits, {}, axes);
     const auto slice = [&] {
         QDeadlineTimer deadline(Qt::PreciseTimer);
         deadline.setPreciseRemainingTime(0, sliceUs * 1000LL, Qt::PreciseTimer);
@@ -155,6 +155,12 @@ bool hasPoint(const Outcome& outcome, const QPointF& expected, double tolerance 
 {
     return std::any_of(outcome.points.cbegin(), outcome.points.cend(),
         [&](const Point& point) { return QLineF(point.coordinates, expected).length() <= tolerance; });
+}
+
+bool hasMember(const Point& point, int id)
+{
+    return std::any_of(point.members.cbegin(), point.members.cend(),
+        [id](const Member& member) { return member.id == id; });
 }
 
 bool sameOutcome(const Outcome& a, const Outcome& b)
@@ -203,6 +209,11 @@ private slots:
     SC_TEST_GROUP(search) void rowOrder();
     void separatePairs();
     void overlapEvidence();
+    void axes_data();
+    SC_TEST_GROUP(search) void axes();
+    SC_TEST_GROUP(search) void axesLeaveCurvesAlone();
+    SC_TEST_GROUP(search) void axesKeepBoundaryStatus();
+    SC_TEST_GROUP(search) void exhaustedOverlap();
 };
 
 void TestPlotIntersections::intersections_data()
@@ -570,7 +581,8 @@ void TestPlotIntersections::sharedArcs()
 void TestPlotIntersections::interruptedSearch_data()
 {
     QTest::addColumn<QString>("id");
-    for (const char* id : {"13", "28a", "50", "85", "98", "116", "122", "123", "124", "131", "133"})
+    for (const char* id : {"13", "28a", "50", "85", "98", "116", "122", "123", "124", "131", "133",
+                           "134", "135", "138"})
         QTest::newRow(id) << QString::fromLatin1(id);
 }
 
@@ -673,6 +685,182 @@ void TestPlotIntersections::overlapEvidence()
     overlaps.add(arc("2", "4", "8", "6"));
     QVERIFY(overlaps.covers(1, 5));
     QVERIFY(!overlaps.covers(0.5, 5));
+}
+
+void TestPlotIntersections::axes_data()
+{
+    QTest::addColumn<PlotIntersectionCase>("item");
+    const double pi = std::acos(-1.0);
+    const double root = std::sqrt(2.);
+    const double cube = std::exp(std::log(2.) / 3);
+    const QVector<QPointF> unit{{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    const QVector<QPointF> quarters{{-3 * pi, 0}, {-2 * pi, 0}, {-pi, 0}, {0, 0}, {pi, 0}, {2 * pi, 0}, {3 * pi, 0}};
+    const PlotScales logX{PlotScale::Log10, PlotScale::Linear};
+    const PlotScales logY{PlotScale::Linear, PlotScale::Log10};
+    const PlotScales logBoth{PlotScale::Log10, PlotScale::Log10};
+    const PlotRange wide{-10, 10, -10, 10};
+    const PlotIntersectionCase items[] = {
+        {"line", {"y = 2*x - 4"}, {{2, 0}, {0, -4}}, wide},
+        {"steep-line", {"y = 1000*x + 3"}, {{-0.003, 0}, {0, 3}}, wide},
+        {"parabola", {"y = x^2 - 2"}, {{-root, 0}, {root, 0}, {0, -2}}, wide},
+        {"parabola-touching", {"y = x^2"}, {{0, 0}}, wide},
+        {"double-roots", {"y = (x^2 - 2)^2"}, {{-root, 0}, {root, 0}, {0, 4}}, wide},
+        {"cubic", {"y = x^3 - 2"}, {{cube, 0}, {0, -2}}, wide},
+        {"sine", {"y = sin(x)"}, quarters, wide},
+        {"sine-squared", {"y = sin(x)^2"}, quarters, wide},
+        {"exponential", {"y = exp(x)"}, {{0, 1}}, wide},
+        {"logarithm", {"y = ln(x)"}, {{1, 0}}, wide},
+        {"domain-end", {"y = sqrt(x)"}, {{0, 0}}, wide},
+        {"absolute", {"y = abs(x) - 1"}, {{-1, 0}, {1, 0}, {0, -1}}, wide},
+        {"constant", {"y = 7"}, {{0, 7}}, wide},
+        // Close to an axis is not on it.
+        {"just-above", {"y = x^2 + 1e-30"}, {{0, 1e-30}}, wide, {1e-40, 1e-40}},
+        {"asymptotes", {"y = 1/x"}, {}, wide},
+        {"decay", {"y = exp(-x^2)"}, {{0, 1}}, wide},
+        // No value at zero, or only on one side of it.
+        {"hole", {"y = (x^2 + x)/x"}, {{-1, 0}}, wide},
+        {"jump", {"y = floor(x) + 0.5"}, {{0, 0.5}}, wide},
+        {"pole", {"y = tan(x + pi/2)"}, {{-pi / 2, 0}, {pi / 2, 0}}, {-3, 3, -5, 5}},
+        // A curve along an axis does not overlap another curve, and only
+        // the other axis crosses it.
+        {"along-x", {"y = 0"}, {{0, 0}}, wide},
+        {"along-y", {"x = 0"}, {{0, 0}}, wide},
+        {"along-both", {"x*y = 0"}, {}, wide},
+        {"partly-along", {"y = max(0; x)"}, {{0, 0}}, wide},
+        {"edge-along", {"y > 0"}, {{0, 0}}, wide},
+        {"corner-along", {"x > 0 and y > 0"}, {}, wide},
+        {"circle", {"x^2 + y^2 = 1"}, unit, {-2, 2, -2, 2}},
+        {"circle-touching-both", {"(x - 1)^2 + (y - 1)^2 = 1"}, {{1, 0}, {0, 1}}, {-1, 3, -1, 3}},
+        {"circle-touching-one", {"(x - sqrt(2))^2 + y^2 = 2"}, {{0, 0}, {2 * root, 0}}, {-1, 4, -2, 2}},
+        {"cusp", {"y^2 = x^3"}, {{0, 0}}, wide},
+        {"isolated", {"x^2 + y^2 = 0"}, {{0, 0}}, wide},
+        {"region", {"x^2 + y^2 < 1"}, unit, {-2, 2, -2, 2}},
+        {"area", {"floor(x) = 0"}, {}, wide},
+        {"parametric", {"(cos(t); sin(t))"}, unit, {-2, 2, -2, 2}},
+        {"parametric-touching", {"(t^2; t - 1); -2 <= t <= 2"}, {{1, 0}, {0, -1}}, wide},
+        {"parametric-cusp", {"(t^2; t^3); -2 <= t <= 2"}, {{0, 0}}, wide},
+        {"parametric-ends", {"(t; t^2); 0 <= t <= 2"}, {{0, 0}}, wide},
+        {"parametric-open-end", {"(t; t^2); 0 < t <= 2"}, {}, wide},
+        {"parametric-point", {"(0; 2)"}, {{0, 2}}, wide},
+        {"polar", {"r = 1"}, unit, {-2, 2, -2, 2}},
+        {"polar-degrees", {"r = 1"}, unit, {-2, 2, -2, 2}, {1e-8, 1e-8}, false, false, {}, 'd'},
+        {"polar-cusp", {"r = 1 + cos(theta)"}, {{0, 0}, {2, 0}, {0, 1}, {0, -1}}, {-1, 3, -2, 2}},
+        {"polar-loop", {"r = 1 - 2*cos(theta)"}, {{0, 0}, {-1, 0}, {-3, 0}, {0, 1}, {0, -1}}, {-4, 1, -3, 3}},
+        // There is no value at θ = 0, so the region has an edge along the axis.
+        {"polar-cut", {"r < 1/theta"}, {}, {0.72, 1.29, -0.16, 0.19}},
+        {"polar-region", {"r <= 2"}, {{-2, 0}, {2, 0}, {0, -2}, {0, 2}}, {-3, 3, -3, 3}},
+        // Every curve through a point shares its marker.
+        {"shared", {"y = x", "y = 2*x", "x^2 + y^2 = 0"}, {{0, 0}}, wide},
+        {"shared-root", {"y = x^2 - 2", "y = x^3 - 2*x"},
+            {{-root, 0}, {root, 0}, {0, 0}, {0, -2}, {1, -1}}, {-3, 3, -3, 3}},
+        {"same-curve-twice", {"y = x - 1", "y = 2*x/2 - 1"}, {{1, 0}, {0, -1}}, wide, {1e-8, 1e-8}, true},
+        // Only the axes in the view count. They can be at its edge.
+        {"away-from-both", {"y = x"}, {}, {2, 5, 2, 5}},
+        {"away-from-y", {"y = x - 3"}, {{3, 0}}, {2, 5, -2, 2}},
+        {"at-the-edges", {"y = x^2 - 2*x + 1"}, {{1, 0}, {0, 1}}, {0, 10, 0, 10}},
+        {"far-away", {"y = x - 1e12"}, {{1e12, 0}}, {1e12 - 10, 1e12 + 10, -10, 10}},
+        {"zoomed-in", {"y = sin(x)"}, {{0, 0}}, {-1e-8, 1e-8, -1e-8, 1e-8}},
+        // A logarithmic scale has no zero.
+        {"logarithmic-x", {"y = ln(x)"}, {{1, 0}}, {0.1, 100, -5, 5}, {1e-8, 1e-8}, false, false, logX},
+        {"logarithmic-y", {"y = x^2 + 3"}, {{0, 3}}, {-3, 3, 0.1, 100}, {1e-8, 1e-8}, false, false, logY},
+        {"logarithmic-y-equation", {"x^2 + y^2 = 25"}, {{0, 5}}, {-9, 9, 0.1, 100}, {1e-8, 1e-8}, false, false, logY},
+        {"logarithmic-both", {"y = 1/x"}, {}, {0.1, 10, 0.1, 10}, {1e-8, 1e-8}, false, false, logBoth},
+    };
+    for (const auto& item : items)
+        QTest::newRow(item.id) << item;
+}
+
+void TestPlotIntersections::axes()
+{
+    QFETCH(PlotIntersectionCase, item);
+    const Outcome found = search(item, {}, 3000, Axes::Include);
+    QVERIFY2(found.points.size() == item.expected.size(), qPrintable(show(found.points)));
+    for (const QPointF& point : std::as_const(item.expected)) {
+        QVERIFY2(std::any_of(found.points.cbegin(), found.points.cend(), [&](const Point& candidate) {
+            const QPointF error = candidate.coordinates - point;
+            return std::abs(error.x()) <= item.tolerance.x() && std::abs(error.y()) <= item.tolerance.y();
+        }), qPrintable(show(found.points)));
+    }
+    for (const Point& point : found.points) {
+        QVERIFY(std::any_of(point.members.cbegin(), point.members.cend(),
+            [](const Member& member) { return member.id >= 0; }));
+        if (hasMember(point, xAxisId))
+            QVERIFY(std::abs(point.coordinates.y()) <= item.tolerance.y());
+        if (hasMember(point, yAxisId))
+            QVERIFY(std::abs(point.coordinates.x()) <= item.tolerance.x());
+    }
+    QCOMPARE(found.notices.overlap, item.overlap);
+    QVERIFY(!found.notices.limited && !found.notices.precision);
+    // Without the axes, one curve has nothing to meet.
+    if (item.expressions.size() == 1)
+        QVERIFY(search(item).points.isEmpty());
+}
+
+void TestPlotIntersections::axesLeaveCurvesAlone()
+{
+    const auto betweenCurves = [](Outcome outcome) {
+        outcome.points.removeIf([](const Point& point) {
+            return std::count_if(point.members.cbegin(), point.members.cend(),
+                [](const Member& member) { return member.id >= 0; }) < 2;
+        });
+        return outcome.points;
+    };
+    // The curves use up all of the points, or all of the evaluations.
+    const PlotIntersectionCase dense{"", {"y = sin(20*x)", "y = cos(20*x)"}, {}, {-2, 2, -1.5, 1.5}};
+    for (const auto& [points, evaluations] : {std::pair(8, 12000), std::pair(512, 60), std::pair(512, 12000)}) {
+        Limits limits;
+        limits.points = points;
+        limits.evaluationsPerPair = evaluations;
+        const auto alone = search(dense, limits, 0).points;
+        const auto together = betweenCurves(search(dense, limits, 0, Axes::Include));
+        QVERIFY(!alone.isEmpty());
+        QCOMPARE(together.size(), alone.size());
+        for (qsizetype i = 0; i < alone.size(); ++i)
+            QCOMPARE(together.at(i).coordinates, alone.at(i).coordinates);
+    }
+    // There is room for the axes of every row, not just of the first pairs.
+    QStringList lines;
+    for (int i = 1; i <= 32; ++i)
+        lines.append(QStringLiteral("y = %1*x + %1").arg(i));
+    Limits limits;
+    limits.pairs = 1;
+    const Outcome many = search({"", lines, {}, {-2, 2, 0, 40}}, limits, 3000, Axes::Include);
+    for (int i = 1; i <= 32; ++i)
+        QVERIFY2(hasPoint(many, QPointF(0, i)), qPrintable(show(many.points)));
+}
+
+void TestPlotIntersections::axesKeepBoundaryStatus()
+{
+    for (const bool included : {false, true}) {
+        const QString relation = included ? QStringLiteral("<=") : QStringLiteral("<");
+        const Outcome found = search({"", {QStringLiteral("x^2 + y^2 %1 1").arg(relation)}, {}, {-2, 2, -2, 2}},
+                                     {}, 3000, Axes::Include);
+        QCOMPARE(found.points.size(), 4);
+        for (const Point& point : found.points) {
+            for (const Member& member : point.members)
+                QCOMPARE(member.included, member.id < 0 ? std::optional<bool>() : std::optional(included));
+        }
+    }
+}
+
+void TestPlotIntersections::exhaustedOverlap()
+{
+    // However early the evaluations run out, no part of an overlap looks like
+    // a point where the curves meet.
+    const PlotIntersectionCase items[] = {
+        {"", {"y = max(0; x - 1)"}, {}, {0.5, 1.5, -0.5, 0.5}},
+        {"", {"r < 1/theta"}, {}, {0.72, 1.29, -0.16, 0.19}},
+    };
+    for (const auto& item : items) {
+        for (int evaluations = 10; evaluations < 100; evaluations += 9) {
+            Limits limits;
+            limits.evaluationsPerPair = evaluations;
+            const Outcome found = search(item, limits, 0, Axes::Include);
+            QVERIFY2(found.points.isEmpty(), qPrintable(QStringLiteral("%1 with %2 evaluations: %3")
+                                                            .arg(item.expressions.first()).arg(evaluations)
+                                                            .arg(show(found.points))));
+        }
+    }
 }
 
 int main(int argc, char** argv)

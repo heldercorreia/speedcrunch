@@ -431,21 +431,27 @@ open endpoints, and parts where it cannot find a valid mathematical point.
 Find Intersections
 ------------------
 
-Turn on :guilabel:`Intersections` to mark where enabled curves meet in
-the visible chart. You can use Cartesian functions, equations, inequality
-boundaries, parametric curves, and polar curves together. The chart can
-show points where curves cross or just touch. It also checks included
-endpoints and curves that reduce to a single point. Plots saves your
-choice and lets you use :guilabel:`Trace` at the same time.
+Turn on :guilabel:`Intersections` to mark where enabled curves meet each
+other and the axes in the visible chart. You can use Cartesian functions,
+equations, inequality boundaries, parametric curves, and polar curves
+together. The chart can show points where curves cross or just touch. It
+also checks included endpoints and curves that reduce to a single point.
+Plots saves your choice and lets you use :guilabel:`Trace` at the same time.
+
+One curve is enough to find where it meets the axes. For example,
+``x^2 - 2`` gets a marker at each of its two zeros and one at ``(0; -2)``.
+An axis counts when its zero line is in view. A logarithmic scale has no
+zero, so there is no axis to meet. A curve that runs along an axis has no
+markers for the part they share.
 
 Hover over a marker to read its coordinates. Click it to keep the readout
-open. The readout shows the row number and color of each curve. For
-parametric and polar curves, it also shows the original parameter when
-available. Polar angles use the current angle unit, and the radius keeps
-its sign. If two markers cover each other, click again to cycle through
-them. With the chart focused, use :kbd:`Space` or :kbd:`Shift+Space` to
-move between markers. Press :kbd:`Escape` or click empty space to clear
-the readout.
+open. The readout shows the row number and color of each curve, and the
+axes that go through the point. For parametric and polar curves, it also
+shows the original parameter when available. Polar angles use the current
+angle unit, and the radius keeps its sign. If two markers cover each other,
+click again to cycle through them. With the chart focused, use :kbd:`Space`
+or :kbd:`Shift+Space` to move between markers. Press :kbd:`Escape` or click
+empty space to clear the readout.
 
 Right-click a marker or its readout, or press :kbd:`Shift+F10` in the
 chart. Choose :guilabel:`Copy Coordinates` for ``(x; y)``, or copy one

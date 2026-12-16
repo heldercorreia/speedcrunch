@@ -31,6 +31,12 @@ HNumber reliableCoordinate(const HNumber& value, double uncertainty)
     return value;
 }
 
+// The radius at the pole is zero, without the roundoff that is left in it.
+HNumber reliableRadius(const HNumber& radius, const HNumber& x, const HNumber& y)
+{
+    return x.isZero() && y.isZero() ? HNumber(0) : radius;
+}
+
 QString copied(const HNumber& value, double uncertainty = 0)
 {
     if (value.isZero())
@@ -246,7 +252,8 @@ QString PlotCanvas::intersectionReadout(const PlotIntersections::Point& point, Q
             const QString value = PlotTrace::formatNumber(parameter.value, parameter.uncertainty);
             if (parameter.radius) {
                 lines.append(approximate(QString(UnicodeChars::GreekSmallLetterTheta), polarParameter(value)));
-                lines.append(approximate(QStringLiteral("r"), PlotTrace::formatNumber(*parameter.radius,
+                lines.append(approximate(QStringLiteral("r"), PlotTrace::formatNumber(
+                    reliableRadius(*parameter.radius, x, y),
                     std::hypot(point.uncertainty.x(), point.uncertainty.y()))));
             } else {
                 lines.append(approximate(QStringLiteral("t"), value));
@@ -259,7 +266,25 @@ QString PlotCanvas::intersectionReadout(const PlotIntersections::Point& point, Q
         if (colors)
             colors->resize(lines.size());
     }
+    for (const QString& axis : intersectedAxes(point)) {
+        lines.append((colors ? QStringLiteral("     ") : QString()) + axis);
+        if (colors)
+            colors->append(axisColor());
+    }
     return lines.join(u'\n');
+}
+
+QStringList PlotCanvas::intersectedAxes(const PlotIntersections::Point& point)
+{
+    QStringList axes;
+    for (const auto& [id, name] : {std::pair(PlotIntersections::xAxisId, tr("X axis")),
+                                   std::pair(PlotIntersections::yAxisId, tr("Y axis"))}) {
+        if (std::any_of(point.members.cbegin(), point.members.cend(),
+                [id = id](const auto& member) { return member.id == id; })) {
+            axes.append(name);
+        }
+    }
+    return axes;
 }
 
 void PlotCanvas::paintIntersections(QPainter& painter, const QRectF& graph) const
@@ -318,16 +343,17 @@ void PlotCanvas::paintIntersections(QPainter& painter, const QRectF& graph) cons
         if (!box.isEmpty()) {
             const QFontMetricsF metrics(font());
             const QStringList lines = readout.split(u'\n');
-            double top = box.top() + padding;
+            painter.setPen(Qt::NoPen);
             for (qsizetype i = 0; i < lines.size(); ++i) {
                 const QColor color = colors.value(i);
-                if (color.isValid()) {
-                    painter.setPen(Qt::NoPen);
-                    painter.setBrush(color);
-                    painter.drawEllipse(QPointF(box.left() + padding + 3, top + metrics.height() / 2), 3, 3);
-                }
-                top += metrics.boundingRect(QRectF(0, 0, box.width() - 2 * padding, box.height()),
-                    Qt::AlignLeft | Qt::AlignTop | Qt::TextWrapAnywhere, lines.at(i)).height();
+                if (!color.isValid())
+                    continue;
+                // Lines together can be taller than the sum of their heights.
+                const double bottom = metrics.boundingRect(QRectF(0, 0, box.width() - 2 * padding, box.height()),
+                    Qt::AlignLeft | Qt::AlignTop | Qt::TextWrapAnywhere, lines.mid(0, i + 1).join(u'\n')).height();
+                painter.setBrush(color);
+                painter.drawEllipse(QPointF(box.left() + padding + 3,
+                                            box.top() + padding + bottom - metrics.height() / 2), 3, 3);
             }
         }
     }
@@ -356,8 +382,10 @@ bool PlotCanvas::intersectionMenu(QContextMenuEvent* event)
     if (!point)
         return false;
 
-    const QString x = copied(reliableCoordinate(point->x, point->uncertainty.x()), point->uncertainty.x());
-    const QString y = copied(reliableCoordinate(point->y, point->uncertainty.y()), point->uncertainty.y());
+    const HNumber xValue = reliableCoordinate(point->x, point->uncertainty.x());
+    const HNumber yValue = reliableCoordinate(point->y, point->uncertainty.y());
+    const QString x = copied(xValue, point->uncertainty.x());
+    const QString y = copied(yValue, point->uncertainty.y());
     const QString coordinates = coordinatePair(x, y);
     auto* menu = new QMenu(this);
     menu->setObjectName(QStringLiteral("plotIntersectionMenu"));
@@ -380,7 +408,8 @@ bool PlotCanvas::intersectionMenu(QContextMenuEvent* event)
             addCopyAction(menu, parameter.radius ? tr("Copy Angle for Curve %1").arg(label.row)
                                                 : tr("Copy Parameter for Curve %1").arg(label.row), value);
             if (parameter.radius) {
-                const QString r = copied(*parameter.radius, std::hypot(point->uncertainty.x(), point->uncertainty.y()));
+                const QString r = copied(reliableRadius(*parameter.radius, xValue, yValue),
+                                         std::hypot(point->uncertainty.x(), point->uncertainty.y()));
                 all.append(approximate(QStringLiteral("r"), r));
                 addCopyAction(menu, tr("Copy Radius for Curve %1").arg(label.row), r);
             }
@@ -390,6 +419,7 @@ bool PlotCanvas::intersectionMenu(QContextMenuEvent* event)
         else if (found->included)
             all.append(*found->included ? tr("Included boundary point") : tr("Excluded boundary point"));
     }
+    all.append(intersectedAxes(*point));
     menu->addSeparator();
     addCopyAction(menu, tr("Copy All Values"), all.join(u'\n'));
     const QPointF marker = view.screen(point->coordinates);

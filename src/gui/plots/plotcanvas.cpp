@@ -1202,6 +1202,11 @@ const PlotCanvas::PolarGridLayout& PlotCanvas::polarGridLayout(const QRectF& gra
     return *m_polarGridLayout;
 }
 
+QColor PlotCanvas::axisColor() const
+{
+    return legibleForegroundForBackground(palette().color(QPalette::Base), palette().color(QPalette::Mid), 3.0);
+}
+
 void PlotCanvas::drawPolarGridLines(QPainter& painter, const QRectF& graph, const PolarGridLayout& layout) const
 {
     painter.save();
@@ -1348,8 +1353,7 @@ void PlotCanvas::paintPlot(QPainter& painter, bool onScreen)
     if (polarGrid)
         drawPolarGridLabels(painter, *polarGrid);
 
-    painter.setPen(legibleForegroundForBackground(palette().color(QPalette::Base),
-                                                  palette().color(QPalette::Mid), 3.0));
+    painter.setPen(axisColor());
     painter.drawRect(graph);
     // An axis through zero shows only where the scale across it has a zero.
     if (m_scales.x == PlotScale::Linear && m_view.xMin < 0 && m_view.xMax > 0)

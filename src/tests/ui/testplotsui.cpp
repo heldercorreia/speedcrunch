@@ -636,6 +636,7 @@ private slots:
     void plots_follow_the_angle_unit_in_polar_grids();
     SC_TEST_GROUP(curves) void plots_navigate_polar_grids();
     void plots_intersections_inspect_and_copy();
+    SC_TEST_GROUP(intersections) void plots_intersections_with_axes();
     SC_TEST_GROUP(intersections) void plots_intersections_recalculate();
     SC_TEST_GROUP(intersections) void plots_intersections_navigation_and_state();
     SC_TEST_GROUP(intersections) void plots_intersections_overlap_and_dismiss();
@@ -9653,6 +9654,24 @@ struct TracePlot : PlotsWidget {
     QPushButton* toggle;
 };
 
+// Where rows meet each other, and not just an axis.
+QVector<PlotIntersections::Point> betweenCurves(QVector<PlotIntersections::Point> points)
+{
+    points.removeIf([](const auto& point) {
+        return std::count_if(point.members.cbegin(), point.members.cend(),
+            [](const auto& member) { return member.id >= 0; }) < 2;
+    });
+    return points;
+}
+
+bool anyOffAxes(const QVector<PlotIntersections::Point>& points)
+{
+    return std::any_of(points.cbegin(), points.cend(), [](const auto& point) {
+        return std::none_of(point.members.cbegin(), point.members.cend(),
+            [](const auto& member) { return member.id < 0; });
+    });
+}
+
 } // namespace
 
 void TestPlotsUi::plots_restricted_trace_intersections_and_fit()
@@ -9678,8 +9697,9 @@ void TestPlotsUi::plots_restricted_trace_intersections_and_fit()
     QVERIFY(intersections);
     intersections->setChecked(true);
     QTRY_VERIFY(!plots.m_intersectionSearch);
-    QCOMPARE(canvas->m_intersections.size(), 2);
-    for (const auto& point : std::as_const(canvas->m_intersections)) {
+    const auto found = betweenCurves(plots.canvas->m_intersections);
+    QCOMPARE(found.size(), 2);
+    for (const auto& point : found) {
         QVERIFY(std::abs(std::abs(point.coordinates.x()) - 2) < 1e-7);
         QVERIFY(std::abs(point.coordinates.y() - 4) < 1e-7);
     }
@@ -9940,7 +9960,7 @@ void TestPlotsUi::plots_polar_regions_trace_and_intersect()
 
     plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"))->setChecked(true);
     QTRY_VERIFY(!plots.m_intersectionSearch);
-    const auto& intersections = plots.canvas->m_intersections;
+    const auto intersections = betweenCurves(plots.canvas->m_intersections);
     QCOMPARE(intersections.size(), 2);
     bool foundCircle = false;
     bool foundRay = false;
@@ -10046,7 +10066,7 @@ void TestPlotsUi::plots_polar_region_intersections_keep_boundary_status()
         QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
         plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"))->setChecked(true);
         QTRY_VERIFY(!plots.m_intersectionSearch);
-        const auto& found = plots.canvas->m_intersections;
+        const auto found = betweenCurves(plots.canvas->m_intersections);
         QCOMPARE(found.size(), test.points.size());
         for (qsizetype i = 0; i < test.points.size(); ++i) {
             const auto marker = std::find_if(found.cbegin(), found.cend(), [&](const auto& item) {
@@ -11145,6 +11165,97 @@ void TestPlotsUi::plots_intersections_inspect_and_copy()
     QCOMPARE(canvas->grab().toImage(), ordinary);
 }
 
+void TestPlotsUi::plots_intersections_with_axes()
+{
+    TracePlot plots({QStringLiteral("y = x^2 - 1")});
+    auto* canvas = plots.canvas;
+    const auto settled = [&] { return !plots.samplingPending() && !plots.m_intersectionSearch; };
+    const auto at = [&](double x, double y) {
+        return std::any_of(canvas->m_intersections.cbegin(), canvas->m_intersections.cend(),
+            [&](const auto& point) { return QLineF(point.coordinates, {x, y}).length() < 1e-9; });
+    };
+    // One curve is enough.
+    plots.m_intersectionButton->click();
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && canvas->m_intersections.size() == 3, samplingWaitMs);
+    QVERIFY(at(-1, 0) && at(1, 0) && at(0, -1));
+    QVERIFY(plots.m_intersectionMessage->text().isEmpty());
+
+    // The readout names the axis after the curve.
+    plots.click(1, 0);
+    QVERIFY(canvas->m_intersectionSelection);
+    QStringList lines = canvas->intersectionReadout(*canvas->m_intersectionSelection).split(u'\n');
+    QCOMPARE(lines.mid(3), QStringList({QStringLiteral("Curve 1"), QStringLiteral("X axis")}));
+    QVector<QColor> colors;
+    canvas->intersectionReadout(*canvas->m_intersectionSelection, &colors);
+    QCOMPARE(std::count_if(colors.cbegin(), colors.cend(), [](const QColor& color) { return color.isValid(); }), 2);
+    QVERIFY(canvas->accessibleDescription().contains(QStringLiteral("X axis")));
+    QTest::keyClick(canvas, Qt::Key_F10, Qt::ShiftModifier);
+    QMenu* menu = canvas->findChild<QMenu*>(QStringLiteral("plotIntersectionMenu"));
+    QVERIFY(menu);
+    QAction* all = directMenuActionWithText(menu, QStringLiteral("Copy All Values"));
+    QVERIFY(all);
+    all->trigger();
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("(1; 0)\nCurve 1\nX axis"));
+    menu->hide();
+    plots.click(0, -1);
+    QVERIFY(canvas->m_intersectionSelection);
+    lines = canvas->intersectionReadout(*canvas->m_intersectionSelection).split(u'\n');
+    QCOMPARE(lines.mid(3), QStringList({QStringLiteral("Curve 1"), QStringLiteral("Y axis")}));
+
+    // An edit moves them, and another curve adds its own.
+    auto* row = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last();
+    row->setText(QStringLiteral("y = x - 2"));
+    QVERIFY(canvas->m_intersections.isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && canvas->m_intersections.size() == 2, samplingWaitMs);
+    QVERIFY(at(2, 0) && at(0, -2));
+    plots.addExpression(false, QStringLiteral("x^2 + y^2 = 4"));
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && canvas->m_intersections.size() == 4, samplingWaitMs);
+    QVERIFY(at(2, 0) && at(-2, 0) && at(0, 2) && at(0, -2));
+    QCOMPARE(betweenCurves(plots.canvas->m_intersections).size(), 2);
+
+    // Only the axes in the view count, and a logarithmic scale has no zero.
+    canvas->setRange({1, 5, -3, 3});
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && canvas->m_intersections.size() == 1, samplingWaitMs);
+    QVERIFY(at(2, 0));
+    QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Linear}, {0.1, 10, -3, 3}));
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && canvas->m_intersections.size() == 1, samplingWaitMs);
+    QVERIFY(canvas->setAxes({PlotScale::Log10, PlotScale::Log10}, {0.1, 10, 0.1, 10}));
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && canvas->m_intersections.isEmpty(), samplingWaitMs);
+
+    // The edge of a half-plane along an axis reports no overlap or limit.
+    QVERIFY(canvas->setAxes({}, {-4, 4, -4, 4}));
+    plots.restoreState(plotRows({QStringLiteral("y > 0")}), plots.viewState());
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && canvas->m_intersections.size() == 1, samplingWaitMs);
+    QVERIFY(at(0, 0));
+    QVERIFY(plots.m_intersectionMessage->text().isEmpty());
+
+    // At the pole, the radius is zero. Each dot is next to its own line, also
+    // at the end of a long readout.
+    plots.restoreState(plotRows({QStringLiteral("y = sin(x)"), QStringLiteral("r = 2*cos(theta)")}), plots.viewState());
+    QTRY_VERIFY_WITH_TIMEOUT(settled() && at(0, 0) && at(2, 0), samplingWaitMs);
+    plots.click(0, 0);
+    QVERIFY(canvas->m_intersectionSelection);
+    const QString readout = canvas->intersectionReadout(*canvas->m_intersectionSelection, &colors);
+    lines = readout.split(u'\n');
+    QCOMPARE(lines.count(canvas->approximate(QStringLiteral("r"), QStringLiteral("0"))), 2);
+    QCOMPARE(lines.size(), colors.size());
+    QCOMPARE(lines.mid(lines.size() - 2), QStringList({QStringLiteral("     X axis"), QStringLiteral("     Y axis")}));
+    const QImage image = canvas->grab().toImage();
+    const QRectF box = canvas->readoutRect(plotPixel(canvas, 0, 0), readout, true);
+    QVERIFY(!box.isEmpty());
+    constexpr double padding = 6;
+    const double lineHeight = (box.height() - 2 * padding) / double(lines.size());
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (!colors.at(i).isValid())
+            continue;
+        const QPointF dot(box.left() + padding + 3, box.top() + padding + (double(i) + 0.5) * lineHeight);
+        QCOMPARE(image.pixelColor((dot * image.devicePixelRatio()).toPoint()).rgb(), colors.at(i).rgb());
+    }
+
+    plots.m_intersectionButton->click();
+    QVERIFY(canvas->m_intersections.isEmpty());
+}
+
 void TestPlotsUi::plots_intersections_recalculate()
 {
     TracePlot plots({QStringLiteral("y = x"), QStringLiteral("y = a")});
@@ -11156,8 +11267,8 @@ void TestPlotsUi::plots_intersections_recalculate()
     plots.setEvaluator(&plots.calculator, AngleMode::Radian);
     intersections->click();
     const auto at = [&](double value) {
-        return canvas->m_intersections.size() == 1
-            && QLineF(canvas->m_intersections.first().coordinates, {value, value}).length() < 1e-9;
+        const auto found = betweenCurves(plots.canvas->m_intersections);
+        return found.size() == 1 && QLineF(found.first().coordinates, {value, value}).length() < 1e-9;
     };
     QTRY_VERIFY(at(1));
     plots.click(1, 1);
@@ -11171,18 +11282,18 @@ void TestPlotsUi::plots_intersections_recalculate()
     auto* row = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last();
     auto* visible = row->parentWidget()->findChild<QCheckBox*>(QStringLiteral("plotCurveVisible"));
     visible->setChecked(false);
-    QVERIFY(canvas->m_intersections.isEmpty());
-    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
-    QVERIFY(!plots.m_intersectionSearch);
+    QVERIFY(betweenCurves(plots.canvas->m_intersections).isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending() && !plots.m_intersectionSearch, samplingWaitMs);
+    QVERIFY(betweenCurves(plots.canvas->m_intersections).isEmpty());
     visible->setChecked(true);
     QTRY_VERIFY(at(2));
     row->setText(QStringLiteral("y = 0"));
-    QVERIFY(canvas->m_intersections.isEmpty());
+    QVERIFY(betweenCurves(plots.canvas->m_intersections).isEmpty());
     QTRY_VERIFY(at(0));
     plots.removeExpression(row->parentWidget());
-    QVERIFY(canvas->m_intersections.isEmpty());
-    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
-    QVERIFY(!plots.m_intersectionSearch);
+    QVERIFY(betweenCurves(plots.canvas->m_intersections).isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending() && !plots.m_intersectionSearch, samplingWaitMs);
+    QVERIFY(betweenCurves(plots.canvas->m_intersections).isEmpty());
 }
 
 void TestPlotsUi::plots_intersections_navigation_and_state()
@@ -11191,7 +11302,7 @@ void TestPlotsUi::plots_intersections_navigation_and_state()
     auto* canvas = plots.canvas;
     auto* intersections = plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"));
     intersections->click();
-    QTRY_COMPARE(canvas->m_intersections.size(), 2);
+    QTRY_COMPARE(betweenCurves(plots.canvas->m_intersections).size(), 2);
     plots.click(1, 1);
     QVERIFY(canvas->m_intersectionSelection);
     const auto original = *canvas->m_intersectionSelection;
@@ -11224,7 +11335,7 @@ void TestPlotsUi::plots_intersections_navigation_and_state()
     restored.restoreState(plots.expressions(), plots.viewState());
     auto* restoredButton = restored.findChild<QPushButton*>(QStringLiteral("plotIntersections"));
     QVERIFY(restoredButton->isChecked());
-    QTRY_COMPARE(restored.canvas->m_intersections.size(), 1);
+    QTRY_COMPARE(betweenCurves(restored.canvas->m_intersections).size(), 1);
 }
 
 void TestPlotsUi::plots_intersections_overlap_and_dismiss()
@@ -11233,13 +11344,18 @@ void TestPlotsUi::plots_intersections_overlap_and_dismiss()
     auto* canvas = plots.canvas;
     auto* intersections = plots.findChild<QPushButton*>(QStringLiteral("plotIntersections"));
     intersections->click();
-    QTRY_COMPARE(canvas->m_intersections.size(), 2);
-    plots.click(0, 0);
-    QVERIFY(canvas->m_intersectionSelection);
-    const auto first = canvas->m_intersectionSelection->coordinates;
-    plots.click(0, 0);
-    QVERIFY(canvas->m_intersectionSelection);
-    QVERIFY(first.x() * canvas->m_intersectionSelection->coordinates.x() < 0);
+    // Where the curves meet, and where each one meets an axis.
+    QTRY_COMPARE(canvas->m_intersections.size(), 4);
+    QCOMPARE(betweenCurves(plots.canvas->m_intersections).size(), 2);
+    // QPointF would compare them as equal.
+    QVector<std::pair<double, double>> selected;
+    for (int i = 0; i < 5; ++i) {
+        plots.click(0, 0);
+        QVERIFY(canvas->m_intersectionSelection);
+        const QPointF point = canvas->m_intersectionSelection->coordinates;
+        QCOMPARE(selected.indexOf(std::pair(point.x(), point.y())), i == 4 ? 0 : -1);
+        selected.append({point.x(), point.y()});
+    }
     QTest::keyClick(canvas, Qt::Key_Escape);
     QVERIFY(!canvas->inspectedIntersection());
     QTest::keyClick(canvas, Qt::Key_Space);
@@ -11248,7 +11364,7 @@ void TestPlotsUi::plots_intersections_overlap_and_dismiss()
     auto* row = plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last();
     row->setText(QStringLiteral("y = x*x"));
     QTRY_VERIFY_WITH_TIMEOUT(plots.m_intersectionNotices.overlap, samplingWaitMs);
-    QVERIFY(canvas->m_intersections.isEmpty());
+    QVERIFY(!anyOffAxes(canvas->m_intersections));
     QVERIFY(plots.m_intersectionMessage->isVisible());
     intersections->click();
     QVERIFY(!plots.m_intersectionMessage->isVisible());
@@ -11330,14 +11446,14 @@ void TestPlotsUi::plots_intersections_follow_overlap_changes()
     const auto message = [&] { return plots.m_intersectionMessage->text(); };
     const auto overlaps = [&] {
         return settled() && plots.m_intersectionNotices.overlap && plots.m_intersectionNotices.reasons == 0
-            && canvas->m_intersections.isEmpty() && message() == QStringLiteral("Some curves overlap.");
+            && !anyOffAxes(canvas->m_intersections) && message() == QStringLiteral("Some curves overlap.");
     };
     const auto quiet = [&](qsizetype markers = 0) {
         return settled() && !plots.m_intersectionNotices.overlap && plots.m_intersectionNotices.reasons == 0
-            && canvas->m_intersections.size() == markers && message().isEmpty();
+            && betweenCurves(canvas->m_intersections).size() == markers && message().isEmpty();
     };
     const auto cleared = [&] {
-        return !plots.m_intersectionNotices.overlap && message().isEmpty() && canvas->m_intersections.isEmpty();
+        return !plots.m_intersectionNotices.overlap && message().isEmpty() && !anyOffAxes(canvas->m_intersections);
     };
     setRadius("1");
     intersections->click();
@@ -11434,8 +11550,9 @@ void TestPlotsUi::plots_intersections_survive_rapid_changes()
     QCOMPARE(plots.m_intersectionNotices.overlap, fresh.m_intersectionNotices.overlap);
     QCOMPARE(plots.m_intersectionNotices.reasons, fresh.m_intersectionNotices.reasons);
     // The poles, where the first two meet, and where the line crosses each.
-    QCOMPARE(fresh.canvas->m_intersections.size(), 6);
-    QCOMPARE(canvas->m_intersections.size(), 6);
+    // The first two also cross the horizontal axis twice, and the line once.
+    QCOMPARE(fresh.canvas->m_intersections.size(), 11);
+    QCOMPARE(canvas->m_intersections.size(), 11);
     for (const auto& point : std::as_const(canvas->m_intersections)) {
         QVERIFY(std::any_of(fresh.canvas->m_intersections.cbegin(), fresh.canvas->m_intersections.cend(),
             [&](const auto& other) { return QLineF(point.coordinates, other.coordinates).length() < 1e-14; }));
@@ -11453,6 +11570,7 @@ void TestPlotsUi::plots_intersections_publish_only_changes()
         }
     };
     // Two curves too close to tell apart take a long search, without a find.
+    // They only meet the axes.
     TracePlot plots({QStringLiteral("x^2 + y^2 = 1"), QStringLiteral("x^2 + y^2 = 1 + 1e-12")},
                     AngleMode::Radian, {-2, 2, -2, 2});
     QTRY_VERIFY_WITH_TIMEOUT(!plots.samplingPending(), samplingWaitMs);
@@ -11464,21 +11582,25 @@ void TestPlotsUi::plots_intersections_publish_only_changes()
     Paints paints;
     canvas->installEventFilter(&paints);
     int slices = 0;
+    int changes = 0;
     while (plots.m_intersectionSearch && slices < 2000) {
+        const qsizetype markers = canvas->m_intersections.size();
         plots.advanceIntersections();
         plots.m_intersectionTimer.stop();
         ++slices;
+        changes += canvas->m_intersections.size() != markers;
         QCoreApplication::sendPostedEvents();
     }
     QVERIFY(!plots.m_intersectionSearch);
-    QVERIFY(slices > 3);
+    QVERIFY(slices - changes > 3);
     QTest::qWait(50);
-    QVERIFY2(paints.count <= 2, qPrintable(QStringLiteral("%1 paints in %2 slices").arg(paints.count).arg(slices)));
-    QVERIFY(canvas->m_intersections.isEmpty());
+    QVERIFY2(paints.count <= changes + 2, qPrintable(QStringLiteral("%1 paints in %2 slices, %3 with changes")
+                                                         .arg(paints.count).arg(slices).arg(changes)));
+    QVERIFY(betweenCurves(plots.canvas->m_intersections).isEmpty());
     canvas->removeEventFilter(&paints);
 
     plots.findChildren<QLineEdit*>(QStringLiteral("plotExpression")).last()->setText(QStringLiteral("y = x"));
-    QTRY_COMPARE_WITH_TIMEOUT(canvas->m_intersections.size(), 2, samplingWaitMs);
+    QTRY_COMPARE_WITH_TIMEOUT(betweenCurves(plots.canvas->m_intersections).size(), 2, samplingWaitMs);
 }
 
 int main(int argc, char** argv)

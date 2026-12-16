@@ -47,6 +47,60 @@ bool sampledAsImplicit(const Curve& curve)
     return curve.equation.implicit();
 }
 
+bool isAxis(const Curve& curve)
+{
+    return curve.id == xAxisId || curve.id == yAxisId;
+}
+
+// Positions along an axis, as close together as the samples of a function.
+QVector<double> axisPositions(PlotScale scale, double minimum, double maximum, double lengthPx)
+{
+    const double resolution = PlotAxis::sampleResolution(PlotAxis::limits(scale), minimum, maximum);
+    PlotSampler sampler;
+    sampler.start({minimum, maximum, -1, 1, lengthPx, lengthPx, resolution, 0},
+                  PlotSampler::gridStepFor(maximum - minimum, PlotSampler::minGridIntervals, resolution), false);
+    while (!sampler.atEnd())
+        sampler.step([](double) { return 0.; });
+    QVector<double> positions;
+    for (const QPointF& sample : sampler.takeSamples())
+        positions.append(sample.x());
+    return positions;
+}
+
+// The axes in the forms that let every search go along a single parameter.
+// The vertical one is x = 0 for the curves that have a parameter, and the
+// curve (0; t) for the equations that have none.
+QVector<Curve> axisCurves(const PlotTrace::View& view, const Evaluator& source)
+{
+    const PlotRange& range = view.range;
+    QVector<Curve> curves;
+    if (view.scales.y == PlotScale::Linear && range.yMin <= 0 && range.yMax >= 0) {
+        Curve axis{xAxisId, PlotEquation::parse(QStringLiteral("0"), source), {}, {}, {}, {}};
+        for (double x : axisPositions(view.scales.x, range.xMin, range.xMax, view.graph.width()))
+            axis.samples.append(QPointF(x, 0));
+        curves.append(std::move(axis));
+    }
+    if (view.scales.x == PlotScale::Linear && range.xMin <= 0 && range.xMax >= 0) {
+        Curve axis{yAxisId, PlotEquation::parse(QStringLiteral("(0; t)"), source), {}, {}, {}, {}};
+        for (double y : axisPositions(view.scales.y, range.yMin, range.yMax, view.graph.height())) {
+            const double t = PlotAxis::inverse(view.scales.y, y);
+            if (!std::isfinite(t))
+                continue;
+            axis.samples.append(QPointF(0, y));
+            axis.parameters.append(t);
+        }
+        if (!axis.parameters.isEmpty()) {
+            auto whole = std::make_shared<PlotRestriction::Result>();
+            whole->pieces.append(PlotRestriction::Piece{
+                {axis.parameters.constFirst(), axis.parameters.constLast()}, {}, {}});
+            axis.restriction = std::move(whole);
+            curves.append({yAxisId, PlotEquation::parse(QStringLiteral("x = 0"), source), axis.samples, {}, {}, {}});
+            curves.append(std::move(axis));
+        }
+    }
+    return curves;
+}
+
 } // namespace
 
 bool samePoint(const Point& a, const Point& b)
@@ -126,29 +180,39 @@ struct Search::State {
     Limits limits;
     Notices notices;
     std::vector<Row> rows;
+    // The axes follow the curves.
+    size_t curveCount = 0;
     std::deque<Pair> queue;
     QVector<Point> points;
     size_t rowIndex = 0;
     bool started = false;
+    bool startedAxes = false;
     bool changed = false;
     int evaluations = 0;
 
     State(PlotTrace::View view, QVector<Curve> curves, const Evaluator& source,
-          QStringList functions, char angleUnit, Limits limits)
+          QStringList functions, char angleUnit, Limits limits, Axes axes)
         : view(view), source(source), functions(std::move(functions)), angleUnit(angleUnit), limits(limits)
     {
         if (curves.size() > maxCurves) {
             notices.reached(Limit::Candidates);
             curves.resize(maxCurves);
         }
-        if (curves.size() >= 2 && !view.graph.isEmpty()) {
-            rows.reserve(size_t(curves.size()));
-            for (Curve& curve : curves) {
-                if (!curve.equalityRegion)
-                    rows.push_back({std::move(curve), {}, {}, {}, {}});
-            }
-            if (rows.size() < 2)
-                rows.clear();
+        if (view.graph.isEmpty())
+            return;
+        rows.reserve(size_t(curves.size()) + 3);
+        for (Curve& curve : curves) {
+            if (!curve.equalityRegion)
+                rows.push_back({std::move(curve), {}, {}, {}, {}});
+        }
+        curveCount = rows.size();
+        if (axes == Axes::Include && curveCount > 0) {
+            for (Curve& axis : axisCurves(view, source))
+                rows.push_back({std::move(axis), {}, {}, {}, {}});
+        }
+        if (rows.size() < 2) {
+            rows.clear();
+            curveCount = 0;
         }
     }
 
@@ -168,13 +232,19 @@ struct Search::State {
         return true;
     }
 
+    void enqueue(size_t a, size_t b)
+    {
+        queue.push_back({int(a), int(b), qMax(0, limits.comparisonsPerPair), qMax(0, limits.evaluationsPerPair),
+                         -1, 0, Overlaps(rows[a].curve.id, rows[b].curve.id)});
+    }
+
     void startPairs()
     {
         started = true;
         // Nearby rows are considered first when there are more than the
         // supported number of pairs. Every admitted pair gets a turn.
-        for (size_t offset = 1; offset < rows.size(); ++offset) {
-            for (size_t i = 0; i + offset < rows.size(); ++i) {
+        for (size_t offset = 1; offset < curveCount; ++offset) {
+            for (size_t i = 0; i + offset < curveCount; ++i) {
                 size_t a = i;
                 size_t b = i + offset;
                 if (!rows[a].geometry.size() || !rows[b].geometry.size())
@@ -197,8 +267,29 @@ struct Search::State {
                     // of its pieces has fewer pieces of the other nearby.
                     std::swap(a, b);
                 }
-                queue.push_back({int(a), int(b), qMax(0, limits.comparisonsPerPair), qMax(0, limits.evaluationsPerPair),
-                                 -1, 0, Overlaps(rows[a].curve.id, rows[b].curve.id)});
+                enqueue(a, b);
+            }
+        }
+    }
+
+    // The axes come last, with evaluations of their own, so that they never
+    // take any work or any of the points from the pairs of curves.
+    void startAxes()
+    {
+        startedAxes = true;
+        evaluations = 0;
+        for (size_t i = 0; i < curveCount; ++i) {
+            const PlotEquation& equation = rows[i].curve.equation;
+            for (size_t axis = curveCount; axis < rows.size(); ++axis) {
+                const Curve& line = rows[axis].curve;
+                if (!rows[i].geometry.size() || !rows[axis].geometry.size())
+                    continue;
+                if (line.id == yAxisId && line.equation.curve() != equation.implicit())
+                    continue;
+                if (equation.implicit())
+                    enqueue(axis, i);
+                else
+                    enqueue(i, axis);
             }
         }
     }
@@ -248,10 +339,43 @@ struct Search::State {
         }
     }
 
+    // A function meets the vertical axis at its value there, if it has one
+    // and the curve goes through it. Returns whether to try again.
+    bool stepIntercept(Pair& pair, QDeadlineTimer deadline)
+    {
+        Row& row = rows[size_t(pair.a)];
+        if (!compile(row, deadline))
+            return false;
+        const auto value = row.expression->evaluateFunction(HNumber(0), deadline);
+        if (!value) {
+            if (!deadline.hasExpired())
+                return false;
+            if (++pair.resumes < 10)
+                return true;
+            notices.reached(Limit::Refinement);
+            return false;
+        }
+        const Point point{value->coordinates, value->numbers.x, value->numbers.y, {},
+                          {{row.curve.id, {}, {}}, {yAxisId, {}, {}}}};
+        if (!visible(view, point))
+            return false;
+        const QPointF screen = view.screen(point.coordinates);
+        for (int i = 0; i < row.geometry.size(); ++i) {
+            const Segment& segment = row.geometry.at(i);
+            if (segment.first <= 0 && segment.last >= 0 && distance(screen, segment) <= candidateMargin) {
+                publish(point);
+                break;
+            }
+        }
+        return false;
+    }
+
     bool stepPair(Pair& pair, QDeadlineTimer deadline)
     {
         Row& a = rows[size_t(pair.a)];
         Row& b = rows[size_t(pair.b)];
+        if (b.curve.id == yAxisId && sampledAsFunction(a.curve))
+            return stepIntercept(pair, deadline);
         if (pair.segment < 0) {
             // Visit the breadth of the view before exhausting work in a
             // dense part of one curve, such as next to an asymptote.
@@ -328,8 +452,10 @@ struct Search::State {
         }
 
         pair.pending.reset();
+        const bool axis = isAxis(a.curve) || isAxis(b.curve);
         if (result) {
-            notices.overlap |= result->overlap;
+            // The message is about curves that hide each other.
+            notices.overlap |= result->overlap && !axis;
             notices.precision |= result->precision;
             if (result->limited)
                 notices.reached(remaining <= 0 ? Limit::Evaluations : Limit::Refinement);
@@ -359,7 +485,11 @@ struct Search::State {
             pair.runs.clear();
         }
         if (pair.runs.isEmpty()) {
-            for (const Point& point : std::as_const(pair.segmentPoints)) {
+            for (Point& point : pair.segmentPoints) {
+                if (b.curve.id == yAxisId) {
+                    point.x = HNumber(0);
+                    point.coordinates.setX(0);
+                }
                 if (!pair.overlaps.contains(point))
                     publish(point);
             }
@@ -371,8 +501,9 @@ struct Search::State {
 };
 
 Search::Search(PlotTrace::View view, QVector<Curve> curves, const Evaluator& source,
-               QStringList allowedFunctions, char angleUnit, Limits limits, QVector<Point> previous)
-    : m_state(std::make_unique<State>(view, std::move(curves), source, std::move(allowedFunctions), angleUnit, limits))
+               QStringList allowedFunctions, char angleUnit, Limits limits, QVector<Point> previous, Axes axes)
+    : m_state(std::make_unique<State>(view, std::move(curves), source, std::move(allowedFunctions), angleUnit,
+                                      limits, axes))
 {
     m_state->points = std::move(previous);
 }
@@ -392,6 +523,8 @@ bool Search::advance(QDeadlineTimer deadline)
         }
         if (!state.started)
             state.startPairs();
+        if (state.queue.empty() && !state.startedAxes)
+            state.startAxes();
         if (state.queue.empty())
             return true;
         auto pair = std::move(state.queue.front());

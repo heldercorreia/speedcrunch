@@ -3965,12 +3965,13 @@ void PlotsWidget::startIntersections()
         curves.append({row.style, equation, row.samples, row.dashedSamples, row.traceParameters,
                        row.unresolved, equalityRegion, row.restriction});
     }
-    if (curves.size() < 2)
+    if (curves.isEmpty())
         return;
 
     m_intersectionSearch = std::make_unique<PlotIntersections::Search>(
         traceView(), std::move(curves), *m_sourceEvaluator, allowedPlotFunctions(),
-        m_evaluationState->context.angle, PlotIntersections::Limits{}, m_intersections);
+        m_evaluationState->context.angle, PlotIntersections::Limits{}, m_intersections,
+        PlotIntersections::Axes::Include);
     m_intersectionTimer.start(0);
 }
 

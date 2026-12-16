@@ -9,6 +9,10 @@
 
 namespace PlotIntersections {
 
+// The axes are members too, with these ids. Those of the rows start at zero.
+inline constexpr int xAxisId = -1;
+inline constexpr int yAxisId = -2;
+
 struct Parameter {
     HNumber value;
     std::optional<HNumber> radius;
@@ -47,7 +51,11 @@ struct Curve {
     std::shared_ptr<const PlotRestriction::Result> restriction;
 };
 
+// The lines y = 0 and x = 0, where a linear scale shows them.
+enum class Axes { Ignore, Include };
+
 struct Limits {
+    // Pairs of rows. Each row can also meet both axes.
     int pairs = 256;
     int segmentsPerCurve = 24000;
     int spatialEntriesPerCurve = 96000;
@@ -84,7 +92,8 @@ struct Notices {
 class Search {
 public:
     Search(PlotTrace::View view, QVector<Curve> curves, const Evaluator& source,
-           QStringList allowedFunctions, char angleUnit, Limits limits = {}, QVector<Point> previous = {});
+           QStringList allowedFunctions, char angleUnit, Limits limits = {}, QVector<Point> previous = {},
+           Axes axes = Axes::Ignore);
     ~Search();
     bool advance(QDeadlineTimer deadline);
     const QVector<Point>& points() const;

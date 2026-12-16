@@ -180,6 +180,14 @@ inline QVector<PlotIntersectionCase> plotIntersectionCases()
             {-3, 3, -2, 2}, {1e-8, 1e-8}, true},
         {"132", {"(x - 1)*y = 0", "(x - 1)*(y - x) = 0"}, {{0, 0}}, {-2, 2, -2, 2}, {1e-8, 1e-8}, true},
         {"133", {"y = x", "y = -x", "x^2 + y^2 = 4", "(t; t^2); -2 <= t <= 2", "r = 1"}, mixed, {-10, 10, -10, 10}},
+        // The edge of a region along another curve, all across the view.
+        {"134", {"y > 0", "y = 0"}, {}, {-10, 10, -10, 10}, {1e-8, 1e-8}, true},
+        {"135", {"x > 0 and y > 0", "y = 0", "x = 2"}, {{2, 0}}, {-10, 10, -10, 10}, {1e-8, 1e-8}, true},
+        // Contacts at zero, where rounding to a number of digits is no help.
+        {"136", {"(t^2; t); -2 <= t <= 2", "x = 0"}, {{0, 0}}},
+        {"137", {"(t^2 + 1e-30; t); -2 <= t <= 2", "x = 0"}, {}},
+        // An edge where one of the comparisons has no values.
+        {"138", {"r < 1/theta", "y = 0", "x = 1"}, {{1, 0}}, {0.72, 1.29, -0.16, 0.19}, {1e-8, 1e-8}, true},
     };
 }
 
