@@ -176,7 +176,7 @@ directory to `PATH` in that shell first. With `QT_ROOT` set as described in
 
 Or, for the example installation in Git Bash:
 
-    export PATH="/c/Qt/6.12.0/msvc2022_64/bin:$PATH"
+    export PATH="/c/Qt/6.12.1/msvc2022_64/bin:$PATH"
 
 Adjust the path to match your installation. A Windows dialog reporting a missing
 Qt DLL means the test could not start, rather than that a test assertion failed.

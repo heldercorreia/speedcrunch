@@ -33,10 +33,10 @@ jobs:
         with:
           arch: x64
 
-      - name: Install Qt 6.12.0
+      - name: Install Qt 6.12.1
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.12.0'
+          version: '6.12.1'
           host: windows
           target: desktop
           arch: win64_msvc2022_64
@@ -56,8 +56,8 @@ jobs:
             throw "Expected an x64 toolchain, got $env:VSCMD_ARG_TGT_ARCH"
           }
           $qtVersion = & "$env:QT_ROOT_DIR/bin/qmake.exe" -query QT_VERSION
-          if ($LASTEXITCODE -ne 0 -or $qtVersion.Trim() -ne '6.12.0') {
-            throw "Expected Qt 6.12.0, got $qtVersion"
+          if ($LASTEXITCODE -ne 0 -or $qtVersion.Trim() -ne '6.12.1') {
+            throw "Expected Qt 6.12.1, got $qtVersion"
           }
           Write-Output "MSVC tools: $env:VCToolsVersion"
           Write-Output "Windows SDK: $env:WindowsSDKVersion"
@@ -131,7 +131,7 @@ jobs:
           $required = @(
             'speedcrunch.exe', 'qt.conf',
             'Licenses/README.txt', 'Licenses/SpeedCrunch-GPL-2.0.txt',
-            'Licenses/Qt/qtbase/qtbase-6.12.0.spdx'
+            'Licenses/Qt/qtbase/qtbase-6.12.1.spdx'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -Path "stage/$file" -PathType Leaf)) {

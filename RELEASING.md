@@ -122,7 +122,7 @@ releases there.
 - [ ] Build the regular DMG and portable ZIP from separate fresh directories:
 
   ```bash
-  export QT_ROOT="$HOME/Qt/6.12.0/macos"
+  export QT_ROOT="$HOME/Qt/6.12.1/macos"
 
   "$QT_ROOT/bin/qt-cmake" -S . -B build-macos-dmg \
     -DBUILD_VARIANT_OFFICIAL_RELEASE=ON

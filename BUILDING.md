@@ -364,7 +364,7 @@ Open **x64 Native Tools Command Prompt for VS 2022** from the Start menu. This
 sets up the compiler and Windows SDK tools, including `rc.exe`. Change to the
 repository root, then run these commands in that prompt (`cmd.exe` syntax):
 
-    set "QT_ROOT=C:\Qt\6.12.0\msvc2022_64"
+    set "QT_ROOT=C:\Qt\6.12.1\msvc2022_64"
     set "PATH=C:\Qt\Tools\CMake_64\bin;%QT_ROOT%\bin;%PATH%"
     cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="%QT_ROOT%"
     cmake --build build --config Release --parallel
@@ -374,8 +374,8 @@ instead of `set` and `%QT_ROOT%`. Start the shell from the Visual Studio
 developer prompt if it needs to inherit the compiler and Windows SDK environment.
 For example, the equivalent Git Bash commands are:
 
-    export QT_ROOT='C:/Qt/6.12.0/msvc2022_64'
-    export PATH="/c/Qt/Tools/CMake_64/bin:/c/Qt/6.12.0/msvc2022_64/bin:$PATH"
+    export QT_ROOT='C:/Qt/6.12.1/msvc2022_64'
+    export PATH="/c/Qt/Tools/CMake_64/bin:/c/Qt/6.12.1/msvc2022_64/bin:$PATH"
     cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$QT_ROOT"
     cmake --build build --config Release --parallel
 
@@ -457,7 +457,7 @@ for details.
 ### Windows CI builds
 
 GitHub Actions provides three separate Windows workflows, all using the Qt
-6.12.0 MSVC 2022 x64 kit:
+6.12.1 MSVC 2022 x64 kit:
 
 | Workflow | Build variant | Result |
 | --- | --- | --- |
@@ -506,9 +506,9 @@ target. For example, a build using the macOS 27 SDK can still target macOS 14.4.
 Homebrew's Qt libraries may require a newer macOS version. Use the official Qt
 installation for release builds to match the app's deployment target.
 
-For example, if the official Qt kit is installed at `$HOME/Qt/6.12.0/macos`, run:
+For example, if the official Qt kit is installed at `$HOME/Qt/6.12.1/macos`, run:
 
-    "$HOME/Qt/6.12.0/macos/bin/qt-cmake" -S . -B build
+    "$HOME/Qt/6.12.1/macos/bin/qt-cmake" -S . -B build
     cmake --build build --config Release --parallel
 
 The `qt-cmake` wrapper selects its own Qt installation automatically. Use a fresh
@@ -530,7 +530,7 @@ CMake generates a DMG using the default `DragNDrop` package generator. No
 fresh build directory. From the repository root, configure with the official
 Qt kit, then run the package target:
 
-    "$HOME/Qt/6.12.0/macos/bin/qt-cmake" -S . -B build-dmg -DBUILD_VARIANT_OFFICIAL_RELEASE=ON
+    "$HOME/Qt/6.12.1/macos/bin/qt-cmake" -S . -B build-dmg -DBUILD_VARIANT_OFFICIAL_RELEASE=ON
     cmake --build build-dmg --config Release --target package --parallel
 
 Adjust the Qt path to match your installation. CMake and CPack must be on
@@ -545,7 +545,7 @@ The output is `build-dmg/SpeedCrunch-<version>-macos-arm64.dmg`, for example
 
 To build a portable ZIP with the official Qt kit, configure a separate directory:
 
-    "$HOME/Qt/6.12.0/macos/bin/qt-cmake" -S . -B build-portable -DBUILD_VARIANT_OFFICIAL_PORTABLE_RELEASE=ON
+    "$HOME/Qt/6.12.1/macos/bin/qt-cmake" -S . -B build-portable -DBUILD_VARIANT_OFFICIAL_PORTABLE_RELEASE=ON
     cmake --build build-portable --config Release --parallel
     cmake --build build-portable --config Release --target package
 
@@ -576,7 +576,7 @@ Developer ID signing and notarization for normal Gatekeeper approval.
 ### macOS CI builds
 
 GitHub Actions provides three macOS workflows using macOS 15, Xcode 16.4,
-and the official Qt 6.12.0 kit. They build for Apple Silicon (`arm64`) and
+and the official Qt 6.12.1 kit. They build for Apple Silicon (`arm64`) and
 target macOS 14.4 or later.
 
 | Workflow | Build variant | Result |
