@@ -616,6 +616,7 @@ void Settings::load()
     variablesDockSearchText = settings->value(key + QLatin1String("VariablesDockSearchText"), QString()).toString();
     formulaBookActivePage = settings->value(key + QLatin1String("FormulaBookActivePage"), QStringLiteral("index")).toString();
     dockColumnOrdersJson = settings->value(key + QLatin1String("DockColumnOrders"), QString()).toString();
+    manualStateJson = settings->value(key + QLatin1String("ManualState"), QString()).toString();
 
     windowState = settings->value(key + QLatin1String("State")).toByteArray();
     windowGeometry = settings->value(key + QLatin1String("WindowGeometry")).toByteArray();
@@ -820,6 +821,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("VariablesDockSearchText"), variablesDockSearchText);
     settings->setValue(key + QLatin1String("FormulaBookActivePage"), formulaBookActivePage);
     settings->setValue(key + QLatin1String("DockColumnOrders"), dockColumnOrdersJson);
+    settings->setValue(key + QLatin1String("ManualState"), manualStateJson);
 
     key = KEY + QLatin1String("/Display/");
 

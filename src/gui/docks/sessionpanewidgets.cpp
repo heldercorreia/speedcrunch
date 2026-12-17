@@ -1144,7 +1144,7 @@ void MainWindow::detachSessionTab(QTabBar* tabBar, const QString& sessionName, c
 
     const QString previousLayoutJson = m_settings->sessionLayoutJson;
     m_settings->sessionLayoutJson.clear();
-    MainWindow* detachedWindow = new MainWindow(false);
+    MainWindow* detachedWindow = new MainWindow(false, WindowLayout::Minimal);
     m_settings->sessionLayoutJson = previousLayoutJson;
     detachedWindow->show();
     detachedWindow->move(globalPos - QPoint(detachedWindow->width() / 4, 18));

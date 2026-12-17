@@ -6,6 +6,7 @@
 
 #include <QColor>
 #include <QHash>
+#include <QJsonObject>
 #include <QTextCursor>
 #include <QWidget>
 
@@ -18,6 +19,7 @@ class QStackedWidget;
 class QTextBrowser;
 class QUrl;
 class ManualBrowser;
+class ReadingBrowser;
 
 class ManualWidget : public QWidget {
     Q_OBJECT
@@ -41,6 +43,10 @@ public:
     void openPage(const QUrl& url);
     void searchManual(const QString& query);
     void reset();
+
+    // The open page, the reading position and the search of this manual.
+    QJsonObject state() const;
+    void restoreState(const QJsonObject& state);
 
     void setThemeColors(const ThemeColors& colors);
     const ThemeColors& themeColors() const { return m_themeColors; }
@@ -69,9 +75,10 @@ private:
     void findInPage(bool backward, bool restart = false);
 
     ManualBrowser* m_browser;
-    QTextBrowser* m_results;
+    ReadingBrowser* m_results;
     QStackedWidget* m_pages;
     QLineEdit* m_searchField;
+    QString m_shownQuery;
     QWidget* m_findBar;
     QLineEdit* m_findField;
     QPushButton* m_findPrevious;

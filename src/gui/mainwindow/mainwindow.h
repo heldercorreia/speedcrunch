@@ -79,7 +79,8 @@ public:
     enum class AppearancePreset { Classic, Modern, Hybrid };
 
     static void initializeApplicationStyle();
-    enum class WindowLayout { RestoreSaved, CopyLater };
+    // A minimal window has the default size and shows no docks or keypad.
+    enum class WindowLayout { RestoreSaved, Minimal };
     explicit MainWindow(bool restorePreviousSession = true, WindowLayout layout = WindowLayout::RestoreSaved);
     ~MainWindow();
     void showWhenReady();
@@ -446,7 +447,7 @@ private:
     void discardClosedSessions();
     void finishStartupSessionRestore(bool restoredSession);
     QString firstAvailableUntitledSessionNameAcrossWindows(const MainWindow* ignoredWindow = nullptr) const;
-    void copyWindowLayoutFrom(const MainWindow* source);
+    void copyWindowPreferencesFrom(const MainWindow* source);
     void addSessionToActivePane(const QString& name);
     void updatePaneLoadedSessionCounts();
     void updatePaneEditorCursorVisibility();

@@ -120,6 +120,8 @@ private slots:
     void manual_copies_its_own_selection();
     void manual_opens_wide_enough_and_keeps_chosen_width();
     void manual_keeps_section_in_place_when_resized();
+    void manual_state_survives_relaunch_in_each_window();
+    void manual_state_survives_without_a_saved_workspace();
     void menu_title_changes_keep_overflow_receivers_valid();
     void menu_bar_keeps_themed_contrast_with_platform_palette_data();
     void menu_bar_keeps_themed_contrast_with_platform_palette();
@@ -802,6 +804,165 @@ void TestMenusUi::manual_keeps_section_in_place_when_resized()
     dock->resize(300, 480);
     QTRY_COMPARE(dock->width(), 300);
     QCOMPARE(page->verticalScrollBar()->value(), 0);
+}
+
+void TestMenusUi::manual_state_survives_relaunch_in_each_window()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    Settings* settings = guard.settings;
+    settings->keypadMode = Settings::KeypadModeDisabled;
+    settings->windowPositionSave = true;
+    const auto lineTop = [](QTextBrowser* browser, const QString& text) {
+        const QTextCursor line = browser->document()->find(text);
+        return line.isNull() ? -10000 : browser->cursorRect(line).top();
+    };
+    const auto resultsOf = [](ManualWidget* manual) {
+        return manual->findChild<QTextBrowser*>(QStringLiteral("manualSearchResults"));
+    };
+    const auto searchOf = [](ManualWidget* manual) {
+        return manual->findChild<QLineEdit*>(QStringLiteral("manualSearchField"));
+    };
+    const QString deepLine = QStringLiteral("Restore All Defaults");
+    const QString resultLine = QStringLiteral("cos(x)");
+    int deepLineTop = 0;
+    int resultLineTop = 0;
+    int firstWidth = 0;
+    {
+        MainWindow first(false);
+        MainWindow second(false);
+        MainWindow third(false);
+        for (MainWindow* window : {&first, &second, &third})
+            QVERIFY(showWindow(*window));
+        // Deep in the longest page.
+        ManualWidget* manual = openManual(first);
+        QVERIFY(manual);
+        QTest::qWait(150);
+        const QUrl home = ManualServer::instance()->homePage();
+        manual->openPage(home.resolved(QUrl(QStringLiteral("userguide/interface.html"))));
+        QTextBrowser* page = manual->browser();
+        page->document()->size();
+        page->verticalScrollBar()->setValue(page->verticalScrollBar()->value() + lineTop(page, deepLine) - 40);
+        deepLineTop = lineTop(page, deepLine);
+        QCOMPARE(deepLineTop, 40);
+        firstWidth = page->width();
+
+        // Another page, with search results in front of it.
+        manual = openManual(second);
+        QVERIFY(manual);
+        QTest::qWait(150);
+        manual->openPage(ManualServer::instance()->urlForKeyword(QStringLiteral("lim")));
+        searchOf(manual)->setText(QStringLiteral("limit"));
+        QTextBrowser* results = resultsOf(manual);
+        QCOMPARE(results->verticalScrollBar()->value(), 0);
+        results->verticalScrollBar()->setValue(lineTop(results, resultLine) - 10);
+        // Another search starts at its first result.
+        searchOf(manual)->setText(QStringLiteral("unit"));
+        QCOMPARE(results->verticalScrollBar()->value(), 0);
+        searchOf(manual)->setText(QStringLiteral("limit"));
+        results->verticalScrollBar()->setValue(lineTop(results, resultLine) - 10);
+        resultLineTop = lineTop(results, resultLine);
+        QCOMPARE(resultLineTop, 10);
+        // The third window never opens the manual.
+        first.persistSessionAndSettingsForShutdown();
+    }
+
+    for (int launch = 0; launch < 3; ++launch) {
+        settings->sessionLayoutJson.clear();
+        settings->load();
+        QJsonObject layout = QJsonDocument::fromJson(settings->sessionLayoutJson.toUtf8()).object();
+        const QJsonArray windows = layout.value(QStringLiteral("windows")).toArray();
+        QCOMPARE(windows.size(), 3);
+        const auto restoreWindow = [&](int index) {
+            const QJsonObject record = windows.at(index).toObject();
+            layout.insert(QStringLiteral("windows"), QJsonArray{record});
+            layout.insert(QStringLiteral("activeWindow"), record.value(QStringLiteral("id")));
+            settings->sessionLayoutJson = QString::fromUtf8(QJsonDocument(layout).toJson(QJsonDocument::Compact));
+            return std::make_unique<MainWindow>();
+        };
+        const auto first = restoreWindow(0);
+        const auto second = restoreWindow(1);
+        const auto third = restoreWindow(2);
+        for (MainWindow* window : {first.get(), second.get(), third.get()}) {
+            window->show();
+            QVERIFY(QTest::qWaitForWindowExposed(window));
+        }
+        auto* firstManual = first->findChild<ManualWidget*>();
+        auto* secondManual = second->findChild<ManualWidget*>();
+        QVERIFY(firstManual && secondManual);
+        QVERIFY(!third->findChild<ManualWidget*>());
+        QTest::qWait(300);
+        // The second launch leaves the manual behind another tab.
+        if (launch == 2)
+            QVERIFY(openManual(*first));
+        if (launch != 1) {
+            QCOMPARE(firstManual->browser()->source().fileName(), QStringLiteral("interface.html"));
+            // Another width would move the line by wrapping the text above it.
+            QTRY_COMPARE(firstManual->browser()->width(), firstWidth);
+            QTRY_VERIFY2(qAbs(lineTop(firstManual->browser(), deepLine) - deepLineTop) <= 2,
+                         qPrintable(QString::number(lineTop(firstManual->browser(), deepLine))));
+        }
+        QVERIFY(searchOf(firstManual)->text().isEmpty());
+        QVERIFY(!resultsOf(firstManual)->isVisible());
+
+        QCOMPARE(searchOf(secondManual)->text(), QStringLiteral("limit"));
+        QTRY_VERIFY(resultsOf(secondManual)->isVisible());
+        QTRY_VERIFY2(qAbs(lineTop(resultsOf(secondManual), resultLine) - resultLineTop) <= 2,
+                     qPrintable(QString::number(lineTop(resultsOf(secondManual), resultLine))));
+        QCOMPARE(secondManual->browser()->source().fragment(), QStringLiteral("sc.lim"));
+
+        // A window that never used the manual starts at its first page.
+        ManualWidget* thirdManual = openManual(*third);
+        QVERIFY(thirdManual);
+        QCOMPARE(thirdManual->browser()->source().fileName(), QStringLiteral("introduction.html"));
+        QVERIFY(searchOf(thirdManual)->text().isEmpty());
+        third->findChild<QDockWidget*>(QStringLiteral("ManualDock"))->close();
+        if (launch == 0) {
+            QVERIFY(QMetaObject::invokeMethod(first.get(), "setFormulaBookDockVisible", Q_ARG(bool, true),
+                                              Q_ARG(bool, false)));
+            QTRY_VERIFY(DockListStyle::dockIsOffScreen(first.get(),
+                first->findChild<QDockWidget*>(QStringLiteral("ManualDock"))));
+        }
+        // Closing the results shows the page where it was.
+        if (launch == 2) {
+            searchOf(secondManual)->clear();
+            QTRY_VERIFY(secondManual->browser()->isVisible());
+            const int top = lineTop(secondManual->browser(), QStringLiteral("lim(expression; point)"));
+            QVERIFY2(top >= 0 && top < 60, qPrintable(QString::number(top)));
+        }
+        first->persistSessionAndSettingsForShutdown();
+    }
+}
+
+void TestMenusUi::manual_state_survives_without_a_saved_workspace()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    {
+        MainWindow window(false);
+        QVERIFY(showWindow(window));
+        ManualWidget* manual = openManual(window);
+        QVERIFY(manual);
+        manual->openPage(ManualServer::instance()->faqPage());
+        manual->searchManual(QStringLiteral("limit"));
+        window.persistSessionAndSettingsForShutdown();
+    }
+    // Windows that show only private tabs have no workspace record.
+    guard.settings->load();
+    guard.settings->sessionLayoutJson.clear();
+    MainWindow restored;
+    auto* manual = restored.findChild<ManualWidget*>();
+    QVERIFY(manual);
+    QCOMPARE(manual->browser()->source().fileName(), QStringLiteral("faq.html"));
+    auto* search = manual->findChild<QLineEdit*>(QStringLiteral("manualSearchField"));
+    QCOMPARE(search->text(), QStringLiteral("limit"));
+
+    // New windows do not share it.
+    const std::unique_ptr<MainWindow> opened(restored.createNewSessionWindow(false));
+    QVERIFY(opened);
+    manual = openManual(*opened);
+    QVERIFY(manual);
+    QCOMPARE(manual->browser()->source().fileName(), QStringLiteral("introduction.html"));
 }
 
 void TestMenusUi::menu_title_changes_keep_overflow_receivers_valid()

@@ -140,6 +140,18 @@ void MainWindowDockLayout::restoreDockColumnOrder(QDockWidget* dock)
     }
 }
 
+QJsonObject MainWindowDockLayout::manualState() const
+{
+    return docks.manual ? docks.manual->widget()->state() : savedManualState;
+}
+
+void MainWindowDockLayout::restoreManualState(const QJsonObject& state)
+{
+    savedManualState = state;
+    if (docks.manual)
+        docks.manual->widget()->restoreState(state);
+}
+
 QStringList MainWindowDockLayout::openDockNames() const
 {
     QStringList names;
@@ -193,7 +205,7 @@ void MainWindowDockLayout::restoreDockLayout(const QByteArray& state, const QStr
     if (hasRestoredLayout)
         m_window.restoreState(state, StateVersion);
     const bool sizedBySystem = m_window.windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
-    if (!m_window.isVisible() && hasRestoredLayout && sizedBySystem)
+    if (m_window.m_initializingUi && hasRestoredLayout && sizedBySystem)
         keepRestoredDockLayoutUntilFinalSize();
     // A pending geometry restore reapplies this layout once the size is final.
     else if (hasRestoredLayout && !sizedBySystem)
@@ -921,6 +933,7 @@ void MainWindow::setManualDockVisible(bool visible)
         dock->installEventFilter(this);
         dock->setAllowedAreas(Qt::AllDockWidgetAreas);
         connect(dock->widget(), &ManualWidget::closeRequested, this, &MainWindow::closeManual);
+        dock->widget()->restoreState(m_dockLayout->savedManualState);
         if (addTabifiedDock(dock, false))
             m_dockLayout->chooseManualWidth = false;
     }

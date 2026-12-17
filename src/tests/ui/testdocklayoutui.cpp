@@ -178,6 +178,7 @@ private slots:
     void expression_preview_paints_sum_and_fraction();
     void expression_preview_copies_mathml_and_latex();
     SC_TEST_GROUP(offscreen) void expression_preview_scales_to_fit_view();
+    void detached_tab_opens_minimal_window();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -824,6 +825,49 @@ void TestDockLayoutUi::lazy_docks_stay_uncreated_until_opened()
         QCOMPARE(window.findChildren<QDockWidget*>().size(), i + 1);
         QVERIFY(setVisible(false));
     }
+}
+
+void TestDockLayoutUi::detached_tab_opens_minimal_window()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    guard.settings->keypadMode = Settings::KeypadModeBasicWide;
+    MainWindow window(false);
+    window.resize(1000, 640);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.setFunctionsDockVisible(true, false);
+    guard.settings->windowGeometry = window.saveGeometry();
+    guard.settings->windowState = window.saveState(MainWindowDockLayout::StateVersion);
+    const auto sessionName = [](const MainWindow& source) {
+        return source.findChild<ResultDisplay*>()->session()->key();
+    };
+    const QString name = sessionName(window);
+    window.createUntitledSession();
+    QVERIFY(sessionName(window) != name);
+    QTabBar* tabs = nullptr;
+    for (QTabBar* tabBar : window.findChildren<QTabBar*>()) {
+        if (tabBar->count() == 2)
+            tabs = tabBar;
+    }
+    QVERIFY(tabs);
+
+    const QWidgetList before = QApplication::topLevelWidgets();
+    window.detachSessionTab(tabs, name, window.geometry().center());
+    MainWindow* detached = nullptr;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (!before.contains(widget) && qobject_cast<MainWindow*>(widget))
+            detached = static_cast<MainWindow*>(widget);
+    }
+    const std::unique_ptr<MainWindow> cleanup(detached);
+    QVERIFY(detached);
+    QVERIFY(QTest::qWaitForWindowExposed(detached));
+    QTest::qWait(200);
+    QCOMPARE(detached->size(), QSize(640, 480));
+    QVERIFY(detached->m_dockLayout->openDockNames().isEmpty());
+    QVERIFY(!detached->findChild<Keypad*>());
+    QCOMPARE(sessionName(*detached), name);
+    QVERIFY(window.findChild<Keypad*>());
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts_data()
@@ -1955,7 +1999,6 @@ void TestDockLayoutUi::side_docks_keep_full_height_data()
     QTest::newRow("fresh-layout") << 0;
     QTest::newRow("saved-settings") << 1;
     QTest::newRow("session-layout") << 2;
-    QTest::newRow("new-window") << 3;
 }
 
 void TestDockLayoutUi::side_docks_keep_full_height()
@@ -2007,26 +2050,12 @@ void TestDockLayoutUi::side_docks_keep_full_height()
         source.setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
         source.setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
         const QByteArray state = source.saveState(1);
-        if (restorePath == 3) {
-            const QList<MainWindow*> windowsBefore = topLevelMainWindows();
-            QVERIFY(QMetaObject::invokeMethod(&source, "showNewSessionWindow", Qt::DirectConnection));
-            QTRY_VERIFY(([&]() {
-                for (MainWindow* candidate : topLevelMainWindows()) {
-                    if (!windowsBefore.contains(candidate)) {
-                        restored = candidate;
-                        return true;
-                    }
-                }
-                return false;
-            }()));
-        } else {
-            if (restorePath == 1)
-                settings->windowState = state;
-            restored = new MainWindow(false);
-            if (restorePath == 2) {
-                QVERIFY(QMetaObject::invokeMethod(restored.data(), "restoreWindowLayoutState",
-                                                  Qt::DirectConnection, Q_ARG(QByteArray, state)));
-            }
+        if (restorePath == 1)
+            settings->windowState = state;
+        restored = new MainWindow(false);
+        if (restorePath == 2) {
+            QVERIFY(QMetaObject::invokeMethod(restored.data(), "restoreWindowLayoutState",
+                                              Qt::DirectConnection, Q_ARG(QByteArray, state)));
         }
         window = restored.data();
         window->resize(1500, 1000);

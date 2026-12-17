@@ -201,7 +201,7 @@ private slots:
     void session_tab_navigation_shortcuts_switch_tabs();
     void new_tab_menu_action_and_shortcut_create_session_in_active_pane();
     void new_tab_menu_action_targets_focused_window_when_native_menu_uses_last_window_action();
-    void new_session_window_menu_action_copies_layout_with_single_fresh_session();
+    void new_session_window_menu_action_opens_minimal_window_with_fresh_session();
     void session_open_menu_action_uses_open_dialog();
     void session_clone_menu_action_follows_active_pane_data();
     void session_clone_menu_action_follows_active_pane();
@@ -3360,7 +3360,7 @@ void TestSessionsUi::new_tab_menu_action_targets_focused_window_when_native_menu
     QCOMPARE(secondTabBar->count(), 1);
 }
 
-void TestSessionsUi::new_session_window_menu_action_copies_layout_with_single_fresh_session()
+void TestSessionsUi::new_session_window_menu_action_opens_minimal_window_with_fresh_session()
 {
     MainWindowStateGuard guard;
     Settings* settings = guard.settings;
@@ -3425,19 +3425,15 @@ void TestSessionsUi::new_session_window_menu_action_copies_layout_with_single_fr
 
     const QList<ResultDisplay*> createdDisplays = createdWindow->findChildren<ResultDisplay*>();
     QCOMPARE(createdDisplays.size(), 1);
-    QDockWidget* constantsDock =
-        createdWindow->findChild<QDockWidget*>(QStringLiteral("ConstantsDock"));
-    QVERIFY(constantsDock != nullptr);
-    QVERIFY(constantsDock->isVisible());
-    QDockWidget* bitfieldDock =
-        createdWindow->findChild<QDockWidget*>(QStringLiteral("BitfieldDock"));
-    QVERIFY(bitfieldDock != nullptr);
-    QVERIFY(bitfieldDock->isVisible());
+    QVERIFY(createdWindow->findChildren<QDockWidget*>().isEmpty());
+    QVERIFY(createdWindow->findChild<Keypad*>() == nullptr);
+    QCOMPARE(createdWindow->size(), QSize(640, 480));
     QStatusBar* statusBar =
         createdWindow->findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly);
     QVERIFY(statusBar != nullptr);
     QVERIFY(statusBar->isVisible());
-    QVERIFY(createdWindow->findChild<Keypad*>() != nullptr);
+    QVERIFY(window.findChild<QDockWidget*>(QStringLiteral("ConstantsDock"))->isVisible());
+    QVERIFY(window.findChild<Keypad*>() != nullptr);
 
     ResultDisplay* createdDisplay = createdDisplays.constFirst();
     const Session* session = createdDisplay->session();

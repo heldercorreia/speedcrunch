@@ -47,6 +47,8 @@ public:
     QJsonObject dockColumnOrders() const;
     void restoreDockColumnOrders(const QJsonObject& orders);
     void restoreDockColumnOrder(QDockWidget* dock);
+    QJsonObject manualState() const;
+    void restoreManualState(const QJsonObject& state);
     QStringList openDockNames() const;
     QStringList configuredOpenDockNames() const;
     void applyOpenDocks(const QStringList& names);
@@ -78,6 +80,8 @@ public:
     } docks{};
     QList<QDockWidget*> allDocks;
     QJsonObject savedColumnOrders;
+    // Used until the manual dock opens.
+    QJsonObject savedManualState;
     bool hasRestoredLayout = false;
     // Manual text wraps at any width. Choose a readable width only until the
     // dock gets a place in the layout, then keep the width the user sets.

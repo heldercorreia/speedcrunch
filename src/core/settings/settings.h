@@ -289,6 +289,7 @@ public:
     QString variablesDockSearchText;
     QString formulaBookActivePage;
     QString dockColumnOrdersJson;
+    QString manualStateJson;
 
     QString colorScheme;
     SystemColorMode systemColorMode;

@@ -3234,10 +3234,10 @@ void TestPlotsUi::plots_keep_their_own_state_in_each_window()
     QCOMPARE(int(secondPlots->findChild<PlotCanvas*>()->grid()), int(Settings::PlotsGridNone));
     QVERIFY(secondPlots->findChild<PlotCanvas*>()->range() == PlotRange({-5, 5, -5, 5}));
 
-    // A new window copies the layout without copying plots.
-    MainWindow third(false);
-    third.copyWindowLayoutFrom(&restoredFirst);
-    QVERIFY(!plotsOf(third));
+    // A new window starts without plots.
+    const std::unique_ptr<MainWindow> third(restoredFirst.createNewSessionWindow(false));
+    QVERIFY(third);
+    QVERIFY(!plotsOf(*third));
 }
 
 void TestPlotsUi::plots_set_curve_line_thickness()

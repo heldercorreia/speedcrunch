@@ -1178,94 +1178,24 @@ QString MainWindow::firstAvailableUntitledSessionNameAcrossWindows(const MainWin
     return SessionStore::firstAvailableUntitledSessionName(sessionsAcrossWindows(ignoredWindow));
 }
 
-void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
+void MainWindow::copyWindowPreferencesFrom(const MainWindow* source)
 {
     if (source == nullptr)
         return;
 
+    // Docks and the keypad stay closed. These apply when the user opens them.
     m_dockLayout->restoreDockColumnOrders(source->m_dockLayout->dockColumnOrders());
-    m_dockLayout->restoreDockLayout(source->saveState(MainWindowDockLayout::StateVersion), source->m_dockLayout->openDockNames());
+    restoreWindowKeypadZoom(source->m_keypadZoomPercent);
 
-    const auto dockIsVisible = [](QDockWidget* dock) {
-        return dock != nullptr && !dock->isHidden();
-    };
-    const auto statusBarIsVisible = [](const MainWindow* window) {
-        const QStatusBar* statusBar = window != nullptr
-            ? window->findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly)
-            : nullptr;
-        return statusBar != nullptr && statusBar->isVisible();
-    };
-
-    const bool statusBarVisible = statusBarIsVisible(source);
-    if (statusBarIsVisible(this) != statusBarVisible)
-        setStatusBarVisible(statusBarVisible);
+    const QStatusBar* sourceStatusBar =
+        source->findChild<QStatusBar*>(QString(), Qt::FindDirectChildrenOnly);
+    const bool statusBarVisible = sourceStatusBar != nullptr && !sourceStatusBar->isHidden();
+    setStatusBarVisible(statusBarVisible);
     m_controls->actions.viewStatusBar->setChecked(statusBarVisible);
     m_controls->status.selectedAngleUnit = source->m_controls->status.selectedAngleUnit;
     m_controls->status.selectedResultFormat = source->m_controls->status.selectedResultFormat;
     m_controls->status.selectedResultPrecision = source->m_controls->status.selectedResultPrecision;
     setStatusBarText();
-
-    const bool formulaBookVisible = dockIsVisible(source->m_dockLayout->docks.book);
-    if (dockIsVisible(m_dockLayout->docks.book) != formulaBookVisible)
-        setFormulaBookDockVisible(formulaBookVisible, false);
-    m_controls->actions.viewFormulaBook->setChecked(formulaBookVisible);
-
-    const bool expressionPreviewVisible = dockIsVisible(source->m_dockLayout->docks.expressionPreview);
-    if (dockIsVisible(m_dockLayout->docks.expressionPreview) != expressionPreviewVisible)
-        setExpressionPreviewDockVisible(expressionPreviewVisible);
-    m_controls->actions.viewExpressionPreview->setChecked(expressionPreviewVisible);
-
-    const bool manualVisible = dockIsVisible(source->m_dockLayout->docks.manual);
-    if (dockIsVisible(m_dockLayout->docks.manual) != manualVisible)
-        setManualDockVisible(manualVisible);
-    m_controls->actions.viewManual->setChecked(manualVisible);
-
-    const bool constantsVisible = dockIsVisible(source->m_dockLayout->docks.constants);
-    if (dockIsVisible(m_dockLayout->docks.constants) != constantsVisible)
-        setConstantsDockVisible(constantsVisible, false);
-    m_controls->actions.viewConstants->setChecked(constantsVisible);
-
-    const bool functionsVisible = dockIsVisible(source->m_dockLayout->docks.functions);
-    if (dockIsVisible(m_dockLayout->docks.functions) != functionsVisible)
-        setFunctionsDockVisible(functionsVisible, false);
-    m_controls->actions.viewFunctions->setChecked(functionsVisible);
-
-    const bool unitsVisible = dockIsVisible(source->m_dockLayout->docks.units);
-    if (dockIsVisible(m_dockLayout->docks.units) != unitsVisible)
-        setUnitsDockVisible(unitsVisible, false);
-    m_controls->actions.viewUnits->setChecked(unitsVisible);
-
-    const bool historyVisible = dockIsVisible(source->m_dockLayout->docks.history);
-    if (dockIsVisible(m_dockLayout->docks.history) != historyVisible)
-        setHistoryDockVisible(historyVisible, false);
-    m_controls->actions.viewHistory->setChecked(historyVisible);
-
-    const bool variablesVisible = dockIsVisible(source->m_dockLayout->docks.variables);
-    if (dockIsVisible(m_dockLayout->docks.variables) != variablesVisible)
-        setVariablesDockVisible(variablesVisible, false);
-    m_controls->actions.viewVariables->setChecked(variablesVisible);
-
-    const bool userFunctionsVisible = dockIsVisible(source->m_dockLayout->docks.userFunctions);
-    if (dockIsVisible(m_dockLayout->docks.userFunctions) != userFunctionsVisible)
-        setUserFunctionsDockVisible(userFunctionsVisible, false);
-    m_controls->actions.viewUserFunctions->setChecked(userFunctionsVisible);
-
-    const bool userUnitsVisible = dockIsVisible(source->m_dockLayout->docks.userUnits);
-    if (dockIsVisible(m_dockLayout->docks.userUnits) != userUnitsVisible)
-        setUserUnitsDockVisible(userUnitsVisible, false);
-    m_controls->actions.viewUserUnits->setChecked(userUnitsVisible);
-
-    const bool bitfieldVisible = dockIsVisible(source->m_dockLayout->docks.bitField);
-    if (dockIsVisible(m_dockLayout->docks.bitField) != bitfieldVisible)
-        setBitfieldVisible(bitfieldVisible);
-    m_controls->actions.viewBitfield->setChecked(bitfieldVisible);
-
-    const bool keypadVisible = source->m_widgets.keypad != nullptr;
-    restoreWindowKeypadLayout(keypadVisible, static_cast<int>(source->m_keypadMode));
-    restoreWindowKeypadZoom(source->m_keypadZoomPercent);
-
-    applyThemeSurfacePalette();
-    refreshPaneThemes();
 }
 
 Session* MainWindow::createUntitledSession(bool activateCreatedSession)
@@ -2055,9 +1985,6 @@ void MainWindow::applySettings(bool initializing)
     // Qt needs the saved window state before restoring dock sizes, especially
     // while a hidden window is waiting to become maximized.
     m_savedWindowGeometryRestored = false;
-    // Do not restore the saved layout if this window gets another one before it
-    // is shown. A hidden maximized window can keep a first layout for later, and
-    // a second layout deletes the items that the first one still uses.
     const bool restoreSavedLayout = !initializing || m_initialLayout == WindowLayout::RestoreSaved;
     if (restoreSavedLayout)
         restoreWindowGeometry(m_settings->windowGeometry);
@@ -2129,7 +2056,8 @@ void MainWindow::applySettings(bool initializing)
     }
 
     timing.next("Restore fallback window geometry");
-    if (restoreSavedLayout && !m_savedWindowGeometryRestored && !restoreGeometry(m_settings->windowGeometry)) {
+    if (!restoreSavedLayout
+        || (!m_savedWindowGeometryRestored && !restoreGeometry(m_settings->windowGeometry))) {
         int defaultWidth = 640;
         if (m_widgets.keypad)
             defaultWidth = m_widgets.keypad->sizeHint().width();
@@ -2377,6 +2305,7 @@ bool MainWindow::confirmAndResetAllSettings()
             window->m_dockLayout->docks.userUnits->widget()->setSearchText(QString());
         if (window->m_dockLayout->docks.book)
             window->m_dockLayout->docks.book->openPage(QUrl(m_settings->formulaBookActivePage));
+        window->m_dockLayout->savedManualState = QJsonObject();
         if (window->m_dockLayout->docks.manual)
             window->m_dockLayout->docks.manual->widget()->reset();
 
@@ -2516,6 +2445,8 @@ void MainWindow::saveSettings()
     m_settings->windowState = defaultWindow->saveState(MainWindowDockLayout::StateVersion);
     m_settings->dockColumnOrdersJson = QString::fromUtf8(
         QJsonDocument(defaultWindow->m_dockLayout->dockColumnOrders()).toJson(QJsonDocument::Compact));
+    m_settings->manualStateJson = QString::fromUtf8(
+        QJsonDocument(defaultWindow->m_dockLayout->manualState()).toJson(QJsonDocument::Compact));
     const QStringList openDocks = defaultWindow->m_dockLayout->openDockNames();
     m_settings->formulaBookDockVisible = openDocks.contains(QStringLiteral("BookDock"));
     m_settings->expressionPreviewDockVisible = openDocks.contains(QStringLiteral("ExpressionPreviewDock"));
@@ -2680,6 +2611,9 @@ void MainWindow::saveSessionLayout(bool captureCurrentViewport, bool captureEdit
                       windowObject->m_dockLayout->docks.bitField != nullptr && !windowObject->m_dockLayout->docks.bitField->isHidden());
         window.insert(QStringLiteral("openDocks"), QJsonArray::fromStringList(windowObject->m_dockLayout->openDockNames()));
         window.insert(QStringLiteral("dockColumnOrders"), windowObject->m_dockLayout->dockColumnOrders());
+        const QJsonObject manual = windowObject->m_dockLayout->manualState();
+        if (!manual.isEmpty())
+            window.insert(QStringLiteral("manual"), manual);
         const bool keypadVisible = windowObject->m_widgets.keypad != nullptr;
         window.insert(QStringLiteral("keypadVisible"), keypadVisible);
         if (keypadVisible)
@@ -2916,6 +2850,8 @@ MainWindow::MainWindow(bool restorePreviousSession, WindowLayout layout)
     if (!isWaylandPlatform() && m_settings->windowAlwaysOnTop)
         setWindowFlag(Qt::WindowStaysOnTopHint);
     m_dockLayout->savedColumnOrders = QJsonDocument::fromJson(m_settings->dockColumnOrdersJson.toUtf8()).object();
+    if (m_initialLayout == WindowLayout::RestoreSaved)
+        m_dockLayout->savedManualState = QJsonDocument::fromJson(m_settings->manualStateJson.toUtf8()).object();
     m_startupPrivateTabPending = restorePreviousSession && this == primaryMainWindow()
         && !g_restoringExtraWindows && m_settings->openPrivateTabOnStartup;
     if (g_restoringExtraWindows && primaryMainWindow()
@@ -2923,7 +2859,8 @@ MainWindow::MainWindow(bool restorePreviousSession, WindowLayout layout)
         setAttribute(Qt::WA_ShowWithoutActivating);
     }
     MenuStyle::install();
-    m_keypadMode = m_settings->keypadMode;
+    m_keypadMode = m_initialLayout == WindowLayout::Minimal
+        ? Settings::KeypadModeDisabled : m_settings->keypadMode;
     m_keypadZoomPercent = m_settings->keypadZoomPercent;
     DMath::complexMode = m_settings->complexNumbers;
     CMath::setImaginaryUnitSymbol(m_settings->imaginaryUnit);
@@ -3417,7 +3354,7 @@ MainWindow* MainWindow::createNewSessionWindow(bool activate)
     if (m_shutdownStateSaved)
         return nullptr;
 
-    MainWindow* window = new MainWindow(false, WindowLayout::CopyLater);
+    MainWindow* window = new MainWindow(false, WindowLayout::Minimal);
     window->setAttribute(Qt::WA_DeleteOnClose, true);
 
     Session* session = window->m_workspace->activeSession;
@@ -3450,29 +3387,20 @@ MainWindow* MainWindow::createNewSessionWindow(bool activate)
         window->updatePaneLoadedSessionCounts();
     }
 
-    // Qt needs the window state before the dock layout. The window system then
-    // chooses the size and position of a maximized or full screen window.
-    const bool sizedBySystem = windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
-    if (sizedBySystem)
-        window->restoreGeometry(saveGeometry());
-    window->copyWindowLayoutFrom(this);
+    window->copyWindowPreferencesFrom(this);
 
-    if (!sizedBySystem) {
-        window->resize(size());
+    QRect availableGeometry;
+    if (QScreen* targetScreen = QGuiApplication::screenAt(frameGeometry().center()))
+        availableGeometry = targetScreen->availableGeometry();
+    else if (QGuiApplication::primaryScreen() != nullptr)
+        availableGeometry = QGuiApplication::primaryScreen()->availableGeometry();
 
-        QRect availableGeometry;
-        if (QScreen* targetScreen = QGuiApplication::screenAt(frameGeometry().center()))
-            availableGeometry = targetScreen->availableGeometry();
-        else if (QGuiApplication::primaryScreen() != nullptr)
-            availableGeometry = QGuiApplication::primaryScreen()->availableGeometry();
-
-        QPoint targetPos = frameGeometry().topLeft() + QPoint(32, 32);
-        if (!availableGeometry.isEmpty()
-                && !availableGeometry.contains(QRect(targetPos, window->size()))) {
-            targetPos = availableGeometry.center() - QRect(QPoint(0, 0), window->size()).center();
-        }
-        window->move(targetPos);
+    QPoint targetPos = frameGeometry().topLeft() + QPoint(32, 32);
+    if (!availableGeometry.isEmpty()
+            && !availableGeometry.contains(QRect(targetPos, window->size()))) {
+        targetPos = availableGeometry.center() - QRect(QPoint(0, 0), window->size()).center();
     }
+    window->move(targetPos);
     window->setAttribute(Qt::WA_ShowWithoutActivating, !activate);
     window->show();
     window->setAttribute(Qt::WA_ShowWithoutActivating, false);
@@ -6486,6 +6414,8 @@ void MainWindow::restoreWindowUiState(const QJsonObject& window, bool restoreLay
     if (restoreLayout) {
         if (window.value(QStringLiteral("dockColumnOrders")).isObject())
             m_dockLayout->restoreDockColumnOrders(window.value(QStringLiteral("dockColumnOrders")).toObject());
+        // Without a record, this window has not used the manual.
+        m_dockLayout->restoreManualState(window.value(QStringLiteral("manual")).toObject());
         const QString windowStateBase64 = window.value(QStringLiteral("windowState")).toString();
         const QByteArray state = windowStateBase64.isEmpty()
             ? m_settings->windowState

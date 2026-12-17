@@ -14,6 +14,7 @@
 #include <QFontDatabase>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -76,7 +77,117 @@ void applyPagePalette(QTextBrowser* browser, const ManualWidget::ThemeColors& co
 
 } // namespace
 
-class ManualBrowser : public QTextBrowser {
+// Keeps the same line at the top when the text wraps again at another width.
+class ReadingBrowser : public QTextBrowser {
+public:
+    // A position in the text survives another width, unlike a scroll value.
+    // The default is the start of the page, with its top margin.
+    struct Position {
+        int character = -1;
+        int offset = 0;
+    };
+
+    explicit ReadingBrowser(QWidget* parent);
+
+    Position position() const;
+    void setPosition(const Position& position);
+    void forgetPosition() { m_topLine = QTextCursor(); }
+    // Qt scrolls a hidden page to its section only when the page is shown.
+    bool waitsForSection() const { return m_waitsForSection; }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    virtual void updateTextColumn() {}
+
+    template <typename Change> void keepPosition(Change change);
+
+    bool m_waitsForSection = false;
+
+private:
+    void scrollToTopLine();
+
+    // Set until the reader scrolls or another text opens.
+    QTextCursor m_topLine;
+    int m_topLineOffset = 0;
+    bool m_keepTopLine = false;
+};
+
+ReadingBrowser::ReadingBrowser(QWidget* parent)
+    : QTextBrowser(parent)
+{
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
+        if (!m_keepTopLine)
+            forgetPosition();
+    });
+    // Qt lays out long pages in steps, so the position can become reachable later.
+    connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this]() {
+        if (!m_keepTopLine && !m_topLine.isNull())
+            scrollToTopLine();
+    });
+}
+
+ReadingBrowser::Position ReadingBrowser::position() const
+{
+    if (!m_topLine.isNull())
+        return {m_topLine.position(), m_topLineOffset};
+    if (verticalScrollBar()->value() == 0)
+        return {};
+    const QTextCursor topLine = cursorForPosition(QPoint(0, 0));
+    return {topLine.position(), cursorRect(topLine).top()};
+}
+
+void ReadingBrowser::setPosition(const Position& position)
+{
+    m_waitsForSection = false;
+    if (position.character < 0) {
+        verticalScrollBar()->setValue(0);
+        forgetPosition();
+        return;
+    }
+    m_topLine = QTextCursor(document());
+    m_topLine.setPosition(qMin(position.character, document()->characterCount() - 1));
+    m_topLineOffset = position.offset;
+    scrollToTopLine();
+}
+
+void ReadingBrowser::scrollToTopLine()
+{
+    const QScopedValueRollback<bool> keepTopLine(m_keepTopLine, true);
+    QScrollBar* scrollBar = verticalScrollBar();
+    scrollBar->setValue(scrollBar->value() + cursorRect(m_topLine).top() - m_topLineOffset);
+}
+
+template <typename Change> void ReadingBrowser::keepPosition(Change change)
+{
+    if (m_waitsForSection) {
+        change();
+        return;
+    }
+    const Position before = position();
+    {
+        const QScopedValueRollback<bool> keepTopLine(m_keepTopLine, true);
+        change();
+    }
+    setPosition(before);
+}
+
+void ReadingBrowser::resizeEvent(QResizeEvent* event)
+{
+    keepPosition([this, event]() {
+        QTextBrowser::resizeEvent(event);
+        updateTextColumn();
+    });
+}
+
+void ReadingBrowser::showEvent(QShowEvent* event)
+{
+    // The first time, Qt scrolls to the waiting section or to the text cursor.
+    keepPosition([this, event]() { QTextBrowser::showEvent(event); });
+    m_waitsForSection = false;
+}
+
+class ManualBrowser : public ReadingBrowser {
 public:
     explicit ManualBrowser(QWidget* parent);
 
@@ -87,19 +198,14 @@ protected:
     QVariant loadResource(int type, const QUrl& name) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
-    void resizeEvent(QResizeEvent* event) override;
+    void updateTextColumn() override;
 
 private:
-    void updateTextColumn();
-
-    QTextCursor m_topLine;
-    int m_topLineOffset = 0;
-    bool m_keepTopLine = false;
     QHash<QString, QString> m_styleVariables;
 };
 
 ManualBrowser::ManualBrowser(QWidget* parent)
-    : QTextBrowser(parent)
+    : ReadingBrowser(parent)
 {
     setFrameShape(QFrame::NoFrame);
     document()->setDocumentMargin(0);
@@ -113,14 +219,12 @@ ManualBrowser::ManualBrowser(QWidget* parent)
     });
     connect(this, &QTextBrowser::sourceChanged, this, [this](const QUrl& url) {
         // A new page resets the margins, which can move the anchor.
+        forgetPosition();
         updateTextColumn();
         if (url.hasFragment())
             scrollToAnchor(url.fragment());
-        m_topLine = QTextCursor();
-    });
-    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
-        if (!m_keepTopLine)
-            m_topLine = QTextCursor();
+        forgetPosition();
+        m_waitsForSection = url.hasFragment() && !isVisible();
     });
 }
 
@@ -152,21 +256,6 @@ void ManualBrowser::keyPressEvent(QKeyEvent* event)
     event->accept();
 }
 
-void ManualBrowser::resizeEvent(QResizeEvent* event)
-{
-    // The text wraps again when the dock changes width. Keep the same line at
-    // the top until the reader scrolls, so a section stays in place.
-    if (m_topLine.isNull()) {
-        m_topLine = cursorForPosition(QPoint(0, 0));
-        m_topLineOffset = cursorRect(m_topLine).top();
-    }
-    const QScopedValueRollback<bool> keepTopLine(m_keepTopLine, true);
-    QTextBrowser::resizeEvent(event);
-    updateTextColumn();
-    QScrollBar* scrollBar = verticalScrollBar();
-    scrollBar->setValue(scrollBar->value() + cursorRect(m_topLine).top() - m_topLineOffset);
-}
-
 void ManualBrowser::applyAppFont()
 {
     QFont font = QApplication::font();
@@ -188,10 +277,8 @@ void ManualBrowser::applyStyle(const QHash<QString, QString>& variables)
     m_styleVariables = variables;
     if (!source().isValid())
         return;
-    // Reload the style sheet while keeping the reader's scroll position.
-    const int scrollPosition = verticalScrollBar()->value();
-    reload();
-    verticalScrollBar()->setValue(scrollPosition);
+    // Reload the style sheet while keeping the reading position.
+    keepPosition([this]() { reload(); });
 }
 
 void ManualBrowser::mouseReleaseEvent(QMouseEvent* ev)
@@ -327,7 +414,7 @@ QString ManualWidget::resolveStyleVariables(const QString& styleSheet,
 ManualWidget::ManualWidget(QWidget* parent)
     : QWidget(parent),
       m_browser(new ManualBrowser(this)),
-      m_results(new QTextBrowser(this)),
+      m_results(new ReadingBrowser(this)),
       m_pages(new QStackedWidget(this)),
       m_searchField(new ThemedLineEdit(new QWidget(this))),
       m_findBar(new QWidget(this)),
@@ -444,6 +531,42 @@ void ManualWidget::reset()
     m_browser->clearHistory();
 }
 
+QJsonObject ManualWidget::state() const
+{
+    const auto toJson = [](const ReadingBrowser* browser) {
+        const ReadingBrowser::Position position = browser->position();
+        return QJsonArray{position.character, position.offset};
+    };
+    QJsonObject state{{QStringLiteral("page"), m_browser->source().toString(QUrl::FullyEncoded)}};
+    if (!m_browser->waitsForSection())
+        state.insert(QStringLiteral("position"), toJson(m_browser));
+    if (!m_shownQuery.isEmpty()) {
+        state.insert(QStringLiteral("search"), m_searchField->text());
+        state.insert(QStringLiteral("resultsPosition"), toJson(m_results));
+    }
+    return state;
+}
+
+void ManualWidget::restoreState(const QJsonObject& state)
+{
+    const auto restorePosition = [&state](ReadingBrowser* browser, const QString& key) {
+        const QJsonArray position = state.value(key).toArray();
+        if (position.size() == 2)
+            browser->setPosition({position.at(0).toInt(), position.at(1).toInt()});
+    };
+    const QUrl saved(state.value(QStringLiteral("page")).toString());
+    // The page can be missing in this version or in this language.
+    const QUrl page = ManualServer::isManualUrl(saved)
+        ? ManualServer::instance()->localizedPage(saved) : QUrl();
+    if (page.isValid()) {
+        openPage(page);
+        restorePosition(m_browser, QStringLiteral("position"));
+    }
+    m_searchField->setText(state.value(QStringLiteral("search")).toString());
+    if (!m_shownQuery.isEmpty())
+        restorePosition(m_results, QStringLiteral("resultsPosition"));
+}
+
 void ManualWidget::searchManual(const QString& query)
 {
     m_searchField->setText(query);
@@ -452,6 +575,8 @@ void ManualWidget::searchManual(const QString& query)
 void ManualWidget::updateSearchResults()
 {
     const QString query = m_searchField->text().simplified();
+    const bool sameQuery = query == m_shownQuery;
+    m_shownQuery = query;
     if (query.isEmpty()) {
         m_pages->setCurrentWidget(m_browser);
         return;
@@ -474,7 +599,12 @@ void ManualWidget::updateSearchResults()
             html += QStringLiteral("</p>");
         }
     }
+    // A new style or language shows the same search again.
+    const ReadingBrowser::Position readingPosition = m_results->position();
+    m_results->forgetPosition();
     m_results->setHtml(html);
+    if (sameQuery)
+        m_results->setPosition(readingPosition);
     m_pages->setCurrentWidget(m_results);
 }
 

@@ -239,7 +239,7 @@ a new name, including its unfinished expression. This command is also available
 as :menuselection:`Clone...` in the tab context menu and
 :menuselection:`Session --> Clone...` in the result display context menu.
 Use :menuselection:`Session --> New Window` to open a blank
-session in a new window that copies the current window and dock layout.
+session in a new window. New windows start small, without docks or a keypad.
 Closing a window closes only that window. SpeedCrunch exits when you close the
 last window or choose :menuselection:`Session --> Quit`, and its next start
 restores the windows that were open at that moment.
@@ -268,7 +268,8 @@ confirmation. Global user definitions are kept.
 after confirmation.
 When SpeedCrunch restores multiple windows after a restart, each window keeps
 its own dock layout, dock visibility, keypad visibility, layout and zoom,
-and—when window position saving is enabled—its own size and position.
+user manual page, reading position and search, and—when window position saving
+is enabled—its own size and position.
 
 
 Private Sessions
