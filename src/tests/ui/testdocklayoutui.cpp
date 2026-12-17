@@ -843,6 +843,10 @@ void TestDockLayoutUi::detached_tab_opens_minimal_window()
         return source.findChild<ResultDisplay*>()->session()->key();
     };
     const QString name = sessionName(window);
+    Editor* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("localvalue=12"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
     window.createUntitledSession();
     QVERIFY(sessionName(window) != name);
     QTabBar* tabs = nullptr;
@@ -868,6 +872,16 @@ void TestDockLayoutUi::detached_tab_opens_minimal_window()
     QVERIFY(!detached->findChild<Keypad*>());
     QCOMPARE(sessionName(*detached), name);
     QVERIFY(window.findChild<Keypad*>());
+
+    // The moved session replaces the first session of the new window.
+    const auto* detachedDisplay = detached->findChild<ResultDisplay*>();
+    auto* detachedEditor = detached->findChild<Editor*>();
+    QVERIFY(detachedEditor);
+    QCOMPARE(detachedDisplay->session()->historySize(), 1);
+    detachedEditor->setText(QStringLiteral("localvalue+30"));
+    QVERIFY(QMetaObject::invokeMethod(detached, "evaluateEditorExpression"));
+    QCOMPARE(detachedDisplay->session()->historySize(), 2);
+    QCOMPARE(detachedDisplay->session()->historyEntryAt(1).result(), Quantity(42));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts_data()

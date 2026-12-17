@@ -33,7 +33,7 @@
 - Choose strict decimal input, digit group spacing, and the multiplication sign. Fix the keypad decimal key and pasting `**`.
 - Preserve saved result digits and formatting. Keep drafts when moving session tabs and prevent older saves from overwriting newer edits.
 - Edit the custom keypad in Settings. The Bitfield shows the active pane's value, offers a choice of bit widths, and scales when you resize the dock.
-- Open new windows small, without docks or a keypad. Fix a crash when opening them.
+- Open new windows small, without docks or a keypad. Fix crashes when opening them or dragging a tab out to a new window.
 - Show or hide the user manual from the View menu. It follows the Docks style, and each window remembers its page, reading position, and search.
 - Follow Windows font smoothing, sharpen app icons, and update the Swedish translation.
 - Speed up high-precision arithmetic and function evaluation.

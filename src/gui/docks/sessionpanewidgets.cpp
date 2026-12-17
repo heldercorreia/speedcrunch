@@ -1149,16 +1149,11 @@ void MainWindow::detachSessionTab(QTabBar* tabBar, const QString& sessionName, c
     detachedWindow->show();
     detachedWindow->move(globalPos - QPoint(detachedWindow->width() / 4, 18));
 
-    const QStringList detachedNames = detachedWindow->m_workspace->loadedSessions.keys();
-    for (const QString& name : detachedNames) {
-        Session* sessionToDelete = detachedWindow->m_workspace->loadedSessions.take(name);
-        detachedWindow->m_workspace->viewportAnchors.remove(name);
-        detachedWindow->m_workspace->scrollValues.remove(name);
-        if (sessionToDelete == detachedWindow->m_workspace->activeSession)
-            detachedWindow->m_workspace->activeSession = nullptr;
-        if (sessionToDelete != nullptr)
-            delete sessionToDelete;
-    }
+    const QList<Session*> initialSessions = detachedWindow->m_workspace->loadedSessions.values();
+    detachedWindow->m_workspace->loadedSessions.clear();
+    detachedWindow->m_workspace->viewportAnchors.clear();
+    detachedWindow->m_workspace->scrollValues.clear();
+    detachedWindow->m_workspace->activeSession = nullptr;
     Session* movedSession = new Session(*sourceSession);
     detachedWindow->m_workspace->loadedSessions.insert(sessionName, movedSession);
     detachedWindow->applyUserDefinitions();
@@ -1166,6 +1161,8 @@ void MainWindow::detachSessionTab(QTabBar* tabBar, const QString& sessionName, c
     detachedWindow->m_workspace->currentTabs.insert(detachedWindow->m_workspace->activeDisplay, sessionName);
     detachedWindow->m_workspace->activeDisplay->setSession(movedSession);
     detachedWindow->activateSession(movedSession);
+    // The window uses its initial session until the moved one is active.
+    qDeleteAll(initialSessions);
     detachedWindow->updatePaneLoadedSessionCounts();
     detachedWindow->updatePaneTabBars();
 
