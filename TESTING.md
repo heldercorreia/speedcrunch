@@ -52,8 +52,7 @@ plot and dock layout suites together.
 
 For an all-native comparison, configure with
 `-DSPEEDCRUNCH_PARALLEL_UI_TESTS=OFF` and run the UI pass with
-`QT_QPA_PLATFORM=cocoa` and `--parallel 1`. The macOS Debug workflow offers
-`parallel_ui_tests` for comparing the two modes on GitHub Actions.
+`QT_QPA_PLATFORM=cocoa` and `--parallel 1`.
 
 CMake saves `BUILD_TESTING` in the build directory's cache. It defaults to `OFF`
 for every variant. Configure again with `-DBUILD_TESTING=OFF` to return to

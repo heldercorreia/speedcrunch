@@ -11,22 +11,16 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  build:
     # This image includes VS 2022 for Qt's MSVC 2022 kit.
     runs-on: windows-2022
     timeout-minutes: 90
-    env:
-      # CTest captures pipes, which Qt does not recognize as a Windows console.
-      QT_FORCE_STDERR_LOGGING: '1'
     defaults:
       run:
         shell: pwsh
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
-      - name: Record source revision
-        run: git rev-parse HEAD > source-revision.txt
 
       - name: Set up MSVC 2022 x64
         uses: ilammy/msvc-dev-cmd@v1
@@ -69,42 +63,7 @@ jobs:
           -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
 
+      # Build the tests too, to find compile errors. The Release workflows run
+      # them. A Debug build is too slow for their time limits on some runners.
       - name: Build
-        id: build
         run: cmake --build build --parallel 4
-
-      - name: Run non-UI tests
-        run: >-
-          ctest --test-dir build -C Debug -LE '^ui$' --parallel 4
-          --no-tests=error --output-on-failure --test-output-size-failed 0
-          --output-log "$env:GITHUB_WORKSPACE/non-ui-tests.log"
-          --output-junit "$env:GITHUB_WORKSPACE/test-results.xml"
-
-      - name: Run native Windows UI tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 60
-        env:
-          QT_QPA_PLATFORM: windows
-        # Native Debug suites can take several minutes on this runner.
-        # CTest's timeout applies to a whole suite, including all data rows.
-        run: |
-          ctest --test-dir build -C Debug -L '^ui$' -LE '^startup-load$' --parallel 1 `
-            --timeout 600 --no-tests=error --verbose `
-            --test-output-size-failed 0 `
-            --output-junit "$env:GITHUB_WORKSPACE/ui-test-results.xml" `
-            2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE/ui-tests.log"
-          exit $LASTEXITCODE
-
-      - name: Upload test logs
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-2022-debug-test-logs
-          path: |
-            source-revision.txt
-            build/Testing/Temporary/LastTest.log*
-            non-ui-tests.log
-            test-results.xml
-            ui-tests.log
-            ui-test-results.xml
-          if-no-files-found: ignore

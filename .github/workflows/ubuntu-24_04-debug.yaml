@@ -1,4 +1,4 @@
-name: Ubuntu 24.04 Debug (X11)
+name: Ubuntu 24.04 Debug
 
 on:
   push:
@@ -15,19 +15,16 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
       APT_PACKAGES: >-
-        libxcb1-dev openbox pkg-config qt6-base-dev qt6-l10n-tools
-        qt6-tools-dev qt6-tools-dev-tools x11-utils xauth xvfb
+        libxcb1-dev pkg-config qt6-base-dev qt6-l10n-tools
+        qt6-tools-dev qt6-tools-dev-tools
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
-      - name: Record source revision
-        run: git rev-parse HEAD > source-revision.txt
 
       - name: Resolve dependencies
         id: apt-dependencies
@@ -72,53 +69,7 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DBUILD_VARIANT_DEV_DEBUG=ON -DBUILD_TESTING=ON
 
+      # Build the tests too, to find compile errors. The Release workflows run
+      # them. A Debug build is too slow for their time limits on some runners.
       - name: Build
-        id: build
         run: cmake --build build --parallel 4
-
-      - name: Run non-UI tests
-        run: >-
-          ctest --test-dir build -C Debug -LE '^ui$' --parallel 4
-          --no-tests=error --output-on-failure --test-output-size-failed 0
-          --output-log "$GITHUB_WORKSPACE/non-ui-tests.log"
-          --output-junit "$GITHUB_WORKSPACE/test-results.xml"
-
-      - name: Run UI tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 30
-        env:
-          QT_QPA_PLATFORM: xcb
-        run: |
-          xvfb-run -a -s "-screen 0 1280x1024x24" sh -c '
-            openbox >/dev/null 2>&1 &
-            wm_ready=false
-            for attempt in $(seq 1 100); do
-              if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q "window id #"; then
-                wm_ready=true
-                break
-              fi
-              sleep 0.1
-            done
-            if [ "$wm_ready" != true ]; then
-              echo "Openbox did not become ready" >&2
-              exit 1
-            fi
-            ctest --test-dir build -C Debug -L "^ui$" -LE "^startup-load$" --parallel 1 \
-              --timeout 600 --no-tests=error --output-on-failure --test-output-size-failed 0 \
-              --output-log "$GITHUB_WORKSPACE/ui-tests.log" \
-              --output-junit "$GITHUB_WORKSPACE/ui-test-results.xml"
-          '
-
-      - name: Upload test logs
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ubuntu-24.04-debug-test-logs
-          path: |
-            source-revision.txt
-            build/Testing/Temporary/LastTest.log
-            non-ui-tests.log
-            test-results.xml
-            ui-tests.log
-            ui-test-results.xml
-          if-no-files-found: ignore
