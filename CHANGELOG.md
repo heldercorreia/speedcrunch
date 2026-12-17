@@ -12,7 +12,7 @@
 - Put calculations and results on one line, move comments above them, or align short histories just above the editor.
 - See live typeset math in the Expression Preview dock. Copy math as MathML or LaTeX, or export sessions as PDF, MathML, or LaTeX.
 - Find all preferences in one searchable Settings dialog that replaces the old menus.
-- Search the redesigned user manual and view examples styled like calculations in the app.
+- Search the redesigned user manual in a dock next to your calculations, with examples styled like calculations in the app.
 
 ### Plots
 

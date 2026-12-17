@@ -81,11 +81,6 @@ public:
         ToolTipAppearanceSpeedCrunch = 1
     };
 
-    enum ManualAppearance {
-        ManualAppearanceSystem = 0,
-        ManualAppearanceSpeedCrunch = 1
-    };
-
     enum EditorDisplayStyle {
         EditorDisplayModern = 0,
         EditorDisplayClassic = 1
@@ -272,6 +267,7 @@ public:
     CustomKeypad customKeypad;
     bool formulaBookDockVisible;
     bool expressionPreviewDockVisible;
+    bool manualDockVisible;
     bool statusBarVisible;
     bool menuBarVisible;
     bool variablesDockVisible;
@@ -300,7 +296,6 @@ public:
     DockAppearance dockAppearance;
     StatusBarAppearance statusBarAppearance;
     ToolTipAppearance toolTipAppearance;
-    ManualAppearance manualAppearance;
     EditorDisplayStyle editorDisplayStyle;
     bool alignResultsToBottom; // Keep short history just above the editor.
     bool inlineResults; // Show each calculation on one row.
@@ -327,7 +322,6 @@ public:
 
     QByteArray windowState;
     QByteArray windowGeometry;
-    QByteArray manualWindowGeometry;
 
 private:
     Settings();

@@ -64,6 +64,15 @@ a formula into the expression editor by clicking on it.</p>
 </dl>
 </li>
 <li><dl>
+<dt>User Manual</dt><dd><p>Read this manual next to your calculations. Open it from
+<span class="menuselection">View ‣ User Manual</span> or from the <span class="menuselection">Help</span> menu.</p>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 1.3: </span>The manual is a panel. Earlier versions opened it in a separate window.</p>
+</div>
+</dd>
+</dl>
+</li>
+<li><dl>
 <dt>Constants</dt><dd><p>The constants widget shows a large list of scientific constants (including CODATA-based entries),
 grouped by category and subcategory.</p>
 <p>The columns show each constant’s name, value, and unit.
@@ -406,7 +415,7 @@ The list follows the cursor’s horizontal position and uses the same below-or-a
 </li>
 <li id="context-help"><dl class="simple">
 <dt>Context help</dt><dd><p>Pressing <kbd class="kbd docutils literal notranslate">F1</kbd> will show the manual page for the function under the cursor, providing quick access to detailed
-usage information for a function. Pressing <kbd class="kbd docutils literal notranslate">Escape</kbd> will dismiss the manual window again.</p>
+usage information for a function. Pressing <kbd class="kbd docutils literal notranslate">Escape</kbd> will close the manual and return to the expression editor.</p>
 </dd>
 </dl>
 </li>
@@ -1447,14 +1456,12 @@ For the full schema, see <a class="reference internal" href="theme_json_schema.h
 <dt><span class="menuselection">Settings… ‣ Appearance ‣ Style ‣ Style preset</span></dt><dd><p>Apply a set of appearance choices in one step:</p>
 <ul class="simple">
 <li><p><span class="guilabel">Classic</span> uses the system appearance for menus, docks, the
-user manual, the status bar, and tooltips, with Classic input, results,
-and keypad styles.
+status bar, and tooltips, with Classic input, results, and keypad styles.
 It gives SpeedCrunch an appearance similar to version 0.12.</p></li>
 <li><p><span class="guilabel">Modern</span> uses the SpeedCrunch theme for menus, docks, the
-user manual, the status bar, and tooltips, with Modern input, results,
-and keypad styles.</p></li>
-<li><p><span class="guilabel">Hybrid</span> matches <span class="guilabel">Classic</span>, except that docks and the
-user manual use the SpeedCrunch theme.</p></li>
+status bar, and tooltips, with Modern input, results, and keypad styles.</p></li>
+<li><p><span class="guilabel">Hybrid</span> matches <span class="guilabel">Classic</span>, except that docks use the
+SpeedCrunch theme.</p></li>
 </ul>
 <p>The list shows which preset matches the individual style settings. It shows
 <span class="guilabel">Custom</span> when no preset matches. <span class="guilabel">Custom</span> is an
@@ -1540,7 +1547,9 @@ selection colors, with a separate hover color for off bits.</p></li>
 theme for dock content, title bars, and tabs, including list selections and
 search fields.</p></li>
 </ul>
-<p>Plot charts and controls also follow this setting. The choice applies to all
+<p>Plot charts and controls also follow this setting. So does the user manual,
+but its examples always look like calculations in the result display.
+The choice applies to all
 SpeedCrunch windows and is saved between launches. With <span class="guilabel">Follow System</span>
 selected under <span class="menuselection">System Color Mode</span>, system colors follow changes
 to the system theme while SpeedCrunch is running.</p>
@@ -1703,8 +1712,12 @@ resolution. A higher resolution places them more exactly. The default is
 <h2>Help</h2>
 <ul>
 <li><dl>
-<dt><span class="menuselection">Help ‣ User Manual</span></dt><dd><p>Open the offline manual. Use the search field at the top to search the
-whole manual, then select a result to open that section. On macOS, the
+<dt><span class="menuselection">Help ‣ User Manual</span></dt><dd><p>Open the offline manual in a panel. If the manual is already open behind
+another panel, this brings it to the front. To hide it, press <kbd class="kbd docutils literal notranslate">Escape</kbd>
+in the manual or use <span class="menuselection">View ‣ User Manual</span>.</p>
+<p>Use the search field at the top to search the
+whole manual. Results appear as you type. Select a result to open that
+section, or clear the field to return to the page. On macOS, the
 Help menu search also finds manual sections.</p>
 <p>To find text on the current page, press <kbd class="kbd docutils literal notranslate">Ctrl</kbd>+<kbd class="kbd docutils literal notranslate">F</kbd> (<kbd class="kbd docutils literal notranslate">Command</kbd>+<kbd class="kbd docutils literal notranslate">F</kbd> on
 macOS). Use <span class="guilabel">Next</span> and <span class="guilabel">Previous</span> to move between matches.</p>

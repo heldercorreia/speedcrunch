@@ -200,8 +200,6 @@ QString appDiagnosticsReport(const QString& workload)
                                             ? "System" : "SpeedCrunch Theme") << '\n'
         << "Tooltip appearance: " << (settings->toolTipAppearance == Settings::ToolTipAppearanceSystem
                                          ? "System" : "SpeedCrunch Theme") << '\n'
-        << "User manual appearance: " << (settings->manualAppearance == Settings::ManualAppearanceSystem
-                                             ? "System" : "SpeedCrunch Theme") << '\n'
         << "Automatic calculation: " << (settings->autoCalc ? "on" : "off") << '\n'
         << "Syntax highlighting: " << (settings->syntaxHighlighting ? "on" : "off") << '\n'
         << "Automatic completion: " << (settings->autoCompletion ? "on" : "off") << '\n'

@@ -1,24 +1,26 @@
 // SPDX-FileCopyrightText: 2014, 2016, 2022, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "gui/help/manualwindow.h"
-#include "gui/theme/oklchutils.h"
+#include "gui/docks/manualwidget.h"
+
 #include "core/help/manualserver.h"
+#include "gui/theme/oklchutils.h"
+#include "gui/theme/themedlineedit.h"
+#include "gui/theme/uiconfig.h"
 
 #include <QApplication>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFontDatabase>
+#include <QGridLayout>
 #include <QHBoxLayout>
-#include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QScreen>
+#include <QScopedValueRollback>
 #include <QScrollBar>
-#include <QShortcut>
 #include <QStackedWidget>
 #include <QTextBrowser>
 #include <QTextDocument>
@@ -32,8 +34,9 @@ const QColor DefaultBackground(0xff, 0xff, 0xff);
 const QColor DefaultForeground(0x1f, 0x23, 0x28);
 const QColor DefaultLink(0x09, 0x69, 0xda);
 constexpr qreal TextColumnCharacters = 80;
+// The main guide pages need this much to show without a horizontal scroll bar.
+constexpr qreal ComfortableColumnCharacters = 68;
 constexpr qreal MinimumSideCharacters = 2.5;
-constexpr int DefaultHeight = 640;
 constexpr double MinimumTextContrast = 4.5;
 
 const QStringList& syntaxRoles()
@@ -53,7 +56,7 @@ QColor mixColors(const QColor& color, const QColor& background, double amount)
                             color.blueF() * amount + background.blueF() * (1 - amount));
 }
 
-void applyPagePalette(QTextBrowser* browser, const ManualWindow::ThemeColors& colors)
+void applyPagePalette(QTextBrowser* browser, const ManualWidget::ThemeColors& colors)
 {
     const QColor background = colors.background.isValid() ? colors.background : DefaultBackground;
     const QColor foreground = colors.foreground.isValid() ? colors.foreground : DefaultForeground;
@@ -84,13 +87,14 @@ protected:
     QVariant loadResource(int type, const QUrl& name) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
-    void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
 private:
     void updateTextColumn();
 
-    bool m_scrollUpdated = false;
+    QTextCursor m_topLine;
+    int m_topLineOffset = 0;
+    bool m_keepTopLine = false;
     QHash<QString, QString> m_styleVariables;
 };
 
@@ -112,6 +116,11 @@ ManualBrowser::ManualBrowser(QWidget* parent)
         updateTextColumn();
         if (url.hasFragment())
             scrollToAnchor(url.fragment());
+        m_topLine = QTextCursor();
+    });
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
+        if (!m_keepTopLine)
+            m_topLine = QTextCursor();
     });
 }
 
@@ -119,7 +128,7 @@ QVariant ManualBrowser::loadResource(int type, const QUrl& name)
 {
     QByteArray content = ManualServer::fileData(document()->baseUrl().resolved(name));
     if (type == QTextDocument::StyleSheetResource && !content.isEmpty())
-        content = ManualWindow::resolveStyleVariables(QString::fromUtf8(content), m_styleVariables).toUtf8();
+        content = ManualWidget::resolveStyleVariables(QString::fromUtf8(content), m_styleVariables).toUtf8();
     return content;
 }
 
@@ -143,20 +152,19 @@ void ManualBrowser::keyPressEvent(QKeyEvent* event)
     event->accept();
 }
 
-void ManualBrowser::paintEvent(QPaintEvent* event)
-{
-    // The restored window size can move the anchor before the first paint.
-    if (!m_scrollUpdated && source().isValid()) {
-        scrollToAnchor(source().fragment());
-        m_scrollUpdated = true;
-    }
-    QTextBrowser::paintEvent(event);
-}
-
 void ManualBrowser::resizeEvent(QResizeEvent* event)
 {
+    // The text wraps again when the dock changes width. Keep the same line at
+    // the top until the reader scrolls, so a section stays in place.
+    if (m_topLine.isNull()) {
+        m_topLine = cursorForPosition(QPoint(0, 0));
+        m_topLineOffset = cursorRect(m_topLine).top();
+    }
+    const QScopedValueRollback<bool> keepTopLine(m_keepTopLine, true);
     QTextBrowser::resizeEvent(event);
     updateTextColumn();
+    QScrollBar* scrollBar = verticalScrollBar();
+    scrollBar->setValue(scrollBar->value() + cursorRect(m_topLine).top() - m_topLineOffset);
 }
 
 void ManualBrowser::applyAppFont()
@@ -202,7 +210,7 @@ void ManualBrowser::mouseReleaseEvent(QMouseEvent* ev)
 
 void ManualBrowser::updateTextColumn()
 {
-    // Keep lines short enough to read in wide windows.
+    // Keep lines short enough to read in wide docks.
     const QFontMetricsF metrics(font());
     const qreal characterWidth = metrics.averageCharWidth();
     const qreal side = qMax(characterWidth * MinimumSideCharacters,
@@ -221,7 +229,7 @@ void ManualBrowser::updateTextColumn()
     root->setFrameFormat(format);
 }
 
-bool ManualWindow::ThemeColors::operator==(const ThemeColors& other) const
+bool ManualWidget::ThemeColors::operator==(const ThemeColors& other) const
 {
     return background == other.background
         && foreground == other.foreground
@@ -231,7 +239,7 @@ bool ManualWindow::ThemeColors::operator==(const ThemeColors& other) const
         && syntax == other.syntax;
 }
 
-QHash<QString, QString> ManualWindow::styleVariables(const ThemeColors& colors, const QFont& font)
+QHash<QString, QString> ManualWidget::styleVariables(const ThemeColors& colors, const QFont& font)
 {
     QHash<QString, QString> variables;
     const QFont fixedFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -281,7 +289,7 @@ QHash<QString, QString> ManualWindow::styleVariables(const ThemeColors& colors, 
     return variables;
 }
 
-QString ManualWindow::resolveStyleVariables(const QString& styleSheet,
+QString ManualWidget::resolveStyleVariables(const QString& styleSheet,
                                             const QHash<QString, QString>& variables)
 {
     static const QRegularExpression rootRule(QStringLiteral(R"(:root\s*\{([^}]*)\})"));
@@ -316,42 +324,43 @@ QString ManualWindow::resolveStyleVariables(const QString& styleSheet,
     return resolved;
 }
 
-ManualWindow::ManualWindow(QWidget* parent)
-    : QWidget(parent, Qt::Window),
+ManualWidget::ManualWidget(QWidget* parent)
+    : QWidget(parent),
       m_browser(new ManualBrowser(this)),
       m_results(new QTextBrowser(this)),
       m_pages(new QStackedWidget(this)),
-      m_searchField(new QLineEdit(this)),
-      m_searchButton(new QPushButton(this)),
-      m_backButton(new QPushButton(this)),
+      m_searchField(new ThemedLineEdit(new QWidget(this))),
       m_findBar(new QWidget(this)),
-      m_findField(new QLineEdit(m_findBar)),
+      m_findField(new ThemedLineEdit(m_findBar)),
       m_findPrevious(new QPushButton(m_findBar)),
       m_findNext(new QPushButton(m_findBar)),
       m_findDone(new QPushButton(m_findBar)),
       m_findStatus(new QLabel(m_findBar))
 {
-    setWindowIcon(QIcon(QStringLiteral(":/speedcrunch.png")));
+    constexpr int rowPadding = 8;
+    constexpr int rowSpacing = UiConfig::DockSearchRowVerticalPadding;
+    QWidget* searchRow = m_searchField->parentWidget();
+    m_searchField->setClearButtonEnabled(true);
+    m_searchField->setObjectName(QStringLiteral("manualSearchField"));
+    auto* searchLayout = new QHBoxLayout(searchRow);
+    searchLayout->setContentsMargins(rowPadding, rowSpacing, rowPadding, rowSpacing);
+    searchLayout->addWidget(m_searchField);
+
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    auto* search = new QHBoxLayout;
-    search->setContentsMargins(8, 6, 8, 6);
-    search->addWidget(m_searchField, 1);
-    search->addWidget(m_searchButton);
-    search->addWidget(m_backButton);
-    layout->addLayout(search);
-    m_backButton->hide();
-    m_searchField->setClearButtonEnabled(true);
-    m_searchField->setObjectName(QStringLiteral("manualSearchField"));
+    layout->addWidget(searchRow);
 
-    auto* find = new QHBoxLayout(m_findBar);
-    find->setContentsMargins(8, 0, 8, 6);
-    find->addWidget(m_findField, 1);
-    find->addWidget(m_findStatus);
-    find->addWidget(m_findPrevious);
-    find->addWidget(m_findNext);
-    find->addWidget(m_findDone);
+    // Two rows keep the dock usable when it is narrow.
+    auto* find = new QGridLayout(m_findBar);
+    find->setContentsMargins(rowPadding, 0, rowPadding, rowSpacing);
+    find->setSpacing(rowSpacing);
+    find->setColumnStretch(2, 1);
+    find->addWidget(m_findField, 0, 0, 1, 3);
+    find->addWidget(m_findDone, 0, 3);
+    find->addWidget(m_findPrevious, 1, 0);
+    find->addWidget(m_findNext, 1, 1);
+    find->addWidget(m_findStatus, 1, 2, 1, 2);
     m_findField->setClearButtonEnabled(true);
     m_findField->setObjectName(QStringLiteral("manualFindField"));
     m_findStatus->setObjectName(QStringLiteral("manualFindStatus"));
@@ -365,30 +374,20 @@ ManualWindow::ManualWindow(QWidget* parent)
     m_pages->addWidget(m_browser);
     m_pages->addWidget(m_results);
     layout->addWidget(m_pages, 1);
-    m_browser->setFocus();
+    setFocusProxy(m_browser);
+    connect(m_pages, &QStackedWidget::currentChanged, this,
+            [this]() { setFocusProxy(m_pages->currentWidget()); });
 
     applyPagePalette(m_browser, m_themeColors);
     applyPagePalette(m_results, m_themeColors);
     m_browser->applyStyle(styleVariables(m_themeColors, m_browser->font()));
-    connect(m_browser, &QTextBrowser::sourceChanged, this, [this]() {
-        hideFind();
-        updateTitle();
-    });
-    connect(m_results, &QTextBrowser::anchorClicked, this, &ManualWindow::openPage);
-
-    const auto searchManual = [this]() { this->searchManual(m_searchField->text()); };
-    connect(m_searchField, &QLineEdit::returnPressed, this, searchManual);
-    connect(m_searchButton, &QPushButton::clicked, this, searchManual);
-    connect(m_searchField, &QLineEdit::textChanged, this, [this](const QString& text) {
-        m_searchButton->setEnabled(!text.trimmed().isEmpty());
-        if (text.isEmpty())
-            showDocument();
-    });
-    m_searchButton->setEnabled(false);
-    connect(m_backButton, &QPushButton::clicked, this, [this]() {
-        showDocument();
+    connect(m_browser, &QTextBrowser::sourceChanged, this, &ManualWidget::hideFind);
+    connect(m_results, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
+        openPage(url);
         m_browser->setFocus();
     });
+    connect(m_searchField, &QLineEdit::textChanged, this, &ManualWidget::updateSearchResults);
+    setTabOrder(m_searchField, m_browser);
 
     connect(m_findField, &QLineEdit::textChanged, this, [this]() { findInPage(false, true); });
     connect(m_findField, &QLineEdit::returnPressed, this, [this]() { findInPage(false); });
@@ -398,73 +397,66 @@ ManualWindow::ManualWindow(QWidget* parent)
         hideFind();
         m_browser->setFocus();
     });
-    new QShortcut(QKeySequence::Find, this, this, &ManualWindow::showFind);
-    new QShortcut(QKeySequence::FindNext, this, [this]() { findInPage(false); });
-    new QShortcut(QKeySequence::FindPrevious, this, [this]() { findInPage(true); });
 
     openPage(ManualServer::instance()->homePage());
     retranslateText();
 }
 
-QTextBrowser* ManualWindow::browser() const
+QTextBrowser* ManualWidget::browser() const
 {
     return m_browser;
 }
 
-void ManualWindow::setThemeColors(const ThemeColors& colors)
+void ManualWidget::setThemeColors(const ThemeColors& colors)
 {
+    // Restoring a native dock style also resets these palettes.
+    applyPagePalette(m_browser, colors);
+    applyPagePalette(m_results, colors);
     if (colors == m_themeColors)
         return;
     m_themeColors = colors;
-    applyPagePalette(m_browser, colors);
-    applyPagePalette(m_results, colors);
     m_browser->applyStyle(styleVariables(colors, m_browser->font()));
-    if (m_pages->currentWidget() == m_results)
-        searchManual(m_searchField->text());
+    updateSearchResults();
 }
 
-int ManualWindow::preferredWidth() const
+int ManualWidget::missingContentWidth() const
 {
     const qreal characterWidth = QFontMetricsF(m_browser->font()).averageCharWidth();
-    const int scrollBar = m_browser->verticalScrollBar()->sizeHint().width();
-    return qCeil(characterWidth * (TextColumnCharacters + 2 * MinimumSideCharacters))
-        + scrollBar + 2 * m_browser->frameWidth();
+    const int comfortableWidth =
+        qCeil(characterWidth * (ComfortableColumnCharacters + 2 * MinimumSideCharacters))
+        + m_browser->verticalScrollBar()->sizeHint().width() + 2 * m_browser->frameWidth();
+    return qMax(0, comfortableWidth - m_browser->width());
 }
 
-QSize ManualWindow::defaultSize() const
-{
-    int height = DefaultHeight;
-    if (const QScreen* currentScreen = screen())
-        height = qMin(height, currentScreen->availableGeometry().height() * 85 / 100);
-    return QSize(preferredWidth(), height);
-}
-
-void ManualWindow::fitToTextColumn()
-{
-    if (windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))
-        return;
-    const int width = preferredWidth();
-    if (this->width() > width)
-        resize(width, height());
-}
-
-void ManualWindow::openPage(const QUrl& url)
+void ManualWidget::openPage(const QUrl& url)
 {
     if (!ManualServer::isManualUrl(url))
         return;
-    showDocument();
+    m_searchField->clear();
     m_browser->setSource(url);
-    m_browser->setFocus();
 }
 
-void ManualWindow::searchManual(const QString& query)
+void ManualWidget::reset()
 {
-    if (query.trimmed().isEmpty()) {
-        showDocument();
+    hideFind();
+    m_findField->clear();
+    openPage(ManualServer::instance()->homePage());
+    m_browser->clearHistory();
+}
+
+void ManualWidget::searchManual(const QString& query)
+{
+    m_searchField->setText(query);
+}
+
+void ManualWidget::updateSearchResults()
+{
+    const QString query = m_searchField->text().simplified();
+    if (query.isEmpty()) {
+        m_pages->setCurrentWidget(m_browser);
         return;
     }
     hideFind();
-    m_searchField->setText(query);
     const auto results = ManualServer::instance()->search(query);
     QString html;
     if (results.isEmpty()) {
@@ -484,20 +476,11 @@ void ManualWindow::searchManual(const QString& query)
     }
     m_results->setHtml(html);
     m_pages->setCurrentWidget(m_results);
-    m_backButton->show();
-    updateTitle();
 }
 
-void ManualWindow::showDocument()
+void ManualWidget::showFind()
 {
-    m_pages->setCurrentWidget(m_browser);
-    m_backButton->hide();
-    updateTitle();
-}
-
-void ManualWindow::showFind()
-{
-    showDocument();
+    m_searchField->clear();
     if (m_findBar->isHidden()) {
         m_findBar->show();
         findInPage(false, true);
@@ -506,7 +489,7 @@ void ManualWindow::showFind()
     m_findField->selectAll();
 }
 
-void ManualWindow::hideFind()
+void ManualWidget::hideFind()
 {
     if (m_findBar->isHidden())
         return;
@@ -515,7 +498,7 @@ void ManualWindow::hideFind()
     m_browser->setExtraSelections({});
 }
 
-void ManualWindow::findInPage(bool backward, bool restart)
+void ManualWidget::findInPage(bool backward, bool restart)
 {
     if (m_findBar->isHidden())
         return;
@@ -552,34 +535,24 @@ void ManualWindow::findInPage(bool backward, bool restart)
     m_browser->ensureCursorVisible();
 }
 
-void ManualWindow::retranslateText()
+void ManualWidget::retranslateText()
 {
-    m_searchField->setPlaceholderText(tr("Search the manual"));
-    m_searchField->setAccessibleName(tr("Search the manual"));
-    m_searchButton->setText(tr("Search"));
-    m_backButton->setText(tr("Back to page"));
+    m_searchField->setPlaceholderText(tr("Search"));
+    m_searchField->setAccessibleName(tr("Search"));
     m_findField->setPlaceholderText(tr("Find on this page"));
     m_findField->setAccessibleName(tr("Find on this page"));
     m_findPrevious->setText(tr("Previous"));
     m_findNext->setText(tr("Next"));
     m_findDone->setText(tr("Done"));
-    updateTitle();
 }
 
-void ManualWindow::updateTitle()
-{
-    const QString title = m_pages->currentWidget() == m_results ? tr("Search") : m_browser->documentTitle();
-    setWindowTitle(title.isEmpty() ? tr("SpeedCrunch Manual") : tr("%1 - SpeedCrunch Manual").arg(title));
-}
-
-void ManualWindow::changeEvent(QEvent* event)
+void ManualWidget::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::LanguageChange) {
         auto* manual = ManualServer::instance();
         const QUrl current = m_browser->source();
         const QUrl localized = manual->localizedPage(current);
-        const bool showingResults = m_pages->currentWidget() == m_results;
         if (localized != current && localized.isValid()) {
             m_browser->setSource(manual->homePage());
             m_browser->clearHistory();
@@ -587,48 +560,50 @@ void ManualWindow::changeEvent(QEvent* event)
                 m_browser->setSource(localized);
         }
         retranslateText();
-        if (showingResults)
-            searchManual(m_searchField->text());
+        updateSearchResults();
     } else if (event->type() == QEvent::ApplicationFontChange) {
         m_browser->applyAppFont();
         m_browser->applyStyle(styleVariables(m_themeColors, m_browser->font()));
     }
 }
 
-bool ManualWindow::event(QEvent* event)
+bool ManualWidget::reservesKey(const QKeyEvent* event)
 {
-    // The native menu can otherwise send Close to the calculator window.
-    if (event->type() == QEvent::ShortcutOverride
-        && static_cast<QKeyEvent*>(event)->matches(QKeySequence::Close)) {
+    return event->matches(QKeySequence::Find) || event->matches(QKeySequence::FindNext)
+        || event->matches(QKeySequence::FindPrevious) || event->matches(QKeySequence::Copy)
+        || event->matches(QKeySequence::SelectAll);
+}
+
+bool ManualWidget::event(QEvent* event)
+{
+    if (event->type() == QEvent::ShortcutOverride && reservesKey(static_cast<QKeyEvent*>(event))) {
         event->accept();
         return true;
     }
     return QWidget::event(event);
 }
 
-void ManualWindow::keyPressEvent(QKeyEvent* event)
+void ManualWidget::keyPressEvent(QKeyEvent* event)
 {
-    if (event->matches(QKeySequence::Close)) {
-        close();
+    if (event->matches(QKeySequence::Find)) {
+        showFind();
+    } else if (event->matches(QKeySequence::FindNext)) {
+        findInPage(false);
+    } else if (event->matches(QKeySequence::FindPrevious)) {
+        findInPage(true);
     } else if (event->key() == Qt::Key_Escape) {
         if (!m_findBar->isHidden()) {
             hideFind();
             m_browser->setFocus();
-        } else if (m_pages->currentWidget() == m_results) {
-            showDocument();
+        } else if (!m_searchField->text().isEmpty()) {
+            m_searchField->clear();
             m_browser->setFocus();
         } else {
-            close();
+            emit closeRequested();
         }
     } else {
         QWidget::keyPressEvent(event);
         return;
     }
     event->accept();
-}
-
-void ManualWindow::closeEvent(QCloseEvent* event)
-{
-    emit windowClosed();
-    QWidget::closeEvent(event);
 }

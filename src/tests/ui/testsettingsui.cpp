@@ -94,8 +94,6 @@ private slots:
     void appearance_presets_default_to_classic_on_first_launch_only_data();
     void appearance_presets_default_to_classic_on_first_launch_only();
     void appearance_presets_hybrid_mixes_classic_and_modern_choices();
-    void manual_appearance_follows_docks_in_older_settings_data();
-    void manual_appearance_follows_docks_in_older_settings();
     void tooltip_appearance_switches_result_preview_colors();
     void tooltip_appearance_switches_completion_popup_colors();
     void macos_system_constant_popup_search_stays_rounded_data();
@@ -2112,7 +2110,6 @@ void TestSettingsUi::appearance_defaults_select_classic_styles()
     settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
     settings->statusBarAppearance = Settings::StatusBarAppearanceSpeedCrunch;
     settings->toolTipAppearance = Settings::ToolTipAppearanceSpeedCrunch;
-    settings->manualAppearance = Settings::ManualAppearanceSpeedCrunch;
     settings->editorDisplayStyle = Settings::EditorDisplayModern;
     settings->keypadAppearance = Settings::KeypadAppearanceModern;
     QVERIFY(settings->resetToDefaults());
@@ -2120,7 +2117,6 @@ void TestSettingsUi::appearance_defaults_select_classic_styles()
     QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSystem);
     QCOMPARE(settings->statusBarAppearance, Settings::StatusBarAppearanceSystem);
     QCOMPARE(settings->toolTipAppearance, Settings::ToolTipAppearanceSystem);
-    QCOMPARE(settings->manualAppearance, Settings::ManualAppearanceSystem);
     QCOMPARE(settings->editorDisplayStyle, Settings::EditorDisplayClassic);
     QCOMPARE(settings->keypadAppearance, Settings::KeypadAppearanceClassic);
 
@@ -2129,7 +2125,6 @@ void TestSettingsUi::appearance_defaults_select_classic_styles()
                                 QStringLiteral("DockAppearanceActions"),
                                 QStringLiteral("StatusBarAppearanceActions"),
                                 QStringLiteral("ToolTipAppearanceActions"),
-                                QStringLiteral("ManualAppearanceActions"),
                                 QStringLiteral("EditorDisplayStyleActions"),
                                 QStringLiteral("KeypadAppearanceActions")}) {
         auto* menu = window.findChild<QActionGroup*>(name);
@@ -2142,7 +2137,7 @@ void TestSettingsUi::appearance_defaults_select_classic_styles()
 void TestSettingsUi::appearance_presets_identify_saved_combinations_data()
 {
     QTest::addColumn<int>("combination");
-    for (int combination = 0; combination < 128; ++combination)
+    for (int combination = 0; combination < 64; ++combination)
         QTest::newRow(qPrintable(QString::number(combination, 2))) << combination;
 }
 
@@ -2157,14 +2152,12 @@ void TestSettingsUi::appearance_presets_identify_saved_combinations()
     const auto editor = combination & 8 ? Settings::EditorDisplayClassic : Settings::EditorDisplayModern;
     const auto keypad = combination & 16 ? Settings::KeypadAppearanceClassic : Settings::KeypadAppearanceModern;
     const auto toolTips = combination & 32 ? Settings::ToolTipAppearanceSystem : Settings::ToolTipAppearanceSpeedCrunch;
-    const auto manual = combination & 64 ? Settings::ManualAppearanceSystem : Settings::ManualAppearanceSpeedCrunch;
     settings->menuAppearance = menus;
     settings->dockAppearance = docks;
     settings->statusBarAppearance = statusBar;
     settings->editorDisplayStyle = editor;
     settings->keypadAppearance = keypad;
     settings->toolTipAppearance = toolTips;
-    settings->manualAppearance = manual;
     settings->save();
     settings->load();
 
@@ -2172,12 +2165,12 @@ void TestSettingsUi::appearance_presets_identify_saved_combinations()
     auto* presets = window.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(presets);
     QCOMPARE(presets->actions().size(), 4);
-    // Hybrid is Classic with SpeedCrunch-themed docks and user manual.
-    QCOMPARE(presets->actions().at(0)->isChecked(), combination == 127);
+    // Hybrid is Classic with SpeedCrunch-themed docks.
+    QCOMPARE(presets->actions().at(0)->isChecked(), combination == 63);
     QCOMPARE(presets->actions().at(1)->isChecked(), combination == 0);
     QCOMPARE(presets->actions().at(2)->isChecked(), combination == 61);
     QCOMPARE(presets->actions().at(3)->isChecked(),
-             combination != 0 && combination != 61 && combination != 127);
+             combination != 0 && combination != 61 && combination != 63);
     QVERIFY(presets->actions().at(2)->isEnabled());
     QVERIFY(!presets->actions().at(3)->isEnabled());
     QCOMPARE(settings->menuAppearance, menus);
@@ -2186,7 +2179,6 @@ void TestSettingsUi::appearance_presets_identify_saved_combinations()
     QCOMPARE(settings->editorDisplayStyle, editor);
     QCOMPARE(settings->keypadAppearance, keypad);
     QCOMPARE(settings->toolTipAppearance, toolTips);
-    QCOMPARE(settings->manualAppearance, manual);
 }
 
 void TestSettingsUi::appearance_presets_apply_to_all_windows_and_preserve_preferences()
@@ -2230,7 +2222,6 @@ void TestSettingsUi::appearance_presets_apply_to_all_windows_and_preserve_prefer
                                         QStringLiteral("DockAppearanceActions"),
                                         QStringLiteral("StatusBarAppearanceActions"),
                                         QStringLiteral("ToolTipAppearanceActions"),
-                                        QStringLiteral("ManualAppearanceActions"),
                                         QStringLiteral("EditorDisplayStyleActions"),
                                         QStringLiteral("KeypadAppearanceActions")}) {
                 auto* menu = window->findChild<QActionGroup*>(name);
@@ -2278,7 +2269,6 @@ void TestSettingsUi::appearance_presets_track_individual_changes_data()
                                 QStringLiteral("DockAppearanceActions"),
                                 QStringLiteral("StatusBarAppearanceActions"),
                                 QStringLiteral("ToolTipAppearanceActions"),
-                                QStringLiteral("ManualAppearanceActions"),
                                 QStringLiteral("EditorDisplayStyleActions"),
                                 QStringLiteral("KeypadAppearanceActions")}) {
         for (int preset : {0, 1})
@@ -2299,14 +2289,13 @@ void TestSettingsUi::appearance_presets_track_individual_changes()
     auto* individual = second.findChild<QActionGroup*>(menuName);
     QVERIFY(individual);
     individual->actions().at(1 - preset)->trigger();
-    // Hybrid needs both the docks and the user manual themed, so one change
-    // from a preset always gives Custom.
+    // Classic and Hybrid differ only in the docks, so themed docks turn
+    // Classic into Hybrid. Any other change gives Custom.
+    const int expected = preset == 0 && menuName == QLatin1String("DockAppearanceActions") ? 2 : 3;
     for (MainWindow* window : {&first, &second}) {
         auto* choices = window->findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
-        QVERIFY(!choices->actions().at(0)->isChecked());
-        QVERIFY(!choices->actions().at(1)->isChecked());
-        QVERIFY(!choices->actions().at(2)->isChecked());
-        QVERIFY(choices->actions().at(3)->isChecked());
+        for (int choice = 0; choice < 4; ++choice)
+            QCOMPARE(choices->actions().at(choice)->isChecked(), choice == expected);
     }
     individual->actions().at(preset)->trigger();
     for (MainWindow* window : {&first, &second}) {
@@ -2425,8 +2414,6 @@ void TestSettingsUi::appearance_presets_default_to_classic_on_first_launch_only(
                  firstLaunch ? Settings::StatusBarAppearanceSystem : Settings::StatusBarAppearanceSpeedCrunch);
         QCOMPARE(settings->toolTipAppearance,
                  firstLaunch ? Settings::ToolTipAppearanceSystem : Settings::ToolTipAppearanceSpeedCrunch);
-        QCOMPARE(settings->manualAppearance,
-                 firstLaunch ? Settings::ManualAppearanceSystem : Settings::ManualAppearanceSpeedCrunch);
         QCOMPARE(settings->editorDisplayStyle,
                  firstLaunch ? Settings::EditorDisplayClassic : Settings::EditorDisplayModern);
         QCOMPARE(settings->keypadAppearance,
@@ -2451,7 +2438,6 @@ void TestSettingsUi::appearance_presets_hybrid_mixes_classic_and_modern_choices(
     presets->actions().at(2)->trigger();
     QCOMPARE(settings->menuAppearance, Settings::MenuAppearanceSystem);
     QCOMPARE(settings->dockAppearance, Settings::DockAppearanceSpeedCrunch);
-    QCOMPARE(settings->manualAppearance, Settings::ManualAppearanceSpeedCrunch);
     QCOMPARE(settings->statusBarAppearance, Settings::StatusBarAppearanceSystem);
     QCOMPARE(settings->toolTipAppearance, Settings::ToolTipAppearanceSystem);
     QCOMPARE(settings->editorDisplayStyle, Settings::EditorDisplayClassic);
@@ -2462,12 +2448,9 @@ void TestSettingsUi::appearance_presets_hybrid_mixes_classic_and_modern_choices(
         QVERIFY(!choices->actions().at(1)->isChecked());
         QVERIFY(choices->actions().at(2)->isChecked());
         QVERIFY(!choices->actions().at(3)->isChecked());
-        for (const QString& name : {QStringLiteral("DockAppearanceActions"),
-                                    QStringLiteral("ManualAppearanceActions")}) {
-            auto* themed = window->findChild<QActionGroup*>(name);
-            QVERIFY(themed);
-            QVERIFY2(themed->actions().at(1)->isChecked(), qPrintable(name));
-        }
+        auto* docks = window->findChild<QActionGroup*>(QStringLiteral("DockAppearanceActions"));
+        QVERIFY(docks);
+        QVERIFY(docks->actions().at(1)->isChecked());
         for (const QString& name : {QStringLiteral("MenuAppearanceActions"),
                                     QStringLiteral("StatusBarAppearanceActions"),
                                     QStringLiteral("ToolTipAppearanceActions"),
@@ -2484,42 +2467,6 @@ void TestSettingsUi::appearance_presets_hybrid_mixes_classic_and_modern_choices(
     auto* restored = third.findChild<QActionGroup*>(QStringLiteral("AppearancePresetActions"));
     QVERIFY(restored);
     QVERIFY(restored->actions().at(2)->isChecked());
-}
-
-void TestSettingsUi::manual_appearance_follows_docks_in_older_settings_data()
-{
-    QTest::addColumn<int>("dockAppearance");
-    QTest::newRow("system docks") << int(Settings::DockAppearanceSystem);
-    QTest::newRow("themed docks") << int(Settings::DockAppearanceSpeedCrunch);
-}
-
-void TestSettingsUi::manual_appearance_follows_docks_in_older_settings()
-{
-    QFETCH(int, dockAppearance);
-    MainWindowStateGuard guard;
-    Settings* settings = guard.settings;
-    const bool systemDocks = dockAppearance == Settings::DockAppearanceSystem;
-    {
-        QSettings persisted(Settings::getConfigPath() + QStringLiteral("/SpeedCrunch.ini"),
-                            QSettings::IniFormat);
-        // Settings from before the user manual style have no value for it.
-        persisted.remove(QStringLiteral("SpeedCrunch/Display/ManualAppearance"));
-        persisted.setValue(QStringLiteral("SpeedCrunch/Display/DockAppearance"), dockAppearance);
-        persisted.sync();
-        QCOMPARE(persisted.status(), QSettings::NoError);
-    }
-    settings->load();
-    QCOMPARE(settings->manualAppearance,
-             systemDocks ? Settings::ManualAppearanceSystem : Settings::ManualAppearanceSpeedCrunch);
-
-    // Once saved, the user manual keeps its own choice.
-    const Settings::ManualAppearance other = systemDocks
-        ? Settings::ManualAppearanceSpeedCrunch : Settings::ManualAppearanceSystem;
-    settings->manualAppearance = other;
-    settings->save();
-    settings->load();
-    QCOMPARE(settings->manualAppearance, other);
-    QCOMPARE(int(settings->dockAppearance), dockAppearance);
 }
 
 void TestSettingsUi::tooltip_appearance_switches_result_preview_colors()
@@ -3130,7 +3077,7 @@ void TestSettingsUi::manual_preserves_text_weights_and_emphasis()
     boldApplicationFont.setWeight(QFont::Bold);
     QApplication::setFont(boldApplicationFont);
 
-    ManualWindow manual;
+    ManualWidget manual;
     manual.browser()->setHtml(QStringLiteral(
         "<h1>Heading</h1><p>Body text <strong>Bold emphasis</strong> "
         "<em>Italic emphasis</em> <a href=\"qrc:/manual/en_US/next.html\">Link</a></p>"));

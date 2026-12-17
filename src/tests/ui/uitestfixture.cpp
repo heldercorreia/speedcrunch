@@ -88,7 +88,6 @@ void resetSettings()
         {display + QStringLiteral("DockAppearance"), int(Settings::DockAppearanceSpeedCrunch)},
         {display + QStringLiteral("StatusBarAppearance"), int(Settings::StatusBarAppearanceSpeedCrunch)},
         {display + QStringLiteral("ToolTipAppearance"), int(Settings::ToolTipAppearanceSpeedCrunch)},
-        {display + QStringLiteral("ManualAppearance"), int(Settings::ManualAppearanceSpeedCrunch)},
         {display + QStringLiteral("EditorDisplayStyle"), int(Settings::EditorDisplayModern)},
         {display + QStringLiteral("KeypadAppearance"), int(Settings::KeypadAppearanceModern)}
     };

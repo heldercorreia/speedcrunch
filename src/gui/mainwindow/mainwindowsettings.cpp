@@ -133,9 +133,9 @@ void MainWindow::showSettingsDialog()
     if (dialog == nullptr) {
 #if defined(Q_OS_MACOS)
         // On macOS, Qt makes each dialog a panel, and a panel can never become
-        // the main window. When another window closes, such as the manual or
-        // a native file panel, macOS would then bring the calculator window to
-        // the front instead of this one. Like the settings windows of other
+        // the main window. When another window closes, such as a native
+        // file panel, macOS would then bring the calculator window to the
+        // front instead of this one. Like the settings windows of other
         // Mac apps, it is a normal window without a parent.
         dialog = new SettingsDialog;
         dialog->setWindowFlags(Qt::Window | Qt::CustomizeWindowHint | Qt::WindowTitleHint
@@ -799,34 +799,26 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
 
     // The style parts of the presets. The first choice of each is the classic one.
     static constexpr int DockStylePart = 1;
-    static constexpr int ManualStylePart = 6;
     const QStringList styleParts = {
         QStringLiteral("menuAppearance"), QStringLiteral("dockAppearance"),
         QStringLiteral("statusBarAppearance"), QStringLiteral("toolTipAppearance"),
-        QStringLiteral("keypadAppearance"), QStringLiteral("editorDisplayStyle"),
-        QStringLiteral("manualAppearance")
+        QStringLiteral("keypadAppearance"), QStringLiteral("editorDisplayStyle")
     };
-    // Hybrid is Classic except for these parts, which are modern.
-    const auto isHybridPart = [](int part) {
-        return part == DockStylePart || part == ManualStylePart;
-    };
-    // Classic, Modern, Hybrid or Custom.
-    const auto presetIndex = [isHybridPart](const QList<int>& parts) {
-        bool classicOtherParts = true;
-        bool modernOtherParts = true;
-        bool classicHybridParts = true;
-        bool modernHybridParts = true;
+    // Classic, Modern, Hybrid or Custom. Hybrid is Classic except for the
+    // docks, which are modern.
+    const auto presetIndex = [](const QList<int>& parts) {
+        bool classicExceptDocks = true;
+        bool modernExceptDocks = true;
         for (int part = 0; part < parts.size(); ++part) {
-            bool& classic = isHybridPart(part) ? classicHybridParts : classicOtherParts;
-            bool& modern = isHybridPart(part) ? modernHybridParts : modernOtherParts;
-            classic = classic && parts.at(part) == 0;
-            modern = modern && parts.at(part) == 1;
+            if (part == DockStylePart)
+                continue;
+            classicExceptDocks = classicExceptDocks && parts.at(part) == 0;
+            modernExceptDocks = modernExceptDocks && parts.at(part) == 1;
         }
-        if (classicOtherParts && classicHybridParts)
-            return 0;
-        if (modernOtherParts && modernHybridParts)
-            return 1;
-        return classicOtherParts && modernHybridParts ? 2 : 3;
+        const bool modernDocks = parts.at(DockStylePart) == 1;
+        if (classicExceptDocks)
+            return modernDocks ? 2 : 0;
+        return modernExceptDocks && modernDocks ? 1 : 3;
     };
     Option preset;
     preset.kind = Kind::Choice;
@@ -842,16 +834,15 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
             m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem ? 0 : 1,
             m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem ? 0 : 1,
             m_settings->keypadAppearance == Settings::KeypadAppearanceClassic ? 0 : 1,
-            m_settings->editorDisplayStyle == Settings::EditorDisplayClassic ? 0 : 1,
-            m_settings->manualAppearance == Settings::ManualAppearanceSystem ? 0 : 1}));
+            m_settings->editorDisplayStyle == Settings::EditorDisplayClassic ? 0 : 1}));
     };
     // A preset sets the parts, which then apply the changes.
-    preset.edited = [styleParts, isHybridPart](SettingsDialog* dialog, const QVariant& value) {
+    preset.edited = [styleParts](SettingsDialog* dialog, const QVariant& value) {
         const int index = value.toInt();
         if (index > 2)
             return;
         for (int part = 0; part < styleParts.size(); ++part) {
-            const bool modern = index == 1 || (index == 2 && isHybridPart(part));
+            const bool modern = index == 1 || (index == 2 && part == DockStylePart);
             dialog->setValue(styleParts.at(part), modern ? 1 : 0);
         }
     };
@@ -885,10 +876,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                    m_controls->actions.settingsToolTipAppearanceSpeedCrunch},
                   [this]() { return int(m_settings->toolTipAppearance); }),
         stylePart(styleParts.at(4), tr("Keypad"), {m_controls->actions.settingsKeypadAppearanceClassic, m_controls->actions.settingsKeypadAppearanceModern},
-                  [this]() { return int(m_settings->keypadAppearance); }),
-        stylePart(styleParts.at(ManualStylePart), tr("User manual"), {m_controls->actions.settingsManualAppearanceSystem,
-                   m_controls->actions.settingsManualAppearanceSpeedCrunch},
-                  [this]() { return int(m_settings->manualAppearance); })
+                  [this]() { return int(m_settings->keypadAppearance); })
     }};
 
     // Shortcuts

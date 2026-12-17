@@ -35,7 +35,6 @@ class UserFunction;
 class FunctionRepo;
 class FunctionsWidget;
 class HistoryWidget;
-class ManualWindow;
 class Quantity;
 class SettingsDialog;
 class ResultDisplay;
@@ -171,7 +170,7 @@ private slots:
     void handleCustomKeypadButtonPress(int action, const QString& text);
     void handleDisplaySelectionChange();
     void handleEditorSelectionChange();
-    void handleManualClosed();
+    void closeManual();
     void handleDockWidgetVisibilityChanged(bool visible);
     void hideStateLabel();
     void increaseDisplayFontPointSize();
@@ -217,6 +216,7 @@ private slots:
     void setFullScreenEnabled(bool);
     void setFunctionsDockVisible(bool, bool takeFocus = true);
     void setHistoryDockVisible(bool, bool takeFocus = true);
+    void setManualDockVisible(bool);
     void setUnitsDockVisible(bool, bool takeFocus = true);
     void setKeypadMode(QAction*);
     void setAppearancePreset(AppearancePreset);
@@ -225,7 +225,6 @@ private slots:
     void setDockAppearance(QAction*);
     void setStatusBarAppearance(QAction*);
     void setToolTipAppearance(QAction*);
-    void setManualAppearance(QAction*);
     void setKeypadAppearance(QAction*);
     void applyKeypadAppearance();
     void setEditorDisplayStyle(QAction*);
@@ -297,7 +296,7 @@ private slots:
     void handleAutoCalcMessageAvailable(const QString&, AutoCalcMessageKind);
     void showFontDialog();
     void showLanguageChooserDialog();
-    void showManualWindow();
+    void showManual();
     void showCustomThemeDialog();
     void showContextHelp();
     void showAngleModeContextMenu(const QPoint&);
@@ -335,7 +334,8 @@ private:
     void refreshLivePreviewsInAllWindows();
     void clearTextEditSelection(QPlainTextEdit*);
     void hideCurrentResultPreview();
-    void addTabifiedDock(QDockWidget*, bool takeFocus, Qt::DockWidgetArea = Qt::RightDockWidgetArea);
+    // Returns true if the dock has a place in the restored layout.
+    bool addTabifiedDock(QDockWidget*, bool takeFocus, Qt::DockWidgetArea = Qt::RightDockWidgetArea);
     void deleteDock(QDockWidget*);
     bool dockIsAloneInArea(QDockWidget*);
     void fitLoneSideDockToColumns(QDockWidget*);
@@ -436,6 +436,7 @@ private:
     void deactivateActiveEditorForTextInputFocus();
     QList<QWidget*> focusCycleTargets() const;
     bool focusWidgetMatchesCycleTarget(QWidget* focusWidget, QWidget* target) const;
+    void prepareDockFocus(QWidget* target);
     void cycleFocusRegion(int direction);
     void splitActivePane(Qt::Orientation orientation, bool insertAfter);
     Session* createUntitledSession(bool activateCreatedSession = true);
@@ -465,7 +466,8 @@ private:
     void scheduleDockAppearanceRefresh(bool forceNativePolish = false);
     void applyPendingDockAppearance(QDockWidget* dock);
     void applyDockTabBarAppearance();
-    void applyManualWindowAppearance();
+    void showManualDock();
+    void focusManual();
     void openManualPage(const QUrl& url);
     void applyKeypadThemeSurfacePalette();
     void scheduleThemeRuntimeDiagnosticsReport();
@@ -512,7 +514,6 @@ private:
         Keypad* keypad = nullptr;
         QWidget* keypadContainer = nullptr;
         QWidget* root;
-        ManualWindow* manual = nullptr;
         BitFieldWidget* bitField = nullptr;
     } m_widgets{};
 

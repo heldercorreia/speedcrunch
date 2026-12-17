@@ -265,8 +265,6 @@ bool prepareWorkload(const QString& root)
         ? Settings::StatusBarAppearanceSystem : Settings::StatusBarAppearanceSpeedCrunch));
     settings.setValue(displayPrefix + QStringLiteral("ToolTipAppearance"), int(classic
         ? Settings::ToolTipAppearanceSystem : Settings::ToolTipAppearanceSpeedCrunch));
-    settings.setValue(displayPrefix + QStringLiteral("ManualAppearance"), int(classic
-        ? Settings::ManualAppearanceSystem : Settings::ManualAppearanceSpeedCrunch));
     settings.setValue(displayPrefix + QStringLiteral("EditorDisplayStyle"), int(classic
         ? Settings::EditorDisplayClassic : Settings::EditorDisplayModern));
     settings.setValue(displayPrefix + QStringLiteral("KeypadAppearance"), int(classic

@@ -104,7 +104,6 @@ add_speedcrunch_ui_test(testsettingsui
     trailing_zeroes_formatting
     trailing_zeroes_setting_survives_reload
     appearance_presets_identify_saved_combinations
-    manual_appearance_follows_docks_in_older_settings
     definition_import_counts_and_overwrites_session_symbols
     definition_import_check_preserves_session_and_globals)
 add_speedcrunch_ui_test(testsessionsui

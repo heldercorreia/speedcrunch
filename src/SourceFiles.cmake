@@ -192,7 +192,7 @@ set(speedcrunch_WINDOW_SOURCES
     gui/export/pdfsessionexport.cpp
     app/launchcontroller.cpp
     app/platformactivation.cpp
-    gui/help/manualwindow.cpp
+    gui/docks/manualwidget.cpp
     gui/settings/notationandprecisiondialog.cpp
     gui/settings/settingsdialog.cpp
     gui/docks/userfunctionlistwidget.cpp

@@ -806,11 +806,12 @@ void TestDockLayoutUi::lazy_docks_stay_uncreated_until_opened()
     const QStringList setters {QStringLiteral("setFormulaBookDockVisible"), QStringLiteral("setConstantsDockVisible"),
         QStringLiteral("setFunctionsDockVisible"), QStringLiteral("setHistoryDockVisible"),
         QStringLiteral("setVariablesDockVisible"), QStringLiteral("setUserFunctionsDockVisible"),
-        QStringLiteral("setUserUnitsDockVisible"), QStringLiteral("setBitfieldVisible")};
+        QStringLiteral("setUserUnitsDockVisible"), QStringLiteral("setBitfieldVisible"),
+        QStringLiteral("setManualDockVisible")};
     for (int i = 0; i < setters.size(); ++i) {
         const QByteArray setter = setters.at(i).toLatin1();
         const auto setVisible = [&](bool visible) {
-            return i == 7
+            return i >= 7
                 ? QMetaObject::invokeMethod(&window, setter.constData(), Qt::DirectConnection, Q_ARG(bool, visible))
                 : QMetaObject::invokeMethod(&window, setter.constData(), Qt::DirectConnection,
                                            Q_ARG(bool, visible), Q_ARG(bool, false));
@@ -1395,10 +1396,11 @@ void TestDockLayoutUi::floating_docks_survive_repeated_quit()
     const QStringList names {QStringLiteral("BookDock"), QStringLiteral("ConstantsDock"),
         QStringLiteral("FunctionsDock"), QStringLiteral("UnitsDock"), QStringLiteral("HistoryDock"),
         QStringLiteral("VariablesDock"), QStringLiteral("UserFunctionsDock"),
-        QStringLiteral("UserUnitsDock"), QStringLiteral("BitfieldDock")};
+        QStringLiteral("UserUnitsDock"), QStringLiteral("BitfieldDock"), QStringLiteral("ManualDock")};
     const QList<QByteArray> setters {"setFormulaBookDockVisible", "setConstantsDockVisible",
         "setFunctionsDockVisible", "setUnitsDockVisible", "setHistoryDockVisible", "setVariablesDockVisible",
-        "setUserFunctionsDockVisible", "setUserUnitsDockVisible", "setBitfieldVisible"};
+        "setUserFunctionsDockVisible", "setUserUnitsDockVisible", "setBitfieldVisible",
+        "setManualDockVisible"};
     QStringList expectedOpen = names;
     if (mixedLayout)
         expectedOpen.removeAll(QStringLiteral("UserUnitsDock"));
@@ -1417,7 +1419,7 @@ void TestDockLayoutUi::floating_docks_survive_repeated_quit()
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         if (launch == 0) {
             for (int i = 0; i < names.size(); ++i) {
-                const bool opened = setters.at(i) == "setBitfieldVisible"
+                const bool opened = setters.at(i) == "setBitfieldVisible" || setters.at(i) == "setManualDockVisible"
                     ? QMetaObject::invokeMethod(&window, setters.at(i).constData(), Qt::DirectConnection,
                                                 Q_ARG(bool, true))
                     : QMetaObject::invokeMethod(&window, setters.at(i).constData(), Qt::DirectConnection,
@@ -3365,7 +3367,8 @@ void TestDockLayoutUi::view_dock_menu_tracks_and_changes_only_active_window()
         { "setUserUnitsDockVisible", "UserUnitsDock", "User &Units", true },
         { "setHistoryDockVisible", "HistoryDock", "&History", true },
         { "setBitfieldVisible", "BitfieldDock", "Bitfield", false },
-        { "setExpressionPreviewDockVisible", "ExpressionPreviewDock", "&Expression Preview", false }
+        { "setExpressionPreviewDockVisible", "ExpressionPreviewDock", "&Expression Preview", false },
+        { "setManualDockVisible", "ManualDock", "User &Manual", false }
     };
     const auto setDockVisible = [](MainWindow* window, const DockSpec& spec, bool visible) {
         if (!spec.hasFocusArgument) {
@@ -3546,7 +3549,8 @@ void TestDockLayoutUi::closing_and_reopening_docks_keeps_attached_widgets()
             { "setHistoryDockVisible", "HistoryDock", true },
             { "setVariablesDockVisible", "VariablesDock", true },
             { "setUserFunctionsDockVisible", "UserFunctionsDock", true },
-            { "setUserUnitsDockVisible", "UserUnitsDock", true }
+            { "setUserUnitsDockVisible", "UserUnitsDock", true },
+            { "setManualDockVisible", "ManualDock", false }
         };
 
         const auto invokeVisible = [&window](const DockSpec& spec, bool visible) {
@@ -3627,7 +3631,7 @@ void TestDockLayoutUi::closing_and_reopening_docks_keeps_attached_widgets()
 
         const char* dockNames[] = {
             "BitfieldDock", "BookDock", "ConstantsDock", "FunctionsDock",
-            "HistoryDock", "VariablesDock", "UserFunctionsDock", "UserUnitsDock"
+            "HistoryDock", "VariablesDock", "UserFunctionsDock", "UserUnitsDock", "ManualDock"
         };
         for (const char* dockName : dockNames)
             QCOMPARE(restoredWindow.findChildren<QDockWidget*>(QString::fromLatin1(dockName)).size(), 1);

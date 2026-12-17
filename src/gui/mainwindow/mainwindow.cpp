@@ -54,7 +54,7 @@
 #include "gui/editor/editor.h"
 #include "gui/docks/expressionpreviewdock.h"
 #include "gui/docks/historywidget.h"
-#include "gui/help/manualwindow.h"
+#include "gui/docks/manualwidget.h"
 #include "gui/display/mathpreviewlayout.h"
 #include "gui/plots/plotswidget.h"
 #include "gui/settings/notationandprecisiondialog.h"
@@ -134,7 +134,6 @@
 #include <QSplitterHandle>
 #include <QStandardPaths>
 #include <QScrollBar>
-#include <QTextBrowser>
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QSet>
@@ -201,13 +200,10 @@ using ThemeAppearance::applyEditorCompletionAppearance;
 using ThemeAppearance::applyThemeBackgroundRoleToWidget;
 using ThemeAppearance::ThemeScrollBarColors;
 using ThemeAppearance::ThemeSurfaceColors;
-using ThemeAppearance::activeColorScheme;
 using ThemeAppearance::generatedSurfaceColors;
 using ThemeAppearance::paletteForThemeSurface;
 using ThemeAppearance::popupToolTipTheme;
 using ThemeAppearance::resultToolTipTheme;
-using ThemeAppearance::scrollBarStyleSheet;
-using ThemeAppearance::scrollBarColorsForSurfaceIndex;
 using ThemeAppearance::setStyleSheetIfChanged;
 using ThemeAppearance::themeSurfaceForShadeIndex;
 
@@ -856,7 +852,7 @@ void MainWindow::setSystemColorMode(QAction* action)
 
 void MainWindow::setAppearancePreset(AppearancePreset preset)
 {
-    // Hybrid keeps the SpeedCrunch theme for the docks and the manual.
+    // Hybrid keeps the SpeedCrunch theme for the docks.
     const bool classic = preset != AppearancePreset::Modern;
     const bool systemDocks = preset == AppearancePreset::Classic;
     setMenuAppearance(classic ? m_controls->actions.settingsMenuAppearanceSystem
@@ -867,8 +863,6 @@ void MainWindow::setAppearancePreset(AppearancePreset preset)
                                    : m_controls->actions.settingsStatusBarAppearanceSpeedCrunch);
     setToolTipAppearance(classic ? m_controls->actions.settingsToolTipAppearanceSystem
                                  : m_controls->actions.settingsToolTipAppearanceSpeedCrunch);
-    setManualAppearance(systemDocks ? m_controls->actions.settingsManualAppearanceSystem
-                                    : m_controls->actions.settingsManualAppearanceSpeedCrunch);
     setKeypadAppearance(classic ? m_controls->actions.settingsKeypadAppearanceClassic
                                 : m_controls->actions.settingsKeypadAppearanceModern);
     setEditorDisplayStyle(classic ? m_controls->actions.settingsEditorDisplayClassic
@@ -934,24 +928,6 @@ void MainWindow::setToolTipAppearance(QAction* action)
             m_settings->toolTipAppearance == Settings::ToolTipAppearanceSpeedCrunch);
         window->updateAppearancePresetActions();
         window->applyToolTipAppearance();
-    }
-}
-
-void MainWindow::setManualAppearance(QAction* action)
-{
-    if (action == nullptr)
-        return;
-    m_settings->manualAppearance = action->data().toInt() == Settings::ManualAppearanceSystem
-        ? Settings::ManualAppearanceSystem : Settings::ManualAppearanceSpeedCrunch;
-    for (const QPointer<MainWindow>& window : allMainWindows()) {
-        if (!window)
-            continue;
-        window->m_controls->actions.settingsManualAppearanceSystem->setChecked(
-            m_settings->manualAppearance == Settings::ManualAppearanceSystem);
-        window->m_controls->actions.settingsManualAppearanceSpeedCrunch->setChecked(
-            m_settings->manualAppearance == Settings::ManualAppearanceSpeedCrunch);
-        window->updateAppearancePresetActions();
-        window->applyManualWindowAppearance();
     }
 }
 
@@ -1239,6 +1215,10 @@ void MainWindow::copyWindowLayoutFrom(const MainWindow* source)
         setExpressionPreviewDockVisible(expressionPreviewVisible);
     m_controls->actions.viewExpressionPreview->setChecked(expressionPreviewVisible);
 
+    const bool manualVisible = dockIsVisible(source->m_dockLayout->docks.manual);
+    if (dockIsVisible(m_dockLayout->docks.manual) != manualVisible)
+        setManualDockVisible(manualVisible);
+    m_controls->actions.viewManual->setChecked(manualVisible);
 
     const bool constantsVisible = dockIsVisible(source->m_dockLayout->docks.constants);
     if (dockIsVisible(m_dockLayout->docks.constants) != constantsVisible)
@@ -1500,7 +1480,6 @@ void MainWindow::applyThemeSurfacePalette()
     }
     m_workspace->refreshPlotAppearance();
     applyDockTabBarAppearance();
-    applyManualWindowAppearance();
     // The direct pass has already polished the controls for the current style.
     m_dockNativePolishPending = false;
     scheduleDockAppearanceRefresh();
@@ -1543,8 +1522,6 @@ void MainWindow::scheduleDockAppearanceRefresh(bool forceNativePolish)
             DockAppearance::applyDockAppearanceWhenOnScreen(this, dock, surfaces, forceNativePolish, false);
         }
         applyDockTabBarAppearance();
-        // System colors can change without a theme change.
-        applyManualWindowAppearance();
         updateSplitterStyleSheet();
         m_dockAppearanceRefreshPending = false;
         if (m_dockNativePolishPending)
@@ -1555,61 +1532,6 @@ void MainWindow::scheduleDockAppearanceRefresh(bool forceNativePolish)
 void MainWindow::applyPendingDockAppearance(QDockWidget* dock)
 {
     DockAppearance::applyPending(this, dock, m_settings);
-}
-void MainWindow::applyManualWindowAppearance()
-{
-    ManualWindow* manual = m_widgets.manual;
-    if (manual == nullptr)
-        return;
-
-    // With the SpeedCrunch theme, the manual page uses the formula book's
-    // colors. Its examples always use the result display's colors, so they
-    // look like calculations in the app.
-    const GeneratedThemeSurfaces surfaces = generatedSurfaceColors(m_settings);
-    ManualWindow::ThemeColors colors;
-    QString scrollBarStyle;
-    if (m_settings->manualAppearance == Settings::ManualAppearanceSystem) {
-        const QPalette palette = MenuStyle::systemPalette(manual);
-        colors.background = palette.color(QPalette::Base);
-        colors.foreground = palette.color(QPalette::Text);
-        colors.link = palette.color(QPalette::Link);
-    } else {
-        const ThemeSurfaceColors page =
-            themeSurfaceForShadeIndex(surfaces, UiConfig::DockBackgroundShade);
-        colors.background = page.background;
-        colors.foreground = page.foreground;
-        colors.link = surfaces.primary.background;
-        scrollBarStyle = scrollBarStyleSheet(
-            scrollBarColorsForSurfaceIndex(surfaces, UiConfig::DockBackgroundShade));
-    }
-    colors.exampleBackground = surfaces.result.background;
-    colors.exampleForeground = surfaces.result.foreground;
-
-    const ColorScheme scheme = activeColorScheme(m_settings);
-    const QList<QPair<QString, ColorScheme::Role>> syntaxRoles {
-        {QStringLiteral("number"), ColorScheme::Number},
-        {QStringLiteral("function"), ColorScheme::Function},
-        {QStringLiteral("variable"), ColorScheme::Variable},
-        {QStringLiteral("operator"), ColorScheme::Operator},
-        {QStringLiteral("parens"), ColorScheme::Parens},
-        {QStringLiteral("separator"), ColorScheme::Separator},
-        {QStringLiteral("unit"), ColorScheme::Unit},
-        {QStringLiteral("result"), ColorScheme::Result},
-        {QStringLiteral("comment"), ColorScheme::Comment},
-    };
-    if (scheme.isValid()) {
-        for (const auto& role : syntaxRoles) {
-            if (scheme.hasColorForRole(role.second))
-                colors.syntax.insert(role.first, scheme.colorForRole(role.second));
-        }
-    }
-
-    QTextBrowser* browser = manual->browser();
-    for (QScrollBar* bar : {browser->verticalScrollBar(), browser->horizontalScrollBar()}) {
-        if (bar != nullptr)
-            setStyleSheetIfChanged(bar, scrollBarStyle);
-    }
-    manual->setThemeColors(colors);
 }
 
 void MainWindow::applyKeypadThemeSurfacePalette()
@@ -2120,10 +2042,6 @@ void MainWindow::applySettings(bool initializing)
         m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem);
     m_controls->actions.settingsToolTipAppearanceSpeedCrunch->setChecked(
         m_settings->toolTipAppearance == Settings::ToolTipAppearanceSpeedCrunch);
-    m_controls->actions.settingsManualAppearanceSystem->setChecked(
-        m_settings->manualAppearance == Settings::ManualAppearanceSystem);
-    m_controls->actions.settingsManualAppearanceSpeedCrunch->setChecked(
-        m_settings->manualAppearance == Settings::ManualAppearanceSpeedCrunch);
     applyEditorDisplayStyle();
     m_controls->actions.settingsMenuAppearanceSystem->setChecked(
         m_settings->menuAppearance == Settings::MenuAppearanceSystem);
@@ -2423,6 +2341,7 @@ bool MainWindow::confirmAndResetAllSettings()
 
         window->deleteKeypad();
         window->m_dockLayout->hasRestoredLayout = false;
+        window->m_dockLayout->chooseManualWidth = true;
         window->m_keypadMode = m_settings->keypadMode;
         window->m_keypadZoomPercent = m_settings->keypadZoomPercent;
         // A maximized or full screen window keeps its size, so make it a normal
@@ -2458,8 +2377,8 @@ bool MainWindow::confirmAndResetAllSettings()
             window->m_dockLayout->docks.userUnits->widget()->setSearchText(QString());
         if (window->m_dockLayout->docks.book)
             window->m_dockLayout->docks.book->openPage(QUrl(m_settings->formulaBookActivePage));
-        if (window->m_widgets.manual)
-            window->m_widgets.manual->resize(window->m_widgets.manual->defaultSize());
+        if (window->m_dockLayout->docks.manual)
+            window->m_dockLayout->docks.manual->widget()->reset();
 
         for (ResultDisplay* display : window->m_workspace->splitPaneDisplays())
             display->setHoverHighlightEnabled(m_settings->hoverHighlightResults);
@@ -2484,32 +2403,19 @@ bool MainWindow::confirmAndResetAllSettings()
     return true;
 }
 
-void MainWindow::showManualWindow()
+void MainWindow::showManual()
 {
-    if (m_widgets.manual) {
-        if (m_widgets.manual->isMinimized())
-            m_widgets.manual->setWindowState(m_widgets.manual->windowState() & ~Qt::WindowMinimized);
-        m_widgets.manual->raise();
-        m_widgets.manual->activateWindow();
-        return;
-    }
-
-    m_widgets.manual = new ManualWindow();
-    applyManualWindowAppearance();
-    if (!m_widgets.manual->restoreGeometry(m_settings->manualWindowGeometry))
-        m_widgets.manual->resize(m_widgets.manual->defaultSize());
-    else
-        m_widgets.manual->fitToTextColumn();
-    m_widgets.manual->show();
-    connect(m_widgets.manual, SIGNAL(windowClosed()), SLOT(handleManualClosed()));
+    showManualDock();
+    focusManual();
 }
 
 void MainWindow::openManualPage(const QUrl& url)
 {
     if (!url.isValid())
         return;
-    showManualWindow();
-    m_widgets.manual->openPage(url);
+    showManualDock();
+    m_dockLayout->docks.manual->widget()->openPage(url);
+    focusManual();
 }
 
 void MainWindow::showContextHelp()
@@ -2613,6 +2519,7 @@ void MainWindow::saveSettings()
     const QStringList openDocks = defaultWindow->m_dockLayout->openDockNames();
     m_settings->formulaBookDockVisible = openDocks.contains(QStringLiteral("BookDock"));
     m_settings->expressionPreviewDockVisible = openDocks.contains(QStringLiteral("ExpressionPreviewDock"));
+    m_settings->manualDockVisible = openDocks.contains(QStringLiteral("ManualDock"));
     m_settings->constantsDockVisible = openDocks.contains(QStringLiteral("ConstantsDock"));
     m_settings->functionsDockVisible = openDocks.contains(QStringLiteral("FunctionsDock"));
     m_settings->unitsDockVisible = openDocks.contains(QStringLiteral("UnitsDock"));
@@ -2624,8 +2531,6 @@ void MainWindow::saveSettings()
     m_settings->keypadMode = defaultWindow->m_keypadMode;
     m_settings->keypadVisible = defaultWindow->m_widgets.keypad != nullptr;
     m_settings->keypadZoomPercent = defaultWindow->m_keypadZoomPercent;
-    if (m_widgets.manual)
-        m_settings->manualWindowGeometry = m_settings->windowPositionSave ? m_widgets.manual->saveGeometry() : QByteArray();
     if (m_workspace->activeDisplay != nullptr) {
 #ifdef Q_OS_WIN
         m_settings->displayFont = FontSmoothing::followingSystem(m_workspace->activeDisplay->font()).toString();
@@ -3023,7 +2928,6 @@ MainWindow::MainWindow(bool restorePreviousSession, WindowLayout layout)
     DMath::complexMode = m_settings->complexNumbers;
     CMath::setImaginaryUnitSymbol(m_settings->imaginaryUnit);
 
-    m_widgets.manual = 0;
     m_widgets.keypad  = 0;
     m_widgets.bitField = nullptr;
     m_widgets.keypadContainer = 0;
@@ -3039,6 +2943,7 @@ MainWindow::MainWindow(bool restorePreviousSession, WindowLayout layout)
     m_dockLayout->docks.userFunctions = 0;
     m_dockLayout->docks.userUnits = 0;
     m_dockLayout->docks.bitField = 0;
+    m_dockLayout->docks.manual = nullptr;
 
     m_controls->status.angleUnit = 0;
     m_controls->status.angleUnitSection = 0;
@@ -7071,14 +6976,6 @@ void MainWindow::clearTextEditSelection(QPlainTextEdit* edit)
     }
 }
 
-void MainWindow::handleManualClosed()
-{
-    disconnect(m_widgets.manual);
-    m_settings->manualWindowGeometry = m_settings->windowPositionSave ? m_widgets.manual->saveGeometry() : QByteArray();
-    m_widgets.manual->deleteLater();
-    m_widgets.manual = 0;
-}
-
 void MainWindow::handleDisplaySelectionChange()
 {
     const QTextCursor displayCursor = m_workspace->activeDisplay->textCursor();
@@ -7298,8 +7195,6 @@ void MainWindow::persistSessionAndSettingsForShutdown()
 
     m_shutdownStateSaved = true;
 
-    if (m_widgets.manual)
-        m_settings->manualWindowGeometry = m_settings->windowPositionSave ? m_widgets.manual->saveGeometry() : QByteArray();
     SessionStore::ensureSessionsPath();
     QSet<Session*> savedSessions;
     // Shutdown has to persist every restored window, not just the primary one.

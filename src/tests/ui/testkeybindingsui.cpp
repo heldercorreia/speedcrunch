@@ -545,8 +545,6 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("settingsStatusBarAppearanceSpeedCrunch"),
              QStringLiteral("settingsToolTipAppearanceSystem"),
              QStringLiteral("settingsToolTipAppearanceSpeedCrunch"),
-             QStringLiteral("settingsManualAppearanceSystem"),
-             QStringLiteral("settingsManualAppearanceSpeedCrunch"),
              QStringLiteral("settingsKeypadAppearanceClassic"),
              QStringLiteral("settingsKeypadAppearanceModern"),
              QStringLiteral("settingsEditorDisplayClassic"),
@@ -576,7 +574,8 @@ void TestKeyBindingsUi::settings_menu_offers_a_searchable_action_catalog()
              QStringLiteral("navigationNextTab"), QStringLiteral("navigationNextFocus"),
              QStringLiteral("viewSplitRight"), QStringLiteral("resultsScrollTop"),
              QStringLiteral("viewKeypadDisabled"),
-             QStringLiteral("settingsResultFormatRational"), QStringLiteral("helpManual")})
+             QStringLiteral("settingsResultFormatRational"), QStringLiteral("viewManual"),
+             QStringLiteral("helpManual")})
             QVERIFY2(shortcutRow(*dialog, id), qPrintable(id));
         // The search of the Settings dialog filters the shortcuts.
         auto* search = settings->findChild<QLineEdit*>(QStringLiteral("SettingsSearch"));

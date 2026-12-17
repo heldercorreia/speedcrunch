@@ -24,7 +24,7 @@
 #include "gui/theme/maclineeditstyle.h"
 #include "gui/mainwindow/mainwindow.h"
 #include "gui/theme/menustyleutils.h"
-#include "gui/help/manualwindow.h"
+#include "gui/docks/manualwidget.h"
 #include "gui/settings/notationandprecisiondialog.h"
 #include "gui/theme/oklchutils.h"
 #include "gui/display/resultdisplay.h"
@@ -363,7 +363,6 @@ struct MainWindowStateGuard {
     Settings::DockAppearance oldDockAppearance = settings->dockAppearance;
     Settings::StatusBarAppearance oldStatusBarAppearance = settings->statusBarAppearance;
     Settings::ToolTipAppearance oldToolTipAppearance = settings->toolTipAppearance;
-    Settings::ManualAppearance oldManualAppearance = settings->manualAppearance;
     QString oldSessionLayoutJson = settings->sessionLayoutJson;
     QString oldConstantsDockDomain = settings->constantsDockDomain;
     QString oldConstantsDockSubdomain = settings->constantsDockSubdomain;
@@ -383,6 +382,7 @@ struct MainWindowStateGuard {
     bool oldUserFunctionsDockVisible = settings->userFunctionsDockVisible;
     bool oldUserUnitsDockVisible = settings->userUnitsDockVisible;
     bool oldBitfieldVisible = settings->bitfieldVisible;
+    bool oldManualDockVisible = settings->manualDockVisible;
     Settings::KeypadMode oldKeypadMode = settings->keypadMode;
     int oldKeypadZoomPercent = settings->keypadZoomPercent;
     bool oldWindowPositionSave = settings->windowPositionSave;
@@ -407,7 +407,6 @@ struct MainWindowStateGuard {
         settings->dockAppearance = oldDockAppearance;
         settings->statusBarAppearance = oldStatusBarAppearance;
         settings->toolTipAppearance = oldToolTipAppearance;
-        settings->manualAppearance = oldManualAppearance;
         settings->sessionLayoutJson = oldSessionLayoutJson;
         settings->constantsDockDomain = oldConstantsDockDomain;
         settings->constantsDockSubdomain = oldConstantsDockSubdomain;
@@ -427,6 +426,7 @@ struct MainWindowStateGuard {
         settings->userFunctionsDockVisible = oldUserFunctionsDockVisible;
         settings->userUnitsDockVisible = oldUserUnitsDockVisible;
         settings->bitfieldVisible = oldBitfieldVisible;
+        settings->manualDockVisible = oldManualDockVisible;
         settings->keypadMode = oldKeypadMode;
         settings->keypadZoomPercent = oldKeypadZoomPercent;
         settings->windowPositionSave = oldWindowPositionSave;

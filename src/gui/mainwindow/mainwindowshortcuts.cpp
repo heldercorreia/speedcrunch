@@ -3,9 +3,12 @@
 
 #include "gui/mainwindow/mainwindow.h"
 #include "gui/mainwindow/mainwindowcontrols.h"
+#include "gui/mainwindow/mainwindowdocklayout.h"
 #include "gui/mainwindow/mainwindowworkspace.h"
 
 #include "base/startupdiagnostics.h"
+#include "gui/docks/genericdock.h"
+#include "gui/docks/manualwidget.h"
 #include "gui/editor/editor.h"
 #include "gui/mainwindow/mainwindowregistry.h"
 #include "gui/display/resultdisplay.h"
@@ -216,7 +219,10 @@ bool MainWindowControls::filterConfiguredShortcut(QObject* o, QEvent* e)
                 && (keyEvent->matches(QKeySequence::Undo) || keyEvent->matches(QKeySequence::Redo)
                     || keyEvent->matches(QKeySequence::Cut) || keyEvent->matches(QKeySequence::Copy)
                     || keyEvent->matches(QKeySequence::Paste) || keyEvent->matches(QKeySequence::SelectAll));
-            if (e->type() == QEvent::ShortcutOverride && !popupKey && !dockEditingKey) {
+            const auto* manualDock = m_window.m_dockLayout->docks.manual;
+            const bool manualKey = manualDock && manualDock->isAncestorOf(widget)
+                && ManualWidget::reservesKey(keyEvent);
+            if (e->type() == QEvent::ShortcutOverride && !popupKey && !dockEditingKey && !manualKey) {
                 for (QAction* action : keyBindingActions) {
                     if (!action->isEnabled() || action->shortcutContext() != Qt::WindowShortcut)
                         continue;

@@ -22,6 +22,7 @@ class ExpressionPreviewDock;
 class FunctionsWidget;
 class HistoryWidget;
 class MainWindow;
+class ManualWidget;
 class QDockWidget;
 class QEvent;
 class QObject;
@@ -73,10 +74,14 @@ public:
         GenericDock<UserFunctionListWidget>* userFunctions;
         GenericDock<UserUnitListWidget>* userUnits;
         GenericDock<BitFieldWidget>* bitField;
+        GenericDock<ManualWidget>* manual;
     } docks{};
     QList<QDockWidget*> allDocks;
     QJsonObject savedColumnOrders;
     bool hasRestoredLayout = false;
+    // Manual text wraps at any width. Choose a readable width only until the
+    // dock gets a place in the layout, then keep the width the user sets.
+    bool chooseManualWidth = true;
     QTimer* restoreTimer = nullptr;
     QDeadlineTimer restoreDeadline;
     QByteArray layoutAwaitingFinalGeometry;

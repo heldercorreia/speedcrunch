@@ -596,6 +596,7 @@ void Settings::load()
     userUnitsDockVisible = settings->value(key + QLatin1String("UserUnitsDockVisible"), false).toBool();
     formulaBookDockVisible = settings->value(key + QLatin1String("FormulaBookDockVisible"), false).toBool();
     expressionPreviewDockVisible = settings->value(key + QLatin1String("ExpressionPreviewDockVisible"), false).toBool();
+    manualDockVisible = settings->value(key + QLatin1String("ManualDockVisible"), false).toBool();
     constantsDockVisible = settings->value(key + QLatin1String("ConstantsDockVisible"), false).toBool();
     windowAlwaysOnTop = settings->value(key + QLatin1String("WindowAlwaysOnTop"), false).toBool();
     bitfieldVisible = settings->value(key + QLatin1String("BitfieldVisible"), false).toBool();
@@ -618,7 +619,6 @@ void Settings::load()
 
     windowState = settings->value(key + QLatin1String("State")).toByteArray();
     windowGeometry = settings->value(key + QLatin1String("WindowGeometry")).toByteArray();
-    manualWindowGeometry = settings->value(key + QLatin1String("ManualWindowGeometry")).toByteArray();
     openSessionFilter = settings->value(key + QLatin1String("OpenSessionFilter"), 0).toInt();
     sessionLayoutJson = settings->value(key + QLatin1String("SessionLayoutJson"), QString()).toString();
 
@@ -638,14 +638,12 @@ void Settings::load()
         editorDisplayStyle = EditorDisplayClassic;
         keypadAppearance = KeypadAppearanceClassic;
         toolTipAppearance = ToolTipAppearanceSystem;
-        manualAppearance = ManualAppearanceSystem;
         // Store the preset now, so that a later launch cannot mistake this
         // file for an existing installation and fall back to Modern.
         settings->setValue(key + QLatin1String("MenuAppearance"), static_cast<int>(menuAppearance));
         settings->setValue(key + QLatin1String("DockAppearance"), static_cast<int>(dockAppearance));
         settings->setValue(key + QLatin1String("StatusBarAppearance"), static_cast<int>(statusBarAppearance));
         settings->setValue(key + QLatin1String("ToolTipAppearance"), static_cast<int>(toolTipAppearance));
-        settings->setValue(key + QLatin1String("ManualAppearance"), static_cast<int>(manualAppearance));
         settings->setValue(key + QLatin1String("EditorDisplayStyle"), static_cast<int>(editorDisplayStyle));
         settings->setValue(key + QLatin1String("KeypadAppearance"), static_cast<int>(keypadAppearance));
     } else {
@@ -661,12 +659,6 @@ void Settings::load()
             == KeypadAppearanceClassic ? KeypadAppearanceClassic : KeypadAppearanceModern;
         toolTipAppearance = settings->value(key + QLatin1String("ToolTipAppearance"), ToolTipAppearanceSpeedCrunch).toInt()
             == ToolTipAppearanceSystem ? ToolTipAppearanceSystem : ToolTipAppearanceSpeedCrunch;
-        // Older settings have no manual style. Follow the docks, so the
-        // Classic, Modern and Hybrid presets stay as they were.
-        const int defaultManualAppearance = dockAppearance == DockAppearanceSystem
-            ? ManualAppearanceSystem : ManualAppearanceSpeedCrunch;
-        manualAppearance = settings->value(key + QLatin1String("ManualAppearance"), defaultManualAppearance).toInt()
-            == ManualAppearanceSystem ? ManualAppearanceSystem : ManualAppearanceSpeedCrunch;
     }
     alignResultsToBottom = settings->value(key + QLatin1String("AlignResultsToBottom"), false).toBool();
     inlineResults = settings->value(key + QLatin1String("InlineResults"), false).toBool();
@@ -788,6 +780,7 @@ void Settings::save()
 
     settings->setValue(key + QLatin1String("FormulaBookDockVisible"), formulaBookDockVisible);
     settings->setValue(key + QLatin1String("ExpressionPreviewDockVisible"), expressionPreviewDockVisible);
+    settings->setValue(key + QLatin1String("ManualDockVisible"), manualDockVisible);
     settings->setValue(key + QLatin1String("ConstantsDockVisible"), constantsDockVisible);
     settings->setValue(key + QLatin1String("FunctionsDockVisible"), functionsDockVisible);
     settings->setValue(key + QLatin1String("UnitsDockVisible"), unitsDockVisible);
@@ -810,7 +803,6 @@ void Settings::save()
     settings->setValue(key + QLatin1String("WindowAlwaysOnTop"), windowAlwaysOnTop);
     settings->setValue(key + QLatin1String("State"), windowState);
     settings->setValue(key + QLatin1String("WindowGeometry"), windowGeometry);
-    settings->setValue(key + QLatin1String("ManualWindowGeometry"), manualWindowGeometry);
     settings->setValue(key + QLatin1String("OpenSessionFilter"), openSessionFilter);
     settings->setValue(key + QLatin1String("SessionLayoutJson"), sessionLayoutJson);
     settings->setValue(key + QLatin1String("BitfieldVisible"), bitfieldVisible);
@@ -838,7 +830,6 @@ void Settings::save()
     settings->setValue(key + QLatin1String("DockAppearance"), static_cast<int>(dockAppearance));
     settings->setValue(key + QLatin1String("StatusBarAppearance"), static_cast<int>(statusBarAppearance));
     settings->setValue(key + QLatin1String("ToolTipAppearance"), static_cast<int>(toolTipAppearance));
-    settings->setValue(key + QLatin1String("ManualAppearance"), static_cast<int>(manualAppearance));
     settings->setValue(key + QLatin1String("EditorDisplayStyle"), static_cast<int>(editorDisplayStyle));
     settings->setValue(key + QLatin1String("KeypadAppearance"), static_cast<int>(keypadAppearance));
     settings->setValue(key + QLatin1String("AlignResultsToBottom"), alignResultsToBottom);

@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2014, 2016, 2026 SpeedCrunch developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef GUI_MANUALWINDOW_H
-#define GUI_MANUALWINDOW_H
+#ifndef GUI_MANUALWIDGET_H
+#define GUI_MANUALWIDGET_H
 
 #include <QColor>
 #include <QHash>
 #include <QTextCursor>
 #include <QWidget>
 
-class QCloseEvent;
 class QEvent;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -19,7 +19,7 @@ class QTextBrowser;
 class QUrl;
 class ManualBrowser;
 
-class ManualWindow : public QWidget {
+class ManualWidget : public QWidget {
     Q_OBJECT
 
 public:
@@ -35,35 +35,35 @@ public:
         bool operator!=(const ThemeColors& other) const { return !(*this == other); }
     };
 
-    explicit ManualWindow(QWidget* parent = nullptr);
+    explicit ManualWidget(QWidget* parent = nullptr);
 
     QTextBrowser* browser() const;
     void openPage(const QUrl& url);
     void searchManual(const QString& query);
+    void reset();
 
     void setThemeColors(const ThemeColors& colors);
     const ThemeColors& themeColors() const { return m_themeColors; }
-    int preferredWidth() const;
-    QSize defaultSize() const;
-    void fitToTextColumn();
+    // Returns how many more pixels the page needs for a comfortable line length.
+    int missingContentWidth() const;
+    // The main window has its own actions for some of the keys used here.
+    static bool reservesKey(const QKeyEvent* event);
 
     static QHash<QString, QString> styleVariables(const ThemeColors& colors, const QFont& font);
     static QString resolveStyleVariables(const QString& styleSheet,
                                          const QHash<QString, QString>& variables);
 
 signals:
-    void windowClosed();
+    void closeRequested();
 
 protected:
     bool event(QEvent* event) override;
     void changeEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
-    void closeEvent(QCloseEvent* event) override;
 
 private:
     void retranslateText();
-    void updateTitle();
-    void showDocument();
+    void updateSearchResults();
     void showFind();
     void hideFind();
     void findInPage(bool backward, bool restart = false);
@@ -72,8 +72,6 @@ private:
     QTextBrowser* m_results;
     QStackedWidget* m_pages;
     QLineEdit* m_searchField;
-    QPushButton* m_searchButton;
-    QPushButton* m_backButton;
     QWidget* m_findBar;
     QLineEdit* m_findField;
     QPushButton* m_findPrevious;
@@ -84,4 +82,4 @@ private:
     ThemeColors m_themeColors;
 };
 
-#endif // GUI_MANUALWINDOW_H
+#endif // GUI_MANUALWIDGET_H

@@ -14,9 +14,9 @@
 #include "gui/editor/editor.h"
 #include "gui/docks/expressionpreviewdock.h"
 #include "gui/docks/genericdock.h"
+#include "gui/docks/manualwidget.h"
 #include "gui/help/machelpmenu.h"
 #include "gui/mainwindow/mainwindowregistry.h"
-#include "gui/help/manualwindow.h"
 #include "gui/theme/menustyleutils.h"
 #include "gui/text/uilanguagefont.h"
 
@@ -221,6 +221,7 @@ void MainWindow::createMenus()
     m_controls->menus.view->addAction(m_controls->actions.viewConstants);
     m_controls->menus.view->addAction(m_controls->actions.viewFunctions);
     m_controls->menus.view->addAction(m_controls->actions.viewUnits);
+    m_controls->menus.view->addAction(m_controls->actions.viewManual);
     m_controls->menus.view->addSeparator();
     m_controls->menus.view->addAction(m_controls->actions.viewVariables);
     m_controls->menus.view->addAction(m_controls->actions.viewUserFunctions);
@@ -302,8 +303,8 @@ void MainWindow::createMenus()
         },
         [](const QString& query) {
             if (auto* window = activeMainWindowForMenuAction(lastActiveMainWindow())) {
-                window->showManualWindow();
-                window->m_widgets.manual->searchManual(query);
+                window->showManual();
+                window->m_dockLayout->docks.manual->widget()->searchManual(query);
             }
         });
 #endif
@@ -406,6 +407,7 @@ void MainWindow::syncViewMenuActionState()
     const bool userFunctionsVisible = dockIsVisible(m_dockLayout->docks.userFunctions);
     const bool userUnitsVisible = dockIsVisible(m_dockLayout->docks.userUnits);
     const bool bitfieldVisible = dockIsVisible(m_dockLayout->docks.bitField);
+    const bool manualVisible = dockIsVisible(m_dockLayout->docks.manual);
     const Settings::KeypadMode keypadMode = m_widgets.keypad != nullptr
         ? m_keypadMode
         : Settings::KeypadModeDisabled;
@@ -437,6 +439,7 @@ void MainWindow::syncViewMenuActionState()
         setChecked(window->m_controls->actions.viewUserFunctions, userFunctionsVisible);
         setChecked(window->m_controls->actions.viewUserUnits, userUnitsVisible);
         setChecked(window->m_controls->actions.viewBitfield, bitfieldVisible);
+        setChecked(window->m_controls->actions.viewManual, manualVisible);
         setChecked(window->m_controls->actions.viewStatusBar, statusBarVisible);
         setChecked(window->m_controls->actions.viewMenuBar, menuBarVisible);
         setChecked(window->m_controls->actions.viewFullScreenMode, fullScreenEnabled);

@@ -10,6 +10,7 @@
 #include "gui/docks/dockchrome.h"
 #include "gui/docks/dockcomboboxchevron.h"
 #include "gui/docks/dockliststyle.h"
+#include "gui/docks/manualwidget.h"
 #include "gui/theme/lineeditstyleutils.h"
 #include "gui/theme/menustyleutils.h"
 #include "gui/theme/oklchutils.h"
@@ -573,13 +574,15 @@ static void applyPlotGroupAppearance(QGroupBox* group, const ThemeSurfaceColors&
         .arg(UiConfig::ControlCornerRadius));
 }
 
-static void applyPlotButtonAppearance(const QList<QWidget*>& widgets, const ThemeSurfaceColors& surface,
-                                      const GeneratedThemeSurfaces& surfaces)
+static void applyContentButtonAppearance(const QList<QWidget*>& widgets, const ThemeSurfaceColors& surface,
+                                         const GeneratedThemeSurfaces& surfaces)
 {
     const auto normal = themeSurfaceForShadeIndex(surfaces, UiConfig::DockHeaderShade);
     const auto hover = themeSurfaceForShadeIndex(surfaces, UiConfig::DockHoveredItemShade);
     const auto pressed = surfaces.hoverAndInactiveTabs;
     const QColor focus = legibleForegroundForBackground(normal.background, surfaces.primary.background, 3.0);
+    QColor disabledText = normal.foreground;
+    disabledText.setAlphaF(disabledText.alphaF() * 0.5);
     const QString style = QStringLiteral(
         "QPushButton, QToolButton {"
         " background-color: %1; color: %2; border: 1px solid transparent;"
@@ -589,12 +592,14 @@ static void applyPlotButtonAppearance(const QList<QWidget*>& widgets, const Them
         "QPushButton:hover, QToolButton:hover { background-color: %3; color: %4; }"
         "QPushButton:pressed, QToolButton:pressed { background-color: %5; color: %6; }"
         "QPushButton:checked:enabled { background-color: %10; color: %11; border-color: %7; }"
-        "QPushButton:focus, QToolButton:focus { border-color: %7; }")
+        "QPushButton:focus, QToolButton:focus { border-color: %7; }"
+        "QPushButton:disabled { color: %12; }")
         .arg(normal.background.name(), normal.foreground.name(), hover.background.name(),
              hover.foreground.name(), pressed.background.name(), pressed.foreground.name(),
              focus.name())
         .arg(UiConfig::ControlCornerRadius)
-        .arg(surface.foreground.name(), surfaces.primary.background.name(), surfaces.primary.foreground.name());
+        .arg(surface.foreground.name(), surfaces.primary.background.name(), surfaces.primary.foreground.name(),
+             disabledText.name(QColor::HexArgb));
     for (QWidget* widget : widgets) {
         if (auto* toolbar = qobject_cast<PlotToolbar*>(widget->parentWidget())) {
             setDockPaletteIfChanged(widget, toolbar->palette());
@@ -607,6 +612,38 @@ static void applyPlotButtonAppearance(const QList<QWidget*>& widgets, const Them
             setStyleSheetIfChanged(widget, style);
         }
     }
+}
+
+static void applyManualColors(ManualWidget* manual, const QColor& background, const QColor& foreground,
+                              const QColor& link, const GeneratedThemeSurfaces& surfaces)
+{
+    ManualWidget::ThemeColors colors;
+    colors.background = background;
+    colors.foreground = foreground;
+    colors.link = link;
+    // Examples look like calculations in the result display with every dock style.
+    colors.exampleBackground = surfaces.result.background;
+    colors.exampleForeground = surfaces.result.foreground;
+
+    const ColorScheme scheme = ThemeAppearance::activeColorScheme(Settings::instance());
+    const QList<QPair<QString, ColorScheme::Role>> syntaxRoles {
+        {QStringLiteral("number"), ColorScheme::Number},
+        {QStringLiteral("function"), ColorScheme::Function},
+        {QStringLiteral("variable"), ColorScheme::Variable},
+        {QStringLiteral("operator"), ColorScheme::Operator},
+        {QStringLiteral("parens"), ColorScheme::Parens},
+        {QStringLiteral("separator"), ColorScheme::Separator},
+        {QStringLiteral("unit"), ColorScheme::Unit},
+        {QStringLiteral("result"), ColorScheme::Result},
+        {QStringLiteral("comment"), ColorScheme::Comment},
+    };
+    if (scheme.isValid()) {
+        for (const auto& role : syntaxRoles) {
+            if (scheme.hasColorForRole(role.second))
+                colors.syntax.insert(role.first, scheme.colorForRole(role.second));
+        }
+    }
+    manual->setThemeColors(colors);
 }
 
 static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidget* dockContent,
@@ -630,6 +667,11 @@ static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidge
         }
         if (BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent))
             bitField->setThemeColors(QColor(), QColor());
+        if (ManualWidget* manual = qobject_cast<ManualWidget*>(dockContent)) {
+            const QPalette palette = MenuStyle::systemPalette(manual->browser());
+            applyManualColors(manual, palette.color(QPalette::Base), palette.color(QPalette::Text),
+                              palette.color(QPalette::Link), surfaces);
+        }
         if (dock)
             applyDockToolTipAppearance(dock, surfaces);
         for (QComboBox* combo : dockContent->findChildren<QComboBox*>())
@@ -657,6 +699,7 @@ static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidge
     BitFieldWidget* bitField = qobject_cast<BitFieldWidget*>(dockContent);
     const QList<QComboBox*> comboBoxes = dockContent->findChildren<QComboBox*>();
     const bool isPlots = qobject_cast<PlotsWidget*>(dockContent) != nullptr;
+    ManualWidget* manual = qobject_cast<ManualWidget*>(dockContent);
     // A plot page is a session page, like the result display, not a dock.
     const ThemeSurfaceColors& dockSurface = isPlots ? surfaces.result : dockBackground;
 
@@ -683,12 +726,12 @@ static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidge
         setDockPaletteIfChanged(checkBox, paletteForThemeSurface(checkBox->palette(), dockSurface));
         checkBox->update();
     }
-    if (isPlots) {
+    if (isPlots || manual != nullptr) {
         for (QWidget* widget : widgets) {
             if (auto* label = qobject_cast<QLabel*>(widget))
                 setDockPaletteIfChanged(label, paletteForThemeSurface(label->palette(), dockSurface));
         }
-        applyPlotButtonAppearance(widgets, dockSurface, surfaces);
+        applyContentButtonAppearance(widgets, dockSurface, surfaces);
     }
     if (bitField != nullptr) {
         const ThemeSurfaceColors bitfieldHover =
@@ -723,6 +766,10 @@ static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidge
         bookDock->setContentSurfaceColors(dockBackground.background,
                                           dockBackground.foreground);
     }
+
+    if (manual != nullptr)
+        applyManualColors(manual, dockBackground.background, dockBackground.foreground,
+                          surfaces.primary.background, surfaces);
 
     if (dock)
         applyDockToolTipAppearance(dock, surfaces);

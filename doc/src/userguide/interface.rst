@@ -44,6 +44,13 @@ column order between launches, including for panels that are hidden.
 
     You can help expanding the formula book by posting your requests to the `issue tracker <tracker_>`_.
 
+* User Manual
+    Read this manual next to your calculations. Open it from
+    :menuselection:`View --> User Manual` or from the :menuselection:`Help` menu.
+
+    .. versionchanged:: 1.3
+       The manual is a panel. Earlier versions opened it in a separate window.
+
 * Constants
     The constants widget shows a large list of scientific constants (including CODATA-based entries),
     grouped by category and subcategory.
@@ -392,7 +399,7 @@ The expression editor provides some advanced features:
   .. _context-help:
 * Context help
     Pressing :kbd:`F1` will show the manual page for the function under the cursor, providing quick access to detailed
-    usage information for a function. Pressing :kbd:`Escape` will dismiss the manual window again.
+    usage information for a function. Pressing :kbd:`Escape` will close the manual and return to the expression editor.
 
 * Selection results
     If :menuselection:`Settings... --> Results --> Behavior --> Show live result preview` is enabled, selecting a partial expression in the expression editor or in the result display will show you the result of the selected expression.
@@ -1310,14 +1317,12 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
     Apply a set of appearance choices in one step:
 
     * :guilabel:`Classic` uses the system appearance for menus, docks, the
-      user manual, the status bar, and tooltips, with Classic input, results,
-      and keypad styles.
+      status bar, and tooltips, with Classic input, results, and keypad styles.
       It gives SpeedCrunch an appearance similar to version 0.12.
     * :guilabel:`Modern` uses the SpeedCrunch theme for menus, docks, the
-      user manual, the status bar, and tooltips, with Modern input, results,
-      and keypad styles.
-    * :guilabel:`Hybrid` matches :guilabel:`Classic`, except that docks and the
-      user manual use the SpeedCrunch theme.
+      status bar, and tooltips, with Modern input, results, and keypad styles.
+    * :guilabel:`Hybrid` matches :guilabel:`Classic`, except that docks use the
+      SpeedCrunch theme.
 
     The list shows which preset matches the individual style settings. It shows
     :guilabel:`Custom` when no preset matches. :guilabel:`Custom` is an
@@ -1400,7 +1405,9 @@ These settings are in :menuselection:`Settings... --> Appearance`, on the
       theme for dock content, title bars, and tabs, including list selections and
       search fields.
 
-    Plot charts and controls also follow this setting. The choice applies to all
+    Plot charts and controls also follow this setting. So does the user manual,
+    but its examples always look like calculations in the result display.
+    The choice applies to all
     SpeedCrunch windows and is saved between launches. With :guilabel:`Follow System`
     selected under :menuselection:`System Color Mode`, system colors follow changes
     to the system theme while SpeedCrunch is running.
@@ -1530,8 +1537,13 @@ Help
 ----
 
 * :menuselection:`Help --> User Manual`
-    Open the offline manual. Use the search field at the top to search the
-    whole manual, then select a result to open that section. On macOS, the
+    Open the offline manual in a panel. If the manual is already open behind
+    another panel, this brings it to the front. To hide it, press :kbd:`Escape`
+    in the manual or use :menuselection:`View --> User Manual`.
+
+    Use the search field at the top to search the
+    whole manual. Results appear as you type. Select a result to open that
+    section, or clear the field to return to the page. On macOS, the
     Help menu search also finds manual sections.
 
     To find text on the current page, press :kbd:`Ctrl+F` (:kbd:`Command+F` on

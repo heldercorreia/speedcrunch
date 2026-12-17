@@ -92,6 +92,7 @@ public:
         QAction* viewConstants;
         QAction* viewFunctions;
         QAction* viewUnits;
+        QAction* viewManual;
         QAction* viewVariables;
         QAction* viewUserFunctions;
         QAction* viewUserUnits;
@@ -204,8 +205,6 @@ public:
         QAction* settingsStatusBarAppearanceSpeedCrunch;
         QAction* settingsToolTipAppearanceSystem;
         QAction* settingsToolTipAppearanceSpeedCrunch;
-        QAction* settingsManualAppearanceSystem;
-        QAction* settingsManualAppearanceSpeedCrunch;
         QAction* settingsKeypadAppearanceClassic;
         QAction* settingsKeypadAppearanceModern;
         QAction* settingsEditorDisplayClassic;
@@ -242,7 +241,6 @@ public:
         QActionGroup* dockAppearance;
         QActionGroup* statusBarAppearance;
         QActionGroup* toolTipAppearance;
-        QActionGroup* manualAppearance;
         QActionGroup* keypadAppearance;
         QActionGroup* editorDisplayStyle;
         QActionGroup* digits;

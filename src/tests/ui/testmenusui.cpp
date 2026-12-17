@@ -4,6 +4,7 @@
 #include "tests/ui/mainwindowtesthelpers.h"
 #include "core/help/manualserver.h"
 #include "base/unicodechars.h"
+#include "gui/docks/dockliststyle.h"
 #include "gui/settings/settingsdialog.h"
 
 #include <QRegularExpression>
@@ -17,17 +18,18 @@ using namespace MainWindowTestHelpers;
 
 namespace {
 
-ManualWindow* openManual(MainWindow& window)
+ManualWidget* openManual(MainWindow& window)
 {
-    if (!QMetaObject::invokeMethod(&window, "showManualWindow"))
+    if (!QMetaObject::invokeMethod(&window, "showManual"))
         return nullptr;
-    // A closed manual stays a top-level widget until its deferred delete.
-    for (QWidget* widget : QApplication::topLevelWidgets()) {
-        auto* manual = qobject_cast<ManualWindow*>(widget);
-        if (manual != nullptr && manual->isVisible())
-            return manual;
-    }
-    return nullptr;
+    return window.findChild<ManualWidget*>();
+}
+
+bool showWindow(MainWindow& window)
+{
+    window.resize(900, 600);
+    window.show();
+    return QTest::qWaitForWindowExposed(&window);
 }
 
 struct ManualExampleColors {
@@ -36,7 +38,7 @@ struct ManualExampleColors {
 };
 
 // Looks for an example box with the given fill, and for result text in it.
-ManualExampleColors manualExampleColors(const ManualWindow* manual, const QColor& fill,
+ManualExampleColors manualExampleColors(const ManualWidget* manual, const QColor& fill,
                                         const QColor& resultColor)
 {
     ManualExampleColors found;
@@ -103,14 +105,21 @@ private slots:
     void settings_help_opens_settings_section();
     void context_help_opens_functions_and_constants();
     void manual_search_opens_result_and_reports_no_matches();
+    void manual_search_field_matches_the_formula_book_data();
+    void manual_search_field_matches_the_formula_book();
     void manual_find_wraps_and_reports_no_matches();
     void manual_style_variables_fall_back_to_style_sheet_defaults();
     void manual_style_sheet_gets_every_color_from_the_app();
-    void manual_follows_color_scheme_and_manual_appearance_data();
-    void manual_follows_color_scheme_and_manual_appearance();
+    void manual_follows_color_scheme_and_dock_style_data();
+    void manual_follows_color_scheme_and_dock_style();
     void manual_follows_color_scheme_changes();
-    void manual_follows_style_presets_not_docks();
-    void manual_window_fits_its_text_column();
+    void manual_follows_dock_style_changes();
+    void help_menu_shows_manual_or_brings_it_to_front();
+    void view_menu_toggles_manual();
+    void escape_closes_manual_and_returns_to_editor();
+    void manual_copies_its_own_selection();
+    void manual_opens_wide_enough_and_keeps_chosen_width();
+    void manual_keeps_section_in_place_when_resized();
     void menu_title_changes_keep_overflow_receivers_valid();
     void menu_bar_keeps_themed_contrast_with_platform_palette_data();
     void menu_bar_keeps_themed_contrast_with_platform_palette();
@@ -157,6 +166,7 @@ private slots:
 void TestMenusUi::help_menu_opens_manual_faq()
 {
     MainWindow window;
+    QVERIFY(showWindow(window));
     Settings::instance()->language = QStringLiteral("de_DE");
     QMenu* help = menuWithTitle(window.menuBar(), MainWindow::tr("&Help"));
     QVERIFY(help);
@@ -164,18 +174,8 @@ void TestMenusUi::help_menu_opens_manual_faq()
     QVERIFY(faq);
 
     faq->trigger();
-    QPointer<ManualWindow> manual;
-    for (QWidget* widget : QApplication::topLevelWidgets()) {
-        if (auto* browser = qobject_cast<ManualWindow*>(widget)) {
-            manual = browser;
-            break;
-        }
-    }
+    auto* manual = window.findChild<ManualWidget*>();
     QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() {
-        if (manual)
-            manual->close();
-    });
     QVERIFY(manual->isVisible());
     QCOMPARE(manual->browser()->source().scheme(), QStringLiteral("qrc"));
     QCOMPARE(manual->browser()->source().path(), QStringLiteral("/manual/en_US/faq.html"));
@@ -230,9 +230,9 @@ void TestMenusUi::settings_help_opens_settings_section()
     QVERIFY(help && help->isVisible());
     help->click();
 
-    QPointer<ManualWindow> manual = openManual(window);
+    auto* manual = window.findChild<ManualWidget*>();
     QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() { if (manual) manual->close(); });
+    QVERIFY(!window.findChild<QDockWidget*>(QStringLiteral("ManualDock"))->isHidden());
     QCOMPARE(manual->browser()->source().fileName(), QStringLiteral("interface.html"));
     QCOMPARE(manual->browser()->source().fragment(), QStringLiteral("settings"));
 }
@@ -245,8 +245,7 @@ void TestMenusUi::context_help_opens_functions_and_constants()
     QVERIFY(contextHelp);
     auto* editor = window.findChild<Editor*>();
     QVERIFY(editor);
-    QPointer<ManualWindow> manual;
-    const auto closeManual = qScopeGuard([&manual]() { if (manual) manual->close(); });
+    ManualWidget* manual = nullptr;
 
     if (!UiTestFixture::activateWindow(&window))
         return;
@@ -254,17 +253,22 @@ void TestMenusUi::context_help_opens_functions_and_constants()
     editor->setFocus();
     QTRY_VERIFY(editor->hasFocus());
     contextHelp->trigger();
-    manual = openManual(window);
+    manual = window.findChild<ManualWidget*>();
     QVERIFY(manual);
+    QVERIFY(manual->isVisible());
     QCOMPARE(manual->browser()->source().fileName(), QStringLiteral("calculus.html"));
     QCOMPARE(manual->browser()->source().fragment(), QStringLiteral("sc.lim"));
     QVERIFY(manual->browser()->verticalScrollBar()->value() > 0);
 
     if (!UiTestFixture::activateWindow(&window))
         return;
+    QTRY_VERIFY(manual->browser()->hasFocus());
     editor->setText(QString(UnicodeChars::Pi));
-    editor->setFocus();
-    QTRY_VERIFY(editor->hasFocus());
+    // The dock keeps its new focus for a moment.
+    QVERIFY(QTest::qWaitFor([editor]() {
+        editor->setFocus();
+        return editor->hasFocus();
+    }));
     contextHelp->trigger();
     QCOMPARE(manual->browser()->source().fileName(), QStringLiteral("constants.html"));
     QCOMPARE(manual->browser()->source().fragment(), QString(QStringLiteral("sc.") + UnicodeChars::Pi));
@@ -273,43 +277,114 @@ void TestMenusUi::context_help_opens_functions_and_constants()
 void TestMenusUi::manual_search_opens_result_and_reports_no_matches()
 {
     MainWindow window;
-    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(showWindow(window));
+    ManualWidget* manual = openManual(window);
     QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() { if (manual) manual->close(); });
     auto* query = manual->findChild<QLineEdit*>(QStringLiteral("manualSearchField"));
     auto* results = manual->findChild<QTextBrowser*>(QStringLiteral("manualSearchResults"));
     QVERIFY(query && results);
-    query->setText(QStringLiteral("LIM()"));
-    QTest::keyClick(query, Qt::Key_Return);
+    // Results appear while typing and replace the page.
+    QTest::keyClicks(query, QStringLiteral("LIM()"));
     QVERIFY(results->isVisible());
+    QVERIFY(!manual->browser()->isVisible());
     QVERIFY(results->toPlainText().contains(QStringLiteral("Computes the limit")));
+    // Opening a result clears the search.
     QVERIFY(clickManualLink(results, QStringLiteral("lim(expression; point)")));
+    QVERIFY(query->text().isEmpty());
     QVERIFY(manual->browser()->isVisible());
     QCOMPARE(manual->browser()->source().fragment(), QStringLiteral("sc.lim"));
 
     query->setText(QStringLiteral("white dwarf retirement plan"));
-    QTest::keyClick(query, Qt::Key_Return);
-    QCOMPARE(results->toPlainText().trimmed(), ManualWindow::tr("No results found."));
+    QCOMPARE(results->toPlainText().trimmed(), ManualWidget::tr("No results found."));
     query->clear();
     QCOMPARE(manual->browser()->source().fragment(), QStringLiteral("sc.lim"));
     QVERIFY(manual->browser()->isVisible());
+
+    query->setText(QStringLiteral("  "));
+    QVERIFY(manual->browser()->isVisible());
+    query->setText(QStringLiteral("limit"));
+    QVERIFY(results->isVisible());
+    QTest::keyClick(query, Qt::Key_Escape);
+    QVERIFY(query->text().isEmpty());
+    QVERIFY(manual->browser()->isVisible());
+}
+
+void TestMenusUi::manual_search_field_matches_the_formula_book_data()
+{
+    QTest::addColumn<int>("dockAppearance");
+    QTest::newRow("system") << int(Settings::DockAppearanceSystem);
+    QTest::newRow("theme") << int(Settings::DockAppearanceSpeedCrunch);
+}
+
+void TestMenusUi::manual_search_field_matches_the_formula_book()
+{
+    QFETCH(int, dockAppearance);
+    Settings::instance()->dockAppearance = static_cast<Settings::DockAppearance>(dockAppearance);
+    MainWindow window;
+    QVERIFY(showWindow(window));
+    struct Field {
+        QRect geometry;
+        QString hint;
+        bool hasClearButton = false;
+        QImage image;
+        QImage imageWithText;
+    };
+    // Show each dock at the same size, and keep the focus out of the field.
+    const auto fieldIn = [](QDockWidget* dock) {
+        auto* edit = dock->findChild<QLineEdit*>();
+        edit->clearFocus();
+        Field field;
+        field.geometry = QRect(edit->mapTo(dock->widget(), QPoint()), edit->size());
+        field.hint = edit->placeholderText();
+        field.hasClearButton = edit->isClearButtonEnabled();
+        field.image = edit->grab().toImage();
+        edit->setText(QStringLiteral("area"));
+        // The clear button fades in.
+        QTest::qWait(400);
+        field.imageWithText = edit->grab().toImage();
+        edit->clear();
+        return field;
+    };
+    QVERIFY(QMetaObject::invokeMethod(&window, "setFormulaBookDockVisible", Q_ARG(bool, true),
+                                      Q_ARG(bool, false)));
+    auto* bookDock = window.findChild<QDockWidget*>(QStringLiteral("BookDock"));
+    QVERIFY(bookDock);
+    QVERIFY(openManual(window));
+    auto* manualDock = window.findChild<QDockWidget*>(QStringLiteral("ManualDock"));
+    QVERIFY(manualDock);
+    QVERIFY(window.tabifiedDockWidgets(bookDock).contains(manualDock));
+    QTest::qWait(150);
+    const Field manual = fieldIn(manualDock);
+    // Only the find bar has buttons, and it is hidden.
+    for (const QPushButton* button : manualDock->findChildren<QPushButton*>())
+        QVERIFY(!button->isVisible());
+    bookDock->raise();
+    QTRY_VERIFY(!DockListStyle::dockIsOffScreen(&window, bookDock));
+    QTest::qWait(150);
+    const Field book = fieldIn(bookDock);
+    QCOMPARE(manual.hint, book.hint);
+    QCOMPARE(manual.hint, QStringLiteral("Search"));
+    QVERIFY(manual.hasClearButton && book.hasClearButton);
+    QCOMPARE(manual.geometry, book.geometry);
+    QCOMPARE(manual.image, book.image);
+    QCOMPARE(manual.imageWithText, book.imageWithText);
 }
 
 void TestMenusUi::manual_find_wraps_and_reports_no_matches()
 {
     MainWindow window;
-    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(showWindow(window));
+    ManualWidget* manual = openManual(window);
     QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() { if (manual) manual->close(); });
-    if (!UiTestFixture::activateWindow(manual))
+    if (!UiTestFixture::activateWindow(&window))
         return;
+    const char resultFormat = Settings::instance()->resultFormat;
     auto* page = manual->browser();
     auto* find = manual->findChild<QLineEdit*>(QStringLiteral("manualFindField"));
     auto* status = manual->findChild<QLabel*>(QStringLiteral("manualFindStatus"));
     QVERIFY(find && status);
-    // Windows can report the window as active before Qt handles that, and
-    // the shortcut only works once Qt has.
-    QTRY_VERIFY(QApplication::activeWindow() == manual);
+    page->setFocus();
+    QTRY_VERIFY(page->hasFocus());
     QTest::keySequence(page, QKeySequence::Find);
     QVERIFY(find->isVisible());
     QVERIFY(find->hasFocus());
@@ -321,6 +396,8 @@ void TestMenusUi::manual_find_wraps_and_reports_no_matches()
     QVERIFY(page->extraSelections().first().cursor.selectionStart() != first);
     QTest::keySequence(find, QKeySequence::FindPrevious);
     QCOMPARE(page->extraSelections().first().cursor.selectionStart(), first);
+    // F3 also sets the fixed decimal notation outside the manual.
+    QCOMPARE(Settings::instance()->resultFormat, resultFormat);
 
     find->setText(QStringLiteral("syntax-highlighted scrollable display"));
     QCOMPARE(page->extraSelections().size(), 1);
@@ -329,7 +406,7 @@ void TestMenusUi::manual_find_wraps_and_reports_no_matches()
     QCOMPARE(page->extraSelections().first().cursor.selectionStart(), onlyMatch);
     find->setText(QStringLiteral("white dwarf retirement plan"));
     QVERIFY(page->extraSelections().isEmpty());
-    QCOMPARE(status->text(), ManualWindow::tr("No matches"));
+    QCOMPARE(status->text(), ManualWidget::tr("No matches"));
     QTest::keyClick(find, Qt::Key_Escape);
     QVERIFY(!find->isVisible());
     QVERIFY(manual->isVisible());
@@ -345,7 +422,7 @@ void TestMenusUi::manual_style_variables_fall_back_to_style_sheet_defaults()
         "body { color: var(--text); }\n"
         "a { color: var( --link ); }\n"
         "p { color: var(--missing); }\n");
-    const QString resolved = ManualWindow::resolveStyleVariables(
+    const QString resolved = ManualWidget::resolveStyleVariables(
         styleSheet, {{QStringLiteral("link"), QStringLiteral("#ff0000")}});
     QVERIFY(!resolved.contains(QStringLiteral(":root")));
     QVERIFY(!resolved.contains(QStringLiteral("var(")));
@@ -363,13 +440,13 @@ void TestMenusUi::manual_style_sheet_gets_every_color_from_the_app()
         QString::fromUtf8(server->fileData(home.resolved(QUrl(QStringLiteral("_static/manual.css")))));
     QVERIFY(styleSheet.contains(QStringLiteral("var(--page-bg)")));
 
-    ManualWindow::ThemeColors colors;
+    ManualWidget::ThemeColors colors;
     colors.background = QColor(QStringLiteral("#20242b"));
     colors.foreground = QColor(QStringLiteral("#e6e6e6"));
     colors.link = QColor(QStringLiteral("#61afef"));
     colors.exampleBackground = QColor(QStringLiteral("#282c34"));
     colors.exampleForeground = QColor(QStringLiteral("#abb2bf"));
-    const QHash<QString, QString> variables = ManualWindow::styleVariables(colors, QApplication::font());
+    const QHash<QString, QString> variables = ManualWidget::styleVariables(colors, QApplication::font());
     // Skip the comment at the top, which mentions var(--name).
     const QString rules = styleSheet.mid(styleSheet.indexOf(QStringLiteral("*/")));
     static const QRegularExpression reference(QStringLiteral(R"(var\(--([a-z0-9-]+)\))"));
@@ -381,34 +458,31 @@ void TestMenusUi::manual_style_sheet_gets_every_color_from_the_app()
         QVERIFY2(!variables.value(name).isEmpty(), qPrintable(name));
 }
 
-void TestMenusUi::manual_follows_color_scheme_and_manual_appearance_data()
+void TestMenusUi::manual_follows_color_scheme_and_dock_style_data()
 {
     QTest::addColumn<QString>("schemeName");
-    QTest::addColumn<int>("manualAppearance");
+    QTest::addColumn<int>("dockAppearance");
     QTest::newRow("One Dark, SpeedCrunch Theme")
-        << QStringLiteral("One Dark") << int(Settings::ManualAppearanceSpeedCrunch);
+        << QStringLiteral("One Dark") << int(Settings::DockAppearanceSpeedCrunch);
     QTest::newRow("Solarized Light, SpeedCrunch Theme")
-        << QStringLiteral("Solarized Light") << int(Settings::ManualAppearanceSpeedCrunch);
+        << QStringLiteral("Solarized Light") << int(Settings::DockAppearanceSpeedCrunch);
     QTest::newRow("One Dark, System")
-        << QStringLiteral("One Dark") << int(Settings::ManualAppearanceSystem);
+        << QStringLiteral("One Dark") << int(Settings::DockAppearanceSystem);
 }
 
-void TestMenusUi::manual_follows_color_scheme_and_manual_appearance()
+void TestMenusUi::manual_follows_color_scheme_and_dock_style()
 {
     QFETCH(QString, schemeName);
-    QFETCH(int, manualAppearance);
+    QFETCH(int, dockAppearance);
     Settings* settings = Settings::instance();
     settings->colorScheme = schemeName;
-    settings->manualAppearance = static_cast<Settings::ManualAppearance>(manualAppearance);
-    const bool systemDocks = settings->manualAppearance == Settings::ManualAppearanceSystem;
+    settings->dockAppearance = static_cast<Settings::DockAppearance>(dockAppearance);
+    const bool systemDocks = settings->dockAppearance == Settings::DockAppearanceSystem;
 
     MainWindow window;
-    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(showWindow(window));
+    ManualWidget* manual = openManual(window);
     QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() {
-        if (manual)
-            manual->close();
-    });
 
     const QColor pageFill = systemDocks
         ? MenuStyle::systemPalette(manual).color(QPalette::Base)
@@ -421,7 +495,7 @@ void TestMenusUi::manual_follows_color_scheme_and_manual_appearance()
     else
         QVERIFY(scrollBarStyle.contains(pageFill.name()));
 
-    // Examples look like the result display with every manual appearance.
+    // Examples look like the result display with every dock style.
     manual->openPage(manual->browser()->source().resolved(QUrl(QStringLiteral("userguide/first_steps.html"))));
     QCOMPARE(manual->browser()->source().fileName(), QStringLiteral("first_steps.html"));
     const QColor exampleFill = schemeShade(schemeName, UiConfig::ResultDisplayShade);
@@ -435,15 +509,12 @@ void TestMenusUi::manual_follows_color_scheme_changes()
 {
     Settings* settings = Settings::instance();
     settings->colorScheme = QStringLiteral("One Dark");
-    settings->manualAppearance = Settings::ManualAppearanceSpeedCrunch;
+    settings->dockAppearance = Settings::DockAppearanceSpeedCrunch;
 
     MainWindow window;
-    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(showWindow(window));
+    ManualWidget* manual = openManual(window);
     QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() {
-        if (manual)
-            manual->close();
-    });
     manual->openPage(manual->browser()->source().resolved(QUrl(QStringLiteral("userguide/first_steps.html"))));
     QVERIFY(manualExampleColors(manual, schemeShade(QStringLiteral("One Dark"), UiConfig::ResultDisplayShade),
                                 QColor(QStringLiteral("#98c379"))).foundExample);
@@ -462,83 +533,275 @@ void TestMenusUi::manual_follows_color_scheme_changes()
     QVERIFY(examples.foundResultColor);
 }
 
-void TestMenusUi::manual_follows_style_presets_not_docks()
+void TestMenusUi::manual_follows_dock_style_changes()
 {
     const QString schemeName = QStringLiteral("One Dark");
     Settings* settings = Settings::instance();
     settings->colorScheme = schemeName;
     MainWindow window;
-    QPointer<ManualWindow> manual = openManual(window);
+    QVERIFY(showWindow(window));
+    ManualWidget* manual = openManual(window);
     QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() {
-        if (manual)
-            manual->close();
-    });
+    QTextBrowser* page = manual->browser();
+    auto* search = manual->findChild<QLineEdit*>(QStringLiteral("manualSearchField"));
+    auto* button = manual->findChild<QPushButton*>(); // In the find bar.
+    QVERIFY(search && button);
     const QColor themedPage = schemeShade(schemeName, UiConfig::DockBackgroundShade);
-    const auto presetAction = [&window](const char* id) {
+    const auto trigger = [&window](const char* id) {
         QAction* action = manualTestAction(window, QString::fromLatin1(id));
         if (action == nullptr)
             qFatal("Missing action %s", id);
-        return action;
+        action->trigger();
     };
-    QVERIFY(presetAction("settingsAppearancePresetModern")->isChecked());
-    QCOMPARE(manual->browser()->palette().color(QPalette::Base).name(), themedPage.name());
-
-    // Classic uses the system colors for the page.
-    presetAction("settingsAppearancePresetClassic")->trigger();
-    QCOMPARE(settings->manualAppearance, Settings::ManualAppearanceSystem);
-    QCOMPARE(manual->browser()->palette().color(QPalette::Base).name(),
-             MenuStyle::systemPalette(manual).color(QPalette::Base).name());
-    QVERIFY(manual->browser()->verticalScrollBar()->styleSheet().isEmpty());
-
-    // Hybrid keeps the SpeedCrunch theme for the user manual.
-    presetAction("settingsAppearancePresetHybrid")->trigger();
-    QCOMPARE(settings->manualAppearance, Settings::ManualAppearanceSpeedCrunch);
-    QCOMPARE(manual->browser()->palette().color(QPalette::Base).name(), themedPage.name());
-
-    // The docks have their own choice now.
-    presetAction("settingsDockAppearanceSystem")->trigger();
-    QCOMPARE(manual->browser()->palette().color(QPalette::Base).name(), themedPage.name());
-    presetAction("settingsManualAppearanceSystem")->trigger();
-    QCOMPARE(manual->browser()->palette().color(QPalette::Base).name(),
-             MenuStyle::systemPalette(manual).color(QPalette::Base).name());
-    QVERIFY(presetAction("settingsAppearancePresetClassic")->isChecked());
+    const auto verifyStyle = [&](bool themed) {
+        const QColor expected = themed
+            ? themedPage : MenuStyle::systemPalette(page).color(QPalette::Base);
+        QCOMPARE(page->palette().color(QPalette::Base).name(), expected.name());
+        QCOMPARE(manual->themeColors().background.name(), expected.name());
+        QCOMPARE(page->verticalScrollBar()->styleSheet().isEmpty(), !themed);
+        QCOMPARE(search->styleSheet().isEmpty(), !themed);
+        QCOMPARE(button->styleSheet().isEmpty(), !themed);
+    };
+    verifyStyle(true);
+    trigger("settingsAppearancePresetClassic");
+    verifyStyle(false);
+    // Hybrid themes only the docks.
+    trigger("settingsAppearancePresetHybrid");
+    verifyStyle(true);
+    trigger("settingsDockAppearanceSystem");
+    verifyStyle(false);
+    trigger("settingsDockAppearanceSpeedCrunch");
+    verifyStyle(true);
 }
 
-void TestMenusUi::manual_window_fits_its_text_column()
+void TestMenusUi::help_menu_shows_manual_or_brings_it_to_front()
 {
-    Settings* settings = Settings::instance();
-    const auto restoreSettings = qScopeGuard([settings]() {
-        settings->windowPositionSave = false;
-        settings->manualWindowGeometry.clear();
-    });
-    // Remember the manual's size when it closes.
-    settings->windowPositionSave = true;
-    settings->manualWindowGeometry.clear();
     MainWindow window;
-    QPointer<ManualWindow> manual = openManual(window);
-    QVERIFY(manual);
-    const auto closeManual = qScopeGuard([&manual]() {
-        if (manual)
-            manual->close();
-    });
-    const int preferred = manual->preferredWidth();
-    QCOMPARE(manual->width(), preferred);
-    QVERIFY(preferred < 900);
-    // The text column fills the window, with only a small margin. Until the
-    // scroll bar shows, its space adds to the margins.
-    const qreal margin = manual->browser()->document()->rootFrame()->frameFormat().leftMargin();
-    QVERIFY(margin <= QFontMetricsF(manual->browser()->font()).averageCharWidth() * 2.5
-                          + manual->browser()->verticalScrollBar()->sizeHint().width());
+    QVERIFY(showWindow(window));
+    QMenu* help = menuWithTitle(window.menuBar(), MainWindow::tr("&Help"));
+    QMenu* view = menuWithTitle(window.menuBar(), MainWindow::tr("&View"));
+    QVERIFY(help && view);
+    QAction* open = directMenuActionWithText(help, MainWindow::tr("User &Manual"));
+    QAction* toggle = directMenuActionWithText(view, MainWindow::tr("User &Manual"));
+    QVERIFY(open && toggle);
+    QVERIFY(!open->isCheckable());
+    QVERIFY(toggle->isCheckable());
+    QVERIFY(!toggle->isChecked());
+    QVERIFY(!window.findChild<QDockWidget*>(QStringLiteral("ManualDock")));
 
-    // A saved window that is wider than the text column opens narrower.
-    manual->resize(preferred + 400, 500);
-    QCOMPARE(manual->width(), preferred + 400);
-    manual->close();
-    QTRY_VERIFY(!manual);
-    manual = openManual(window);
+    open->trigger();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ManualDock"));
+    QVERIFY(dock);
+    QVERIFY(dock->isVisible());
+    QCOMPARE(dock->windowTitle(), QStringLiteral("User Manual"));
+    QVERIFY(toggle->isChecked());
+
+    // Put another dock in front of it.
+    QVERIFY(QMetaObject::invokeMethod(&window, "setFormulaBookDockVisible", Q_ARG(bool, true),
+                                      Q_ARG(bool, false)));
+    auto* book = window.findChild<QDockWidget*>(QStringLiteral("BookDock"));
+    QVERIFY(book);
+    QVERIFY(window.tabifiedDockWidgets(book).contains(dock));
+    QTRY_VERIFY(DockListStyle::dockIsOffScreen(&window, dock));
+    auto* page = window.findChild<ManualWidget*>()->browser();
+    page->setSource(ManualServer::instance()->faqPage());
+    open->trigger();
+    QTRY_VERIFY(!DockListStyle::dockIsOffScreen(&window, dock));
+    QVERIFY(DockListStyle::dockIsOffScreen(&window, book));
+    // It keeps the page that was open.
+    QCOMPARE(page->source().fileName(), QStringLiteral("faq.html"));
+    QVERIFY(toggle->isChecked());
+
+    // The entry never hides the manual.
+    open->trigger();
+    QVERIFY(!dock->isHidden());
+    QVERIFY(!DockListStyle::dockIsOffScreen(&window, dock));
+
+    dock->close();
+    QVERIFY(dock->isHidden());
+    QVERIFY(!toggle->isChecked());
+    open->trigger();
+    QTRY_VERIFY(!DockListStyle::dockIsOffScreen(&window, dock));
+    QVERIFY(toggle->isChecked());
+
+    dock->setFloating(true);
+    open->trigger();
+    QVERIFY(dock->isFloating());
+    QVERIFY(dock->isVisible());
+    QCOMPARE(window.findChildren<ManualWidget*>().size(), 1);
+}
+
+void TestMenusUi::view_menu_toggles_manual()
+{
+    MainWindow window;
+    QVERIFY(showWindow(window));
+    QMenu* view = menuWithTitle(window.menuBar(), MainWindow::tr("&View"));
+    QVERIFY(view);
+    QAction* toggle = directMenuActionWithText(view, MainWindow::tr("User &Manual"));
+    QVERIFY(toggle);
+    toggle->trigger();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ManualDock"));
+    QVERIFY(dock);
+    QVERIFY(dock->isVisible());
+    QVERIFY(toggle->isChecked());
+    toggle->trigger();
+    QVERIFY(dock->isHidden());
+    QVERIFY(!toggle->isChecked());
+    toggle->trigger();
+    QVERIFY(dock->isVisible());
+    QVERIFY(toggle->isChecked());
+}
+
+void TestMenusUi::escape_closes_manual_and_returns_to_editor()
+{
+    MainWindow window;
+    QVERIFY(showWindow(window));
+    auto* editor = window.findChild<Editor*>();
+    QAction* contextHelp = manualTestAction(window, QStringLiteral("contextHelp"));
+    QVERIFY(editor && contextHelp);
+    if (!UiTestFixture::activateWindow(&window))
+        return;
+    editor->setText(QStringLiteral("cos(2)"));
+    editor->setFocus();
+    QTRY_VERIFY(editor->hasFocus());
+    for (const bool floating : {false, true}) {
+        contextHelp->trigger();
+        auto* manual = window.findChild<ManualWidget*>();
+        auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ManualDock"));
+        QVERIFY(manual && dock);
+        if (floating) {
+            dock->setFloating(true);
+            if (!UiTestFixture::activateWindow(dock))
+                return;
+            manual->setFocus();
+        }
+        QTRY_VERIFY(manual->browser()->hasFocus());
+        QCOMPARE(manual->browser()->source().fragment(), QStringLiteral("sc.cos"));
+
+        // The first Escape leaves the search results.
+        manual->searchManual(QStringLiteral("limit"));
+        QTest::keyClick(manual->findChild<QTextBrowser*>(QStringLiteral("manualSearchResults")), Qt::Key_Escape);
+        QVERIFY(manual->browser()->isVisible());
+        QVERIFY(!dock->isHidden());
+        QTest::keyClick(manual->browser(), Qt::Key_Escape);
+        QVERIFY(dock->isHidden());
+        QTRY_VERIFY(editor->hasFocus());
+        QCOMPARE(editor->text(), QStringLiteral("cos(2)"));
+    }
+}
+
+void TestMenusUi::manual_copies_its_own_selection()
+{
+    MainWindow window;
+    QVERIFY(showWindow(window));
+    // A selected result enables the copy command of the main window.
+    auto* editor = window.findChild<Editor*>();
+    auto* results = window.findChild<ResultDisplay*>();
+    QVERIFY(editor && results);
+    editor->setText(QStringLiteral("6*7"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression", Qt::DirectConnection));
+    results->selectAll();
+    QVERIFY(results->textCursor().hasSelection());
+    ManualWidget* manual = openManual(window);
     QVERIFY(manual);
-    QCOMPARE(manual->width(), preferred);
+    if (!UiTestFixture::activateWindow(&window))
+        return;
+    QTextBrowser* page = manual->browser();
+    page->setFocus();
+    QTRY_VERIFY(page->hasFocus());
+    QVERIFY(manualTestAction(window, QStringLiteral("editCopy"))->isEnabled());
+    const QTextCursor selection = page->document()->find(QStringLiteral("SpeedCrunch"));
+    QVERIFY(!selection.isNull());
+    page->setTextCursor(selection);
+    QApplication::clipboard()->clear();
+    QTest::keySequence(page, QKeySequence::Copy);
+    QTRY_COMPARE(QApplication::clipboard()->text(), QStringLiteral("SpeedCrunch"));
+    QTest::keySequence(page, QKeySequence::SelectAll);
+    QVERIFY(page->textCursor().selectedText().size() > 100);
+}
+
+void TestMenusUi::manual_opens_wide_enough_and_keeps_chosen_width()
+{
+    Settings::instance()->keypadMode = Settings::KeypadModeDisabled;
+    MainWindow window;
+    window.resize(500, 450);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // Small screens can leave less room.
+    const bool roomy = window.screen()->availableGeometry().width() >= 1200;
+    const auto isReadable = [&window, roomy]() {
+        auto* manual = window.findChild<ManualWidget*>();
+        return roomy ? manual->missingContentWidth() == 0 : manual->width() > 300;
+    };
+    QVERIFY(openManual(window));
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ManualDock"));
+    QVERIFY(dock);
+    QTRY_VERIFY(isReadable());
+    // The dock and the window grow in several steps.
+    QTest::qWait(100);
+
+    const int narrow = 260;
+    window.resizeDocks({dock}, {narrow}, Qt::Horizontal);
+    QTRY_COMPARE(dock->width(), narrow);
+    dock->close();
+    QVERIFY(dock->isHidden());
+    QVERIFY(openManual(window));
+    QTest::qWait(50);
+    QCOMPARE(dock->width(), narrow);
+
+    // Reset All Settings also forgets the width and the open page.
+    auto* page = window.findChild<ManualWidget*>()->browser();
+    page->setSource(ManualServer::instance()->faqPage());
+    auto* reset = window.findChild<QAction*>(QStringLiteral("ResetAllSettingsAction"));
+    QVERIFY(reset);
+    QTimer::singleShot(0, &window, []() {
+        auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->button(QMessageBox::Yes)->click();
+    });
+    reset->trigger();
+    QVERIFY(dock->isHidden());
+    QCOMPARE(page->source().fileName(), QStringLiteral("introduction.html"));
+    // The default keypad leaves no room for the dock on a small screen.
+    QVERIFY(QMetaObject::invokeMethod(&window, "restoreWindowKeypadLayout", Qt::DirectConnection,
+        Q_ARG(bool, false), Q_ARG(int, int(Settings::KeypadModeDisabled))));
+    QVERIFY(openManual(window));
+    QTRY_VERIFY(isReadable());
+}
+
+void TestMenusUi::manual_keeps_section_in_place_when_resized()
+{
+    MainWindow window;
+    QVERIFY(showWindow(window));
+    ManualWidget* manual = openManual(window);
+    QVERIFY(manual);
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ManualDock"));
+    QVERIFY(dock);
+    dock->setFloating(true);
+    dock->resize(620, 480);
+    QTextBrowser* page = manual->browser();
+    QTRY_COMPARE(dock->width(), 620);
+    const QUrl url = ManualServer::instance()->urlForKeyword(QStringLiteral("lim"));
+    QVERIFY(url.isValid());
+    manual->openPage(url);
+    const auto headingTop = [page]() {
+        return page->cursorRect(page->document()->find(QStringLiteral("lim(expression; point)"))).top();
+    };
+    const int top = headingTop();
+    QVERIFY2(top >= 0 && top < 60, qPrintable(QString::number(top)));
+    for (const int width : {300, 260, 420, 620}) {
+        dock->resize(width, 480);
+        QTRY_COMPARE(dock->width(), width);
+        QVERIFY2(qAbs(headingTop() - top) <= 2,
+                 qPrintable(QStringLiteral("%1: %2 != %3").arg(width).arg(headingTop()).arg(top)));
+    }
+
+    // A short page at its start stays at its start.
+    manual->openPage(ManualServer::instance()->homePage());
+    page->verticalScrollBar()->setValue(0);
+    dock->resize(300, 480);
+    QTRY_COMPARE(dock->width(), 300);
+    QCOMPARE(page->verticalScrollBar()->value(), 0);
 }
 
 void TestMenusUi::menu_title_changes_keep_overflow_receivers_valid()

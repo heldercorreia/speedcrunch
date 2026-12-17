@@ -80,6 +80,7 @@ void MainWindowControls::createActions()
     actions.viewFullScreenMode = createKeyBindingAction(QStringLiteral("viewFullScreenMode"));
     actions.viewFunctions = createKeyBindingAction(QStringLiteral("viewFunctions"));
     actions.viewUnits = createKeyBindingAction(QStringLiteral("viewUnits"));
+    actions.viewManual = createKeyBindingAction(QStringLiteral("viewManual"));
     actions.viewHistory = createKeyBindingAction(QStringLiteral("viewHistory"));
     actions.viewKeypadDisabled = createKeyBindingAction(QStringLiteral("viewKeypadDisabled"));
     actions.viewKeypadBasicWide = createKeyBindingAction(QStringLiteral("viewKeypadBasicWide"));
@@ -221,12 +222,6 @@ void MainWindowControls::createActions()
     actions.settingsToolTipAppearanceSystem->setData(Settings::ToolTipAppearanceSystem);
     actions.settingsToolTipAppearanceSpeedCrunch->setCheckable(true);
     actions.settingsToolTipAppearanceSpeedCrunch->setData(Settings::ToolTipAppearanceSpeedCrunch);
-    actions.settingsManualAppearanceSystem = createKeyBindingAction(QStringLiteral("settingsManualAppearanceSystem"));
-    actions.settingsManualAppearanceSpeedCrunch = createKeyBindingAction(QStringLiteral("settingsManualAppearanceSpeedCrunch"));
-    actions.settingsManualAppearanceSystem->setCheckable(true);
-    actions.settingsManualAppearanceSystem->setData(Settings::ManualAppearanceSystem);
-    actions.settingsManualAppearanceSpeedCrunch->setCheckable(true);
-    actions.settingsManualAppearanceSpeedCrunch->setData(Settings::ManualAppearanceSpeedCrunch);
     actions.settingsKeypadAppearanceClassic = createKeyBindingAction(QStringLiteral("settingsKeypadAppearanceClassic"));
     actions.settingsKeypadAppearanceClassic->setCheckable(true);
     actions.settingsKeypadAppearanceClassic->setData(Settings::KeypadAppearanceClassic);
@@ -419,6 +414,7 @@ void MainWindowControls::createActions()
     actions.viewKeypadZoom200->setData(200);
     actions.viewFormulaBook->setCheckable(true);
     actions.viewExpressionPreview->setCheckable(true);
+    actions.viewManual->setCheckable(true);
     actions.viewStatusBar->setCheckable(true);
     actions.viewMenuBar->setCheckable(true);
     actions.viewVariables->setCheckable(true);
@@ -525,10 +521,6 @@ void MainWindowControls::createActionGroups()
     actionGroups.toolTipAppearance->setObjectName(QStringLiteral("ToolTipAppearanceActions"));
     actionGroups.toolTipAppearance->addAction(actions.settingsToolTipAppearanceSystem);
     actionGroups.toolTipAppearance->addAction(actions.settingsToolTipAppearanceSpeedCrunch);
-    actionGroups.manualAppearance = new QActionGroup(&m_window);
-    actionGroups.manualAppearance->setObjectName(QStringLiteral("ManualAppearanceActions"));
-    actionGroups.manualAppearance->addAction(actions.settingsManualAppearanceSystem);
-    actionGroups.manualAppearance->addAction(actions.settingsManualAppearanceSpeedCrunch);
     actionGroups.keypadAppearance = new QActionGroup(&m_window);
     actionGroups.keypadAppearance->setObjectName(QStringLiteral("KeypadAppearanceActions"));
     actionGroups.keypadAppearance->addAction(actions.settingsKeypadAppearanceClassic);
@@ -613,6 +605,7 @@ void MainWindow::setActionsText()
     m_controls->actions.viewFullScreenMode->setText(MainWindow::tr("Full Scr&een Mode"));
     m_controls->actions.viewFunctions->setText(MainWindow::tr("&Functions"));
     m_controls->actions.viewUnits->setText(MainWindow::tr("Uni&ts"));
+    m_controls->actions.viewManual->setText(MainWindow::tr("User &Manual"));
     m_controls->actions.viewHistory->setText(MainWindow::tr("&History"));
     updateKeypadDisabledActionText();
     m_controls->actions.viewKeypadBasicWide->setText(MainWindow::tr("&Basic"));
@@ -772,8 +765,6 @@ void MainWindow::setActionsText()
     m_controls->actions.settingsStatusBarAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
     m_controls->actions.settingsToolTipAppearanceSystem->setText(MainWindow::tr("&System"));
     m_controls->actions.settingsToolTipAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
-    m_controls->actions.settingsManualAppearanceSystem->setText(MainWindow::tr("&System"));
-    m_controls->actions.settingsManualAppearanceSpeedCrunch->setText(MainWindow::tr("SpeedCrunch &Theme"));
     m_controls->actions.settingsKeypadAppearanceClassic->setText(MainWindow::tr("&Classic"));
     m_controls->actions.settingsKeypadAppearanceModern->setText(MainWindow::tr("&Modern"));
     m_controls->actions.settingsEditorDisplayClassic->setText(MainWindow::tr("&Classic"));
@@ -809,7 +800,7 @@ void MainWindow::updateColorSchemeActionState()
 
 void MainWindow::updateAppearancePresetActions()
 {
-    // Classic and Hybrid differ in the docks and the user manual.
+    // Classic and Hybrid differ only in the docks.
     const bool classicExceptDocks = m_settings->menuAppearance == Settings::MenuAppearanceSystem
         && m_settings->statusBarAppearance == Settings::StatusBarAppearanceSystem
         && m_settings->toolTipAppearance == Settings::ToolTipAppearanceSystem
@@ -821,10 +812,9 @@ void MainWindow::updateAppearancePresetActions()
         && m_settings->keypadAppearance == Settings::KeypadAppearanceModern
         && m_settings->editorDisplayStyle == Settings::EditorDisplayModern;
     const bool systemDocks = m_settings->dockAppearance == Settings::DockAppearanceSystem;
-    const bool systemManual = m_settings->manualAppearance == Settings::ManualAppearanceSystem;
-    const bool classic = classicExceptDocks && systemDocks && systemManual;
-    const bool modern = modernExceptDocks && !systemDocks && !systemManual;
-    const bool hybrid = classicExceptDocks && !systemDocks && !systemManual;
+    const bool classic = classicExceptDocks && systemDocks;
+    const bool modern = modernExceptDocks && !systemDocks;
+    const bool hybrid = classicExceptDocks && !systemDocks;
     m_controls->actions.settingsAppearancePresetClassic->setChecked(classic);
     m_controls->actions.settingsAppearancePresetModern->setChecked(modern);
     m_controls->actions.settingsAppearancePresetHybrid->setChecked(hybrid);
@@ -880,8 +870,6 @@ void MainWindow::connectMenuActions()
             this, &MainWindow::setStatusBarAppearance);
     connect(m_controls->actionGroups.toolTipAppearance, &QActionGroup::triggered,
             this, &MainWindow::setToolTipAppearance);
-    connect(m_controls->actionGroups.manualAppearance, &QActionGroup::triggered,
-            this, &MainWindow::setManualAppearance);
     connect(m_controls->actionGroups.keypadAppearance, &QActionGroup::triggered,
             this, &MainWindow::setKeypadAppearance);
     connect(m_controls->actionGroups.editorDisplayStyle, &QActionGroup::triggered,
@@ -1032,6 +1020,14 @@ void MainWindow::connectMenuActions()
                 window->fitLoneSideDockToColumns(window->m_dockLayout->docks.units);
         });
     connectViewToggleToActiveWindow(
+        m_controls->actions.viewManual,
+        [](MainWindow* window, bool visible) {
+            if (visible)
+                window->showManual();
+            else
+                window->setManualDockVisible(false);
+        });
+    connectViewToggleToActiveWindow(
         m_controls->actions.viewHistory,
         [](MainWindow* window, bool visible) { window->setHistoryDockVisible(visible); });
     connectViewToggleToActiveWindow(
@@ -1162,11 +1158,11 @@ void MainWindow::connectMenuActions()
     connectToActiveWindow(m_controls->actions.settingsDisplayZoomIn, &MainWindow::increaseDisplayFontPointSize);
     connectToActiveWindow(m_controls->actions.settingsDisplayZoomOut, &MainWindow::decreaseDisplayFontPointSize);
 
-    connect(m_controls->actions.helpManual, SIGNAL(triggered()), SLOT(showManualWindow()));
+    connectToActiveWindow(m_controls->actions.helpManual, &MainWindow::showManual);
     connect(m_controls->actions.helpFaq, &QAction::triggered, this, [this]() {
-        openManualPage(ManualServer::instance()->faqPage());
+        activeMainWindowForMenuAction(this)->openManualPage(ManualServer::instance()->faqPage());
     });
-    connect(m_controls->actions.contextHelp, SIGNAL(triggered()), SLOT(showContextHelp()));
+    connectToActiveWindow(m_controls->actions.contextHelp, &MainWindow::showContextHelp);
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
     connect(m_controls->actions.helpUpdates, SIGNAL(triggered()), SLOT(checkForUpdates()));
 #endif

@@ -8,6 +8,8 @@
 #include "gui/docks/dockappearance.h"
 #include "gui/editor/editor.h"
 #include "gui/docks/expressionpreviewdock.h"
+#include "gui/docks/genericdock.h"
+#include "gui/docks/manualwidget.h"
 #include "gui/mainwindow/mainwindow.h"
 #include "gui/mainwindow/mainwindowcontrols.h"
 #include "gui/mainwindow/mainwindowdocklayout.h"
@@ -1169,6 +1171,51 @@ bool MainWindow::focusWidgetMatchesCycleTarget(QWidget* focusWidget, QWidget* ta
     return false;
 }
 
+void MainWindow::prepareDockFocus(QWidget* target)
+{
+    const int focusGeneration = windowFocus().setPendingDockFocusTarget(target);
+    int textInputGeneration = windowFocus().pendingDockTextInputGeneration;
+    if (isDockTextInput(target))
+        textInputGeneration = windowFocus().setPendingDockTextInputFocusTarget(target);
+    deactivateActiveEditorForTextInputFocus();
+    hideStateLabel();
+    QPointer<QWidget> focusTarget(target);
+    QTimer::singleShot(100, target, [focusTarget, focusGeneration, textInputGeneration]() {
+        if (windowFocus().pendingDockFocusGeneration == focusGeneration
+            && windowFocus().pendingDockFocusTarget == focusTarget) {
+            windowFocus().setPendingDockFocusTarget(nullptr);
+        }
+        if (windowFocus().pendingDockTextInputGeneration == textInputGeneration
+            && windowFocus().pendingDockTextInputFocusTarget == focusTarget) {
+            windowFocus().setPendingDockTextInputFocusTarget(nullptr);
+        }
+    });
+}
+
+void MainWindow::focusManual()
+{
+    QWidget* page = m_dockLayout->docks.manual->widget()->focusProxy();
+    windowFocus().cancelWindowActivationRestore();
+    windowFocus().setPendingDockTextInputFocusTarget(nullptr);
+    prepareDockFocus(page);
+    page->setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::closeManual()
+{
+    windowFocus().setPendingDockFocusTarget(nullptr);
+    windowFocus().setPendingDockTextInputFocusTarget(nullptr);
+    setManualDockVisible(false);
+    // Return to the calculation that the reader came from.
+    Editor* editor = m_workspace->activeEditor;
+    if (editor == nullptr || !editor->isVisible())
+        return;
+    if (!isActiveWindow())
+        activateWindow();
+    editor->setFocus(Qt::OtherFocusReason);
+    m_workspace->setActiveEditorDisplayPane(m_workspace->activeDisplay, editor, true);
+}
+
 void MainWindow::cycleFocusRegion(int direction)
 {
     const QList<QWidget*> targets = focusCycleTargets();
@@ -1199,25 +1246,8 @@ void MainWindow::cycleFocusRegion(int direction)
 
     windowFocus().setPendingDockFocusTarget(nullptr);
     windowFocus().setPendingDockTextInputFocusTarget(nullptr);
-    if (isDockWidgetDescendant(target)) {
-        const int focusGeneration = windowFocus().setPendingDockFocusTarget(target);
-        int textInputGeneration = windowFocus().pendingDockTextInputGeneration;
-        if (isDockTextInput(target))
-            textInputGeneration = windowFocus().setPendingDockTextInputFocusTarget(target);
-        deactivateActiveEditorForTextInputFocus();
-        hideStateLabel();
-        QPointer<QWidget> focusTarget(target);
-        QTimer::singleShot(100, target, [focusTarget, focusGeneration, textInputGeneration]() {
-            if (windowFocus().pendingDockFocusGeneration == focusGeneration
-                && windowFocus().pendingDockFocusTarget == focusTarget) {
-                windowFocus().setPendingDockFocusTarget(nullptr);
-            }
-            if (windowFocus().pendingDockTextInputGeneration == textInputGeneration
-                && windowFocus().pendingDockTextInputFocusTarget == focusTarget) {
-                windowFocus().setPendingDockTextInputFocusTarget(nullptr);
-            }
-        });
-    }
+    if (isDockWidgetDescendant(target))
+        prepareDockFocus(target);
     // Floating docks are separate top-level windows; activate the destination
     // before asking one of its children to take focus.
     if (!target->window()->isActiveWindow())

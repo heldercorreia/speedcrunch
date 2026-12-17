@@ -16,6 +16,7 @@
 #include "gui/docks/functionswidget.h"
 #include "gui/docks/genericdock.h"
 #include "gui/docks/historywidget.h"
+#include "gui/docks/manualwidget.h"
 #include "gui/mainwindow/mainwindow.h"
 #include "gui/mainwindow/mainwindowcontrols.h"
 #include "gui/mainwindow/mainwindowworkspace.h"
@@ -51,7 +52,7 @@ QStringList allDockNames()
         QStringLiteral("FunctionsDock"), QStringLiteral("UnitsDock"), QStringLiteral("HistoryDock"),
         QStringLiteral("VariablesDock"), QStringLiteral("UserFunctionsDock"),
         QStringLiteral("UserUnitsDock"), QStringLiteral("BitfieldDock"),
-        QStringLiteral("ExpressionPreviewDock")};
+        QStringLiteral("ExpressionPreviewDock"), QStringLiteral("ManualDock")};
 }
 
 QStringList legacyOpenDockNames(const QByteArray& state, bool* valid)
@@ -157,7 +158,7 @@ QStringList MainWindowDockLayout::configuredOpenDockNames() const
         settings.functionsDockVisible, settings.unitsDockVisible, settings.historyDockVisible,
         settings.variablesDockVisible, settings.userFunctionsDockVisible,
         settings.userUnitsDockVisible, settings.bitfieldVisible,
-        settings.expressionPreviewDockVisible};
+        settings.expressionPreviewDockVisible, settings.manualDockVisible};
     QStringList names;
     const QStringList available = allDockNames();
     for (int i = 0; i < available.size(); ++i) {
@@ -180,6 +181,7 @@ void MainWindowDockLayout::applyOpenDocks(const QStringList& names)
     m_window.setUserUnitsDockVisible(names.contains(QStringLiteral("UserUnitsDock")), false);
     m_window.setBitfieldVisible(names.contains(QStringLiteral("BitfieldDock")));
     m_window.setExpressionPreviewDockVisible(names.contains(QStringLiteral("ExpressionPreviewDock")));
+    m_window.setManualDockVisible(names.contains(QStringLiteral("ManualDock")));
     m_window.syncViewMenuActionState();
 }
 
@@ -604,7 +606,7 @@ void MainWindow::createUserUnitsDock(bool takeFocus)
     m_settings->userUnitsDockVisible = true;
 }
 
-void MainWindow::addTabifiedDock(QDockWidget* newDock, bool takeFocus, Qt::DockWidgetArea area)
+bool MainWindow::addTabifiedDock(QDockWidget* newDock, bool takeFocus, Qt::DockWidgetArea area)
 {
     connect(newDock, &QDockWidget::visibilityChanged, this, &MainWindow::handleDockWidgetVisibilityChanged);
     // Selecting a dock's tab moves it on screen without showing it again.
@@ -648,6 +650,7 @@ void MainWindow::addTabifiedDock(QDockWidget* newDock, bool takeFocus, Qt::DockW
     }
     if (takeFocus)
         newDock->setFocus();
+    return restored;
 }
 
 bool MainWindow::dockIsAloneInArea(QDockWidget* dock)
@@ -721,6 +724,8 @@ void MainWindow::fitDockToColumns(QDockWidget* dock, Qt::DockWidgetArea area, Do
             missingWidth = m_dockLayout->docks.units->widget()->missingColumnsWidth();
         else if (target == m_dockLayout->docks.book)
             missingWidth = m_dockLayout->docks.book->missingContentWidth();
+        else if (target == m_dockLayout->docks.manual)
+            missingWidth = m_dockLayout->docks.manual->widget()->missingContentWidth();
         if (missingWidth <= 0)
             return;
 
@@ -896,6 +901,50 @@ void MainWindow::setExpressionPreviewDockVisible(bool visible)
     dock->scheduleRefresh();
 }
 
+void MainWindow::setManualDockVisible(bool visible)
+{
+    m_settings->manualDockVisible = visible;
+    m_controls->actions.viewManual->setChecked(visible);
+    GenericDock<ManualWidget>*& dock = m_dockLayout->docks.manual;
+    if (!visible) {
+        if (dock)
+            deleteDock(dock);
+        return;
+    }
+    if (dock) {
+        dock->show();
+        dock->raise();
+    } else {
+        StartupDiagnostics::Scope timing("Create user manual dock");
+        dock = new GenericDock<ManualWidget>("MainWindow", QT_TR_NOOP("User Manual"), this);
+        dock->setObjectName("ManualDock");
+        dock->installEventFilter(this);
+        dock->setAllowedAreas(Qt::AllDockWidgetAreas);
+        connect(dock->widget(), &ManualWidget::closeRequested, this, &MainWindow::closeManual);
+        if (addTabifiedDock(dock, false))
+            m_dockLayout->chooseManualWidth = false;
+    }
+    if (m_dockLayout->chooseManualWidth && !m_initializingUi) {
+        m_dockLayout->chooseManualWidth = false;
+        fitLoneSideDockToColumns(dock);
+    }
+}
+
+void MainWindow::showManualDock()
+{
+    m_dockLayout->keepWindowSize(MainWindowDockLayout::KeptWindowSize::UndoOlderSizes);
+    setManualDockVisible(true);
+    syncViewMenuActionState();
+
+    // This is the main window, unless the dock floats.
+    QWidget* window = m_dockLayout->docks.manual->window();
+    if (!window->isActiveWindow()) {
+        window->setWindowState(window->windowState() & ~Qt::WindowMinimized);
+        window->raise();
+        window->activateWindow();
+    }
+}
+
 void MainWindow::setConstantsDockVisible(bool b, bool takeFocus)
 {
     if (b)
@@ -964,6 +1013,11 @@ std::optional<bool> MainWindowDockLayout::filterDockClose(QObject* o, QEvent* e)
 
     if (o == docks.expressionPreview && e->type() == QEvent::Close) {
         m_window.setExpressionPreviewDockVisible(false);
+        return true;
+    }
+
+    if (o == docks.manual && e->type() == QEvent::Close) {
+        m_window.setManualDockVisible(false);
         return true;
     }
 
