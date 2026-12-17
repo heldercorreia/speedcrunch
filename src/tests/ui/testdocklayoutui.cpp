@@ -179,6 +179,9 @@ private slots:
     void expression_preview_copies_mathml_and_latex();
     SC_TEST_GROUP(offscreen) void expression_preview_scales_to_fit_view();
     void detached_tab_opens_minimal_window();
+    void detached_tab_keeps_unfinished_expression_data();
+    void detached_tab_keeps_unfinished_expression();
+    void split_tab_keeps_unfinished_expressions();
     void lazy_docks_restore_saved_layouts_data();
     void lazy_docks_restore_saved_layouts();
     void lazy_docks_restore_each_windows_open_panels();
@@ -882,6 +885,81 @@ void TestDockLayoutUi::detached_tab_opens_minimal_window()
     QVERIFY(QMetaObject::invokeMethod(detached, "evaluateEditorExpression"));
     QCOMPARE(detachedDisplay->session()->historySize(), 2);
     QCOMPARE(detachedDisplay->session()->historyEntryAt(1).result(), Quantity(42));
+}
+
+void TestDockLayoutUi::detached_tab_keeps_unfinished_expression_data()
+{
+    QTest::addColumn<bool>("visible");
+    QTest::newRow("visible-tab") << true;
+    QTest::newRow("background-tab") << false;
+}
+
+void TestDockLayoutUi::detached_tab_keeps_unfinished_expression()
+{
+    QFETCH(bool, visible);
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    guard.settings->autoCalc = false;
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* display = window.findChild<ResultDisplay*>();
+    Editor* editor = editorForDisplay(display);
+    QVERIFY(editor);
+    const QString first = display->session()->key();
+    editor->setText(QStringLiteral("11 +"));
+    window.createUntitledSession();
+    const QString second = display->session()->key();
+    QVERIFY(second != first);
+    editor->setText(QStringLiteral("22 +"));
+    QTabBar* tabs = nullptr;
+    for (QTabBar* tabBar : window.findChildren<QTabBar*>()) {
+        if (tabBar->count() == 2)
+            tabs = tabBar;
+    }
+    QVERIFY(tabs);
+
+    const QWidgetList before = QApplication::topLevelWidgets();
+    window.detachSessionTab(tabs, visible ? second : first, window.geometry().center());
+    MainWindow* detached = nullptr;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (!before.contains(widget) && qobject_cast<MainWindow*>(widget))
+            detached = static_cast<MainWindow*>(widget);
+    }
+    const std::unique_ptr<MainWindow> cleanup(detached);
+    QVERIFY(detached);
+    QVERIFY(QTest::qWaitForWindowExposed(detached));
+    Editor* detachedEditor = editorForDisplay(detached->findChild<ResultDisplay*>());
+    QVERIFY(detachedEditor);
+    const QString moved = visible ? QStringLiteral("22 +") : QStringLiteral("11 +");
+    QCOMPARE(detachedEditor->text(), moved);
+    QCOMPARE(detachedEditor->textCursor().position(), moved.size());
+    QCOMPARE(editor->text(), visible ? QStringLiteral("11 +") : QStringLiteral("22 +"));
+}
+
+void TestDockLayoutUi::split_tab_keeps_unfinished_expressions()
+{
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    guard.settings->autoCalc = false;
+    MainWindow window(false);
+    window.resize(1000, 640);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* display = window.findChild<ResultDisplay*>();
+    Editor* editor = editorForDisplay(display);
+    QTabBar* tabs = tabBarForDisplay(display);
+    QVERIFY(editor && tabs);
+    editor->setText(QStringLiteral("11 +"));
+    window.createUntitledSession();
+    editor->setText(QStringLiteral("22 +"));
+
+    window.splitPaneWithSession(tabs, display, display->session()->key(), Qt::Horizontal, true);
+    const QList<ResultDisplay*> displays = window.findChildren<ResultDisplay*>();
+    QCOMPARE(displays.size(), 2);
+    ResultDisplay* other = displays.first() == display ? displays.last() : displays.first();
+    QCOMPARE(editor->text(), QStringLiteral("11 +"));
+    QCOMPARE(editorForDisplay(other)->text(), QStringLiteral("22 +"));
 }
 
 void TestDockLayoutUi::lazy_docks_restore_saved_layouts_data()

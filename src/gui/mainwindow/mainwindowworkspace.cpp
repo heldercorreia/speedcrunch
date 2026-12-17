@@ -1662,27 +1662,32 @@ void MainWindow::removeSessionTabFromPane(ResultDisplay* display, const QString&
 
     m_workspace->paneTabs.insert(display, names);
     if (m_workspace->currentTabs.value(display).compare(name, Qt::CaseInsensitive) == 0) {
-        m_workspace->currentTabs.insert(display, names.first());
-        if (Session* session = m_workspace->loadedSessions.value(names.first(), nullptr)) {
-            QWidget* page = display->parentWidget();
-            if (Editor* editor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr) {
-                // Removing a tab can switch the visible pane to another
-                // session without changing keyboard focus. If this is the
-                // active pane, update the active session too. Otherwise the
-                // window-level symbol docks keep reading the removed session
-                // until the pane receives a click/focus event.
-                if (display == m_workspace->activeDisplay && editor == m_workspace->activeEditor) {
-                    activateSession(session);
-                } else {
-                    display->setSession(session);
-                    m_workspace->showPage(display, session);
-                    display->refresh();
-                    editor->setSession(session);
-                    editor->setText(session->editorText());
-                    editor->setCursorPosition(editor->text().size());
-                    editor->updateHistory();
-                    editor->refreshAutoCalc();
-                }
+        Session* session = m_workspace->loadedSessions.value(names.first(), nullptr);
+        QWidget* page = display->parentWidget();
+        Editor* editor = page ? page->findChild<Editor*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+        const bool activatesSession = session != nullptr && editor != nullptr
+            && display == m_workspace->activeDisplay && editor == m_workspace->activeEditor;
+        // Activating a session first saves the editor text in the current tab.
+        // Keep the removed tab current until then, or the next tab gets its text.
+        if (!activatesSession)
+            m_workspace->currentTabs.insert(display, names.first());
+        if (session != nullptr && editor != nullptr) {
+            // Removing a tab can switch the visible pane to another
+            // session without changing keyboard focus. If this is the
+            // active pane, update the active session too. Otherwise the
+            // window-level symbol docks keep reading the removed session
+            // until the pane receives a click/focus event.
+            if (activatesSession) {
+                activateSession(session);
+            } else {
+                display->setSession(session);
+                m_workspace->showPage(display, session);
+                display->refresh();
+                editor->setSession(session);
+                editor->setText(session->editorText());
+                editor->setCursorPosition(editor->text().size());
+                editor->updateHistory();
+                editor->refreshAutoCalc();
             }
         }
     }

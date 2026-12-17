@@ -1159,7 +1159,8 @@ void MainWindow::detachSessionTab(QTabBar* tabBar, const QString& sessionName, c
     detachedWindow->applyUserDefinitions();
     detachedWindow->m_workspace->paneTabs.insert(detachedWindow->m_workspace->activeDisplay, QStringList(sessionName));
     detachedWindow->m_workspace->currentTabs.insert(detachedWindow->m_workspace->activeDisplay, sessionName);
-    detachedWindow->m_workspace->activeDisplay->setSession(movedSession);
+    // This also restores the unfinished expression, unless the display already
+    // shows the session.
     detachedWindow->activateSession(movedSession);
     // The window uses its initial session until the moved one is active.
     qDeleteAll(initialSessions);
