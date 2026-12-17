@@ -70,6 +70,8 @@ private slots:
     void normal_activation_does_not_create_sessions();
     void closing_first_of_several_windows_keeps_the_others_data();
     void closing_first_of_several_windows_keeps_the_others();
+    void new_window_copies_the_window_it_opens_from_data();
+    void new_window_copies_the_window_it_opens_from();
     void quit_saves_all_windows_after_primary_window_closes();
     void closing_last_window_quits_and_saves();
     void closing_last_window_process_helper();
@@ -481,6 +483,75 @@ void TestLaunchUi::closing_first_of_several_windows_keeps_the_others()
     QVERIFY(second->isVisible());
     QCOMPARE(tabs->count(), 1);
     QVERIFY(!qApp->property("speedcrunchShutdownInProgress").toBool());
+}
+
+void TestLaunchUi::new_window_copies_the_window_it_opens_from_data()
+{
+    QTest::addColumn<bool>("maximized");
+    QTest::newRow("small window without docks") << false;
+    QTest::newRow("maximized window with docks") << true;
+}
+
+void TestLaunchUi::new_window_copies_the_window_it_opens_from()
+{
+    QFETCH(bool, maximized);
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    Settings* settings = guard.settings;
+    settings->keypadMode = Settings::KeypadModeDisabled;
+    const auto openDocks = [](const MainWindow* window) {
+        QStringList names;
+        for (const QDockWidget* dock : window->findChildren<QDockWidget*>()) {
+            if (!dock->isHidden())
+                names.append(dock->objectName());
+        }
+        names.sort();
+        return names;
+    };
+
+    // The last launch saved a maximized window with wide docks.
+    MainWindow first(false);
+    first.resize(700, 420);
+    first.showMaximized();
+    QVERIFY(QTest::qWaitForWindowExposed(&first));
+    QTRY_VERIFY(first.isMaximized());
+    for (const char* setter : {"setFormulaBookDockVisible", "setFunctionsDockVisible"})
+        QVERIFY(QMetaObject::invokeMethod(&first, setter, Q_ARG(bool, true), Q_ARG(bool, false)));
+    auto* functions = first.findChild<QDockWidget*>(QStringLiteral("FunctionsDock"));
+    QVERIFY(functions);
+    const int dockWidth = first.width() - 200;
+    first.resizeDocks({functions}, {dockWidth}, Qt::Horizontal);
+    QTRY_VERIFY(functions->width() > dockWidth - 60);
+
+    settings->formulaBookDockVisible = false;
+    settings->functionsDockVisible = false;
+    MainWindow small(false);
+    small.resize(496, 420);
+    small.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&small));
+    QVERIFY(openDocks(&small).isEmpty());
+
+    settings->windowPositionSave = true;
+    settings->windowGeometry = first.saveGeometry();
+    settings->windowState = first.saveState(1);
+
+    MainWindow* source = maximized ? &first : &small;
+    const QPointer<MainWindow> copy = source->createNewSessionWindow();
+    QVERIFY(copy);
+    QVERIFY(QTest::qWaitForWindowExposed(copy));
+    QTRY_COMPARE(copy->isMaximized(), maximized);
+    QTRY_COMPARE(copy->size(), source->size());
+    QCOMPARE(openDocks(copy), openDocks(source));
+    if (maximized) {
+        auto* copiedDock = copy->findChild<QDockWidget*>(QStringLiteral("FunctionsDock"));
+        QVERIFY(copiedDock);
+        QTRY_VERIFY2(qAbs(copiedDock->width() - functions->width()) <= 2,
+                     qPrintable(QStringLiteral("%1 != %2").arg(copiedDock->width()).arg(functions->width())));
+    }
+    // Later layout passes must keep the size.
+    QTest::qWait(300);
+    QCOMPARE(copy->size(), source->size());
+    copy->close();
 }
 
 void TestLaunchUi::quit_saves_all_windows_after_primary_window_closes()

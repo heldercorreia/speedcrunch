@@ -80,7 +80,8 @@ public:
     enum class AppearancePreset { Classic, Modern, Hybrid };
 
     static void initializeApplicationStyle();
-    explicit MainWindow(bool restorePreviousSession = true);
+    enum class WindowLayout { RestoreSaved, CopyLater };
+    explicit MainWindow(bool restorePreviousSession = true, WindowLayout layout = WindowLayout::RestoreSaved);
     ~MainWindow();
     void showWhenReady();
     void persistSessionAndSettingsForShutdown();
@@ -539,6 +540,7 @@ private:
     int m_pendingHistoryEditIndex;
     bool m_shutdownStateSaved;
     bool m_restorePreviousSessionOnStartup;
+    WindowLayout m_initialLayout;
     bool m_savedWindowGeometryRestored = false;
     // Startup clock time of the latest native window creation, or -1.
     qint64 m_nativeWindowCreatedNs = -1;

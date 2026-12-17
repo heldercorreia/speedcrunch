@@ -2137,13 +2137,18 @@ void MainWindow::applySettings(bool initializing)
     // Qt needs the saved window state before restoring dock sizes, especially
     // while a hidden window is waiting to become maximized.
     m_savedWindowGeometryRestored = false;
-    restoreWindowGeometry(m_settings->windowGeometry);
+    // Do not restore the saved layout if this window gets another one before it
+    // is shown. A hidden maximized window can keep a first layout for later, and
+    // a second layout deletes the items that the first one still uses.
+    const bool restoreSavedLayout = !initializing || m_initialLayout == WindowLayout::RestoreSaved;
+    if (restoreSavedLayout)
+        restoreWindowGeometry(m_settings->windowGeometry);
 
     // Saved workspaces choose their own docks before session files are read.
     // Other windows use the configured defaults without constructing closed panels.
     if (!initializing)
         m_dockLayout->applyOpenDocks(m_dockLayout->configuredOpenDockNames());
-    else if (!m_restorePreviousSessionOnStartup)
+    else if (!m_restorePreviousSessionOnStartup && restoreSavedLayout)
         restoreWindowLayoutState(m_settings->windowState);
     timing.next("Configure keypad, status bar and menu bar");
     updateKeypadModeActionState();
@@ -2206,7 +2211,7 @@ void MainWindow::applySettings(bool initializing)
     }
 
     timing.next("Restore fallback window geometry");
-    if (!m_savedWindowGeometryRestored && !restoreGeometry(m_settings->windowGeometry)) {
+    if (restoreSavedLayout && !m_savedWindowGeometryRestored && !restoreGeometry(m_settings->windowGeometry)) {
         int defaultWidth = 640;
         if (m_widgets.keypad)
             defaultWidth = m_widgets.keypad->sizeHint().width();
@@ -2963,12 +2968,13 @@ void MainWindow::initializeApplicationStyle()
     DockChrome::install();
 }
 
-MainWindow::MainWindow(bool restorePreviousSession)
+MainWindow::MainWindow(bool restorePreviousSession, WindowLayout layout)
     : QMainWindow()
     , m_controls(std::make_unique<MainWindowControls>(*this))
     , m_dockLayout(std::make_unique<MainWindowDockLayout>(*this))
     , m_workspace(std::make_unique<MainWindowWorkspace>(*this))
     , m_restorePreviousSessionOnStartup(restorePreviousSession)
+    , m_initialLayout(layout)
     , m_sessionRestorePending(restorePreviousSession)
 {
     StartupDiagnostics::AppearanceContext context("Initial window construction");
@@ -3506,7 +3512,7 @@ MainWindow* MainWindow::createNewSessionWindow(bool activate)
     if (m_shutdownStateSaved)
         return nullptr;
 
-    MainWindow* window = new MainWindow(false);
+    MainWindow* window = new MainWindow(false, WindowLayout::CopyLater);
     window->setAttribute(Qt::WA_DeleteOnClose, true);
 
     Session* session = window->m_workspace->activeSession;
@@ -3539,21 +3545,29 @@ MainWindow* MainWindow::createNewSessionWindow(bool activate)
         window->updatePaneLoadedSessionCounts();
     }
 
+    // Qt needs the window state before the dock layout. The window system then
+    // chooses the size and position of a maximized or full screen window.
+    const bool sizedBySystem = windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
+    if (sizedBySystem)
+        window->restoreGeometry(saveGeometry());
     window->copyWindowLayoutFrom(this);
-    window->resize(size());
 
-    QRect availableGeometry;
-    if (QScreen* targetScreen = QGuiApplication::screenAt(frameGeometry().center()))
-        availableGeometry = targetScreen->availableGeometry();
-    else if (QGuiApplication::primaryScreen() != nullptr)
-        availableGeometry = QGuiApplication::primaryScreen()->availableGeometry();
+    if (!sizedBySystem) {
+        window->resize(size());
 
-    QPoint targetPos = frameGeometry().topLeft() + QPoint(32, 32);
-    if (!availableGeometry.isEmpty()
-            && !availableGeometry.contains(QRect(targetPos, window->size()))) {
-        targetPos = availableGeometry.center() - QRect(QPoint(0, 0), window->size()).center();
+        QRect availableGeometry;
+        if (QScreen* targetScreen = QGuiApplication::screenAt(frameGeometry().center()))
+            availableGeometry = targetScreen->availableGeometry();
+        else if (QGuiApplication::primaryScreen() != nullptr)
+            availableGeometry = QGuiApplication::primaryScreen()->availableGeometry();
+
+        QPoint targetPos = frameGeometry().topLeft() + QPoint(32, 32);
+        if (!availableGeometry.isEmpty()
+                && !availableGeometry.contains(QRect(targetPos, window->size()))) {
+            targetPos = availableGeometry.center() - QRect(QPoint(0, 0), window->size()).center();
+        }
+        window->move(targetPos);
     }
-    window->move(targetPos);
     window->setAttribute(Qt::WA_ShowWithoutActivating, !activate);
     window->show();
     window->setAttribute(Qt::WA_ShowWithoutActivating, false);

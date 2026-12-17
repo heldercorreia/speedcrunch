@@ -191,7 +191,7 @@ void MainWindowDockLayout::restoreDockLayout(const QByteArray& state, const QStr
     if (hasRestoredLayout)
         m_window.restoreState(state, StateVersion);
     const bool sizedBySystem = m_window.windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen);
-    if (m_window.m_initializingUi && hasRestoredLayout && sizedBySystem)
+    if (!m_window.isVisible() && hasRestoredLayout && sizedBySystem)
         keepRestoredDockLayoutUntilFinalSize();
     // A pending geometry restore reapplies this layout once the size is final.
     else if (hasRestoredLayout && !sizedBySystem)

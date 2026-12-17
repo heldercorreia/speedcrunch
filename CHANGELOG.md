@@ -33,6 +33,7 @@
 - Choose strict decimal input, digit group spacing, and the multiplication sign. Fix the keypad decimal key and pasting `**`.
 - Preserve saved result digits and formatting. Keep drafts when moving session tabs and prevent older saves from overwriting newer edits.
 - Edit the custom keypad in Settings. The Bitfield shows the active pane's value, offers a choice of bit widths, and scales when you resize the dock.
+- Fix a crash when opening a new window, and give it the size and panels of the window it opens from.
 - Follow Windows font smoothing, sharpen app icons, and update the Swedish translation.
 - Speed up high-precision arithmetic and function evaluation.
 
