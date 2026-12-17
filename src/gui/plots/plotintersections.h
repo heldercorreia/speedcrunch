@@ -12,6 +12,9 @@ namespace PlotIntersections {
 // The axes are members too, with these ids. Those of the rows start at zero.
 inline constexpr int xAxisId = -1;
 inline constexpr int yAxisId = -2;
+// The search runs in short slices, so that the window stays responsive. A
+// slice must leave the time for one evaluation, or the search gives up.
+inline constexpr int sliceMs = 3 * PlotSampler::timeScale;
 
 struct Parameter {
     HNumber value;

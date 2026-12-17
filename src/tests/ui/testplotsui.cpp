@@ -64,13 +64,13 @@ void drainDockTestAutoreleasePool(void* pool);
 
 namespace {
 
-// Sampling can take much longer on a slow machine, such as a CI runner or
-// with a Debug build. A wait ends as soon as sampling does.
-constexpr int samplingWaitMs = 60000;
+// Sampling can take much longer on a slow machine, such as a CI runner, and
+// about four times longer with a Debug build. A wait ends as soon as sampling
+// does.
+constexpr int samplingWaitMs = 60000 * PlotSampler::timeScale;
 
 // Most other waits also wait for sampling. The default wait of Qt suits an
-// optimized build, and a Debug build samples about four times slower, so it
-// waits that much longer.
+// optimized build, so a Debug build waits that much longer.
 constexpr int defaultWaitMs = 5000 * PlotSampler::timeScale;
 #undef QTRY_VERIFY
 #define QTRY_VERIFY(expr) QTRY_VERIFY_WITH_TIMEOUT(expr, defaultWaitMs)

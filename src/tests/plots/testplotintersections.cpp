@@ -132,7 +132,7 @@ struct Outcome {
     Notices notices;
 };
 
-Outcome search(const PlotIntersectionCase& item, Limits limits = {}, int sliceUs = 3000, Axes axes = Axes::Ignore)
+Outcome search(const PlotIntersectionCase& item, Limits limits = {}, int sliceUs = sliceMs * 1000, Axes axes = Axes::Ignore)
 {
     ScopedEvaluationContext scoped(*Settings::instance());
     EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
@@ -237,7 +237,7 @@ void TestPlotIntersections::intersections()
     auto curves = sampleCurves(evaluator, item, view);
     Search search(view, std::move(curves), evaluator, {}, item.angle);
     int slices = 0;
-    while (!search.advance(QDeadlineTimer(3, Qt::PreciseTimer))) {
+    while (!search.advance(QDeadlineTimer(sliceMs, Qt::PreciseTimer))) {
         QVERIFY(++slices < 2000);
     }
     const auto& points = search.points();
@@ -366,7 +366,7 @@ void TestPlotIntersections::skipsUnresolvedGeometry()
     auto curves = sampleCurves(evaluator, item, view);
     curves.first().unresolved.append({-0.1, 0.1});
     Search search(view, std::move(curves), evaluator, {}, 'r');
-    while (!search.advance(QDeadlineTimer(3, Qt::PreciseTimer))) {}
+    while (!search.advance(QDeadlineTimer(sliceMs, Qt::PreciseTimer))) {}
     QVERIFY(search.points().isEmpty());
     QVERIFY(search.notices().limited);
 }
@@ -396,7 +396,7 @@ void TestPlotIntersections::difficultSearch()
     if (limitedBudget)
         limits.evaluationsPerPair = 3;
     Search search(view, std::move(curves), evaluator, {}, 'r', limits);
-    while (!search.advance(QDeadlineTimer(3, Qt::PreciseTimer))) {}
+    while (!search.advance(QDeadlineTimer(sliceMs, Qt::PreciseTimer))) {}
     if (limitedBudget || !expression.startsWith(QStringLiteral("r =")))
         QVERIFY(search.notices().limited);
     const double pi = std::acos(-1.0);
@@ -774,7 +774,7 @@ void TestPlotIntersections::axes_data()
 void TestPlotIntersections::axes()
 {
     QFETCH(PlotIntersectionCase, item);
-    const Outcome found = search(item, {}, 3000, Axes::Include);
+    const Outcome found = search(item, {}, sliceMs * 1000, Axes::Include);
     QVERIFY2(found.points.size() == item.expected.size(), qPrintable(show(found.points)));
     for (const QPointF& point : std::as_const(item.expected)) {
         QVERIFY2(std::any_of(found.points.cbegin(), found.points.cend(), [&](const Point& candidate) {
@@ -841,7 +841,7 @@ void TestPlotIntersections::axesLeaveCurvesAlone()
         lines.append(QStringLiteral("y = %1*x + %1").arg(i));
     Limits limits;
     limits.pairs = 1;
-    const Outcome many = search({"", lines, {}, {-2, 2, 0, 40}}, limits, 3000, Axes::Include);
+    const Outcome many = search({"", lines, {}, {-2, 2, 0, 40}}, limits, sliceMs * 1000, Axes::Include);
     for (int i = 1; i <= 32; ++i)
         QVERIFY2(hasPoint(many, QPointF(0, i)), qPrintable(show(many.points)));
 }
@@ -851,7 +851,7 @@ void TestPlotIntersections::axesKeepBoundaryStatus()
     for (const bool included : {false, true}) {
         const QString relation = included ? QStringLiteral("<=") : QStringLiteral("<");
         const Outcome found = search({"", {QStringLiteral("x^2 + y^2 %1 1").arg(relation)}, {}, {-2, 2, -2, 2}},
-                                     {}, 3000, Axes::Include);
+                                     {}, sliceMs * 1000, Axes::Include);
         QCOMPARE(found.points.size(), 4);
         for (const Point& point : found.points) {
             for (const Member& member : point.members)
