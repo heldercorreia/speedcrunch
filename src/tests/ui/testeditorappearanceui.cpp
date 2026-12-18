@@ -1122,9 +1122,7 @@ void TestEditorAppearanceUi::live_preview_reflows_to_fit_the_active_pane()
     auto* popup = window.findChild<QWidget*>(QStringLiteral("EditorStatePopup"));
     QVERIFY(popup);
     auto* text = popup->findChild<QTextEdit*>();
-    auto* close = popup->findChild<QPushButton*>();
     QVERIFY(text);
-    QVERIFY(close);
 
     editor->setText(QStringLiteral("12+23"));
     QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 35"));
@@ -1143,8 +1141,7 @@ void TestEditorAppearanceUi::live_preview_reflows_to_fit_the_active_pane()
     const int narrowHeight = popup->height();
     QVERIFY(popup->mapToGlobal(QPoint(popup->width(), 0)).x()
             <= editor->mapToGlobal(QPoint(editor->width(), 0)).x());
-    QVERIFY(popup->rect().contains(close->geometry()));
-    QVERIFY(close->isVisible());
+    QCOMPARE(text->x(), popup->width() - text->geometry().right() - 1);
 
     auto* splitter = window.findChild<QSplitter*>(QStringLiteral("MainSplitContainer"));
     QVERIFY(splitter);
@@ -1155,8 +1152,6 @@ void TestEditorAppearanceUi::live_preview_reflows_to_fit_the_active_pane()
     QTRY_COMPARE(layout->lineCount(), 1);
     QVERIFY(popup->height() < narrowHeight);
     QCOMPARE(visibleResultPreviewText(window), error);
-    QTest::mouseClick(close, Qt::LeftButton);
-    QVERIFY(!popup->isVisible());
 }
 
 void TestEditorAppearanceUi::live_preview_follows_inline_results_data()

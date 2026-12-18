@@ -1135,28 +1135,6 @@ void MainWindow::createFixedWidgets()
     m_widgets.stateText->document()->setDocumentMargin(0);
     m_widgets.stateText->viewport()->setAutoFillBackground(false);
     m_widgets.stateText->viewport()->installEventFilter(this);
-    m_widgets.stateCloseButton = new QPushButton(QStringLiteral("×"), m_widgets.state);
-    m_widgets.stateCloseButton->setFocusPolicy(Qt::NoFocus);
-    m_widgets.stateCloseButton->setFlat(true);
-    m_widgets.stateCloseButton->setToolTip(tr("Close preview"));
-    m_widgets.stateCloseButton->setStyleSheet(QStringLiteral(R"(
-        QPushButton {
-            border: none;
-            background: transparent;
-            padding: 0;
-            margin: 0;
-            outline: none;
-        }
-
-        QPushButton:hover {
-            background: transparent;
-        }
-
-        QPushButton:pressed {
-            background: transparent;
-        }
-    )"));
-    connect(m_widgets.stateCloseButton, &QPushButton::clicked, this, &MainWindow::hideStateLabel);
     m_widgets.state->hide();
 }
 
@@ -4818,26 +4796,6 @@ void MainWindow::applyStateLabelTheme()
     QPalette textPalette = m_widgets.stateText->palette();
     textPalette.setColor(QPalette::Text, foreground);
     m_widgets.stateText->setPalette(textPalette);
-    m_widgets.stateCloseButton->setStyleSheet(QStringLiteral(R"(
-        QPushButton {
-            border: none;
-            background: transparent;
-            color: %1;
-            padding: 0;
-            margin: 0;
-            outline: none;
-        }
-
-        QPushButton:hover {
-            background: transparent;
-            color: %1;
-        }
-
-        QPushButton:pressed {
-            background: transparent;
-            color: %1;
-        }
-    )").arg(foreground.name()));
 }
 
 void MainWindow::showStateLabel(const QString& msg)
@@ -4894,11 +4852,8 @@ void MainWindow::layoutStateLabel()
         ? UiConfig::ClassicTextInset : UiConfig::ResultTooltipStartMargin;
     const QPoint anchor = positionEditor->mapTo(this, QPoint(horizontalMargin, 0));
     const int paneTop = positionEditor->parentWidget()->mapTo(this, QPoint()).y();
-    const int leftPadding = 6;
+    const int horizontalPadding = 6;
     const int verticalPadding = 3;
-    const int closeButtonSize = qMax(14, m_widgets.stateCloseButton->fontMetrics().height());
-    const int closeButtonRightPadding = 2;
-    const int closeButtonReservedWidth = closeButtonSize + closeButtonRightPadding + 2;
 
     // Measure the text before wrapping, then cap it at the pane's width.
     QTextEdit* text = m_widgets.stateText;
@@ -4908,21 +4863,19 @@ void MainWindow::layoutStateLabel()
     QTextDocument* document = text->document();
     document->setTextWidth(-1);
     const int availableWidth = positionEditor->width() - 2 * horizontalMargin;
-    const int maxTextWidth = qMax(1, availableWidth - leftPadding - closeButtonReservedWidth);
+    const int maxTextWidth = qMax(1, availableWidth - 2 * horizontalPadding);
     const int textWidth = qBound(1, qCeil(document->idealWidth()), maxTextWidth);
     document->setTextWidth(textWidth);
-    const int maxTextHeight = qMax(closeButtonSize, anchor.y() - paneTop - 2 * verticalPadding);
+    const int maxTextHeight = qMax(1, anchor.y() - paneTop - 2 * verticalPadding);
     const int naturalHeight = qCeil(document->size().height());
-    const int textHeight = qBound(closeButtonSize, naturalHeight, maxTextHeight);
-    const int width = leftPadding + textWidth + closeButtonReservedWidth;
+    const int textHeight = qBound(1, naturalHeight, maxTextHeight);
+    const int width = textWidth + 2 * horizontalPadding;
     const int height = textHeight + 2 * verticalPadding;
 
     m_widgets.state->setGeometry(anchor.x(), anchor.y() - height, width, height);
-    text->setGeometry(leftPadding, verticalPadding, textWidth, textHeight);
+    text->setGeometry(horizontalPadding, verticalPadding, textWidth, textHeight);
     if (naturalHeight > maxTextHeight)
         text->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
-    m_widgets.stateCloseButton->setFixedSize(closeButtonSize, closeButtonSize);
-    m_widgets.stateCloseButton->move(width - closeButtonSize - closeButtonRightPadding, 1);
 }
 
 void MainWindow::handleAutoCalcMessageAvailable(const QString& message, AutoCalcMessageKind kind)

@@ -56,7 +56,6 @@ class QFrame;
 class QHBoxLayout;
 class QKeyEvent;
 class QPlainTextEdit;
-class QPushButton;
 class QResizeEvent;
 class QSplitter;
 class QTabBar;
@@ -511,7 +510,6 @@ private:
     struct {
         QFrame* state;
         QTextEdit* stateText;
-        QPushButton* stateCloseButton;
         Keypad* keypad = nullptr;
         QWidget* keypadContainer = nullptr;
         QWidget* root;
