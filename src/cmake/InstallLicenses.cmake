@@ -1,14 +1,14 @@
 option(INSTALL_LICENSES "Install license texts and notices" OFF)
 
+if(NOT INSTALL_LICENSES)
+    return()
+endif()
+
 set(speedcrunch_license_dir "${DOC_INSTALL_DIR}/Licenses")
 # A system font comes with its own license from its package.
 if(SPEEDCRUNCH_BUNDLE_MATH_FONT)
     install(FILES "${CMAKE_CURRENT_LIST_DIR}/../resources/fonts/OFL.txt"
         DESTINATION "${speedcrunch_license_dir}" RENAME STIX-Two-Math-OFL.txt)
-endif()
-
-if(NOT INSTALL_LICENSES)
-    return()
 endif()
 
 if(WIN32)
