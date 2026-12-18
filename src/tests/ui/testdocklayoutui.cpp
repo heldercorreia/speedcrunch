@@ -215,6 +215,7 @@ private slots:
     SC_TEST_GROUP(offscreen) void dock_first_control_matches_shared_vertical_spacing();
     void formula_book_text_scales_with_zoom_data();
     SC_TEST_GROUP(offscreen) void formula_book_text_scales_with_zoom();
+    void formula_book_clicks_focus_search_outside_links_data();
     SC_TEST_GROUP(offscreen) void formula_book_clicks_focus_search_outside_links();
     void formula_book_links_follow_dock_appearance_data();
     void formula_book_links_follow_dock_appearance();
@@ -2545,51 +2546,76 @@ void TestDockLayoutUi::dock_first_control_matches_shared_vertical_spacing()
     }
 }
 
+void TestDockLayoutUi::formula_book_clicks_focus_search_outside_links_data()
+{
+    QTest::addColumn<bool>("floating");
+    QTest::newRow("docked") << false;
+    QTest::newRow("floating") << true;
+}
+
 void TestDockLayoutUi::formula_book_clicks_focus_search_outside_links()
 {
-    QMainWindow window;
-    auto* editor = new QLineEdit(&window);
-    auto* book = new BookDock(&window);
-    window.setCentralWidget(editor);
-    window.addDockWidget(Qt::RightDockWidgetArea, book);
-    window.resize(800, 400);
+    QFETCH(bool, floating);
+
+    MainWindowStateGuard guard;
+    MainWindow window(false, MainWindow::WindowLayout::Minimal);
+    window.resize(900, 650);
     window.show();
-    QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QVERIFY(QTest::qWaitForWindowActive(&window));
+    window.setFormulaBookDockVisible(true, false);
+    auto* book = window.findChild<BookDock*>();
+    QVERIFY(book);
+    book->openPage(QUrl(QStringLiteral("index")));
+    book->setFloating(floating);
+    if (floating)
+        book->resize(450, 480);
 
-    auto* search = book->findChild<QLineEdit*>();
-    auto* browser = book->findChild<QTextBrowser*>();
-    QVERIFY(search && browser);
-    browser->setHtml(QStringLiteral("<p>Plain text</p><p><a href='function:sin'>sin</a></p>"));
+    QWidget* host = book->window();
+    QVERIFY(QTest::qWaitForWindowExposed(host));
+    if (!UiTestFixture::activateWindow(host))
+        return;
+    QVERIFY(QTest::qWaitForWindowActive(host));
+
+    auto* browser = book->browser();
+    auto* search = book->searchField();
     QWidget* viewport = browser->viewport();
+    const auto click = [host](QWidget* widget, const QPoint& pos) {
+        QTest::mouseClick(host->windowHandle(), Qt::LeftButton, Qt::NoModifier, widget->mapTo(host, pos));
+        // Let the main window replay the click's focus target.
+        QTest::qWait(80);
+    };
 
-    QTextCursor link = browser->document()->find(QStringLiteral("sin"));
-    QVERIFY(!link.isNull());
-    link.setPosition(link.selectionStart() + 1);
-    const QPoint linkPos = browser->cursorRect(link).center();
-    QCOMPARE(browser->anchorAt(linkPos), QStringLiteral("function:sin"));
-    QSignalSpy selected(book, &BookDock::functionSelected);
-    editor->setFocus();
-    QTest::mouseClick(viewport, Qt::LeftButton, Qt::NoModifier, linkPos);
-    QCOMPARE(selected.size(), 1);
-    QCOMPARE(selected.first().first().toString(), QStringLiteral("sin"));
-    QVERIFY(!search->hasFocus());
-
-    QTextCursor text = browser->document()->find(QStringLiteral("Plain text"));
-    QVERIFY(!text.isNull());
-    text.setPosition(text.selectionStart() + 1);
-    for (const QPoint& pos : {browser->cursorRect(text).center(), viewport->rect().center()}) {
-        editor->setFocus();
-        QTest::mouseClick(viewport, Qt::LeftButton, Qt::NoModifier, pos);
+    QTextCursor heading = browser->document()->find(QStringLiteral("Index"));
+    QVERIFY(!heading.isNull());
+    heading.setPosition(heading.selectionStart() + 1);
+    const QPoint headingPos = browser->cursorRect(heading).center();
+    const QPoint margin(2, 2);
+    for (const QPoint& point : {headingPos, margin}) {
+        QVERIFY(viewport->rect().contains(point));
+        QVERIFY(browser->anchorAt(point).isEmpty());
+        browser->setFocus();
+        click(viewport, point);
         QCOMPARE(QApplication::focusWidget(), search);
     }
 
     QWidget* searchRow = search->parentWidget();
     const QPoint padding(2, searchRow->height() / 2);
     QVERIFY(!search->geometry().contains(padding));
-    editor->setFocus();
-    QTest::mouseClick(searchRow, Qt::LeftButton, Qt::NoModifier, padding);
+    browser->setFocus();
+    click(searchRow, padding);
     QCOMPARE(QApplication::focusWidget(), search);
+    QTest::keyClick(host->windowHandle(), Qt::Key_L);
+    QCOMPARE(search->text(), QStringLiteral("l"));
+    search->clear();
+
+    QTextCursor link = browser->document()->find(QStringLiteral("Quadratic Equation"));
+    QVERIFY(!link.isNull());
+    link.setPosition(link.selectionStart() + 1);
+    const QPoint linkPos = browser->cursorRect(link).center();
+    QVERIFY(viewport->rect().contains(linkPos));
+    QCOMPARE(browser->anchorAt(linkPos), QStringLiteral("algebra/quadratic-equation"));
+    click(viewport, linkPos);
+    QCOMPARE(book->currentPage(), QStringLiteral("algebra/quadratic-equation"));
+    QVERIFY(!search->hasFocus());
 }
 
 void TestDockLayoutUi::formula_book_links_follow_dock_appearance_data()

@@ -38,6 +38,9 @@ public:
     void setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme);
     int missingContentWidth() const;
 
+    QTextBrowser* browser() const { return m_browser; }
+    QLineEdit* searchField() const { return m_search; }
+
 signals:
     void expressionSelected(const QString&);
     void functionSelected(const QString&);

@@ -5,6 +5,7 @@
 
 #include "core/session/session.h"
 #include "base/startupdiagnostics.h"
+#include "gui/docks/bookdock.h"
 #include "gui/docks/dockappearance.h"
 #include "gui/editor/editor.h"
 #include "gui/docks/expressionpreviewdock.h"
@@ -24,6 +25,7 @@
 #include "gui/theme/tooltipstyleutils.h"
 #include "gui/theme/uiconfig.h"
 
+#include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
@@ -872,7 +874,31 @@ std::optional<bool> MainWindowWorkspace::filterInput(QObject* o, QEvent* e)
             QDockWidget* dock = m_window.dockWidgetForDescendant(widget);
             if (dock != nullptr) {
                 QWidget* focusTarget = dock;
-                if (QAbstractItemView* view = m_window.dockItemViewFocusTarget(widget)) {
+                QLineEdit* search = nullptr;
+                QTextBrowser* page = nullptr;
+                if (auto* book = m_window.m_dockLayout->docks.book; dock == book) {
+                    search = book->searchField();
+                    page = book->browser();
+                } else if (dock == m_window.m_dockLayout->docks.manual) {
+                    auto* manual = m_window.m_dockLayout->docks.manual->widget();
+                    search = manual->searchField();
+                    page = qobject_cast<QTextBrowser*>(manual->focusProxy());
+                }
+
+                const auto* mouse = static_cast<QMouseEvent*>(e);
+                if (page != nullptr && mouse->button() == Qt::LeftButton) {
+                    windowFocus().cancelWindowActivationRestore();
+                    QWidget* viewport = page->viewport();
+                    const QPoint pos = viewport->mapFromGlobal(mouse->globalPosition().toPoint());
+                    const bool onLink = viewport->rect().contains(pos) && !page->anchorAt(pos).isEmpty();
+                    if (onLink || qobject_cast<QAbstractButton*>(widget)) {
+                        // Let the link or button decide where focus goes next.
+                        windowFocus().setPendingDockFocusTarget(nullptr);
+                        windowFocus().setPendingDockTextInputFocusTarget(nullptr);
+                        return false;
+                    }
+                    focusTarget = search;
+                } else if (QAbstractItemView* view = m_window.dockItemViewFocusTarget(widget)) {
                     view->setFocusPolicy(Qt::StrongFocus);
                     focusTarget = view;
                 } else {

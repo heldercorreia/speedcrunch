@@ -107,6 +107,8 @@ private slots:
     void settings_help_opens_settings_section();
     void context_help_opens_functions_and_constants();
     void manual_search_opens_result_and_reports_no_matches();
+    void manual_clicks_focus_search_outside_links_data();
+    void manual_clicks_focus_search_outside_links();
     void manual_search_field_matches_the_formula_book_data();
     void manual_search_field_matches_the_formula_book();
     void manual_find_wraps_and_reports_no_matches();
@@ -287,6 +289,83 @@ void TestMenusUi::context_help_opens_functions_and_constants()
     contextHelp->trigger();
     QCOMPARE(manual->browser()->source().fileName(), QStringLiteral("constants.html"));
     QCOMPARE(manual->browser()->source().fragment(), QString(QStringLiteral("sc.") + UnicodeChars::Pi));
+}
+
+void TestMenusUi::manual_clicks_focus_search_outside_links_data()
+{
+    QTest::addColumn<bool>("floating");
+    QTest::newRow("docked") << false;
+    QTest::newRow("floating") << true;
+}
+
+void TestMenusUi::manual_clicks_focus_search_outside_links()
+{
+    QFETCH(bool, floating);
+
+    MainWindow window(false, MainWindow::WindowLayout::Minimal);
+    QVERIFY(showWindow(window));
+    auto* manual = openManual(window);
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("ManualDock"));
+    QVERIFY(dock && manual);
+    dock->setFloating(floating);
+    if (floating)
+        dock->resize(450, 480);
+
+    QWidget* host = dock->window();
+    QVERIFY(QTest::qWaitForWindowExposed(host));
+    if (!UiTestFixture::activateWindow(host))
+        return;
+    QVERIFY(QTest::qWaitForWindowActive(host));
+
+    auto* page = manual->browser();
+    auto* search = manual->searchField();
+    auto* results = manual->findChild<QTextBrowser*>(QStringLiteral("manualSearchResults"));
+    QVERIFY(results);
+    const auto click = [host](QWidget* widget, const QPoint& pos) {
+        QTest::mouseClick(host->windowHandle(), Qt::LeftButton, Qt::NoModifier, widget->mapTo(host, pos));
+        // Let the main window replay the click's focus target.
+        QTest::qWait(80);
+    };
+    const auto textPoint = [](QTextBrowser* browser, const QString& text) {
+        QTextCursor cursor = browser->document()->find(text);
+        if (cursor.isNull())
+            return QPoint(-1, -1);
+        cursor.setPosition(cursor.selectionStart() + 1);
+        browser->setTextCursor(cursor);
+        browser->ensureCursorVisible();
+        return browser->cursorRect(cursor).center();
+    };
+
+    const QPoint heading = textPoint(page, QStringLiteral("Introduction"));
+    QVERIFY(page->viewport()->rect().contains(heading));
+    QVERIFY(page->anchorAt(heading).isEmpty());
+    click(page->viewport(), heading);
+    QCOMPARE(QApplication::focusWidget(), search);
+
+    const QPoint faq = textPoint(page, QStringLiteral("Frequently Asked Questions (FAQ)"));
+    QVERIFY(page->viewport()->rect().contains(faq));
+    QVERIFY(!page->anchorAt(faq).isEmpty());
+    click(page->viewport(), faq);
+    QCOMPARE(page->source().fileName(), QStringLiteral("faq.html"));
+    QVERIFY(!search->hasFocus());
+
+    search->setText(QStringLiteral("lim()"));
+    QVERIFY(results->isVisible());
+    results->setFocus();
+    const QPoint margin(2, 2);
+    QVERIFY(results->anchorAt(margin).isEmpty());
+    click(results->viewport(), margin);
+    QCOMPARE(QApplication::focusWidget(), search);
+    QTest::keyClick(host->windowHandle(), Qt::Key_Backspace);
+    QCOMPARE(search->text(), QStringLiteral("lim("));
+
+    search->setText(QStringLiteral("lim()"));
+    const QPoint result = textPoint(results, QStringLiteral("lim(expression; point)"));
+    QVERIFY(results->viewport()->rect().contains(result));
+    QVERIFY(!results->anchorAt(result).isEmpty());
+    click(results->viewport(), result);
+    QCOMPARE(page->source().fragment(), QStringLiteral("sc.lim"));
+    QVERIFY(!search->hasFocus());
 }
 
 void TestMenusUi::manual_search_opens_result_and_reports_no_matches()

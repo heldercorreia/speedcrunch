@@ -40,6 +40,7 @@ public:
     explicit ManualWidget(QWidget* parent = nullptr);
 
     QTextBrowser* browser() const;
+    QLineEdit* searchField() const { return m_searchField; }
     void openPage(const QUrl& url);
     void searchManual(const QString& query);
     void reset();
