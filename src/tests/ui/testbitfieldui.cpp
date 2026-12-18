@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "tests/ui/mainwindowtesthelpers.h"
+#include "gui/settings/settingsdialog.h"
 
 #include <algorithm>
+#include <QComboBox>
+#include <QDialogButtonBox>
 #include <QWheelEvent>
 #include <QtTest/qtestspontaneevent.h>
 
@@ -45,6 +48,7 @@ private slots:
     void bitfield_wheel_shifts_without_scaling();
     void bitfield_width_change_fits_buttons_beside_bits();
     void bitfield_width_choice_survives_relaunch();
+    void bitfield_width_settings_follow_menu_and_apply_to_all_windows();
     void bitfield_operations_use_selected_width_data();
     void bitfield_operations_use_selected_width();
     void bitfield_width_switch_preserves_wider_value();
@@ -1229,6 +1233,71 @@ void TestBitfieldUi::bitfield_width_choice_survives_relaunch()
     QVERIFY(reopened.isReady());
     reopened.editor->setText(QStringLiteral("65537"));
     QTRY_COMPARE(reopened.bits(), quint64(1));
+}
+
+void TestBitfieldUi::bitfield_width_settings_follow_menu_and_apply_to_all_windows()
+{
+    PrivateSessionStorage storage;
+    Settings* settings = Settings::instance();
+    prepareBitfieldSettings(settings);
+    BitfieldWindow first(settings);
+    QVERIFY(first.isReady());
+    BitfieldWindow other(settings);
+    QVERIFY(other.isReady());
+    first.editor->setText(QStringLiteral("65793"));
+    other.editor->setText(QStringLiteral("65793"));
+    QTRY_COMPARE(first.bits(), quint64(65793));
+    QTRY_COMPARE(other.bits(), quint64(65793));
+
+    auto* settingsAction = first.window.findChild<QAction*>(QStringLiteral("SettingsDialogAction"));
+    QVERIFY(settingsAction);
+    settingsAction->trigger();
+    QPointer<SettingsDialog> dialog;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<SettingsDialog*>(widget); candidate && candidate->isVisible()) {
+            dialog = candidate;
+            break;
+        }
+    }
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { if (dialog) dialog->reject(); });
+    dialog->showOption(QStringLiteral("bitfieldWidth"));
+    QComboBox* width = nullptr;
+    for (QLabel* label : dialog->findChildren<QLabel*>()) {
+        if (label->text() == QStringLiteral("Bit width:")) {
+            width = qobject_cast<QComboBox*>(label->buddy());
+            break;
+        }
+    }
+    QVERIFY(width && width->isVisible());
+    QCOMPARE(width->currentText(), QStringLiteral("64-bit"));
+
+    QVERIFY(chooseBitfieldMenuOption(other.field, QStringLiteral("Bit Width"), QStringLiteral("16-bit")));
+    QTRY_COMPARE(width->currentText(), QStringLiteral("16-bit"));
+    QCOMPARE(first.bits(), quint64(257));
+    QCOMPARE(other.bits(), quint64(257));
+
+    const int narrow = width->findText(QStringLiteral("8-bit"));
+    QVERIFY(narrow >= 0);
+    width->setCurrentIndex(narrow);
+    QCOMPARE(first.bits(), quint64(257));
+    auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+    QVERIFY(buttons);
+    QVERIFY(buttons->button(QDialogButtonBox::Apply)->isEnabled());
+    buttons->button(QDialogButtonBox::Apply)->click();
+    QCOMPARE(settings->bitfieldWidth, 8);
+    QCOMPARE(first.bits(), quint64(1));
+    QCOMPARE(other.bits(), quint64(1));
+
+    width->setCurrentIndex(width->findText(QStringLiteral("32-bit")));
+    QVERIFY(buttons->button(QDialogButtonBox::Apply)->isEnabled());
+    buttons->button(QDialogButtonBox::Cancel)->click();
+    QCOMPARE(settings->bitfieldWidth, 8);
+    QVERIFY(other.window.close());
+    QVERIFY(first.window.close());
+    settings->bitfieldWidth = 64;
+    settings->load();
+    QCOMPARE(settings->bitfieldWidth, 8);
 }
 
 void TestBitfieldUi::bitfield_operations_use_selected_width_data()

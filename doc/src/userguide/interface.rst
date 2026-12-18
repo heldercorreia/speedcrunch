@@ -81,13 +81,18 @@ column order between launches, including for panels that are hidden.
     Similar to the user functions widget, this lists :ref:`user-defined units <user_units>`.
     Double-click inserts ``[name]`` in the editor, and the context menu supports edit/delete operations.
 
-* Bit Field
-    The bit field shows the bits of the current result. Right-click and choose
-    :guilabel:`Bit Width` to show 64, 32, 16, or 8 bits. The default is 64 bits,
-    and SpeedCrunch saves your choice. If a number needs more bits, the panel
-    shows the lowest bits and a message. Changing the width leaves the current
-    expression as it is. For a negative number, the panel shows the bits of its
-    absolute value.
+* Bitfield
+    The Bitfield shows the bits of the current result. Right-click inside the
+    Bitfield to open its context menu. Open :guilabel:`Bit Width` and choose
+    :guilabel:`64-bit`, :guilabel:`32-bit`, :guilabel:`16-bit`, or :guilabel:`8-bit`.
+    You can also change the width under
+    :menuselection:`Settings... --> Docks --> Bitfield --> Bit width`.
+    The default is 64 bits. The setting applies to all windows, and SpeedCrunch
+    saves your choice.
+
+    If a number needs more bits, the panel shows the lowest bits and a message.
+    Changing the width leaves the current expression as it is. For a negative
+    number, the panel shows the bits of its absolute value.
 
     Click a square to toggle its bit. The buttons shift, invert, or reset the
     bits within the selected width. These edits insert a new value into the
@@ -503,10 +508,9 @@ the precision, which you may change often, are also in the status bar.
 
 The list on the left shows the sections of the dialog: :guilabel:`General`,
 :guilabel:`Numbers & Angles`, :guilabel:`User Definitions`, :guilabel:`Results`,
-:guilabel:`Editing`,
-:guilabel:`Keypad`, :guilabel:`Appearance`, :guilabel:`Export`, and
-:guilabel:`Shortcuts`. Some
-sections have tabs. This manual writes the place of a setting as a path that
+:guilabel:`Editing`, :guilabel:`Keypad`, :guilabel:`Docks`,
+:guilabel:`Appearance`, :guilabel:`Export`, and :guilabel:`Shortcuts`.
+Some sections have tabs. This manual writes the place of a setting as a path that
 starts with the command that opens the dialog, for example
 :menuselection:`Settings... --> Editing --> Input --> Auto-insert ans`. A
 section without tabs has no tab in the path, for example

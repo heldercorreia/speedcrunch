@@ -337,6 +337,7 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
                                                    QStringLiteral("Results"),
                                                    QStringLiteral("Editing"),
                                                    QStringLiteral("Keypad"),
+                                                   QStringLiteral("Docks"),
                                                    QStringLiteral("Appearance"),
                                                    QStringLiteral("Export"),
                                                    QStringLiteral("Shortcuts")}));
@@ -351,6 +352,7 @@ void TestSettingsDialogUi::dialog_lists_sections_and_tabs()
         {QStringLiteral("Format"), QStringLiteral("Units"), QStringLiteral("Complex Numbers"), QStringLiteral("Behavior")},
         {QStringLiteral("Input"), QStringLiteral("Autocomplete")},
         {QStringLiteral("Keypad")},
+        {QStringLiteral("Bitfield")},
         {QStringLiteral("Theme"), QStringLiteral("Style")},
         {QStringLiteral("Layout")},
         {QStringLiteral("Shortcuts")}
@@ -1866,6 +1868,7 @@ void TestSettingsDialogUi::search_filters_sections_and_tabs_and_marks_matches()
     QCOMPARE(search->placeholderText(), QStringLiteral("Search"));
     QCOMPARE(search->accessibleName(), QStringLiteral("Search settings"));
     QVERIFY(search->isClearButtonEnabled());
+    const QStringList allSections = visibleSections(dialog);
 
     search->setText(QStringLiteral("tooltip"));
     QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Appearance")));
@@ -1891,6 +1894,11 @@ void TestSettingsDialogUi::search_filters_sections_and_tabs_and_marks_matches()
     search->setText(QStringLiteral("autocomplete"));
     QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Editing")));
     QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Autocomplete")));
+    search->setText(QStringLiteral("bitfield width"));
+    QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Docks")));
+    QCOMPARE(visibleTabs(currentTabs(dialog)), QStringList(QStringLiteral("Bitfield")));
+    QLabel* bitWidth = labelWithText(dialog, QStringLiteral("Bit width"));
+    QVERIFY(bitWidth && bitWidth->font().bold());
 
     search->setText(QStringLiteral("MathML comments"));
     QCOMPARE(visibleSections(dialog), QStringList(QStringLiteral("Export")));
@@ -1906,7 +1914,7 @@ void TestSettingsDialogUi::search_filters_sections_and_tabs_and_marks_matches()
     QCOMPARE(currentSection(dialog), QStringLiteral("No matching settings"));
 
     search->clear();
-    QCOMPARE(visibleSections(dialog).size(), 9);
+    QCOMPARE(visibleSections(dialog), allSections);
     QVERIFY(!tooltips->autoFillBackground());
     QVERIFY(!tooltips->font().bold());
     QCOMPARE(visibleTabs(currentTabs(dialog)).size(), currentTabs(dialog)->count());

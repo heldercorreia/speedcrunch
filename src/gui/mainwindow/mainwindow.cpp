@@ -1710,16 +1710,7 @@ void MainWindow::createBitField() {
     addTabifiedDock(m_dockLayout->docks.bitField, false, Qt::BottomDockWidgetArea);
     m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
     connect(m_widgets.bitField, SIGNAL(bitsChanged(const QString&)), SLOT(handleBitsChanged(const QString&)));
-    connect(m_widgets.bitField, &BitFieldWidget::bitWidthChanged, this, [this](int bitWidth) {
-        if (m_settings->bitfieldWidth == bitWidth)
-            return;
-
-        m_settings->bitfieldWidth = bitWidth;
-        for (const QPointer<MainWindow>& window : allMainWindows()) {
-            if (window && window->m_widgets.bitField)
-                window->m_widgets.bitField->setBitWidth(bitWidth);
-        }
-    });
+    connect(m_widgets.bitField, &BitFieldWidget::bitWidthChanged, this, &MainWindow::setBitfieldWidth);
     m_settings->bitfieldVisible = true;
 }
 

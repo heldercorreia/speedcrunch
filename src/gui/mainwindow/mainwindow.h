@@ -382,6 +382,7 @@ private:
     void setNumberFormatStyle(Settings::NumberFormatStyle style);
     void setDigitGroupSpacing(Settings::DigitGroupSpacing spacing);
     void setMultiplicationSign(char style);
+    void setBitfieldWidth(int width);
     void setDisplayFont(const QFont& chosenFont);
     void applyEditorDisplayStyle();
     void applyResultAlignment();

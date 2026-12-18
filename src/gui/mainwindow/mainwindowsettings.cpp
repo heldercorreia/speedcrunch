@@ -10,6 +10,7 @@
 #include "core/evaluator/evaluator.h"
 #include "core/help/manualserver.h"
 #include "core/session/userdefinitions.h"
+#include "gui/docks/bitfieldwidget.h"
 #include "gui/settings/customkeypadpage.h"
 #include "gui/editor/editor.h"
 #include "gui/settings/fontdialogstyles.h"
@@ -37,6 +38,7 @@
 #include <QScrollBar>
 #include <QTimer>
 
+#include <algorithm>
 #include <type_traits>
 
 using MainWindowRegistry::allMainWindows;
@@ -174,6 +176,20 @@ void MainWindow::showSettingsPage(const QString& id)
     showSettingsDialog();
     if (SettingsDialog* dialog = settingsDialogInstance())
         dialog->showPage(id);
+}
+
+void MainWindow::setBitfieldWidth(int width)
+{
+    if (m_settings->bitfieldWidth == width)
+        return;
+
+    m_settings->bitfieldWidth = width;
+    for (const QPointer<MainWindow>& window : allMainWindows()) {
+        if (window && window->m_widgets.bitField)
+            window->m_widgets.bitField->setBitWidth(width);
+    }
+    if (SettingsDialog* dialog = settingsDialogInstance())
+        dialog->scheduleRefresh();
 }
 
 // Makes the Settings dialog show and change the settings of this window.
@@ -736,6 +752,27 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         });
     };
 
+    // Docks
+
+    Option bitfieldWidth;
+    bitfieldWidth.kind = Kind::Choice;
+    bitfieldWidth.id = QStringLiteral("bitfieldWidth");
+    bitfieldWidth.label = tr("Bit width");
+    bitfieldWidth.toolTip = tr("The number of bits the Bitfield shows and uses for edits.");
+    for (int width : Settings::BitfieldWidths)
+        bitfieldWidth.choices.append(BitFieldWidget::tr("%1-bit").arg(width));
+    bitfieldWidth.value = [this]() {
+        const auto& widths = Settings::BitfieldWidths;
+        const auto width = std::find(widths.begin(), widths.end(), m_settings->bitfieldWidth);
+        return QVariant(width != widths.end() ? int(width - widths.begin()) : 0);
+    };
+    bitfieldWidth.apply = [this](const QVariant& value) {
+        const int index = value.toInt();
+        if (index >= 0 && index < int(Settings::BitfieldWidths.size()))
+            setBitfieldWidth(Settings::BitfieldWidths.at(index));
+    };
+    const Page bitfieldPage{tr("Bitfield"), {bitfieldWidth}};
+
     // Appearance
 
     Option font;
@@ -995,6 +1032,7 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
         {tr("Results"), {formatPage, unitsPage, complexPage, behaviorPage}},
         {tr("Editing"), {inputPage, autoCompletionPage}},
         {keypadTitle, {keypadPage}},
+        {tr("Docks"), {bitfieldPage}},
         {tr("Appearance"), {themePage, stylePage}},
         {tr("Export"), {exportLayoutPage}},
         {shortcutsTitle, {shortcutsPage}}
