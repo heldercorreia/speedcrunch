@@ -888,6 +888,13 @@ The setting applies to the interpreted and simplified expressions, results,
 the live preview, and LaTeX and MathML export. When
 :menuselection:`Settings... --> Editing --> Input --> Automatic input adjustments`
 is on, a ``*``, ``·`` or ``×`` that you type also becomes the chosen sign.
+
+When the result display shows the interpreted expression, it appears on the
+first line of the calculation. This line shows how SpeedCrunch read your
+input. In :guilabel:`Auto` mode, SpeedCrunch picks the sign based on the
+operands shown on that line, so the sign can differ from the one in the
+editor.
+
 Units always keep the dot, as in ``m·s⁻¹``. Both signs mean the same, so the
 setting never changes a value. Changing it changes new results and editor
 previews; the history keeps the lines that each calculation was saved with.
