@@ -119,7 +119,9 @@ QString appDiagnosticsReport(const QString& workload)
 #else
     out << "\nPortable: no\n";
 #endif
-#ifdef SPEEDCRUNCH_MICROSOFT_STORE
+#if defined(SPEEDCRUNCH_APPIMAGE)
+    out << "Distribution: AppImage\n";
+#elif defined(SPEEDCRUNCH_MICROSOFT_STORE)
     out << "Distribution: Microsoft Store\n";
 #endif
     out << "Source commit: " SPEEDCRUNCH_SOURCE_REVISION "\n"

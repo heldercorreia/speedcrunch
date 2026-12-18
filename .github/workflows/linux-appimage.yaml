@@ -65,11 +65,13 @@ jobs:
           cmake -S /src -B build -G Ninja \
             -DBUILD_VARIANT_OFFICIAL_RELEASE=ON \
             -DBUILD_TESTING=ON \
+            -DSPEEDCRUNCH_APPIMAGE=ON \
             -DCMAKE_INSTALL_PREFIX=/usr \
             -DCMAKE_INSTALL_BINDIR=bin \
             -DCMAKE_INSTALL_DATAROOTDIR=share \
             "-DSPEEDCRUNCH_SOURCE_REVISION=$GITHUB_SHA"
           cmake --build build --parallel 4
+          QT_QPA_PLATFORM=offscreen build/testmenusui diagnostics_identifies_appimage_builds
           export DESTDIR="$PWD/AppDir"
           cmake --install build --config Release
           unset DESTDIR

@@ -5,6 +5,7 @@
 #include "core/help/manualserver.h"
 #include "base/unicodechars.h"
 #include "gui/docks/dockliststyle.h"
+#include "gui/help/diagnosticsdialog.h"
 #include "gui/settings/settingsdialog.h"
 
 #include <QRegularExpression>
@@ -101,6 +102,7 @@ private:
 private slots:
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
+    void diagnostics_identifies_appimage_builds();
     void help_menu_opens_manual_faq();
     void settings_help_opens_settings_section();
     void context_help_opens_functions_and_constants();
@@ -164,6 +166,17 @@ private slots:
     void disabled_context_menu_labels_are_dimmed();
     void themed_menu_labels_leave_room_for_shortcuts();
 };
+
+void TestMenusUi::diagnostics_identifies_appimage_builds()
+{
+    const bool reportsAppImage = appDiagnosticsReport(QString()).contains(
+        QStringLiteral("\nDistribution: AppImage\n"));
+#ifdef SPEEDCRUNCH_APPIMAGE
+    QVERIFY(reportsAppImage);
+#else
+    QVERIFY(!reportsAppImage);
+#endif
+}
 
 void TestMenusUi::help_menu_opens_manual_faq()
 {
