@@ -15,6 +15,7 @@
 #include <QPageLayout>
 #include <QPageSize>
 #include <QTextDocumentFragment>
+#include <QWheelEvent>
 #include <QXmlStreamReader>
 
 #include <algorithm>
@@ -80,6 +81,9 @@ private slots:
     void initTestCase();
     void init() { UiTestFixture::resetSettings(); }
     void result_display_insets_viewport_horizontally();
+    void mouse_wheel_changes_window_opacity_in_both_directions_data();
+    void mouse_wheel_changes_window_opacity_in_both_directions();
+    void trackpad_scroll_end_preserves_full_window_opacity();
     void result_display_bottom_alignment_keeps_history_above_editor_data();
     void result_display_bottom_alignment_keeps_history_above_editor();
     void result_display_bottom_alignment_keeps_latest_results_visible_on_resize();
@@ -120,6 +124,63 @@ private slots:
     void comments_above_follow_history_changes();
     void function_identifier_cache_tracks_insertions();
 };
+
+void TestDisplayUi::mouse_wheel_changes_window_opacity_in_both_directions_data()
+{
+    QTest::addColumn<QPoint>("up");
+    QTest::newRow("vertical") << QPoint(0, 120);
+#ifdef Q_OS_MACOS
+    QTest::newRow("macos-shift-wheel") << QPoint(120, 0);
+#endif
+}
+
+void TestDisplayUi::mouse_wheel_changes_window_opacity_in_both_directions()
+{
+    QFETCH(QPoint, up);
+    MainWindow window;
+    auto* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display);
+    QWidget* viewport = display->viewport();
+    const QPoint pos = viewport->rect().center();
+    const QPoint globalPos = viewport->mapToGlobal(pos);
+    constexpr auto modifiers = Qt::ShiftModifier | Qt::ControlModifier;
+
+    QWheelEvent down(pos, globalPos, {}, -up, Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(viewport, &down);
+    QCOMPARE(qRound(window.windowOpacity() * 100), 90);
+
+    QWheelEvent backUp(pos, globalPos, {}, up, Qt::NoButton, modifiers, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(viewport, &backUp);
+    QCOMPARE(window.windowOpacity(), 1.0);
+}
+
+void TestDisplayUi::trackpad_scroll_end_preserves_full_window_opacity()
+{
+    MainWindow window;
+    window.setWindowOpacity(0.9);
+    auto* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display);
+    QWidget* viewport = display->viewport();
+    const QPoint pos = viewport->rect().center();
+    const QPoint globalPos = viewport->mapToGlobal(pos);
+    constexpr auto modifiers = Qt::ShiftModifier | Qt::ControlModifier;
+
+    QWheelEvent begin(pos, globalPos, {}, {}, Qt::NoButton, modifiers, Qt::ScrollBegin, false);
+    QApplication::sendEvent(viewport, &begin);
+    QCOMPARE(qRound(window.windowOpacity() * 100), 90);
+
+    QWheelEvent sideways(pos, globalPos, {8, 0}, {16, 0}, Qt::NoButton, modifiers, Qt::ScrollUpdate, false);
+    QApplication::sendEvent(viewport, &sideways);
+    QCOMPARE(qRound(window.windowOpacity() * 100), 90);
+
+    QWheelEvent up(pos, globalPos, {0, 8}, {}, Qt::NoButton, modifiers, Qt::ScrollUpdate, false);
+    QApplication::sendEvent(viewport, &up);
+    QCOMPARE(window.windowOpacity(), 1.0);
+
+    QWheelEvent end(pos, globalPos, {}, {}, Qt::NoButton, modifiers, Qt::ScrollEnd, false);
+    QApplication::sendEvent(viewport, &end);
+    QCOMPARE(window.windowOpacity(), 1.0);
+}
 
 void TestDisplayUi::mathml_export_preserves_history_and_math()
 {

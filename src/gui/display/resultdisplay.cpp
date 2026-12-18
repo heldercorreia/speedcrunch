@@ -52,6 +52,7 @@
 #include <QScrollBar>
 #include <QTextDocumentFragment>
 #include <QToolButton>
+#include <QWheelEvent>
 #include <QtMath>
 
 #include <algorithm>
@@ -1995,9 +1996,18 @@ void ResultDisplay::fullContentScrollEvent()
 void ResultDisplay::wheelEvent(QWheelEvent* event)
 {
     if (event->modifiers() == (Qt::ShiftModifier | Qt::ControlModifier)) {
-        if (event->angleDelta().y() > 0)
+        int delta = event->angleDelta().y();
+        if (delta == 0)
+            delta = event->pixelDelta().y();
+#ifdef Q_OS_MACOS
+        // macOS can send Shift + mouse wheel movement on the horizontal axis.
+        // Trackpad gestures have scroll phases and still use the vertical axis.
+        if (delta == 0 && event->phase() == Qt::NoScrollPhase)
+            delta = event->angleDelta().x();
+#endif
+        if (delta > 0)
             emit shiftControlWheelUp();
-        else
+        else if (delta < 0)
             emit shiftControlWheelDown();
     } else if (event->modifiers() == Qt::ShiftModifier) {
         if (event->angleDelta().y() > 0)

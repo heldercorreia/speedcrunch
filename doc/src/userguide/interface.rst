@@ -1780,8 +1780,9 @@ Various
     Change the font size.
     The keyboard bindings can be changed with :guilabel:`Zoom In` and
     :guilabel:`Zoom Out` in :menuselection:`Settings... --> Shortcuts`.
-* :kbd:`Ctrl+Shift` + mouse wheel
-    Change the window opacity.
+* :kbd:`Ctrl+Shift` (:kbd:`Cmd+Shift` on macOS) + scroll
+    Change the window opacity. Scroll over the result area with a mouse wheel
+    or two fingers on a trackpad.
 
     .. versionadded:: 0.12
 

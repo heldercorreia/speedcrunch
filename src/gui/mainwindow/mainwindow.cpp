@@ -4029,14 +4029,17 @@ void MainWindow::copyResultToClipboard()
 
 void MainWindow::decreaseOpacity()
 {
-    if (windowOpacity() > 0.4)
-        setWindowOpacity(windowOpacity() - 0.1);
+    // Qt stores widget opacity in 8 bits. Recover the current tenth before stepping.
+    const int opacityTenths = qRound(windowOpacity() * 10);
+    if (opacityTenths > 4)
+        setWindowOpacity((opacityTenths - 1) / 10.0);
 }
 
 void MainWindow::increaseOpacity()
 {
-    if (windowOpacity() < 1.0)
-        setWindowOpacity(windowOpacity() + 0.1);
+    const int opacityTenths = qRound(windowOpacity() * 10);
+    if (opacityTenths < 10)
+        setWindowOpacity((opacityTenths + 1) / 10.0);
 }
 
 void MainWindow::deleteVariables()

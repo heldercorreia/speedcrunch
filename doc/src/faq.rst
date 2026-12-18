@@ -817,7 +817,8 @@ Linux with Wayland.
 Can I make the window see-through?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Yes. Hold **Ctrl+Shift** and turn the mouse wheel.
+Yes. Hold **Ctrl+Shift** (**Cmd+Shift** on macOS) and scroll over the result
+area with a mouse wheel or two fingers on a trackpad.
 
 .. _faq-menu-bar:
 
