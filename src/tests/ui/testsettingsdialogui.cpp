@@ -3,6 +3,7 @@
 
 #include "tests/ui/mainwindowtesthelpers.h"
 #include "tests/cases/numberformatcases.h"
+#include "base/mathdsl.h"
 #include "base/multiplicationsign.h"
 #include "core/format/numberformatter.h"
 #include "gui/display/displayformatutils.h"
@@ -245,6 +246,7 @@ private slots:
     void export_layout_settings_apply_and_reload();
     void export_section_sets_pdf_paper_orientation_and_resolution();
     void notation_and_precision_is_on_the_format_tab();
+    void keep_large_results_in_fixed_point_applies_and_persists();
     void user_definitions_have_a_section_of_their_own();
     void user_definitions_line_numbers_match_the_docks();
     void theme_page_waits_for_apply_and_previews_the_font();
@@ -408,8 +410,7 @@ void TestSettingsDialogUi::current_window_hints_are_readable_and_announced()
     QVERIFY(dialog);
     const auto close = qScopeGuard([dialog]() { dialog->reject(); });
     const QList<QLabel*> hints = dialog->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint"));
-    // Always on top, angle mode and keypad zoom. The main result line has a
-    // footnote under its table instead.
+    // Always on top, angle mode and keypad zoom.
     QCOMPARE(hints.size(), QGuiApplication::platformName() == QLatin1String("wayland") ? 2 : 3);
     for (QLabel* hint : hints) {
         QCOMPARE(hint->text(), QStringLiteral("Current window only"));
@@ -1439,19 +1440,8 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     QVERIFY(!zeroes->isAncestorOf(sign) && !signGroup->isAncestorOf(zeroes));
     QCOMPARE(currentTabs(dialog)->tabText(1), QStringLiteral("Units"));
     QVERIFY(!labelWithText(dialog, QStringLiteral("Unit notation"))->isVisible());
-    // Only the main line belongs to the window. A footnote under the table
-    // says so, instead of a hint on the row.
-    QVERIFY(editor->findChildren<QLabel*>(QStringLiteral("SettingsCurrentWindowHint")).isEmpty());
-    // Other pages, such as the custom keypad, have footnotes of their own.
-    const QList<QLabel*> footnotes =
-        currentTabs(dialog)->currentWidget()->findChildren<QLabel*>(QStringLiteral("SettingsFootnote"));
-    QCOMPARE(footnotes.size(), 1);
-    QCOMPARE(footnotes.constFirst()->text(), QStringLiteral("* ") + SettingsDialog::currentWindowExplanation());
-    QVERIFY(top(editor) < top(footnotes.constFirst()));
-    QVERIFY(top(footnotes.constFirst()) < top(rounding));
     QComboBox* mainNotation = editor->findChildren<QComboBox*>().value(0);
     QVERIFY(mainNotation);
-    QCOMPARE(mainNotation->accessibleDescription(), SettingsDialog::currentWindowExplanation());
 
     // An extra line belongs to all windows.
     QCheckBox* extraLine = editor->findChildren<QCheckBox*>().value(2);
@@ -1475,6 +1465,46 @@ void TestSettingsDialogUi::notation_and_precision_is_on_the_format_tab()
     mainNotation->setCurrentIndex(mainNotation->findData(QStringLiteral("h")));
     dialogButton(dialog, QDialogButtonBox::Cancel)->click();
     QCOMPARE(settings->resultFormat, 'e');
+}
+
+void TestSettingsDialogUi::keep_large_results_in_fixed_point_applies_and_persists()
+{
+    PrivateSessionStorage storage;
+    Settings* settings = Settings::instance();
+    settings->resultFormat = 'g';
+    settings->resultPrecision = 6;
+    MainWindow window(false);
+    auto* dialog = openSettingsDialog(window);
+    QVERIFY(dialog);
+    dialog->showPage(QStringLiteral("format"));
+    auto* keepLargeFixed = checkBoxWithText(dialog, QStringLiteral("Keep large results in fixed-point"));
+    auto* apply = dialogButton(dialog, QDialogButtonBox::Apply);
+    QVERIFY(keepLargeFixed && apply);
+    QVERIFY(!keepLargeFixed->isChecked());
+
+    const Quantity large(HNumber("1234567890123456"));
+    const QString scientific = QStringLiteral("1.234568e15");
+    const QString fixed = QStringLiteral("1234567890123456.000000");
+    QCOMPARE(NumberFormatter::format(large), scientific);
+    keepLargeFixed->setChecked(true);
+    QVERIFY(apply->isEnabled());
+    QVERIFY(!dialog->hasPendingCurrentWindowChanges());
+    QCOMPARE(NumberFormatter::format(large), scientific);
+
+    apply->click();
+    QVERIFY(!apply->isEnabled());
+    QCOMPARE(NumberFormatter::format(large), fixed);
+    QCOMPARE(NumberFormatter::format(large, 'e'), scientific);
+    QCOMPARE(NumberFormatter::format(Quantity(HNumber("0.00000012"))),
+             QStringLiteral("1.200000e") + MathDsl::SubOp + QLatin1Char('7'));
+
+    keepLargeFixed->setChecked(false);
+    dialogButton(dialog, QDialogButtonBox::Cancel)->click();
+    QCOMPARE(NumberFormatter::format(large), fixed);
+    settings->save();
+    settings->keepLargeResultsInFixedPoint = false;
+    settings->load();
+    QVERIFY(settings->keepLargeResultsInFixedPoint);
 }
 
 void TestSettingsDialogUi::user_definitions_have_a_section_of_their_own()

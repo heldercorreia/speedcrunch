@@ -739,7 +739,8 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
     Settings* settings = Settings::instance();
     CMath::setImaginaryUnitSymbol(settings->imaginaryUnit);
     CMath::setPolarAngleUnit(settings->angleUnit);
-    char activeResultFormat = resultFormatOverride == '\0' ? settings->resultFormat : resultFormatOverride;
+    const char selectedResultFormat = resultFormatOverride == '\0' ? settings->resultFormat : resultFormatOverride;
+    char activeResultFormat = selectedResultFormat;
     if (q.isApproximate() && activeResultFormat == 'r')
         activeResultFormat = 'g';
     QString result;
@@ -813,6 +814,8 @@ QString NumberFormatter::format(Quantity q, char resultFormatOverride,
     if (format.precision == Quantity::Format::PrecisionNull)
         format.precision = precisionOverride;
     format.removeTrailingZeroes = settings->removeTrailingZeroes;
+    format.keepLargeResultsInFixedPoint =
+        selectedResultFormat == 'g' && settings->keepLargeResultsInFixedPoint;
     if (format.notation == Quantity::Format::Notation::Null) {
         if (useComplexNotation) {
             if (complexNotationOverride == ComplexForm::Rectangular)

@@ -181,14 +181,12 @@ void ResultSlotsEditor::setResultSlots(const ResultSlots& resultSlots)
     m_slots = this->resultSlots();
 }
 
-void ResultSlotsEditor::markMainLine(const QString& mark)
+void ResultSlotsEditor::setMainLineScope(const QString& explanation)
 {
-    m_mainLineLabel->setText(m_mainLineLabel->text() + mark);
-}
-
-QList<QWidget*> ResultSlotsEditor::mainLineControls() const
-{
-    return {m_rows[0].notation, m_rows[0].autoPrecision, m_rows[0].precision};
+    m_mainLineLabel->setToolTip(explanation);
+    m_rows[0].notation->setAccessibleDescription(explanation);
+    m_rows[0].autoPrecision->setAccessibleDescription(explanation);
+    m_rows[0].precision->setAccessibleDescription(explanation);
 }
 
 QString ResultSlotsEditor::searchText() const

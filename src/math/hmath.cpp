@@ -684,6 +684,7 @@ HNumber::Format::Format(const HNumber::Format& other)
     , mode(other.mode)
     , precision(other.precision)
     , removeTrailingZeroes(other.removeTrailingZeroes)
+    , keepLargeResultsInFixedPoint(other.keepLargeResultsInFixedPoint)
     , paddedBits(other.paddedBits)
     , forcedExponent(other.forcedExponent)
 {
@@ -697,6 +698,7 @@ HNumber::Format HNumber::Format::operator+(const HNumber::Format& other) const
     result.mode = (this->mode != Mode::Null) ? this->mode : other.mode;
     result.precision = (this->precision != PrecisionNull) ? this->precision : other.precision;
     result.removeTrailingZeroes = this->removeTrailingZeroes || other.removeTrailingZeroes;
+    result.keepLargeResultsInFixedPoint = keepLargeResultsInFixedPoint || other.keepLargeResultsInFixedPoint;
     result.paddedBits = this->paddedBits != 0 ? this->paddedBits : other.paddedBits;
     result.forcedExponent = this->forcedExponent != ForcedExponentNull ? this->forcedExponent : other.forcedExponent;
     return result;
@@ -959,22 +961,15 @@ char* formatEngineering(cfloatnum x, int prec, int base, bool removeTrailingZero
  * Formats the given number as string, using specified decimal digits.
  * Note that the returned string must be freed.
  */
-char* formatGeneral(cfloatnum x, int prec, int base, bool removeTrailingZeroes)
+char* formatGeneral(cfloatnum x, const HNumber::Format& format, int base)
 {
-    // find the exponent and the factor
-    int expd = float_getexponent(x);
-
-    char* str;
-    if (expd > 14)
-        str = formatScientific(x, prec, base, removeTrailingZeroes);
-    else if (expd < -9)
-        str = formatScientific(x, prec, base, removeTrailingZeroes);
-    else if ((expd < 0) && (prec >= 0) && (expd < -prec))
-        str = formatScientific(x, prec, base, removeTrailingZeroes);
-    else
-        str = formatFixed(x, prec, base, removeTrailingZeroes);
-
-    return str;
+    const int exponent = float_getexponent(x);
+    const int precision = format.precision;
+    const bool keepLargeFixed = base == 10 && format.keepLargeResultsInFixedPoint;
+    if ((exponent > 14 && !keepLargeFixed) || exponent < -9
+            || (exponent < 0 && precision >= 0 && exponent < -precision))
+        return formatScientific(x, precision, base, format.removeTrailingZeroes);
+    return formatFixed(x, precision, base, format.removeTrailingZeroes);
 }
 
 
@@ -1053,7 +1048,7 @@ QString HMath::format(const HNumber& hn, HNumber::Format format, bool* rounded)
         break;
     case HNumber::Format::Mode::General:
     default:
-        rs = formatGeneral(&hn.d->fnum, format.precision, base, format.removeTrailingZeroes);
+        rs = formatGeneral(&hn.d->fnum, format, base);
     }
 
     QString result(rs);

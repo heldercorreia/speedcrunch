@@ -44,10 +44,7 @@ public:
 
     ResultSlots resultSlots() const;
     void setResultSlots(const ResultSlots& resultSlots);
-    // Adds a mark, such as a footnote's, after the main line's name.
-    void markMainLine(const QString& mark);
-    // The controls of the main line's row.
-    QList<QWidget*> mainLineControls() const;
+    void setMainLineScope(const QString& explanation);
     // The texts of the table, for a search.
     QString searchText() const;
 

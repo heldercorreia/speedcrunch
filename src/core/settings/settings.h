@@ -206,6 +206,7 @@ public:
     bool multipleResultLinesEnabled; // UI toggle: show/use extra result lines.
     int resultPrecision; // Main precision. See HMath documentation.
     bool removeTrailingZeroes;
+    bool keepLargeResultsInFixedPoint;
     char resultRoundingMode;
     char unitNegativeExponentStyle;
     bool autoScaleUnitPrefixes; // Pick readable SI prefixes for display only.

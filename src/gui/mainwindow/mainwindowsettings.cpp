@@ -592,6 +592,10 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
                     for (Editor* editor : window->m_workspace->splitPaneEditors())
                         editor->refreshAutoCalc();
                 }
+            },
+            [this](bool enabled) {
+                m_settings->keepLargeResultsInFixedPoint = enabled;
+                refreshLivePreviewsInAllWindows();
             });
     };
     // How results with units look. It never changes a value.

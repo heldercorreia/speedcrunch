@@ -252,6 +252,7 @@ Settings::Settings()
     secondaryResultPrecision = -1;
     resultRoundingMode = ResultRoundingHalfAwayFromZero;
     removeTrailingZeroes = false;
+    keepLargeResultsInFixedPoint = false;
     unitNegativeExponentStyle = UnitNegativeExponentSuperscript;
     autoScaleUnitPrefixes = true;
     resultUnits = ResultUnitsBoth;
@@ -478,6 +479,8 @@ void Settings::load()
                         ComplexForm::toString(ComplexForm::Default)).toString());
 
     removeTrailingZeroes = settings->value(key + QLatin1String("RemoveTrailingZeroes"), false).toBool();
+    keepLargeResultsInFixedPoint =
+        settings->value(key + QLatin1String("KeepLargeResultsInFixedPoint"), false).toBool();
     resultPrecision = settings->value(key + QLatin1String("MainPrecision"), -1).toInt();
     if (!settings->contains(key + QLatin1String("MainPrecision"))) {
         // Backward compatibility with legacy key.
@@ -758,6 +761,7 @@ void Settings::save()
     settings->setValue(key + QLatin1String("MainComplexForm"), ComplexForm::toString(resultComplexForm));
     settings->setValue(key + QLatin1String("MainPrecision"), resultPrecision);
     settings->setValue(key + QLatin1String("RemoveTrailingZeroes"), removeTrailingZeroes);
+    settings->setValue(key + QLatin1String("KeepLargeResultsInFixedPoint"), keepLargeResultsInFixedPoint);
     settings->setValue(key + QLatin1String("ResultRoundingMode"),
         QString(QChar(resultRoundingMode)));
     settings->setValue(key + QLatin1String("UnitNegativeExponentStyle"),

@@ -191,6 +191,21 @@ void test_format()
     CHECK_FORMAT(g + Format::Precision(3), HNumber("1403.1977"), "1403.198");
     CHECK_FORMAT(g + Format::Precision(3), HNumber("2604.1980"), "2604.198");
     CHECK_FORMAT(g + Format::Precision(3), HNumber("2.47e4"), "24700.000");
+
+    const Format sixPlaces = g + Format::Precision(6);
+    Format largeFixed = sixPlaces;
+    largeFixed.keepLargeResultsInFixedPoint = true;
+    CHECK_FORMAT(sixPlaces, HNumber("1000000000000000"), "1.000000e15");
+    CHECK_FORMAT(largeFixed, HNumber("1000000000000000"), "1000000000000000.000000");
+    CHECK_FORMAT(largeFixed, HNumber("-1234567890123456.1234567"), "-1234567890123456.123457");
+    CHECK_FORMAT(Format::Precision(-1) + largeFixed, HNumber("4096000000000000"), "4096000000000000");
+    CHECK_FORMAT(largeFixed, HNumber("1.23456789"), "1.234568");
+    CHECK_FORMAT(largeFixed, HNumber("0.000001"), "0.000001");
+    CHECK_FORMAT(largeFixed, HNumber("0.00000012"), "1.200000e-7");
+    CHECK_FORMAT(largeFixed, HNumber("0"), "0");
+    CHECK_FORMAT(largeFixed, HNumber("NaN"), "NaN");
+    CHECK_FORMAT(largeFixed, HNumber("1e100"), "1.00000000000000000000e+100");
+    CHECK_FORMAT(Format::Scientific() + largeFixed, HNumber("1000000000000000"), "1.000000e15");
 }
 
 void test_op()

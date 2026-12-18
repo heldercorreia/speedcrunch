@@ -982,6 +982,17 @@ The :guilabel:`Units` tab holds :guilabel:`Unit notation`,
     Applying a change updates the current editor previews (live/selection)
     without rewriting already displayed calculation history.
 
+* :guilabel:`Keep large results in fixed-point`
+    Show large numbers in plain decimal on lines that use
+    :menuselection:`Automatic decimal`. For example, ``400^6`` can show as
+    ``4096000000000000``. Small results still switch to scientific notation
+    as usual. Fixed-point results can show up to 78 digits before the decimal
+    point. For example, ``10^77`` fits in fixed-point, while ``10^78`` uses
+    scientific notation.
+    This option is off by default and applies to all windows.
+
+    .. versionadded:: 1.3
+
 * :guilabel:`Remove trailing zeroes`
     Hide trailing fractional zeroes after rounding to the selected decimal
     places. For example, at three decimal places, ``3.140`` becomes ``3.14``

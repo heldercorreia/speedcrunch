@@ -10,9 +10,12 @@
 // The result lines on the Format tab of the Settings dialog. Only the main
 // line belongs to each window. All windows share the extra lines.
 class ResultSlotsPage : public SettingsPageWidget {
+    Q_OBJECT
+
 public:
     explicit ResultSlotsPage(QWidget* parent = nullptr);
-    void setBindings(std::function<ResultSlots()> load, std::function<void(const ResultSlots&)> apply);
+    void setBindings(std::function<ResultSlots()> load, std::function<void(const ResultSlots&)> apply,
+                     std::function<void(bool)> applyKeepLargeFixed);
     bool hasPendingChanges() const override;
     bool hasPendingCurrentWindowChanges() const override;
     bool applyChanges() override;
@@ -26,12 +29,16 @@ private:
 
     // The table can only show some values, so compare with what it shows.
     void show(const ResultSlots& loaded);
+    void loadKeepLargeFixed();
     void replaceMainLine(const ResultSlots& current);
 
     ResultSlotsEditor* m_editor;
+    QCheckBox* m_keepLargeFixed;
     ResultSlots m_loaded;
+    bool m_loadedKeepLargeFixed = false;
     std::function<ResultSlots()> m_load;
     std::function<void(const ResultSlots&)> m_apply;
+    std::function<void(bool)> m_applyKeepLargeFixed;
 };
 
 #endif

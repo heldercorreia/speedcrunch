@@ -3,7 +3,10 @@
 
 #include "gui/settings/resultslotspage.h"
 
-#include <QLabel>
+#include "core/settings/settings.h"
+
+#include <QCheckBox>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -12,6 +15,7 @@
 ResultSlotsPage::ResultSlotsPage(QWidget* parent)
     : SettingsPageWidget(parent)
     , m_editor(new ResultSlotsEditor(this))
+    , m_keepLargeFixed(new QCheckBox(tr("Keep large results in fixed-point"), this))
 {
     setObjectName(QStringLiteral("ResultSlotsPage"));
     auto* layout = new QVBoxLayout(this);
@@ -19,29 +23,31 @@ ResultSlotsPage::ResultSlotsPage(QWidget* parent)
     // Line the table up like the form below it, which is centered on macOS.
     const auto formAlignment = Qt::Alignment(style()->styleHint(QStyle::SH_FormLayoutFormAlignment));
     layout->addWidget(m_editor, 0, formAlignment & Qt::AlignHorizontal_Mask);
-    // The main line belongs to the window. A note under the table says so.
-    const QString explanation = SettingsDialog::currentWindowExplanation();
-    for (QWidget* control : m_editor->mainLineControls())
-        control->setAccessibleDescription(explanation);
-    m_editor->markMainLine(QStringLiteral("*"));
-    QLabel* footnote = SettingsDialog::createFootnote(QStringLiteral("* ") + explanation, this);
-    footnote->setAlignment(formAlignment & Qt::AlignHorizontal_Mask);
-    layout->addWidget(footnote);
+    m_editor->setMainLineScope(tr("Changes to this row apply only to the current window."));
+    m_keepLargeFixed->setToolTip(tr("Applies to result lines that use Automatic decimal."));
+    m_keepLargeFixed->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    layout->addWidget(m_keepLargeFixed, 0, formAlignment & Qt::AlignHorizontal_Mask);
     connect(m_editor, &ResultSlotsEditor::changed, this, &SettingsPageWidget::pendingChangesChanged);
+    connect(m_keepLargeFixed, &QCheckBox::toggled, this, &SettingsPageWidget::pendingChangesChanged);
 }
 
-void ResultSlotsPage::setBindings(std::function<ResultSlots()> load, std::function<void(const ResultSlots&)> apply)
+void ResultSlotsPage::setBindings(std::function<ResultSlots()> load, std::function<void(const ResultSlots&)> apply,
+                                  std::function<void(bool)> applyKeepLargeFixed)
 {
     const bool first = !m_load;
     m_load = std::move(load);
     m_apply = std::move(apply);
-    if (first)
+    m_applyKeepLargeFixed = std::move(applyKeepLargeFixed);
+    if (first) {
         show(m_load());
+        loadKeepLargeFixed();
+    }
 }
 
 bool ResultSlotsPage::hasPendingChanges() const
 {
-    return m_load && m_editor->resultSlots() != m_loaded;
+    return m_load && (m_editor->resultSlots() != m_loaded
+                      || m_keepLargeFixed->isChecked() != m_loadedKeepLargeFixed);
 }
 
 bool ResultSlotsPage::hasPendingCurrentWindowChanges() const
@@ -53,8 +59,13 @@ bool ResultSlotsPage::applyChanges()
 {
     if (!m_apply)
         return true;
-    m_apply(m_editor->resultSlots());
+    const ResultSlots edited = m_editor->resultSlots();
+    if (edited != m_loaded)
+        m_apply(edited);
+    if (m_keepLargeFixed->isChecked() != m_loadedKeepLargeFixed)
+        m_applyKeepLargeFixed(m_keepLargeFixed->isChecked());
     show(m_load());
+    loadKeepLargeFixed();
     emit pendingChangesChanged();
     return true;
 }
@@ -64,6 +75,7 @@ void ResultSlotsPage::discardChanges()
     if (!m_load)
         return;
     show(m_load());
+    loadKeepLargeFixed();
     emit pendingChangesChanged();
 }
 
@@ -73,11 +85,13 @@ void ResultSlotsPage::refresh()
     if (!m_load)
         return;
     const ResultSlots current = m_load();
-    if (!hasPendingChanges()) {
+    if (m_editor->resultSlots() == m_loaded) {
         show(current);
     } else if (!hasPendingCurrentWindowChanges()) {
         replaceMainLine(current);
     }
+    if (m_keepLargeFixed->isChecked() == m_loadedKeepLargeFixed)
+        loadKeepLargeFixed();
 }
 
 void ResultSlotsPage::targetChanged()
@@ -90,7 +104,9 @@ void ResultSlotsPage::targetChanged()
 
 bool ResultSlotsPage::search(const QStringList& words, const QString& context)
 {
-    return matchesSearch(m_editor->searchText(), words, context);
+    return matchesSearch(m_editor->searchText(), words, context)
+        || matchesSearch(m_keepLargeFixed->text() + QLatin1Char(' ') + m_keepLargeFixed->toolTip(),
+                         words, context);
 }
 
 bool ResultSlotsPage::sameMainLine(const ResultSlots& first, const ResultSlots& second)
@@ -102,6 +118,13 @@ void ResultSlotsPage::show(const ResultSlots& loaded)
 {
     m_editor->setResultSlots(loaded);
     m_loaded = m_editor->resultSlots();
+}
+
+void ResultSlotsPage::loadKeepLargeFixed()
+{
+    const QSignalBlocker blocker(m_keepLargeFixed);
+    m_loadedKeepLargeFixed = Settings::instance()->keepLargeResultsInFixedPoint;
+    m_keepLargeFixed->setChecked(m_loadedKeepLargeFixed);
 }
 
 void ResultSlotsPage::replaceMainLine(const ResultSlots& current)
