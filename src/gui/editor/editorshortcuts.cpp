@@ -58,6 +58,8 @@ void Editor::triggerKeyBinding(const QString& id)
 {
     if (id == QLatin1String("editorConstants")) {
         showConstantCompletion();
+    } else if (id == QLatin1String("editorWrapAsUnit")) {
+        toggleUnitBrackets();
     } else if (id == QLatin1String("editorHistoryPrevious")) {
         dismissCurrentAutoCalc();
         historyBack();

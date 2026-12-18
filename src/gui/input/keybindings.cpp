@@ -122,6 +122,8 @@ QList<Action> editorActions()
     QList<Action> actions = {
         {QStringLiteral("editorConstants"), editing, QCoreApplication::translate("KeyBindings", "Search Constants"),
          {QKeySequence(Qt::CTRL | Qt::Key_K)}},
+        {QStringLiteral("editorWrapAsUnit"), editing, QCoreApplication::translate("KeyBindings", "Toggle Unit Brackets"),
+         {QKeySequence(Qt::CTRL | Qt::Key_U)}},
         {QStringLiteral("editorHistoryPrevious"), editing, QCoreApplication::translate("KeyBindings", "Previous History Expression"),
          {QKeySequence(Qt::Key_Up)}},
         {QStringLiteral("editorHistoryNext"), editing, QCoreApplication::translate("KeyBindings", "Next History Expression"),

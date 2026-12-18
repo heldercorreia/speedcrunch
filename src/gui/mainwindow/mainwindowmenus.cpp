@@ -190,6 +190,7 @@ void MainWindow::createMenus()
     m_controls->menus.edit->addSeparator();
     m_controls->menus.edit->addAction(m_controls->actions.editSelectExpression);
     m_controls->menus.edit->addAction(m_controls->actions.editWrapSelection);
+    m_controls->menus.edit->addAction(m_controls->actions.editToggleUnitBrackets);
     m_controls->menus.edit->addAction(m_controls->actions.editClearExpression);
     m_controls->menus.edit->addSeparator();
     m_controls->menus.edit->addAction(m_controls->actions.sessionClear);
@@ -355,6 +356,7 @@ void MainWindow::syncEditMenuActionState()
         window->m_controls->actions.editCut->setEnabled(editing && (input ? input->hasSelectedText() : editor->textCursor().hasSelection()));
         window->m_controls->actions.editCopy->setEnabled(input ? editing && input->hasSelectedText() : canCopy);
         window->m_controls->actions.editPaste->setEnabled(canPaste);
+        window->m_controls->actions.editToggleUnitBrackets->setEnabled(editing && !input);
     }
 }
 

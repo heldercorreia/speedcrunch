@@ -76,6 +76,7 @@ void MainWindowControls::createActions()
     actions.editPaste = createKeyBindingAction(QStringLiteral("editPaste"));
     actions.editSelectExpression = createKeyBindingAction(QStringLiteral("editSelectExpression"));
     actions.editWrapSelection = createKeyBindingAction(QStringLiteral("editWrapSelection"));
+    actions.editToggleUnitBrackets = createKeyBindingAction(QStringLiteral("editorWrapAsUnit"));
     actions.viewConstants = createKeyBindingAction(QStringLiteral("viewConstants"));
     actions.viewFullScreenMode = createKeyBindingAction(QStringLiteral("viewFullScreenMode"));
     actions.viewFunctions = createKeyBindingAction(QStringLiteral("viewFunctions"));
@@ -600,6 +601,7 @@ void MainWindow::setActionsText()
     m_controls->actions.editPaste->setText(MainWindow::tr("&Paste"));
     m_controls->actions.editSelectExpression->setText(MainWindow::tr("&Select Expression"));
     m_controls->actions.editWrapSelection->setText(MainWindow::tr("&Wrap in Parentheses"));
+    m_controls->actions.editToggleUnitBrackets->setText(MainWindow::tr("Toggle Unit &Brackets"));
 
     m_controls->actions.viewConstants->setText(MainWindow::tr("&Constants"));
     m_controls->actions.viewFullScreenMode->setText(MainWindow::tr("Full Scr&een Mode"));
@@ -928,6 +930,13 @@ void MainWindow::connectMenuActions()
     connectWindowAction(m_controls->actions.editCopy, &MainWindow::copy);
     connectWindowAction(m_controls->actions.editSelectExpression, &MainWindow::selectEditorExpression);
     connectWindowAction(m_controls->actions.editWrapSelection, &MainWindow::wrapSelection);
+    connect(m_controls->actions.editToggleUnitBrackets, &QAction::triggered, this, [this]() {
+        MainWindow* target = activeMainWindowForMenuAction(this);
+        if (target->m_workspace->activeEditor && !target->m_workspace->plotInput()
+            && !target->isDockTextInput(QApplication::focusWidget())) {
+            target->m_workspace->activeEditor->toggleUnitBrackets();
+        }
+    });
     const auto connectEditorAction = [this](QAction* action, void (QPlainTextEdit::*operation)(), void (QLineEdit::*lineOp)()) {
         connect(action, &QAction::triggered, this, [this, operation, lineOp]() {
             MainWindow* target = activeMainWindowForMenuAction(this);

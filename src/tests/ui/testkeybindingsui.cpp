@@ -7,6 +7,7 @@
 #include "gui/settings/settingsdialog.h"
 #include "app/platformactivation.h"
 
+#include <QKeyEvent>
 #include <QKeySequenceEdit>
 #include <QStyleHints>
 #include <QToolButton>
@@ -142,6 +143,7 @@ private slots:
     void enter_remains_reserved_for_evaluation();
     void apply_updates_existing_windows_and_new_panes();
     void constants_support_a_custom_multi_step_shortcut();
+    void toggle_unit_brackets_works_from_edit_menu_and_custom_shortcut();
     void evaluation_stays_on_enter_and_result_scrolling_uses_custom_keys();
     void zoom_in_and_out_can_be_rebound();
     void custom_history_shortcuts_work_with_arrow_history_disabled();
@@ -840,6 +842,66 @@ void TestKeyBindingsUi::constants_support_a_custom_multi_step_shortcut()
     QTRY_VERIFY(editor->isConstantSearchVisible());
     QCOMPARE(editor->text(), before);
     editor->cancelConstantCompletion();
+}
+
+void TestKeyBindingsUi::toggle_unit_brackets_works_from_edit_menu_and_custom_shortcut()
+{
+    const QString id = QStringLiteral("editorWrapAsUnit");
+    const QString expression = QStringLiteral("5 met");
+    const QString wrapped = QStringLiteral("5 [met]");
+    MainWindow window(false);
+    showForInput(window);
+    Editor* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setAutoCompletionEnabled(false);
+    editor->setText(expression);
+    editor->setCursorPosition(expression.size());
+    editor->setFocus();
+    QTRY_VERIFY(editor->hasFocus());
+
+    QTest::keyClick(editor, Qt::Key_U, Qt::ControlModifier);
+    QCOMPARE(editor->text(), wrapped);
+
+    QTest::keyClick(editor, Qt::Key_U, Qt::ControlModifier);
+    QCOMPARE(editor->text(), expression);
+    editor->setCursorPosition(expression.size());
+    QMenu* menu = menuWithTitle(window.menuBar(), QStringLiteral("&Edit"));
+    QVERIFY(menu);
+    QAction* action = windowAction(window, id);
+    QVERIFY(menu->actions().contains(action));
+    action->trigger();
+    QCOMPARE(editor->text(), wrapped);
+    action->trigger();
+    QCOMPARE(editor->text(), expression);
+
+    const QKeySequence custom(QStringLiteral("Ctrl+Alt+U, Ctrl+Alt+M"));
+    {
+        SettingsDialog* settings = openShortcuts(window);
+        QVERIFY(settings);
+        const auto close = qScopeGuard([&]() { settings->reject(); });
+        KeyBindingsPage* page = shortcutsPage(settings);
+        QVERIFY(page);
+        QVERIFY(editShortcut(*page, id, custom));
+        auto* buttons = settings->findChild<QDialogButtonBox*>(QStringLiteral("SettingsButtons"));
+        QVERIFY(buttons);
+        buttons->button(QDialogButtonBox::Apply)->click();
+    }
+    QCOMPARE(action->shortcuts(), QList<QKeySequence>{custom});
+    showForInput(window);
+    editor->setText(expression);
+    editor->setCursorPosition(expression.size());
+    editor->setFocus();
+    QTRY_VERIFY(editor->hasFocus());
+    QKeyEvent formerShortcut(QEvent::KeyPress, Qt::Key_U, Qt::ControlModifier);
+    QApplication::sendEvent(editor, &formerShortcut);
+    QCOMPARE(editor->text(), expression);
+    QTest::keyClick(editor, Qt::Key_U, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(editor->text(), expression);
+    QTest::keyClick(editor, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(editor->text(), wrapped);
+    QTest::keyClick(editor, Qt::Key_U, Qt::ControlModifier | Qt::AltModifier);
+    QTest::keyClick(editor, Qt::Key_M, Qt::ControlModifier | Qt::AltModifier);
+    QCOMPARE(editor->text(), expression);
 }
 
 void TestKeyBindingsUi::evaluation_stays_on_enter_and_result_scrolling_uses_custom_keys()

@@ -77,6 +77,7 @@ public:
         QAction* editClearExpression;
         QAction* editClearHistory;
         QAction* editWrapSelection;
+        QAction* editToggleUnitBrackets;
         QAction* viewKeypadDisabled;
         QAction* viewKeypadBasicWide;
         QAction* viewKeypadScientificWide;

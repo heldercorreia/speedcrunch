@@ -323,6 +323,9 @@ private slots:
     void completion_popup_uses_expected_icons_for_all_symbol_types();
     void wrap_selection_method_wraps_selected_text();
     void wrap_selection_method_wraps_whole_expression_without_selection();
+    void toggle_unit_brackets_at_cursor_data();
+    void toggle_unit_brackets_at_cursor();
+    void toggle_unit_brackets_around_selection_in_one_edit();
     void matching_parentheses_use_parens_and_generated_foreground_colors();
     void keeps_wrapped_cursor_line_visible_at_height_cap();
     void rewrites_operators_in_scrolled_expression_data();
@@ -7134,6 +7137,89 @@ void TestEditorUi::wrap_selection_method_wraps_whole_expression_without_selectio
 
     editor.wrapSelection();
     QCOMPARE(editor.text(), QStringLiteral("(1+2)"));
+}
+
+void TestEditorUi::toggle_unit_brackets_at_cursor_data()
+{
+    QTest::addColumn<QString>("input");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("attached") << QStringLiteral("1m|") << QStringLiteral("1[m]|");
+    QTest::newRow("before-name") << QStringLiteral("23 |met") << QStringLiteral("23 |[met]");
+    QTest::newRow("before-attached-name") << QStringLiteral("1|m") << QStringLiteral("1|[m]");
+    QTest::newRow("after-name") << QStringLiteral("23 met| foo") << QStringLiteral("23 [met]| foo");
+    QTest::newRow("inside-name") << QStringLiteral("5 fo|o * 3") << QStringLiteral("5 [foo]| * 3");
+    QTest::newRow("explicit-variable") << QStringLiteral("1@met|") << QStringLiteral("1[met]|");
+    QTest::newRow("function-name") << QStringLiteral("sin|(2)") << QStringLiteral("[sin]|(2)");
+    QTest::newRow("conversion-word") << QStringLiteral("1 m in| cm") << QStringLiteral("1 m [in]| cm");
+    QTest::newRow("unicode-name") << QStringLiteral("3 μs|") << QStringLiteral("3 [μs]|");
+    QTest::newRow("number") << QStringLiteral("343|") << QStringLiteral("343|");
+    QTest::newRow("exponent") << QStringLiteral("1e|3") << QStringLiteral("1e|3");
+    QTest::newRow("hex-number") << QStringLiteral("0xFF|") << QStringLiteral("0xFF|");
+    QTest::newRow("before-brackets") << QStringLiteral("23 |[met]") << QStringLiteral("23 |met");
+    QTest::newRow("after-brackets") << QStringLiteral("1[met]| foo") << QStringLiteral("1met| foo");
+    QTest::newRow("inside-brackets") << QStringLiteral("1[me|t]") << QStringLiteral("1me|t");
+    QTest::newRow("compound-unit") << QStringLiteral("2 [kg / m²]| + 3") << QStringLiteral("2 kg / m²| + 3");
+    QTest::newRow("nested-brackets") << QStringLiteral("1[m[s|]]") << QStringLiteral("1[ms|]");
+    QTest::newRow("adjacent-brackets") << QStringLiteral("1[m]|[s]") << QStringLiteral("1m|[s]");
+    QTest::newRow("empty-brackets") << QStringLiteral("1[|]") << QStringLiteral("1|");
+    QTest::newRow("unclosed-bracket") << QStringLiteral("1[met|") << QStringLiteral("1[met|");
+    QTest::newRow("between-spaces") << QStringLiteral("23 met | foo") << QStringLiteral("23 met | foo");
+}
+
+void TestEditorUi::toggle_unit_brackets_at_cursor()
+{
+    QFETCH(QString, input);
+    QFETCH(QString, expected);
+    const int inputPosition = input.indexOf(QLatin1Char('|'));
+    const int expectedPosition = expected.indexOf(QLatin1Char('|'));
+    input.remove(inputPosition, 1);
+    expected.remove(expectedPosition, 1);
+
+    Editor editor;
+    editor.setPlainText(input);
+    editor.setCursorPosition(inputPosition);
+    editor.toggleUnitBrackets();
+
+    QCOMPARE(editor.text(), expected);
+    QCOMPARE(editor.cursorPosition(), expectedPosition);
+    QCOMPARE(editor.document()->isUndoAvailable(), input != expected);
+}
+
+void TestEditorUi::toggle_unit_brackets_around_selection_in_one_edit()
+{
+    Editor editor;
+    const QString expression = QStringLiteral("5 kg / m ^ 2 + 3");
+    const QString wrapped = QStringLiteral("5 [kg / m ^ 2] + 3");
+    editor.setPlainText(expression);
+    QTextCursor cursor = editor.textCursor();
+    cursor.setPosition(12);
+    cursor.setPosition(2, QTextCursor::KeepAnchor);
+    editor.setTextCursor(cursor);
+
+    editor.toggleUnitBrackets();
+    QCOMPARE(editor.text(), wrapped);
+    QCOMPARE(editor.cursorPosition(), 14);
+    QVERIFY(!editor.textCursor().hasSelection());
+
+    editor.undo();
+    QCOMPARE(editor.text(), expression);
+    QVERIFY(!editor.document()->isUndoAvailable());
+    editor.redo();
+    QCOMPARE(editor.text(), wrapped);
+
+    cursor = editor.textCursor();
+    cursor.setPosition(2);
+    cursor.setPosition(14, QTextCursor::KeepAnchor);
+    editor.setTextCursor(cursor);
+    editor.toggleUnitBrackets();
+    QCOMPARE(editor.text(), expression);
+    QCOMPARE(editor.cursorPosition(), 12);
+    QVERIFY(!editor.textCursor().hasSelection());
+
+    editor.undo();
+    QCOMPARE(editor.text(), wrapped);
+    editor.redo();
+    QCOMPARE(editor.text(), expression);
 }
 
 void TestEditorUi::matching_parentheses_use_parens_and_generated_foreground_colors()

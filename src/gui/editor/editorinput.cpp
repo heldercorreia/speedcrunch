@@ -377,6 +377,99 @@ void Editor::wrapSelection()
     setTextCursor(cursor);
 }
 
+static bool unwrapUnitBrackets(QTextCursor& cursor, QStringView text)
+{
+    const int start = cursor.selectionStart();
+    const int end = cursor.selectionEnd();
+    const bool selected = cursor.hasSelection();
+    if (selected && (text.at(start) != MathDsl::UnitStart || text.at(end - 1) != MathDsl::UnitEnd))
+        return false;
+
+    // The first closing bracket that matches the cursor is the innermost
+    // pair. Between adjacent pairs, this also picks the pair on the left.
+    QList<int> openings;
+    const int limit = selected ? end : text.size();
+    for (int i = selected ? start : 0; i < limit; ++i) {
+        const QChar ch = text.at(i);
+        if (ch == MathDsl::UnitStart) {
+            openings.append(i);
+            continue;
+        }
+        if (ch != MathDsl::UnitEnd || openings.isEmpty())
+            continue;
+
+        const int opening = openings.takeLast();
+        const bool matches = selected ? opening == start && i + 1 == end
+                                      : opening <= start && start <= i + 1;
+        if (!matches)
+            continue;
+
+        const int position = qBound(opening, end - 1, i - 1);
+        cursor.beginEditBlock();
+        cursor.setPosition(i);
+        cursor.deleteChar();
+        cursor.setPosition(opening);
+        cursor.deleteChar();
+        cursor.setPosition(position);
+        cursor.endEditBlock();
+        return true;
+    }
+    return false;
+}
+
+void Editor::toggleUnitBrackets()
+{
+    if (isReadOnly())
+        return;
+
+    QTextCursor cursor = textCursor();
+    const QString expression = toPlainText();
+    if (unwrapUnitBrackets(cursor, expression)) {
+        setTextCursor(cursor);
+        return;
+    }
+
+    bool keepCursorBefore = false;
+    bool replaceVariablePrefix = false;
+    if (!cursor.hasSelection()) {
+        const int position = cursor.position();
+        const Tokens tokens = m_evaluator->scan(expression);
+        for (const Token& token : tokens) {
+            if (token.pos() > position)
+                break;
+
+            const QString spelling = token.text();
+            const bool isConversionWord = token.asOperator() == Token::UnitConversion
+                && spelling.compare(MathDsl::TransOpAl1, Qt::CaseInsensitive) == 0;
+            if (!token.isIdentifier() && !token.isExplicitVariable() && !isConversionWord)
+                continue;
+
+            // Token ranges include leading spaces. Use only the written name.
+            const int end = token.pos() + token.size();
+            const int start = end - spelling.size();
+            if (position < start || position > end)
+                continue;
+
+            cursor.setPosition(start);
+            cursor.setPosition(end, QTextCursor::KeepAnchor);
+            keepCursorBefore = position == start;
+            replaceVariablePrefix = token.isExplicitVariable();
+            break;
+        }
+    }
+    if (!cursor.hasSelection())
+        return;
+
+    const int start = cursor.selectionStart();
+    QString symbol = cursor.selectedText();
+    if (replaceVariablePrefix)
+        symbol.remove(0, 1);
+    cursor.insertText(MathDsl::UnitStart + symbol + MathDsl::UnitEnd);
+    if (keepCursorBefore)
+        cursor.setPosition(start);
+    setTextCursor(cursor);
+}
+
 void Editor::keyPressEvent(QKeyEvent* event)
 {
     if (m_completion->isVisible())

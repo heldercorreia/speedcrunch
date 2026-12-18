@@ -88,6 +88,7 @@ public:
     void stopAutoCalc();
     void stopAutoComplete(bool restoreFocus = true);
     void wrapSelection();
+    void toggleUnitBrackets();
     QString text() const;
     QStringList matchFragment(const QString&, bool unitContext = false) const;
     QString getKeyword() const;
