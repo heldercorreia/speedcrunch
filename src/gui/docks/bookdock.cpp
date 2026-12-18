@@ -163,6 +163,11 @@ BookDock::BookDock(QWidget* parent)
     m_browser->viewport()->setAttribute(Qt::WA_Hover);
     m_browser->installEventFilter(this);
     m_browser->viewport()->installEventFilter(this);
+    m_browser->horizontalScrollBar()->installEventFilter(this);
+    m_browser->verticalScrollBar()->installEventFilter(this);
+    searchRow->installEventFilter(this);
+    widget->installEventFilter(this);
+    installEventFilter(this);
     connect(m_browser->horizontalScrollBar(), &QScrollBar::valueChanged, this, &BookDock::hideToolTip);
     connect(m_browser->verticalScrollBar(), &QScrollBar::valueChanged, this, &BookDock::hideToolTip);
     updatePaletteStyle();
@@ -199,12 +204,21 @@ void BookDock::setToolTipTheme(const ToolTipStyleUtils::PopupTheme& theme)
 bool BookDock::eventFilter(QObject* watched, QEvent* event)
 {
     QWidget* viewport = m_browser->viewport();
-    if (watched != m_browser && watched != viewport)
-        return DockWidget::eventFilter(watched, event);
-
+    const bool onBrowser = watched == m_browser || watched == viewport;
     const auto viewportPosition = [&](const QPoint& pos) {
         return watched == viewport ? pos : viewport->mapFrom(m_browser, pos);
     };
+    if (event->type() == QEvent::MouseButtonPress) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton
+            && (!onBrowser || m_browser->anchorAt(viewportPosition(mouse->pos())).isEmpty())) {
+            m_search->setFocus(Qt::MouseFocusReason);
+        }
+    }
+
+    if (!onBrowser)
+        return DockWidget::eventFilter(watched, event);
+
     switch (event->type()) {
     case QEvent::ToolTip: {
         const auto* help = static_cast<QHelpEvent*>(event);
