@@ -175,6 +175,8 @@ private slots:
     void startup_reuses_initial_pane();
     void startup_shows_restored_session_on_first_show_data();
     void startup_shows_restored_session_on_first_show();
+    void startup_restores_drafts_without_autocomplete_data();
+    void startup_restores_drafts_without_autocomplete();
     void startup_reads_hidden_tab_file_when_opened();
     void startup_keeps_unread_session_files_unchanged_data();
     void startup_keeps_unread_session_files_unchanged();
@@ -1678,6 +1680,101 @@ void TestSessionsUi::startup_shows_restored_session_on_first_show()
     QVERIFY(layout->firstStartNs >= show->firstStartNs);
     QVERIFY(system->firstStartNs >= layout->firstStartNs + layout->totalNs);
     QVERIFY(layout->totalNs + system->totalNs <= show->totalNs);
+}
+
+void TestSessionsUi::startup_restores_drafts_without_autocomplete_data()
+{
+    QTest::addColumn<bool>("split");
+    QTest::newRow("single-pane") << false;
+    QTest::newRow("split-panes") << true;
+}
+
+void TestSessionsUi::startup_restores_drafts_without_autocomplete()
+{
+    QFETCH(bool, split);
+    MainWindowStateGuard guard;
+    PrivateSessionStorage storage;
+    guard.settings->openPrivateTabOnStartup = false;
+    guard.settings->windowPositionSave = true;
+    const QString firstDraft = QStringLiteral("1 + si");
+    const QString secondDraft = QStringLiteral("2 + co");
+    {
+        MainWindow saved(false);
+        saved.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&saved));
+        if (!UiTestFixture::activateWindow(&saved))
+            return;
+        Editor* first = saved.findChild<Editor*>();
+        QVERIFY(first);
+        first->setFocus();
+        QTest::keyClicks(first, "1+si");
+        QCOMPARE(first->text(), firstDraft);
+        Editor* activeEditor = first;
+        if (split) {
+            QVERIFY(QMetaObject::invokeMethod(&saved, "splitActivePaneRight"));
+            const auto editors = saved.findChildren<Editor*>();
+            QCOMPARE(editors.size(), 2);
+            Editor* second = editors.first() == first ? editors.last() : editors.first();
+            second->setFocus();
+            QTest::keyClicks(second, "2+co");
+            QCOMPARE(second->text(), secondDraft);
+            activeEditor = second;
+        }
+        auto* popup = activeEditor->findChild<QWidget*>(QStringLiteral("editorCompletionPopup"));
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->isVisible());
+        saved.persistSessionAndSettingsForShutdown();
+    }
+    class PopupWatcher : public QObject {
+    public:
+        bool shown = false;
+
+    private:
+        bool eventFilter(QObject* object, QEvent* event) override
+        {
+            if (event->type() == QEvent::Show
+                && object->objectName() == QLatin1String("editorCompletionPopup")) {
+                shown = true;
+            }
+            return false;
+        }
+    } watcher;
+    qApp->installEventFilter(&watcher);
+    class StartupWindow : public MainWindow {
+        void showEvent(QShowEvent* event) override
+        {
+            MainWindow::showEvent(event);
+            // A platform font change can arrive after the restored draft is in place.
+            QTimer::singleShot(0, this, [this]() {
+                for (Editor* editor : findChildren<Editor*>())
+                    editor->increaseFontPointSize();
+            });
+        }
+    } restored;
+    restored.showWhenReady();
+    QTRY_VERIFY(restored.isVisible());
+    if (!UiTestFixture::activateWindow(&restored))
+        return;
+    QVERIFY(QTest::qWaitForWindowActive(&restored));
+    const auto editors = restored.findChildren<Editor*>();
+    QCOMPARE(editors.size(), split ? 2 : 1);
+    QStringList drafts;
+    for (Editor* editor : editors) {
+        drafts.append(editor->text());
+        QCOMPARE(editor->cursorPosition(), editor->text().size());
+    }
+    drafts.sort();
+    QCOMPARE(drafts, split ? QStringList({firstDraft, secondDraft}) : QStringList({firstDraft}));
+    auto* activeEditor = qobject_cast<Editor*>(restored.focusWidget());
+    QVERIFY(activeEditor);
+    auto* popup = activeEditor->findChild<QWidget*>(QStringLiteral("editorCompletionPopup"));
+    QVERIFY(popup);
+    QTest::qWait(100);
+    QVERIFY(!watcher.shown);
+    QVERIFY(!popup->isVisible());
+
+    QTest::keyClick(activeEditor, Qt::Key_Backspace);
+    QTRY_VERIFY(popup->isVisible());
 }
 
 void TestSessionsUi::startup_reads_hidden_tab_file_when_opened()

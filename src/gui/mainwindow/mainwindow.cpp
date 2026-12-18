@@ -3154,6 +3154,8 @@ void MainWindow::finishStartupSessionRestore(bool restoredSession)
     }
     m_sessionRestorePending = false;
     m_workspace->refreshPlots();
+    for (Editor* editor : m_workspace->splitPaneEditors())
+        editor->stopAutoComplete(false);
     if (m_showAfterSessionRestore)
         showWhenReady();
 }

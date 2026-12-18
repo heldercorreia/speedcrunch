@@ -284,11 +284,17 @@ void Editor::decreaseFontPointSize()
 
 void Editor::changeEvent(QEvent* event)
 {
-    QPlainTextEdit::changeEvent(event);
-    if (event->type() == QEvent::FontChange) {
-        m_highlighter->rehighlight();
-        updateHeightAndEnsureCursorVisible();
+    if (event->type() != QEvent::FontChange) {
+        QPlainTextEdit::changeEvent(event);
+        return;
     }
+
+    // Qt can emit textChanged during a font refresh, including on first show.
+    // The expression is unchanged, so do not queue autocomplete.
+    const QSignalBlocker blocker(this);
+    QPlainTextEdit::changeEvent(event);
+    m_highlighter->rehighlight();
+    updateHeightAndEnsureCursorVisible();
 }
 
 void Editor::focusInEvent(QFocusEvent* event)
