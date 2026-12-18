@@ -20,6 +20,7 @@
 #include <QCollator>
 #include <QHeaderView>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QScrollBar>
@@ -428,7 +429,7 @@ void Editor::triggerAutoComplete()
         m_shouldBlockAutoCompletionOnce = false;
         return;
     }
-    if (!m_isAutoCompletionEnabled)
+    if (!m_isAutoCompletionEnabled || QApplication::activePopupWidget())
         return;
     QWidget* focusWidget = QApplication::focusWidget();
     if (!hasFocus()
@@ -675,7 +676,6 @@ EditorCompletion::EditorCompletion(Editor* editor)
     m_popup->setMouseTracking(true);
     m_popup->installEventFilter(this);
     m_popup->viewport()->installEventFilter(this);
-    qApp->installEventFilter(this);
 
     m_popup->hide();
     // ToolTip creates a positioned, non-grabbing xdg_popup on Wayland. Tool
@@ -693,6 +693,7 @@ EditorCompletion::EditorCompletion(Editor* editor)
     m_popup->setAttribute(Qt::WA_NoMouseReplay, true);
     m_popup->setFocusPolicy(Qt::NoFocus);
     m_popup->setFrameStyle(QFrame::NoFrame);
+    qApp->installEventFilter(this);
 }
 
 EditorCompletion::~EditorCompletion()
@@ -753,6 +754,15 @@ void EditorCompletion::restoreEditorFocus()
 
 bool EditorCompletion::eventFilter(QObject* object, QEvent* event)
 {
+    // The non-grabbing completion window needs its own dismissal when a menu
+    // opens or the editor's window loses activation.
+    if ((event->type() == QEvent::Show && qobject_cast<QMenu*>(object))
+        || (event->type() == QEvent::WindowDeactivate && object == m_editor->window())) {
+        m_editor->m_completionTimer->stop();
+        m_popup->hide();
+        return false;
+    }
+
     if (m_popup->isVisible() && event->type() == QEvent::Wheel) {
         QWheelEvent* wheelEvent = static_cast<QWheelEvent*>(event);
         const bool wheelInsidePopup = object == m_popup

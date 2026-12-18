@@ -17,6 +17,8 @@ private slots:
     void init() { UiTestFixture::resetSettings(); }
     void editor_click_activates_pane_before_dock_focus_changes_data();
     void editor_click_activates_pane_before_dock_focus_changes();
+    void unit_completion_closes_when_leaving_editor_data();
+    void unit_completion_closes_when_leaving_editor();
     void finishing_constant_search_restores_editor_outline_data();
     void finishing_constant_search_restores_editor_outline();
     void constant_search_restores_owning_pane_after_dock_focus_replay_data();
@@ -68,6 +70,58 @@ void TestEditorFocusUi::editor_click_activates_pane_before_dock_focus_changes()
     editor->setFocus(Qt::MouseFocusReason);
     QVERIFY(editor->hasFocus());
     QVERIFY(editorHasPrimaryOutline(editor, primary));
+}
+
+void TestEditorFocusUi::unit_completion_closes_when_leaving_editor_data()
+{
+    QTest::addColumn<bool>("openMenu");
+    QTest::newRow("application-menu") << true;
+    QTest::newRow("window-deactivation") << false;
+}
+
+void TestEditorFocusUi::unit_completion_closes_when_leaving_editor()
+{
+    QFETCH(bool, openMenu);
+    MainWindowStateGuard guard;
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    if (!UiTestFixture::activateWindow(&window))
+        return;
+
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    auto* popup = editor->findChild<QWidget*>(QStringLiteral("editorCompletionPopup"));
+    QVERIFY(popup);
+    editor->setFocus();
+    QTest::keyClicks(editor, "2[kilomet");
+    QTRY_VERIFY(popup->isVisible());
+    const QString expression = editor->text();
+
+    if (openMenu) {
+        QMenu* menu = window.menuBar()->actions().first()->menu();
+        QVERIFY(menu);
+        menu->popup(window.menuBar()->mapToGlobal(QPoint(0, window.menuBar()->height())));
+        QVERIFY(menu->isVisible());
+        QVERIFY(!popup->isVisible());
+        QCOMPARE(editor->text(), expression);
+
+        // A completion request can arrive while a menu already owns input.
+        editor->setText(QStringLiteral("3[kilomet"));
+        editor->setCursorPosition(editor->text().size());
+        QVERIFY(QMetaObject::invokeMethod(editor, "triggerAutoComplete"));
+        QVERIFY(!popup->isVisible());
+        QVERIFY(menu->isVisible());
+    } else {
+        QWidget otherWindow;
+        otherWindow.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&otherWindow));
+        if (!UiTestFixture::activateWindow(&otherWindow))
+            return;
+        QTRY_VERIFY(otherWindow.isActiveWindow());
+        QVERIFY(!popup->isVisible());
+        QCOMPARE(editor->text(), expression);
+    }
 }
 
 void TestEditorFocusUi::finishing_constant_search_restores_editor_outline_data()
