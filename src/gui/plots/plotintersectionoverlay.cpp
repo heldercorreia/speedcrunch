@@ -32,9 +32,9 @@ HNumber reliableCoordinate(const HNumber& value, double uncertainty)
 }
 
 // The radius at the pole is zero, without the roundoff that is left in it.
-HNumber reliableRadius(const HNumber& radius, const HNumber& x, const HNumber& y)
+HNumber reliableRadius(const HNumber& polarRadius, const HNumber& x, const HNumber& y)
 {
-    return x.isZero() && y.isZero() ? HNumber(0) : radius;
+    return x.isZero() && y.isZero() ? HNumber(0) : polarRadius;
 }
 
 QString copied(const HNumber& value, double uncertainty = 0)
