@@ -560,6 +560,7 @@ private slots:
     void plots_page_uses_result_background();
     void plots_turn_typed_relations_into_signs();
     void plots_keep_errors_visible_while_typing();
+    void plots_keep_errors_readable_across_appearance_presets();
     void plots_show_the_message_of_the_focused_expression();
     void plots_follow_platform_color_mode();
     void plots_restore_hidden_expressions_after_relaunch();
@@ -4587,6 +4588,70 @@ void TestPlotsUi::plots_keep_errors_visible_while_typing()
     expression->setText(QStringLiteral("x"));
     QTRY_VERIFY(error->text().isEmpty());
     QCOMPARE(canvas->geometry(), chartGeometry);
+}
+
+void TestPlotsUi::plots_keep_errors_readable_across_appearance_presets()
+{
+    MainWindowStateGuard guard;
+    const QScopedValueRollback<Settings::KeypadAppearance> keypad(guard.settings->keypadAppearance);
+    const QScopedValueRollback<Settings::EditorDisplayStyle> display(guard.settings->editorDisplayStyle);
+    guard.settings->colorScheme = QStringLiteral("One Dark");
+    const QPalette originalPalette = QApplication::palette();
+    const QPalette originalLabelPalette = QApplication::palette("QLabel");
+    const auto restorePalette = qScopeGuard([&] {
+        QApplication::setPalette(originalPalette);
+        QApplication::setPalette(originalLabelPalette, "QLabel");
+    });
+    MainWindow window(false);
+    window.resize(900, 600);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // A desktop theme can supply different palettes for panels and labels.
+    const QColor darkBackground(QStringLiteral("#252931"));
+    QPalette systemPalette = originalPalette;
+    systemPalette.setColor(QPalette::Window, darkBackground);
+    systemPalette.setColor(QPalette::WindowText, Qt::white);
+    QApplication::setPalette(systemPalette);
+    QPalette labelPalette = systemPalette;
+    labelPalette.setColor(QPalette::WindowText, Qt::black);
+    QApplication::setPalette(labelPalette, "QLabel");
+
+    window.newPlotTab();
+    auto* page = window.findChild<PlotsWidget*>();
+    QVERIFY(page);
+    auto* expression = page->findChild<QLineEdit*>(QStringLiteral("plotExpression"));
+    auto* error = page->findChild<QLabel*>(QStringLiteral("plotExpressionError"));
+    QVERIFY(expression && error);
+    expression->setText(QStringLiteral("sin xd"));
+    QTRY_VERIFY(error->isVisible());
+
+    const auto actions = window.findChildren<QAction*>();
+    for (const QString& preset : {QStringLiteral("Modern"), QStringLiteral("Classic"),
+                                  QStringLiteral("Hybrid"), QStringLiteral("Modern")}) {
+        const QString actionId = QStringLiteral("settingsAppearancePreset") + preset;
+        const auto action = std::find_if(actions.begin(), actions.end(), [&](QAction* candidate) {
+            return candidate->property("keyBindingId").toString() == actionId;
+        });
+        QVERIFY(action != actions.end());
+        (*action)->trigger();
+        QCoreApplication::processEvents();
+
+        QVERIFY(error->isVisible());
+        QWidget* panel = error->parentWidget();
+        const QImage image = panel->grab().toImage();
+        const QRect labelRect = QRectF(error->geometry().topLeft() * image.devicePixelRatio(),
+                                       error->size() * image.devicePixelRatio()).toAlignedRect();
+        const QColor background = image.pixelColor(labelRect.right(), labelRect.center().y());
+        if (preset == QStringLiteral("Classic"))
+            QCOMPARE(background.rgb(), darkBackground.rgb());
+        double contrast = 1.0;
+        for (int y = labelRect.top(); y <= labelRect.bottom(); ++y) {
+            for (int x = labelRect.left(); x < labelRect.center().x(); ++x)
+                contrast = qMax(contrast, colorContrast(background, image.pixelColor(x, y)));
+        }
+        QVERIFY2(contrast >= 4.5, qPrintable(preset));
+    }
 }
 
 void TestPlotsUi::plots_show_the_message_of_the_focused_expression()

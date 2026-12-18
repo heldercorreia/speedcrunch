@@ -726,13 +726,14 @@ static void applyContentAppearance(QMainWindow* owner, QDockWidget* dock, QWidge
         setDockPaletteIfChanged(checkBox, paletteForThemeSurface(checkBox->palette(), dockSurface));
         checkBox->update();
     }
-    if (isPlots || manual != nullptr) {
+    if (manual != nullptr) {
         for (QWidget* widget : widgets) {
             if (auto* label = qobject_cast<QLabel*>(widget))
                 setDockPaletteIfChanged(label, paletteForThemeSurface(label->palette(), dockSurface));
         }
-        applyContentButtonAppearance(widgets, dockSurface, surfaces);
     }
+    if (isPlots || manual != nullptr)
+        applyContentButtonAppearance(widgets, dockSurface, surfaces);
     if (bitField != nullptr) {
         const ThemeSurfaceColors bitfieldHover =
             themeSurfaceForShadeIndex(surfaces, UiConfig::BitfieldBitHoverShade);
@@ -1009,7 +1010,20 @@ static QList<QWidget*> contentWidgets(QWidget* content)
 void applyPlotAppearance(PlotsWidget* plots, const GeneratedThemeSurfaces& surfaces)
 {
     plots->setToolTipTheme(popupToolTipTheme(surfaces));
-    applyContentAppearance(nullptr, nullptr, plots, surfaces, contentWidgets(plots), true);
+    const auto widgets = contentWidgets(plots);
+    applyContentAppearance(nullptr, nullptr, plots, surfaces, widgets, true);
+    for (QWidget* widget : widgets) {
+        auto* label = qobject_cast<QLabel*>(widget);
+        if (label == nullptr || label->window() != plots->window())
+            continue;
+
+        // Desktop styles can give labels a different palette from the panel
+        // under them. Set the text color against the panel after it is styled.
+        const QPalette panel = label->parentWidget()->palette();
+        const QColor foreground = legibleForegroundForBackground(
+            panel.color(QPalette::Window), panel.color(QPalette::WindowText), 4.5);
+        setStyleSheetIfChanged(label, QStringLiteral("QLabel { color: %1; }").arg(foreground.name()));
+    }
 }
 
 void applyDockAppearance(QMainWindow* owner, QDockWidget* dock,
