@@ -116,7 +116,7 @@ public:
     // The width of the spaces that some number formats put between digit groups.
     enum DigitGroupSpacing {
         DigitGroupSpacingSmall = 1,
-        DigitGroupSpacingMedium = 2, // A normal space.
+        DigitGroupSpacingMedium = 2,
         DigitGroupSpacingLarge = 3
     };
 

@@ -1015,14 +1015,16 @@ int Settings::digitGroupSpacingPercent() const
 {
     if (!isSpaceDigitGrouping(numberFormatStyle))
         return 100;
+    // Version 0.12 used steps of 40% of a digit's width. A space has the
+    // same width as a digit in monospaced fonts.
     switch (digitGroupSpacing) {
     case DigitGroupSpacingSmall:
-        return 75;
+        return 40;
     case DigitGroupSpacingLarge:
-        return 150;
+        return 120;
     case DigitGroupSpacingMedium:
     default:
-        return 100;
+        return 80;
     }
 }
 

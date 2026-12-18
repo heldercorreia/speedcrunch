@@ -7849,9 +7849,9 @@ void TestEditorUi::digit_group_spacing_sets_input_gap_widths_data()
 {
     QTest::addColumn<int>("spacing");
     QTest::addColumn<double>("factor");
-    QTest::newRow("small") << int(Settings::DigitGroupSpacingSmall) << 0.75;
-    QTest::newRow("medium") << int(Settings::DigitGroupSpacingMedium) << 1.0;
-    QTest::newRow("large") << int(Settings::DigitGroupSpacingLarge) << 1.5;
+    QTest::newRow("small") << int(Settings::DigitGroupSpacingSmall) << 0.4;
+    QTest::newRow("medium") << int(Settings::DigitGroupSpacingMedium) << 0.8;
+    QTest::newRow("large") << int(Settings::DigitGroupSpacingLarge) << 1.2;
 }
 
 void TestEditorUi::digit_group_spacing_sets_input_gap_widths()

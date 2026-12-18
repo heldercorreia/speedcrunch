@@ -859,25 +859,25 @@ void TestSettingsDialogUi::digit_group_spacing_follows_number_format_and_applies
         for (int pos = 0; pos < preview.size(); ++pos) {
             cursor.setPosition(pos + 1);
             const QTextCharFormat format = cursor.charFormat();
-            const bool changed = percent != 100 && (pos == 3 || pos == 7);
+            const bool changed = pos == 3 || pos == 7;
             QCOMPARE(format.hasProperty(QTextFormat::FontLetterSpacing), changed);
             if (changed)
                 QCOMPARE(format.fontLetterSpacing(), qreal(percent));
         }
     };
-    checkSpacing(100);
+    checkSpacing(80);
     spacing->setCurrentIndex(2);
-    checkSpacing(100);
+    checkSpacing(80);
     apply->click();
     QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingLarge);
-    checkSpacing(150);
+    checkSpacing(120);
     spacing->setCurrentIndex(0);
     apply->click();
     QCOMPARE(settings->digitGroupSpacing, Settings::DigitGroupSpacingSmall);
-    checkSpacing(75);
+    checkSpacing(40);
     spacing->setCurrentIndex(1);
     apply->click();
-    checkSpacing(100);
+    checkSpacing(80);
 
     // Results already in the history follow a later number format too.
     spacing->setCurrentIndex(2);

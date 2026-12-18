@@ -862,14 +862,14 @@ void TestDisplayUi::digit_group_spacing_changes_space_widths()
         Settings::DigitGroupSpacing spacing;
         double factor;
     } cases[] = {
-        {Settings::NumberFormatSIDot, Settings::DigitGroupSpacingSmall, 0.75},
+        {Settings::NumberFormatSIDot, Settings::DigitGroupSpacingSmall, 0.4},
         {Settings::NumberFormatThreeDigitCommaDot, Settings::DigitGroupSpacingSmall, 1},
-        {Settings::NumberFormatThreeDigitSpaceDot, Settings::DigitGroupSpacingLarge, 1.5},
+        {Settings::NumberFormatThreeDigitSpaceDot, Settings::DigitGroupSpacingLarge, 1.2},
         {Settings::NumberFormatNoGroupingDot, Settings::DigitGroupSpacingLarge, 1},
-        {Settings::NumberFormatThreeDigitSpaceComma, Settings::DigitGroupSpacingSmall, 0.75},
+        {Settings::NumberFormatThreeDigitSpaceComma, Settings::DigitGroupSpacingSmall, 0.4},
         {Settings::NumberFormatThreeDigitUnderscoreCommaFraction, Settings::DigitGroupSpacingSmall, 1},
-        {Settings::NumberFormatSIComma, Settings::DigitGroupSpacingLarge, 1.5},
-        {Settings::NumberFormatSIComma, Settings::DigitGroupSpacingMedium, 1}
+        {Settings::NumberFormatSIComma, Settings::DigitGroupSpacingLarge, 1.2},
+        {Settings::NumberFormatSIComma, Settings::DigitGroupSpacingMedium, 0.8}
     };
     for (const auto& [style, spacing, factor] : cases) {
         settings->numberFormatStyle = style;
