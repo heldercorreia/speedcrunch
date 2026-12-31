@@ -592,7 +592,14 @@ QList<HistoryEntry> Session::historyToList() const
 
 HistoryReplayResult Session::replayHistory(
     const QList<HistoryEntry>& entries, int startIndex,
-    const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry, ReplayInput input)
+    const HistoryFormatter& formatEntry, ReplayInput input)
+{
+    return replayHistoryEntries(entries, startIndex, formatEntry, input, false);
+}
+
+HistoryReplayResult Session::replayHistoryEntries(
+    const QList<HistoryEntry>& entries, int startIndex,
+    const HistoryFormatter& formatEntry, ReplayInput input, bool chronological)
 {
     if (startIndex < 0 || startIndex > entries.size() || startIndex > historySize()) {
         return {false, -1, QCoreApplication::translate("MainWindow", "Invalid recalculation start index")};
@@ -603,7 +610,7 @@ HistoryReplayResult Session::replayHistory(
     Evaluator* evaluator = this->evaluator();
     const QString ans = QStringLiteral("ans");
 
-    if (startIndex == 0) {
+    if (startIndex == 0 && !chronological) {
         Quantity baselineAnswer = evaluator->hasVariable(ans)
             ? evaluator->getVariable(ans).value() : Quantity(CMath::nan());
         for (int i = previousState.historySize() - 1; i >= 0 && baselineAnswer.isNan(); --i)
@@ -629,15 +636,21 @@ HistoryReplayResult Session::replayHistory(
             ? Evaluator::ExpressionInput::CalculatorEditor : Evaluator::ExpressionInput::Flexible;
         evaluator->setExpression(fixedExpression, expressionInput);
         Quantity result = evaluator->evalUpdateAns();
-        if (!evaluator->error().isEmpty()) {
-            const QString error = evaluator->error();
+        QString error = evaluator->error();
+        const bool comment = Evaluator::isCommentOnlyExpression(fixedExpression);
+        const bool definition = evaluator->isUserFunctionAssign() || evaluator->isUserUnitAssign();
+        if (chronological && error.isEmpty()
+            && (evaluator->isUserDefinitionDelete() || (!definition && result.isNan() && !comment))) {
+            error = QCoreApplication::translate("MainWindow", "This expression does not produce a history entry.");
+        }
+        if (!error.isEmpty()) {
             *this = previousState;
             return {false, i, error};
         }
 
-        if (evaluator->isUserFunctionAssign())
+        if (definition)
             result = CMath::nan();
-        else if (result.isNan() && !Evaluator::isCommentOnlyExpression(fixedExpression))
+        else if (result.isNan() && !comment)
             continue;
 
         HistoryEntry rebuiltEntry(expression, result, evaluator->interpretedExpression(), entry.contextRef());
@@ -649,6 +662,123 @@ HistoryReplayResult Session::replayHistory(
 
     const bool hasAnswer = evaluator->hasVariable(ans) && !evaluator->getVariable(ans).value().isNan();
     return {true, -1, {}, hasAnswer};
+}
+
+HistoryReplayResult Session::rewriteHistoryInOrder(
+    const QList<HistoryEntry>& entries, int startIndex,
+    const HistoryFormatter& formatEntry, ReplayInput input)
+{
+    Session candidate = *this;
+    Evaluator* evaluator = candidate.evaluator();
+    ScopedEvaluationContext context(*Settings::instance());
+    const QString ans = QStringLiteral("ans");
+    using Kind = Evaluator::HistoryDefinitionKind;
+    QList<Evaluator::HistoryDefinition> prefixDefinitions;
+    prefixDefinitions.reserve(startIndex);
+
+    // The live evaluator holds the final values. Keep definitions from outside
+    // the history, but remove every local definition made by a history entry.
+    bool historySetsAnswer = false;
+    for (int i = 0; i < historySize(); ++i) {
+        const HistoryEntry& entry = historyEntryAtRef(i);
+        context.apply(entry.contextRef());
+        const auto definition = evaluator->historyDefinition(entry.expr());
+        if (i < startIndex)
+            prefixDefinitions.append(definition);
+        switch (definition.kind) {
+        case Kind::Variable:
+            if (!evaluator->isGlobalUserVariable(definition.name))
+                candidate.removeVariable(definition.name);
+            break;
+        case Kind::Function:
+            if (!evaluator->isGlobalUserFunction(definition.name))
+                candidate.removeUserFunction(definition.name);
+            break;
+        case Kind::Unit:
+            if (!evaluator->isGlobalUserUnit(definition.name))
+                candidate.removeUserUnit(definition.name);
+            break;
+        case Kind::None:
+            break;
+        }
+        historySetsAnswer |= definition.kind != Kind::Function && definition.kind != Kind::Unit
+            && !entry.result().isNan() && !Evaluator::isCommentOnlyExpression(entry.expr());
+    }
+    if (historySetsAnswer)
+        candidate.removeVariable(ans);
+
+    // The prefix retains its stored results, including nondeterministic ones.
+    // Function and unit definitions also need their evaluator state restored.
+    for (int i = 0; i < startIndex; ++i) {
+        const HistoryEntry& entry = entries.at(i);
+        const auto& definition = prefixDefinitions.at(i);
+        context.apply(entry.contextRef());
+        if (definition.kind == Kind::Function || definition.kind == Kind::Unit) {
+            evaluator->setExpression(evaluator->autoFix(entry.expr()));
+            evaluator->evalUpdateAns();
+            if (!evaluator->error().isEmpty())
+                return {false, i, evaluator->error()};
+            continue;
+        }
+        if (entry.result().isNan() || Evaluator::isCommentOnlyExpression(entry.expr()))
+            continue;
+        if (definition.kind == Kind::Variable)
+            evaluator->setVariable(definition.name, entry.result(), Variable::UserDefined, definition.description);
+        evaluator->setVariable(ans, entry.result(), Variable::BuiltIn);
+    }
+
+    const auto replay = candidate.replayHistoryEntries(entries, startIndex, formatEntry, input, true);
+    if (replay.success)
+        *this = candidate;
+    return replay;
+}
+
+HistoryReplayResult Session::moveHistoryEntry(int from, int to, const HistoryFormatter& formatEntry)
+{
+    if (from < 0 || from >= historySize() || to < 0 || to >= historySize() || qAbs(from - to) != 1)
+        return {false, -1, QCoreApplication::translate("MainWindow", "Invalid history position")};
+
+    const bool movesComment = Evaluator::isCommentOnlyExpression(historyEntryAtRef(from).expr())
+        || Evaluator::isCommentOnlyExpression(historyEntryAtRef(to).expr());
+    if (movesComment) {
+        normalizeHistoryOrder();
+        m_history.move(from, to);
+        const QString ans = QStringLiteral("ans");
+        return {true, -1, {}, hasVariable(ans) && !getVariable(ans).value().isNan()};
+    }
+
+    QList<HistoryEntry> entries = historyToList();
+    entries.move(from, to);
+    return rewriteHistoryInOrder(entries, qMin(from, to), formatEntry, ReplayInput::SavedEntries);
+}
+
+HistoryReplayResult Session::insertHistoryExpression(
+    int index, const HistoryEntry& entry, const HistoryFormatter& formatEntry)
+{
+    const int size = historySize();
+    if (index < 0 || index > size)
+        return {false, -1, QCoreApplication::translate("MainWindow", "Invalid history position")};
+    if (index == 0 && historyLimit() > 0 && size >= historyLimit()) {
+        return {false, index, QCoreApplication::translate(
+            "MainWindow", "Increase the history size limit to insert before the oldest entry.")};
+    }
+
+    if (Evaluator::isCommentOnlyExpression(entry.expr())) {
+        ScopedEvaluationContext context(*Settings::instance());
+        context.apply(entry.contextRef());
+        HistoryEntry comment(entry.expr(), CMath::nan(), {}, entry.contextRef());
+        if (formatEntry) {
+            const Evaluator commentEvaluator;
+            formatEntry(comment, commentEvaluator);
+        }
+        insertHistoryEntry(index, comment);
+        const QString ans = QStringLiteral("ans");
+        return {true, -1, {}, hasVariable(ans) && !getVariable(ans).value().isNan()};
+    }
+
+    QList<HistoryEntry> entries = historyToList();
+    entries.insert(index, entry);
+    return rewriteHistoryInOrder(entries, index, formatEntry, ReplayInput::EditedFirstEntry);
 }
 
 void Session::applyHistoryLimit()

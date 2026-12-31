@@ -1847,6 +1847,11 @@ void MainWindow::createFixedConnections()
     connect(m_workspace->activeDisplay, SIGNAL(clicked()), SLOT(hideStateLabel()));
     connect(m_workspace->activeDisplay, SIGNAL(expressionSelected(const QString&)), SLOT(insertHistoryExpressionIntoEditor(const QString&)));
     connect(m_workspace->activeDisplay, SIGNAL(editHistoryEntryRequested(int)), SLOT(startHistoryEntryEdit(int)));
+    connect(m_workspace->activeDisplay, &ResultDisplay::insertHistoryExpressionRequested, this, &MainWindow::insertHistoryExpressionAbove);
+    connect(m_workspace->activeDisplay, &ResultDisplay::moveHistoryEntryRequested, this, &MainWindow::moveHistoryEntry);
+    connect(m_workspace->activeDisplay, &ResultDisplay::editorFocusRequested, initialEditor, [initialEditor]() {
+        initialEditor->setFocus(Qt::ShortcutFocusReason);
+    });
     connect(m_workspace->activeDisplay, SIGNAL(editHistoryEntryContextRequested(int)), SLOT(editHistoryEntryContext(int)));
     connect(m_workspace->activeDisplay, SIGNAL(cancelHistoryEditRequested()), SLOT(cancelHistoryEntryEdit()));
     connect(m_workspace->activeDisplay, SIGNAL(removeHistoryEntryRequested(int)), SLOT(removeHistoryEntryAt(int)));
@@ -6695,6 +6700,59 @@ void MainWindow::startHistoryEntryEdit(int index)
     m_workspace->activeEditor->setFocus();
     m_workspace->activeEditor->setCursorPosition(m_workspace->activeEditor->text().size());
     showStateLabel(tr("Editing calculation. Press Esc twice to cancel."));
+}
+
+void MainWindow::insertHistoryExpressionAbove(int index)
+{
+    Session* session = m_workspace->activeSession;
+    if (m_pendingHistoryEditIndex >= 0 || index < 0 || index >= session->historySize())
+        return;
+
+    bool accepted = false;
+    const QString expression = QInputDialog::getText(this, tr("Insert Expression Above"),
+        tr("Expression"), QLineEdit::Normal, QString(), &accepted);
+    if (!accepted || expression.trimmed().isEmpty() || session != m_workspace->activeSession)
+        return;
+
+    const int oldSize = session->historySize();
+    const HistoryEntry entry(expression, EvaluationContext::fromSettings(*m_settings));
+    const auto replay = session->insertHistoryExpression(index, entry, renderHistoryEntry);
+    const int trimmed = oldSize + 1 - session->historySize();
+    finishHistoryRewrite(replay, index - trimmed);
+}
+
+void MainWindow::moveHistoryEntry(int index, int direction)
+{
+    if (m_pendingHistoryEditIndex >= 0)
+        return;
+    const int target = index + direction;
+    const auto replay = m_workspace->activeSession->moveHistoryEntry(index, target, renderHistoryEntry);
+    finishHistoryRewrite(replay, target);
+}
+
+void MainWindow::finishHistoryRewrite(const HistoryReplayResult& replay, int focusIndex)
+{
+    if (!replay.success) {
+        const QString message = replay.errorIndex >= 0
+            ? tr("Could not recalculate from calculation %1: %2").arg(replay.errorIndex + 1).arg(replay.error)
+            : replay.error;
+        showStateLabel(message);
+        return;
+    }
+
+    hideStateLabel();
+    m_conditions.autoAns = replay.hasAnswer;
+    // Inserting in the middle must bypass the display's fast append path.
+    for (ResultDisplay* display : m_workspace->splitPaneDisplays()) {
+        if (display->session() == m_workspace->activeSession || display == m_workspace->activeDisplay)
+            display->invalidateHistoryAppend();
+    }
+    emit historyChanged();
+    emit variablesChanged();
+    emit functionsChanged();
+    emit unitsChanged();
+    m_workspace->activeDisplay->focusHistoryEntry(focusIndex);
+    saveSessionToDefaultPath();
 }
 
 void MainWindow::handleBulkEvaluationStarted()

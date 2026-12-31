@@ -7944,6 +7944,25 @@ int Evaluator::functionAssignmentBody(const Tokens& tokens, QStringList* argumen
     return i + 2;
 }
 
+Evaluator::HistoryDefinition Evaluator::historyDefinition(const QString& expression)
+{
+    const QString fixed = autoFix(expression);
+    const Tokens tokens = scan(fixed.section(MathDsl::CommentSep, 0, 0));
+    if (s_isUserUnitLhsTokens(tokens))
+        return {HistoryDefinitionKind::Unit, tokens.at(1).text(), {}};
+    if (tokens.size() > 2 && tokens.at(0).isIdentifier()
+        && tokens.at(1).asOperator() == Token::Assignment) {
+        QString withoutDescription;
+        QString description;
+        splitVariableDescription(fixed, &withoutDescription, &description);
+        return {HistoryDefinitionKind::Variable, tokens.at(0).text(), description};
+    }
+    QStringList arguments;
+    if (functionAssignmentBody(tokens, &arguments) >= 0)
+        return {HistoryDefinitionKind::Function, tokens.at(0).text(), {}};
+    return {};
+}
+
 Quantity Evaluator::evalNoAssign(const QHash<QString, Quantity>* localBindings)
 {
     if (m_runningLongTask)

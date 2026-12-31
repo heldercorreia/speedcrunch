@@ -67,6 +67,8 @@ public:
     // calculation, as if each part had its own line.
     QString selectedTextByLine() const;
     void setEditingHistoryIndex(int index);
+    void focusHistoryEntry(int index);
+    void invalidateHistoryAppend();
     void setLoadedSessionCount(int count);
     void setCloseSessionEnabled(bool enabled);
     // With deferred rendering, call refresh() before restoring the viewport.
@@ -101,6 +103,9 @@ signals:
     void expressionSelected(const QString&);
     void editHistoryEntryRequested(int index);
     void editHistoryEntryContextRequested(int index);
+    void insertHistoryExpressionRequested(int index);
+    void moveHistoryEntryRequested(int index, int direction);
+    void editorFocusRequested();
     void cancelHistoryEditRequested();
     void removeHistoryEntryRequested(int index);
     void removeHistoryEntriesAboveRequested(int index);
@@ -153,6 +158,7 @@ protected:
     virtual bool event(QEvent* event);
     virtual bool eventFilter(QObject* watched, QEvent* event);
     virtual void leaveEvent(QEvent*);
+    virtual void keyPressEvent(QKeyEvent* event);
     virtual void mouseDoubleClickEvent(QMouseEvent*);
     virtual void mousePressEvent(QMouseEvent*);
     virtual void mouseMoveEvent(QMouseEvent*);
@@ -179,6 +185,7 @@ protected:
     int bottomAlignmentOffset() const;
     bool isInBottomAlignmentOffset(const QPoint& pos) const;
     int historyIndexAtPosition(const QPoint& pos) const;
+    int focusedHistoryIndex() const;
     bool blockRangeForHistoryIndex(int historyIndex, int& startBlock, int& endBlock) const;
     QRect removeGlyphRectForHistoryIndex(int historyIndex) const;
     QRect removeGlyphBadgeRectForHistoryIndex(int historyIndex) const;
@@ -188,6 +195,8 @@ protected:
     QRect settingsGlyphBadgeRectForHistoryIndex(int historyIndex) const;
     QRect copyGlyphRectForHistoryIndex(int historyIndex) const;
     QRect copyGlyphBadgeRectForHistoryIndex(int historyIndex) const;
+    QRect moveGlyphBadgeRectForHistoryIndex(int historyIndex, int direction) const;
+    bool canMoveHistoryEntry(int historyIndex, int direction) const;
     QRect hoverActionRectForHistoryIndex(int historyIndex) const;
     QRect cancelGlyphBadgeRectForEditingIndex() const;
     bool historyBlockOverlapsSessionBadge(int historyIndex) const;
@@ -216,6 +225,8 @@ private:
         CopyActionBadge,
         EditActionBadge,
         SettingsActionBadge,
+        MoveUpActionBadge,
+        MoveDownActionBadge,
         RemoveActionBadge,
         CancelActionBadge
     };

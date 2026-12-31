@@ -51,6 +51,10 @@ struct HistoryReplayResult {
 };
 
 class Session {
+    using HistoryFormatter = std::function<void(HistoryEntry&, const Evaluator&)>;
+public:
+    enum class ReplayInput { SavedEntries, EditedFirstEntry };
+
 private:
     typedef QList<HistoryEntry> History ;
     // History is loaded on first use, so these change in const accessors.
@@ -84,6 +88,10 @@ private:
     void loadSavedHistory() const;
     void convertSavedHistory(const QJsonArray& history, qsizetype first) const;
     void readDeferredFile() const;
+    HistoryReplayResult replayHistoryEntries(const QList<HistoryEntry>& entries, int startIndex,
+        const HistoryFormatter& formatEntry, ReplayInput input, bool chronological);
+    HistoryReplayResult rewriteHistoryInOrder(const QList<HistoryEntry>& entries, int startIndex,
+        const HistoryFormatter& formatEntry, ReplayInput input);
 
 public:
     Session();
@@ -151,12 +159,14 @@ public:
     // Reads one entry without loading the rest of the deferred history.
     HistoryEntry peekHistoryEntry(const int index) const;
     QList<HistoryEntry> historyToList() const;
-    enum class ReplayInput { SavedEntries, EditedFirstEntry };
     // Run on the caller's thread while using the shared evaluation settings.
     HistoryReplayResult replayHistory(
         const QList<HistoryEntry>& entries, int startIndex,
-        const std::function<void(HistoryEntry&, const Evaluator&)>& formatEntry = {},
+        const HistoryFormatter& formatEntry = {},
         ReplayInput input = ReplayInput::SavedEntries);
+    HistoryReplayResult moveHistoryEntry(int from, int to, const HistoryFormatter& formatEntry = {});
+    HistoryReplayResult insertHistoryExpression(int index, const HistoryEntry& entry,
+        const HistoryFormatter& formatEntry = {});
     void applyHistoryLimit();
     void clearHistory();
 

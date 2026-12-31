@@ -12,6 +12,7 @@
 #include <QBuffer>
 #include <QFontDatabase>
 #include <QFontMetricsF>
+#include <QInputDialog>
 #include <QPageLayout>
 #include <QPageSize>
 #include <QTextDocumentFragment>
@@ -92,6 +93,8 @@ private slots:
     void result_display_hover_action_badges_use_hover_and_primary_colors_data();
     void result_display_hover_action_badges_use_hover_and_primary_colors();
     void result_display_hover_action_badges_trigger_when_clicked();
+    void result_display_history_move_uses_badges_and_focused_entry();
+    void history_insert_and_move_refresh_the_main_window();
     void result_display_scroll_to_bottom_button_stays_inside_viewport_data();
     void result_display_scroll_to_bottom_button_stays_inside_viewport();
     void result_display_scroll_to_bottom_button_uses_custom_tooltip();
@@ -3466,6 +3469,66 @@ void TestDisplayUi::result_display_hover_action_badges_trigger_when_clicked()
     QTest::mouseClick(display.viewport(), Qt::LeftButton, Qt::NoModifier, removeRect.center());
     QCOMPARE(removeSpy.count(), 1);
     QCOMPARE(removeSpy.takeFirst().at(0).toInt(), 0);
+}
+
+void TestDisplayUi::result_display_history_move_uses_badges_and_focused_entry()
+{
+    BadgeTestResultDisplay display;
+    Session session;
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("1"), Quantity(1)));
+    session.addHistoryEntry(HistoryEntry(QStringLiteral("2"), Quantity(2)));
+    display.setSession(&session);
+    display.resize(420, 160);
+    display.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&display));
+
+    QSignalSpy moveSpy(&display, &ResultDisplay::moveHistoryEntryRequested);
+    QVERIFY(!display.moveBadgeRect(0, -1).isValid());
+    QVERIFY(!display.moveBadgeRect(1, 1).isValid());
+    const QRect up = display.moveBadgeRect(1, -1);
+    QVERIFY(up.isValid());
+    QTest::mouseMove(display.viewport(), up.center());
+    QTest::mouseClick(display.viewport(), Qt::LeftButton, Qt::NoModifier, up.center());
+    QCOMPARE(moveSpy.count(), 1);
+    QCOMPARE(moveSpy.takeFirst(), QVariantList({1, -1}));
+
+    display.focusHistoryEntry(0);
+    QTRY_VERIFY(display.hasFocus());
+    QTest::keyClick(&display, Qt::Key_Up, Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(moveSpy.count(), 0);
+    QTest::keyClick(&display, Qt::Key_Down, Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(moveSpy.count(), 1);
+    QCOMPARE(moveSpy.takeFirst(), QVariantList({0, 1}));
+}
+
+void TestDisplayUi::history_insert_and_move_refresh_the_main_window()
+{
+    MainWindow window(false);
+    ResultDisplay* display = window.findChild<ResultDisplay*>();
+    QVERIFY(display && display->session());
+    const Session* session = display->session();
+    QVERIFY(evaluateInWindow(window, QStringLiteral("wert_a = 2")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("wert_a + 3")));
+    QVERIFY(evaluateInWindow(window, QStringLiteral("wert_a = 10")));
+    QCOMPARE(session->historySize(), 3);
+
+    emit display->moveHistoryEntryRequested(2, -1);
+    QCOMPARE(session->historyEntryAt(2).result(), Quantity(13));
+    QVERIFY(display->toPlainText().contains(QStringLiteral("= 13")));
+
+    QTimer::singleShot(0, &window, []() {
+        if (auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+            dialog->setTextValue(QStringLiteral("? Explanation"));
+            dialog->accept();
+        }
+    });
+    emit display->insertHistoryExpressionRequested(2);
+    QCOMPARE(session->historySize(), 4);
+    QCOMPARE(session->historyEntryAt(2).expr(), QStringLiteral("? Explanation"));
+    const QString rendered = display->toPlainText();
+    QVERIFY(rendered.contains(QStringLiteral("Explanation")));
+    QCOMPARE(rendered.count(QStringLiteral("= 13")), 1);
+    QVERIFY(rendered.indexOf(QStringLiteral("Explanation")) < rendered.indexOf(QStringLiteral("= 13")));
 }
 
 void TestDisplayUi::result_display_scroll_to_bottom_button_stays_inside_viewport_data()

@@ -39,6 +39,7 @@
 #include <QFrame>
 #include <QHoverEvent>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMainWindow>
@@ -549,6 +550,7 @@ ResultDisplay::ResultDisplay(QWidget* parent)
     setFocusPolicy(Qt::NoFocus);
     setWordWrapMode(QTextOption::WrapAnywhere);
     setMouseTracking(true);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, &ResultDisplay::updateHoverHighlightSelection);
 
     QScrollBar* bar = verticalScrollBar();
     bar->setAttribute(Qt::WA_Hover, true);
@@ -1116,6 +1118,10 @@ QRect ResultDisplay::actionBadgeRect(HoveredActionBadge badge) const
         return editGlyphBadgeRectForHistoryIndex(m_hoveredHistoryIndex);
     case SettingsActionBadge:
         return settingsGlyphBadgeRectForHistoryIndex(m_hoveredHistoryIndex);
+    case MoveUpActionBadge:
+        return moveGlyphBadgeRectForHistoryIndex(m_hoveredHistoryIndex, -1);
+    case MoveDownActionBadge:
+        return moveGlyphBadgeRectForHistoryIndex(m_hoveredHistoryIndex, 1);
     case RemoveActionBadge:
         return removeGlyphBadgeRectForHistoryIndex(m_hoveredHistoryIndex);
     default:
@@ -1135,6 +1141,10 @@ ResultDisplay::HoveredActionBadge ResultDisplay::actionBadgeAtPosition(int histo
         return SettingsActionBadge;
     if (removeGlyphBadgeRectForHistoryIndex(historyIndex).contains(pos))
         return RemoveActionBadge;
+    if (moveGlyphBadgeRectForHistoryIndex(historyIndex, -1).contains(pos))
+        return MoveUpActionBadge;
+    if (moveGlyphBadgeRectForHistoryIndex(historyIndex, 1).contains(pos))
+        return MoveDownActionBadge;
     return NoActionBadge;
 }
 
@@ -1646,9 +1656,36 @@ void ResultDisplay::mousePressEvent(QMouseEvent* event)
             event->accept();
             return;
         }
+
+        if (actionBadge == MoveUpActionBadge || actionBadge == MoveDownActionBadge) {
+            emit moveHistoryEntryRequested(actionHistoryIndex, actionBadge == MoveUpActionBadge ? -1 : 1);
+            event->accept();
+            return;
+        }
     }
 
     QPlainTextEdit::mousePressEvent(event);
+    if (event->button() == Qt::LeftButton && historyIndexAtPosition(event->pos()) >= 0)
+        setFocus(Qt::MouseFocusReason);
+}
+
+void ResultDisplay::keyPressEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) {
+        emit editorFocusRequested();
+        event->accept();
+        return;
+    }
+    if (event->modifiers() == (Qt::AltModifier | Qt::ShiftModifier)
+        && (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down)) {
+        const int index = focusedHistoryIndex();
+        const int direction = event->key() == Qt::Key_Up ? -1 : 1;
+        if (canMoveHistoryEntry(index, direction))
+            emit moveHistoryEntryRequested(index, direction);
+        event->accept();
+        return;
+    }
+    QPlainTextEdit::keyPressEvent(event);
 }
 
 QMenu* ResultDisplay::createContextMenu(const QPoint& pos)
@@ -1742,6 +1779,21 @@ QMenu* ResultDisplay::createContextMenu(const QPoint& pos)
         connect(editAction, &QAction::triggered, this, [this, historyIndex]() {
             emit editHistoryEntryRequested(historyIndex);
         });
+        QAction* insertAction = menu->addAction(tr("Insert Expression Above"));
+        insertAction->setEnabled(m_editingHistoryIndex < 0);
+        connect(insertAction, &QAction::triggered, this, [this, historyIndex]() {
+            emit insertHistoryExpressionRequested(historyIndex);
+        });
+        const auto addMoveAction = [this, menu, historyIndex](const QString& text, int direction, Qt::Key key) {
+            const QKeySequence shortcut(Qt::AltModifier | Qt::ShiftModifier | key);
+            QAction* action = menu->addAction(text + QLatin1Char('\t') + shortcut.toString(QKeySequence::NativeText));
+            action->setEnabled(canMoveHistoryEntry(historyIndex, direction));
+            connect(action, &QAction::triggered, this, [this, historyIndex, direction]() {
+                emit moveHistoryEntryRequested(historyIndex, direction);
+            });
+        };
+        addMoveAction(tr("Move Up"), -1, Qt::Key_Up);
+        addMoveAction(tr("Move Down"), 1, Qt::Key_Down);
         QAction* editSettingsAction = menu->addAction(tr("Change Settings"));
         connect(editSettingsAction, &QAction::triggered, this, [this, historyIndex]() {
             emit editHistoryEntryContextRequested(historyIndex);
@@ -1879,8 +1931,10 @@ QMenu* ResultDisplay::createContextMenu(const QPoint& pos)
 
 void ResultDisplay::contextMenuEvent(QContextMenuEvent* event)
 {
-    QMenu* menu = createContextMenu(event->pos());
-    menu->exec(event->globalPos());
+    const bool atFocusedEntry = event->reason() == QContextMenuEvent::Keyboard && focusedHistoryIndex() >= 0;
+    const QPoint pos = atFocusedEntry ? cursorRect().center() : event->pos();
+    QMenu* menu = createContextMenu(pos);
+    menu->exec(atFocusedEntry ? viewport()->mapToGlobal(pos) : event->globalPos());
     delete menu;
 }
 
@@ -1938,6 +1992,8 @@ bool ResultDisplay::event(QEvent* event)
     const bool handled = QPlainTextEdit::event(event);
     if (event->type() == QEvent::FontChange)
         updateBottomAlignment();
+    if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)
+        updateHoverHighlightSelection();
     return handled;
 }
 
@@ -2092,6 +2148,8 @@ void ResultDisplay::mouseMoveEvent(QMouseEvent* event)
     setHoverActionToolTip(actionBadge == CopyActionBadge ? tr("Copy result")
         : actionBadge == EditActionBadge ? tr("Edit expression")
         : actionBadge == SettingsActionBadge ? tr("Change settings")
+        : actionBadge == MoveUpActionBadge ? tr("Move Up")
+        : actionBadge == MoveDownActionBadge ? tr("Move Down")
         : actionBadge == RemoveActionBadge ? tr("Remove calculation")
         : QString());
 }
@@ -2191,6 +2249,22 @@ void ResultDisplay::paintEvent(QPaintEvent* event)
                      QPointF(center.x() + half, center.y() + half));
     painter.drawLine(QPointF(center.x() - half, center.y() + half),
                      QPointF(center.x() + half, center.y() - half));
+
+    for (int direction : {-1, 1}) {
+        const QRect rect = moveGlyphBadgeRectForHistoryIndex(m_hoveredHistoryIndex, direction);
+        if (!rect.isValid())
+            continue;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(badgeFill);
+        painter.drawEllipse(rect);
+        const auto badge = direction < 0 ? MoveUpActionBadge : MoveDownActionBadge;
+        painter.setPen(QPen(hoverActionIconColor(badge), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const QPointF middle = badgeCenter(rect);
+        const qreal size = rect.width() * 0.21;
+        const QPointF tip = middle + QPointF(0, direction * size);
+        painter.drawLine(tip, middle + QPointF(-size, -direction * size));
+        painter.drawLine(tip, middle + QPointF(size, -direction * size));
+    }
 }
 
 void ResultDisplay::resizeEvent(QResizeEvent* event)
@@ -2552,7 +2626,54 @@ QRect ResultDisplay::hoverActionRectForHistoryIndex(int historyIndex) const
     return copyGlyphRectForHistoryIndex(historyIndex)
         .united(settingsGlyphRectForHistoryIndex(historyIndex))
         .united(editGlyphRectForHistoryIndex(historyIndex))
-        .united(removeGlyphRectForHistoryIndex(historyIndex));
+        .united(removeGlyphRectForHistoryIndex(historyIndex))
+        .united(moveGlyphBadgeRectForHistoryIndex(historyIndex, -1))
+        .united(moveGlyphBadgeRectForHistoryIndex(historyIndex, 1));
+}
+
+bool ResultDisplay::canMoveHistoryEntry(int historyIndex, int direction) const
+{
+    const Session* session = displaySession(this);
+    const int destination = historyIndex + direction;
+    return session != nullptr && m_editingHistoryIndex < 0 && historyIndex >= 0
+        && historyIndex < session->historySize() && destination >= 0 && destination < session->historySize();
+}
+
+QRect ResultDisplay::moveGlyphBadgeRectForHistoryIndex(int historyIndex, int direction) const
+{
+    if (!canMoveHistoryEntry(historyIndex, direction))
+        return {};
+    QRect rect = copyGlyphBadgeRectForHistoryIndex(historyIndex);
+    const int laneWidth = qMax(12, fontMetrics().height()) + 4;
+    rect.translate(-(direction < 0 ? 2 : 1) * laneWidth, 0);
+    return rect.left() >= 0 ? rect : QRect();
+}
+
+int ResultDisplay::focusedHistoryIndex() const
+{
+    if (!hasFocus())
+        return -1;
+    ensureHistoryBlockIndexCache();
+    const int block = textCursor().blockNumber();
+    return m_blockToHistoryIndex.value(block, -1);
+}
+
+void ResultDisplay::focusHistoryEntry(int index)
+{
+    int startBlock = -1;
+    int endBlock = -1;
+    if (!blockRangeForHistoryIndex(qMax(index, m_firstDisplayedHistoryIndex), startBlock, endBlock))
+        return;
+    setTextCursor(QTextCursor(document()->findBlockByNumber(startBlock)));
+    setFocus(Qt::OtherFocusReason);
+    ensureCursorVisible();
+    updateHoverHighlightSelection();
+}
+
+void ResultDisplay::invalidateHistoryAppend()
+{
+    // On the next refresh the existing text cannot be reused as an unchanged prefix.
+    m_count = -1;
 }
 
 QRect ResultDisplay::cancelGlyphBadgeRectForEditingIndex() const
@@ -2600,7 +2721,8 @@ bool ResultDisplay::historyBlockOverlapsScrollToBottomButton(int historyIndex) c
 void ResultDisplay::updateHoverHighlightSelection()
 {
     QList<QTextEdit::ExtraSelection> selections;
-    if (m_hoveredHistoryIndex < 0 && m_editingHistoryIndex < 0) {
+    const int focusedIndex = focusedHistoryIndex();
+    if (m_hoveredHistoryIndex < 0 && m_editingHistoryIndex < 0 && focusedIndex < 0) {
         setExtraSelections(selections);
         return;
     }
@@ -2645,6 +2767,9 @@ void ResultDisplay::updateHoverHighlightSelection()
         appendSelectionForHistoryIndex(m_hoveredHistoryIndex);
     if (m_editingHistoryIndex >= 0 && (!m_hoverHighlightEnabled || m_editingHistoryIndex != m_hoveredHistoryIndex))
         appendSelectionForHistoryIndex(m_editingHistoryIndex);
+    if (m_editingHistoryIndex < 0 && focusedIndex >= 0
+        && (!m_hoverHighlightEnabled || focusedIndex != m_hoveredHistoryIndex))
+        appendSelectionForHistoryIndex(focusedIndex);
 
     setExtraSelections(selections);
 }

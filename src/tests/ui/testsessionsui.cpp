@@ -154,6 +154,8 @@ private slots:
     void restored_functions_resolve_global_user_units();
     void history_replay_keeps_context_answer_and_timestamp();
     void failed_history_replay_rolls_back_session();
+    void history_move_and_insert_use_the_values_at_that_position();
+    void history_rewrite_rejects_missing_dependencies_and_incompatible_units();
     void recovered_answer_uses_saved_context();
     void session_file_saves_commit_in_order_data();
     void session_file_saves_commit_in_order();
@@ -1106,6 +1108,82 @@ void TestSessionsUi::failed_history_replay_rolls_back_session()
     QCOMPARE(session.editorText(), QStringLiteral("Draft"));
     QCOMPARE(Settings::instance()->angleUnit, previous.angle);
     QCOMPARE(Settings::instance()->resultRoundingMode, previous.round);
+}
+
+void TestSessionsUi::history_move_and_insert_use_the_values_at_that_position()
+{
+    Session session;
+    session.addVariable(Variable(QStringLiteral("externalvalue"), Quantity(3)));
+    const EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
+    const QStringList expressions{
+        QStringLiteral("? Initial comment"),
+        QStringLiteral("wert_a = 2"),
+        QStringLiteral("wert_b = externalvalue"),
+        QStringLiteral("berechnung = wert_a + wert_b"),
+        QStringLiteral("wert_a = 10")
+    };
+    for (const QString& expression : expressions) {
+        Evaluator* evaluator = session.evaluator();
+        evaluator->setExpression(expression);
+        const Quantity result = evaluator->evalUpdateAns();
+        QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
+        session.addHistoryEntry(HistoryEntry(expression, result, evaluator->interpretedExpression(), context));
+    }
+
+    auto replay = session.moveHistoryEntry(4, 3);
+    QVERIFY2(replay.success, qPrintable(replay.error));
+    QCOMPARE(session.historyEntryAt(4).result(), Quantity(13));
+    QCOMPARE(session.getVariable(QStringLiteral("ans")).value(), Quantity(13));
+
+    replay = session.insertHistoryExpression(4, HistoryEntry(QStringLiteral("wert_b = ans * 2"), context));
+    QVERIFY2(replay.success, qPrintable(replay.error));
+    QCOMPARE(session.historyEntryAt(4).result(), Quantity(20));
+    QCOMPARE(session.historyEntryAt(5).result(), Quantity(30));
+    QCOMPARE(session.getVariable(QStringLiteral("externalvalue")).value(), Quantity(3));
+
+    replay = session.insertHistoryExpression(5, HistoryEntry(QStringLiteral("? Explanation"), context));
+    QVERIFY2(replay.success, qPrintable(replay.error));
+    QVERIFY(session.historyEntryAt(5).result().isNan());
+    replay = session.moveHistoryEntry(5, 6);
+    QVERIFY2(replay.success, qPrintable(replay.error));
+    QCOMPARE(session.historyEntryAt(6).expr(), QStringLiteral("? Explanation"));
+    QCOMPARE(session.historyEntryAt(5).result(), Quantity(30));
+    QCOMPARE(session.getVariable(QStringLiteral("ans")).value(), Quantity(30));
+}
+
+void TestSessionsUi::history_rewrite_rejects_missing_dependencies_and_incompatible_units()
+{
+    Session session;
+    const EvaluationContext context = EvaluationContext::fromSettings(*Settings::instance());
+    for (const QString& expression : {
+             QStringLiteral("widthvalue = 2[metre]"),
+             QStringLiteral("widthvalue + 3[metre]"),
+             QStringLiteral("widthvalue = 10[second]")}) {
+        Evaluator* evaluator = session.evaluator();
+        evaluator->setExpression(expression);
+        const Quantity result = evaluator->evalUpdateAns();
+        QVERIFY2(evaluator->error().isEmpty(), qPrintable(evaluator->error()));
+        session.addHistoryEntry(HistoryEntry(expression, result, evaluator->interpretedExpression(), context));
+    }
+    QJsonObject before;
+    session.serialize(before);
+
+    const auto missing = session.moveHistoryEntry(1, 0);
+    QVERIFY(!missing.success);
+    QCOMPARE(missing.errorIndex, 0);
+    QVERIFY(!missing.error.isEmpty());
+    const auto incompatible = session.moveHistoryEntry(2, 1);
+    QVERIFY(!incompatible.success);
+    QCOMPARE(incompatible.errorIndex, 2);
+    QVERIFY(!incompatible.error.isEmpty());
+    const auto insertion = session.insertHistoryExpression(
+        1, HistoryEntry(QStringLiteral("widthvalue = 10[second]"), context));
+    QVERIFY(!insertion.success);
+    QCOMPARE(insertion.errorIndex, 2);
+
+    QJsonObject after;
+    session.serialize(after);
+    QCOMPARE(after, before);
 }
 
 void TestSessionsUi::recovered_answer_uses_saved_context()

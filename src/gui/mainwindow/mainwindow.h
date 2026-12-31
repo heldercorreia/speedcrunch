@@ -31,6 +31,7 @@ class ConstantsWidget;
 class Editor;
 class Evaluator;
 class HistoryEntry;
+struct HistoryReplayResult;
 class UserFunction;
 class FunctionRepo;
 class FunctionsWidget;
@@ -308,6 +309,8 @@ private slots:
     void openSessionsFolder();
     void wrapSelection();
     void startHistoryEntryEdit(int index);
+    void insertHistoryExpressionAbove(int index);
+    void moveHistoryEntry(int index, int direction);
     void editHistoryEntryContext(int index);
     void removeHistoryEntryAt(int index);
     void removeHistoryEntriesAbove(int index);
@@ -329,6 +332,7 @@ private:
     enum class DocumentExport { Html, MathMlPrint, MathMlTheme, Latex, Pdf };
     void exportDocument(const ResultDisplay* display, DocumentExport format);
     void exportMathMl(const ResultDisplay* display, bool useCurrentTheme);
+    void finishHistoryRewrite(const HistoryReplayResult& replay, int focusIndex);
 
     // Refreshes the live previews of every window after a display setting change.
     void refreshLivePreviewsInAllWindows();
