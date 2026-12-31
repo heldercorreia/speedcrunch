@@ -251,6 +251,11 @@ public:
     {
         return removeGlyphBadgeRectForHistoryIndex(historyIndex);
     }
+
+    QRect moveBadgeRect(int historyIndex, int direction) const
+    {
+        return moveGlyphBadgeRectForHistoryIndex(historyIndex, direction);
+    }
 };
 
 bool contextMenuContainsMainMenu(MenuTestResultDisplay* display);

@@ -581,6 +581,11 @@ void MainWindowWorkspace::configureEditorDisplayPane(ResultDisplay* display, Edi
         m_window.insertHistoryExpressionIntoEditor(text);
     });
     QObject::connect(display, &ResultDisplay::editHistoryEntryRequested, &m_window, &MainWindow::startHistoryEntryEdit);
+    QObject::connect(display, &ResultDisplay::insertHistoryExpressionRequested, &m_window, &MainWindow::insertHistoryExpressionAbove);
+    QObject::connect(display, &ResultDisplay::moveHistoryEntryRequested, &m_window, &MainWindow::moveHistoryEntry);
+    QObject::connect(display, &ResultDisplay::editorFocusRequested, editor, [editor]() {
+        editor->setFocus(Qt::ShortcutFocusReason);
+    });
     QObject::connect(display, &ResultDisplay::editHistoryEntryContextRequested, &m_window, &MainWindow::editHistoryEntryContext);
     QObject::connect(display, &ResultDisplay::cancelHistoryEditRequested, &m_window, &MainWindow::cancelHistoryEntryEdit);
     QObject::connect(display, &ResultDisplay::removeHistoryEntryRequested, &m_window, &MainWindow::removeHistoryEntryAt);
@@ -717,6 +722,7 @@ void MainWindowWorkspace::setActiveEditorDisplayPane(ResultDisplay* display, Edi
         QTimer::singleShot(0, &m_window, [this, editorGuard]() {
             if (editorGuard != nullptr
                 && activeEditor == editorGuard && !plotInput()
+                && (activeDisplay == nullptr || !activeDisplay->hasFocus())
                 && windowFocus().activeEditor == editorGuard
                 && windowFocus().pendingDockFocusTarget == nullptr
                 && windowFocus().pendingDockTextInputFocusTarget == nullptr

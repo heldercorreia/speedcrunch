@@ -8498,6 +8498,26 @@ Zeilennummern mit Fehlern: %4</translation>
         <translation>Ab Berechnung %1 konnte nicht neu berechnet werden: %2</translation>
     </message>
     <message>
+        <source>Insert Expression Above</source>
+        <translation>Ausdruck darüber einfügen</translation>
+    </message>
+    <message>
+        <source>Expression</source>
+        <translation>Ausdruck</translation>
+    </message>
+    <message>
+        <source>Invalid history position</source>
+        <translation>Ungültige Position im Verlauf</translation>
+    </message>
+    <message>
+        <source>Increase the history size limit to insert before the oldest entry.</source>
+        <translation>Erhöhen Sie die Begrenzung der Verlaufsgröße, um vor dem ältesten Eintrag einzufügen.</translation>
+    </message>
+    <message>
+        <source>This expression does not produce a history entry.</source>
+        <translation>Dieser Ausdruck erzeugt keinen Verlaufseintrag.</translation>
+    </message>
+    <message>
         <location filename="../../gui/mainwindow.cpp" line="16103"/>
         <source>History Size Limit Reached</source>
         <translation>Begrenzung der Verlaufsgröße erreicht</translation>
@@ -8735,6 +8755,18 @@ Verschieben Sie SpeedCrunch.app und einen eventuell vorhandenen Ordner SpeedCrun
         <location filename="../../gui/resultdisplay.cpp" line="1462"/>
         <source>Edit Expression</source>
         <translation>Ausdruck bearbeiten</translation>
+    </message>
+    <message>
+        <source>Insert Expression Above</source>
+        <translation>Ausdruck darüber einfügen</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Nach oben verschieben</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Nach unten verschieben</translation>
     </message>
     <message>
         <location filename="../../gui/resultdisplay.cpp" line="1466"/>

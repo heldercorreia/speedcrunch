@@ -212,6 +212,13 @@ public:
     bool isUserFunctionAssign() const;
     bool isUserUnitAssign() const;
     bool isUserVariableAssign() const;
+    enum class HistoryDefinitionKind { None, Variable, Function, Unit };
+    struct HistoryDefinition {
+        HistoryDefinitionKind kind = HistoryDefinitionKind::None;
+        QString name;
+        QString description;
+    };
+    HistoryDefinition historyDefinition(const QString& expression);
     // True for a del(...) statement, which deletes user definitions.
     bool isUserDefinitionDelete() const;
 
