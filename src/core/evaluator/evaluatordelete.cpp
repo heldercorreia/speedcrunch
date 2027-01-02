@@ -77,7 +77,8 @@ void Evaluator::compileDeleteStatement(const Tokens& tokens, const QString& trai
     m_dirty = true;
 
     if (!m_allowedFunctions.isEmpty() && !m_allowedFunctions.contains(MathDsl::DeleteStatement)) {
-        m_error = tr("Function %1 is unavailable in this expression.").arg(MathDsl::DeleteStatement);
+        m_error = {EvaluationError::Kind::UnavailableFunction,
+                   tr("Function %1 is unavailable in this expression.").arg(MathDsl::DeleteStatement)};
         return;
     }
 

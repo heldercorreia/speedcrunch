@@ -119,6 +119,25 @@ static void checkAutoFix(const char* file, int line, const char* msg, const char
     DisplayErrorOnMismatch(file, line, msg, r, fixed, eval_failed_tests, eval_new_failed_tests);
 }
 
+static void checkErrorKind(const char* file, int line, const QString& expr, EvaluationError::Kind expected,
+                           Evaluator& evaluator = *eval)
+{
+    ++eval_total_tests;
+
+    evaluator.setExpression(expr);
+    evaluator.evalNoAssign();
+    const EvaluationError& error = evaluator.evaluationError();
+    if (error.kind() != expected || error.message() != evaluator.error()
+        || error.message().isEmpty() != (expected == EvaluationError::Kind::None)) {
+        ++eval_failed_tests;
+        ++eval_new_failed_tests;
+        cerr << file << "[" << line << "]\t" << expr.toUtf8().constData() << "\t[NEW]" << endl
+             << "\tError kind: " << int(error.kind()) << " (" << error.message().toUtf8().constData()
+             << "), expected " << int(expected) << endl;
+    }
+}
+#define CHECK_ERROR_KIND(x, ...) checkErrorKind(__FILE__, __LINE__, QStringLiteral(x), EvaluationError::Kind::__VA_ARGS__)
+
 static void checkDivisionByZero(const char* file, int line, const char* msg, const QString& expr)
 {
     ++eval_total_tests;
@@ -669,6 +688,27 @@ static void checkUserUnitDescription(const char* file, int line, const char* msg
         cerr << "\tDescription: " << unit->description().toLatin1().constData() << endl
              << "\tExpected   : " << expectedDescription.toLatin1().constData() << endl;
     }
+}
+
+static void test_error_kinds()
+{
+    CHECK_ERROR_KIND("1+2", None);
+    CHECK_ERROR_KIND("1+", Other);
+    CHECK_ERROR_KIND("1/0", Other);
+    CHECK_ERROR_KIND("missingname+1", UnknownName);
+    CHECK_ERROR_KIND("missingname(1)", UnknownName);
+    CHECK_ERROR_KIND("@missingname", UnknownName);
+    CHECK_ERROR_KIND("1[missingname]", UnknownName);
+    CHECK_ERROR_KIND("sin(1;2)", WrongArgumentCount);
+    CHECK_ERROR_KIND("mass(1)", WrongArgumentCount);
+    // An error inside a function keeps its kind.
+    CHECK_ERROR_KIND("sum(1;3;n+missingname)", UnknownName);
+    CHECK_ERROR_KIND("sum(1;3;sin(n;2))", WrongArgumentCount);
+
+    Evaluator limited({QStringLiteral("sin")});
+    CHECK_ERROR_KIND("sin(1)", None, limited);
+    CHECK_ERROR_KIND("cos(1)", UnavailableFunction, limited);
+    CHECK_ERROR_KIND("del(x)", UnavailableFunction, limited);
 }
 
 void test_constants()
@@ -19280,6 +19320,7 @@ int main(int argc, char* argv[])
 
     test_on_demand_unit_lookup_matches_complete_tables();
 
+    test_error_kinds();
     test_constants();
     test_symbolic_differentiation();
     test_calculus_integration();

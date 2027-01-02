@@ -943,10 +943,10 @@ const Quantity& Evaluator::checkOperatorResult(const Quantity& n)
     return n;
 }
 
-QString Evaluator::stringFromFunctionError(Function* function)
+EvaluationError Evaluator::errorFromFunction(Function* function)
 {
     if (!function->error())
-        return QString();
+        return {};
 
     QString result = QString::fromLatin1("<b>%1</b>: ");
 
@@ -1020,7 +1020,9 @@ QString Evaluator::stringFromFunctionError(Function* function)
         break;
     };
 
-    return result.arg(function->identifier());
+    const auto kind = function->error() == InvalidParamCount ? EvaluationError::Kind::WrongArgumentCount
+                                                             : EvaluationError::Kind::Other;
+    return {kind, result.arg(function->identifier())};
 }
 
 class TokenStack : public QVector<Token> {
@@ -1033,8 +1035,8 @@ public:
     const Token& top();
     const Token& top(unsigned index);
     bool hasError() const { return !m_error.isEmpty(); }
-    QString error() const { return m_error; }
-    void setError(const QString& error) { m_error = error; }
+    const EvaluationError& error() const { return m_error; }
+    void setError(const EvaluationError& error) { m_error = error; }
     void reduce(int count, int minPrecedence = INVALID_PRECEDENCE);
     void reduce(int count, Token&& top, int minPrecedence = INVALID_PRECEDENCE);
     void reduce(QList<Token> tokens, Token&& top,
@@ -1042,7 +1044,7 @@ public:
 private:
     void ensureSpace();
     int topIndex;
-    QString m_error;
+    EvaluationError m_error;
 };
 
 const Token Token::null;
@@ -5442,24 +5444,6 @@ bool Evaluator::isIdentifierContinueChar(const QChar& ch)
     return isIdentifierContinue(ch);
 }
 
-bool Evaluator::isNameError(const QString& error)
-{
-    return error.endsWith(tr("unknown function or variable")) || error.endsWith(tr("unknown variable"))
-        || error.endsWith(tr("unknown unit"));
-}
-
-bool Evaluator::isUnavailableFunctionError(const QString& error)
-{
-    if (error.isEmpty())
-        return false;
-    const QString message = tr("Function %1 is unavailable in this expression.");
-    const qsizetype parameter = message.indexOf(QStringLiteral("%1"));
-    if (parameter < 0)
-        return error.endsWith(message);
-    return error.contains(QStringView(message).first(parameter))
-        && error.endsWith(QStringView(message).sliced(parameter + 2));
-}
-
 // Helper function: return true for valid radix characters.
 bool Evaluator::isRadixChar(const QChar& ch)
 {
@@ -5859,7 +5843,7 @@ void Evaluator::reset()
 
 QString Evaluator::error() const
 {
-    return m_error;
+    return m_error.message();
 }
 
 QString Evaluator::interpretedExpression() const
@@ -6540,8 +6524,9 @@ void Evaluator::compileUnitSyntax(const Tokens& tokens, const QString& source, b
                 : m_userCalls == UserCalls::CheckBody && hasUserFunction(id.text());
             if (!allowed) {
                 const QString name = function ? function->identifier() : id.text();
-                syntaxStack.setError(tr("Function %1 is unavailable in this expression.")
-                                         .arg(name.toHtmlEscaped()));
+                syntaxStack.setError({EvaluationError::Kind::UnavailableFunction,
+                                      tr("Function %1 is unavailable in this expression.")
+                                          .arg(name.toHtmlEscaped())});
                 return;
             }
         }
@@ -8294,14 +8279,14 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     return CMath::nan();
                 }
 
-                QString indexedError;
+                EvaluationError indexedError;
                 const std::optional<Quantity> result = product
                     ? SymbolicCalculus::product(*this, opcodes, pc + 1, index, constants, identifiers,
                                                 lower, upper, lookupUnit, lookupVariable, &indexedError)
                     : SymbolicCalculus::sumInfinite(*this, opcodes, pc + 1, index, constants, identifiers,
                                                     lower, upper, lookupUnit, lookupVariable, &indexedError);
                 if (!indexedError.isEmpty()) {
-                    m_error = QStringLiteral("<b>%1</b>: ").arg(name) + indexedError;
+                    m_error = indexedError.inFunction(name);
                     return CMath::nan();
                 }
                 if (!result)
@@ -8327,7 +8312,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 } else {
                     const auto evaluateSpan = [&](int first, int count, const QString& variable,
                                                   const Quantity& sample) {
-                        const QString previousError = m_error;
+                        const EvaluationError previousError = m_error;
                         m_error.clear();
                         QHash<QString, Quantity> bindings;
                         if (!variable.isEmpty()) {
@@ -8343,12 +8328,12 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         m_error = previousError;
                         return checked;
                     };
-                    QString calculusError;
+                    EvaluationError calculusError;
                     const Quantity result = SymbolicCalculus::evaluate(
                         *this, opcodes, pc, constants, identifiers, evaluateSpan,
                         lookupUnit, lookupVariable, &calculusError);
                     if (!calculusError.isEmpty()) {
-                        m_error = QStringLiteral("<b>%1</b>: ").arg(calculusName(opcode.type)) + calculusError;
+                        m_error = calculusError.inFunction(calculusName(opcode.type));
                         return CMath::nan();
                     }
                     pushStackValue(result);
@@ -8369,7 +8354,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 } else {
                     // Evaluates a part of an argument that has no symbols.
                     const auto evaluateSpan = [&](int first, int count) {
-                        const QString previousError = m_error;
+                        const EvaluationError previousError = m_error;
                         m_error.clear();
                         // Nested calls point to their closing opcode by position.
                         QVector<Opcode> span = opcodes.sliced(first, count);
@@ -8382,7 +8367,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         m_error = previousError;
                         return checked;
                     };
-                    QString factorError;
+                    EvaluationError factorError;
                     const Quantity result = opcode.type == Opcode::RootOf
                         ? Factorize::evaluateRootOf(*this, opcodes, pc, constants, identifiers, parameters,
                                                     evaluateSpan, &factorError)
@@ -8390,7 +8375,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                                               evaluateSpan, &factorError);
                     if (!factorError.isEmpty()) {
                         const QString name = opcode.text.isEmpty() ? calculusName(opcode.type) : opcode.text;
-                        m_error = QStringLiteral("<b>%1</b>: ").arg(name.toHtmlEscaped()) + factorError;
+                        m_error = factorError.inFunction(name.toHtmlEscaped());
                         return CMath::nan();
                     }
                     pushStackValue(result);
@@ -8789,7 +8774,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                                : m_symbols.variables().find(fname)) {
                     pushStackValue(variable->value());
                 } else if (opcode.text == QString(MathDsl::VariablePrefix)) {
-                    m_error = "<b>" + fname + "</b>: " + tr("unknown variable");
+                    m_error = EvaluationError(EvaluationError::Kind::UnknownName, tr("unknown variable")).inFunction(fname);
                     return CMath::nan();
                 } else {
                     // Function.
@@ -8797,8 +8782,9 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     if (function) {
                         if (m_userCalls == UserCalls::CheckBody && !m_allowedFunctions.isEmpty()
                             && !m_allowedFunctions.contains(function->identifier())) {
-                            m_error = tr("Function %1 is unavailable in this expression.")
-                                          .arg(function->identifier().toHtmlEscaped());
+                            m_error = {EvaluationError::Kind::UnavailableFunction,
+                                       tr("Function %1 is unavailable in this expression.")
+                                           .arg(function->identifier().toHtmlEscaped())};
                             return CMath::nan();
                         }
                         pushStackValue(CMath::nan());
@@ -8826,8 +8812,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                                || hasPendingDeferredMassContext(stack.count())) {
                         pushStackValue(CMath::nan());
                     } else {
-                        m_error = "<b>" + fname + "</b>: "
-                                  + tr("unknown function or variable");
+                        m_error = EvaluationError(EvaluationError::Kind::UnknownName,
+                                                tr("unknown function or variable")).inFunction(fname);
                         return CMath::nan();
                     }
                 }
@@ -8846,7 +8832,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     pushStackValue(val1);
                     break;
                 }
-                m_error = "<b>" + fname + "</b>: " + tr("unknown unit");
+                m_error = EvaluationError(EvaluationError::Kind::UnknownName, tr("unknown unit")).inFunction(fname);
                 return CMath::nan();
 
             // Calling function.
@@ -8868,8 +8854,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                 }
 
                 if (!function && !userFunction && !m_assignFunc) {
-                    m_error = "<b>" + fname + "</b>: "
-                              + tr("unknown function or variable");
+                    m_error = EvaluationError(EvaluationError::Kind::UnknownName,
+                                            tr("unknown function or variable")).inFunction(fname);
                     return CMath::nan();
                 }
 
@@ -8910,8 +8896,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         return CMath::nan();
                 } else if (s_isMolmassFunctionIdentifier(fname)) {
                     if (args.count() != 1) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("wrong number of arguments");
+                        m_error = EvaluationError(EvaluationError::Kind::WrongArgumentCount,
+                                                  tr("wrong number of arguments")).inFunction(fname);
                         return CMath::nan();
                     }
                     Quantity molarMass;
@@ -8923,8 +8909,8 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     pushStackValue(molarMass);
                 } else if (s_isMassFunctionIdentifier(fname)) {
                     if (args.count() != 2) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("wrong number of arguments");
+                        m_error = EvaluationError(EvaluationError::Kind::WrongArgumentCount,
+                                                  tr("wrong number of arguments")).inFunction(fname);
                         return CMath::nan();
                     }
                     Quantity molarMass;
@@ -8998,7 +8984,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     const QVector<Opcode> savedCodes = m_codes;
                     const QVector<Quantity> savedConstants = m_constants;
                     const QStringList savedIdentifiers = m_identifiers;
-                    const QString savedError = m_error;
+                    const EvaluationError savedError = m_error;
                     const auto restoreExpression = [&]() {
                         m_dirty = savedDirty;
                         m_expression = savedExpression;
@@ -9030,12 +9016,11 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                         Quantity term = args.at(2);
                         if (hasExpression) {
                             term = evalNoAssign();
-                            const QString termError = m_error;
+                            const EvaluationError termError = m_error;
                             if (!termError.isEmpty()) {
                                 restoreExpression();
                                 restoreN();
-                                m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                        + termError;
+                                m_error = termError.inFunction(fname);
                                 return CMath::nan();
                             }
                         }
@@ -9063,7 +9048,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                             restoreN();
                             checkOperatorResult(indexedResult);
                             if (!m_error.isEmpty())
-                                m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname) + m_error;
+                                m_error = m_error.inFunction(fname);
                             return CMath::nan();
                         }
                         if (n == end)
@@ -9092,7 +9077,7 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                                 function->usage()
                             );
                         } else {
-                            m_error = stringFromFunctionError(function);
+                            m_error = errorFromFunction(function);
                         }
                         return CMath::nan();
                     }
@@ -9124,8 +9109,8 @@ Quantity Evaluator::execUserFunction(const UserFunction* function,
 {
     // TODO: Replace user variables by user functions (with no argument)?
     if (arguments.count() != function->arguments().count()) {
-        m_error = "<b>" + function->name() + "</b>: "
-                  + tr("wrong number of arguments");
+        m_error = EvaluationError(EvaluationError::Kind::WrongArgumentCount,
+                                  tr("wrong number of arguments")).inFunction(function->name());
         return CMath::nan();
     }
 
@@ -9148,7 +9133,7 @@ Quantity Evaluator::execUserFunction(const UserFunction* function,
             body.setVariable(names.at(i), arguments.at(i), Variable::BuiltIn);
         body.setExpression(function->expression());
         result = body.evalNoAssign();
-        m_error = body.error();
+        m_error = body.evaluationError();
         m_stoppedForTimeLimit = body.stoppedForTimeLimit();
     } else {
         QHash<QString, Quantity> parameters;
@@ -9158,7 +9143,7 @@ Quantity Evaluator::execUserFunction(const UserFunction* function,
     }
     if (!m_error.isEmpty()) {
         // Tell the user where the error happened.
-        m_error = "<b>" + function->name() + "</b>: " + m_error;
+        m_error = m_error.inFunction(function->name());
     }
 
     m_functionsInUse.remove(function->name());

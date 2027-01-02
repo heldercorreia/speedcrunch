@@ -640,7 +640,7 @@ std::optional<double> PlotFit::State::functionAt(double u, const Cache& cache)
     if (evaluator.stoppedForTimeLimit())
         return std::nullopt;
     const QString error = evaluator.error();
-    if (PlotEquation::invalidEvaluation(evaluator, error) || result.isCollection()
+    if (PlotEquation::invalidEvaluation(evaluator) || result.isCollection()
         || (!result.isNan() && !result.isDimensionless())) {
         invalid = true;
         return std::nullopt;

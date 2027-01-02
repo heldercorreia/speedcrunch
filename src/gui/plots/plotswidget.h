@@ -83,7 +83,7 @@ private:
         // mantissa of the value, which is y * 10^exponent.
         double y;
         // The evaluator error for a value that cannot be plotted.
-        QString error;
+        EvaluationError error;
         quint32 pass;
         int exponent = 0;
         // For an inequality chain, the value of each comparison.

@@ -242,7 +242,7 @@ public:
                 const int close = FactorizeReader::callEnd(m_context, pc);
                 const QVector<Span> inner = FactorizeReader::arguments(m_context, pc + 1, close);
                 if (inner.size() != 2)
-                    throw Failure{Text::tr("wrong number of arguments")};
+                    throw Failure{{EvaluationError::Kind::WrongArgumentCount, Text::tr("wrong number of arguments")}};
                 FactorizeReader::Context context = m_context;
                 context.namesAreSymbols = true;
                 context.variable.clear();
@@ -662,7 +662,7 @@ private:
     {
         const int expected = function == QLatin1String("root") ? 2 : 1;
         if (arguments.size() != expected)
-            throw Failure{Text::tr("wrong number of arguments")};
+            throw Failure{{EvaluationError::Kind::WrongArgumentCount, Text::tr("wrong number of arguments")}};
         const MPoly& x = arguments.last();
         const std::complex<long double> value = numericValue(x, m_variables);
         const auto exact = rationalValue(x);

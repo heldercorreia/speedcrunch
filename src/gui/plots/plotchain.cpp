@@ -228,7 +228,7 @@ std::optional<PlotChain::Sample> PlotChain::evaluate(const HNumber& x, const HNu
     const Quantity yValue(y);
     QVector<Quantity> values;
     values.reserve(m_operands.size());
-    QString error;
+    EvaluationError error;
     bool invalidExpression = false;
     for (qsizetype k = 0; k < m_operands.size(); ++k) {
         Evaluator& evaluator = *m_evaluators[size_t(k)];
@@ -242,8 +242,8 @@ std::optional<PlotChain::Sample> PlotChain::evaluate(const HNumber& x, const HNu
         // value. The others can still decide the expression.
         if (!evaluator.error().isEmpty()) {
             if (error.isEmpty())
-                error = evaluator.error();
-            invalidExpression = invalidExpression || PlotEquation::invalidEvaluation(evaluator, evaluator.error());
+                error = evaluator.evaluationError();
+            invalidExpression = invalidExpression || PlotEquation::invalidEvaluation(evaluator);
             values.append(DMath::nan());
         } else {
             values.append(value);
@@ -327,7 +327,7 @@ std::optional<double> PlotChain::radialBoundAt(double turn, QDeadlineTimer deadl
 }
 
 std::optional<QVector<Quantity>> PlotChain::polarOperands(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
-                                                          QString& error, bool& invalid)
+                                                          EvaluationError& error, bool& invalid)
 {
     const Quantity radius(point.radius);
     const Quantity angle(point.angle);
@@ -361,8 +361,8 @@ std::optional<QVector<Quantity>> PlotChain::polarOperands(const PlotPolar::Coord
                 operands.append(std::move(value));
             } else {
                 if (error.isEmpty())
-                    error = evaluator.error();
-                invalid |= PlotEquation::invalidEvaluation(evaluator, evaluator.error());
+                    error = evaluator.evaluationError();
+                invalid |= PlotEquation::invalidEvaluation(evaluator);
                 operands.append(DMath::nan());
             }
         }
@@ -373,7 +373,7 @@ std::optional<QVector<Quantity>> PlotChain::polarOperands(const PlotPolar::Coord
 std::optional<PlotChain::Sample> PlotChain::evaluatePolar(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
                                                           bool withSizes)
 {
-    QString error;
+    EvaluationError error;
     bool invalid = false;
     const auto operands = polarOperands(point, deadline, error, invalid);
     if (!operands)
@@ -398,7 +398,7 @@ std::optional<PlotChain::Reach> PlotChain::reachAt(double turn, const PlotLogic&
 {
     using State = PlotLogic::State;
     updateContext();
-    QString error;
+    EvaluationError error;
     Reach reach;
     // Any radius does, since nothing else uses it.
     const auto operands = polarOperands({HNumber(1), angleAt(turn)}, deadline, error, reach.invalidExpression);

@@ -4,6 +4,7 @@
 #ifndef CORE_SYMBOLICCALCULUS_H
 #define CORE_SYMBOLICCALCULUS_H
 
+#include "core/evaluator/evaluationerror.h"
 #include "core/evaluator/opcode.h"
 #include "math/quantity.h"
 
@@ -25,17 +26,17 @@ bool isNamedInfinity(const QString& name);
 
 Quantity evaluate(const Evaluator&, const QVector<Opcode>&, int first,
                   const QVector<Quantity>&, const QStringList& identifiers,
-                  const EvaluateSpan&, const UnitLookup&, const VariableLookup&, QString* error);
+                  const EvaluateSpan&, const UnitLookup&, const VariableLookup&, EvaluationError* error);
 
 Quantity sumInfinite(const Evaluator&, const QVector<Opcode>&, int first, int end,
                      const QVector<Quantity>&, const QStringList& identifiers,
                      const Quantity& lower, const Quantity& upper, const UnitLookup&,
-                     const VariableLookup&, QString* error);
+                     const VariableLookup&, EvaluationError* error);
 
 std::optional<Quantity> product(const Evaluator&, const QVector<Opcode>&, int first, int end,
                                 const QVector<Quantity>&, const QStringList& identifiers,
                                 const Quantity& lower, const Quantity& upper, const UnitLookup&,
-                                const VariableLookup&, QString* error);
+                                const VariableLookup&, EvaluationError* error);
 
 void refineExactPower(const Evaluator&, const QVector<Opcode>&, const QVector<Quantity>&,
                       const QStringList& identifiers, const UnitLookup&, const Quantity& exponent,

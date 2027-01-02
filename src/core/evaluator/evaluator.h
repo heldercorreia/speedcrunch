@@ -8,6 +8,7 @@
 // Uncomment to trace scanning and parsing to the terminal and eval.log.
 // #define EVALUATOR_DEBUG
 
+#include "core/evaluator/evaluationerror.h"
 #include "core/evaluator/functions.h"
 #include "core/evaluator/opcode.h"
 #include "core/evaluator/symbolcontext.h"
@@ -151,10 +152,6 @@ public:
     // reads names.
     static bool isIdentifierStartChar(const QChar&);
     static bool isIdentifierContinueChar(const QChar&);
-    // Whether an error names a function, variable or unit that does not
-    // exist, which no value of the variables can fix.
-    static bool isNameError(const QString& error);
-    static bool isUnavailableFunctionError(const QString& error);
     static bool isCommentOnlyExpression(const QString&);
     static QString simplifyInterpretedExpression(const QString&);
     static QString formatInterpretedExpressionForDisplay(const QString&);
@@ -180,6 +177,7 @@ public:
     QString autoFix(const QString&, ImplicitFunctionArgument = ImplicitFunctionArgument::UseAns);
     QString dump();
     QString error() const;
+    const EvaluationError& evaluationError() const { return m_error; }
     QString interpretedExpression() const;
     QString interpretedExpressionWithInfinityBounds() const;
     Quantity eval();
@@ -286,7 +284,7 @@ private:
     Q_DISABLE_COPY(Evaluator)
 
     bool m_dirty;
-    QString m_error;
+    EvaluationError m_error;
     QString m_expression;
     QChar m_requiredDecimalSeparator;
     QString m_interpretedExpression;
@@ -331,7 +329,7 @@ private:
     mutable bool m_runningLongTask = false;
     mutable bool m_stoppedForTimeLimit = false;
     const Quantity& checkOperatorResult(const Quantity&);
-    static QString stringFromFunctionError(Function*);
+    static EvaluationError errorFromFunction(Function*);
     Quantity exec(const QVector<Opcode>& opcodes,
                   const QVector<Quantity>& constants,
                   const QStringList& identifiers,

@@ -136,7 +136,7 @@ struct PlotEquation {
     // bindings. It also accepts != and chains that include equality.
     static PlotEquation parameterCondition(const QString& text);
     // Whether evaluation failed for a reason independent of x and y.
-    static bool invalidEvaluation(const Evaluator& evaluator, const QString& error);
+    static bool invalidEvaluation(const Evaluator& evaluator);
     // The expression that gives F from the two sides, each one already in
     // the form the evaluator takes.
     static QString difference(const QString& left, const QString& right);

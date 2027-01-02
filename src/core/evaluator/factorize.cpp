@@ -473,7 +473,7 @@ Quantity factorize(const FactorizeReader::Context& context, const QVector<Span>&
 Quantity Factorize::evaluate(const Evaluator& evaluator, const QVector<Opcode>& opcodes, int first,
                              const QVector<Quantity>& constants, const QStringList& identifiers,
                              const QHash<QString, Quantity>* parameters, const EvaluateSpan& evaluateSpan,
-                             QString* error)
+                             EvaluationError* error)
 {
     error->clear();
     try {
@@ -481,7 +481,7 @@ Quantity Factorize::evaluate(const Evaluator& evaluator, const QVector<Opcode>& 
         const int end = FactorizeReader::callEnd(context, first);
         const QVector<Span> arguments = FactorizeReader::arguments(context, first + 1, end);
         if (arguments.size() != int(opcodes.at(end).index) || arguments.isEmpty() || arguments.size() > 3)
-            throw Failure{Text::tr("wrong number of arguments")};
+            throw Failure{{EvaluationError::Kind::WrongArgumentCount, Text::tr("wrong number of arguments")}};
         if (arguments.size() >= 2) {
             // The named variable stays a variable even when it has a value.
             const QString name = FactorizeReader::nameArgument(context, arguments.at(1));

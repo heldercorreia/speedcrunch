@@ -117,7 +117,7 @@ QString RootOf::text(const IntPoly& f, const QString& variable, int index)
 Quantity Factorize::evaluateRootOf(const Evaluator& evaluator, const QVector<Opcode>& opcodes, int first,
                                    const QVector<Quantity>& constants, const QStringList& identifiers,
                                    const QHash<QString, Quantity>* parameters, const EvaluateSpan& evaluateSpan,
-                                   QString* error)
+                                   EvaluationError* error)
 {
     error->clear();
     try {
@@ -125,7 +125,8 @@ Quantity Factorize::evaluateRootOf(const Evaluator& evaluator, const QVector<Opc
         const int end = FactorizeReader::callEnd(context, first);
         const QVector<FactorizeReader::Span> arguments = FactorizeReader::arguments(context, first + 1, end);
         if (arguments.size() != 2 || int(opcodes.at(end).index) != 2)
-            throw FactorizeReader::Failure{Text::tr("wrong number of arguments")};
+            throw FactorizeReader::Failure{{EvaluationError::Kind::WrongArgumentCount,
+                                            Text::tr("wrong number of arguments")}};
 
         // Names in the polynomial are variables, even when they have values.
         FactorizeReader::Context polynomialContext = context;

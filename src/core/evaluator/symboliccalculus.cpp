@@ -48,7 +48,7 @@ bool isNegativeInfinity(const Quantity& value)
 }
 
 struct Failure {
-    QString message;
+    EvaluationError message;
     bool definitiveProduct = false;
 };
 
@@ -768,7 +768,7 @@ private:
         const unsigned count = m_opcodes.at(end).index;
         const auto type = m_opcodes.at(first).type;
         if (count < (type == Opcode::Limit ? 2u : 1u) || count > (type == Opcode::Diff ? 3u : 4u))
-            throw Failure{tr("wrong number of arguments")};
+            throw Failure{{EvaluationError::Kind::WrongArgumentCount, tr("wrong number of arguments")}};
         const QVector<Span> arguments = readArguments(first + 1, end);
         if (arguments.size() != count)
             throw Failure{tr("invalid expression")};
@@ -7763,7 +7763,7 @@ Quantity SymbolicCalculus::evaluate(const Evaluator& evaluator, const QVector<Op
                                       int first, const QVector<Quantity>& constants,
                                       const QStringList& identifiers, const EvaluateSpan& evalSpan,
                                       const UnitLookup& lookupUnit, const VariableLookup& lookupVariable,
-                                      QString* error)
+                                      EvaluationError* error)
 {
     try {
         return Calculus(evaluator, opcodes, constants, identifiers, evalSpan,
@@ -7778,7 +7778,7 @@ Quantity SymbolicCalculus::sumInfinite(const Evaluator& evaluator, const QVector
                                      int first, int end, const QVector<Quantity>& constants,
                                      const QStringList& identifiers, const Quantity& lower,
                                      const Quantity& upper, const UnitLookup& lookupUnit,
-                                     const VariableLookup& lookupVariable, QString* error)
+                                     const VariableLookup& lookupVariable, EvaluationError* error)
 {
     try {
         const EvaluateSpan evalSpan;
@@ -7794,7 +7794,7 @@ std::optional<Quantity> SymbolicCalculus::product(const Evaluator& evaluator, co
                                                  int first, int end, const QVector<Quantity>& constants,
                                                  const QStringList& identifiers, const Quantity& lower,
                                                  const Quantity& upper, const UnitLookup& lookupUnit,
-                                                 const VariableLookup& lookupVariable, QString* error)
+                                                 const VariableLookup& lookupVariable, EvaluationError* error)
 {
     const EvaluateSpan evalSpan;
     try {

@@ -436,7 +436,7 @@ bool belowDoubleRange(const Quantity& value, double number)
 
 bool invalidValue(const Evaluator& evaluator, const QString& error, const Quantity& value)
 {
-    return PlotEquation::invalidEvaluation(evaluator, error) || value.isCollection()
+    return PlotEquation::invalidEvaluation(evaluator) || value.isCollection()
         || (error.isEmpty() && !value.isNan() && !value.isDimensionless());
 }
 
