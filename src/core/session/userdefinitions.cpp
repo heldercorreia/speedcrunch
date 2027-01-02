@@ -17,17 +17,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QScopeGuard>
 #include <QTextStream>
 
 #include <utility>
 
 namespace {
-
-QString startupDefinitionsPath()
-{
-    return Settings::getDataPath() + QStringLiteral("/definitions.json");
-}
 
 struct AssignmentTarget {
     QString identifier;
@@ -348,6 +344,11 @@ UserDefinitions::ImportResult UserDefinitions::importInto(Session& session, cons
 }
 
 
+QString UserDefinitions::filePath()
+{
+    return Settings::getDataPath() + QStringLiteral("/definitions.json");
+}
+
 void UserDefinitions::loadInto(Settings* settings)
 {
     StartupDiagnostics::Scope timing("Load global definitions");
@@ -356,7 +357,7 @@ void UserDefinitions::loadInto(Settings* settings)
 
     settings->startupUserDefinitions.clear();
 
-    QFile file(startupDefinitionsPath());
+    QFile file(filePath());
     if (!file.exists() || !file.open(QIODevice::ReadOnly))
         return;
 
@@ -382,17 +383,17 @@ void UserDefinitions::loadInto(Settings* settings)
     settings->startupUserDefinitions = definitionLines.join(QLatin1Char('\n'));
 }
 
-void UserDefinitions::saveFrom(const Settings* settings)
+bool UserDefinitions::saveFrom(const Settings* settings)
 {
     if (!settings)
-        return;
+        return false;
 
-    const QString path = startupDefinitionsPath();
+    const QString path = filePath();
     QDir().mkpath(QFileInfo(path).absolutePath());
 
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        return;
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
 
     QJsonObject json;
     QJsonArray definitionsArray;
@@ -402,5 +403,6 @@ void UserDefinitions::saveFrom(const Settings* settings)
             definitionsArray.append(line);
     }
     json[QLatin1String(UserDefinitions::kStartupDefinitionsJsonKey)] = definitionsArray;
-    file.write(QJsonDocument(json).toJson(QJsonDocument::Indented));
+    const QByteArray data = QJsonDocument(json).toJson(QJsonDocument::Indented);
+    return file.write(data) == data.size() && file.commit();
 }

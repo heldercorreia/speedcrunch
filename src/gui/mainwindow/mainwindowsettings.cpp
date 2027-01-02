@@ -540,8 +540,10 @@ void MainWindow::setSettingsDialogContents(SettingsDialog& dialog)
             [this](const QString& text) {
                 m_settings->startupUserDefinitions = text;
                 applyUserDefinitions();
-                UserDefinitions::saveFrom(m_settings);
-                showStateLabel(tr("User definitions saved."));
+                if (UserDefinitions::saveFrom(m_settings))
+                    showStateLabel(tr("User definitions saved."));
+                else
+                    showStateLabel(tr("Can't write to file %1").arg(QDir::toNativeSeparators(UserDefinitions::filePath())));
             });
     };
 

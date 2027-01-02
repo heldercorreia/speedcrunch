@@ -6,6 +6,7 @@
 #include "base/mathdsl.h"
 #include "base/multiplicationsign.h"
 #include "core/format/numberformatter.h"
+#include "core/session/userdefinitions.h"
 #include "gui/display/displayformatutils.h"
 #include "gui/settings/keybindingspage.h"
 #include "gui/settings/notationandprecisiondialog.h"
@@ -18,6 +19,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDockWidget>
 #include <QFocusFrame>
 #include <QFontMetricsF>
@@ -248,6 +250,7 @@ private slots:
     void notation_and_precision_is_on_the_format_tab();
     void keep_large_results_in_fixed_point_applies_and_persists();
     void user_definitions_have_a_section_of_their_own();
+    void user_definitions_report_a_failed_save();
     void user_definitions_line_numbers_match_the_docks();
     void theme_page_waits_for_apply_and_previews_the_font();
     void font_shows_a_readable_name_in_itself();
@@ -1597,6 +1600,46 @@ void TestSettingsDialogUi::user_definitions_have_a_section_of_their_own()
     QVERIFY(dialog->hasPendingChanges());
     // The text cursor is on the first line with an error.
     QCOMPARE(editor->textCursor().blockNumber(), 1);
+}
+
+void TestSettingsDialogUi::user_definitions_report_a_failed_save()
+{
+    MainWindowStateGuard guard;
+    Settings* settings = Settings::instance();
+    const QString path = UserDefinitions::filePath();
+    // A folder in place of the file makes saving fail for every user.
+    const QString backup = path + QStringLiteral(".test-backup");
+    const bool hadFile = QFile::exists(path);
+    if (hadFile)
+        QVERIFY(QFile::rename(path, backup));
+    const auto restoreFile = qScopeGuard([&]() {
+        QDir().rmdir(path);
+        QFile::remove(path);
+        if (hadFile)
+            QFile::rename(backup, path);
+    });
+    settings->startupUserDefinitions = QStringLiteral("savedvalue=1");
+    QVERIFY(UserDefinitions::saveFrom(settings));
+    settings->startupUserDefinitions.clear();
+    UserDefinitions::loadInto(settings);
+    QCOMPARE(settings->startupUserDefinitions, QStringLiteral("savedvalue=1"));
+    QVERIFY(QFile::remove(path));
+    QVERIFY(QDir().mkpath(path));
+    QVERIFY(!UserDefinitions::saveFrom(settings));
+
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    actionWithId(window, QStringLiteral("sessionImportUserDefinitions"))->trigger();
+    SettingsDialog* dialog = visibleSettingsDialog();
+    QVERIFY(dialog);
+    const auto close = qScopeGuard([dialog]() { dialog->reject(); });
+    auto* editor = dialog->findChild<QPlainTextEdit*>(QStringLiteral("UserDefinitionsEditor"));
+    QVERIFY(editor);
+    editor->setPlainText(QStringLiteral("savedvalue=2"));
+    dialogButton(dialog, QDialogButtonBox::Apply)->click();
+    QTRY_VERIFY2(visibleResultPreviewText(window).contains(QStringLiteral("definitions.json")),
+                 qPrintable(visibleResultPreviewText(window)));
 }
 
 void TestSettingsDialogUi::user_definitions_line_numbers_match_the_docks()

@@ -43,7 +43,10 @@ struct ImportResult {
 ImportResult importInto(Session& session, const QString& text, bool overwriteExisting,
                         ImportMode mode = ImportMode::Apply);
 void loadInto(Settings* settings);
-void saveFrom(const Settings* settings);
+// The file that loadInto() reads and saveFrom() writes.
+QString filePath();
+// Returns false and keeps the previous file if the definitions cannot be saved.
+bool saveFrom(const Settings* settings);
 }
 
 #endif // CORE_USERDEFINITIONS_H
