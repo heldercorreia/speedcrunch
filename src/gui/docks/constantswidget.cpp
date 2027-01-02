@@ -72,8 +72,8 @@ ConstantsWidget::ConstantsWidget(QWidget* parent, const InitialState& state)
     m_subdomain->setEditable(false);
     m_subdomain->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 
-    connect(m_domain, SIGNAL(activated(int)), SLOT(handleDomainChanged()));
-    connect(m_subdomain, SIGNAL(activated(int)), SLOT(filter()));
+    connect(m_domain, &QComboBox::activated, this, &ConstantsWidget::handleDomainChanged);
+    connect(m_subdomain, &QComboBox::activated, this, &ConstantsWidget::filter);
 
     m_domainBox = new QWidget(this);
     m_domainLayout = new QGridLayout;
@@ -88,7 +88,7 @@ ConstantsWidget::ConstantsWidget(QWidget* parent, const InitialState& state)
     m_filter->setMinimumWidth(fontMetrics().horizontalAdvance('X') * 10);
     m_filter->setClearButtonEnabled(true);
 
-    connect(m_filter, SIGNAL(textChanged(const QString &)), SLOT(triggerFilter()));
+    connect(m_filter, &QLineEdit::textChanged, this, &ConstantsWidget::triggerFilter);
 
     QWidget* searchBox = new QWidget(this);
     QHBoxLayout* searchLayout = new QHBoxLayout;
@@ -122,7 +122,7 @@ ConstantsWidget::ConstantsWidget(QWidget* parent, const InitialState& state)
     connect(m_list->horizontalScrollBar(), &QScrollBar::valueChanged,
             this, &ConstantsWidget::hideSummaryPopup);
 
-    connect(m_list, SIGNAL(itemActivated(QTreeWidgetItem*, int)), SLOT(handleItem(QTreeWidgetItem*)));
+    connect(m_list, &QTreeWidget::itemActivated, this, &ConstantsWidget::handleItem);
     QShortcut* returnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), this);
     returnShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     const auto activateCurrent = [this]() {
@@ -147,7 +147,7 @@ ConstantsWidget::ConstantsWidget(QWidget* parent, const InitialState& state)
     m_filterTimer = new QTimer(this);
     m_filterTimer->setInterval(500);
     m_filterTimer->setSingleShot(true);
-    connect(m_filterTimer, SIGNAL(timeout()), SLOT(filter()));
+    connect(m_filterTimer, &QTimer::timeout, this, &ConstantsWidget::filter);
 
     m_noMatchLabel = new QLabel(this);
     m_noMatchLabel->setAlignment(Qt::AlignCenter);

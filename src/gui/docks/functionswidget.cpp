@@ -89,10 +89,10 @@ FunctionsWidget::FunctionsWidget(QWidget* parent, const InitialState& state)
 
     translateControls(ListUpdate::DeferPopulation);
 
-    connect(m_filterTimer, SIGNAL(timeout()), SLOT(updateList()));
-    connect(m_domain, SIGNAL(activated(int)), SLOT(updateList()));
-    connect(m_functions, SIGNAL(itemActivated(QTreeWidgetItem*, int)), SLOT(handleItemActivated(QTreeWidgetItem*, int)));
-    connect(m_searchFilter, SIGNAL(textChanged(const QString &)), SLOT(triggerFilter()));
+    connect(m_filterTimer, &QTimer::timeout, this, &FunctionsWidget::updateList);
+    connect(m_domain, &QComboBox::activated, this, &FunctionsWidget::updateList);
+    connect(m_functions, &QTreeWidget::itemActivated, this, &FunctionsWidget::handleItemActivated);
+    connect(m_searchFilter, &QLineEdit::textChanged, this, &FunctionsWidget::triggerFilter);
     QShortcut* returnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), this);
     returnShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(returnShortcut, &QShortcut::activated, this, [this]() {

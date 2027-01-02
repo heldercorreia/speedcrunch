@@ -1709,7 +1709,7 @@ void MainWindow::createBitField() {
 
     addTabifiedDock(m_dockLayout->docks.bitField, false, Qt::BottomDockWidgetArea);
     m_workspace->activeDisplay->verticalScrollBar()->setValue(m_workspace->activeDisplay->verticalScrollBar()->maximum());
-    connect(m_widgets.bitField, SIGNAL(bitsChanged(const QString&)), SLOT(handleBitsChanged(const QString&)));
+    connect(m_widgets.bitField, &BitFieldWidget::bitsChanged, this, &MainWindow::handleBitsChanged);
     connect(m_widgets.bitField, &BitFieldWidget::bitWidthChanged, this, &MainWindow::setBitfieldWidth);
     m_settings->bitfieldVisible = true;
 }
@@ -1752,16 +1752,16 @@ void MainWindow::createKeypad()
         m_widgets.keypad = new Keypad(layoutMode,
                                       m_widgets.keypadContainer,
                                       m_keypadZoomPercent);
-        connect(m_widgets.keypad, SIGNAL(buttonPressed(Keypad::Button)), SLOT(handleKeypadButtonPress(Keypad::Button)));
-        connect(this, SIGNAL(radixCharacterChanged()), m_widgets.keypad, SLOT(handleRadixCharacterChange()));
+        connect(m_widgets.keypad, &Keypad::buttonPressed, this, &MainWindow::handleKeypadButtonPress);
+        connect(this, &MainWindow::radixCharacterChanged, m_widgets.keypad, &Keypad::handleRadixCharacterChange);
     }
     m_widgets.keypad->setFocusPolicy(Qt::NoFocus);
     step.next("Apply initial keypad appearance");
     applyKeypadAppearance();
     step.next("Add keypad to window layout");
     m_widgets.keypad->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_widgets.keypad, SIGNAL(customContextMenuRequested(const QPoint&)),
-            SLOT(showKeypadContextMenu(const QPoint&)));
+    connect(m_widgets.keypad, &Keypad::customContextMenuRequested,
+        this, &MainWindow::showKeypadContextMenu);
 
     m_layouts.keypad = new QHBoxLayout(m_widgets.keypadContainer);
     m_layouts.keypad->setContentsMargins(0, 0, 0, 0);
@@ -1818,17 +1818,17 @@ void MainWindow::createFixedConnections()
             hideStateLabel();
     });
     connect(m_workspace->activeEditor, &Editor::autoCalcMessageAvailable, this, &MainWindow::handleAutoCalcMessageAvailable);
-    connect(m_workspace->activeEditor, SIGNAL(autoCalcQuantityAvailable(const Quantity&)), SLOT(handleAutoCalcQuantityAvailable(const Quantity&)));
-    connect(m_workspace->activeEditor, SIGNAL(returnPressed()), SLOT(evaluateEditorExpression()));
-    connect(m_workspace->activeEditor, SIGNAL(escapePressed()), SLOT(handleEditorEscapePressed()));
-    connect(m_workspace->activeEditor, SIGNAL(shiftDownPressed()), SLOT(decreaseDisplayFontPointSize()));
-    connect(m_workspace->activeEditor, SIGNAL(shiftUpPressed()), SLOT(increaseDisplayFontPointSize()));
-    connect(m_workspace->activeEditor, SIGNAL(controlPageUpPressed()), m_workspace->activeDisplay, SLOT(scrollToTop()));
-    connect(m_workspace->activeEditor, SIGNAL(controlPageDownPressed()), m_workspace->activeDisplay, SLOT(scrollToBottom()));
-    connect(m_workspace->activeEditor, SIGNAL(shiftPageUpPressed()), m_workspace->activeDisplay, SLOT(scrollLineUp()));
-    connect(m_workspace->activeEditor, SIGNAL(shiftPageDownPressed()), m_workspace->activeDisplay, SLOT(scrollLineDown()));
-    connect(m_workspace->activeEditor, SIGNAL(pageUpPressed()), m_workspace->activeDisplay, SLOT(scrollPageUp()));
-    connect(m_workspace->activeEditor, SIGNAL(pageDownPressed()), m_workspace->activeDisplay, SLOT(scrollPageDown()));
+    connect(m_workspace->activeEditor, &Editor::autoCalcQuantityAvailable, this, &MainWindow::handleAutoCalcQuantityAvailable);
+    connect(m_workspace->activeEditor, &Editor::returnPressed, this, &MainWindow::evaluateEditorExpression);
+    connect(m_workspace->activeEditor, &Editor::escapePressed, this, &MainWindow::handleEditorEscapePressed);
+    connect(m_workspace->activeEditor, &Editor::shiftDownPressed, this, &MainWindow::decreaseDisplayFontPointSize);
+    connect(m_workspace->activeEditor, &Editor::shiftUpPressed, this, &MainWindow::increaseDisplayFontPointSize);
+    connect(m_workspace->activeEditor, &Editor::controlPageUpPressed, m_workspace->activeDisplay, &ResultDisplay::scrollToTop);
+    connect(m_workspace->activeEditor, &Editor::controlPageDownPressed, m_workspace->activeDisplay, &ResultDisplay::scrollToBottom);
+    connect(m_workspace->activeEditor, &Editor::shiftPageUpPressed, m_workspace->activeDisplay, &ResultDisplay::scrollLineUp);
+    connect(m_workspace->activeEditor, &Editor::shiftPageDownPressed, m_workspace->activeDisplay, &ResultDisplay::scrollLineDown);
+    connect(m_workspace->activeEditor, &Editor::pageUpPressed, m_workspace->activeDisplay, &ResultDisplay::scrollPageUp);
+    connect(m_workspace->activeEditor, &Editor::pageDownPressed, m_workspace->activeDisplay, &ResultDisplay::scrollPageDown);
     connect(initialEditor, &Editor::textChanged, this, [this, initialEditor]() {
         if (initialEditor == m_workspace->activeEditor
             || initialEditor->hasFocus()
@@ -1836,31 +1836,31 @@ void MainWindow::createFixedConnections()
             handleEditorTextChange();
         }
     });
-    connect(m_workspace->activeEditor, SIGNAL(copyAvailable(bool)), SLOT(handleCopyAvailable(bool)));
+    connect(m_workspace->activeEditor, &Editor::copyAvailable, this, &MainWindow::handleCopyAvailable);
     connect(initialEditor, &Editor::undoAvailable, this, &MainWindow::syncEditMenuActionState);
     connect(initialEditor, &Editor::redoAvailable, this, &MainWindow::syncEditMenuActionState);
-    connect(m_workspace->activeEditor, SIGNAL(copySequencePressed()), SLOT(copy()));
-    connect(m_workspace->activeEditor, SIGNAL(selectionChanged()), SLOT(handleEditorSelectionChange()));
-    connect(this, SIGNAL(historyChanged()), m_workspace->activeEditor, SLOT(updateHistory()));
+    connect(m_workspace->activeEditor, &Editor::copySequencePressed, this, &MainWindow::copy);
+    connect(m_workspace->activeEditor, &Editor::selectionChanged, this, &MainWindow::handleEditorSelectionChange);
+    connect(this, &MainWindow::historyChanged, m_workspace->activeEditor, &Editor::updateHistory);
 
-    connect(m_workspace->activeDisplay, SIGNAL(copyAvailable(bool)), SLOT(handleCopyAvailable(bool)));
-    connect(m_workspace->activeDisplay, SIGNAL(clicked()), SLOT(hideStateLabel()));
-    connect(m_workspace->activeDisplay, SIGNAL(expressionSelected(const QString&)), SLOT(insertHistoryExpressionIntoEditor(const QString&)));
-    connect(m_workspace->activeDisplay, SIGNAL(editHistoryEntryRequested(int)), SLOT(startHistoryEntryEdit(int)));
-    connect(m_workspace->activeDisplay, SIGNAL(editHistoryEntryContextRequested(int)), SLOT(editHistoryEntryContext(int)));
-    connect(m_workspace->activeDisplay, SIGNAL(cancelHistoryEditRequested()), SLOT(cancelHistoryEntryEdit()));
-    connect(m_workspace->activeDisplay, SIGNAL(removeHistoryEntryRequested(int)), SLOT(removeHistoryEntryAt(int)));
-    connect(m_workspace->activeDisplay, SIGNAL(removeHistoryEntriesAboveRequested(int)), SLOT(removeHistoryEntriesAbove(int)));
-    connect(m_workspace->activeDisplay, SIGNAL(removeHistoryEntriesBelowRequested(int)), SLOT(removeHistoryEntriesBelow(int)));
-    connect(m_workspace->activeDisplay, SIGNAL(newSessionRequested()), SLOT(showNewSessionDialog()));
+    connect(m_workspace->activeDisplay, &ResultDisplay::copyAvailable, this, &MainWindow::handleCopyAvailable);
+    connect(m_workspace->activeDisplay, &ResultDisplay::clicked, this, &MainWindow::hideStateLabel);
+    connect(m_workspace->activeDisplay, &ResultDisplay::expressionSelected, this, &MainWindow::insertHistoryExpressionIntoEditor);
+    connect(m_workspace->activeDisplay, &ResultDisplay::editHistoryEntryRequested, this, &MainWindow::startHistoryEntryEdit);
+    connect(m_workspace->activeDisplay, &ResultDisplay::editHistoryEntryContextRequested, this, &MainWindow::editHistoryEntryContext);
+    connect(m_workspace->activeDisplay, &ResultDisplay::cancelHistoryEditRequested, this, &MainWindow::cancelHistoryEntryEdit);
+    connect(m_workspace->activeDisplay, &ResultDisplay::removeHistoryEntryRequested, this, &MainWindow::removeHistoryEntryAt);
+    connect(m_workspace->activeDisplay, &ResultDisplay::removeHistoryEntriesAboveRequested, this, &MainWindow::removeHistoryEntriesAbove);
+    connect(m_workspace->activeDisplay, &ResultDisplay::removeHistoryEntriesBelowRequested, this, &MainWindow::removeHistoryEntriesBelow);
+    connect(m_workspace->activeDisplay, &ResultDisplay::newSessionRequested, this, &MainWindow::showNewSessionDialog);
     connect(m_workspace->activeDisplay, &ResultDisplay::newPlotRequested, this, &MainWindow::newPlotTab);
     connect(m_workspace->activeDisplay, &ResultDisplay::newPrivateSessionRequested, this, &MainWindow::showNewPrivateSession);
     connect(m_workspace->activeDisplay, &ResultDisplay::convertSessionPrivacyRequested, this, &MainWindow::convertSessionPrivacy);
-    connect(m_workspace->activeDisplay, SIGNAL(openSessionRequested()), SLOT(showOpenSessionDialog()));
-    connect(m_workspace->activeDisplay, SIGNAL(importSessionRequested()), SLOT(showSessionImportDialog()));
-    connect(m_workspace->activeDisplay, SIGNAL(exportSessionJsonRequested()), SLOT(exportJson()));
-    connect(m_workspace->activeDisplay, SIGNAL(exportSessionPlainTextRequested()), SLOT(exportPlainText()));
-    connect(m_workspace->activeDisplay, SIGNAL(exportSessionHtmlRequested()), SLOT(exportHtml()));
+    connect(m_workspace->activeDisplay, &ResultDisplay::openSessionRequested, this, &MainWindow::showOpenSessionDialog);
+    connect(m_workspace->activeDisplay, &ResultDisplay::importSessionRequested, this, &MainWindow::showSessionImportDialog);
+    connect(m_workspace->activeDisplay, &ResultDisplay::exportSessionJsonRequested, this, &MainWindow::exportJson);
+    connect(m_workspace->activeDisplay, &ResultDisplay::exportSessionPlainTextRequested, this, &MainWindow::exportPlainText);
+    connect(m_workspace->activeDisplay, &ResultDisplay::exportSessionHtmlRequested, this, &MainWindow::exportHtml);
     connect(m_workspace->activeDisplay, &ResultDisplay::exportSessionMathMlRequested, this,
             [this, display = m_workspace->activeDisplay](bool useCurrentTheme) {
         exportMathMl(display, useCurrentTheme);
@@ -1873,44 +1873,44 @@ void MainWindow::createFixedConnections()
             [this, display = m_workspace->activeDisplay]() {
         exportDocument(display, DocumentExport::Pdf);
     });
-    connect(m_workspace->activeDisplay, SIGNAL(duplicateSessionRequested()), SLOT(showDuplicateSessionDialog()));
-    connect(m_workspace->activeDisplay, SIGNAL(splitLeftRequested()), SLOT(splitActivePaneLeft()));
-    connect(m_workspace->activeDisplay, SIGNAL(splitRightRequested()), SLOT(splitActivePaneRight()));
-    connect(m_workspace->activeDisplay, SIGNAL(splitUpRequested()), SLOT(splitActivePaneUp()));
-    connect(m_workspace->activeDisplay, SIGNAL(splitDownRequested()), SLOT(splitActivePaneDown()));
-    connect(m_workspace->activeDisplay, SIGNAL(renameSessionRequested()), SLOT(showRenameSessionDialog()));
-    connect(m_workspace->activeDisplay, SIGNAL(clearSessionRequested()), SLOT(clearHistory()));
-    connect(m_workspace->activeDisplay, SIGNAL(closeSessionRequested()), SLOT(closeCurrentSession()));
-    connect(m_workspace->activeDisplay, SIGNAL(closePaneRequested()), SLOT(closeCurrentPane()));
-    connect(m_workspace->activeDisplay, SIGNAL(deleteSessionRequested()), SLOT(deleteCurrentSession()));
-    connect(m_workspace->activeDisplay, SIGNAL(loadedSessionsMenuRequested(const QPoint&)), SLOT(showLoadedSessionsMenu(const QPoint&)));
-    connect(m_workspace->activeDisplay, SIGNAL(selectionChanged()), SLOT(handleDisplaySelectionChange()));
-    connect(m_workspace->activeDisplay, SIGNAL(shiftWheelUp()), SLOT(increaseDisplayFontPointSize()));
-    connect(m_workspace->activeDisplay, SIGNAL(shiftWheelDown()), SLOT(decreaseDisplayFontPointSize()));
-    connect(m_workspace->activeDisplay, SIGNAL(controlWheelUp()), SLOT(increaseDisplayFontPointSize()));
-    connect(m_workspace->activeDisplay, SIGNAL(controlWheelDown()), SLOT(decreaseDisplayFontPointSize()));
-    connect(m_workspace->activeDisplay, SIGNAL(shiftControlWheelDown()), SLOT(decreaseOpacity()));
-    connect(m_workspace->activeDisplay, SIGNAL(shiftControlWheelUp()), SLOT(increaseOpacity()));
-    connect(this, SIGNAL(historyChanged()), m_workspace->activeDisplay, SLOT(refresh()));
+    connect(m_workspace->activeDisplay, &ResultDisplay::duplicateSessionRequested, this, &MainWindow::showDuplicateSessionDialog);
+    connect(m_workspace->activeDisplay, &ResultDisplay::splitLeftRequested, this, &MainWindow::splitActivePaneLeft);
+    connect(m_workspace->activeDisplay, &ResultDisplay::splitRightRequested, this, &MainWindow::splitActivePaneRight);
+    connect(m_workspace->activeDisplay, &ResultDisplay::splitUpRequested, this, &MainWindow::splitActivePaneUp);
+    connect(m_workspace->activeDisplay, &ResultDisplay::splitDownRequested, this, &MainWindow::splitActivePaneDown);
+    connect(m_workspace->activeDisplay, &ResultDisplay::renameSessionRequested, this, &MainWindow::showRenameSessionDialog);
+    connect(m_workspace->activeDisplay, &ResultDisplay::clearSessionRequested, this, &MainWindow::clearHistory);
+    connect(m_workspace->activeDisplay, &ResultDisplay::closeSessionRequested, this, &MainWindow::closeCurrentSession);
+    connect(m_workspace->activeDisplay, &ResultDisplay::closePaneRequested, this, &MainWindow::closeCurrentPane);
+    connect(m_workspace->activeDisplay, &ResultDisplay::deleteSessionRequested, this, &MainWindow::deleteCurrentSession);
+    connect(m_workspace->activeDisplay, &ResultDisplay::loadedSessionsMenuRequested, this, &MainWindow::showLoadedSessionsMenu);
+    connect(m_workspace->activeDisplay, &ResultDisplay::selectionChanged, this, &MainWindow::handleDisplaySelectionChange);
+    connect(m_workspace->activeDisplay, &ResultDisplay::shiftWheelUp, this, &MainWindow::increaseDisplayFontPointSize);
+    connect(m_workspace->activeDisplay, &ResultDisplay::shiftWheelDown, this, &MainWindow::decreaseDisplayFontPointSize);
+    connect(m_workspace->activeDisplay, &ResultDisplay::controlWheelUp, this, &MainWindow::increaseDisplayFontPointSize);
+    connect(m_workspace->activeDisplay, &ResultDisplay::controlWheelDown, this, &MainWindow::decreaseDisplayFontPointSize);
+    connect(m_workspace->activeDisplay, &ResultDisplay::shiftControlWheelDown, this, &MainWindow::decreaseOpacity);
+    connect(m_workspace->activeDisplay, &ResultDisplay::shiftControlWheelUp, this, &MainWindow::increaseOpacity);
+    connect(this, &MainWindow::historyChanged, m_workspace->activeDisplay, &ResultDisplay::refresh);
 
-    connect(this, SIGNAL(radixCharacterChanged()), m_workspace->activeDisplay, SLOT(refresh()));
-    connect(this, SIGNAL(radixCharacterChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(angleUnitChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(complexNumbersChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(complexNumbersChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(resultFormatChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(resultFormatChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(resultPrecisionChanged()), m_workspace->activeDisplay, SLOT(refreshLastHistoryEntry()));
-    connect(this, SIGNAL(resultPrecisionChanged()), m_workspace->activeEditor, SLOT(refreshAutoCalc()));
-    connect(this, SIGNAL(colorSchemeChanged()), m_workspace->activeDisplay, SLOT(rehighlight()));
-    connect(this, SIGNAL(colorSchemeChanged()), m_workspace->activeEditor, SLOT(rehighlight()));
-    connect(this, SIGNAL(syntaxHighlightingChanged()), m_workspace->activeDisplay, SLOT(rehighlight()));
-    connect(this, SIGNAL(syntaxHighlightingChanged()), m_workspace->activeEditor, SLOT(rehighlight()));
+    connect(this, &MainWindow::radixCharacterChanged, m_workspace->activeDisplay, &ResultDisplay::refresh);
+    connect(this, &MainWindow::radixCharacterChanged, m_workspace->activeEditor, &Editor::refreshAutoCalc);
+    connect(this, &MainWindow::angleUnitChanged, m_workspace->activeEditor, &Editor::refreshAutoCalc);
+    connect(this, &MainWindow::complexNumbersChanged, m_workspace->activeDisplay, &ResultDisplay::refreshLastHistoryEntry);
+    connect(this, &MainWindow::complexNumbersChanged, m_workspace->activeEditor, &Editor::refreshAutoCalc);
+    connect(this, &MainWindow::resultFormatChanged, m_workspace->activeDisplay, &ResultDisplay::refreshLastHistoryEntry);
+    connect(this, &MainWindow::resultFormatChanged, m_workspace->activeEditor, &Editor::refreshAutoCalc);
+    connect(this, &MainWindow::resultPrecisionChanged, m_workspace->activeDisplay, &ResultDisplay::refreshLastHistoryEntry);
+    connect(this, &MainWindow::resultPrecisionChanged, m_workspace->activeEditor, &Editor::refreshAutoCalc);
+    connect(this, &MainWindow::colorSchemeChanged, m_workspace->activeDisplay, &ResultDisplay::rehighlight);
+    connect(this, &MainWindow::colorSchemeChanged, m_workspace->activeEditor, &Editor::rehighlight);
+    connect(this, &MainWindow::syntaxHighlightingChanged, m_workspace->activeDisplay, &ResultDisplay::rehighlight);
+    connect(this, &MainWindow::syntaxHighlightingChanged, m_workspace->activeEditor, &Editor::rehighlight);
 
-    connect(m_controls->actions.settingsDisplayFont, SIGNAL(triggered()), SLOT(showFontDialog()));
-    connect(m_controls->actions.settingsDisplayColorSchemeCustom, SIGNAL(triggered()), SLOT(showCustomThemeDialog()));
+    connect(m_controls->actions.settingsDisplayFont, &QAction::triggered, this, &MainWindow::showFontDialog);
+    connect(m_controls->actions.settingsDisplayColorSchemeCustom, &QAction::triggered, this, &MainWindow::showCustomThemeDialog);
 
-    connect(this, SIGNAL(languageChanged()), SLOT(retranslateText()));
+    connect(this, &MainWindow::languageChanged, this, &MainWindow::retranslateText);
 
     connect(m_controls->actions.navigationNextTab, &QAction::triggered, this, &MainWindow::activateNextChild);
     connect(m_controls->actions.navigationPreviousTab, &QAction::triggered, this, &MainWindow::activatePreviousChild);

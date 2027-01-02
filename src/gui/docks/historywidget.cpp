@@ -41,9 +41,9 @@ HistoryWidget::HistoryWidget(QWidget *parent)
     layout->addWidget(m_list);
     setLayout(layout);
 
-    connect(m_list, SIGNAL(itemActivated(QListWidgetItem *)), SLOT(handleItem(QListWidgetItem *)));
-    connect(m_list, SIGNAL(customContextMenuRequested(const QPoint &)),
-            SLOT(handleContextMenuRequested(const QPoint &)));
+    connect(m_list, &QListWidget::itemActivated, this, &HistoryWidget::handleItem);
+    connect(m_list, &QListWidget::customContextMenuRequested,
+        this, &HistoryWidget::handleContextMenuRequested);
     QShortcut* returnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), this);
     returnShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(returnShortcut, &QShortcut::activated, this, [this]() {
