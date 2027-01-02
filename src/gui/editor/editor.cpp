@@ -56,8 +56,8 @@ Editor::Editor(QWidget* parent)
     });
     connect(m_completion, &EditorCompletion::selectedCompletion,
             this, &Editor::insertCompletion);
-    connect(m_completionTimer, SIGNAL(timeout()), SLOT(triggerAutoComplete()));
-    connect(m_matchingTimer, SIGNAL(timeout()), SLOT(doMatchingPar()));
+    connect(m_completionTimer, &QTimer::timeout, this, &Editor::triggerAutoComplete);
+    connect(m_matchingTimer, &QTimer::timeout, this, &Editor::doMatchingPar);
     connectLivePreview();
     connect(this, &Editor::textChanged, this, &Editor::checkAutoComplete);
     connect(this, &Editor::textChanged, this, &Editor::checkMatching);

@@ -878,8 +878,8 @@ void MainWindow::connectMenuActions()
             this, &MainWindow::setEditorDisplayStyle);
     connect(this, &MainWindow::syntaxHighlightingChanged, this, &MainWindow::refreshPaneThemes);
 
-    connect(m_controls->actions.sessionExportJson, SIGNAL(triggered()), SLOT(exportJson()));
-    connect(m_controls->actions.sessionExportHtml, SIGNAL(triggered()), SLOT(exportHtml()));
+    connect(m_controls->actions.sessionExportJson, &QAction::triggered, this, &MainWindow::exportJson);
+    connect(m_controls->actions.sessionExportHtml, &QAction::triggered, this, &MainWindow::exportHtml);
     connect(m_controls->actions.sessionExportMathMlPrint, &QAction::triggered, this, [this]() {
         MainWindow* window = activeMainWindowForMenuAction(this);
         window->exportMathMl(window->m_workspace->activeDisplay, false);
@@ -894,12 +894,12 @@ void MainWindow::connectMenuActions()
     connect(m_controls->actions.sessionExportPdf, &QAction::triggered, this, [this]() {
         activeMainWindowForMenuAction(this)->exportPdf();
     });
-    connect(m_controls->actions.sessionExportPlainText, SIGNAL(triggered()), SLOT(exportPlainText()));
-    connect(m_controls->actions.sessionImport, SIGNAL(triggered()), SLOT(showSessionImportDialog()));
+    connect(m_controls->actions.sessionExportPlainText, &QAction::triggered, this, &MainWindow::exportPlainText);
+    connect(m_controls->actions.sessionImport, &QAction::triggered, this, &MainWindow::showSessionImportDialog);
     connect(m_controls->actions.sessionImportUserDefinitions, &QAction::triggered,
             this, &MainWindow::showUserDefinitionsImportDialog);
     connect(m_controls->actions.sessionNewTab, &QAction::triggered, this, &MainWindow::queueNewTabFromMenu);
-    connect(m_controls->actions.sessionNewWindow, SIGNAL(triggered()), SLOT(showNewSessionWindow()));
+    connect(m_controls->actions.sessionNewWindow, &QAction::triggered, this, &MainWindow::showNewSessionWindow);
     connect(m_controls->actions.sessionNewPrivate, &QAction::triggered, this, [this]() {
         activeMainWindowForMenuAction(this)->showNewPrivateSession();
     });
@@ -1076,25 +1076,25 @@ void MainWindow::connectMenuActions()
     connectToActiveWindow(m_controls->actions.settingsAngleUnitRevolution, &MainWindow::setAngleModeRevolution);
 
     if (!isWaylandPlatform())
-        connect(m_controls->actions.settingsBehaviorAlwaysOnTop, SIGNAL(toggled(bool)), SLOT(setAlwaysOnTopEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoCompletion, SIGNAL(toggled(bool)), SLOT(setAutoCompletionEnabled(bool)));
+        connect(m_controls->actions.settingsBehaviorAlwaysOnTop, &QAction::toggled, this, &MainWindow::setAlwaysOnTopEnabled);
+    connect(m_controls->actions.settingsBehaviorAutoCompletion, &QAction::toggled, this, &MainWindow::setAutoCompletionEnabled);
     connect(m_controls->actions.settingsBehaviorAutoCompletionAcceptWithEnter, &QAction::toggled,
             this, &MainWindow::setAutoCompletionAcceptWithEnterEnabled);
-    connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInFunctions, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInFunctionsEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInVariablesEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInUnits, SIGNAL(toggled(bool)), SLOT(setAutoCompletionBuiltInUnitsEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoCompletionUserFunctions, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserFunctionsEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoCompletionUserVariables, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserVariablesEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoCompletionUserUnits, SIGNAL(toggled(bool)), SLOT(setAutoCompletionUserUnitsEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorAutoAns, SIGNAL(toggled(bool)), SLOT(setAutoAnsEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorPartialResults, SIGNAL(toggled(bool)), SLOT(setAutoCalcEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorHistorySizeLimit, SIGNAL(triggered()), SLOT(setHistorySizeLimit()));
-    connect(m_controls->actions.settingsBehaviorSaveWindowPositionOnExit, SIGNAL(toggled(bool)), SLOT(setWindowPositionSaveEnabled(bool)));
+    connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInFunctions, &QAction::toggled, this, &MainWindow::setAutoCompletionBuiltInFunctionsEnabled);
+    connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInVariables, &QAction::toggled, this, &MainWindow::setAutoCompletionBuiltInVariablesEnabled);
+    connect(m_controls->actions.settingsBehaviorAutoCompletionBuiltInUnits, &QAction::toggled, this, &MainWindow::setAutoCompletionBuiltInUnitsEnabled);
+    connect(m_controls->actions.settingsBehaviorAutoCompletionUserFunctions, &QAction::toggled, this, &MainWindow::setAutoCompletionUserFunctionsEnabled);
+    connect(m_controls->actions.settingsBehaviorAutoCompletionUserVariables, &QAction::toggled, this, &MainWindow::setAutoCompletionUserVariablesEnabled);
+    connect(m_controls->actions.settingsBehaviorAutoCompletionUserUnits, &QAction::toggled, this, &MainWindow::setAutoCompletionUserUnitsEnabled);
+    connect(m_controls->actions.settingsBehaviorAutoAns, &QAction::toggled, this, &MainWindow::setAutoAnsEnabled);
+    connect(m_controls->actions.settingsBehaviorPartialResults, &QAction::toggled, this, &MainWindow::setAutoCalcEnabled);
+    connect(m_controls->actions.settingsBehaviorHistorySizeLimit, &QAction::triggered, this, &MainWindow::setHistorySizeLimit);
+    connect(m_controls->actions.settingsBehaviorSaveWindowPositionOnExit, &QAction::toggled, this, &MainWindow::setWindowPositionSaveEnabled);
     connect(m_controls->actions.settingsOpenPrivateTabOnStartup, &QAction::toggled,
             this, &MainWindow::setOpenPrivateTabOnStartupEnabled);
     connect(m_controls->actionGroups.subsequentLaunch, &QActionGroup::triggered,
             this, &MainWindow::setSubsequentLaunchAction);
-    connect(m_controls->actions.settingsBehaviorSyntaxHighlighting, SIGNAL(toggled(bool)), SLOT(setSyntaxHighlightingEnabled(bool)));
+    connect(m_controls->actions.settingsBehaviorSyntaxHighlighting, &QAction::toggled, this, &MainWindow::setSyntaxHighlightingEnabled);
     connect(m_controls->actions.settingsEditingInputDigitGrouping, &QAction::toggled,
             this, &MainWindow::setInputDigitGroupingEnabled);
     connect(m_controls->actions.settingsEditingAutomaticInputAdjustments, &QAction::toggled,
@@ -1103,24 +1103,24 @@ void MainWindow::connectMenuActions()
             this, &MainWindow::setCursorBlinkingEnabled);
     connect(m_controls->actions.settingsEditingEscapeClearsEditor, &QAction::toggled,
             this, &MainWindow::setEscapeClearsEditorEnabled);
-    connect(m_controls->actions.settingsBehaviorHoverHighlightResults, SIGNAL(toggled(bool)), SLOT(setHoverHighlightResultsEnabled(bool)));
+    connect(m_controls->actions.settingsBehaviorHoverHighlightResults, &QAction::toggled, this, &MainWindow::setHoverHighlightResultsEnabled);
     connect(m_controls->actions.settingsDisplayAlignResultsToBottom, &QAction::toggled,
             this, &MainWindow::setAlignResultsToBottomEnabled);
     connect(m_controls->actions.settingsDisplayInlineResults, &QAction::toggled,
             this, &MainWindow::setInlineResultsEnabled);
     connect(m_controls->actions.settingsDisplayCommentsAbove, &QAction::toggled,
             this, &MainWindow::setCommentsAboveEnabled);
-    connect(m_controls->actions.settingsBehaviorDigitGroupingIntegerPartOnly, SIGNAL(toggled(bool)), SLOT(setDigitGroupingIntegerPartOnlyEnabled(bool)));
-    connect(m_controls->actions.settingsBehaviorLeaveLastExpression, SIGNAL(toggled(bool)), SLOT(setLeaveLastExpressionEnabled(bool)));
-    connect(m_controls->actionGroups.upDownArrowBehavior, SIGNAL(triggered(QAction*)), SLOT(setUpDownArrowBehavior(QAction*)));
-    connect(m_controls->actions.settingsBehaviorAutoResultToClipboard, SIGNAL(toggled(bool)), SLOT(setAutoResultToClipboardEnabled(bool)));
+    connect(m_controls->actions.settingsBehaviorDigitGroupingIntegerPartOnly, &QAction::toggled, this, &MainWindow::setDigitGroupingIntegerPartOnlyEnabled);
+    connect(m_controls->actions.settingsBehaviorLeaveLastExpression, &QAction::toggled, this, &MainWindow::setLeaveLastExpressionEnabled);
+    connect(m_controls->actionGroups.upDownArrowBehavior, &QActionGroup::triggered, this, &MainWindow::setUpDownArrowBehavior);
+    connect(m_controls->actions.settingsBehaviorAutoResultToClipboard, &QAction::toggled, this, &MainWindow::setAutoResultToClipboardEnabled);
     connect(m_controls->actions.settingsSkipClearSessionConfirmation, &QAction::toggled,
             this, &MainWindow::setSkipClearSessionConfirmationEnabled);
-    connect(m_controls->actions.settingsBehaviorSimplifyResultExpressions, SIGNAL(toggled(bool)), SLOT(setSimplifyResultExpressionsEnabled(bool)));
-    connect(m_controls->actions.settingsRadixCharComma, SIGNAL(triggered()), SLOT(setRadixCharacterComma()));
-    connect(m_controls->actions.settingsRadixCharDefault, SIGNAL(triggered()), SLOT(setRadixCharacterAutomatic()));
-    connect(m_controls->actions.settingsRadixCharDot, SIGNAL(triggered()), SLOT(setRadixCharacterDot()));
-    connect(m_controls->actions.settingsRadixCharBoth, SIGNAL(triggered()), SLOT(setRadixCharacterBoth()));
+    connect(m_controls->actions.settingsBehaviorSimplifyResultExpressions, &QAction::toggled, this, &MainWindow::setSimplifyResultExpressionsEnabled);
+    connect(m_controls->actions.settingsRadixCharComma, &QAction::triggered, this, &MainWindow::setRadixCharacterComma);
+    connect(m_controls->actions.settingsRadixCharDefault, &QAction::triggered, this, &MainWindow::setRadixCharacterAutomatic);
+    connect(m_controls->actions.settingsRadixCharDot, &QAction::triggered, this, &MainWindow::setRadixCharacterDot);
+    connect(m_controls->actions.settingsRadixCharBoth, &QAction::triggered, this, &MainWindow::setRadixCharacterBoth);
 
     connect(m_controls->actions.settingsResultFormat0Digits, &QAction::triggered, this, [this]() {
         activeMainWindowForMenuAction(this)->setResultPrecision(0);
@@ -1133,25 +1133,25 @@ void MainWindow::connectMenuActions()
     connectToActiveWindow(m_controls->actions.settingsResultFormatCustomDigits, &MainWindow::setResultPrecisionCustom);
     connectToActiveWindow(m_controls->actions.settingsResultFormatAutoPrecision, &MainWindow::setResultPrecisionAutomatic);
     connectToActiveWindow(m_controls->actions.settingsResultFormatBinary, &MainWindow::setResultFormatBinary);
-    connect(m_controls->actions.settingsResultFormatCartesian, SIGNAL(triggered()), SLOT(setResultFormatCartesian()));
+    connect(m_controls->actions.settingsResultFormatCartesian, &QAction::triggered, this, &MainWindow::setResultFormatCartesian);
     connectToActiveWindow(m_controls->actions.settingsResultFormatEngineering, &MainWindow::setResultFormatEngineering);
     connectToActiveWindow(m_controls->actions.settingsResultFormatFixed, &MainWindow::setResultFormatFixed);
     connectToActiveWindow(m_controls->actions.settingsResultFormatGeneral, &MainWindow::setResultFormatGeneral);
     connectToActiveWindow(m_controls->actions.settingsResultFormatHexadecimal, &MainWindow::setResultFormatHexadecimal);
-    connect(m_controls->actions.settingsImaginaryUnitI, SIGNAL(triggered()), SLOT(setImaginaryUnitI()));
-    connect(m_controls->actions.settingsImaginaryUnitJ, SIGNAL(triggered()), SLOT(setImaginaryUnitJ()));
+    connect(m_controls->actions.settingsImaginaryUnitI, &QAction::triggered, this, &MainWindow::setImaginaryUnitI);
+    connect(m_controls->actions.settingsImaginaryUnitJ, &QAction::triggered, this, &MainWindow::setImaginaryUnitJ);
     connectToActiveWindow(m_controls->actions.settingsResultFormatOctal, &MainWindow::setResultFormatOctal);
-    connect(m_controls->actions.settingsResultFormatPolar, SIGNAL(triggered()), SLOT(setResultFormatPolar()));
-    connect(m_controls->actions.settingsResultFormatTrigonometric, SIGNAL(triggered()), SLOT(setResultFormatTrigonometric()));
-    connect(m_controls->actions.settingsResultFormatCis, SIGNAL(triggered()), SLOT(setResultFormatCis()));
-    connect(m_controls->actions.settingsResultFormatPolarAngle, SIGNAL(triggered()), SLOT(setResultFormatPolarAngle()));
+    connect(m_controls->actions.settingsResultFormatPolar, &QAction::triggered, this, &MainWindow::setResultFormatPolar);
+    connect(m_controls->actions.settingsResultFormatTrigonometric, &QAction::triggered, this, &MainWindow::setResultFormatTrigonometric);
+    connect(m_controls->actions.settingsResultFormatCis, &QAction::triggered, this, &MainWindow::setResultFormatCis);
+    connect(m_controls->actions.settingsResultFormatPolarAngle, &QAction::triggered, this, &MainWindow::setResultFormatPolarAngle);
     connectToActiveWindow(m_controls->actions.settingsResultFormatRational, &MainWindow::setResultFormatRational);
     connectToActiveWindow(m_controls->actions.settingsResultFormatSexagesimal, &MainWindow::setResultFormatSexagesimal);
     connectToActiveWindow(m_controls->actions.settingsResultFormatScientific, &MainWindow::setResultFormatScientific);
-    connect(m_controls->actionGroups.unitNegativeExponentStyle, SIGNAL(triggered(QAction*)),
-            SLOT(setUnitNegativeExponentStyle(QAction*)));
-    connect(m_controls->actionGroups.resultRoundingMode, SIGNAL(triggered(QAction*)),
-            SLOT(setResultRoundingMode(QAction*)));
+    connect(m_controls->actionGroups.unitNegativeExponentStyle, &QActionGroup::triggered,
+        this, &MainWindow::setUnitNegativeExponentStyle);
+    connect(m_controls->actionGroups.resultRoundingMode, &QActionGroup::triggered,
+        this, &MainWindow::setResultRoundingMode);
     connect(m_controls->actions.settingsRemoveTrailingZeroes, &QAction::toggled,
             this, &MainWindow::setRemoveTrailingZeroesEnabled);
     connect(m_controls->actions.settingsAutoScaleUnitPrefixes, &QAction::toggled,
@@ -1159,7 +1159,7 @@ void MainWindow::connectMenuActions()
     connect(m_controls->actionGroups.resultUnits, &QActionGroup::triggered,
             this, &MainWindow::setResultUnits);
 
-    connect(m_controls->actions.settingsLanguage, SIGNAL(triggered()), SLOT(showLanguageChooserDialog()));
+    connect(m_controls->actions.settingsLanguage, &QAction::triggered, this, &MainWindow::showLanguageChooserDialog);
     connectToActiveWindow(m_controls->actions.settingsResetAll, &MainWindow::resetAllSettings);
     connectToActiveWindow(m_controls->actions.settingsDialog, &MainWindow::showSettingsDialog);
     connectToActiveWindow(m_controls->actions.settingsKeyBindings, &MainWindow::showKeyBindingsDialog);
@@ -1173,12 +1173,12 @@ void MainWindow::connectMenuActions()
     });
     connectToActiveWindow(m_controls->actions.contextHelp, &MainWindow::showContextHelp);
 #ifdef SPEEDCRUNCH_ENABLE_UPDATE_CHECKS
-    connect(m_controls->actions.helpUpdates, SIGNAL(triggered()), SLOT(checkForUpdates()));
+    connect(m_controls->actions.helpUpdates, &QAction::triggered, this, &MainWindow::checkForUpdates);
 #endif
-    connect(m_controls->actions.helpFeedback, SIGNAL(triggered()), SLOT(openFeedbackURL()));
-    connect(m_controls->actions.helpCommunity, SIGNAL(triggered()), SLOT(openCommunityURL()));
-    connect(m_controls->actions.helpSource, SIGNAL(triggered()), SLOT(openSourceURL()));
-    connect(m_controls->actions.helpDonate, SIGNAL(triggered()), SLOT(openDonateURL()));
-    connect(m_controls->actions.helpAbout, SIGNAL(triggered()), SLOT(showAboutDialog()));
+    connect(m_controls->actions.helpFeedback, &QAction::triggered, this, &MainWindow::openFeedbackURL);
+    connect(m_controls->actions.helpCommunity, &QAction::triggered, this, &MainWindow::openCommunityURL);
+    connect(m_controls->actions.helpSource, &QAction::triggered, this, &MainWindow::openSourceURL);
+    connect(m_controls->actions.helpDonate, &QAction::triggered, this, &MainWindow::openDonateURL);
+    connect(m_controls->actions.helpAbout, &QAction::triggered, this, &MainWindow::showAboutDialog);
     connect(m_controls->actions.helpDiagnostics, &QAction::triggered, this, &MainWindow::showDiagnosticsDialog);
 }

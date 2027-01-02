@@ -254,15 +254,15 @@ void MainWindow::createStatusBar()
     m_controls->status.resultPrecision->setFlat(true);
 
     m_controls->status.angleUnit->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_controls->status.angleUnit, SIGNAL(customContextMenuRequested(const QPoint&)),
-        SLOT(showAngleModeContextMenu(const QPoint&)));
+    connect(m_controls->status.angleUnit, &QWidget::customContextMenuRequested,
+        this, &MainWindow::showAngleModeContextMenu);
 
     m_controls->status.resultFormat->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_controls->status.resultFormat, SIGNAL(customContextMenuRequested(const QPoint&)),
-        SLOT(showResultFormatContextMenu(const QPoint&)));
+    connect(m_controls->status.resultFormat, &QWidget::customContextMenuRequested,
+        this, &MainWindow::showResultFormatContextMenu);
     m_controls->status.resultPrecision->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_controls->status.resultPrecision, SIGNAL(customContextMenuRequested(const QPoint&)),
-        SLOT(showPrecisionContextMenu(const QPoint&)));
+    connect(m_controls->status.resultPrecision, &QWidget::customContextMenuRequested,
+        this, &MainWindow::showPrecisionContextMenu);
 
     connect(m_controls->status.angleUnit, &QPushButton::clicked, this, [this]() {
         showAngleModeContextMenu(QPoint(0, m_controls->status.angleUnit->height()));

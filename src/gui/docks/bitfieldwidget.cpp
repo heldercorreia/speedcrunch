@@ -295,7 +295,7 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
     m_bitWidgets.reserve(maximumWidth);
     for (int i = 0; i < maximumWidth; ++i) {
         BitWidget* bitWidget = new BitWidget(i, this);
-        connect(bitWidget, SIGNAL(stateChanged(bool)), this, SLOT(onBitChanged()));
+        connect(bitWidget, &BitWidget::stateChanged, this, &BitFieldWidget::onBitChanged);
         m_bitWidgets.append(bitWidget);
     }
 
@@ -321,19 +321,19 @@ BitFieldWidget::BitFieldWidget(QWidget* parent) :
 
     m_resetButton = new QPushButton("0", this);
     setupButton(m_resetButton);
-    connect(m_resetButton, SIGNAL(clicked()), this, SLOT(resetBits()));
+    connect(m_resetButton, &QPushButton::clicked, this, &BitFieldWidget::resetBits);
 
     m_invertButton = new QPushButton("~", this);
     setupButton(m_invertButton);
-    connect(m_invertButton, SIGNAL(clicked()), this, SLOT(invertBits()));
+    connect(m_invertButton, &QPushButton::clicked, this, &BitFieldWidget::invertBits);
 
     m_shiftLeftButton = new QPushButton("<<", this);
     setupButton(m_shiftLeftButton);
-    connect(m_shiftLeftButton, SIGNAL(clicked()), this, SLOT(shiftBitsLeft()));
+    connect(m_shiftLeftButton, &QPushButton::clicked, this, &BitFieldWidget::shiftBitsLeft);
 
     m_shiftRightButton = new QPushButton(">>", this);
     setupButton(m_shiftRightButton);
-    connect(m_shiftRightButton, SIGNAL(clicked()), this, SLOT(shiftBitsRight()));
+    connect(m_shiftRightButton, &QPushButton::clicked, this, &BitFieldWidget::shiftBitsRight);
 
     // updateFieldLayout() places the buttons in this grid.
     m_buttonsLayout = new QGridLayout;

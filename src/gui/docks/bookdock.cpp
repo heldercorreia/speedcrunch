@@ -167,8 +167,8 @@ BookDock::BookDock(QWidget* parent)
     connect(m_browser->verticalScrollBar(), &QScrollBar::valueChanged, this, &BookDock::hideToolTip);
     updatePaletteStyle();
 
-    connect(m_browser, SIGNAL(anchorClicked(const QUrl&)), SLOT(handleAnchorClick(const QUrl&)));
-    connect(m_browser, SIGNAL(paletteStyleChanged()), SLOT(schedulePaletteStyleRefresh()));
+    connect(m_browser, &TextBrowser::anchorClicked, this, &BookDock::handleAnchorClick);
+    connect(m_browser, &TextBrowser::paletteStyleChanged, this, &BookDock::schedulePaletteStyleRefresh);
     connect(m_search, &QLineEdit::textChanged, this, &BookDock::updateSearchResults);
 
     bookLayout->addWidget(searchRow);
