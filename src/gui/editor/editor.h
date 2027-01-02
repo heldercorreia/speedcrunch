@@ -172,6 +172,33 @@ private:
     bool dispatchKeyShortcut(QKeyEvent* event);
     bool dispatchNavigationKey(QKeyEvent* event);
     void handleDeadCircumflex(QKeyEvent* event, bool squareBracketContext);
+
+    // A key press as the handlers below see it. They run in order, and each
+    // returns true when it has dealt with the key.
+    struct TypedKey {
+        QKeyEvent* event;
+        int key;
+        int cursorPosition;
+        QString normalizedText;
+        bool printable;
+        bool squareBracketContext;
+        bool rightOfOpeningSquareBracket;
+        bool plus;
+    };
+    bool rejectTypedKey(const TypedKey& typed);
+    bool typeSuperscriptExponent(const TypedKey& typed);
+    bool typeTilde(const TypedKey& typed);
+    bool typePlus(const TypedKey& typed);
+    bool typeCaret(const TypedKey& typed);
+    bool typeInsideUnit(const TypedKey& typed);
+    bool typeParenthesis(const TypedKey& typed);
+    bool typeRadixSeparator(const TypedKey& typed);
+    bool applyOperatorRules(const TypedKey& typed);
+    bool typeUnitStart(const TypedKey& typed);
+    bool typeText(const TypedKey& typed);
+    void typeAsterisk(const TypedKey& typed);
+    void typePlusOrEquals(const TypedKey& typed);
+    void moveCursorHorizontally(QKeyEvent* event);
     friend class EditorCompletion;
 
     enum class FragmentMatchMode { Autocomplete, ManualKeyword };
