@@ -4707,19 +4707,14 @@ void MainWindow::exportPlainText()
     if (fname.isEmpty())
         return;
 
-    QFile file(fname);
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));
-        return;
-    }
-
     QByteArray text;
     QTextStream stream(&text, QIODevice::WriteOnly | QIODevice::Text);
     stream << m_workspace->activeDisplay->document()->toPlainText();
     stream.flush();
 
-    file.write(text);
-    file.close();
+    QSaveFile file(fname);
+    if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit())
+        QMessageBox::critical(this, tr("Error"), tr("Can't write to file %1").arg(fname));
 }
 
 void MainWindow::setWidgetsDirection()

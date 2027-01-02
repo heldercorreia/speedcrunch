@@ -216,6 +216,10 @@ private slots:
     void session_export_mathml_writes_selected_style_data();
     void session_export_mathml_writes_selected_style();
     void session_export_latex_writes_document();
+    void session_export_plain_text_writes_document();
+#ifdef Q_OS_WIN
+    void session_export_plain_text_reports_a_failed_save();
+#endif
     void session_export_pdf_uses_pdf_settings();
     void session_export_dialog_prefills_session_name_data();
     void session_export_dialog_prefills_session_name();
@@ -3945,6 +3949,81 @@ void TestSessionsUi::session_export_latex_writes_document()
     QVERIFY(latex.contains(QStringLiteral("\nkeep \\& escape\n")));
     QVERIFY(latex.endsWith(QStringLiteral("\\end{document}\n")));
 }
+
+void TestSessionsUi::session_export_plain_text_writes_document()
+{
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("6 * 7"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+
+    QMenu* sessionMenu = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
+    QVERIFY(sessionMenu);
+    QMenu* exportMenu = directSubmenuWithTitle(sessionMenu, QStringLiteral("&Export"));
+    QVERIFY(exportMenu);
+    QAction* action = directMenuActionWithText(exportMenu, QStringLiteral("Plain &text"));
+    QVERIFY(action);
+
+    QTemporaryDir output;
+    QVERIFY(output.isValid());
+    const QString path = output.filePath(QStringLiteral("Plain text export.txt"));
+    QCOMPARE(exportToFile(action, path), QStringLiteral("txt"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray text = file.readAll();
+    QVERIFY2(text.contains("42"), text.constData());
+}
+
+#ifdef Q_OS_WIN
+void TestSessionsUi::session_export_plain_text_reports_a_failed_save()
+{
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("6 * 7"));
+    QVERIFY(QMetaObject::invokeMethod(&window, "evaluateEditorExpression"));
+
+    QMenu* sessionMenu = menuWithTitle(window.menuBar(), QStringLiteral("&Session"));
+    QVERIFY(sessionMenu);
+    QMenu* exportMenu = directSubmenuWithTitle(sessionMenu, QStringLiteral("&Export"));
+    QVERIFY(exportMenu);
+    QAction* action = directMenuActionWithText(exportMenu, QStringLiteral("Plain &text"));
+    QVERIFY(action);
+
+    QTemporaryDir output;
+    QVERIFY(output.isValid());
+    const QString path = output.filePath(QStringLiteral("export.txt"));
+    writeFile(path, QByteArrayLiteral("earlier export"));
+    // Windows lets others write to this open file but not replace it, so the
+    // save fails only at its last step.
+    QFile reader(path);
+    QVERIFY(reader.open(QIODevice::ReadOnly));
+
+    QString errorText;
+    QTimer errorDriver;
+    connect(&errorDriver, &QTimer::timeout, &window, [&]() {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box)
+            return;
+        // The file dialog asks before it replaces a file.
+        if (QAbstractButton* replace = box->button(QMessageBox::Yes)) {
+            replace->click();
+            return;
+        }
+        errorText = box->text();
+        box->reject();
+    });
+    errorDriver.start(20);
+    QCOMPARE(exportToFile(action, path), QStringLiteral("txt"));
+    QVERIFY2(errorText.contains(QStringLiteral("export.txt")), qPrintable(errorText));
+    QCOMPARE(reader.readAll(), QByteArrayLiteral("earlier export"));
+}
+#endif
 
 void TestSessionsUi::session_export_pdf_uses_pdf_settings()
 {
