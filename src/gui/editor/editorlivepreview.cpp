@@ -19,6 +19,8 @@
 #include <QTextLayout>
 #include <QToolTip>
 
+#include <algorithm>
+
 static bool isOperatorOnlyIncompleteInput(const QString& expression)
 {
     const QString trimmed = expression.trimmed();
@@ -38,6 +40,21 @@ static bool isOperatorOnlyIncompleteInput(const QString& expression)
     }
 
     return sawOperator;
+}
+
+static QString withoutSpaces(QString text)
+{
+    text.removeIf([](QChar ch) { return ch.isSpace(); });
+    return text;
+}
+
+// True if inserting one piece of text anywhere in the old text gives the new one.
+static bool isInsertionInto(const QString& oldText, const QString& newText)
+{
+    if (oldText.isEmpty() || newText.size() < oldText.size())
+        return false;
+    const auto prefix = std::mismatch(oldText.cbegin(), oldText.cend(), newText.cbegin()).first - oldText.cbegin();
+    return QStringView(newText).endsWith(QStringView(oldText).sliced(prefix));
 }
 
 static QString formattedLiveResultWithAlternatives(const Quantity& quantity,
@@ -91,8 +108,10 @@ void Editor::connectLivePreview()
     connect(this, &Editor::selectionChanged, this, &Editor::checkSelectionAutoCalc);
     connect(this, &Editor::textChanged, this, [this]() {
         m_livePreview->dismissed = false;
-        if (text().trimmed().isEmpty())
+        if (text().trimmed().isEmpty()) {
             m_livePreview->quantity.reset();
+            m_livePreview->clearLastResult();
+        }
         if (!m_livePreview->hoveredUnitAmbiguity.isEmpty()
             && QToolTip::text() == m_livePreview->hoveredUnitAmbiguity) {
             QToolTip::hideText();
@@ -137,6 +156,8 @@ void Editor::clearLivePreviewTimeout()
 void Editor::refreshAutoCalc()
 {
     m_livePreview->timedOutExpression.clear();
+    // Changed settings can give the same text another result.
+    m_livePreview->clearLastResult();
     if (m_livePreview->enabled) {
       if (!textCursor().selectedText().isEmpty())
           checkSelectionAutoCalc();
@@ -158,6 +179,17 @@ const Quantity* Editor::liveQuantity() const
 void Editor::setLiveQuantity(const Quantity& quantity)
 {
     m_livePreview->quantity = quantity;
+}
+
+QString Editor::errorWithLastResult(const QString& error, const QString& separator) const
+{
+    if (!m_livePreview->enabled || m_livePreview->lastResultMarkup.isEmpty()
+        || !isInsertionInto(m_livePreview->lastResultText, withoutSpaces(text()))) {
+        return QString();
+    }
+    return QStringLiteral("<a name=\"%1\">").arg(QLatin1String(kLastResultAnchor))
+        + m_livePreview->lastResultMarkup + QStringLiteral("</a>") + separator
+        + (Qt::mightBeRichText(error) ? error : error.toHtmlEscaped());
 }
 
 bool Editor::isAutoCalcEnabled() const
@@ -200,6 +232,22 @@ void Editor::autoCalc()
     if (str.isEmpty())
         return;
 
+    const auto showResult = [this](const QString& markup, const Quantity& quantity) {
+        m_livePreview->lastResultMarkup = markup;
+        m_livePreview->lastResultText = withoutSpaces(text());
+        emit autoCalcMessageAvailable(markup, AutoCalcMessageKind::CurrentResult);
+        setLiveQuantity(quantity);
+        emit autoCalcQuantityAvailable(quantity);
+    };
+    const auto showError = [this](const QString& error, const QString& separator) {
+        const QString message = errorWithLastResult(error, separator);
+        if (message.isEmpty())
+            emit autoCalcMessageAvailable(error);
+        else
+            emit autoCalcMessageAvailable(message, AutoCalcMessageKind::ErrorWithLastResult);
+    };
+    const QString inlineSeparator = QStringLiteral(" · ");
+
     const LiveResultTimeLimit timeLimit(m_evaluator);
     const auto showTooSlow = [this]() {
         emit autoCalcMessageAvailable(
@@ -238,13 +286,11 @@ void Editor::autoCalc()
             const auto formatted =
                 formattedLiveResultWithAlternatives(
                     quantity, str, interpretedExpr, text(), m_evaluator);
-            emit autoCalcMessageAvailable(formatted, AutoCalcMessageKind::CurrentResult);
-            setLiveQuantity(quantity);
-            emit autoCalcQuantityAvailable(quantity);
+            showResult(formatted, quantity);
         }
     } else {
         if (m_evaluator->hasBareUnitAmbiguity()) {
-            emit autoCalcMessageAvailable(m_evaluator->error());
+            showError(m_evaluator->error(), inlineSeparator);
             return;
         }
         if (isOperatorOnlyIncompleteInput(str)) {
@@ -275,17 +321,16 @@ void Editor::autoCalc()
                         const auto formatted =
                             formattedLiveResultWithAlternatives(
                                 baseQuantity, baseExpression, interpretedExpr, text(), m_evaluator);
-                        emit autoCalcMessageAvailable(formatted, AutoCalcMessageKind::CurrentResult);
-                        setLiveQuantity(baseQuantity);
-                        emit autoCalcQuantityAvailable(baseQuantity);
+                        showResult(formatted, baseQuantity);
                     }
                     return;
                 }
             }
         }
-        emit autoCalcMessageAvailable(
-            usageTooltip.isEmpty() ? m_evaluator->error() : usageTooltip
-        );
+        if (usageTooltip.isEmpty())
+            showError(m_evaluator->error(), inlineSeparator);
+        else
+            showError(usageTooltip, QStringLiteral("<br/>"));
     }
 }
 

@@ -392,6 +392,7 @@ private:
     void applyToolTipAppearance();
     void applyStateLabelTheme();
     void showStateLabel(const QString&, AutoCalcMessageKind);
+    void dimLastStateResult();
     void updateStateResultText();
     void refreshStateResult();
     void checkInitialResultFormat();

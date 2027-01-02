@@ -96,6 +96,9 @@ private slots:
     void scalar_variable_allows_bare_unit_conversion_data();
     void scalar_variable_allows_bare_unit_conversion();
     void recalled_bare_units_use_current_variables();
+    void live_error_keeps_last_result_data();
+    void live_error_keeps_last_result();
+    void live_error_drops_result_of_other_text();
     void live_result_stops_slow_calculations();
     void live_results_leave_session_state_intact();
     void raw_input_keeps_character_navigation_and_deletion();
@@ -8371,6 +8374,72 @@ void TestEditorUi::live_results_leave_session_state_intact()
     session.serialize(after);
     QCOMPARE(after, before);
     QCOMPARE(evaluator->getVariable(QStringLiteral("ans")).value(), Quantity(42));
+}
+
+void TestEditorUi::live_error_keeps_last_result_data()
+{
+    QTest::addColumn<QString>("keys");
+    QTest::addColumn<QString>("result");
+    QTest::addColumn<QString>("reason");
+    QTest::newRow("closing-parenthesis") << QStringLiteral("5+3)") << QStringLiteral("= 8") << QString();
+    QTest::newRow("unknown-name") << QStringLiteral("12+qqq") << QStringLiteral("= 12") << QStringLiteral("unknown");
+    QTest::newRow("function-hint") << QStringLiteral("12+sqrt(") << QStringLiteral("= 12") << QStringLiteral("sqrt");
+}
+
+void TestEditorUi::live_error_keeps_last_result()
+{
+    QFETCH(QString, keys);
+    QFETCH(QString, result);
+    QFETCH(QString, reason);
+    Session session;
+    Editor editor;
+    editor.setSession(&session);
+    editor.setAutoCompletionEnabled(false);
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    QSignalSpy messages(&editor, &Editor::autoCalcMessageAvailable);
+    QTest::keyClicks(&editor, keys);
+
+    QVERIFY(!messages.isEmpty());
+    QCOMPARE(messages.constLast().at(1).value<AutoCalcMessageKind>(), AutoCalcMessageKind::ErrorWithLastResult);
+    const QString message = messages.constLast().constFirst().toString();
+    const QString anchor = QStringLiteral("<a name=\"last-result\">%1</a>").arg(result);
+    QVERIFY2(message.startsWith(anchor), qPrintable(message));
+    QVERIFY2(message.size() > anchor.size() + 3, qPrintable(message));
+    QVERIFY2(message.contains(reason), qPrintable(message));
+}
+
+void TestEditorUi::live_error_drops_result_of_other_text()
+{
+    Session session;
+    Editor editor;
+    editor.setSession(&session);
+    editor.setAutoCompletionEnabled(false);
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    QSignalSpy messages(&editor, &Editor::autoCalcMessageAvailable);
+    const auto lastKind = [&messages]() { return messages.constLast().at(1).value<AutoCalcMessageKind>(); };
+
+    // New text has no result of its own yet.
+    editor.setText(QStringLiteral("100+5"));
+    QCOMPARE(lastKind(), AutoCalcMessageKind::CurrentResult);
+    editor.setText(QStringLiteral("100+5)"));
+    QCOMPARE(lastKind(), AutoCalcMessageKind::Status);
+
+    // Neither does text that replaces a selection.
+    editor.setText(QStringLiteral("100+5"));
+    editor.selectAll();
+    editor.insertPlainText(QStringLiteral("7)"));
+    QCOMPARE(lastKind(), AutoCalcMessageKind::Status);
+
+    // A result stays while inserting in the middle, but not after a refresh,
+    // because the settings may have changed.
+    editor.setText(QStringLiteral("100+5"));
+    editor.setCursorPosition(3);
+    editor.insertPlainText(QStringLiteral(")"));
+    QCOMPARE(lastKind(), AutoCalcMessageKind::ErrorWithLastResult);
+    editor.refreshAutoCalc();
+    QCOMPARE(lastKind(), AutoCalcMessageKind::Status);
 }
 
 void TestEditorUi::live_result_stops_slow_calculations()

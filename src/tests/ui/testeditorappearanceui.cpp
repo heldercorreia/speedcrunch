@@ -6,6 +6,7 @@
 #include "base/startupdiagnostics.h"
 #include "gui/text/startupfontpreparation.h"
 
+#include <QTextCursor>
 #include <QTextEdit>
 
 using namespace MainWindowTestHelpers;
@@ -41,6 +42,7 @@ private slots:
     void editor_popups_follow_style_padding_data();
     void editor_popups_follow_style_padding();
     void live_preview_reflows_to_fit_the_active_pane();
+    void error_shows_dimmed_last_result();
     void live_preview_follows_inline_results_data();
     void live_preview_follows_inline_results();
     void clicking_editor_dismisses_selection_result_data();
@@ -1152,6 +1154,39 @@ void TestEditorAppearanceUi::live_preview_reflows_to_fit_the_active_pane()
     QTRY_COMPARE(layout->lineCount(), 1);
     QVERIFY(popup->height() < narrowHeight);
     QCOMPARE(visibleResultPreviewText(window), error);
+}
+
+void TestEditorAppearanceUi::error_shows_dimmed_last_result()
+{
+    MainWindow window(false);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* editor = window.findChild<Editor*>();
+    QVERIFY(editor);
+    editor->setAutoCompletionEnabled(false);
+    editor->setAutoCalcEnabled(true);
+    QTest::keyClicks(editor, QStringLiteral("5+3)"));
+    QTRY_VERIFY(visibleResultPreviewText(window).startsWith(QStringLiteral("= 8 · ")));
+    const QString preview = visibleResultPreviewText(window);
+
+    // Enter reports the same error and keeps the result too.
+    QTest::keyClick(editor, Qt::Key_Return);
+    QCOMPARE(visibleResultPreviewText(window), preview);
+    QVERIFY(!editor->text().isEmpty());
+
+    auto* text = window.findChild<QTextEdit*>(QStringLiteral("EditorStateText"));
+    QVERIFY(text);
+    QTextCursor cursor(text->document());
+    cursor.setPosition(1);
+    QVERIFY(cursor.charFormat().foreground().color().alpha() < 255);
+    cursor.movePosition(QTextCursor::End);
+    QCOMPARE(cursor.charFormat().foreground().style(), Qt::NoBrush);
+
+    // Fixing the expression restores the normal preview.
+    QTest::keyClick(editor, Qt::Key_Backspace);
+    QTRY_COMPARE(visibleResultPreviewText(window), QStringLiteral("= 8"));
+    cursor.setPosition(1);
+    QCOMPARE(cursor.charFormat().foreground().style(), Qt::NoBrush);
 }
 
 void TestEditorAppearanceUi::live_preview_follows_inline_results_data()

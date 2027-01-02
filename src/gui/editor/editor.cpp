@@ -100,6 +100,7 @@ void Editor::setText(const QString& text)
 {
     // The old value must not outlive its text, such as after a session switch.
     m_livePreview->quantity.reset();
+    m_livePreview->clearLastResult();
     setPlainText(Settings::instance()->automaticInputAdjustments ? normalizeExpressionTypedInEditor(text) : text);
     updateHeightAndEnsureCursorVisible();
 }

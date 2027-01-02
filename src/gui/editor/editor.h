@@ -37,7 +37,10 @@ class QWheelEvent;
 class QWidget;
 class QResizeEvent;
 
-enum class AutoCalcMessageKind { Status, CurrentResult, SelectionResult };
+// ErrorWithLastResult is an error or a usage hint after the last result. The
+// result is inside an anchor named kLastResultAnchor.
+enum class AutoCalcMessageKind { Status, CurrentResult, SelectionResult, ErrorWithLastResult };
+inline constexpr const char* kLastResultAnchor = "last-result";
 
 class Editor : public QPlainTextEdit {
     Q_OBJECT
@@ -61,6 +64,9 @@ public:
     // The last value calculated from the text, or nullptr.
     const Quantity* liveQuantity() const;
     void setLiveQuantity(const Quantity& quantity);
+    // Markup with the last result before the error, or an empty string if no
+    // result belongs to the text.
+    QString errorWithLastResult(const QString& error, const QString& separator = QStringLiteral(" · ")) const;
     void doBackspace();
     void doDelete();
     char radixChar() const;
