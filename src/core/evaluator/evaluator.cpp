@@ -8908,172 +8908,16 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
                     pushStackValue(execUserFunction(userFunction, args));
                     if (!m_error.isEmpty())
                         return CMath::nan();
-                } else if (s_isMolmassFunctionIdentifier(fname)) {
-                    if (args.count() != 1) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("wrong number of arguments");
+                } else if (s_isMolmassFunctionIdentifier(fname) || s_isMassFunctionIdentifier(fname)) {
+                    std::optional<Quantity> mass = execMassFunction(fname, opcode.text, args);
+                    if (!mass)
                         return CMath::nan();
-                    }
-                    Quantity molarMass;
-                    if (opcode.text.isEmpty() || !s_tryParseMolarMassFormula(opcode.text, &molarMass)) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("invalid expression");
-                        return CMath::nan();
-                    }
-                    pushStackValue(molarMass);
-                } else if (s_isMassFunctionIdentifier(fname)) {
-                    if (args.count() != 2) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("wrong number of arguments");
-                        return CMath::nan();
-                    }
-                    Quantity molarMass;
-                    if (opcode.text.isEmpty() || !s_tryParseMolarMassFormula(opcode.text, &molarMass)) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("invalid expression");
-                        return CMath::nan();
-                    }
-                    Quantity amount = args.at(0);
-                    const Quantity oneMole = Units::mole();
-                    if (amount.isDimensionless()) {
-                        amount *= oneMole;
-                    } else if (!amount.sameDimension(oneMole)) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("undefined for argument domain");
-                        return CMath::nan();
-                    }
-                    Quantity massResult = amount * molarMass;
-                    massResult.setSemanticDisplayUnit(
-                        Units::gram().numericValue(),
-                        QString(::unitSymbol(UnitId::Gram)));
-                    pushStackValue(massResult);
+                    pushStackValue(std::move(*mass));
                 } else if (s_isIndexedFunctionIdentifier(fname) && args.count() == 3) {
-                    if (!args.at(0).isInteger() || !args.at(1).isInteger()) {
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("undefined for argument domain");
+                    std::optional<Quantity> indexedResult = execIndexedFunction(fname, opcode.text, args);
+                    if (!indexedResult)
                         return CMath::nan();
-                    }
-
-                    const bool hadN = hasVariable("n");
-                    const Variable oldN = hadN ? getVariable("n")
-                                               : Variable(QString(), Quantity(0));
-                    auto restoreN = [this, hadN, oldN]() {
-                        if (hadN) {
-                            setVariable("n", oldN.value(), oldN.type(),
-                                        oldN.description());
-                        } else {
-                            unsetVariable("n");
-                        }
-                    };
-
-                    const Quantity start = args.at(0);
-                    const Quantity end = args.at(1);
-                    const Quantity step = (start <= end) ? Quantity(1) : Quantity(-1);
-                    const bool hasExpression = !opcode.text.isEmpty();
-                    const bool product = s_isProductFunctionIdentifier(fname);
-                    Quantity indexedResult(product ? 1 : 0);
-
-                    // Terms are evaluated one by one here, so a long range
-                    // would keep the app busy for hours: sum(1; 1e9; n)
-                    // needs a billion evaluations. Infinite bounds and the
-                    // products that have an exact form do not get here.
-                    if (DMath::abs(end - start) >= Quantity(MaxIndexedTerms)) {
-                        restoreN();
-                        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                + tr("indexed calculation limit exceeded");
-                        return CMath::nan();
-                    }
-
-                    // Compile the term once and keep it for every index.
-                    // Restore the outer expression only at the end.
-                    const bool savedDirty = m_dirty;
-                    const QString savedExpression = m_expression;
-                    const QChar savedDecimalSeparator = m_requiredDecimalSeparator;
-                    const bool savedValid = m_valid;
-                    const QString savedInterpretedExpression = m_interpretedExpression;
-                    const QString savedInfinityExpression = m_interpretedExpressionWithInfinityBounds;
-                    const QString savedAssignId = m_assignId;
-                    const bool savedAssignFunc = m_assignFunc;
-                    const QStringList savedAssignArg = m_assignArg;
-                    const QVector<Opcode> savedCodes = m_codes;
-                    const QVector<Quantity> savedConstants = m_constants;
-                    const QStringList savedIdentifiers = m_identifiers;
-                    const QString savedError = m_error;
-                    const auto restoreExpression = [&]() {
-                        m_dirty = savedDirty;
-                        m_expression = savedExpression;
-                        m_requiredDecimalSeparator = savedDecimalSeparator;
-                        m_valid = savedValid;
-                        m_interpretedExpression = savedInterpretedExpression;
-                        m_interpretedExpressionWithInfinityBounds = savedInfinityExpression;
-                        m_assignId = savedAssignId;
-                        m_assignFunc = savedAssignFunc;
-                        m_assignArg = savedAssignArg;
-                        m_codes = savedCodes;
-                        m_constants = savedConstants;
-                        m_identifiers = savedIdentifiers;
-                        m_error = savedError;
-                    };
-                    if (hasExpression)
-                        setExpression(opcode.text);
-
-                    for (Quantity n = start; step > 0 ? (n <= end) : (n >= end); n += step) {
-                        if (shouldStopForTimeLimit() || (n != end && n + step == n)) {
-                            if (hasExpression)
-                                restoreExpression();
-                            restoreN();
-                            m_error = tr("indexed calculation limit exceeded");
-                            return CMath::nan();
-                        }
-                        setVariable("n", n);
-
-                        Quantity term = args.at(2);
-                        if (hasExpression) {
-                            term = evalNoAssign();
-                            const QString termError = m_error;
-                            if (!termError.isEmpty()) {
-                                restoreExpression();
-                                restoreN();
-                                m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
-                                        + termError;
-                                return CMath::nan();
-                            }
-                        }
-
-                        if (term.isSymbolic()) {
-                            if (hasExpression)
-                                restoreExpression();
-                            restoreN();
-                            m_error = QStringLiteral("<b>%1</b>: ").arg(fname)
-                                + tr("this operation needs numeric values");
-                            return CMath::nan();
-                        }
-                        // Start from the first term, so terms with units
-                        // add up. A dimension mismatch between terms gives
-                        // the usual operator error rather than a bare NaN.
-                        if (n == start)
-                            indexedResult = term;
-                        else if (product)
-                            indexedResult *= term;
-                        else
-                            indexedResult += term;
-                        if (indexedResult.isNan() && indexedResult.error() != Success) {
-                            if (hasExpression)
-                                restoreExpression();
-                            restoreN();
-                            checkOperatorResult(indexedResult);
-                            if (!m_error.isEmpty())
-                                m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname) + m_error;
-                            return CMath::nan();
-                        }
-                        if (n == end)
-                            break;
-                    }
-
-                    if (hasExpression)
-                        restoreExpression();
-                    restoreN();
-                    pushStackValue(indexedResult);
+                    pushStackValue(std::move(*indexedResult));
                 } else if (hasPendingDeferredOperandContext(stack.count())
                            && std::any_of(args.constBegin(), args.constEnd(),
                                           [](const Quantity& arg) { return arg.isNan(); }))
@@ -9117,6 +8961,182 @@ Quantity Evaluator::exec(const QVector<Opcode>& opcodes,
         return CMath::nan();
     }
     return stack.pop().value;
+}
+
+std::optional<Quantity> Evaluator::execMassFunction(const QString& fname, const QString& expression,
+                                                    const QVector<Quantity>& args)
+{
+    if (s_isMolmassFunctionIdentifier(fname)) {
+        if (args.count() != 1) {
+            m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                    + tr("wrong number of arguments");
+            return std::nullopt;
+        }
+        Quantity molarMass;
+        if (expression.isEmpty() || !s_tryParseMolarMassFormula(expression, &molarMass)) {
+            m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                    + tr("invalid expression");
+            return std::nullopt;
+        }
+        return molarMass;
+    }
+
+    if (args.count() != 2) {
+        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                + tr("wrong number of arguments");
+        return std::nullopt;
+    }
+    Quantity molarMass;
+    if (expression.isEmpty() || !s_tryParseMolarMassFormula(expression, &molarMass)) {
+        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                + tr("invalid expression");
+        return std::nullopt;
+    }
+    Quantity amount = args.at(0);
+    const Quantity oneMole = Units::mole();
+    if (amount.isDimensionless()) {
+        amount *= oneMole;
+    } else if (!amount.sameDimension(oneMole)) {
+        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                + tr("undefined for argument domain");
+        return std::nullopt;
+    }
+    Quantity massResult = amount * molarMass;
+    massResult.setSemanticDisplayUnit(
+        Units::gram().numericValue(),
+        QString(::unitSymbol(UnitId::Gram)));
+    return massResult;
+}
+
+std::optional<Quantity> Evaluator::execIndexedFunction(const QString& fname, const QString& expression,
+                                                       const QVector<Quantity>& args)
+{
+    if (!args.at(0).isInteger() || !args.at(1).isInteger()) {
+        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                + tr("undefined for argument domain");
+        return std::nullopt;
+    }
+
+    const bool hadN = hasVariable("n");
+    const Variable oldN = hadN ? getVariable("n")
+                               : Variable(QString(), Quantity(0));
+    auto restoreN = [this, hadN, oldN]() {
+        if (hadN) {
+            setVariable("n", oldN.value(), oldN.type(),
+                        oldN.description());
+        } else {
+            unsetVariable("n");
+        }
+    };
+
+    const Quantity start = args.at(0);
+    const Quantity end = args.at(1);
+    const Quantity step = (start <= end) ? Quantity(1) : Quantity(-1);
+    const bool hasExpression = !expression.isEmpty();
+    const bool product = s_isProductFunctionIdentifier(fname);
+    Quantity indexedResult(product ? 1 : 0);
+
+    // Terms are evaluated one by one here, so a long range
+    // would keep the app busy for hours: sum(1; 1e9; n)
+    // needs a billion evaluations. Infinite bounds and the
+    // products that have an exact form do not get here.
+    if (DMath::abs(end - start) >= Quantity(MaxIndexedTerms)) {
+        restoreN();
+        m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                + tr("indexed calculation limit exceeded");
+        return std::nullopt;
+    }
+
+    // Compile the term once and keep it for every index.
+    // Restore the outer expression only at the end.
+    const bool savedDirty = m_dirty;
+    const QString savedExpression = m_expression;
+    const QChar savedDecimalSeparator = m_requiredDecimalSeparator;
+    const bool savedValid = m_valid;
+    const QString savedInterpretedExpression = m_interpretedExpression;
+    const QString savedInfinityExpression = m_interpretedExpressionWithInfinityBounds;
+    const QString savedAssignId = m_assignId;
+    const bool savedAssignFunc = m_assignFunc;
+    const QStringList savedAssignArg = m_assignArg;
+    const QVector<Opcode> savedCodes = m_codes;
+    const QVector<Quantity> savedConstants = m_constants;
+    const QStringList savedIdentifiers = m_identifiers;
+    const QString savedError = m_error;
+    const auto restoreExpression = [&]() {
+        m_dirty = savedDirty;
+        m_expression = savedExpression;
+        m_requiredDecimalSeparator = savedDecimalSeparator;
+        m_valid = savedValid;
+        m_interpretedExpression = savedInterpretedExpression;
+        m_interpretedExpressionWithInfinityBounds = savedInfinityExpression;
+        m_assignId = savedAssignId;
+        m_assignFunc = savedAssignFunc;
+        m_assignArg = savedAssignArg;
+        m_codes = savedCodes;
+        m_constants = savedConstants;
+        m_identifiers = savedIdentifiers;
+        m_error = savedError;
+    };
+    if (hasExpression)
+        setExpression(expression);
+
+    for (Quantity n = start; step > 0 ? (n <= end) : (n >= end); n += step) {
+        if (shouldStopForTimeLimit() || (n != end && n + step == n)) {
+            if (hasExpression)
+                restoreExpression();
+            restoreN();
+            m_error = tr("indexed calculation limit exceeded");
+            return std::nullopt;
+        }
+        setVariable("n", n);
+
+        Quantity term = args.at(2);
+        if (hasExpression) {
+            term = evalNoAssign();
+            const QString termError = m_error;
+            if (!termError.isEmpty()) {
+                restoreExpression();
+                restoreN();
+                m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname)
+                        + termError;
+                return std::nullopt;
+            }
+        }
+
+        if (term.isSymbolic()) {
+            if (hasExpression)
+                restoreExpression();
+            restoreN();
+            m_error = QStringLiteral("<b>%1</b>: ").arg(fname)
+                + tr("this operation needs numeric values");
+            return std::nullopt;
+        }
+        // Start from the first term, so terms with units
+        // add up. A dimension mismatch between terms gives
+        // the usual operator error rather than a bare NaN.
+        if (n == start)
+            indexedResult = term;
+        else if (product)
+            indexedResult *= term;
+        else
+            indexedResult += term;
+        if (indexedResult.isNan() && indexedResult.error() != Success) {
+            if (hasExpression)
+                restoreExpression();
+            restoreN();
+            checkOperatorResult(indexedResult);
+            if (!m_error.isEmpty())
+                m_error = QString::fromLatin1("<b>%1</b>: ").arg(fname) + m_error;
+            return std::nullopt;
+        }
+        if (n == end)
+            break;
+    }
+
+    if (hasExpression)
+        restoreExpression();
+    restoreN();
+    return indexedResult;
 }
 
 Quantity Evaluator::execUserFunction(const UserFunction* function,

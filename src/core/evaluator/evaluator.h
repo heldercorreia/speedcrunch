@@ -338,6 +338,13 @@ private:
                   const QHash<QString, Quantity>* parameters = nullptr,
                   const QHash<QString, Quantity>* localBindings = nullptr);
     QString buildInterpretedExpressionFromOpcodes(bool* adjustedInfinity = nullptr) const;
+    // Calls to molmass() and mass(), and to a sum or product over n. The
+    // expression is the text of the formula or term. Without a value, they
+    // set the error.
+    std::optional<Quantity> execMassFunction(const QString& fname, const QString& expression,
+                                             const QVector<Quantity>& args);
+    std::optional<Quantity> execIndexedFunction(const QString& fname, const QString& expression,
+                                                const QVector<Quantity>& args);
     Quantity execUserFunction(const UserFunction* function,
                               QVector<Quantity>& arguments);
     const UserFunction* getUserFunction(const QString&) const;
