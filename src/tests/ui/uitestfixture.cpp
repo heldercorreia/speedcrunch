@@ -13,6 +13,10 @@
 #include <QSettings>
 #include <QTemporaryDir>
 
+#ifdef Q_OS_WIN
+#include <objbase.h>
+#endif
+
 namespace UiTestFixture {
 
 bool isWayland()
@@ -134,8 +138,32 @@ int runSelected(QObject& test, const QStringList& arguments, bool offscreen)
     return QTest::qExec(&test, group);
 }
 
+#ifdef Q_OS_WIN
+// Keeps COM running for the whole test process. The windows platform plugin
+// does this in the application, but the offscreen plugin does not. There, the
+// file dialog's worker thread can be the only COM user, so COM shuts down when
+// the dialog closes. Qt then crashes in QLocale::uiLanguages(), because it
+// still holds a cached WinRT factory from an unloaded DLL.
+class ComLifetime {
+public:
+    ComLifetime() : m_result(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)) {}
+    ~ComLifetime()
+    {
+        if (SUCCEEDED(m_result))
+            CoUninitialize();
+    }
+    Q_DISABLE_COPY_MOVE(ComLifetime)
+
+private:
+    HRESULT m_result;
+};
+#endif
+
 int runWithApplication(int argc, char** argv, int (*runTest)(const QStringList&))
 {
+#ifdef Q_OS_WIN
+    const ComLifetime comLifetime;
+#endif
     QTemporaryDir storage(QDir::tempPath() + QStringLiteral("/speedcrunch-ui-test-XXXXXX"));
     if (!storage.isValid()) {
         qCritical("Cannot create temporary application storage for UI tests.");
