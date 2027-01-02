@@ -4,6 +4,7 @@
 #ifndef GUI_PLOTCHAIN_H
 #define GUI_PLOTCHAIN_H
 
+#include "core/evaluator/evaluationerror.h"
 #include "base/anglemode.h"
 #include "gui/plots/implicitplotsampler.h"
 #include "gui/plots/plotpolar.h"
@@ -64,7 +65,7 @@ public:
         // Empty unless asked for.
         QVector<double> sizes;
         // The first error of an operand, from its evaluator.
-        QString error;
+        EvaluationError error;
         bool invalidExpression = false;
     };
 
@@ -155,7 +156,7 @@ private:
     // The value of each operand at the point, or nothing if an evaluator
     // stopped at the deadline.
     std::optional<QVector<Quantity>> polarOperands(const PlotPolar::Coordinates& point, QDeadlineTimer deadline,
-                                                   QString& error, bool& invalid);
+                                                   EvaluationError& error, bool& invalid);
     std::optional<Sample> evaluatePolar(const PlotPolar::Coordinates& point, QDeadlineTimer deadline, bool withSizes);
 
     QStringList m_allowedFunctions;

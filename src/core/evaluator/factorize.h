@@ -4,6 +4,7 @@
 #ifndef CORE_EVALUATOR_FACTORIZE_H
 #define CORE_EVALUATOR_FACTORIZE_H
 
+#include "core/evaluator/evaluationerror.h"
 #include "core/evaluator/opcode.h"
 #include "math/quantity.h"
 
@@ -27,7 +28,7 @@ using EvaluateSpan = std::function<Quantity(int first, int count)>;
 Quantity evaluate(const Evaluator& evaluator, const QVector<Opcode>& opcodes, int first,
                   const QVector<Quantity>& constants, const QStringList& identifiers,
                   const QHash<QString, Quantity>* parameters, const EvaluateSpan& evaluateSpan,
-                  QString* error);
+                  EvaluationError* error);
 
 // rootof(polynomial; index): the root with this index of a polynomial with
 // rational coefficients, as a number. Real roots come first in increasing
@@ -35,7 +36,7 @@ Quantity evaluate(const Evaluator& evaluator, const QVector<Opcode>& opcodes, in
 Quantity evaluateRootOf(const Evaluator& evaluator, const QVector<Opcode>& opcodes, int first,
                         const QVector<Quantity>& constants, const QStringList& identifiers,
                         const QHash<QString, Quantity>* parameters, const EvaluateSpan& evaluateSpan,
-                        QString* error);
+                        EvaluationError* error);
 
 } // namespace Factorize
 

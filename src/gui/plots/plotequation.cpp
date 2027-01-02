@@ -491,8 +491,10 @@ QString PlotEquation::difference(const QString& left, const QString& right)
         + MathDsl::GroupStart + right + MathDsl::GroupEnd;
 }
 
-bool PlotEquation::invalidEvaluation(const Evaluator& evaluator, const QString& error)
+bool PlotEquation::invalidEvaluation(const Evaluator& evaluator)
 {
-    return !error.isEmpty() && (Evaluator::isNameError(error) || evaluator.interpretedExpression().isEmpty()
-                               || error.endsWith(Evaluator::tr("wrong number of arguments")));
+    using Kind = EvaluationError::Kind;
+    const Kind kind = evaluator.evaluationError().kind();
+    return kind != Kind::None && (kind == Kind::UnknownName || kind == Kind::WrongArgumentCount
+                                  || evaluator.interpretedExpression().isEmpty());
 }

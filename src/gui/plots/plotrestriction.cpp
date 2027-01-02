@@ -322,8 +322,8 @@ bool PlotRestriction::State::prepare(QDeadlineTimer deadline)
             const QString error = evaluator->error();
             if (evaluator->stoppedForTimeLimit()) {
                 unresolved();
-            } else if (PlotEquation::invalidEvaluation(*evaluator, error)
-                       || Evaluator::isUnavailableFunctionError(error)) {
+            } else if (PlotEquation::invalidEvaluation(*evaluator)
+                       || evaluator->evaluationError().kind() == EvaluationError::Kind::UnavailableFunction) {
                 if (result.error.isEmpty())
                     result.error = error;
                 plan.fixed = DMath::nan();

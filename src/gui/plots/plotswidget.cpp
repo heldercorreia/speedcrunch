@@ -2851,7 +2851,7 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
     if (m_evaluator->stoppedForTimeLimit() || m_sampleTimeNs / 1000000 >= curveTimeLimitMs)
         return std::nullopt;
 
-    const QString error = m_evaluator->error();
+    const EvaluationError error = m_evaluator->evaluationError();
     if (error.isEmpty()) {
         const double value = PlotSampler::valueOf(result);
         if (!std::isnan(value)) {
@@ -2861,7 +2861,7 @@ std::optional<PlotsWidget::CachedSample> PlotsWidget::evaluateAt(double x, std::
         }
     }
     CachedSample sample{std::numeric_limits<double>::quiet_NaN(), error, m_samplingPass};
-    sample.invalidExpression = PlotEquation::invalidEvaluation(*m_evaluator, error) || result.isCollection()
+    sample.invalidExpression = PlotEquation::invalidEvaluation(*m_evaluator) || result.isCollection()
         || (!result.isNan() && !result.isDimensionless());
     return sample;
 }
@@ -2876,8 +2876,8 @@ void PlotsWidget::noteSample(const CachedSample& sample, bool inRange)
     }
     // A comparison without a value can leave joined conditions true or
     // false, but a name that does not exist is a mistake in the text.
-    if (m_implicitRow && m_nameError.isEmpty() && Evaluator::isNameError(sample.error))
-        m_nameError = QTextDocumentFragment::fromHtml(sample.error).toPlainText();
+    if (m_implicitRow && m_nameError.isEmpty() && sample.error.kind() == EvaluationError::Kind::UnknownName)
+        m_nameError = QTextDocumentFragment::fromHtml(sample.error.message()).toPlainText();
     if (std::isfinite(sample.y)) {
         m_hasValue = m_hasValue || inRange;
         // An equation gives F, and every point of its grid is in view. A
@@ -2887,7 +2887,7 @@ void PlotsWidget::noteSample(const CachedSample& sample, bool inRange)
             m_hasShownValue = true;
         }
     } else if (inRange && m_sampleError.isEmpty() && !sample.error.isEmpty())
-        m_sampleError = QTextDocumentFragment::fromHtml(sample.error).toPlainText();
+        m_sampleError = QTextDocumentFragment::fromHtml(sample.error.message()).toPlainText();
 }
 
 std::optional<double> PlotsWidget::sampleAt(double position)

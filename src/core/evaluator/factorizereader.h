@@ -4,6 +4,7 @@
 #ifndef CORE_EVALUATOR_FACTORIZEREADER_H
 #define CORE_EVALUATOR_FACTORIZEREADER_H
 
+#include "core/evaluator/evaluationerror.h"
 #include "core/evaluator/opcode.h"
 #include "math/algebra/mpoly.h"
 #include "math/quantity.h"
@@ -62,7 +63,7 @@ struct Variables {
 };
 
 struct Failure {
-    QString message;
+    EvaluationError message;
 };
 
 struct Span {
