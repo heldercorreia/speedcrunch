@@ -97,6 +97,7 @@ private slots:
     void scalar_variable_allows_bare_unit_conversion();
     void recalled_bare_units_use_current_variables();
     void live_result_stops_slow_calculations();
+    void slow_live_result_waits_for_a_typing_pause();
     void live_results_leave_session_state_intact();
     void raw_input_keeps_character_navigation_and_deletion();
     void raw_input_preserves_calculator_commands();
@@ -8401,6 +8402,52 @@ void TestEditorUi::live_result_stops_slow_calculations()
 
     // Pressing Enter evaluates without the limit.
     QVERIFY(!session.evaluator()->shouldStopForTimeLimit());
+}
+
+void TestEditorUi::slow_live_result_waits_for_a_typing_pause()
+{
+    Session session;
+    Editor editor;
+    editor.setSession(&session);
+    editor.setAutoCompletionEnabled(false);
+    QSignalSpy messages(&editor, &Editor::autoCalcMessageAvailable);
+    const auto lastMessage = [&messages]() { return messages.constLast().constFirst().toString(); };
+
+    // Each of these numerical integrals takes longer than the time limit.
+    const QString integral = QStringLiteral("integrate(exp(x)/(10^-6+(x-0.37)^2); 0; 1)");
+    const QString slow = QStringList{integral, integral, integral}.join(QLatin1Char('+'));
+    editor.setText(slow);
+    QCOMPARE(messages.count(), 1);
+    QVERIFY2(lastMessage().contains(QStringLiteral("Press Enter")), qPrintable(lastMessage()));
+
+    // More typing does not calculate until it pauses, and then only once.
+    for (const QString& more : {QStringLiteral("+1"), QStringLiteral("+12"), QStringLiteral("+123")})
+        editor.setText(slow + more);
+    QCOMPARE(messages.count(), 1);
+    QTRY_COMPARE(messages.count(), 2);
+    QTest::qWait(300);
+    QCOMPARE(messages.count(), 2);
+
+    // Enter calculates the text itself, so nothing must follow it.
+    editor.setText(slow + QStringLiteral("+4"));
+    QTest::keyClick(&editor, Qt::Key_Return);
+    QTest::qWait(300);
+    QCOMPARE(messages.count(), 2);
+
+    // A fast calculation after the pause makes the preview immediate again.
+    editor.setText(QStringLiteral("1+2"));
+    QCOMPARE(messages.count(), 2);
+    QTRY_COMPARE(messages.count(), 3);
+    QVERIFY2(lastMessage().contains(QLatin1Char('3')), qPrintable(lastMessage()));
+    editor.setText(QStringLiteral("1+4"));
+    QCOMPARE(messages.count(), 4);
+
+    // So does clearing the text.
+    editor.setText(slow);
+    QCOMPARE(messages.count(), 5);
+    editor.clear();
+    editor.setText(QStringLiteral("2+4"));
+    QCOMPARE(messages.count(), 6);
 }
 
 void TestEditorUi::raw_input_preserves_text_data()

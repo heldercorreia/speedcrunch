@@ -13,10 +13,13 @@
 #include "gui/display/resultlineformatutils.h"
 
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QHelpEvent>
 #include <QMouseEvent>
+#include <QScopeGuard>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QTimer>
 #include <QToolTip>
 
 static bool isOperatorOnlyIncompleteInput(const QString& expression)
@@ -69,6 +72,15 @@ namespace {
 // A live result runs on every key press, so a slow calculation such as a
 // numerical integral must give up instead of blocking the editor.
 constexpr int kLiveResultTimeLimitMs = 100;
+// Above this time, a calculation on every key press makes typing stutter.
+constexpr int kSlowLiveResultMs = 30;
+constexpr int kTypingPauseMs = 150;
+
+// A comment does not change the result of a calculation.
+QString withoutComment(const QString& expression)
+{
+    return expression.section(MathDsl::CommentSep, 0, 0).trimmed();
+}
 
 class LiveResultTimeLimit {
 public:
@@ -99,7 +111,37 @@ void Editor::connectLivePreview()
         }
         m_livePreview->hoveredUnitAmbiguity.clear();
     });
-    connect(this, &Editor::textChanged, this, &Editor::checkAutoCalc);
+    m_livePreview->typingPauseTimer = new QTimer(this);
+    m_livePreview->typingPauseTimer->setSingleShot(true);
+    m_livePreview->typingPauseTimer->setInterval(kTypingPauseMs);
+    connect(m_livePreview->typingPauseTimer, &QTimer::timeout, this, [this]() {
+        if (textCursor().hasSelection())
+            checkSelectionAutoCalc();
+        else
+            checkAutoCalc();
+    });
+    connect(this, &Editor::textChanged, this, &Editor::scheduleAutoCalc);
+}
+
+void Editor::scheduleAutoCalc()
+{
+    if (text().trimmed().isEmpty())
+        m_livePreview->slow = false;
+    // A calculation that already took too long is not tried again, so it
+    // does not need to wait.
+    const bool knownTimeout = !m_livePreview->timedOutExpression.isEmpty()
+        && withoutComment(m_evaluator->autoFix(text())) == m_livePreview->timedOutExpression;
+    if (m_livePreview->enabled && m_livePreview->slow && !knownTimeout) {
+        m_livePreview->typingPauseTimer->start();
+        return;
+    }
+    cancelScheduledAutoCalc();
+    checkAutoCalc();
+}
+
+void Editor::cancelScheduledAutoCalc()
+{
+    m_livePreview->typingPauseTimer->stop();
 }
 
 bool Editor::viewportEvent(QEvent* event)
@@ -200,6 +242,12 @@ void Editor::autoCalc()
     if (str.isEmpty())
         return;
 
+    cancelScheduledAutoCalc();
+    QElapsedTimer duration;
+    duration.start();
+    const auto noteDuration = qScopeGuard([this, &duration]() {
+        m_livePreview->slow = duration.elapsed() >= kSlowLiveResultMs;
+    });
     const LiveResultTimeLimit timeLimit(m_evaluator);
     const auto showTooSlow = [this]() {
         emit autoCalcMessageAvailable(
@@ -209,7 +257,7 @@ void Editor::autoCalc()
     // A comment does not change the result, so typing one after a calculation
     // that took too long does not try it again.
     const auto evaluateLive = [this](const QString& expression, Quantity& quantity) {
-        const QString calculation = expression.section(MathDsl::CommentSep, 0, 0).trimmed();
+        const QString calculation = withoutComment(expression);
         if (!m_livePreview->timedOutExpression.isEmpty() && calculation == m_livePreview->timedOutExpression)
             return false;
         // Same reason as above, do not update "ans".

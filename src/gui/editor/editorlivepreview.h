@@ -11,12 +11,17 @@
 
 #include <optional>
 
+class QTimer;
+
 struct EditorLivePreview {
     bool enabled = true;
     bool mouseSelectionInProgress = false;
     bool dismissed = false;
     // Keep the expression without its comment.
     QString timedOutExpression;
+    // After a slow calculation, the next one waits for a pause in typing.
+    bool slow = false;
+    QTimer* typingPauseTimer = nullptr;
     QString hoveredUnitAmbiguity;
     // The last value calculated from the text, kept while the text has errors.
     std::optional<Quantity> quantity;
