@@ -197,6 +197,7 @@ void Editor::triggerEnter()
 {
     m_completionTimer->stop();
     m_matchingTimer->stop();
+    cancelScheduledAutoCalc();
     resetHistoryNavigation();
     emit returnPressed();
 }

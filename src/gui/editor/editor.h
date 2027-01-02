@@ -179,6 +179,8 @@ private:
 
     void connectLivePreview();
     void clearLivePreviewTimeout();
+    void scheduleAutoCalc();
+    void cancelScheduledAutoCalc();
     void resetHistoryNavigation();
     std::unique_ptr<EditorLivePreview> m_livePreview;
 
