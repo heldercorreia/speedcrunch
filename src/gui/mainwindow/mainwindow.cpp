@@ -4789,6 +4789,31 @@ void MainWindow::applyStateLabelTheme()
     QPalette textPalette = m_widgets.stateText->palette();
     textPalette.setColor(QPalette::Text, foreground);
     m_widgets.stateText->setPalette(textPalette);
+    dimLastStateResult();
+}
+
+// The result beside an error belongs to the text before the error.
+void MainWindow::dimLastStateResult()
+{
+    QColor color = m_widgets.stateText->palette().color(QPalette::Text);
+    color.setAlphaF(0.65f);
+    QTextCharFormat dimmed;
+    dimmed.setForeground(color);
+    QTextDocument* document = m_widgets.stateText->document();
+    QTextCursor cursor(document);
+    for (QTextBlock block = document->firstBlock(); block.isValid(); block = block.next()) {
+        QList<std::pair<int, int>> ranges;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fragment = it.fragment();
+            if (fragment.charFormat().anchorNames().contains(QLatin1String(kLastResultAnchor)))
+                ranges.append({fragment.position(), fragment.position() + fragment.length()});
+        }
+        for (const auto& [start, end] : std::as_const(ranges)) {
+            cursor.setPosition(start);
+            cursor.setPosition(end, QTextCursor::KeepAnchor);
+            cursor.mergeCharFormat(dimmed);
+        }
+    }
 }
 
 void MainWindow::showStateLabel(const QString& msg)
@@ -4830,6 +4855,7 @@ void MainWindow::refreshStateResult()
     if (m_stateResultMarkup.isEmpty() || !m_widgets.state->isVisible())
         return;
     updateStateResultText();
+    dimLastStateResult();
     layoutStateLabel();
 }
 
@@ -6579,7 +6605,12 @@ void MainWindow::evaluateEditorExpression()
     Quantity result = m_evaluator->evalUpdateAns();
 
     if (!m_evaluator->error().isEmpty()) {
-        showStateLabel(m_evaluator->error());
+        const QString error = m_evaluator->error();
+        const QString message = m_workspace->activeEditor->errorWithLastResult(error);
+        if (message.isEmpty())
+            showStateLabel(error);
+        else
+            showStateLabel(message, AutoCalcMessageKind::ErrorWithLastResult);
         return;
     }
 

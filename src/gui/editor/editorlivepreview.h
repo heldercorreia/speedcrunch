@@ -20,6 +20,16 @@ struct EditorLivePreview {
     QString hoveredUnitAmbiguity;
     // The last value calculated from the text, kept while the text has errors.
     std::optional<Quantity> quantity;
+    // The last result shown for the text, and that text without spaces. An
+    // error keeps this result beside it while the text only gets longer.
+    QString lastResultMarkup;
+    QString lastResultText;
+
+    void clearLastResult()
+    {
+        lastResultMarkup.clear();
+        lastResultText.clear();
+    }
 };
 
 #endif
